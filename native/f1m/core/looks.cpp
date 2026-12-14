@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstring>
 #include <set>
 
@@ -133,8 +134,9 @@ Status Looks::parse(const swofty::json::Value &in, std::vector<Write> *out)
 {
     const auto *list = in["writes"].if_array();
     if (!in.is_object() || !list || list->empty() || list->size() > looks::MAX_WRITES || !in["set"].is_string())
-        return Status::refused("a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
-                               std::to_string(looks::MAX_WRITES) + " writes");
+        return Status::refused(
+            "a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
+            std::to_string(looks::MAX_WRITES) + " writes");
     for (const auto &w : *list) {
         Write x{std::string(w["class"].as_string()), std::string(w["property"].as_string()), std::string(w["asset"].as_string()),
                 std::string(w["class_asset"].as_string()), w["exact"].as_bool()};
@@ -148,6 +150,12 @@ Status Looks::parse(const swofty::json::Value &in, std::vector<Write> *out)
     return Status::good();
 }
 
+bool Looks::dying(uintptr_t obj, int32_t index) const
+{
+    return (r_.object_flags(obj) & (ue::RF_BEGIN_DESTROYED | ue::RF_FINISH_DESTROYED)) ||
+           (r_.item_flags(index) & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE | ue::ITEM_PENDING_KILL));
+}
+
 size_t Looks::count_alive(const std::vector<Write> &writes, std::string *names) const
 {
     std::map<uintptr_t, bool> match;
@@ -156,7 +164,7 @@ size_t Looks::count_alive(const std::vector<Write> &writes, std::string *names) 
     for (int32_t i = 0; i < n; i++) {
         uintptr_t obj = r_.object(i);
         uintptr_t cls = r_.class_of(obj);
-        if (!obj || !cls || (r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)))
+        if (!obj || !cls || (r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)) || dying(obj, i))
             continue;
         auto it = match.find(cls);
         if (it == match.end()) {
@@ -206,6 +214,7 @@ Status Looks::apply(std::string_view json, std::string *result)
     pending_writes_ = std::move(writes);
     pending_at_ms_ = 0;
     last_check_ms_ = last_census_ms_ = 0;
+    check_ms_ = looks::CHECK_MS;
     min_alive_ = alive;
     state_ = "pending";
     reason_.clear();
@@ -236,11 +245,14 @@ void Looks::tick(int64_t now_ms)
         return;
     if (!pending_at_ms_)
         pending_at_ms_ = now_ms;
-    if (last_check_ms_ && now_ms - last_check_ms_ < looks::CHECK_MS)
+    if (last_check_ms_ && now_ms - last_check_ms_ < check_ms_)
         return;
     last_check_ms_ = now_ms;
     std::string names;
+    const auto began = std::chrono::steady_clock::now();
     size_t alive = count_alive(pending_writes_, &names);
+    last_pass_us_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
+    check_ms_ = last_pass_us_ > looks::SLOW_PASS_US ? looks::SLOW_CHECK_MS : looks::CHECK_MS;
     min_alive_ = std::min(min_alive_, alive);
     if (alive == 0) {
         std::string result;
@@ -254,17 +266,18 @@ void Looks::tick(int64_t now_ms)
         if (st.ok()) {
             state_ = "applied";
             reason_.clear();
-            note("applied set " + set + " at no cars " + result);
+            note("applied set " + set + " at no cars (pass " + std::to_string(last_pass_us_) + " us) " + result);
         } else {
-            state_ = "expired";
-            reason_ = "apply at no cars " + text(st);
-            note("expired set " + set + ": " + reason_);
+            state_ = "failed";
+            reason_ = "apply at no cars: " + text(st);
+            note("failed set " + set + ": " + reason_);
         }
         return;
     }
     if (!last_census_ms_ || now_ms - last_census_ms_ >= 1000) {
         last_census_ms_ = now_ms;
-        note("census: " + std::to_string(alive) + " alive (min " + std::to_string(min_alive_) + "): " + names);
+        note("census: " + std::to_string(alive) + " alive (min " + std::to_string(min_alive_) + "), pass " +
+             std::to_string(last_pass_us_) + " us, check every " + std::to_string(check_ms_) + " ms: " + names);
     }
     if (now_ms - pending_at_ms_ >= looks::PENDING_TIMEOUT_MS) {
         std::string set = pending_set_;
@@ -352,6 +365,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         if (!m)
             continue;
         if (!(r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE))) {
+            if (dying(obj, i))
+                continue;
             alive_names.insert(r_.object_name(obj) + " (" + r_.class_name(obj) + ")");
             continue;
         }

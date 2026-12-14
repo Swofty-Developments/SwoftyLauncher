@@ -31,7 +31,7 @@ inline constexpr size_t MAX_WRITES = 64;
 // FSoftObjectPath: FTopLevelAssetPath (package FName, asset FName), then the sub path FString. A TSoftObjectPtr puts a
 // weak pointer (8 bytes) before it.
 inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 48, SOFT_PTR_PATH = 16, NAMES_SIZE = 16, TARGET_MAX = 32;
-inline constexpr int64_t CHECK_MS = 100, PENDING_TIMEOUT_MS = 120000;
+inline constexpr int64_t CHECK_MS = 100, SLOW_CHECK_MS = 500, SLOW_PASS_US = 2000, PENDING_TIMEOUT_MS = 120000;
 } // namespace looks
 
 class Looks {
@@ -79,6 +79,7 @@ private:
     };
 
     static Status parse(const swofty::json::Value &in, std::vector<Write> *out);
+    bool dying(uintptr_t obj, int32_t index) const;
     size_t count_alive(const std::vector<Write> &writes, std::string *names) const;
     Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, std::string *result);
     void drop(const std::string &why);
@@ -109,7 +110,7 @@ private:
     bool pending_ = false;
     std::string pending_json_, pending_set_, state_, reason_;
     std::vector<Write> pending_writes_;
-    int64_t pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
+    int64_t check_ms_ = looks::CHECK_MS, last_pass_us_ = 0, pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
     size_t min_alive_ = 0;
     std::function<void(const std::string &)> log_;
 };

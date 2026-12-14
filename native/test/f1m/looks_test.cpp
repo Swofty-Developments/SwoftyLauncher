@@ -100,7 +100,8 @@ struct World final : Platform {
 
     World()
     {
-        uintptr_t pool_at = alloc(0x100), block_at = alloc(0x20000), arr_at = alloc(0x40), chunk_at = alloc(0x18 * 4096), chunks_at = alloc(8);
+        uintptr_t pool_at = alloc(0x100), block_at = alloc(0x20000), arr_at = alloc(0x40), chunk_at = alloc(0x18 * 4096),
+                  chunks_at = alloc(8);
         (void)pool_at;
         (void)arr_at;
         pool = &blobs[0];
@@ -165,7 +166,10 @@ struct World final : Platform {
         set<uintptr_t>(owner + ue::STRUCT_CHILD_PROPS, f);
         return f;
     }
-    uintptr_t cdo(uintptr_t c, uint32_t flags = ue::RF_CLASS_DEFAULT) { return object(c, "Default__" + std::string(nm_of(c)), flags); }
+    uintptr_t cdo(uintptr_t c, uint32_t flags = ue::RF_CLASS_DEFAULT)
+    {
+        return object(c, "Default__" + std::string(nm_of(c)), flags);
+    }
     std::string nm_of(uintptr_t o) { return Reflection(*this, array_addr(), pool_addr()).object_name(o); }
     uintptr_t pkg_class = 0;
     uintptr_t asset(const std::string &path, const std::string &nm, uintptr_t c = 0)
@@ -286,9 +290,9 @@ struct Scene {
     std::string soft(uintptr_t o) { return w.text_of(w.get<uint32_t>(o + 0x100)) + "." + w.text_of(w.get<uint32_t>(o + 0x108)); }
     bool stock()
     {
-        return soft(cdo_car) == "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset" && soft(cdo_bp) == soft(cdo_car) && soft(cdo_ui) == soft(cdo_car) &&
-               w.get<uintptr_t>(cdo_ctrl + 0x100) == stock_mat && w.get<uintptr_t>(tmpl_ctrl + 0x100) == stock_mat &&
-               w.get<uintptr_t>(cdo_wheel + 0x100) == stock_wheel;
+        return soft(cdo_car) == "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset" && soft(cdo_bp) == soft(cdo_car) &&
+               soft(cdo_ui) == soft(cdo_car) && w.get<uintptr_t>(cdo_ctrl + 0x100) == stock_mat &&
+               w.get<uintptr_t>(tmpl_ctrl + 0x100) == stock_mat && w.get<uintptr_t>(cdo_wheel + 0x100) == stock_wheel;
     }
     Looks make() { return Looks(w, Reflection(w, w.array_addr(), w.pool_addr()), PE); }
 };
@@ -308,7 +312,9 @@ void writes_and_restore()
     std::string out;
     Status st = l.apply(set_json(), &out);
     expect(st.ok() && l.applied(), "a look set applies: " + text(st) + " " + out);
-    expect(has(out, "\"targets\":6"), "it wrote the class default of CarActor and of both subclasses, the controller's default and archetype, the wheel's default: " + out);
+    expect(has(out, "\"targets\":6"), "it wrote the class default of CarActor and of both subclasses, the controller's default "
+                                      "and archetype, the wheel's default: " +
+                                          out);
     expect(s.soft(s.cdo_car) == CAR && s.soft(s.cdo_bp) == CAR && s.soft(s.cdo_ui) == CAR,
            "the soft path on every CarActor class default is the season asset, a subclass's too");
     expect(s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat && s.w.get<uintptr_t>(s.tmpl_ctrl + 0x100) == s.a_mat,
@@ -331,14 +337,18 @@ void stock_object_freed()
     Scene s;
     Looks l = s.make();
     std::string out;
-    expect(l.apply(set_json(), &out).ok() && has(out, "DA_CarTeamMaterial") && has(out, "\"stock_log\""), "apply logs the stock next to the look: " + out);
+    expect(l.apply(set_json(), &out).ok() && has(out, "DA_CarTeamMaterial") && has(out, "\"stock_log\""),
+           "apply logs the stock next to the look: " + out);
     s.w.free_object(s.stock_mat);
     uintptr_t again = s.w.asset(s.STOCK_MAT, "DA_CarTeamMaterial", s.cls_tm);
     Status st = l.restore(&out);
     expect(st.ok() && s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == again && s.w.get<uintptr_t>(s.tmpl_ctrl + 0x100) == again &&
                s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) != s.stock_mat,
-           "a stock object freed while the look was on is loaded again by its path and that pointer is written, not the dangling one: " + out);
-    expect(s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel && !l.applied(), "a stock object still alive is written as it was");
+           "a stock object freed while the look was on is loaded again by its path and that pointer is written, not the dangling "
+           "one: " +
+               out);
+    expect(s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel && !l.applied(),
+           "a stock object still alive is written as it was");
 
     Scene u;
     Looks m = u.make();
@@ -348,10 +358,12 @@ void stock_object_freed()
     st = m.restore(&out);
     expect(st.code == Code::failed && has(st.reason, "gone and could not be loaded again") && m.applied() &&
                u.w.get<uintptr_t>(u.cdo_ctrl + 0x100) == u.a_mat && has(out, "\"stock\":false"),
-           "a stock object that cannot be loaded again is never written: the season value stays and restore fails loudly: " + text(st));
+           "a stock object that cannot be loaded again is never written: the season value stays and restore fails loudly: " +
+               text(st));
     u.w.assets[u.STOCK_MAT] = u.w.asset(u.STOCK_MAT, "DA_CarTeamMaterial", u.cls_tm);
     st = m.restore(&out);
-    expect(st.ok() && !m.applied() && u.w.get<uintptr_t>(u.cdo_ctrl + 0x100) == u.w.assets[u.STOCK_MAT], "and a later restore finishes it once the object loads");
+    expect(st.ok() && !m.applied() && u.w.get<uintptr_t>(u.cdo_ctrl + 0x100) == u.w.assets[u.STOCK_MAT],
+           "and a later restore finishes it once the object loads");
 }
 
 void same_name_is_not_alive()
@@ -360,10 +372,13 @@ void same_name_is_not_alive()
     Looks l = s.make();
     std::string out;
     l.apply(set_json(), &out);
-    s.w.set<int32_t>(reinterpret_cast<uintptr_t>(s.w.chunk->data()) + s.w.get<int32_t>(s.stock_wheel + ue::OBJ_INDEX) * ue::ITEM_SIZE + ue::ITEM_SERIAL, 99);
+    s.w.set<int32_t>(reinterpret_cast<uintptr_t>(s.w.chunk->data()) +
+                         s.w.get<int32_t>(s.stock_wheel + ue::OBJ_INDEX) * ue::ITEM_SIZE + ue::ITEM_SERIAL,
+                     99);
     uintptr_t again = s.w.asset(s.STOCK_WHEEL, "DA_CarTeamMaterial_FrontRight", s.cls_tm);
     Status st = l.restore(&out);
-    expect(st.ok() && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == again, "a slot whose serial changed is not the object: it is loaded again by path");
+    expect(st.ok() && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == again,
+           "a slot whose serial changed is not the object: it is loaded again by path");
 }
 
 void type_checks()
@@ -373,19 +388,31 @@ void type_checks()
     std::string out;
     uintptr_t other = s.w.cls("SomethingElse");
     s.w.asset("/Game/Swofty/Seasons/2021/Cars/DA_Wrong.DA_Wrong", "DA_Wrong", other);
-    Status st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\",\"asset\":\"/Game/Swofty/Seasons/2021/Cars/DA_Wrong.DA_Wrong\"}]}", &out);
-    expect(st.code == Code::failed && has(st.reason, "refused") && s.stock() && !l.applied(), "an asset of another class than the stock value is refused: " + text(st));
-    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAsset\",\"asset\":\"" + std::string(CAR) + "\"}]}", &out);
-    expect(st.ok(), "an empty stock pointer is checked against the property's class instead, and a car data asset passes: " + text(st));
+    Status st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\","
+                        "\"asset\":\"/Game/Swofty/Seasons/2021/Cars/DA_Wrong.DA_Wrong\"}]}",
+                        &out);
+    expect(st.code == Code::failed && has(st.reason, "refused") && s.stock() && !l.applied(),
+           "an asset of another class than the stock value is refused: " + text(st));
+    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAsset\",\"asset\":\"" +
+                     std::string(CAR) + "\"}]}",
+                 &out);
+    expect(st.ok(),
+           "an empty stock pointer is checked against the property's class instead, and a car data asset passes: " + text(st));
     l.restore(&out);
     expect(s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0, "and its empty stock comes back empty");
-    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAsset\",\"asset\":\"" + std::string(MAT) + "\"}]}", &out);
-    expect(st.code == Code::failed && s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0, "an empty stock pointer and an asset that is not of the property's class: refused");
+    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAsset\",\"asset\":\"" +
+                     std::string(MAT) + "\"}]}",
+                 &out);
+    expect(st.code == Code::failed && s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0,
+           "an empty stock pointer and an asset that is not of the property's class: refused");
     s.w.set<uintptr_t>(s.cdo_car + 0x140, 0);
     uintptr_t fake = s.w.object(s.w.cls_class, "NotAPath");
     s.w.prop(s.car_actor, "Odd", s.w.field_struct, 0x1a0, 32, fake);
-    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"Odd\",\"asset\":\"" + std::string(CAR) + "\"}]}", &out);
-    expect(st.code == Code::failed && has(st.reason, "StructProperty"), "a 32-byte struct that is not a SoftObjectPath is refused: " + text(st));
+    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"Odd\",\"asset\":\"" + std::string(CAR) +
+                     "\"}]}",
+                 &out);
+    expect(st.code == Code::failed && has(st.reason, "StructProperty"),
+           "a 32-byte struct that is not a SoftObjectPath is refused: " + text(st));
 }
 
 void soft_pointer_weak_part()
@@ -395,15 +422,26 @@ void soft_pointer_weak_part()
     s.w.prop(holder, "Ref", s.w.field_soft, 0x180, 48);
     uintptr_t cdo = s.w.cdo(holder);
     s.w.set<uint32_t>(cdo + 0x180, 5);
+    s.w.set<uint32_t>(cdo + 0x184, 7);
+    s.w.set<uint32_t>(cdo + 0x188, 0xabcd);
+    s.w.set<uint32_t>(cdo + 0x18c, 0x1234);
     s.w.set<uint32_t>(cdo + 0x190, s.w.name("/Game/Cars/X"));
     s.w.set<uint32_t>(cdo + 0x198, s.w.name("X"));
     Looks l = s.make();
     std::string out;
-    Status st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"SoftHolder\",\"property\":\"Ref\",\"asset\":\"" + std::string(CAR) + "\"}]}", &out);
-    expect(st.ok() && s.w.get<uint32_t>(cdo + 0x180) == 0 && s.w.text_of(s.w.get<uint32_t>(cdo + 0x190)) == "/Game/Swofty/Seasons/2021/Cars/DA_CarDataAsset",
-           "a soft pointer (weak 8, tag 4, pad 4, then the names) gets the names at +16 and its weak pointer zeroed: " + text(st));
+    Status st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"SoftHolder\",\"property\":\"Ref\",\"asset\":\"" +
+                            std::string(CAR) + "\"}]}",
+                        &out);
+    expect(st.ok() && s.w.get<uint32_t>(cdo + 0x180) == 0 &&
+               s.w.text_of(s.w.get<uint32_t>(cdo + 0x190)) == "/Game/Swofty/Seasons/2021/Cars/DA_CarDataAsset",
+           "a soft pointer (weak 8, tag 4, pad 4, then the names) gets the names at +16 and its weak pointer zeroed: " +
+               text(st));
+    expect(s.w.get<uint32_t>(cdo + 0x184) == 0 && s.w.get<uint32_t>(cdo + 0x188) == 0 && s.w.get<uint32_t>(cdo + 0x18c) == 0,
+           "the weak pointer's serial and the Tag and padding bytes (+8 to +16) are written as 0");
     l.restore(&out);
-    expect(s.w.get<uint32_t>(cdo + 0x180) == 5 && s.w.text_of(s.w.get<uint32_t>(cdo + 0x198)) == "X", "the weak part and the names come back");
+    expect(s.w.get<uint32_t>(cdo + 0x180) == 5 && s.w.get<uint32_t>(cdo + 0x188) == 0xabcd &&
+               s.w.get<uint32_t>(cdo + 0x18c) == 0x1234 && s.w.text_of(s.w.get<uint32_t>(cdo + 0x198)) == "X",
+           "the weak part, the tag bytes and the names come back");
 }
 
 void late_class_default()
@@ -428,12 +466,16 @@ void probe_reads_only()
     Looks l = s.make();
     std::string out;
     int calls = s.w.calls, writes = s.w.writes;
-    Status st = l.probe("{\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\"},{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\"}]}", &out);
-    expect(st.ok() && has(out, "\"cdo\":3") && has(out, "\"archetype\":0") && has(out, "\"instances\":0") && has(out, "\"type\":\"StructProperty\"") &&
-               has(out, "\"offset\":256") && has(out, "\"archetype\":1") && has(out, "item_bits") &&
-               has(out, "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset") && has(out, "TeamMaterials /Game/Cars/TeamCars/DA_CarTeamMaterial.DA_CarTeamMaterial"),
+    Status st = l.probe("{\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\"},{\"class\":"
+                        "\"CarMaterialController\",\"property\":\"TeamMaterialData\"}]}",
+                        &out);
+    expect(st.ok() && has(out, "\"cdo\":3") && has(out, "\"archetype\":0") && has(out, "\"instances\":0") &&
+               has(out, "\"type\":\"StructProperty\"") && has(out, "\"offset\":256") && has(out, "\"archetype\":1") &&
+               has(out, "item_bits") && has(out, "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset") &&
+               has(out, "TeamMaterials /Game/Cars/TeamCars/DA_CarTeamMaterial.DA_CarTeamMaterial"),
            "probe lists the class defaults, archetypes and instances with the property's type and offset: " + out);
-    expect(s.w.calls == calls && s.w.writes == writes && !l.applied() && s.stock(), "probe calls nothing in the game and writes nothing");
+    expect(s.w.calls == calls && s.w.writes == writes && !l.applied() && s.stock(),
+           "probe calls nothing in the game and writes nothing");
     s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
     st = l.probe("{\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\"}]}", &out);
     expect(has(out, "\"instances\":1") && has(out, "BP_BaseCar2022_Actor_C_0"), "an instance is counted and named");
@@ -450,16 +492,22 @@ void exact_class()
     s.w.set<uintptr_t>(base_cdo + 0x100, s.stock_mat);
     Looks l = s.make();
     std::string out;
-    Status st = l.apply(std::string("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelBase_C\",\"exact\":true,\"property\":\"MaterialData\",\"asset\":\"") +
+    Status st = l.apply(std::string("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelBase_C\",\"exact\":true,\"property\":"
+                                    "\"MaterialData\",\"asset\":\"") +
                             MAT + "\"}]}",
                         &out);
-    expect(st.ok() && has(out, "\"targets\":1") && s.w.get<uintptr_t>(base_cdo + 0x100) == s.a_mat && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel,
+    expect(st.ok() && has(out, "\"targets\":1") && s.w.get<uintptr_t>(base_cdo + 0x100) == s.a_mat &&
+               s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel,
            "an exact write hits the parent's default only, not its subclasses': " + out);
-    st = l.apply(std::string("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelBase_C\",\"property\":\"MaterialData\",\"asset\":\"") + MAT + "\"}]}",
-                 &out);
-    expect(st.ok() && has(out, "\"targets\":2") && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.a_mat, "without exact the subclass's default is written too");
+    st = l.apply(
+        std::string("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelBase_C\",\"property\":\"MaterialData\",\"asset\":\"") + MAT +
+            "\"}]}",
+        &out);
+    expect(st.ok() && has(out, "\"targets\":2") && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.a_mat,
+           "without exact the subclass's default is written too");
     l.restore(&out);
-    expect(s.w.get<uintptr_t>(base_cdo + 0x100) == s.stock_mat && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel, "both restored");
+    expect(s.w.get<uintptr_t>(base_cdo + 0x100) == s.stock_mat && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel,
+           "both restored");
 }
 
 void second_set_restores_first()
@@ -472,7 +520,8 @@ void second_set_restores_first()
     Status st = l.apply("{\"set\":\"2022\",\"writes\":[{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\","
                         "\"asset\":\"/Game/Swofty/Seasons/2022/Cars/DA_CarTeamMaterial.DA_CarTeamMaterial\"}]}",
                         &out);
-    expect(st.ok() && s.soft(s.cdo_car) == "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset" && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel,
+    expect(st.ok() && s.soft(s.cdo_car) == "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset" &&
+               s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel,
            "a second set puts the first back before it writes, so what it does not name is stock");
     l.restore(&out);
     expect(s.stock(), "and restore after it is stock");
@@ -484,7 +533,8 @@ void refusals()
     Looks l = s.make();
     std::string out;
     auto one = [&](const std::string &asset) {
-        return "{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\",\"asset\":\"" + asset + "\"}]}";
+        return "{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\",\"asset\":\"" + asset +
+               "\"}]}";
     };
     expect(l.apply(one("/Game/Cars/DA_CarDataAsset.DA_CarDataAsset"), &out).code == Code::refused && s.stock(),
            "a stock asset path is refused (only /Game/Swofty/Seasons/ paths)");
@@ -492,7 +542,10 @@ void refusals()
     expect(l.apply(one("/Game/Swofty/Seasons/2021/X"), &out).code == Code::refused, "a path with no asset name is refused");
     expect(l.apply("{\"set\":\"x\",\"writes\":[]}", &out).code == Code::refused && l.apply("nope", &out).code == Code::refused,
            "an empty or malformed set is refused");
-    expect(l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"Car Actor\",\"property\":\"P\",\"asset\":\"" + std::string(CAR) + "\"}]}", &out).code == Code::refused,
+    expect(l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"Car Actor\",\"property\":\"P\",\"asset\":\"" + std::string(CAR) +
+                       "\"}]}",
+                   &out)
+                   .code == Code::refused,
            "a class name with a space is refused");
     expect(s.stock() && !l.applied() && s.w.calls == 0, "refusals touch nothing and call nothing in the game");
 }
@@ -506,12 +559,10 @@ void busy_with_a_live_car()
     Status st = l.apply(set_json(), &out);
     expect(st.ok() && l.pending() && !l.applied() && s.stock() && has(out, "\"pending\":true"),
            "a live car makes the set pending and nothing is written: " + text(st));
-    s.w.item_flags(car, 1u << 21);
-    st = l.apply(set_json(), &out);
-    expect(st.ok() && l.pending() && s.stock(), "no item flag makes a car invisible to the guard (garbage bit): " + text(st));
     s.w.item_flags(car, 1u << 23);
     st = l.apply(set_json(), &out);
-    expect(st.ok() && l.pending() && s.stock(), "nor the clustered-reachable bit 23 a live car can carry: " + text(st));
+    expect(st.ok() && l.pending() && s.stock(),
+           "the clustered-reachable bit 23 a live car can carry does not hide it: " + text(st));
     s.w.item_flags(car, 0);
     uintptr_t comp = s.w.object(s.controller_bp, "BP_CarMaterialController_C_3");
     st = l.apply(set_json(), &out);
@@ -540,7 +591,8 @@ void pending_applies_at_zero()
     uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
     uintptr_t comp = s.w.object(s.controller_bp, "BP_CarMaterialController_C_3");
     Status st = l.apply(set_json(), &out);
-    expect(st.ok() && l.pending() && has(out, "\"pending\":true") && s.stock() && s.w.calls == 0, "set with cars alive loads nothing, writes nothing and is pending: " + out);
+    expect(st.ok() && l.pending() && has(out, "\"pending\":true") && s.stock() && s.w.calls == 0,
+           "set with cars alive loads nothing, writes nothing and is pending: " + out);
     expect(has(l.status_json(), "\"state\":\"pending\""), "status says pending");
     for (int64_t t = 1000; t < 4000; t += 100)
         l.tick(t);
@@ -553,7 +605,8 @@ void pending_applies_at_zero()
     l.tick(4150);
     expect(l.pending() && s.stock(), "a tick inside the check interval does not count");
     l.tick(4300);
-    expect(!l.pending() && l.applied() && !s.stock() && has(l.status_json(), "\"state\":\"applied\""), "the first tick with zero alive applies the set");
+    expect(!l.pending() && l.applied() && !s.stock() && has(l.status_json(), "\"state\":\"applied\""),
+           "the first tick with zero alive applies the set");
     expect(log.count("pending: applied") == 1, "one line says it applied");
     l.tick(9000);
     expect(log.count("pending: applied") == 1, "nothing more once applied");
@@ -578,7 +631,8 @@ void pending_expires()
     std::string status = l.status_json();
     expect(!l.pending() && !l.applied() && s.stock() && s.w.calls == 0, "expired: no writes, no game calls");
     expect(has(status, "\"state\":\"expired\"") && has(status, "cars never reached zero (min 2)"), "status says why: " + status);
-    expect(log.count("pending: expired") == 1, "exactly one line says why it expired (" + std::to_string(log.count("pending: expired")) + ")");
+    expect(log.count("pending: expired") == 1,
+           "exactly one line says why it expired (" + std::to_string(log.count("pending: expired")) + ")");
     size_t lines = log.lines.size();
     l.tick(looks::PENDING_TIMEOUT_MS + 5000);
     expect(log.lines.size() == lines && s.stock(), "nothing more after it expired");
@@ -611,7 +665,8 @@ void restore_clears_pending()
     uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
     l.apply(set_json(), &out);
     Status st = l.restore(&out);
-    expect(st.ok() && !l.pending() && s.stock() && has(l.status_json(), "\"state\":\"cancelled\""), "restore (what the menu and unload call) drops the pending set");
+    expect(st.ok() && !l.pending() && s.stock() && has(l.status_json(), "\"state\":\"cancelled\""),
+           "restore (what the menu and unload call) drops the pending set");
     expect(log.count("pending: dropped") == 1, "exactly one line says why");
     s.w.free_object(car);
     l.tick(1000);
@@ -631,12 +686,15 @@ void second_set_replaces_pending()
     l.apply(set_json(), &out);
     std::string second = set_json();
     second.replace(second.find("\"2021\""), 6, "\"2022\"");
-    expect(l.apply(second, &out).ok() && l.pending() && has(l.status_json(), "\"pending_set\":\"2022\""), "the second set is the pending one");
-    expect(log.count("pending: dropped set 2021") == 1 && has(log.lines.size() > 1 ? log.lines[1] : "", "replaced by set 2022"), "the first one is logged as replaced, once");
+    expect(l.apply(second, &out).ok() && l.pending() && has(l.status_json(), "\"pending_set\":\"2022\""),
+           "the second set is the pending one");
+    expect(log.count("pending: dropped set 2021") == 1 && has(log.lines.size() > 1 ? log.lines[1] : "", "replaced by set 2022"),
+           "the first one is logged as replaced, once");
     s.w.free_object(car);
     l.tick(1000);
     std::string status = l.status_json();
-    expect(l.applied() && has(status, "\"set\":\"2022\"") && log.count("pending: applied") == 1, "only the second applies, once: " + status);
+    expect(l.applied() && has(status, "\"set\":\"2022\"") && log.count("pending: applied") == 1,
+           "only the second applies, once: " + status);
     expect(log.count("pending: applied set 2021") == 0, "the first never applies");
 }
 
@@ -651,10 +709,96 @@ void menu_return_drops_pending()
     s.w.free_object(car);
     Status st = l.restore(&out);
     l.tick(1000);
-    expect(st.ok() && !l.pending() && !l.applied() && s.stock() && s.w.calls == 0, "the menu's restore drops the pending set and a later zero count writes nothing");
+    expect(st.ok() && !l.pending() && !l.applied() && s.stock() && s.w.calls == 0,
+           "the menu's restore drops the pending set and a later zero count writes nothing");
     expect(has(l.status_json(), "cancelled by restore"), "status says why");
     l.apply(set_json(), &out);
     expect(l.applied() && !l.pending(), "with no cars alive a set applies at once");
+}
+
+void destroyed_cars_do_not_count()
+{
+    for (int variant = 0; variant < 5; variant++) {
+        Scene s;
+        Looks l = s.make();
+        Logged log;
+        l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+        std::string out;
+        std::vector<uintptr_t> cars;
+        for (int i = 0; i < 7; i++)
+            cars.push_back(s.w.object(s.bp_car, "CutsceneCar_C_" + std::to_string(i)));
+        expect(l.apply(set_json(), &out).ok() && l.pending() && s.stock(), "7 cars alive: pending");
+        l.tick(100);
+        l.tick(300);
+        expect(l.pending() && has(l.status_json(), "\"min_alive\":7"), "7 alive stays pending");
+        const uint32_t item[] = {1u << 21, 1u << 28, 1u << 29, 0, 0};
+        for (uintptr_t c : cars) {
+            if (variant < 3)
+                s.w.item_flags(c, item[variant]);
+            else
+                s.w.set<uint32_t>(c + 0x8, variant == 3 ? 0x8000u : 0x10000u);
+        }
+        l.tick(500);
+        const char *what[] = {"Garbage", "Unreachable", "PendingKill", "RF_BeginDestroyed", "RF_FinishDestroyed"};
+        expect(!l.pending() && l.applied() && !s.stock() && has(l.status_json(), "\"state\":\"applied\""),
+               std::string("7 cars all flagged ") + what[variant] + ": count 0, the set applies");
+        expect(log.count("pending: applied") == 1, "one applied line");
+    }
+    Scene s;
+    Looks l = s.make();
+    std::string out;
+    std::vector<uintptr_t> cars;
+    for (int i = 0; i < 3; i++)
+        cars.push_back(s.w.object(s.bp_car, "Car_" + std::to_string(i)));
+    s.w.item_flags(cars[0], 1u << 21);
+    s.w.item_flags(cars[1], 1u << 23);
+    l.apply(set_json(), &out);
+    l.tick(100);
+    expect(l.pending() && has(l.status_json(), "\"min_alive\":2"),
+           "a garbage car is skipped, the others (also bit 23) still count");
+    Scene d;
+    Looks m = d.make();
+    d.w.object(d.bp_car, "Car_0");
+    d.w.item_flags(d.w.object(d.bp_car, "Car_1"), 1u << 21);
+    m.apply(set_json(), &out);
+    m.tick(100);
+    expect(has(m.status_json(), "\"min_alive\":1"), "the count the guard reports and the count the tick uses agree");
+}
+
+void census_logs_pass_time()
+{
+    Scene s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    s.w.object(s.bp_car, "Car_0");
+    l.apply(set_json(), &out);
+    l.tick(100);
+    l.tick(250);
+    bool us = false;
+    for (const auto &x : log.lines)
+        us = us || (has(x, "census") && has(x, " us, check every 100 ms"));
+    expect(us, "the census line logs the pass time in us and the check interval");
+}
+
+void failed_apply_at_zero_is_failed()
+{
+    Scene s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "Car_0");
+    std::string bad = set_json();
+    bad.replace(bad.find("DA_CarDataAsset"), 15, "DA_Missing");
+    expect(l.apply(bad, &out).ok() && l.pending(), "a set with a missing asset still defers (nothing is loaded yet)");
+    s.w.free_object(car);
+    l.tick(100);
+    std::string status = l.status_json();
+    expect(!l.pending() && !l.applied() && s.stock() && has(status, "\"state\":\"failed\"") && !has(status, "expired"),
+           "an apply that fails at the zero point reads failed, not expired: " + status);
+    expect(log.count("pending: failed") == 1 && log.count("expired") == 0, "one line says it failed");
 }
 
 void failures_leave_stock()
@@ -664,14 +808,23 @@ void failures_leave_stock()
     std::string out;
     s.w.assets.erase(WHEEL);
     Status st = l.apply(set_json(), &out);
-    expect(st.code == Code::failed && has(st.reason, "did not load") && s.stock() && !l.applied(), "an asset that does not load fails with nothing written: " + text(st));
+    expect(st.code == Code::failed && has(st.reason, "did not load") && s.stock() && !l.applied(),
+           "an asset that does not load fails with nothing written: " + text(st));
     s.w.assets[WHEEL] = s.a_wheel;
-    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"Nope\",\"asset\":\"" + std::string(CAR) + "\"}]}", &out);
+    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"Nope\",\"asset\":\"" + std::string(CAR) +
+                     "\"}]}",
+                 &out);
     expect(st.code == Code::failed && has(st.reason, "no property Nope") && s.stock(), "an unknown property fails: " + text(st));
-    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelFront_A_Right_C\",\"property\":\"Label\",\"asset\":\"" + std::string(WHEEL) + "\"}]}", &out);
-    expect(st.code == Code::failed && has(st.reason, "StrProperty") && s.stock(), "a property that is not a soft path or an object pointer fails: " + text(st));
-    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"NoSuchClass\",\"property\":\"P\",\"asset\":\"" + std::string(CAR) + "\"}]}", &out);
-    expect(st.code == Code::failed && has(st.reason, "not in memory") && s.stock(), "a class the game has not loaded fails, naming class_asset: " + text(st));
+    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelFront_A_Right_C\",\"property\":\"Label\",\"asset\":\"" +
+                     std::string(WHEEL) + "\"}]}",
+                 &out);
+    expect(st.code == Code::failed && has(st.reason, "StrProperty") && s.stock(),
+           "a property that is not a soft path or an object pointer fails: " + text(st));
+    st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"NoSuchClass\",\"property\":\"P\",\"asset\":\"" + std::string(CAR) +
+                     "\"}]}",
+                 &out);
+    expect(st.code == Code::failed && has(st.reason, "not in memory") && s.stock(),
+           "a class the game has not loaded fails, naming class_asset: " + text(st));
     s.w.break_load = true;
     st = l.apply(set_json(), &out);
     expect(st.code == Code::failed && has(st.reason, "faulted") && s.stock(), "a loader call that faults fails: " + text(st));
@@ -679,7 +832,8 @@ void failures_leave_stock()
     s.w.writes = 0;
     s.w.fail_write_at = 3;
     st = l.apply(set_json(), &out);
-    expect(st.code == Code::failed && has(st.reason, "put back") && !l.applied(), "a write that does not read back fails: " + text(st));
+    expect(st.code == Code::failed && has(st.reason, "put back") && !l.applied(),
+           "a write that does not read back fails: " + text(st));
     s.w.fail_write_at = -1;
     expect(s.stock(), "and the writes before it were put back");
 }
@@ -698,10 +852,12 @@ void class_loaded_on_demand()
         rear_cdo = s.w.cdo(rear);
         s.w.set<uintptr_t>(rear_cdo + 0x100, s.stock_wheel);
     };
-    Status st = l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelRear_A_Left_C\",\"property\":\"MaterialData\",\"asset\":\"" + std::string(WHEEL) +
-                            "\",\"class_asset\":\"" + bp + "\"}]}",
-                        &out);
-    expect(st.ok() && s.w.get<uintptr_t>(rear_cdo + 0x100) == s.a_wheel, "a class that is not in memory is loaded through class_asset first: " + text(st));
+    Status st =
+        l.apply("{\"set\":\"x\",\"writes\":[{\"class\":\"BP_WheelRear_A_Left_C\",\"property\":\"MaterialData\",\"asset\":\"" +
+                    std::string(WHEEL) + "\",\"class_asset\":\"" + bp + "\"}]}",
+                &out);
+    expect(st.ok() && s.w.get<uintptr_t>(rear_cdo + 0x100) == s.a_wheel,
+           "a class that is not in memory is loaded through class_asset first: " + text(st));
     l.restore(&out);
     expect(s.w.get<uintptr_t>(rear_cdo + 0x100) == s.stock_wheel, "and its default is restored");
 }
@@ -721,7 +877,8 @@ void drift_and_gone()
     uintptr_t other = s.w.cls("Other");
     s.w.set<uintptr_t>(s.cdo_ui + ue::OBJ_CLASS, other);
     st = l.restore(&out);
-    expect(has(out, "is gone") && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel, "an object the game freed is skipped and reported, the rest restored: " + out);
+    expect(has(out, "is gone") && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel,
+           "an object the game freed is skipped and reported, the rest restored: " + out);
 }
 
 void capability_gate()
@@ -742,10 +899,12 @@ void capability_gate()
     };
     t.compute(in);
     expect(t.status("career.looks").ok() && t.check_call("career.looks", "set", arm, &addon, nullptr).ok(),
-           "career.looks is ok on the shipped rows for an addon that lists it, with no session grant: " + text(t.status("career.looks")));
+           "career.looks is ok on the shipped rows for an addon that lists it, with no session grant: " +
+               text(t.status("career.looks")));
     in.row_missing = [](const std::string &row) { return row == "ue.process_event" ? std::string("x") : std::string(); };
     t.compute(in);
-    expect(t.status("career.looks").reason == "ue.process_event", "a build where its row does not resolve: unavailable: ue.process_event");
+    expect(t.status("career.looks").reason == "ue.process_event",
+           "a build where its row does not resolve: unavailable: ue.process_event");
     in.build.clear();
     t.compute(in);
     expect(t.status("career.looks").reason == "build", "an unknown build: unavailable: build");
@@ -755,7 +914,8 @@ void capability_gate()
     in.arm = arm;
     in.row_missing = [](const std::string &) { return std::string(); };
     t.compute(in);
-    expect(!t.status("career.looks").ok() && has(t.status("career.looks").reason, "not armed"), "not armed unless an addon lists it");
+    expect(!t.status("career.looks").ok() && has(t.status("career.looks").reason, "not armed"),
+           "not armed unless an addon lists it");
     const CapabilityDef *d = capability_def("career.looks");
     expect(d && d->session == "-" && std::find(d->rows.begin(), d->rows.end(), "ue.process_event") != d->rows.end() &&
                std::find(d->rows.begin(), d->rows.end(), "race.manager_tick") == d->rows.end() &&
@@ -784,6 +944,9 @@ int main()
     restore_clears_pending();
     second_set_replaces_pending();
     menu_return_drops_pending();
+    destroyed_cars_do_not_count();
+    census_logs_pass_time();
+    failed_apply_at_zero_is_failed();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();
