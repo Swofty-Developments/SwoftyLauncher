@@ -27,7 +27,7 @@ inline constexpr const char *ASSET_ROOT = "/Game/Swofty/Seasons/";
 inline constexpr size_t MAX_WRITES = 64;
 // FSoftObjectPath: FTopLevelAssetPath (package FName, asset FName), then the sub path FString. A TSoftObjectPtr puts a
 // weak pointer (8 bytes) before it.
-inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 40, SOFT_PTR_PATH = 8, NAMES_SIZE = 16, TARGET_MAX = 32;
+inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 48, SOFT_PTR_PATH = 16, NAMES_SIZE = 16, TARGET_MAX = 32;
 } // namespace looks
 
 class Looks {
