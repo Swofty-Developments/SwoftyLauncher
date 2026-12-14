@@ -518,6 +518,7 @@ pub fn activate_with(
     }
     per_track_rows(&mut db, reg, pkg, slot, &mut report)?;
     let sets = datasets(&db, reg)?;
+    let overrides = pkg.data_overrides();
     let mut in_sets = Vec::new();
     let mut sprint_sets = Vec::new();
     for ds in &sets {
@@ -531,7 +532,7 @@ pub fn activate_with(
             None => ds.table.push(&mut db)?,
         };
         clone_row(&mut db, &reg.track_data.schema, src, dst);
-        let paths: Vec<&str> = pkg.activation.overrides.iter().map(|o| o.path.as_str()).collect();
+        let paths: Vec<&str> = overrides.iter().map(|o| o.path.as_str()).collect();
         copy_paths(&mut db, src, dst, &paths);
         relabel(&mut db, dst, &reg.track_data.labels, code)?;
         if dst != src {
@@ -612,7 +613,7 @@ pub fn activate_with(
         let n = point_textures(&mut db, keys, code, ui_lists)?;
         report.note(format!("{code}: {n} texture path(s) point at its own pictures"));
     }
-    apply_overrides(&mut db, &sets, pkg, &mut report)?;
+    apply_overrides(&mut db, &sets, code, &overrides, &mut report)?;
     apply_table_overrides(&mut db, reg, pkg, &mut report)?;
     for o in &pkg.activation.track_overrides {
         let keys = expand(&db, track_row, &o.path)
@@ -773,9 +774,14 @@ fn dataset_matches(o: &Override, label: &str) -> bool {
     o.datasets.is_empty() || o.datasets.iter().any(|d| d == label)
 }
 
-fn apply_overrides(db: &mut Db, sets: &[Dataset], pkg: &TrackPackage, report: &mut Report) -> Result<()> {
-    let code = pkg.track_code.as_str();
-    for o in &pkg.activation.overrides {
+fn apply_overrides(
+    db: &mut Db,
+    sets: &[Dataset],
+    code: &str,
+    overrides: &[Override],
+    report: &mut Report,
+) -> Result<()> {
+    for o in overrides {
         let mut hit = 0;
         for ds in sets.iter().filter(|d| dataset_matches(o, &d.label)) {
             let Some(r) = ds.table.row_of(db, code, "track") else {

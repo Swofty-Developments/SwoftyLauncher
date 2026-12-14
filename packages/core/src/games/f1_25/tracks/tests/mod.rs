@@ -107,6 +107,7 @@ fn build_track(addon: &str, code: &str, base: &str) -> BuildTrack {
             ..Default::default()
         },
         ers: Default::default(),
+        names: Default::default(),
         copy_directories: Vec::new(),
         ui: None,
         career_only: false,
