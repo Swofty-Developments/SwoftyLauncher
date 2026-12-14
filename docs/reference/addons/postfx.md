@@ -440,11 +440,11 @@ A key from `postfx_toggle` logs and shows a toast:
 [postfx] PolyphoniX Native's passes are off (its key F8)
 ```
 
-A pass is turned off when its pipeline cannot be made, or when its average GPU time over 120 frames stays above `budget_ms` three times in a row. The core measures each pass's GPU time.
+The core measures each pass over 120 frames. If the average GPU time exceeds `budget_ms` for three consecutive samples, or a pipeline cannot be created, the core disables the entire effect instance. This keeps later passes from reading a frozen frame. Other instances keep running. A standalone legacy pass switches off individually.
 
 ```text
 [postfx] Vignette Pass's pass vignette is off: its pipeline could not be made (0x80070057)
-[postfx] Vignette Pass's pass vignette is off: it took 2.410 ms of GPU time a frame, over its 1.50 ms budget
+[postfx] Vignette Pass's pass vignette exceeded its 1.50 ms budget at 2.410 ms per frame, disabling the pass
 ```
 
 Switches:

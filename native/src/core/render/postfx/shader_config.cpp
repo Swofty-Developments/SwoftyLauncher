@@ -101,11 +101,10 @@ ID3D12PipelineState *ShaderConfig::effect_pso(const std::string &path)
     return pso;
 }
 
-void ShaderConfig::drop_instance(int inst)
+void ShaderConfig::drop_instance(RenderPass &failed)
 {
-    for (auto &p : passes)
-        if (p.inst == inst)
-            p.off = true;
+    disable_effect(passes, failed);
+    int inst = failed.inst;
     swofty::log("[shaders] instance %d (%s) is off: a pipeline of its effect could not be made", inst,
                 inst >= 0 && size_t(inst) < plan.instances.size()
                     ? postfx::instance_name(plan.instances[size_t(inst)].effect, plan.instances[size_t(inst)].label).c_str()
@@ -122,7 +121,7 @@ std::vector<int> ShaderConfig::live_passes(const frontend::view::State &v, unsig
         if (p.inst >= 0 && !p.pso && !p.off) {
             p.pso = effect_pso(p.shader);
             if (!p.pso)
-                drop_instance(p.inst);
+                drop_instance(p);
         }
         const char *why = p.off                   ? "off"
                           : p.ruled_off           ? "a rule turned it off"
