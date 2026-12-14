@@ -106,7 +106,8 @@ void Pipeline::publish_stock_lens()
     StockLensSnapshot::Masks masks{};
     if (!stock_lens.empty() && !killed && !config.shaders_off)
         for (const RenderPass &p : config.passes) {
-            if (p.output >= 0 || !p.on || p.off || p.ruled_off || config.addon_off(p.addon_id))
+            // A shader rejected by the renderer still owns its request until explicitly disabled.
+            if (p.output >= 0 || !p.on || p.ruled_off || config.addon_off(p.addon_id))
                 continue;
             stock_lens.add_views(masks, p.addon_id, p.name, p.when);
         }
