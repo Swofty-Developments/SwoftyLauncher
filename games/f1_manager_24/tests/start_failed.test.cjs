@@ -24,13 +24,13 @@ function load(opts) {
         core: { info: (m) => lines.push(m), warn: (...a) => lines.push("WARN " + a.join(" ")), error: (...a) => lines.push("ERROR " + a.join(" ")), debug() {} },
         flush: () => Promise.resolve(),
     };
-    const answers = Object.assign({ start: { status: 200, json: { ok: true } }, discard: { status: 200, json: { ok: true, slot: "save1", backup: "/b/1-save1.sav" } } }, opts && opts.answers);
+    const answers = Object.assign({ start: { status: 200, json: { ok: true, slot: "save2" } }, of: { status: 200, json: { career: "a/2023", year: 2023 } }, discard: { status: 200, json: { ok: true, slot: "save1", backup: "/b/1-save1.sav" } } }, opts && opts.answers);
     let pending = null;
     const http = {
         stats: () => ({ waiting: 0, active: 0 }),
         failure: (r) => Object.assign(new Error("HTTP " + r.status + (r.json && r.json.error ? ": " + r.json.error : "")), { status: r.status }),
         request: (method, url, body) => {
-            const route = url.replace(/^.*\//, "");
+            const route = url.split("?")[0].replace(/^.*\//, "");
             requests.push({ method, route, body: body ? JSON.parse(body) : null });
             if (route === "pending" && method === "POST") {
                 pending = JSON.parse(body);
@@ -59,7 +59,7 @@ const FAIL = { status: 500, json: { ok: false, error: "F1 Manager 2024 isn't ins
 test("a failed /start shows a notice with the reason, no modal, and keeps the saved stage", async () => {
     const t = load({ answers: { start: FAIL } });
     const type = t.career.find("a/2023");
-    await assert.rejects(t.career.runStart(type, { team: 3, slot: null, from: 1 }), /isn't installed here/);
+    await assert.rejects(t.career.runStart(type, { team: 3, slot: "save2", from: 1 }), /isn't installed here/);
     assert.strictEqual(t.ui.notices.length, 1);
     assert.match(t.ui.notices[0].reason, /isn't installed here/);
     assert.strictEqual(t.ui.notices[0].year, 2023);
@@ -73,26 +73,26 @@ test("a failed /start shows a notice with the reason, no modal, and keeps the sa
 
 test("Retry runs /start again and finishes the career start when it works", async () => {
     let n = 0;
-    const t = load({ answers: { start: () => (++n === 1 ? FAIL : { status: 200, json: { ok: true } }) } });
+    const t = load({ answers: { start: () => (++n === 1 ? FAIL : { status: 200, json: { ok: true, slot: "save2" } }) } });
     const type = t.career.find("a/2023");
-    await assert.rejects(t.career.runStart(type, { team: 3, slot: null, from: 1 }));
+    await assert.rejects(t.career.runStart(type, { team: 3, slot: "save2", from: 1 }));
     await t.career.retryStart();
     assert.strictEqual(t.requests.filter((r) => r.route === "start").length, 2);
     assert.deepStrictEqual(t.ui.notices[t.ui.notices.length - 1], null, "the notice is cleared");
-    assert.deepStrictEqual(t.sent, ["ContinueGame"], "then the career loads");
-    assert.deepStrictEqual(t.getPending(), { career: null, team: null, slot: null, stage: null });
+    assert.deepStrictEqual(t.sent, ["LoadGame:save2"], "then the rewritten save loads");
+    assert.deepStrictEqual(t.getPending(), { career: null, team: null, slot: null, stage: null, since: null });
 });
 
 test("Resume the stage continues from the stage the bridge holds", async () => {
     let n = 0;
-    const t = load({ answers: { start: () => (++n === 1 ? FAIL : { status: 200, json: { ok: true } }) } });
+    const t = load({ answers: { start: () => (++n === 1 ? FAIL : { status: 200, json: { ok: true, slot: "save2" } }) } });
     const type = t.career.find("a/2023");
-    await assert.rejects(t.career.runStart(type, { team: 3, slot: null, from: 1 }));
+    await assert.rejects(t.career.runStart(type, { team: 3, slot: "save2", from: 1 }));
     await t.career.resumeStage();
     assert.strictEqual(t.requests.filter((r) => r.route === "start").length, 2);
-    assert.deepStrictEqual(t.sent, ["ContinueGame"]);
+    assert.deepStrictEqual(t.sent, ["LoadGame:save2"]);
     const body = t.requests.filter((r) => r.route === "start")[1].body;
-    assert.deepStrictEqual(body, { career: "a/2023", slot: null });
+    assert.deepStrictEqual(body, { career: "a/2023", slot: "save2" });
 });
 
 test("Remove asks the launcher to discard the stock slot, which backs it up, and says what it did", async () => {
@@ -122,4 +122,58 @@ test("a failure in another step still uses the blocking overlay, unchanged", asy
     await assert.rejects(t.career.runStart(type, { team: 3, slot: null }), /menu never came back/);
     assert.strictEqual(t.ui.notices.length, 0);
     assert.ok(t.ui.overlays.some((o) => o && o.error === "menu never came back"));
+});
+
+test("the save the launcher names is the one that loads, never ContinueGame", async () => {
+    const t = load({ answers: { start: { status: 200, json: { ok: true, slot: "save7" } }, of: { status: 200, json: { career: "a/2023", year: 2023 } } } });
+    await t.career.runStart(t.career.find("a/2023"), { team: 3, slot: "save7", from: 1 });
+    assert.deepStrictEqual(t.sent, ["LoadGame:save7"]);
+    assert.ok(!t.sent.includes("ContinueGame"));
+    const of = t.requests.find((r) => r.route === "of");
+    assert.ok(of, "the rewritten save is read back through /of");
+});
+
+test("a save that does not read back as the season shows the could-not-be-applied notice and loads nothing", async () => {
+    const t = load({ answers: { of: { status: 200, json: { career: "stock", year: 2024 } } } });
+    await assert.rejects(t.career.runStart(t.career.find("a/2023"), { team: 3, slot: "save2", from: 1 }), /stock career, not the 2023 season/);
+    assert.strictEqual(t.ui.notices.length, 1);
+    assert.strictEqual(t.ui.notices[0].title, "The season could not be applied to this career");
+    assert.match(t.ui.notices[0].reason, /save save2 is a stock career/);
+    assert.deepStrictEqual(t.sent, [], "nothing is loaded");
+    assert.deepStrictEqual(t.ui.blocked, [], "no modal");
+    assert.strictEqual(t.getPending().stage, "start", "the stage stays saved for Resume");
+    assert.ok(!t.requests.some((r) => r.route === "discard"));
+});
+
+test("a wrong year, an unreadable save and a reply without a slot all stop the flow with the notice", async () => {
+    for (const answers of [
+        { of: { status: 200, json: { career: "a/2023", year: 2024 } } },
+        { of: { status: 404, json: { ok: false, error: "no save" } } },
+        { start: { status: 200, json: { ok: true } } },
+    ]) {
+        const t = load({ answers });
+        await assert.rejects(t.career.runStart(t.career.find("a/2023"), { team: 3, slot: "save2", from: 1 }));
+        assert.strictEqual(t.ui.notices.length, 1);
+        assert.strictEqual(t.ui.notices[0].title, "The season could not be applied to this career");
+        assert.deepStrictEqual(t.sent, []);
+    }
+});
+
+test("a flow with no slot never asks /start to pick one, it stops with the could-not-find notice", async () => {
+    const t = load();
+    await assert.rejects(t.career.runStart(t.career.find("a/2023"), { team: 3, slot: null, from: 1 }), /your saves are untouched, try again/);
+    assert.ok(!t.requests.some((r) => r.route === "start"), "/start is not reached with a null slot");
+    assert.strictEqual(t.ui.notices[0].title, "Couldn't find the saved career");
+    assert.deepStrictEqual(t.sent, []);
+});
+
+test("since is sent to /start and a slot_older_than_request refusal reads as could-not-be-applied", async () => {
+    const t = load({ answers: { start: { status: 400, json: { ok: false, code: "slot_older_than_request", error: "older", slot: "save3", mtime: 5 } } } });
+    await assert.rejects(t.career.runStart(t.career.find("a/2023"), { team: 3, slot: "save3", since: 1234, from: 1 }));
+    const body = t.requests.find((r) => r.route === "start").body;
+    assert.strictEqual(body.since, 1234);
+    assert.strictEqual(t.ui.notices[0].title, "The season could not be applied to this career");
+    assert.match(t.ui.notices[0].reason, /looks older than the one just created/);
+    assert.match(t.ui.notices[0].reason, /save3/);
+    assert.deepStrictEqual(t.sent, []);
 });
