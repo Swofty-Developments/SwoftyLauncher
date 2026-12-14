@@ -45,6 +45,29 @@ Saved/Paks/
 
 The game's base files are encrypted and compressed. A mod pak loads unencrypted and uncompressed: cook it with the game's Unreal version, 5.1.1, and pack it without encryption.
 
+## Sets chosen by an option
+
+An addon with several sets can mount one of them for the value of a [`choice` option](/f1-manager-2024/registries/option). List the sets in `paks` in `swofty.json`, each with the option values it is for:
+
+```json [swofty.json]
+{
+  "kind": ["pak"],
+  "options": [
+    { "id": "intensity", "type": "choice", "values": ["mild", "wild"], "default": "mild" }
+  ],
+  "paks": [
+    { "set": "Race_Mild_P", "when": { "intensity": "mild" } },
+    { "set": "Race_Wild_P", "when": { "intensity": "wild" } }
+  ]
+}
+```
+
+- `set` is the name of a set in `paks/` without its extension; `when` maps option ids to values, and every pair must hold for the set to be mounted. A set with no `when` is always mounted.
+- With `paks` listed, a set the list leaves out is never mounted. Without it, every set is.
+- The launcher refuses a `paks` entry for an option the addon doesn't have, for one that isn't a `choice`, for a value it doesn't list, or for a set missing from `paks/`. It warns when a combination of values mounts no set.
+- The player's value is read when the build is made, so a change applies at the next start of the game.
+- Where the addon's sets change a game file that a [track](/f1-manager-2024/registries/track) or the [`db`](/f1-manager-2024/registries/db) registry also changes, such as `RaceSim/RaceTrackDataAsset`, the build starts from the mounted set's copy of the file and adds its own changes, so neither is lost.
+
 Prefer records: [`ui.element`](/f1-manager-2024/registries/ui-element) and [`image`](/f1-manager-2024/registries/image) for the interface, [`db`](/f1-manager-2024/registries/db) for data and [`track`](/f1-manager-2024/registries/track) for tracks. Records layer and resolve conflicts by one rule. Two paks that replace one game file clash, and the later one wins.
 
 <!-- TODO(docs): check the mount order claim (later name wins) on the box, and whether the build warns when two pak addons ship the same game path. -->
