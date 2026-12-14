@@ -189,6 +189,12 @@ int main()
     expect(has(web, "403 Forbidden") && !has(web, "swofty-std-native"), "a web page's http Origin is refused before anything");
     web = http_get(port, "/swofty/std/hello HTTP/1.1\r\nOrigin: HTTPS://localhost:3000");
     expect(has(web, "403 Forbidden"), "an https Origin is refused, in any case");
+    for (int i = 0; i < 3; i++)
+        expect(has(http_get(port, "/swofty/std/hello HTTP/1.1\r\nOrigin: http://127.0.0.1"), "403 Forbidden"),
+               "every web page request still gets the 403");
+    expect(bridge.refused_pages() == 5 && bridge.logged_refusals() == 1,
+           "five refusals are counted and only the first is logged (" + std::to_string(bridge.refused_pages()) + "/" +
+               std::to_string(bridge.logged_refusals()) + ")");
     expect(has(http_get(port, "/other HTTP/1.1"), "404 Not Found"), "another path is not found");
     expect(has(http_get(port, "/swofty/std/hello?x=1 HTTP/1.1"), "200 OK"), "a query does not change the path");
     {

@@ -80,6 +80,8 @@ void Bridge::stop()
         net::close(c->h);
     conns_.clear();
     connections_ = 0;
+    if (refused_pages_ > 1)
+        log().line("bridge: refused %zu requests from web pages in this session", refused_pages_.load());
     net::close(listener_);
     listener_ = net::INVALID;
 }
@@ -158,7 +160,11 @@ void Bridge::handshake(Conn &c)
     }
     c.in.erase(0, static_cast<size_t>(used));
     if (ws::browser_origin(req.header("Origin"))) {
-        log().line("bridge: refused a request from the web page %s", req.header("Origin").c_str());
+        if (refused_pages_++ == 0) {
+            logged_refusals_++;
+            log().line("bridge: refused a request from the web page %s (further ones are counted, not logged)",
+                       req.header("Origin").c_str());
+        }
         c.out += http(403, "Forbidden", "application/json", refusal("web pages may not use the Swofty Std bridge"));
         return;
     }

@@ -57,6 +57,10 @@ public:
     // An event to every connected page. Any thread.
     void emit(std::string_view event, std::string_view data_json);
     size_t connections() const { return connections_.load(); }
+    // Requests from web pages answered with a 403: all of them, and how many were written to the log (the first only;
+    // stop() logs the total).
+    size_t refused_pages() const { return refused_pages_.load(); }
+    size_t logged_refusals() const { return logged_refusals_.load(); }
 
 private:
     struct Conn;
@@ -83,6 +87,7 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<size_t> connections_{0};
+    std::atomic<size_t> refused_pages_{0}, logged_refusals_{0};
     std::vector<std::unique_ptr<Conn>> conns_;
     uint64_t next_conn_ = 1;
     std::mutex out_m_;
