@@ -227,7 +227,7 @@ impl Shell {
             d.body.update(cx, |s, cx| s.set_value("", window, cx));
             d.writing = false;
             post(
-                Notification::success(tr("Added to the inbox. Save to write it into the career.")),
+                Notification::success(tr("Added to the inbox.")),
                 cx,
             );
         }

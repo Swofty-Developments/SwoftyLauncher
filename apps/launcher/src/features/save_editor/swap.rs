@@ -345,7 +345,7 @@ impl Shell {
                 if let Some(name) = name {
                     post(
                         Notification::success(trf!(
-                            "{track} is now a round on {date}. Save to write it into the career.",
+                            "{track} is now a round on {date}.",
                             track = name,
                             date = names::shown(day)
                         )),
@@ -387,7 +387,7 @@ impl Shell {
                 if let Some((round, name)) = name {
                     post(
                         Notification::success(trf!(
-                            "Round {round} is now at {track}. Save to write it into the career.",
+                            "Round {round} is now at {track}.",
                             round = round,
                             track = name
                         )),

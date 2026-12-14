@@ -1,6 +1,6 @@
 ---
 title: Internals
-description: How Swofty Std gets into F1 Manager 2024 - the pak Play builds, the RequireConfig.js hook that makes every Gameface view load its loader, swofty/core, the resolved registry and the log. Addon makers don't need this page.
+description: How Swofty Std gets into F1 Manager 2024 - the pak Play builds, the RequireConfig.js hook that makes every Gameface view load Swofty Core, swofty/core, the resolved registry and the log. Addon makers don't need this page.
 ---
 
 # Internals
@@ -9,7 +9,7 @@ Addon makers don't need this page: records and `load(std)` are the whole interfa
 
 <!-- TODO(docs): from the uicore lane's core (51356a712, 1730cfa83; the app gate b44bfb4c5, not proven in game yet); the registry is schema 2 from the build lane's build/registry.rs (SCHEMA = 2) and the track lane's tracks/mod.rs (names, pictures). Check it against a registry.json from a box build. -->
 
-F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Std's loader, Swofty Core, as `swofty/core`.
+F1 Manager 2024's interface is [Coherent Gameface](https://coherent-labs.com/products/coherent-gameface/): HTML, CSS and JavaScript in the game's `UIGameface/` folder. **Play** builds a pak with Swofty Std, the addons' interface files and a registry, and puts it in the game's [`Saved/Paks` folder](/f1-manager-2024/guide/playing#the-files-stay). The pak's own `RequireConfig.js` makes every view of the game load Swofty Core, as `swofty/core`.
 
 ```text
 Play ── builds ──▶ $DATA/games/f1_manager_24/build/zzzz_swofty_P.pak
@@ -77,7 +77,7 @@ warning: the game's js/config/RequireConfig.js is 312 bytes, not the 98 of the o
 
 ## The views
 
-Each view is its own page with its own JavaScript. The loader starts in each one, and calls each addon's [`load(std)`](/f1-manager-2024/runtime/) in each one.
+Each view is its own page with its own JavaScript. Swofty Core starts in each one, and calls each addon's [`load(std)`](/f1-manager-2024/runtime/) in each one.
 
 ```text
 Frontend.html          the main menu: new career, load, options. The SWOFTY button and the home panel are here.
@@ -91,7 +91,7 @@ Legal.html             the legal screen
 
 ## The files
 
-The launcher ships Swofty Std and its loader in `cores/f1_manager_24/` in its [install folder](/guide/installation#the-install-folder), next to `bin/`. In a source checkout it is `games/f1_manager_24/core/`.
+The launcher ships Swofty Std and Swofty Core in `cores/f1_manager_24/` in its [install folder](/guide/installation#the-install-folder), next to `bin/`. In a source checkout it is `games/f1_manager_24/core/`.
 
 ```text
 cores/f1_manager_24/

@@ -51,7 +51,7 @@ The comments are for this page; `swofty.json` is plain JSON.
 - **`entry`**: the entry module, as a path under `UIGameface/`, which is the same as its path under `ui/`. It must be under `swofty/`. Without it, Swofty Std starts `swofty/addons/<id>/main.js` when the addon has that file. An addon with no entry has no JavaScript. See [load(std)](/f1-manager-2024/runtime/).
 - **`options`**: still read. Each entry becomes an [`option`](/f1-manager-2024/registries/option) record with its `id` as the key.
 - **`icon`**: a png in the addon folder. Optional.
-- **`category`**: what the addon is for, one of F1 25's [categories](/reference/addons/manifest#category): `seasons`, `tracks`, `cars`, `helmets`, `shaders`, `career`, `ai`, `performance` or `utility`. The Library groups and filters by it. Without one, a `track` addon is under Tracks, a `database` one under Career and a `ui` one under Utility. Optional.
+- **`category`**: what the addon is for, one of F1 25's [categories](/reference/addons/manifest#category): `seasons`, `tracks`, `cars`, `helmets`, `shaders`, `career`, `ai`, `performance` or `utility`. The Library groups and filters by it. Discover for F1 Manager 2024 lists **Seasons**, **Tracks**, **Cars**, **Helmets**, **Career** and **Utility**, and hides a category with no addons. Without one, a `track` addon is under Tracks, a `database` one under Career and a `ui` one under Utility. Optional.
 - **`native`**: the [native capabilities](/f1-manager-2024/std/native) the addon uses, such as `["track.slots"]`. Most addons have none.
 - **`requires`**: other addons that must be installed, as `[{ "id", "version" }]`, the same as [F1 25's `requires`](/reference/addons/manifest#requires-conflicts-load-after). Optional.
 

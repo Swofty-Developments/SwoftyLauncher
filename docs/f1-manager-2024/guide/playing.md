@@ -57,7 +57,7 @@ swofty games                                                     # every game, w
 
 ## Addon Browser
 
-**Discover** is the Addon Browser for F1 Manager 2024: the same browser as F1 25, listing the addons published for F1 Manager 2024. **Install** puts an addon in the Library and turns it on.
+**Discover** is the Addon Browser for F1 Manager 2024: the same browser as F1 25, listing the addons published for F1 Manager 2024. **Install** puts an addon in the Library and turns it on. Its categories are **Seasons**, **Tracks**, **Cars**, **Helmets**, **Career** and **Utility**.
 
 Published for F1 Manager 2024:
 
@@ -240,7 +240,7 @@ It is a page like the game's **Settings**, with a tab for each page along the to
 - **Addons**: every addon that is on, with its version and author, and its options as the game's own check boxes, steppers and sliders. A change applies at once in every screen and is saved with the Library's settings, so the next start keeps it. An addon that failed shows its error.
 - **Tracks**: every custom track and the slot it takes.
 - A page for each addon that adds one.
-- **About**: the versions of Swofty Std, its loader Swofty Core and the launcher that built the session.
+- **About**: the versions of Swofty Std, the in-game core Swofty Core and the launcher that built the session.
 - **Log**: Swofty Std's log.
 
 **LB** and **RB**, **Q** and **E**, or a click switch tabs. Up and down move through the rows, and left, right or **A** change the focused option. **B** or **Esc** goes back, to the options menu when it opened from there.
