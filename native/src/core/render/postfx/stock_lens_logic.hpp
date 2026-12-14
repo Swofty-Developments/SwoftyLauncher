@@ -3,6 +3,7 @@
 #include "core/render/stock_lens.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,29 @@ namespace render::postfx {
 
 constexpr uint32_t STOCK_LENS_VIEWS =
     (1u << COCKPIT) | (1u << TCAM) | (1u << TCAM_OFFSET) | (1u << NOSE) | (1u << NOSE_ALT) | (1u << WING);
+
+constexpr uint32_t stock_effect_bit(StockEffect target) { return 1u << static_cast<uint32_t>(target); }
+
+// Pipeline writers serialize through their existing lock. Stock draw hooks
+// read the camera serial and the ready targets together without taking it.
+class StockLensSnapshot {
+public:
+    void publish(uint32_t serial, uint32_t targets)
+    {
+        const uint64_t next = targets ? (uint64_t(serial) << 32) | targets : 0;
+        if (state.load(std::memory_order_relaxed) != next)
+            state.store(next, std::memory_order_release);
+    }
+
+    bool allows(StockEffect target, uint32_t serial, bool valid) const
+    {
+        const uint64_t ready = state.load(std::memory_order_acquire);
+        return valid && uint32_t(ready >> 32) == serial && (uint32_t(ready) & stock_effect_bit(target));
+    }
+
+private:
+    std::atomic<uint64_t> state{0};
+};
 
 class StockLensRequests {
     struct Request {
@@ -28,6 +52,19 @@ class StockLensRequests {
     }
 
 public:
+    bool empty() const { return requests.empty(); }
+
+    bool forget_recording(const std::string &addon, const std::string &pass)
+    {
+        bool changed = false;
+        for (auto &request : requests)
+            if (request.addon == addon && request.pass == pass && request.ready) {
+                request.ready = false;
+                changed = true;
+            }
+        return changed;
+    }
+
     void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target = StockEffect::lens_waterdrops)
     {
         auto it = find(requests, addon, pass, target);

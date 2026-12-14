@@ -76,5 +76,27 @@ int main()
     requests.set("first", "lens", false, dry);
     assert(eligible(13, 9, cockpit, COCKPIT));
     assert(!requests.eligible("first", "lens", 13, 9, offset, TCAM_OFFSET, 0, true, dry));
+    // Clearing the payload retires readiness for the same pass's requests
+    // only. A later non-empty upload must be recorded to qualify again.
+    requests.set("first", "lens", true, dry);
+    requests.recorded("first", "lens", 13, 9);
+    requests.recorded("first", "other", 13, 9);
+    assert(!requests.forget_recording("unrelated", "lens"));
+    assert(requests.forget_recording("first", "lens"));
+    assert(!requests.forget_recording("first", "lens"));
+    assert(!eligible(13, 9, cockpit, COCKPIT));
+    assert(!requests.eligible("first", "lens", 13, 9, offset, TCAM_OFFSET, 0, true, dry));
+    assert(requests.eligible("first", "other", 13, 9, cockpit, COCKPIT, 0, true));
+
+    StockLensSnapshot snapshot;
+    const auto water = render::StockEffect::lens_waterdrops;
+    assert(!snapshot.allows(water, 9, true));
+    snapshot.publish(9, stock_effect_bit(water) | stock_effect_bit(dry));
+    assert(snapshot.allows(water, 9, true) && snapshot.allows(dry, 9, true));
+    assert(!snapshot.allows(water, 10, true) && !snapshot.allows(water, 9, false));
+    snapshot.publish(9, stock_effect_bit(dry));
+    assert(!snapshot.allows(water, 9, true) && snapshot.allows(dry, 9, true));
+    snapshot.publish(9, 0);
+    assert(!snapshot.allows(dry, 9, true));
     puts("Stock lens suppression policy passed.");
 }

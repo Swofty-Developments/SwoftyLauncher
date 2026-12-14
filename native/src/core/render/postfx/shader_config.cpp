@@ -239,7 +239,7 @@ void ShaderConfig::install_plan(postfx::Plan next)
     for (auto &sl : pipeline.recorder.slots)
         sl.passes = 0;
     if (pipeline.frame.heap && !pipeline.frame.fit_frame()) {
-        pipeline.broken = true;
+        pipeline.mark_broken();
         swofty::log("[shaders] the textures of the new config could not be made; post-processing is off");
     }
 }

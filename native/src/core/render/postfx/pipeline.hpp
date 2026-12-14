@@ -35,6 +35,7 @@ public:
     GpuContext gpu;
     PassRecorder recorder{*this};
     StockLensRequests stock_lens;
+    StockLensSnapshot stock_lens_snapshot;
     FrameTextures frame{*this};
     RetireQueue retired;
     FrameReport report;
@@ -56,6 +57,8 @@ public:
 
     void setup();
     bool killed_now();
+    void mark_broken();
+    void publish_stock_lens();
     void retire(std::vector<IUnknown *> objects);
     void on_present(IDXGISwapChain3 *sc, const d3d12::Swapchain *known, void *caller);
     void game_frame(const void *was, ULONGLONG now);
