@@ -5,6 +5,7 @@ define([], function () {
     var TOPIC_DECISION = "racecontrol.decision";
     var TOPIC_FIA = "racecontrol.fia";
     var TOPIC_COMMAND = "racecontrol.command";
+    var TOPIC_PROPOSAL = "racecontrol.proposal";
     var REASONS = [
         { id: "contact", label: "Contact" },
         { id: "track_limits", label: "Track limits" },
@@ -65,8 +66,10 @@ define([], function () {
         return body;
     }
 
-    function decisionBody(report, car, choice, extra, text) {
+    function decisionBody(report, car, choice, extra, text, pick) {
         var body = { report: report === undefined ? null : report, car: car, decision: choice };
+        if (pick && pick.race !== undefined && pick.race !== null) body.race = pick.race;
+        if (pick && pick.driver !== undefined && pick.driver !== null) body.driver = pick.driver;
         if (choice === "time_penalty") body.seconds = Math.max(1, Math.min(300, Math.round(extra || 0)));
         if (choice === "position_drop") body.grid_places = Math.max(1, Math.min(22, Math.round(extra || 0)));
         if (choice === "lap_deleted") body.lap = Math.max(1, Math.min(200, Math.round(extra || 0)));
@@ -161,8 +164,9 @@ define([], function () {
         var doc = opts.document || (typeof document !== "undefined" ? document : null);
         var host = opts.host !== false;
         var send = opts.send || function () { return Promise.resolve(null); };
+        var read = opts.read || null;
         var note = notifier();
-        var state = { queue: [], ledger: {}, sessionSecond: 0, panel: null, stewards: null, phase: "idle" };
+        var state = { queue: [], ledger: {}, sessionSecond: 0, panel: null, stewards: null, phase: "idle", proposals: [], pick: null, entrants: null, strikes: {} };
         var api = {
             queue: function () { return state.queue; },
             counts: function () { return queueCounts(state.queue); },
@@ -173,16 +177,33 @@ define([], function () {
                     if (host) note.show({ kind: "fia", title: "Incident reported", body: "A report is waiting for the stewards.", ttl_ms: 6000 });
                 } else if (topic === TOPIC_FIA) {
                     note.show({ kind: "fia", title: "FIA", body: body.text, ttl_ms: 9000 });
+                } else if (topic === TOPIC_PROPOSAL) {
+                    state.proposals.push(Object.assign({ sender: sender }, body));
+                    if (host) note.show({ kind: "fia", title: "Stewards", body: body.text || "A penalty is proposed.", ttl_ms: 9000 });
                 } else if (topic === TOPIC_DECISION) {
+                    if (body.decision === "lap_deleted" && body.driver !== undefined && body.strikes !== undefined)
+                        state.strikes[String(body.driver)] = body.strikes;
                     note.show({ kind: "fia", title: "Stewards' decision", body: decisionText(body), ttl_ms: 9000 });
                 }
             },
-            decide: function (key, decision, seconds, text) {
+            decide: function (key, decision, seconds, text, pick) {
                 state.queue = queueDecide(state.queue, key, decision);
                 var car = null;
                 state.queue.forEach(function (r) { if (r.id === key.id && r.sender === key.sender) car = r.car; });
-                var body = decisionBody(key.id, car, decision, seconds, text);
+                var body = decisionBody(key.id, car, decision, seconds, text, pick);
                 return send(TOPIC_DECISION, body, key.sender);
+            },
+            entrants: function () {
+                if (!read) return Promise.resolve({ race: null, entries: [] });
+                return Promise.resolve(read("racecontrol.entrants", {})).then(function (reply) {
+                    state.entrants = reply && reply.entries ? reply : { race: null, entries: [] };
+                    return state.entrants;
+                }, function () { return { race: null, entries: [] }; });
+            },
+            cachedEntrants: function () { return state.entrants || { race: null, entries: [] }; },
+            towerMarker: function (driver) {
+                var n = state.strikes[String(driver)] || 0;
+                return n ? { driver: driver, strikes: n, label: n + (n === 1 ? " track-limits strike" : " track-limits strikes") } : null;
             },
             command: function (command, args) {
                 var body = { car: args && args.car !== undefined ? args.car : -1, command: command, args: (args && args.args) || {} };
@@ -226,6 +247,59 @@ define([], function () {
             row.appendChild(button(doc, "DRS off", function () { api.command("drs", { args: { enabled: false } }); }));
             panel.appendChild(row);
             panel.appendChild(el(doc, "div", "row", "Reports: " + counts.pending + " pending, " + counts.decided + " decided"));
+            renderStewards(panel);
+        }
+
+        function renderStewards(panel) {
+            var entrants = api.cachedEntrants();
+            panel.appendChild(el(doc, "h3", "", "Stewards"));
+            var pick = el(doc, "select", "pick");
+            pick.appendChild(el(doc, "option", "", "Choose a driver"));
+            entrants.entries.forEach(function (e) {
+                var o = el(doc, "option", "", e.name + " (car " + (e.car === null ? "-" : e.car) + ")");
+                o.value = String(e.driver);
+                pick.appendChild(o);
+            });
+            panel.appendChild(pick);
+            state.pick = pick;
+            if (state.proposals.length) {
+                panel.appendChild(el(doc, "h3", "", "Proposed"));
+                state.proposals.forEach(function (p) {
+                    var line = el(doc, "div", "row", p.text || "Penalty proposed");
+                    line.appendChild(button(doc, "Confirm 5 s", function () {
+                        api.decide({ id: p.id || 0, sender: p.sender || "" }, "time_penalty", 5, "",
+                            { race: p.race, driver: p.driver });
+                        state.proposals = state.proposals.filter(function (x) { return x !== p; });
+                        api.render();
+                    }));
+                    line.appendChild(button(doc, "Dismiss", function () {
+                        state.proposals = state.proposals.filter(function (x) { return x !== p; });
+                        api.render();
+                    }, true));
+                    panel.appendChild(line);
+                });
+            }
+            var marked = Object.keys(state.strikes);
+            if (marked.length) {
+                panel.appendChild(el(doc, "h3", "", "Track limits"));
+                marked.forEach(function (d) {
+                    var m = api.towerMarker(Number(d));
+                    if (m) panel.appendChild(el(doc, "div", "row", m.label));
+                });
+            }
+            state.queue.forEach(function (r) {
+                var row = el(doc, "div", "row", "Car " + r.car + " lap " + (r.lap || "-") + ": " + (r.kind || "report"));
+                DECISIONS.forEach(function (d) {
+                    row.appendChild(button(doc, d.label, function () {
+                        var chosen = state.pick && state.pick.value ? Number(state.pick.value) : null;
+                        if (chosen === null || isNaN(chosen)) return;
+                        var extra = d.seconds ? 5 : d.places ? 3 : d.lap ? r.lap : undefined;
+                        api.decide({ id: r.id, sender: r.sender }, d.id, extra, "", { race: entrants.race, driver: chosen });
+                        api.render();
+                    }));
+                });
+                panel.appendChild(row);
+            });
         }
 
         if (doc && host) renderHost();

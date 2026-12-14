@@ -61,3 +61,33 @@ test("the panel falls back to no-op when the notification API is missing", () =>
     assert.deepEqual(plain(api.counts()), { pending: 0, decided: 0 });
     api.receive(rc.TOPICS.fia, { text: "Safety car" }, 1);
 });
+
+test("a decision names the race and driver it rules on, and the entry list is read from the room", async () => {
+    const sent = [];
+    const reads = [];
+    const panel = rc.mount({}, {
+        host: false,
+        send: (topic, body) => { sent.push({ topic, body }); return Promise.resolve(null); },
+        read: (name, body) => { reads.push(name); return Promise.resolve({ race: 3, entries: [{ driver: 101, name: "Max Vale", team: 1, seat: 1, car: 1 }] }); },
+    });
+    const list = await panel.entrants();
+    assert.deepEqual(reads, ["racecontrol.entrants"]);
+    assert.equal(list.race, 3);
+    assert.equal(panel.cachedEntrants().entries[0].name, "Max Vale");
+    panel.receive("racecontrol.report", { id: 4, car: 1, other_car: 2, lap: 9, kind: "track_limits", sim_second: 300 }, "ari");
+    panel.decide({ id: 4, sender: "ari" }, "time_penalty", 5, "", { race: 3, driver: 101 });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].topic, "racecontrol.decision");
+    assert.equal(sent[0].body.race, 3);
+    assert.equal(sent[0].body.driver, 101);
+    assert.equal(sent[0].body.seconds, 5);
+});
+
+test("a track-limits strike count from a lap deletion marks the driver's tower row", () => {
+    const panel = rc.mount({}, { host: true, send: () => Promise.resolve(null), read: () => Promise.resolve(null) });
+    assert.equal(panel.towerMarker(101), null);
+    panel.receive("racecontrol.decision", { car: 1, decision: "lap_deleted", race: 2, driver: 101, lap: 4, strikes: 2 }, "Jo");
+    assert.equal(panel.towerMarker(101).strikes, 2);
+    assert.equal(panel.towerMarker(101).label, "2 track-limits strikes");
+    assert.equal(panel.towerMarker(202), null);
+});

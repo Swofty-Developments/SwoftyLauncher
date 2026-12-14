@@ -647,6 +647,7 @@ define(["./racecontrol"], function (RC) {
         if (self.socket) {
             self.socket.on("state", function (doc) { self.take(doc, true); });
             self.socket.on("notice", function (n) { self.notice(n); });
+            self.socket.on("topic", function (t) { self.topic(t); });
             self.socket.call("state", {}).then(function (reply) {
                 if (reply && reply.status === "ok")
                     self.take(reply.result, true);
@@ -685,6 +686,9 @@ define(["./racecontrol"], function (RC) {
         this.noteDay(doc.live);
         if (pushed)
             this.pushed = Date.now();
+        var topics = Array.isArray(doc.topics) ? doc.topics : [];
+        for (var k = 0; k < topics.length; k++)
+            this.topic(topics[k]);
         var list = doc.live && Array.isArray(doc.live.notices) ? doc.live.notices : [];
         for (var i = 0; i < list.length; i++)
             this.notice(list[i]);
@@ -738,6 +742,14 @@ define(["./racecontrol"], function (RC) {
                 self.picked[car + ":" + command] = args.value;
             return ok;
         });
+    };
+
+    Client.prototype.topic = function (t) {
+        if (!t || t.id === undefined || !this.topicIds || this.topicIds[t.id])
+            return;
+        this.topicIds[t.id] = true;
+        if (this.rc)
+            this.rc.receive(t.topic, t.body || {}, t.from || "");
     };
 
     Client.prototype.notice = function (n) {
@@ -1339,7 +1351,8 @@ define(["./racecontrol"], function (RC) {
             client = new Client(std);
             Page = build(std);
             wire(std);
-            RC.mount(std, { host: false, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
+            client.topicIds = {};
+            client.rc = RC.mount(std, { host: false, read: function (name, body) { return client && client.socket && std.native.available ? client.socket.call(name, body || {}) : Promise.resolve(null); }, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
             if (std.game && typeof std.game.require === "function")
                 std.game.require(TEAM_LOGO_MODULE).then(function (m) {
                     if (client && m && m.TeamLogoSmall)
