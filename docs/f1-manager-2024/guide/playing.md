@@ -65,9 +65,9 @@ swofty games                                                     # every game, w
 
 1. The build goes in `$DATA/games/f1_manager_24/build/`: one pak set, `zzzz_swofty_P`, with Swofty Std, every addon's interface files, the resolved records and the merged database, plus each pak addon's own files. With every addon off, it still has Swofty Std's [startup intro](/f1-manager-2024/registries/movie#the-swofty-startup-intro).
 2. The files go in the game's own `Saved/Paks` folder, outside the game folder. The game loads paks from there over its own. Only files that changed are written.
-3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton, and Play asks for `-dx12`: the game runs on D3D12 through vkd3d-proton. A Steam launch option of your own that picks how the game draws, such as `-dx11` or `-vulkan`, stays, and Play adds nothing. On Windows, a copy Steam didn't install, such as the Epic Games Store's, starts `F1Manager24.exe` itself.
+3. A copy Steam installed starts through Steam: `steam -applaunch 2591280`. On Linux, Steam runs it under Proton, and Play asks for `-dx12`: the game runs on D3D12 through vkd3d-proton. A Steam launch option of your own that picks how the game draws, such as `-dx11` or `-vulkan`, stays, and Play adds nothing. A copy the Epic Games Launcher installed (Windows) or Heroic installed (Linux, found through Legendary's `installed.json`) starts through that store: Play opens the store's launch link, `com.epicgames.launcher://apps/…?action=launch&silent=true` for Epic or `heroic://launch?appName=…&runner=legendary` for Heroic, with `-dx12` on Linux. The store sometimes starts the game a second time when its first start ended before the sign-in reached it. The launcher follows the game across that restart, for up to 30 seconds, as one session. On Windows, a copy no store reports starts `F1Manager24.exe` itself.
 
-Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up. A first start can take minutes: Steam's install script, Proton setting up its prefix, the game's activation and its shader compiles. Play waits 300 seconds, and up to 900 while Steam is still starting the game:
+With a Steam copy, Play starts Steam when it's closed, unless **Start Steam automatically** is off. The play bar shows **Waiting for Steam to start F1 Manager 2024…** until the game is up (**Waiting for the Epic Games Launcher…** or **Waiting for Heroic…** on those copies). A first start can take minutes: Steam's install script, Proton setting up its prefix, the game's activation and its shader compiles. Play waits 300 seconds, and up to 900 while Steam is still starting the game:
 
 ```text
 Steam is still starting F1 Manager 2024 after 300 s; waiting for it up to 900 s
@@ -130,7 +130,7 @@ keep …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (placed 
 start steam -applaunch 2591280 -dx12 (…/.steam/steam)
 ```
 
-On Linux, F1 Manager 2024 only starts through Steam: `play --direct` stops with `on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct`.
+On Linux, F1 Manager 2024 only starts through Steam or Heroic: `play --direct` stops with `on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct`, and a copy neither installed stops with `on Linux F1 Manager 2024 starts through Steam or Heroic, which run it under Proton or Wine, and this copy isn't one Steam installed with Steam's program here or one Heroic installed`.
 
 ## The files stay
 
@@ -261,7 +261,7 @@ Play won't start the game while the build would leave out part of an addon that 
 the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: example.weekend-box: registry/records.json: nope corner is left out: this launcher doesn't know the nope registry. Turn off Weekend Box in the Library to play without it.
 ```
 
-The Library shows the same lines above the list and in the Swofty Core's panel, under **Play won't start the game until this is fixed**. Turn the addon off, or install a version made for this launcher. Play names five problems at most, and `build/built.json` lists them all. A movie that is left out doesn't stop Play: the log has a `warning:` line for it.
+The Library shows the same lines above the list and in the Swofty Core's panel, under **Play won't start the game until this is fixed**. Turn the addon off, or install a version made for this launcher. Play names five problems at most, and `build/built.json` lists them all. A movie that is left out doesn't stop Play: the log has a `warning:` line for it. So does a track with an id of its own on a game build without `track.slots`, such as Epic 1.10.0: the log has one `tracks left out, not available on this game build` line, and the game starts without it. See [Native capabilities](/f1-manager-2024/std/native#builds).
 
 `Swofty Std's schemas folder … is missing, so the build would leave the addons' records out` means the launcher's own files are incomplete. No addon causes it: reinstall the launcher.
 

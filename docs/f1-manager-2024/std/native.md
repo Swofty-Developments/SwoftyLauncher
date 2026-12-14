@@ -19,10 +19,10 @@ An addon lists the capabilities it uses in `swofty.json`:
 | Capability | What it does |
 |---|---|
 | [`track.slots`](#track-slots) | Adds track ids past the game's own, for tracks with an id of their own |
+| `track.ai_base` | Has the game's AI read a base track's tables for a track with an id of its own. Armed whenever `track.slots` adds a track |
+| [`career.looks`](/f1-manager-2024/registries/car-look) | Sets a car look on the game's objects |
 
 A name this launcher doesn't know is left out: `yourname.tracks asks for the native capability "race.read", which this launcher doesn't know; it is left out`.
-
-An addon with `native` shows **Native game access** on its row in the Library: `Native game access (track.slots): places files in the game folder`.
 
 <!-- TODO(docs): STD-native.md (std 1.1, accepted 2026-12-12) has seven more capabilities in the core's list (packages/core/src/games/f1_manager_24/native.rs CAPABILITIES): game, career.live, career.humans, career.flow, race.read, race.control, race.puppet, and std.native in the JS std. None has run in the game yet and std.native isn't in feat: one section each once proven. -->
 
@@ -45,12 +45,26 @@ The launcher ships them in `native/f1_manager_24/` in its [install folder](/guid
 
 With no addon asking, Play takes them out again, and so does [**Remove addon files**](/f1-manager-2024/guide/playing#remove-addon-files). Swofty Std native does nothing unless `arm.json` names the exe it runs in, so the files stay harmless between sessions, and the game started from Steam's library has the same capabilities.
 
-- **Steam only.** Swofty Std native knows Steam's F1 Manager 2024, version 1.11.0. On any other exe every capability is unavailable, and Play warns: `the game's exe (…) is not Steam 1.11.0, the one build Swofty Std native knows; every native capability will be unavailable: build`.
-- **Linux.** Proton loads its own `version.dll` unless told otherwise. Play first sets the game's Steam launch option `WINEDLLOVERRIDES="version=n,b" %command%`. Steam restarts once if it is running.
+- **Builds.** Swofty Std native knows each build of the game by its exe. A build is a store and a version, and each has its own capabilities, so an addon's capability is available on one build and not on another. On an exe it doesn't know, every capability is unavailable and the game starts as it is. Play never refuses a start for it, and says which:
+
+```text
+the game's exe (e1bee7f15ce2) is not a build Swofty Std native knows (Steam 1.11.0, Epic 1.10.0); every native capability will be unavailable: build
+native on Epic 1.10.0: race.read will answer unavailable, its rows aren't all found on this build yet
+```
+- **Linux.** For a copy Steam installed, Proton loads its own `version.dll` unless told otherwise. Play first sets the game's Steam launch option `WINEDLLOVERRIDES="version=n,b" %command%`. Steam restarts once if it is running. A copy Heroic starts gets no launch option from Play.
 - **Another mod's `version.dll`.** The launcher never replaces it: `warning: native capabilities are off: … in the game's exe folder belongs to another mod, and the launcher never replaces another mod's files`.
 - **The community multiplayer mod.** While it is installed, every capability is unavailable.
 
 Swofty Std native writes `native.log` in the launcher's session folder for a start from Play, and in `Saved/Swofty/` otherwise. [Send Logs](/f1-manager-2024/guide/playing#send-logs) takes them.
+
+## Builds
+
+| Build | Available |
+|---|---|
+| Steam 1.11.0 | `game`, `career.live`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base` |
+| Epic 1.10.0 | `game`, `career.looks`, `track.ai_base` |
+
+`track.slots` isn't on Epic 1.10.0, so a track with an id of its own is left out there (see [`track.slots`](#track-slots)). Play still starts the game. The current Epic build is added to Swofty Std native through its port tool, and the table gains a row then.
 
 <!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, the foreign version.dll line), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
 
@@ -73,6 +87,12 @@ INFO core: track.slots: ok; tracks 31 on
 ```
 
 Otherwise the tracks stay out, and the **SWOFTY** menu's **Tracks** page says `new track, id 31 (off: needs Swofty Std native's track.slots)`.
+
+On a build without `track.slots`, such as Epic 1.10.0, Play leaves every track with an id of its own out of the build and writes one log line. It doesn't refuse or warn:
+
+```text
+tracks left out, not available on this game build: Jerez (pajko.f1m-jerez, id 36): track.slots isn't available on Epic 1.10.0 yet, and the game can't take a track id of its own without it
+```
 
 At Play, without an addon on that lists `track.slots`: `tracks past the game's stock ids (Swofty31) need the native capability track.slots, which no addon on asks for; the game won't know them`. Two tracks with one id, or one name, leave the game's list stock: `track.slots is left stock: two tracks have the id 31`.
 
