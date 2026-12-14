@@ -320,11 +320,49 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
     })
 }
 
+/// A historical lineup replaces the drivers in the fresh save. Follow the current contract for each
+/// race seat, keeping relationship history for returning pairs. Only called in the new career transaction.
+pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
+    if !exists(conn, "main", "Staff_RaceEngineerDriverAssignments")? {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "CREATE TEMP TABLE _season_pairs AS
+         WITH seats AS (
+           SELECT c.TeamID, c.PosInTeam,
+                  min(CASE WHEN g.StaffType = 0 THEN c.StaffID END) AS driver,
+                  min(CASE WHEN g.StaffType = 2 THEN c.StaffID END) AS engineer
+           FROM main.Staff_Contracts c JOIN main.Staff_GameData g USING (StaffID)
+           WHERE c.ContractType = 0 AND c.TeamID BETWEEN 1 AND 10 AND c.PosInTeam IN (1, 2)
+           GROUP BY c.TeamID, c.PosInTeam
+           HAVING sum(g.StaffType = 0) = 1 AND sum(g.StaffType = 2) = 1
+         )
+         SELECT driver, engineer FROM seats
+         WHERE driver IN (SELECT driver FROM seats GROUP BY driver HAVING count(*) = 1)
+           AND engineer IN (SELECT engineer FROM seats GROUP BY engineer HAVING count(*) = 1);
+         UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 0
+         WHERE IsCurrentAssignment = 1 AND (DriverID IN (SELECT driver FROM _season_pairs)
+            OR RaceEngineerID IN (SELECT engineer FROM _season_pairs))
+           AND (DriverID, RaceEngineerID) NOT IN (SELECT driver, engineer FROM _season_pairs);
+         UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 1
+         WHERE IsCurrentAssignment IS NOT 1
+           AND (DriverID, RaceEngineerID) IN (SELECT driver, engineer FROM _season_pairs);
+         INSERT INTO main.Staff_RaceEngineerDriverAssignments
+           (DriverID, RaceEngineerID, DaysTogether, RelationshipLevel, IsCurrentAssignment)
+         SELECT driver, engineer, 0, 0, 1 FROM _season_pairs
+         WHERE NOT EXISTS (SELECT 1 FROM main.Staff_RaceEngineerDriverAssignments a
+                           WHERE a.DriverID = driver AND a.RaceEngineerID = engineer);
+         DROP TABLE temp._season_pairs;",
+    )
+    .map_err(sql)
+}
+
 fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, created: &str) -> Result<()> {
     chassis(conn)?;
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
     }
+    race_engineers(conn)?;
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year)?;
