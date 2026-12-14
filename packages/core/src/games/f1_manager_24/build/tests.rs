@@ -2693,6 +2693,8 @@ fn a_pak_addon_with_no_list_still_mounts_every_set() {
     assert_eq!(mounted(&built).len(), 4);
 }
 
+const OTHER: &str = "F1Manager24/Content/Other/Thing.uasset";
+
 fn mod_container(t: &Tree, addon: &str, set: &str, packages: &[(&str, Vec<u8>, StoreEntry)]) {
     let mut writer = swofty_formats::unreal::iostore::ContainerWriter::new(set);
     for (path, data, store) in packages {
@@ -2733,7 +2735,10 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
         &t,
         "a.more-action",
         "RaceMod",
-        &[(volta::PACKAGE, fixture_package(&modded_db), mods_store.clone())],
+        &[
+            (volta::PACKAGE, fixture_package(&modded_db), mods_store.clone()),
+            (OTHER, fixture_package(&modded_db), mods_store.clone()),
+        ],
     );
     t.addon("b.records", "ui".into(), Value::Null);
     record_file(
@@ -2772,6 +2777,32 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
             .any(|l| l.starts_with("built over the pak addons' own: ") && l.contains("Volta.uasset")),
         "{:?}",
         built.lines
+    );
+
+    let placed = built
+        .files
+        .iter()
+        .find(|f| f.name == "zzzz_swofty_1_a.more-action_P.utoc")
+        .unwrap();
+    let kept = Container::open(&placed.src, None).unwrap();
+    assert!(
+        kept.file(volta::PACKAGE).is_none(),
+        "the set is placed without the package the build writes"
+    );
+    assert!(kept.file(OTHER).is_some(), "and keeps its other packages");
+    assert_eq!(
+        kept.store_entry(swofty_formats::unreal::iostore::package_id("/Game/Other/Thing"))
+            .unwrap()
+            .unwrap(),
+        mods_store
+    );
+    assert!(
+        built
+            .files
+            .iter()
+            .any(|f| f.name == "zzzz_swofty_1_a.more-action_P.pak"),
+        "{:?}",
+        built.files
     );
 
     let alone = {

@@ -605,9 +605,14 @@ pub fn build(
         src,
     }));
 
-    let (placed, lines) = paks::placed(&on);
+    let rewritten: Vec<String> = match dir.join(format!("{GENERATED}.utoc")).is_file() {
+        true => packages.iter().map(|p| p.path.clone()).collect(),
+        false => Vec::new(),
+    };
+    let (placed, lines, warnings) = paks::placed(&on, dir, &rewritten);
     built.files.extend(placed);
     built.lines.extend(lines);
+    built.warnings.extend(warnings);
     let layers = layered.used();
     if !layers.is_empty() {
         built
