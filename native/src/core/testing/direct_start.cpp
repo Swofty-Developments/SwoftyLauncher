@@ -454,8 +454,8 @@ void test_equal_performance()
     void *store = slot && runtime::readable(reinterpret_cast<void *>(slot), 8) ? *reinterpret_cast<void **>(slot) : nullptr;
     void *option = nullptr;
     int before = -1;
-    if (!find || !store || runtime::options_store::find(find, store, "car_performance_state", option) !=
-                               runtime::options_store::Found::ok) {
+    if (!find || !store ||
+        runtime::options_store::find(find, store, "car_performance_state", option) != runtime::options_store::Found::ok) {
         swofty::log("[direct] equal performance: no car_performance_state option in the options store");
         return;
     }
