@@ -212,8 +212,7 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
-    /// The newest career save of the copy in `game_dir` when it names tracks with an id of their own that this copy
-    /// can't load, which crashes the game at start; the F1 Manager page offers to move it aside.
+    /// The newest career save of the copy in `game_dir` when it names tracks this copy can't load, which crashes the game at start; the F1 Manager page offers to move it aside.
     fn career_unloadable(&self, _root: &Path, _game_dir: &Path) -> Option<UnloadableCareer> {
         None
     }
@@ -624,6 +623,8 @@ pub struct UnloadableCareer {
     pub career: String,
     /// The tracks, each as `Name (id)`.
     pub tracks: Vec<String>,
+    /// The copy can't take tracks of an id of their own, so an addon's tracks need the Steam copy.
+    pub needs_steam: bool,
 }
 
 /// A career save moved into the launcher's backups, which can be put back.
