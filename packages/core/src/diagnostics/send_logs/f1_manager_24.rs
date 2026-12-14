@@ -83,6 +83,16 @@ impl F1Manager24 {
         !self.sessions.is_empty() || self.store.dir.is_dir()
     }
 
+    /// Whether the newest F1 Manager 2024 session started after the newest F1 25 session in `f1`, newest first.
+    /// Both are named after their start time in UTC.
+    pub(super) fn played_last(&self, f1: &[PathBuf]) -> bool {
+        match (self.sessions.first(), f1.first()) {
+            (Some(f1m), Some(f1)) => file_name(f1m) > file_name(f1),
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
     /// The copy Play uses, else the one the launcher last placed files in.
     fn game_dir(&self) -> Option<PathBuf> {
         self.copy

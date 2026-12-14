@@ -3702,6 +3702,56 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
 }
 
 #[test]
+fn an_f1_manager_24_crash_played_last_keeps_its_minidump_when_f1_25_logs_fill_the_budget() {
+    let root = tmp("f1m-dump-first");
+    let (store, game) = fake_data(&root);
+    put(
+        &store.root.join("sessions/20261020-090000/loader.log"),
+        String::from_utf8(vec![b'a'; 3 << 20]).unwrap(),
+    );
+    let f1m = store.root.join("games/f1_manager_24");
+    let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
+    put(&copy_dir.join("F1Manager24.exe"), "MZ");
+    put(
+        &f1m.join("sessions/20261214-111817/session.json"),
+        serde_json::to_string(
+            &json!({"launcher": "1.12.0", "game_dir": copy_dir, "started": 1, "addons": [], "applied": []}),
+        )
+        .unwrap(),
+    );
+    let saved = root
+        .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
+    put(
+        &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
+        "<FGenericCrashContext><ErrorMessage>Unhandled Exception</ErrorMessage></FGenericCrashContext>",
+    );
+    put(
+        &saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"),
+        noise(300_000, 9),
+    );
+    let mut found = report(&game);
+    found.f1_manager_24 = Some(crate::games::Found {
+        game: crate::game::GameId::F1Manager24,
+        dir: copy_dir,
+        store: Some(crate::game::StoreId::Steam { app_id: 2_591_280 }),
+        build_id: Some(777),
+    });
+    let limits = Limits {
+        file: FILE_CAP,
+        total: 1 << 20,
+    };
+    let bundle = Bundle::collect_with(&store, &found, limits, "x");
+    let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
+    if cfg!(not(windows)) {
+        assert!(
+            names.contains(&"f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".to_string()),
+            "{names:?}"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn bundles_the_notes_of_refused_multiplayer_uploads_and_never_their_saves() {
     let root = tmp("f1m-rejected");
     let (store, game) = fake_data(&root);
