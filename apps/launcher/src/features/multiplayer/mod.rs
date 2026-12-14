@@ -5,6 +5,7 @@ mod career_edits;
 mod career_set;
 mod coop;
 mod fix;
+mod live_room;
 mod manager;
 mod manager_born;
 mod manager_page;
