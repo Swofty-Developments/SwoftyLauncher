@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::dates;
 use super::routes::{Career, Place};
-use super::shift::{DAYS, delta_table, rewrite};
+use super::shift::{DAYS, delta_table, races, rewrite};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
 use crate::games::f1_manager_24::build::careers::stamp;
@@ -902,4 +902,83 @@ fn an_epic_only_install_gives_the_bridge_its_copy_and_its_save_folder() {
     let saves = career.saves_for(career.game_dir_in(&probe)).unwrap();
     assert!(saves.ends_with("SaveGames"));
     assert!(crate::games::f1_manager_24::saved_dir(&game).is_some_and(|s| saves.starts_with(s)));
+}
+
+fn race_children_fixture(d: &Dir) -> Connection {
+    let make = |name: &str, rows: &str| {
+        let p = d.0.join(name);
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(&format!(
+            "CREATE TABLE Races (RaceID INTEGER PRIMARY KEY AUTOINCREMENT, SeasonID INTEGER NOT NULL, Day INTEGER NOT NULL DEFAULT 0, \
+             TrackID INTEGER NOT NULL, State INTEGER NOT NULL DEFAULT 0, RainPractice INTEGER DEFAULT 0, TemperaturePractice INTEGER DEFAULT 0, \
+             WeatherStatePractice INTEGER DEFAULT 0, RainQualifying INTEGER DEFAULT 0, TemperatureQualifying INTEGER DEFAULT 0, \
+             WeatherStateQualifying INTEGER DEFAULT 0, RainRace INTEGER DEFAULT 0, TemperatureRace INTEGER DEFAULT 0, \
+             WeatherStateRace INTEGER DEFAULT 0, WeekendType INTEGER NOT NULL DEFAULT 0);\
+             CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, WeekOfYear INTEGER, StartingWeekDay INTEGER, Disabled INTEGER, \
+             WeekendType INTEGER, TemperatureMin REAL, TemperatureMax REAL);\
+             CREATE TABLE Races_Results (Season INTEGER NOT NULL, RaceID INTEGER NOT NULL, FinishingPos INTEGER NOT NULL, \
+             PRIMARY KEY (Season, RaceID, FinishingPos), FOREIGN KEY (RaceID) REFERENCES Races (RaceID) ON DELETE CASCADE);\
+             CREATE TABLE Races_QualifyingResults (SeasonID INTEGER, RaceID INTEGER, Pos INTEGER, FOREIGN KEY (RaceID) REFERENCES Races);\
+             CREATE TABLE Other (RaceID INTEGER, FOREIGN KEY (RaceID) REFERENCES Races_Templates (TrackID));\
+             {rows}"
+        ))
+        .unwrap();
+        p
+    };
+    let templates = "INSERT INTO Races_Templates VALUES (2, 1, 0, 0, 0, 10.0, 20.0), (3, 5, 0, 0, 0, 10.0, 20.0);";
+    let v = make("v.db", templates);
+    let s = make("s.db", templates);
+    let mut rows = String::from(templates);
+    rows.push_str(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2019, 43000, 2), (2020, 44110, 38), (2024, 45400, 2);",
+    );
+    for pos in 1..=20 {
+        rows.push_str(&format!(
+            "INSERT INTO Races_Results VALUES (2020, 2, {pos}); INSERT INTO Races_Results VALUES (2019, 1, {pos});"
+        ));
+    }
+    rows.push_str("INSERT INTO Races_QualifyingResults VALUES (2020, 2, 1), (2019, 1, 1);INSERT INTO Other VALUES (2);");
+    let m = make("m.db", &rows);
+    let c = Connection::open(&m).unwrap();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()]).unwrap();
+    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()]).unwrap();
+    c
+}
+
+fn violations(c: &Connection) -> i64 {
+    c.prepare("PRAGMA main.foreign_key_check")
+        .unwrap()
+        .query_map([], |_| Ok(()))
+        .unwrap()
+        .count() as i64
+}
+
+#[test]
+fn a_shift_to_2020_drops_the_results_of_the_race_it_removes() {
+    let d = Dir::new("children-2020");
+    let c = race_children_fixture(&d);
+    delta_table(&c, "Races_Results").unwrap();
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 20);
+    races(&c, 2024, 2020, 44928).unwrap();
+    assert_eq!(violations(&c), 0);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE TrackID = 38"), 0);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 0);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults WHERE RaceID = 2"), 0);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 1"), 20);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults WHERE RaceID = 1"), 1);
+    assert_eq!(q(&c, "SELECT count(*) FROM Other"), 1);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE SeasonID = 2020"), 2);
+}
+
+#[test]
+fn a_shift_to_2021_keeps_the_2020_race_and_its_results() {
+    let d = Dir::new("children-2021");
+    let c = race_children_fixture(&d);
+    delta_table(&c, "Races_Results").unwrap();
+    races(&c, 2024, 2021, 44928).unwrap();
+    assert_eq!(violations(&c), 0);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE TrackID = 38 AND SeasonID = 2020"), 1);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 20);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults"), 2);
 }
