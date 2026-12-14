@@ -154,6 +154,29 @@ impl Game {
     }
 }
 
+/// The stand-ins the build makes and the log line for those it leaves out: when `own_ids_off` says the game can't have
+/// ids of its own, no stand-in can be armed either.
+pub fn standins_to_build(
+    standins: &[apply::StandIn],
+    own_ids_off: Option<&str>,
+) -> (Vec<apply::StandIn>, Option<String>) {
+    match own_ids_off {
+        Some(why) if !standins.is_empty() => (
+            Vec::new(),
+            Some(format!(
+                "stand-ins left out, not available on this game build: {}: {why}",
+                standins
+                    .iter()
+                    .map(|s| format!("{} (id {})", s.name, s.id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        ),
+        Some(_) => (Vec::new(), None),
+        None => (standins.to_vec(), None),
+    }
+}
+
 /// What the launcher brings to a build: the std lib's folder, the registries' schemas and the appliers of the
 /// build-time registries.
 #[derive(Default)]
@@ -473,8 +496,10 @@ pub fn build(
     }
 
     let work = dir.join("work");
+    let (seed, left_out) = standins_to_build(&standins, std_lib.own_ids_off.as_deref());
+    built.lines.extend(left_out);
     let mut out = apply::Out {
-        standins: standins.clone(),
+        standins: seed,
         ..apply::Out::default()
     };
     let cx = apply::Ctx {

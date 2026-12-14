@@ -2487,6 +2487,7 @@ fn stand_ins_get_data_entries_and_no_level_and_leave_every_stock_entry_as_it_is(
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out {
         standins: vec![
@@ -2560,6 +2561,7 @@ fn own_id_tracks_are_left_out_with_one_line_when_the_native_loader_cannot_take_t
     let left: Vec<&String> = out.lines.iter().filter(|l| l.contains("left out")).collect();
     assert_eq!(left.len(), 1, "{:?}", out.lines);
     assert!(left[0].contains("Slot 29 Test") && left[0].contains("isn't supported by the native loader"));
+}
 
 /// A stand-in's entries are copied from the table a pak addon mounts (`F1M_MOREACTION_UTOC`, as above), through the
 /// same stock the build gives the tracks, and the mod's own entries stay as it made them.
@@ -2582,6 +2584,7 @@ fn stand_ins_copy_the_table_a_pak_addon_mounts_and_keep_its_entries() {
             resolved: &resolved,
             work: &dir.0,
             culture: None,
+            own_ids_off: None,
         };
         let mut out = Out {
             standins: vec![StandIn {
