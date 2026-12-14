@@ -7,6 +7,8 @@
 mod grant;
 mod host;
 pub mod launch;
+mod page;
+pub mod report;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -21,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
+pub use page::{Day, Gate, LivePage, Notice, PageMember, Race, Seat};
 pub use session::{START_GRACE, play_own, play_room_set};
 
 use crate::online::modules::library::{Hooks, Library};
@@ -647,17 +650,15 @@ pub enum Link {
 }
 
 /// What the room's watcher says now.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Live {
     /// None while no watcher runs.
     pub link: Option<Link>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub online: BTreeMap<String, bool>,
-    /// A sync is running or asked for.
-    pub busy: bool,
-    /// How many syncs the watcher ran, so a page sees a new one.
-    pub syncs: u64,
+    /// The live room's state for this player, while a live session runs.
+    pub live: Option<LivePage>,
 }
 
 /// Which launcher flow a room from a link opens.
@@ -953,9 +954,14 @@ impl Client {
         self.read("trade.drivers", json!({ "with": with }))
     }
 
-    /// Asks the room's watcher for a sync now.
-    pub fn want(&self) -> Result<(), String> {
-        self.call("live.want", Value::Null).map(drop)
+    /// Reports this computer's live-ready check for the room, the launcher's `live.report`.
+    pub fn live_report(&self, here: &Here, report: &report::Report) -> Result<(), String> {
+        self.call("live.report", json!({ "here": here, "live": report })).map(drop)
+    }
+
+    /// The host's advance without `member`: the days, or the session start, go on without them.
+    pub fn live_without(&self, member: &str) -> Result<(), String> {
+        self.call("live.without", json!({ "member": member })).map(drop)
     }
 
     /// Gets the room ready before the launcher starts the game for it in the copy `game_dir`: the room's save synced
