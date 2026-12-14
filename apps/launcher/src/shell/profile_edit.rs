@@ -47,7 +47,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if on && self.games.side().is_some_and(|s| s.needs_steam.iter().any(|a| a == id)) {
+        if on
+            && self
+                .games
+                .side()
+                .is_some_and(|s| s.needs_steam.iter().any(|a| a == id))
+        {
             window.notify(
                 Notification::error(tr(
                     "Its tracks need the Steam copy of the game; this copy can't load them.",
