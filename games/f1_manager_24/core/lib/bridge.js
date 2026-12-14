@@ -4,7 +4,7 @@
 // the same. One poll at a time, once a second, through the core's loopback queue (lib/http.js) like every POST; a poll
 // the queue drops is tried again a second later, a save still waiting when the same option changes again gives way to
 // the newer one, and a reply that started before a newer local change is dropped.
-define(["require", "exports", "./http"], function (require, exports, http) {
+define(["require", "exports", "./http", "./quiet"], function (require, exports, http, quiet) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -53,7 +53,7 @@ define(["require", "exports", "./http"], function (require, exports, http) {
     function poll() {
         if (!url)
             return;
-        if (busy)
+        if (busy || quiet.gate("the options poll"))
             return schedule(POLL_MS);
         busy = true;
         const started = generation;

@@ -2,7 +2,7 @@
 // the game's own components, in the look of the Scenario Mode selection and the team select, plus the "Building your
 // season" overlay and the start flow around the stock career creation. With no career type in the registry nothing
 // here is installed and New Career is stock. Stock pictures are referenced by the game's own paths at runtime.
-define(["require", "exports", "./log", "./game", "./style", "../std/strings", "../std/career"], function (require, exports, log, game, style, strings, career) {
+define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/strings", "../std/career"], function (require, exports, log, quiet, game, style, strings, career) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -568,6 +568,8 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                 slotWatch = null;
                 return;
             }
+            if (quiet.gate("the slot watch"))
+                return;
             const names = career.slotNames();
             for (const slot of names) {
                 if (!career.cached(slot))
