@@ -32,6 +32,10 @@ inline constexpr size_t MAX_WRITES = 64;
 // weak pointer (8 bytes) before it.
 inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 48, SOFT_PTR_PATH = 16, NAMES_SIZE = 16, TARGET_MAX = 32;
 inline constexpr int64_t CHECK_MS = 100, SLOW_CHECK_MS = 500, SLOW_PASS_US = 2000, PENDING_TIMEOUT_MS = 120000;
+// The "cars" gate of a set: only CarActor-derived objects block the write, except instances of exactly CAR_EXEMPT (the
+// menu's placed cutscene cars). Wheels and the material controller do not block; no gate means every live instance of a
+// written class blocks.
+inline constexpr const char *GATE_CARS = "cars", *CAR_BASE = "CarActor", *CAR_EXEMPT = "CutsceneCar_C";
 } // namespace looks
 
 class Looks {
@@ -46,6 +50,7 @@ public:
     // first count of zero, expires after PENDING_TIMEOUT_MS. now_ms is any steady clock.
     void tick(int64_t now_ms);
     bool pending() const { return pending_; }
+    void on_session(std::function<bool()> f) { session_ = std::move(f); }
     void on_log(std::function<void(const std::string &)> f) { log_ = std::move(f); }
     // Puts the stock values back (a no-op when nothing is applied). Always runs, also with live instances: a restore
     // only changes what the next spawn reads.
@@ -78,10 +83,20 @@ private:
         std::string stock_name, stock_class, stock_path;
     };
 
-    static Status parse(const swofty::json::Value &in, std::vector<Write> *out);
+    struct Census {
+        std::map<std::string, size_t> tally;
+        size_t live = 0, blocking = 0, exempt = 0;
+        std::vector<std::string> blockers;
+        std::vector<std::pair<uintptr_t, int32_t>> exempt_objects;
+    };
+
+    static Status parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars);
     bool dying(uintptr_t obj, int32_t index) const;
-    size_t count_alive(const std::vector<Write> &writes, std::string *names) const;
-    Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, std::string *result);
+    Census census(const std::vector<Write> &writes, bool gate_cars) const;
+    std::string census_text(const Census &c) const;
+    std::string cutscene_readback(const Census &c, const std::vector<Write> &writes) const;
+    bool in_session() const { return session_ && session_(); }
+    Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, std::string *result);
     void drop(const std::string &why);
     void note(const std::string &line) const;
     bool call(uintptr_t object, uintptr_t function, std::vector<uint8_t> &params);
@@ -112,7 +127,9 @@ private:
     std::vector<Write> pending_writes_;
     int64_t check_ms_ = looks::CHECK_MS, last_pass_us_ = 0, pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
     size_t min_alive_ = 0;
+    bool gate_cars_ = false, pending_gate_ = false;
     std::function<void(const std::string &)> log_;
+    std::function<bool()> session_;
 };
 
 } // namespace f1m

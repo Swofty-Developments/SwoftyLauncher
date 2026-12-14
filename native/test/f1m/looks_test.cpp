@@ -43,6 +43,7 @@ struct World final : Platform {
     std::map<std::string, std::function<void()>> on_load;
     uintptr_t conv = 0, conv_cdo = 0, load = 0, load_cdo = 0;
     int fail_write_at = -1, writes = 0, calls = 0;
+    std::vector<std::pair<uintptr_t, size_t>> written;
     bool break_load = false;
 
     uintptr_t alloc(size_t n)
@@ -71,7 +72,21 @@ struct World final : Platform {
         if (!mapped(at, n) || writes++ == fail_write_at)
             return false;
         std::memcpy(reinterpret_cast<void *>(at), in, n);
+        written.emplace_back(at, n);
         return true;
+    }
+    bool touched_instance() const
+    {
+        for (uintptr_t o : items) {
+            uint32_t flags = 0;
+            std::memcpy(&flags, reinterpret_cast<const void *>(o + ue::OBJ_FLAGS), 4);
+            if (flags & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE))
+                continue;
+            for (const auto &[at, n] : written)
+                if (at < o + 0x200 && at + n > o)
+                    return true;
+        }
+        return false;
     }
     bool call(uintptr_t fn, uintptr_t obj, uintptr_t func, uintptr_t parms, uintptr_t *ret) override;
     bool try_lock(uintptr_t) override { return true; }
@@ -303,6 +318,13 @@ std::string set_json(const std::string &extra = {})
            "{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\",\"asset\":\"" + CAR + "\"}," +
            "{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\",\"asset\":\"" + MAT + "\"}," +
            "{\"class\":\"BP_WheelFront_A_Right_C\",\"property\":\"MaterialData\",\"asset\":\"" + WHEEL + "\"}" + extra + "]}";
+}
+
+std::string gated_json()
+{
+    std::string j = set_json();
+    j.replace(1, 0, "\"gate\":\"cars\",");
+    return j;
 }
 
 void writes_and_restore()
@@ -801,6 +823,166 @@ void failed_apply_at_zero_is_failed()
     expect(log.count("pending: failed") == 1 && log.count("expired") == 0, "one line says it failed");
 }
 
+struct GateScene {
+    Scene s;
+    uintptr_t cutscene, mystery;
+    GateScene()
+    {
+        cutscene = s.w.cls("CutsceneCar_C", s.car_actor);
+        mystery = s.w.cls("MysteryCar_C", s.car_actor);
+        uintptr_t c = s.w.cdo(cutscene);
+        s.w.set<uint32_t>(c + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+        s.w.set<uint32_t>(c + 0x108, s.w.name("DA_CarDataAsset"));
+    }
+    void cutscenes(int n, const char *name = "CutsceneCar_0")
+    {
+        for (int i = 0; i < n; i++) {
+            uintptr_t o = s.w.object(cutscene, name);
+            s.w.set<uint32_t>(o + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+            s.w.set<uint32_t>(o + 0x108, s.w.name("DA_CarDataAsset"));
+        }
+    }
+};
+
+void gate_only_cutscene_cars()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    g.cutscenes(5);
+    s.w.object(s.controller_bp, "BP_CarMaterialController_C_3");
+    s.w.object(s.wheel_bp, "BP_WheelFront_A_Right_C_9");
+    Status st = l.apply(gated_json(), &out);
+    expect(st.ok() && l.applied() && !l.pending() && !s.stock(),
+           "only CutsceneCar_C cars (and wheels, a controller) alive: the set applies at once: " + text(st));
+    expect(!s.w.touched_instance(), "no write touched a live instance");
+    expect(has(out, "\"gate\":\"cars\"") &&
+               has(out, "CutsceneCar_0.CarDataAssetObject=/Game/Cars/DA_CarDataAsset.DA_CarDataAsset"),
+           "the result reads back the live cutscene cars (still stock): " + out);
+    expect(log.count("census before write: blocking 0, exempt 5") == 1 &&
+               log.count("census after write: blocking 0, exempt 5") == 1,
+           "a census before and after the write, five same-named cars counted as five");
+    expect(log.count("BP_BaseCar2022_Actor_C=0") == 2 && log.count("CutsceneCar_C=5") == 2 && log.count("UICar_C=0") == 2,
+           "per-class tallies with untruncated names, zero race cars");
+    expect(has(l.status_json(), "\"gate\":\"cars\"") && has(l.status_json(), "\"state\":\"applied\""), "status shows the gate");
+    l.restore(&out);
+    std::string status = l.status_json();
+    expect(s.stock() && has(status, "\"state\":\"none\"") && has(status, "\"gate\":\"\"") && has(status, "\"stock\":true"),
+           "the restore leaves state none and stock: " + status);
+}
+
+void gate_refuses_other_cars()
+{
+    {
+        GateScene g;
+        Looks l = g.s.make();
+        std::string out;
+        g.cutscenes(5);
+        g.s.w.object(g.s.bp_car, "BP_BaseCar2022_Actor_C_0");
+        expect(l.apply(gated_json(), &out).ok() && l.pending() && g.s.stock() && g.s.w.writes == 0 && has(out, "\"alive\":1"),
+               "one race car among the cutscene cars: pending, nothing written: " + out);
+        for (int64_t t = 0; t < 4000; t += 500)
+            l.tick(t);
+        expect(l.pending() && g.s.stock() && g.s.w.writes == 0, "and it stays that way");
+    }
+    {
+        GateScene g;
+        Looks l = g.s.make();
+        std::string out;
+        g.s.w.object(g.s.ui_car, "UICar_C_1");
+        expect(l.apply(gated_json(), &out).ok() && l.pending() && g.s.w.writes == 0, "a UICar race preview refuses");
+    }
+    {
+        GateScene g;
+        Looks l = g.s.make();
+        std::string out;
+        g.s.w.object(g.mystery, "MysteryCar_0");
+        expect(l.apply(gated_json(), &out).ok() && l.pending() && g.s.w.writes == 0, "an unknown CarActor class refuses");
+    }
+    {
+        GateScene g;
+        Looks l = g.s.make();
+        std::string out;
+        g.s.w.object(g.s.w.cls("CutsceneCar_C_2", g.s.car_actor), "X_0");
+        g.s.w.object(g.s.w.cls("XCutsceneCar_C", g.s.car_actor), "X_1");
+        expect(l.apply(gated_json(), &out).ok() && l.pending() && has(out, "\"alive\":2"),
+               "the exemption is an exact class name, no pattern: " + out);
+    }
+}
+
+void gate_dying_and_counts()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    uintptr_t cut = s.w.object(g.cutscene, "CutsceneCar_0");
+    for (int i = 0; i < 4; i++)
+        s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_0");
+    l.apply(gated_json(), &out);
+    l.tick(500);
+    expect(l.pending() && has(l.status_json(), "\"min_alive\":5"), "five same-named race cars count as five: " + l.status_json());
+    s.w.item_flags(cut, 1u << 29);
+    l.tick(1000);
+    expect(l.pending() && has(l.status_json(), "\"min_alive\":5"), "a dying cutscene car changes nothing");
+    for (uintptr_t o : s.w.items) {
+        uint32_t f = 0;
+        std::memcpy(&f, reinterpret_cast<void *>(o + ue::OBJ_FLAGS), 4);
+        if (!(f & 0x30) && s.w.get<uintptr_t>(o + ue::OBJ_CLASS) == s.bp_car)
+            s.w.set<uint32_t>(o + ue::OBJ_FLAGS, ue::RF_BEGIN_DESTROYED);
+    }
+    (void)car;
+    l.tick(1500);
+    expect(l.applied() && !s.w.touched_instance(), "every race car dying: the set applies at the tick, instances untouched");
+}
+
+void gate_default_unchanged_and_refusals()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    std::string out;
+    g.cutscenes(2);
+    s.w.object(s.wheel_bp, "BP_WheelFront_A_Right_C_9");
+    expect(l.apply(set_json(), &out).ok() && l.pending() && has(out, "\"alive\":3") && s.w.writes == 0,
+           "without the gate every live instance of a written class blocks, cutscene cars and wheels included: " + out);
+    expect(l.apply("{\"set\":\"x\",\"gate\":\"pattern*\",\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAssetObject\","
+                   "\"asset\":\"" +
+                       std::string(CAR) + "\"}]}",
+                   &out)
+                   .code == Code::refused,
+           "an unknown gate is refused");
+}
+
+void gate_session_and_failed_write()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    bool session = true;
+    l.on_session([&] { return session; });
+    std::string out;
+    g.cutscenes(2);
+    expect(l.apply(gated_json(), &out).ok() && l.pending() && s.w.writes == 0 && has(out, "\"session\":true"),
+           "a loaded session world blocks: " + out);
+    l.tick(500);
+    expect(l.pending() && s.stock(), "still blocked at the tick");
+    session = false;
+    l.tick(1000);
+    expect(l.applied() && !s.stock(), "applies at the first tick after the session is gone");
+    l.restore(&out);
+    GateScene f;
+    Looks m = f.s.make();
+    f.s.w.fail_write_at = 2;
+    f.cutscenes(1);
+    Status st = m.apply(gated_json(), &out);
+    expect(st.code == Code::failed && f.s.stock() && !m.applied(), "a write that does not read back is rolled back: " + text(st));
+}
+
 void failures_leave_stock()
 {
     Scene s;
@@ -947,6 +1129,11 @@ int main()
     destroyed_cars_do_not_count();
     census_logs_pass_time();
     failed_apply_at_zero_is_failed();
+    gate_only_cutscene_cars();
+    gate_refuses_other_cars();
+    gate_dying_and_counts();
+    gate_default_unchanged_and_refusals();
+    gate_session_and_failed_write();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

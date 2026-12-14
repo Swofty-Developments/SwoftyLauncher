@@ -130,13 +130,19 @@ std::string soft_text(const Reflection &r, const uint8_t *names)
 
 } // namespace
 
-Status Looks::parse(const swofty::json::Value &in, std::vector<Write> *out)
+Status Looks::parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars)
 {
     const auto *list = in["writes"].if_array();
     if (!in.is_object() || !list || list->empty() || list->size() > looks::MAX_WRITES || !in["set"].is_string())
         return Status::refused(
             "a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
             std::to_string(looks::MAX_WRITES) + " writes");
+    *gate_cars = false;
+    if (!in["gate"].is_null()) {
+        if (!in["gate"].is_string() || in["gate"].as_string() != looks::GATE_CARS)
+            return Status::refused(std::string("a set's gate is \"") + looks::GATE_CARS + "\" or absent");
+        *gate_cars = true;
+    }
     for (const auto &w : *list) {
         Write x{std::string(w["class"].as_string()), std::string(w["property"].as_string()), std::string(w["asset"].as_string()),
                 std::string(w["class_asset"].as_string()), w["exact"].as_bool()};
@@ -156,33 +162,90 @@ bool Looks::dying(uintptr_t obj, int32_t index) const
            (r_.item_flags(index) & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE | ue::ITEM_PENDING_KILL));
 }
 
-size_t Looks::count_alive(const std::vector<Write> &writes, std::string *names) const
+Looks::Census Looks::census(const std::vector<Write> &writes, bool gate_cars) const
 {
-    std::map<uintptr_t, bool> match;
-    std::set<std::string> found;
+    Census out;
+    struct Kind {
+        bool match = false, car = false, exempt = false;
+        std::string name;
+    };
+    std::map<uintptr_t, Kind> kinds;
     int32_t n = r_.count();
     for (int32_t i = 0; i < n; i++) {
         uintptr_t obj = r_.object(i);
         uintptr_t cls = r_.class_of(obj);
         if (!obj || !cls || (r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)) || dying(obj, i))
             continue;
-        auto it = match.find(cls);
-        if (it == match.end()) {
-            bool m = false;
+        auto it = kinds.find(cls);
+        if (it == kinds.end()) {
+            Kind k;
+            k.name = r_.object_name(cls);
             for (const auto &w : writes)
-                m = m || (w.exact ? r_.object_name(cls) == w.cls : r_.derives_from(cls, w.cls));
-            it = match.emplace(cls, m).first;
+                k.match = k.match || (w.exact ? k.name == w.cls : r_.derives_from(cls, w.cls));
+            k.car = r_.derives_from(cls, looks::CAR_BASE);
+            k.exempt = k.name == looks::CAR_EXEMPT;
+            it = kinds.emplace(cls, k).first;
         }
-        if (it->second)
-            found.insert(r_.object_name(obj) + " (" + r_.class_name(obj) + ")");
+        const Kind &k = it->second;
+        if (!k.match && !(gate_cars && k.car))
+            continue;
+        out.live++;
+        out.tally[k.name]++;
+        bool blocks = gate_cars ? (k.car && !k.exempt) : true;
+        if (gate_cars && k.exempt) {
+            out.exempt++;
+            out.exempt_objects.emplace_back(obj, i);
+        }
+        if (blocks) {
+            out.blocking++;
+            if (out.blockers.size() < 8)
+                out.blockers.push_back(r_.object_name(obj) + " (" + k.name + ")");
+        }
     }
-    if (names) {
-        int shown = 0;
-        for (const auto &a : found)
-            if (shown++ < 4)
-                *names += (names->empty() ? "" : ", ") + a;
+    if (gate_cars)
+        for (const char *name : {"BP_BaseCar2022_Actor_C", "UICar_C"})
+            out.tally.emplace(name, 0);
+    return out;
+}
+
+std::string Looks::census_text(const Census &c) const
+{
+    std::string classes;
+    for (const auto &[name, count] : c.tally)
+        classes += (classes.empty() ? "" : " ") + name + "=" + std::to_string(count);
+    std::string blockers;
+    for (const auto &b : c.blockers)
+        blockers += (blockers.empty() ? "" : ", ") + b;
+    return "blocking " + std::to_string(c.blocking) + ", exempt " + std::to_string(c.exempt) + ", classes {" + classes + "}" +
+           (blockers.empty() ? "" : ": " + blockers);
+}
+
+std::string Looks::cutscene_readback(const Census &c, const std::vector<Write> &writes) const
+{
+    std::string out;
+    for (const auto &[obj, index] : c.exempt_objects) {
+        uintptr_t cls = r_.class_of(obj);
+        for (const auto &w : writes) {
+            if (!(w.exact ? r_.object_name(cls) == w.cls : r_.derives_from(cls, w.cls)))
+                continue;
+            auto prop = r_.find_property(cls, w.property);
+            if (!prop || prop->size > looks::TARGET_MAX + 16)
+                continue;
+            uint8_t buf[looks::SOFT_PTR_SIZE] = {};
+            if (!p_.read(obj + prop->offset, buf, prop->size))
+                continue;
+            std::string value;
+            if (prop->type == "ObjectProperty" && prop->size == 8) {
+                uintptr_t ptr = 0;
+                std::memcpy(&ptr, buf, 8);
+                value = ptr ? path_name(r_, ptr) : "(empty)";
+            } else {
+                value = soft_text(r_, buf + (prop->type == "SoftObjectProperty" ? looks::SOFT_PTR_PATH : 0));
+            }
+            out += (out.empty() ? "" : "; ") + r_.object_name(obj) + "." + w.property + "=" + value;
+        }
     }
-    return found.size();
+    return out;
 }
 
 void Looks::note(const std::string &line) const
@@ -196,15 +259,16 @@ Status Looks::apply(std::string_view json, std::string *result)
     swofty::json::Error err;
     const swofty::json::Value in = swofty::json::parse(json, &err);
     std::vector<Write> writes;
-    Status st = parse(in, &writes);
+    bool gate = false;
+    Status st = parse(in, &writes, &gate);
     if (!st.ok())
         return st;
-    std::string names;
-    size_t alive = count_alive(writes, &names);
-    if (alive == 0) {
+    Census c = census(writes, gate);
+    bool session = in_session();
+    if (c.blocking == 0 && !session) {
         if (pending_)
             drop("replaced by an immediate set");
-        return apply_now(in, std::move(writes), result);
+        return apply_now(in, std::move(writes), gate, result);
     }
     if (pending_)
         drop("replaced by set " + std::string(in["set"].as_string()));
@@ -212,18 +276,21 @@ Status Looks::apply(std::string_view json, std::string *result)
     pending_json_ = std::string(json);
     pending_set_ = std::string(in["set"].as_string());
     pending_writes_ = std::move(writes);
+    pending_gate_ = gate;
     pending_at_ms_ = 0;
     last_check_ms_ = last_census_ms_ = 0;
     check_ms_ = looks::CHECK_MS;
-    min_alive_ = alive;
+    min_alive_ = c.blocking + (session ? 1 : 0);
     state_ = "pending";
     reason_.clear();
     swofty::json::Object o;
     o["pending"] = true;
     o["set"] = pending_set_;
-    o["alive"] = static_cast<int64_t>(alive);
+    o["alive"] = static_cast<int64_t>(c.blocking);
+    o["session"] = session;
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
-    note("set " + pending_set_ + " waits for no cars (" + std::to_string(alive) + " alive: " + names + ")");
+    note("set " + pending_set_ + " waits for no cars (gate " + (gate ? looks::GATE_CARS : "all") +
+         (session ? ", session loaded" : "") + "): " + census_text(c));
     return Status::good();
 }
 
@@ -248,9 +315,9 @@ void Looks::tick(int64_t now_ms)
     if (last_check_ms_ && now_ms - last_check_ms_ < check_ms_)
         return;
     last_check_ms_ = now_ms;
-    std::string names;
     const auto began = std::chrono::steady_clock::now();
-    size_t alive = count_alive(pending_writes_, &names);
+    Census cen = census(pending_writes_, pending_gate_);
+    size_t alive = cen.blocking + (in_session() ? 1 : 0);
     last_pass_us_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
     check_ms_ = last_pass_us_ > looks::SLOW_PASS_US ? looks::SLOW_CHECK_MS : looks::CHECK_MS;
     min_alive_ = std::min(min_alive_, alive);
@@ -262,7 +329,7 @@ void Looks::tick(int64_t now_ms)
         std::string set = pending_set_;
         pending_ = false;
         pending_json_.clear();
-        Status st = apply_now(in, std::move(writes), &result);
+        Status st = apply_now(in, std::move(writes), pending_gate_, &result);
         if (st.ok()) {
             state_ = "applied";
             reason_.clear();
@@ -277,7 +344,8 @@ void Looks::tick(int64_t now_ms)
     if (!last_census_ms_ || now_ms - last_census_ms_ >= 1000) {
         last_census_ms_ = now_ms;
         note("census: " + std::to_string(alive) + " alive (min " + std::to_string(min_alive_) + "), pass " +
-             std::to_string(last_pass_us_) + " us, check every " + std::to_string(check_ms_) + " ms: " + names);
+             std::to_string(last_pass_us_) + " us, check every " + std::to_string(check_ms_) + " ms, gate " +
+             (pending_gate_ ? looks::GATE_CARS : "all") + ": " + census_text(cen));
     }
     if (now_ms - pending_at_ms_ >= looks::PENDING_TIMEOUT_MS) {
         std::string set = pending_set_;
@@ -290,7 +358,7 @@ void Looks::tick(int64_t now_ms)
     }
 }
 
-Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes, std::string *result)
+Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, std::string *result)
 {
     conv_ = r_.find_function("KismetStringLibrary", "Conv_StringToName");
     conv_cdo_ = r_.find_object("KismetStringLibrary", "Default__KismetStringLibrary");
@@ -354,7 +422,6 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         return mask[cls] = m;
     };
     std::vector<Target> targets;
-    std::set<std::string> alive_names;
     int32_t n = r_.count();
     for (int32_t i = 0; i < n; i++) {
         uintptr_t obj = r_.object(i);
@@ -364,12 +431,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         uint64_t m = classmask(cls);
         if (!m)
             continue;
-        if (!(r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE))) {
-            if (dying(obj, i))
-                continue;
-            alive_names.insert(r_.object_name(obj) + " (" + r_.class_name(obj) + ")");
+        if (!(r_.object_flags(obj) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)))
             continue;
-        }
         for (size_t w = 0; w < writes.size(); w++) {
             if (!(m & (uint64_t(1) << w)))
                 continue;
@@ -388,14 +451,10 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             targets.push_back(t);
         }
     }
-    if (!alive_names.empty()) {
-        std::string names;
-        int shown = 0;
-        for (const auto &a : alive_names)
-            if (shown++ < 4)
-                names += (names.empty() ? "" : ", ") + a;
-        return Status::busy("a car or its parts is alive (" + std::to_string(alive_names.size()) + "): " + names);
-    }
+    Census before = census(writes, gate_cars);
+    if (before.blocking != 0 || in_session())
+        return Status::busy(std::string(in_session() ? "a race session is loaded; " : "") + "a car or its parts is alive (" +
+                            std::to_string(before.blocking) + "): " + census_text(before));
     for (size_t w = 0; w < writes.size(); w++)
         if (std::none_of(targets.begin(), targets.end(), [&](const Target &t) { return t.write == w; }))
             return Status::failed(writes[w].cls + " has no class default object in memory");
@@ -448,6 +507,11 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         }
     }
 
+    for (const auto &t : targets)
+        if (!(r_.object_flags(t.object) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)) || t.object != r_.object(t.index))
+            return Status::failed(t.cls + " is not a class default object or archetype any more: nothing is written");
+    note("census before write: " + census_text(before));
+
     size_t done = 0;
     bool bad = false;
     for (auto &t : targets) {
@@ -459,9 +523,9 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         done++;
     }
     if (bad) {
-        for (size_t i = 0; i < done; i++)
+        for (size_t i = 0; i <= done && i < targets.size(); i++)
             p_.write(targets[i].address, targets[i].stock, targets[i].size);
-        return Status::failed("a write did not read back; the " + std::to_string(done) + " before it are put back");
+        return Status::failed("a write did not read back; the " + std::to_string(done) + " before it and it are put back");
     }
     applied_ = true;
     state_ = "applied";
@@ -469,8 +533,15 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     set_ = std::string(in["set"].as_string());
     writes_ = std::move(writes);
     targets_ = std::move(targets);
+    gate_cars_ = gate_cars;
+    Census after = census(writes_, gate_cars);
+    std::string readback = cutscene_readback(after, writes_);
+    note("census after write: " + census_text(after));
+    note("cutscene car read-back: " + (readback.empty() ? std::string("(no live CutsceneCar_C)") : readback));
     swofty::json::Object o;
     o["set"] = set_;
+    o["gate"] = gate_cars ? looks::GATE_CARS : "all";
+    o["cutscene_readback"] = readback;
     o["writes"] = static_cast<int64_t>(writes_.size());
     o["targets"] = static_cast<int64_t>(targets_.size());
     o["restored_previous"] = restored_previous;
@@ -688,6 +759,7 @@ std::string Looks::status_json()
     swofty::json::Object o;
     o["applied"] = applied_;
     o["set"] = set_;
+    o["gate"] = applied_ ? (gate_cars_ ? looks::GATE_CARS : "all") : "";
     o["state"] = pending_ ? std::string("pending") : state_.empty() ? std::string("none") : state_;
     o["pending"] = pending_;
     if (pending_) {
