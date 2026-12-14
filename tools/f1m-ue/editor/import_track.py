@@ -319,7 +319,6 @@ def rename_slots(mesh):
         mi = slot.get_editor_property('material_interface')
         name = unreal.Name(str(mi.get_name()) if mi else f'slot_{k}')
         slot.set_editor_property('material_slot_name', name)
-        slot.set_editor_property('imported_material_slot_name', name)
     mesh.set_editor_property('static_materials', slots)
     now = [str(s.get_editor_property('material_slot_name')) for s in mesh.get_editor_property('static_materials')]
     if any('eaid' in n or '/' in n for n in now):
