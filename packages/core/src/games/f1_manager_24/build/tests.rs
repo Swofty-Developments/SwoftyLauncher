@@ -3058,3 +3058,91 @@ fn a_core_define_list_with_a_parameter_missing_is_caught() {
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(problems[0].contains("factory parameters"));
 }
+
+fn paks_dir_with(tag: &str, files: &[(&str, Vec<u8>)]) -> PathBuf {
+    let game = std::env::temp_dir().join(format!("swofty-f1m-paks-{tag}-{}", std::process::id()));
+    std::fs::remove_dir_all(&game).ok();
+    let dir = stock::paks_dir(&game);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, bytes) in files {
+        std::fs::write(dir.join(name), bytes).unwrap();
+    }
+    game
+}
+
+fn stock_set(name: &str) -> Vec<(String, Vec<u8>)> {
+    let mut w = swofty_formats::unreal::iostore::ContainerWriter::new(name);
+    w.add_file("F1Manager24/Content/Mods/Own.ubulk", b"stock bytes".to_vec())
+        .unwrap();
+    let (utoc, ucas) = w.to_bytes().unwrap();
+    vec![(format!("{name}.utoc"), utoc), (format!("{name}.ucas"), ucas)]
+}
+
+#[test]
+fn another_mods_broken_container_in_the_paks_folder_is_left_alone_and_the_stock_reads_stay_the_same() {
+    let mut files: Vec<(String, Vec<u8>)> = stock_set("pakchunk0-Windows");
+    files.push(("RRacingV3_1_P.utoc".into(), vec![7; 499]));
+    files.push(("RRacingV3_1_P.ucas".into(), vec![9; 64]));
+    files.push(("RRacingV3_1_P.pak".into(), vec![3; 10]));
+    let refs: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    let game = paks_dir_with("foreign", &refs);
+    let paks = Paks::new(&game);
+    assert_eq!(
+        paks.package("F1Manager24/Content/Mods/Own.ubulk").unwrap(),
+        b"stock bytes"
+    );
+    let notes = paks.notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains("RRacingV3_1_P.utoc") && notes[0].contains("left alone"),
+        "{notes:?}"
+    );
+    assert!(!paks.stamp().contains("RRacingV3_1_P"));
+    std::fs::remove_dir_all(&game).ok();
+}
+
+#[test]
+fn a_foreign_container_holding_a_stock_package_is_named_in_a_note_and_never_read() {
+    let mut files: Vec<(String, Vec<u8>)> = stock_set("pakchunk0-Windows");
+    let mut w = swofty_formats::unreal::iostore::ContainerWriter::new("Other_P");
+    w.add_file("F1Manager24/Content/Mods/Own.ubulk", b"other bytes".to_vec())
+        .unwrap();
+    let (utoc, ucas) = w.to_bytes().unwrap();
+    files.push(("Other_P.utoc".into(), utoc));
+    files.push(("Other_P.ucas".into(), ucas));
+    let refs: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    let game = paks_dir_with("override", &refs);
+    let paks = Paks::new(&game);
+    assert_eq!(
+        paks.package("F1Manager24/Content/Mods/Own.ubulk").unwrap(),
+        b"stock bytes"
+    );
+    let notes = paks.notes();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Other_P.utoc replaces 1 of the game's packages")),
+        "{notes:?}"
+    );
+    std::fs::remove_dir_all(&game).ok();
+}
+
+#[test]
+fn a_tampered_stock_container_is_still_refused() {
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("pakchunk0-Windows.utoc".into(), vec![7; 499]),
+        ("pakchunk0-Windows.ucas".into(), vec![9; 64]),
+    ];
+    files.extend(stock_set("pakchunk1-Windows"));
+    let refs: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+    let game = paks_dir_with("tampered", &refs);
+    let result = Paks::new(&game).package("F1Manager24/Content/Mods/Own.ubulk");
+    let err = result.expect_err("a tampered stock container must be refused");
+    assert!(matches!(err, crate::Error::Formats(_)), "{err:?}");
+    let text = err.to_string();
+    assert!(
+        text.contains("pakchunk0-Windows.utoc") && text.contains("bad magic at 0x0: expected an IoStore TOC"),
+        "{err:?}"
+    );
+    std::fs::remove_dir_all(&game).ok();
+}

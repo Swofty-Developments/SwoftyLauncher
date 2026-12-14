@@ -839,8 +839,16 @@ impl GameDef {
 
     /// The copy Play uses: the one picked in the game switcher while it is still found, else the first one found.
     pub fn play_copy(&self, config: &crate::session::Config) -> Option<Found> {
-        let found = self.find(&Probe::here(config));
-        detect::play_copy(&found, config.game_copies.get(self.info.id).map(PathBuf::as_path)).cloned()
+        self.play_copy_in(&Probe::here(config))
+    }
+
+    pub fn play_copy_in(&self, probe: &Probe<'_>) -> Option<Found> {
+        let found = self.find(probe);
+        detect::play_copy(
+            &found,
+            probe.config.game_copies.get(self.info.id).map(PathBuf::as_path),
+        )
+        .cloned()
     }
 }
 

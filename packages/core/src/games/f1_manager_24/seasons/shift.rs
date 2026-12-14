@@ -405,7 +405,40 @@ fn expertise(conn: &Connection) -> Result<()> {
     .map_err(sql)
 }
 
-fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<()> {
+fn drop_race_children(conn: &Connection, year: i64) -> Result<()> {
+    let mut links: Vec<(String, String)> = Vec::new();
+    for table in tables(conn, "main")? {
+        let found: Vec<(String, String)> = conn
+            .prepare(&format!("PRAGMA main.foreign_key_list({})", quote(&table)))
+            .and_then(|mut s| {
+                s.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(sql)?
+            .into_iter()
+            .filter(|(to, _, key)| to == "Races" && key.as_deref().is_none_or(|k| k == "RaceID"))
+            .map(|(_, from, _)| (table.clone(), from))
+            .collect();
+        links.extend(found);
+    }
+    for (table, column) in links {
+        conn.execute_batch(&format!(
+            "DELETE FROM main.{} WHERE {} IN (SELECT RaceID FROM main.Races WHERE SeasonID >= {year})",
+            quote(&table),
+            quote(&column)
+        ))
+        .map_err(sql)?;
+    }
+    Ok(())
+}
+
+pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<()> {
     let weather = WEATHER.join(", ");
     let pick = |c: &str, fallback: &str| format!("COALESCE(w.{c}, {fallback})");
     let mid = "(t.TemperatureMin + t.TemperatureMax) / 2";
@@ -422,6 +455,7 @@ fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<()> {
     ]
     .join(", ");
     let cols = format!("SeasonID, Day, TrackID, State, {weather}, WeekendType");
+    drop_race_children(conn, year)?;
     conn.execute_batch(&format!(
         "CREATE TEMP TABLE _w AS SELECT TrackID, {weather} FROM main.Races WHERE SeasonID = {base};\
          DELETE FROM main.Races WHERE SeasonID >= {year};\

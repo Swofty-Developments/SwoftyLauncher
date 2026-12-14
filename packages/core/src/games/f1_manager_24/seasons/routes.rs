@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::start::{self, Of};
+use crate::games::Probe;
 use crate::games::f1_manager_24::addons::Store;
 use crate::games::f1_manager_24::build::{self, BUILD_DIR};
-use crate::games::f1_manager_24::{play, saved_dir, saves, volta};
+use crate::games::f1_manager_24::{saved_dir, saves, volta};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pending {
@@ -88,19 +89,24 @@ impl Career {
         }
     }
 
-    fn game_dir() -> Option<PathBuf> {
-        crate::platform::steam::find_app(play::APP_ID).map(|g| g.dir)
+    fn game_dir(&self) -> Option<PathBuf> {
+        let config = crate::store::Store::new(&self.root).config();
+        self.game_dir_in(&Probe::here(&config))
+    }
+
+    pub(super) fn game_dir_in(&self, probe: &Probe<'_>) -> Option<PathBuf> {
+        super::super::DEF.play_copy_in(probe).map(|f| f.dir)
     }
 
     fn saves_dir(&self) -> Option<PathBuf> {
+        self.saves_for(self.game_dir())
+    }
+
+    pub(super) fn saves_for(&self, game_dir: Option<PathBuf>) -> Option<PathBuf> {
         self.here
             .saves
             .clone()
-            .or_else(|| {
-                Self::game_dir()
-                    .and_then(|g| saved_dir(&g))
-                    .map(|s| s.join("SaveGames"))
-            })
+            .or_else(|| game_dir.and_then(|g| saved_dir(&g)).map(|s| s.join("SaveGames")))
             .or_else(saves::folder)
     }
 
@@ -108,7 +114,8 @@ impl Career {
         match &self.here.volta {
             Some(p) => std::fs::read(p).map_err(crate::io_err(p)),
             None => volta::stock_db(
-                &Self::game_dir()
+                &self
+                    .game_dir()
                     .ok_or_else(|| crate::Error::Other("F1 Manager 2024 isn't installed here".into()))?,
             ),
         }

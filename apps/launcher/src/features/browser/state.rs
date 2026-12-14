@@ -210,13 +210,17 @@ impl Browser {
         super::filters::shelves(self.game, &self.addons)
     }
 
-    /// Whether a fetch, a star sync, a detail load or an install is running, whose answer comes back here.
+    /// Old responses must not land in another game or in a newer visit to this game.
+    pub(crate) fn leave_game(&mut self) {
+        self.feed.leave_game();
+        self.loading.clear();
+        self.profile_loading.clear();
+        self.asked.clear();
+    }
+
+    /// An install must finish against the library that started it. Reads can be abandoned.
     pub(crate) fn busy(&self) -> bool {
-        self.feed.fetching
-            || self.feed.syncing
-            || !self.working.is_empty()
-            || !self.loading.is_empty()
-            || !self.profile_loading.is_empty()
+        !self.working.is_empty()
             || self.batch.is_some()
             || self.queue.jobs().iter().any(|j| {
                 matches!(
@@ -384,6 +388,7 @@ pub(super) fn with_room_addons(addons: &mut Vec<Addon>, room: Vec<Addon>) {
 /// What fetching the catalog and syncing stars is doing, and what they did.
 #[derive(Default)]
 pub(crate) struct Feed {
+    pub(super) visit: Arc<()>,
     pub(super) fetching: bool,
     pub(super) checked: Option<Instant>,
     pub(super) fetched_at: Option<SystemTime>,
@@ -397,6 +402,22 @@ pub(crate) struct Feed {
 }
 
 impl Feed {
+    pub(super) fn visit(&self) -> Arc<()> {
+        self.visit.clone()
+    }
+
+    pub(super) fn current(&self, visit: &Arc<()>) -> bool {
+        Arc::ptr_eq(&self.visit, visit)
+    }
+
+    pub(super) fn leave_game(&mut self) {
+        self.visit = Arc::default();
+        self.fetching = false;
+        self.syncing = false;
+        self.sync_again = false;
+        self.checked = None;
+    }
+
     pub(super) fn begin_fetch(&mut self) -> bool {
         !std::mem::replace(&mut self.fetching, true)
     }
