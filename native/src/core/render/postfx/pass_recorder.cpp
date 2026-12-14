@@ -247,9 +247,9 @@ bool PassRecorder::record(const Where &w, int k)
         // Select passes and copy their data from the same snapshot.
         std::lock_guard<std::mutex> g(data_lock);
         live = pipeline.config.live_passes(v, &idle);
-        const bool load_depth_projection =
-            d3d12::depth_writer_active() &&
-            std::any_of(live.begin(), live.end(), [&](int i) { return pipeline.config.passes[size_t(i)].depth_projection; });
+        const bool load_depth_projection = d3d12::depth_writer_active() && std::any_of(live.begin(), live.end(), [&](int i) {
+                                               return pipeline.config.passes[size_t(i)].depth_projection;
+                                           });
         pack_data(s, live, data_offsets, data_sizes, depth_offsets, load_depth_projection);
     }
     // An upload allocation failure leaves no usable data for this frame.
