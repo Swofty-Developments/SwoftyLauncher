@@ -1046,6 +1046,13 @@ impl Multiplayer {
         let Some(ask) = m.game.due(session, needs.busy || needs.running) else {
             return;
         };
+        if !m
+            .game
+            .check_install(session, &ask, session.game_dir(), needs.game_dir)
+        {
+            cx.notify();
+            return;
+        }
         let (state, print) = (session.state(), session.host_print());
         if m.fix.waits(&state, print.as_ref(), &ask, Instant::now()) {
             return;
