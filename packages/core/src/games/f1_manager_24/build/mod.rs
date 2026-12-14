@@ -165,6 +165,8 @@ pub struct Std {
     pub warnings: Vec<String>,
     /// Why no build with this std lib can be trusted: its schemas folder is missing or unreadable.
     pub problems: Vec<String>,
+    /// Why the build leaves out tracks with an id of their own, when it must ([`super::native::own_ids_off`]).
+    pub own_ids_off: Option<String>,
 }
 
 impl Std {
@@ -187,6 +189,7 @@ impl Std {
             appliers: apply::appliers(),
             warnings,
             problems,
+            own_ids_off: None,
         }
     }
 
@@ -315,7 +318,18 @@ pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
         Some(super::home::Home::cached(root)),
         room_armed(game_dir, crate::catalog::now_secs()).is_some(),
     );
-    let mut built = run_with(root, game_dir, &source, &Std::find())?;
+    let dist = super::native::find_dist();
+    let mut std_lib = Std::find();
+    std_lib.own_ids_off = super::native::own_ids_off(&build_dir(root), game_dir, dist.as_deref());
+    let mut built = run_with(root, game_dir, &source, &std_lib)?;
+    if std_lib.own_ids_off.is_none() {
+        let mut slots = built.track_slots.clone();
+        slots.sort_by_key(|s| s.id);
+        if let Some(why) = super::native::track_slots_problem(&slots) {
+            std_lib.own_ids_off = Some(why);
+            built = run_with(root, game_dir, &source, &std_lib)?;
+        }
+    }
     let held = source.held();
     if !held.is_empty() {
         built.lines.push(format!(
@@ -323,12 +337,7 @@ pub fn run(root: &Path, game_dir: &Path) -> Result<Built> {
             held.join(", ")
         ));
     }
-    super::native::arm(
-        &build_dir(root),
-        game_dir,
-        super::native::find_dist().as_deref(),
-        &mut built,
-    )?;
+    super::native::arm(&build_dir(root), game_dir, dist.as_deref(), &mut built)?;
     Ok(built)
 }
 
@@ -385,6 +394,10 @@ pub fn build(
     let extra = match std_lib.problems.is_empty() {
         true => extra,
         false => format!("{extra}\nproblems {}", std_lib.problems.join("\n")),
+    };
+    let extra = match &std_lib.own_ids_off {
+        Some(why) => format!("{extra}\nown ids off {why}"),
+        None => extra,
     };
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
@@ -465,6 +478,7 @@ pub fn build(
         resolved: &resolved,
         work: &work,
         culture: game.culture.as_deref(),
+        own_ids_off: std_lib.own_ids_off.as_deref(),
     };
     for applier in &std_lib.appliers {
         applier.apply(resolved.of(applier.registry()), &cx, &mut out);

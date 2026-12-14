@@ -78,6 +78,7 @@ fn probe<'a>(config: &'a Config, steam_roots: &[PathBuf], epic: &[PathBuf]) -> P
         config,
         steam_roots: steam_roots.to_vec(),
         epic_manifests: epic.to_vec(),
+        legendary_installs: Vec::new(),
     }
 }
 
@@ -555,6 +556,12 @@ impl play::Host for FakeHost {
             .push(format!("applaunch {} {}", install.dir.display(), args.join(" ")));
         self.running = std::mem::take(&mut self.starts);
         self.launched = Some(std::time::Instant::now());
+        Ok(())
+    }
+
+    fn open_uri(&mut self, uri: &str) -> crate::Result<()> {
+        self.asked.push(format!("open {uri}"));
+        self.running = std::mem::take(&mut self.starts);
         Ok(())
     }
 
@@ -2239,4 +2246,283 @@ fn the_vanilla_profile_places_nothing_not_even_the_intro() {
         back.files.iter().map(|f| &f.name).collect::<Vec<_>>(),
         placed.files.iter().map(|f| &f.name).collect::<Vec<_>>()
     );
+}
+
+fn epic_app(ns: &str, item: &str, app: &str) -> crate::games::detect::EpicApp {
+    crate::games::detect::EpicApp {
+        dir: PathBuf::from("epic"),
+        namespace: ns.into(),
+        item: item.into(),
+        app: app.into(),
+    }
+}
+
+#[test]
+fn an_epic_copy_keeps_its_ids_and_starts_through_the_launcher_uri() {
+    let t = Tree::new("epic-ids");
+    let dir = t.0.join("Epic/F1Manager2024");
+    t.file("Epic/F1Manager2024/F1Manager24.exe", b"MZ");
+    let item = serde_json::json!({
+        "InstallLocation": dir,
+        "LaunchExecutable": "F1Manager24.exe",
+        "CatalogNamespace": "53ea1f0a585f4fbc9c8adc6b76af1165",
+        "CatalogItemId": "93bae60779234528837028190b8495ff",
+        "AppName": "03c9fe3b2869452ba8433ee7708a3e93",
+    });
+    t.file("Manifests/f1m.item", item.to_string().as_bytes());
+    let apps = crate::games::detect::epic_apps(&[t.0.join("Manifests")], "F1Manager24.exe");
+    assert_eq!(apps.len(), 1);
+    assert_eq!(
+        apps[0].launch_uri().unwrap(),
+        "com.epicgames.launcher://apps/53ea1f0a585f4fbc9c8adc6b76af1165%3A93bae60779234528837028190b8495ff%3A03c9fe3b2869452ba8433ee7708a3e93?action=launch&silent=true"
+    );
+    assert!(epic_app("", "b", "c").launch_uri().is_none());
+    assert!(epic_app("a&b", "b", "c").launch_uri().is_none());
+}
+
+#[test]
+fn an_epic_start_opens_the_launcher_uri_never_the_exe_and_follows_the_game() {
+    let t = Tree::new("epic-start");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let app = epic_app("ns", "item", "app");
+    let mut host = FakeHost {
+        starts: vec![play::Running {
+            pid: 9,
+            inner: true,
+            started: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+        }],
+        ..FakeHost::default()
+    };
+    let started = play::start_with(
+        &data,
+        &game,
+        &play::Route::Epic(app),
+        true,
+        &mut host,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        host.asked,
+        ["open com.epicgames.launcher://apps/ns%3Aitem%3Aapp?action=launch&silent=true"]
+    );
+    assert_eq!(started.pid(), 9);
+}
+
+#[test]
+fn a_heroic_start_opens_the_heroic_uri_with_the_dx12_argument_on_linux() {
+    let t = Tree::new("heroic-start");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let app = crate::games::heroic::HeroicApp {
+        app_name: "abc123".into(),
+        dir: game.clone(),
+        config_root: Some(t.0.join("heroic")),
+    };
+    let mut host = FakeHost {
+        starts: vec![play::Running {
+            pid: 9,
+            inner: true,
+            started: Some(std::time::SystemTime::now() + std::time::Duration::from_secs(1)),
+        }],
+        ..FakeHost::default()
+    };
+    play::start_with(
+        &data,
+        &game,
+        &play::Route::Heroic(app),
+        true,
+        &mut host,
+        &mut |_| {},
+    )
+    .unwrap();
+    let dx = if cfg!(target_os = "linux") {
+        "&arg=-dx12"
+    } else {
+        ""
+    };
+    assert_eq!(
+        host.asked,
+        [format!(
+            "open heroic://launch?appName=abc123&runner=legendary{dx}"
+        )]
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_a_heroic_copy_routes_through_heroic_and_a_plain_folder_is_refused() {
+    let t = Tree::new("heroic-route");
+    let game = game(&t);
+    let heroic = t.0.join("heroic");
+    std::fs::create_dir_all(heroic.join("legendaryConfig/legendary")).unwrap();
+    let file = heroic.join("legendaryConfig/legendary/installed.json");
+    std::fs::write(
+        &file,
+        serde_json::json!({ "abc": { "app_name": "abc", "install_path": game, "executable": "F1Manager24.exe" } })
+            .to_string(),
+    )
+    .unwrap();
+    let how = crate::games::How {
+        direct: false,
+        start_store: true,
+    };
+    let route = play::route_among(&game, how, &[], std::slice::from_ref(&file)).unwrap();
+    assert!(matches!(route, play::Route::Heroic(a) if a.app_name == "abc"));
+    assert!(play::route_among(&game, how, &[], &[]).is_err());
+}
+
+#[test]
+fn a_heroic_copy_is_found_through_the_store_detection() {
+    let t = Tree::new("heroic-find");
+    let game = game(&t);
+    let file = t.file(
+        "heroic/legendaryConfig/legendary/installed.json",
+        serde_json::json!({ "abc": { "app_name": "abc", "install_path": game, "executable": "F1Manager24.exe" } })
+            .to_string()
+            .as_bytes(),
+    );
+    let config = Config::default();
+    let probe = Probe {
+        config: &config,
+        steam_roots: Vec::new(),
+        epic_manifests: Vec::new(),
+        legendary_installs: vec![file],
+    };
+    let found = DEF.find(&probe);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].dir, game);
+    assert!(matches!(found[0].store, Some(StoreId::Epic { .. })));
+}
+
+fn relaunching(grace_ms: u64) -> crate::games::Followed {
+    crate::games::Followed::new(100, play::EXE).relaunching(crate::games::Relaunch::new(
+        std::time::Duration::from_millis(grace_ms),
+        play::hold,
+    ))
+}
+
+#[test]
+fn a_followed_game_without_relaunch_ends_with_its_pid() {
+    let f = crate::games::Followed::new(100, play::EXE);
+    let now = std::time::Instant::now();
+    assert!(f.running_among(&[100, 7], now));
+    assert!(
+        !f.running_among(&[7], now),
+        "another process of the name isn't the game"
+    );
+    assert!(!f.running_among(&[], now));
+}
+
+#[test]
+fn a_relaunched_game_keeps_the_session_by_its_exe_name_through_the_gap() {
+    let f = relaunching(60_000);
+    let now = std::time::Instant::now();
+    assert!(f.running_among(&[100], now));
+    assert!(
+        f.running_among(&[], now + std::time::Duration::from_secs(5)),
+        "in the gap"
+    );
+    assert!(
+        f.running_among(&[222], now + std::time::Duration::from_secs(6)),
+        "the restart has another pid"
+    );
+    assert!(
+        f.running_among(&[], now + std::time::Duration::from_secs(50)),
+        "the gap counts from the restart's last sighting"
+    );
+    assert!(
+        !f.running_among(&[], now + std::time::Duration::from_secs(70)),
+        "past the grace it is over"
+    );
+}
+
+#[test]
+fn the_gap_of_a_relaunch_holds_back_the_restore_until_the_grace_is_over() {
+    let t = Tree::new("hold");
+    let data = t.0.join("data");
+    let f = relaunching(60_000);
+    assert!(f.running_among(&[], std::time::Instant::now()));
+    let e = play::restore(&data).unwrap_err().to_string();
+    assert!(e.contains("starting"), "{e}");
+}
+
+#[test]
+fn the_restore_waits_for_a_starting_game_and_any_process_of_it() {
+    let t = Tree::new("hold-start");
+    let data = t.0.join("data");
+    play::hold(std::time::Duration::from_secs(30));
+    let e = play::restore(&data).unwrap_err().to_string();
+    assert!(e.contains("starting"), "{e}");
+}
+
+#[test]
+fn the_route_choice_follows_the_stores_without_cfg() {
+    let steam = |t: &Tree| steam_install(t, Path::new("g"));
+    let t = Tree::new("choose");
+    let epic = || Some(epic_app("ns", "item", "app"));
+    let heroic = || {
+        Some(crate::games::heroic::HeroicApp {
+            app_name: "abc".into(),
+            dir: PathBuf::from("g"),
+            config_root: Some(PathBuf::from("h")),
+        })
+    };
+    assert!(matches!(
+        play::choose(true, None, epic(), None, false),
+        Ok(play::Route::Epic(_))
+    ));
+    assert!(matches!(
+        play::choose(true, None, epic(), None, true),
+        Ok(play::Route::Direct)
+    ));
+    assert!(matches!(
+        play::choose(true, Some(steam(&t)), epic(), None, false),
+        Ok(play::Route::Steam(_))
+    ));
+    assert!(matches!(
+        play::choose(true, None, Some(epic_app("", "item", "app")), None, false),
+        Ok(play::Route::Direct)
+    ));
+    assert!(matches!(
+        play::choose(true, None, None, None, false),
+        Ok(play::Route::Direct)
+    ));
+    assert!(matches!(
+        play::choose(false, None, None, heroic(), false),
+        Ok(play::Route::Heroic(_))
+    ));
+    assert!(play::choose(false, None, None, heroic(), true).is_err());
+    assert!(play::choose(false, None, epic(), None, false).is_err());
+    assert!(play::choose(false, None, None, None, false).is_err());
+    let no_root = crate::games::heroic::HeroicApp {
+        config_root: None,
+        ..heroic().unwrap()
+    };
+    assert!(play::choose(false, None, None, Some(no_root), false).is_err());
+}
+
+#[test]
+fn the_native_loader_gate_names_why_own_id_tracks_are_off() {
+    let t = Tree::new("native-unknown-exe");
+    let game = game(&t);
+    let build_dir = t.0.join("build");
+    let dist = dist(&t);
+    let why = native::own_ids_off(&build_dir, &game, Some(&dist)).unwrap();
+    assert!(why.contains("isn't supported by the native loader yet"), "{why}");
+    let why = native::own_ids_off(&build_dir, &game, None).unwrap();
+    assert!(why.contains("isn't installed"), "{why}");
+}
+
+#[test]
+fn arm_no_longer_refuses_a_build_it_cannot_arm_the_tracks_for() {
+    let t = Tree::new("native-no-problem");
+    let game = game(&t);
+    let mut built = build::Built {
+        native: vec![("swofty.mp".to_owned(), vec!["race.read".to_owned()])],
+        ..build::Built::default()
+    };
+    native::arm(&t.0.join("build"), &game, Some(&dist(&t)), &mut built).unwrap();
+    assert!(built.problems.is_empty());
 }

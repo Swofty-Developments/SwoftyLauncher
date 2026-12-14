@@ -6,6 +6,7 @@ mod core_options;
 pub mod detect;
 pub mod f1_25;
 pub mod f1_manager_24;
+pub mod heroic;
 pub mod overcooked_2;
 pub mod store;
 
@@ -284,6 +285,47 @@ pub struct Followed {
     /// The exe file name the game runs as, such as `Overcooked2.exe`.
     pub exe: String,
     probe: Option<crate::platform::process::ExitProbe>,
+    relaunch: Option<Relaunch>,
+}
+
+/// A game its store may start again after it exits (the Epic Games Launcher does for a game started without its
+/// sign-in): followed by its exe name, so a new process of the game keeps the session going, and for `grace` after
+/// the last one is gone.
+#[derive(Debug)]
+pub struct Relaunch {
+    pub grace: std::time::Duration,
+    /// Called with what is left of the grace while no process of the game runs.
+    pub gap: fn(std::time::Duration),
+    seen: std::sync::Mutex<std::time::Instant>,
+}
+
+impl Relaunch {
+    pub fn new(grace: std::time::Duration, gap: fn(std::time::Duration)) -> Self {
+        Self {
+            grace,
+            gap,
+            seen: std::sync::Mutex::new(std::time::Instant::now()),
+        }
+    }
+
+    fn seen(&self, now: std::time::Instant, alive: bool) -> bool {
+        let mut seen = self
+            .seen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if alive {
+            *seen = now;
+            return true;
+        }
+        let gone = now.saturating_duration_since(*seen);
+        match self.grace.checked_sub(gone) {
+            Some(left) if !left.is_zero() => {
+                (self.gap)(left);
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Followed {
@@ -292,11 +334,28 @@ impl Followed {
             pid,
             exe: exe.to_owned(),
             probe: crate::platform::process::ExitProbe::open(pid).ok(),
+            relaunch: None,
         }
     }
 
+    pub fn relaunching(mut self, relaunch: Relaunch) -> Self {
+        self.relaunch = Some(relaunch);
+        self
+    }
+
     pub fn running(&self) -> bool {
-        crate::platform::process::running_named(&self.exe).contains(&self.pid)
+        self.running_among(
+            &crate::platform::process::running_named(&self.exe),
+            std::time::Instant::now(),
+        )
+    }
+
+    /// Whether the game still runs given the pids of every process named like it, listed at `now`.
+    pub fn running_among(&self, listed: &[u32], now: std::time::Instant) -> bool {
+        match &self.relaunch {
+            None => listed.contains(&self.pid),
+            Some(r) => r.seen(now, !listed.is_empty()),
+        }
     }
 }
 

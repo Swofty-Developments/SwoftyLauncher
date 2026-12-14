@@ -14,7 +14,9 @@ use super::applied::{self, Applied, Wanted};
 use super::native;
 use super::{bridge, build, tracks};
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
-use crate::games::{Followed, How, Note, Process, Serving, Setup, Started};
+use crate::games::detect::{EpicApp, epic_app_in, epic_dirs};
+use crate::games::heroic::{self, HeroicApp};
+use crate::games::{Followed, How, Note, Process, Relaunch, Serving, Setup, Started};
 use crate::platform::ClientNote;
 use crate::platform::steam::{self, GameInstall, client};
 use crate::{Error, Result, io_err};
@@ -48,6 +50,66 @@ fn applying() -> MutexGuard<'static, ()> {
 }
 /// A game found by its start time must have started this close to the request or after it.
 const START_SLACK: Duration = Duration::from_secs(2);
+
+/// How long after the last F1 Manager 2024 process is gone a store's restart of the game still counts as the same
+/// session: the Epic Games Launcher starts a game again when it exited before the launcher's sign-in reached it.
+pub const RELAUNCH_GRACE: Duration = Duration::from_secs(30);
+
+static HOLD: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Has [`tidy`], [`waits`] and [`restore`] treat the game as running for `span` more, while it starts or restarts.
+pub fn hold(span: Duration) {
+    let until = Instant::now() + span;
+    let mut held = HOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    if held.is_none_or(|h| h < until) {
+        *held = Some(until);
+    }
+}
+
+fn release() {
+    *HOLD.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+fn held() -> bool {
+    HOLD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some_and(|h| h > Instant::now())
+}
+
+struct Holding;
+
+impl Drop for Holding {
+    fn drop(&mut self) {
+        release();
+    }
+}
+
+/// [`running`], and a stand-in (pid 0) while the game is starting or restarting ([`hold`]).
+fn running_or_starting() -> Vec<Running> {
+    let mut all = running();
+    if all.is_empty() && held() {
+        all.push(Running {
+            pid: 0,
+            inner: false,
+            started: None,
+        });
+    }
+    all
+}
+
+/// Whether a store may start the copy in `game_dir` again after the game exits: an Epic copy.
+fn relaunches(game_dir: &Path) -> bool {
+    epic_app_in(&epic_dirs(), EXE, game_dir).is_some()
+        || heroic::app_in(&heroic::installed_files(), EXE, game_dir).is_some()
+}
+
+fn followed(pid: u32, game_dir: &Path, known: bool) -> Followed {
+    let found = Followed::new(pid, EXE);
+    match known || relaunches(game_dir) {
+        true => found.relaunching(Relaunch::new(RELAUNCH_GRACE, hold)),
+        false => found,
+    }
+}
 
 /// What a session records: the copy, the addons on and the files Play applied for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,7 +180,7 @@ pub fn follow_with(root: &Path, game_dir: &Path, since: SystemTime, running: &[R
         Serving::new(b)
     });
     Some(Started {
-        process: Process::Found(Followed::new(pid, EXE)),
+        process: Process::Found(followed(pid, game_dir, false)),
         session,
         exe: game_dir.join(INNER_EXE),
         placed: Vec::new(),
@@ -148,6 +210,8 @@ pub trait Host {
     fn bring_up(&mut self, install: &GameInstall, start_store: bool, note: Note<'_>) -> Result<()>;
     /// Asks that Steam to start the game with `args`.
     fn applaunch(&mut self, install: &GameInstall, args: &[String]) -> Result<()>;
+    /// Opens a store's launch URI, which has that store's program start the game.
+    fn open_uri(&mut self, uri: &str) -> Result<()>;
     /// Starts the copy's root exe itself.
     fn spawn(&mut self, game_dir: &Path) -> Result<()>;
     /// Whether Steam names the game as the app it runs, as it does while it is still starting it.
@@ -200,6 +264,15 @@ impl Host for Here {
             .map_err(|e| Error::Other(format!("could not ask Steam to start F1 Manager 2024: {e}")))
     }
 
+    fn open_uri(&mut self, uri: &str) -> Result<()> {
+        crate::home::open_in_browser(uri).map_err(|e| {
+            Error::Other(format!(
+                "could not open {} to start F1 Manager 2024: {e}",
+                uri_scheme(uri)
+            ))
+        })
+    }
+
     fn spawn(&mut self, game_dir: &Path) -> Result<()> {
         let exe = game_dir.join(EXE);
         let mut c = std::process::Command::new(&exe);
@@ -216,6 +289,10 @@ impl Host for Here {
     fn saves(&self) -> Option<PathBuf> {
         super::saves::folder()
     }
+}
+
+fn uri_scheme(uri: &str) -> &str {
+    uri.split_once(':').map_or(uri, |(s, _)| s)
 }
 
 /// Why Play starts the game on D3D12 under Proton.
@@ -239,6 +316,24 @@ pub fn steam_args(linux: bool, options: &[String]) -> Vec<String> {
     }
 }
 
+/// What Play asks Heroic to give the game: as [`steam_args`], with the launcher arguments of the game's Heroic settings
+/// as the player's own options.
+pub fn heroic_args(linux: bool, app: &HeroicApp) -> Vec<String> {
+    let own: Vec<String> = app
+        .config_path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|d| {
+            d.get(&app.app_name)?
+                .get("launcherArgs")?
+                .as_str()
+                .map(str::to_owned)
+        })
+        .into_iter()
+        .collect();
+    steam_args(linux, &own)
+}
+
 /// The launch options each user of the Steam that installed the copy set for the game.
 fn player_options(install: &GameInstall) -> Vec<String> {
     steam::app_launch_options(&install.steam_root, APP_ID)
@@ -252,25 +347,54 @@ fn player_options(install: &GameInstall) -> Vec<String> {
 pub enum Route {
     /// Steam starts the copy it installed.
     Steam(GameInstall),
+    /// The Epic Games Launcher starts the copy it installed, through its launch URI, so its sign-in reaches the game.
+    Epic(EpicApp),
+    /// Heroic starts the copy Legendary installed, through its `heroic://` URI.
+    Heroic(HeroicApp),
     /// The launcher starts the root exe itself.
     Direct,
 }
 
-/// How Play starts the copy in `game_dir`: through Steam when Steam installed it and its program is here, unless
-/// `how` says to start the exe; on Linux only through Steam, which runs it under Proton.
+/// How Play starts the copy in `game_dir`: through Steam when Steam installed it and its program is here, through the
+/// Epic Games Launcher (Windows) or Heroic (Linux) for a copy they installed, unless `how` says to start the exe; on
+/// Linux only through one of those, which run it under Wine or Proton.
 pub fn route(game_dir: &Path, how: How) -> Result<Route> {
+    route_among(game_dir, how, &epic_dirs(), &heroic::installed_files())
+}
+
+/// [`route`] with the Epic manifest folders `epic` and the Legendary `installed.json` files `legendary`.
+pub fn route_among(game_dir: &Path, how: How, epic: &[PathBuf], legendary: &[PathBuf]) -> Result<Route> {
     let install = steam::copy_in(APP_ID, game_dir, &steam::steam_roots())
         .filter(|i| client::can_applaunch(&i.steam_root));
-    match (install, how.direct) {
-        (Some(install), false) => Ok(Route::Steam(install)),
-        _ if cfg!(windows) => Ok(Route::Direct),
-        (Some(_), true) => Err(Error::Other(
+    let epic = epic_app_in(epic, EXE, game_dir);
+    let heroic = heroic::app_in(legendary, EXE, game_dir);
+    choose(cfg!(windows), install, epic, heroic, how.direct)
+}
+
+/// The route for a copy found in the stores `steam`, `epic` and `heroic` on Windows (`windows`) or Linux, unless
+/// `direct` asks for the exe: Steam first, then the Epic Games Launcher (Windows) or Heroic (Linux) for a copy with the
+/// ids their URIs need, else the exe on Windows and a refusal on Linux.
+pub fn choose(
+    windows: bool,
+    steam: Option<GameInstall>,
+    epic: Option<EpicApp>,
+    heroic: Option<HeroicApp>,
+    direct: bool,
+) -> Result<Route> {
+    let epic = epic.filter(|a| a.launch_uri().is_some());
+    let heroic = heroic.filter(|a| a.config_root.is_some() && a.launch_uri(&[]).is_some());
+    match (steam, epic, heroic, direct) {
+        (Some(install), _, _, false) => Ok(Route::Steam(install)),
+        (None, Some(app), _, false) if windows => Ok(Route::Epic(app)),
+        (None, _, Some(app), false) if !windows => Ok(Route::Heroic(app)),
+        _ if windows => Ok(Route::Direct),
+        (Some(_), _, _, true) => Err(Error::Other(
             "on Linux F1 Manager 2024 starts through Steam, which runs it under Proton; press Play without --direct"
                 .into(),
         )),
-        (None, _) => Err(Error::Other(
-            "on Linux F1 Manager 2024 starts through Steam, and this copy isn't one Steam installed with Steam's \
-             program here"
+        _ => Err(Error::Other(
+            "on Linux F1 Manager 2024 starts through Steam or Heroic, which run it under Proton or Wine, and this \
+             copy isn't one Steam installed with Steam's program here or one Heroic installed"
                 .into(),
         )),
     }
@@ -466,6 +590,7 @@ pub fn start_with(
         placed.push(grant);
     }
     let since = SystemTime::now();
+    let _holding = Holding;
     match route {
         Route::Steam(install) => {
             host.bring_up(install, start_store, note)?;
@@ -482,6 +607,35 @@ pub fn start_with(
             }
             note(ClientNote::Stage("Waiting for Steam to start F1 Manager 2024…"));
             host.applaunch(install, &args)?;
+        }
+        Route::Epic(app) => {
+            let uri = app.launch_uri().unwrap_or_default();
+            hold(FIND_TIMEOUT * LAUNCHING_TIMES);
+            note(ClientNote::Log(format!(
+                "asking the Epic Games Launcher to start F1 Manager 2024 for the session {}",
+                dir.display()
+            )));
+            note(ClientNote::Stage(
+                "Waiting for the Epic Games Launcher to start F1 Manager 2024…",
+            ));
+            host.open_uri(&uri)?;
+        }
+        Route::Heroic(app) => {
+            let args = heroic_args(cfg!(target_os = "linux"), app);
+            let uri = app.launch_uri(&args).unwrap_or_default();
+            hold(FIND_TIMEOUT * LAUNCHING_TIMES);
+            if !args.is_empty() {
+                note(ClientNote::Log(format!(
+                    "game arguments: {} ({D3D12_WHY})",
+                    args.join(" ")
+                )));
+            }
+            note(ClientNote::Log(format!(
+                "asking Heroic to start F1 Manager 2024 for the session {}",
+                dir.display()
+            )));
+            note(ClientNote::Stage("Waiting for Heroic to start F1 Manager 2024…"));
+            host.open_uri(&uri)?;
         }
         Route::Direct => {
             note(ClientNote::Log(format!(
@@ -506,7 +660,7 @@ pub fn start_with(
             if waited >= longest || !host.launching() {
                 return Err(Error::Other(format!(
                     "F1 Manager 2024 didn't start within {} s; if it starts later the launcher follows it, otherwise \
-                     check Steam for an update or a message waiting, then press Play again",
+                     check the game's store for an update or a message waiting, then press Play again",
                     waited.as_secs()
                 )));
             }
@@ -529,7 +683,11 @@ pub fn start_with(
         b.log_to(dir.join(BRIDGE_LOG));
     }
     Ok(Started {
-        process: Process::Found(Followed::new(pid, EXE)),
+        process: Process::Found(followed(
+            pid,
+            game_dir,
+            matches!(route, Route::Epic(_) | Route::Heroic(_)),
+        )),
         session: dir,
         exe: game_dir.join(INNER_EXE),
         placed,
@@ -625,7 +783,7 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 pub fn tidy(root: &Path) -> Vec<String> {
     tidy_with(
         root,
-        &running,
+        &running_or_starting,
         play_copy(root).as_deref(),
         super::Place::current(),
     )
@@ -698,7 +856,7 @@ fn stale(store: &Store, copy: &Path, place: super::Place) -> Result<Option<PathB
 pub fn waits(root: &Path) -> bool {
     waits_with(
         root,
-        &running,
+        &running_or_starting,
         play_copy(root).as_deref(),
         super::Place::current(),
     )
@@ -719,11 +877,19 @@ pub fn waits_with(
 /// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;
 /// they go back in at the next Play or addon change.
 pub fn restore(root: &Path) -> Result<Vec<String>> {
-    if let Some(r) = running().first() {
-        return Err(Error::Other(format!(
-            "F1 Manager 2024 is running (pid {}); close it, then restore its files",
-            r.pid
-        )));
+    match running_or_starting().first() {
+        Some(r) if r.pid == 0 => {
+            return Err(Error::Other(
+                "F1 Manager 2024 is starting; close it, then restore its files".into(),
+            ));
+        }
+        Some(r) => {
+            return Err(Error::Other(format!(
+                "F1 Manager 2024 is running (pid {}); close it, then restore its files",
+                r.pid
+            )));
+        }
+        None => {}
     }
     let store = Store::new(root);
     let inputs = play_copy(root)
@@ -803,6 +969,12 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
                 install.steam_root.display()
             )
         }
+        Ok(Route::Epic(app)) => format!("open {}", app.launch_uri().unwrap_or_default()),
+        Ok(Route::Heroic(app)) => format!(
+            "open {}",
+            app.launch_uri(&heroic_args(cfg!(target_os = "linux"), &app))
+                .unwrap_or_default()
+        ),
         Ok(Route::Direct) => format!("start {}", game_dir.join(EXE).display()),
         Err(e) => format!("can't start it: {e}"),
     });

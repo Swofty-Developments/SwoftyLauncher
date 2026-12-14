@@ -482,8 +482,12 @@ impl Applier for Tracks {
 
     fn apply(&self, records: &[Record], cx: &Ctx, out: &mut Out) {
         let mut planned = Vec::new();
+        let mut off = Vec::new();
         for r in records {
             match plan(r, cx) {
+                Ok(p) if p.slot.native() && cx.own_ids_off.is_some() => {
+                    off.push(format!("{} ({}, id {})", p.track.name, r.addon, p.slot.id));
+                }
                 Ok(p) if p.slot.is_new() && !NEW_SLOTS => out.warnings.push(format!(
                     "{}: {}: track {} is left out: its id {} is past the game's own, and this launcher doesn't add \
                      tracks there yet",
@@ -492,6 +496,12 @@ impl Applier for Tracks {
                 Ok(p) => planned.push(p),
                 Err(e) => out.left_out(&r.addon, left_out(r, &e)),
             }
+        }
+        if let Some(why) = cx.own_ids_off.filter(|_| !off.is_empty()) {
+            out.lines.push(format!(
+                "tracks left out, not available on this game build: {}: {why}",
+                off.join(", ")
+            ));
         }
         let mut claimed: BTreeMap<u32, &str> = BTreeMap::new();
         let mut clash = Vec::new();

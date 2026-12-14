@@ -99,6 +99,7 @@ fn probe<'a>(config: &'a Config, steam_roots: &[PathBuf], epic: &[PathBuf]) -> P
         config,
         steam_roots: steam_roots.to_vec(),
         epic_manifests: epic.to_vec(),
+        legendary_installs: Vec::new(),
     }
 }
 

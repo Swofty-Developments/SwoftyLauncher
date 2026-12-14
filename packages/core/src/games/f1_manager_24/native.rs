@@ -217,6 +217,31 @@ pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
     None
 }
 
+/// Why a build for the copy in `game_dir` can't have tracks with an id of their own, when it can't: the game reads such
+/// an id from the stock tables, which only the native loader's `track.slots` extends, so without it the game would
+/// crash loading one. The build leaves those tracks out instead.
+pub fn own_ids_off(build_dir: &Path, game_dir: &Path, dist: Option<&Path>) -> Option<String> {
+    if dist.filter(|d| holds_dist(d)).is_none() {
+        return Some("Swofty Std native isn't installed with this launcher".to_owned());
+    }
+    match exe_sha256(build_dir, &exe(game_dir)) {
+        Err(e) => return Some(format!("the game's exe couldn't be read to tell its build: {e}")),
+        Ok(sha) if sha != STEAM_1_11_0 => {
+            return Some(format!(
+                "this copy's game build ({}) isn't supported by the native loader yet",
+                &sha[..12]
+            ));
+        }
+        Ok(_) => {}
+    }
+    conflict(game_dir).map(|dir| {
+        format!(
+            "the community multiplayer mod ({}) stops the native loader",
+            dir.display()
+        )
+    })
+}
+
 /// `arm.json`, as the loader and the core read it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arm {

@@ -395,6 +395,7 @@ fn a_track_never_takes_a_stock_race_off_the_calendar() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -581,6 +582,7 @@ fn the_loading_art_takes_the_slots_own_loading_image() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let art = json!({ "loading": "art/loading.png" });
     let own = record(
@@ -951,6 +953,7 @@ fn the_real_bahrain_builds_into_an_id_of_its_own_reversed() {
         resolved: &resolved,
         work: &dir.0,
         culture: Some("zh-Hans"),
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -1215,6 +1218,7 @@ fn the_real_bahrain_streams_an_addons_level_in_the_paul_ricard_slot() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -1335,6 +1339,7 @@ fn the_real_bahrain_places_a_cameras_file_and_is_left_alone_without_one() {
             resolved: &resolved,
             work: &dir.0,
             culture: None,
+            own_ids_off: None,
         };
         let mut out = Out::default();
         Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -1399,6 +1404,7 @@ fn the_real_bahrain_keeps_its_scenery_when_an_added_level_is_missing() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -1440,6 +1446,7 @@ fn a_new_slot_names_its_stock_base_for_the_native_loader() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -1476,6 +1483,7 @@ fn the_real_bahrain_builds_a_line_file_in_its_own_slot() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
@@ -1817,6 +1825,7 @@ fn a_track_in_a_stock_slot_or_with_a_taken_id_is_left_out() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     for slot in ["sochi", "paul_ricard", "bahrain", "monaco"] {
         let r = record(&on[0], json!({ "slot": slot, "base": "bahrain", "name": "X" }));
@@ -1962,6 +1971,7 @@ fn every_track_addon_built_at_once_leaves_every_stock_entry_as_it_is() {
         resolved: &resolved,
         work: &dir.0,
         culture: None,
+        own_ids_off: None,
     };
     let mut out = Out::default();
     Tracks.apply(&records, &cx, &mut out);
@@ -2429,4 +2439,35 @@ fn own_id_track_over_more_action(game_dir: &Path, utoc: &Path) {
             );
         }
     }
+}
+
+#[test]
+fn own_id_tracks_are_left_out_with_one_line_when_the_native_loader_cannot_take_them() {
+    let dir = Dir::new("own-ids-off");
+    let on = vec![addon(&dir.0)];
+    let r = record(
+        &on[0],
+        json!({ "slot": "new", "id": 29, "base": "jeddah", "name": "Slot 29 Test" }),
+    );
+    let paks = Paks::new(Path::new("/nonexistent"));
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+        own_ids_off: Some("this copy's game build (abcdef012345) isn't supported by the native loader yet"),
+    };
+    let mut out = Out::default();
+    Tracks.apply(std::slice::from_ref(&r), &cx, &mut out);
+    assert!(
+        out.dropped.is_empty(),
+        "no problem, so Play isn't refused: {:?}",
+        out.dropped
+    );
+    assert!(out.track_slots.is_empty() && out.packages.is_empty() && out.files.is_empty());
+    let left: Vec<&String> = out.lines.iter().filter(|l| l.contains("left out")).collect();
+    assert_eq!(left.len(), 1, "{:?}", out.lines);
+    assert!(left[0].contains("Slot 29 Test") && left[0].contains("isn't supported by the native loader"));
 }

@@ -20,6 +20,9 @@ pub struct Ctx<'a> {
     pub work: &'a Path,
     /// The culture the game's text shows in, when it isn't English.
     pub culture: Option<&'a str>,
+    /// Why tracks with an id of their own can't be in this build ([`super::super::native::own_ids_off`]); they are
+    /// left out.
+    pub own_ids_off: Option<&'a str>,
 }
 
 /// What appliers add to a build.
