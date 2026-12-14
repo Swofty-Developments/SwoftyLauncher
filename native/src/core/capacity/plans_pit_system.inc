@@ -133,6 +133,18 @@ constexpr cap::FnAt AT_1434C4581[] = {{cap::Build::kb, 0x34c4581, "4a8b543968"},
 static_assert(cap::fn_table_ok(AT_1434C4581));
 constexpr cap::FnAt AT_1434C46C8[] = {{cap::Build::kb, 0x34c46c8, "4a8b4c2108"}, {cap::Build::steam_1_0_145, 0x34c6c48, "4a8b4c2108"}, {cap::Build::ea, 0x34b49f8, "4a8b4c2108"}, {cap::Build::ea_1_0_145, 0x34b6f78, "4a8b4c2108"}};
 static_assert(cap::fn_table_ok(AT_1434C46C8));
+constexpr cap::FnAt AT_140BEA4D4[] = {{cap::Build::kb, 0xbea4d4, "4883fa1a"}, {cap::Build::steam_1_0_145, 0xbeaf84, "4883fa1a"}, {cap::Build::ea, 0xbe8e44, "4883fa1a"}, {cap::Build::ea_1_0_145, 0xbe98f4, "4883fa1a"}};
+static_assert(cap::fn_table_ok(AT_140BEA4D4));
+constexpr cap::FnAt AT_140BEA4E8[] = {{cap::Build::kb, 0xbea4e8, "4a8b4c0168"}, {cap::Build::steam_1_0_145, 0xbeaf98, "4a8b4c0168"}, {cap::Build::ea, 0xbe8e58, "4a8b4c0168"}, {cap::Build::ea_1_0_145, 0xbe9908, "4a8b4c0168"}};
+static_assert(cap::fn_table_ok(AT_140BEA4E8));
+constexpr cap::FnAt AT_1418F8B84[] = {{cap::Build::kb, 0x18f8b84, "4883f81a"}, {cap::Build::steam_1_0_145, 0x18fa364, "4883f81a"}, {cap::Build::ea, 0x18f30d4, "4883f81a"}, {cap::Build::ea_1_0_145, 0x18f48b4, "4883f81a"}};
+static_assert(cap::fn_table_ok(AT_1418F8B84));
+constexpr cap::FnAt AT_1418F8B92[] = {{cap::Build::kb, 0x18f8b92, "488b440168"}, {cap::Build::steam_1_0_145, 0x18fa372, "488b440168"}, {cap::Build::ea, 0x18f30e2, "488b440168"}, {cap::Build::ea_1_0_145, 0x18f48c2, "488b440168"}};
+static_assert(cap::fn_table_ok(AT_1418F8B92));
+constexpr cap::FnAt AT_1418FB74B[] = {{cap::Build::kb, 0x18fb74b, "4983f81a"}, {cap::Build::steam_1_0_145, 0x18fcf2b, "4983f81a"}, {cap::Build::ea, 0x18f5c9b, "4983f81a"}, {cap::Build::ea_1_0_145, 0x18f747b, "4983f81a"}};
+static_assert(cap::fn_table_ok(AT_1418FB74B));
+constexpr cap::FnAt AT_1418FB759[] = {{cap::Build::kb, 0x18fb759, "4a8b440068"}, {cap::Build::steam_1_0_145, 0x18fcf39, "4a8b440068"}, {cap::Build::ea, 0x18f5ca9, "4a8b440068"}, {cap::Build::ea_1_0_145, 0x18f7489, "4a8b440068"}};
+static_assert(cap::fn_table_ok(AT_1418FB759));
 
 constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {"site_Game_PitLane_SystemAllocSize", cap::Field::imm, 0x320},
@@ -202,4 +214,10 @@ constexpr cap::Accessor SYSTEM_ACCESSORS[] = {
     {.site = "Game_PitLane_ApplyPitstopTyres+0x17f", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x8, .fn = {"Game_PitLane_ApplyPitstopTyres", AT_1434BDEDF}},
     {.site = "Game_PitLane_IsReleaseBlockedBy+0x71", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"<image>", AT_1434C4581}},
     {.site = "Game_PitLane_IsReleaseBlockedBy+0x1b8", .field = cap::Field::ext_scaled, .old_value = 0x68, .value = 0x8, .fn = {"<image>", AT_1434C46C8}},
+    {.site = "Game_Entrants_BuildResultRowsWithBestLap+0xb4", .field = cap::Field::imm, .old_value = 0x1a, .value = cap::VEHICLES - 1, .fn = {"<image>", AT_140BEA4D4}},
+    {.site = "Game_Entrants_BuildResultRowsWithBestLap+0xc8", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"<image>", AT_140BEA4E8}},
+    {.site = "Ui_PlayerSelect_SetResultRowNodes+0xe4", .field = cap::Field::imm, .old_value = 0x1a, .value = cap::VEHICLES - 1, .fn = {"<image>", AT_1418F8B84}},
+    {.site = "Ui_PlayerSelect_SetResultRowNodes+0xf2", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"<image>", AT_1418F8B92}},
+    {.site = "Ui_PlayerSelect_SetResultRowNodes+0x2cab", .field = cap::Field::imm, .old_value = 0x1a, .value = cap::VEHICLES - 1, .fn = {"<image>", AT_1418FB74B}},
+    {.site = "Ui_PlayerSelect_SetResultRowNodes+0x2cb9", .field = cap::Field::ext_scaled, .old_value = 0x68, .fn = {"<image>", AT_1418FB759}},
 };

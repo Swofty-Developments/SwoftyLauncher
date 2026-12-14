@@ -1,209 +1,209 @@
 va	field	old	new	site	section	evidence	notes
 0x1407eb3ff	imm	0x320		site_Game_PitLane_SystemAllocSize	.xtls	decomp:re/decomp/1434c72f0.c;xref:0x1407eb41b	owner size: PitLaneSystem allocation (mov edx,0x320) before the ctor call at 0x1407eb41b
 0x1434b82ba	ext_scaled	0x68		Game_PitLane_SetCrewReady+0x4a	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rcx, qword ptr [rcx + rax + 0x68]
-0x1434b82ba	fsite	0x4a	488b4c0168	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba7f0	
-0x1434b82ba	fsite	0x4a	488b4c0168	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a85a0	
-0x1434b82ba	fsite	0x4a	488b4c0168	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aab20	
+0x1434b82ba	fsite	0x4a	488b4c0168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba7f0	
+0x1434b82ba	fsite	0x4a	488b4c0168	ea	.xtls	scan:relocations.py fsites, start 0x1434a85a0	
+0x1434b82ba	fsite	0x4a	488b4c0168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aab20	
 0x1434b851f	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x13f	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + rdx + 0x68]
-0x1434b851f	fsite	0x13f	488b441068	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b851f	fsite	0x13f	488b441068	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b851f	fsite	0x13f	488b441068	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b851f	fsite	0x13f	488b441068	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b851f	fsite	0x13f	488b441068	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b851f	fsite	0x13f	488b441068	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b86ef	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x30f	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov r8, qword ptr [r8 + r9 + 0x68]
-0x1434b86ef	fsite	0x30f	4f8b440868	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b86ef	fsite	0x30f	4f8b440868	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b86ef	fsite	0x30f	4f8b440868	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b86ef	fsite	0x30f	4f8b440868	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b86ef	fsite	0x30f	4f8b440868	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b86ef	fsite	0x30f	4f8b440868	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b8824	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x444	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdx + rcx + 0x68]
-0x1434b8824	fsite	0x444	488b440a68	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b8824	fsite	0x444	488b440a68	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b8824	fsite	0x444	488b440a68	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b8824	fsite	0x444	488b440a68	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8824	fsite	0x444	488b440a68	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8824	fsite	0x444	488b440a68	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b887c	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x49c	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdx + rax + 0x68]
-0x1434b887c	fsite	0x49c	488b440268	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b887c	fsite	0x49c	488b440268	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b887c	fsite	0x49c	488b440268	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b887c	fsite	0x49c	488b440268	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b887c	fsite	0x49c	488b440268	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b887c	fsite	0x49c	488b440268	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b8905	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x525	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rbx + rax + 0x68]
-0x1434b8905	fsite	0x525	488b440368	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b8905	fsite	0x525	488b440368	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b8905	fsite	0x525	488b440368	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b8905	fsite	0x525	488b440368	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b8905	fsite	0x525	488b440368	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b8905	fsite	0x525	488b440368	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b9283	ext_scaled	0x68		Game_PitLane_UpdateMovement+0xea3	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rbx + rax + 0x68]
-0x1434b9283	fsite	0xea3	488b440368	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b9283	fsite	0xea3	488b440368	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b9283	fsite	0xea3	488b440368	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b9283	fsite	0xea3	488b440368	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9283	fsite	0xea3	488b440368	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9283	fsite	0xea3	488b440368	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b987a	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x149a	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [r14 + rax + 0x68]
-0x1434b987a	fsite	0x149a	498b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b987a	fsite	0x149a	498b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b987a	fsite	0x149a	498b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b987a	fsite	0x149a	498b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b987a	fsite	0x149a	498b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b987a	fsite	0x149a	498b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b9a9c	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x16bc	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + rdx + 0x68]
-0x1434b9a9c	fsite	0x16bc	488b441068	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b9a9c	fsite	0x16bc	488b441068	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b9a9c	fsite	0x16bc	488b441068	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b9a9c	fsite	0x16bc	488b441068	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9a9c	fsite	0x16bc	488b441068	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9a9c	fsite	0x16bc	488b441068	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b9b6c	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x178c	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rbx + rax + 0x68]
-0x1434b9b6c	fsite	0x178c	488b440368	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b9b6c	fsite	0x178c	488b440368	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b9b6c	fsite	0x178c	488b440368	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b9b6c	fsite	0x178c	488b440368	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9b6c	fsite	0x178c	488b440368	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9b6c	fsite	0x178c	488b440368	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434b9dff	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x1a1f	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + rax + 0x68]
-0x1434b9dff	fsite	0x1a1f	488b440168	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434b9dff	fsite	0x1a1f	488b440168	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434b9dff	fsite	0x1a1f	488b440168	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434b9dff	fsite	0x1a1f	488b440168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434b9dff	fsite	0x1a1f	488b440168	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434b9dff	fsite	0x1a1f	488b440168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434baa64	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x2684	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + rax + 0x68]
-0x1434baa64	fsite	0x2684	488b440168	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434baa64	fsite	0x2684	488b440168	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434baa64	fsite	0x2684	488b440168	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434baa64	fsite	0x2684	488b440168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434baa64	fsite	0x2684	488b440168	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434baa64	fsite	0x2684	488b440168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434babe0	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x2800	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rcx, qword ptr [rbx + rcx + 0x68]
-0x1434babe0	fsite	0x2800	488b4c0b68	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434babe0	fsite	0x2800	488b4c0b68	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434babe0	fsite	0x2800	488b4c0b68	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434babe0	fsite	0x2800	488b4c0b68	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434babe0	fsite	0x2800	488b4c0b68	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434babe0	fsite	0x2800	488b4c0b68	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bad47	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x2967	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rcx, qword ptr [rbx + rcx + 0x68]
-0x1434bad47	fsite	0x2967	488b4c0b68	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434bad47	fsite	0x2967	488b4c0b68	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434bad47	fsite	0x2967	488b4c0b68	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434bad47	fsite	0x2967	488b4c0b68	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bad47	fsite	0x2967	488b4c0b68	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bad47	fsite	0x2967	488b4c0b68	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bb341	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x2f61	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + rcx + 0x68]
-0x1434bb341	fsite	0x2f61	488b440868	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434bb341	fsite	0x2f61	488b440868	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434bb341	fsite	0x2f61	488b440868	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434bb341	fsite	0x2f61	488b440868	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bb341	fsite	0x2f61	488b440868	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bb341	fsite	0x2f61	488b440868	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bb44a	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x306a	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rbx + rax + 0x68]
-0x1434bb44a	fsite	0x306a	488b440368	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434bb44a	fsite	0x306a	488b440368	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434bb44a	fsite	0x306a	488b440368	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434bb44a	fsite	0x306a	488b440368	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bb44a	fsite	0x306a	488b440368	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bb44a	fsite	0x306a	488b440368	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bb528	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x3148	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rbx + rax + 0x68]
-0x1434bb528	fsite	0x3148	488b440368	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434bb528	fsite	0x3148	488b440368	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434bb528	fsite	0x3148	488b440368	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434bb528	fsite	0x3148	488b440368	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bb528	fsite	0x3148	488b440368	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bb528	fsite	0x3148	488b440368	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bb610	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x3230	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + rcx + 0x68]
-0x1434bb610	fsite	0x3230	488b440868	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434bb610	fsite	0x3230	488b440868	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434bb610	fsite	0x3230	488b440868	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434bb610	fsite	0x3230	488b440868	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bb610	fsite	0x3230	488b440868	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bb610	fsite	0x3230	488b440868	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bb820	ext_scaled	0x68		Game_PitLane_UpdateMovement+0x3440	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rbx + rax + 0x68]
-0x1434bb820	fsite	0x3440	488b440368	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ba960	
-0x1434bb820	fsite	0x3440	488b440368	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34a8710	
-0x1434bb820	fsite	0x3440	488b440368	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aac90	
+0x1434bb820	fsite	0x3440	488b440368	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ba960	
+0x1434bb820	fsite	0x3440	488b440368	ea	.xtls	scan:relocations.py fsites, start 0x1434a8710	
+0x1434bb820	fsite	0x3440	488b440368	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aac90	
 0x1434bc586	ext_scaled	0x68		Game_Pitlane_SetVehicleStatus+0x46	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + r12 + 0x68]
-0x1434bc586	fsite	0x46	4a8b442168	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34beac0	
-0x1434bc586	fsite	0x46	4a8b442168	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ac870	
-0x1434bc586	fsite	0x46	4a8b442168	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34aedf0	
+0x1434bc586	fsite	0x46	4a8b442168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434beac0	
+0x1434bc586	fsite	0x46	4a8b442168	ea	.xtls	scan:relocations.py fsites, start 0x1434ac870	
+0x1434bc586	fsite	0x46	4a8b442168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434aedf0	
 0x1434bcf91	ext_scaled	0x68		Game_PitLane_IllegalPitEntry+0xe1	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + r15 + 0x68]
-0x1434bcf91	fsite	0xe1	4a8b443868	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bf430	
-0x1434bcf91	fsite	0xe1	4a8b443868	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ad1e0	
-0x1434bcf91	fsite	0xe1	4a8b443868	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34af760	
+0x1434bcf91	fsite	0xe1	4a8b443868	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bf430	
+0x1434bcf91	fsite	0xe1	4a8b443868	ea	.xtls	scan:relocations.py fsites, start 0x1434ad1e0	
+0x1434bcf91	fsite	0xe1	4a8b443868	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434af760	
 0x1434bd10a	ext_scaled	0x68		Game_PitLane_UpdateSpeedLimiterState+0x5a	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov r8, qword ptr [r8 + rdx + 0x68]
-0x1434bd10a	fsite	0x5a	4d8b441068	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bf630	
-0x1434bd10a	fsite	0x5a	4d8b441068	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ad3e0	
-0x1434bd10a	fsite	0x5a	4d8b441068	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34af960	
+0x1434bd10a	fsite	0x5a	4d8b441068	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434bf630	
+0x1434bd10a	fsite	0x5a	4d8b441068	ea	.xtls	scan:relocations.py fsites, start 0x1434ad3e0	
+0x1434bd10a	fsite	0x5a	4d8b441068	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434af960	
 0x1434bfa17	ext_scaled	0x68		Game_PitLane_VehicleExiting+0x97	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434bfa17	fsite	0x97	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1f00	
-0x1434bfa17	fsite	0x97	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34afcb0	
-0x1434bfa17	fsite	0x97	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34b2230	
+0x1434bfa17	fsite	0x97	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bfa17	fsite	0x97	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bfa17	fsite	0x97	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
 0x1434bfa98	ext_scaled	0x68		Game_PitLane_VehicleExiting+0x118	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434bfa98	fsite	0x118	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1f00	
-0x1434bfa98	fsite	0x118	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34afcb0	
-0x1434bfa98	fsite	0x118	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34b2230	
+0x1434bfa98	fsite	0x118	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bfa98	fsite	0x118	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bfa98	fsite	0x118	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
 0x1434bfae7	ext_scaled	0x68		Game_PitLane_VehicleExiting+0x167	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + r14 + 0x68]
-0x1434bfae7	fsite	0x167	4a8b443668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1f00	
-0x1434bfae7	fsite	0x167	4a8b443668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34afcb0	
-0x1434bfae7	fsite	0x167	4a8b443668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34b2230	
+0x1434bfae7	fsite	0x167	4a8b443668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c1f00	
+0x1434bfae7	fsite	0x167	4a8b443668	ea	.xtls	scan:relocations.py fsites, start 0x1434afcb0	
+0x1434bfae7	fsite	0x167	4a8b443668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b2230	
 0x1434bff63	ext_scaled	0x68		Game_Pitlane_Multiplayer_resetToTrack+0x23	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + r15 + 0x68]
-0x1434bff63	fsite	0x23	4a8b443968	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c24c0	
-0x1434bff63	fsite	0x23	4a8b443968	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34b0270	
-0x1434bff63	fsite	0x23	4a8b443968	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34b27f0	
+0x1434bff63	fsite	0x23	4a8b443968	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c24c0	
+0x1434bff63	fsite	0x23	4a8b443968	ea	.xtls	scan:relocations.py fsites, start 0x1434b0270	
+0x1434bff63	fsite	0x23	4a8b443968	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b27f0	
 0x1434cb7ac	ext_scaled	0x68		Game_PitLane_OnPlrPitTrgrUpdate+0x4c	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434cb7ac	fsite	0x4c	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34cdce0	
-0x1434cb7ac	fsite	0x4c	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bba90	
-0x1434cb7ac	fsite	0x4c	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34be010	
+0x1434cb7ac	fsite	0x4c	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cdce0	
+0x1434cb7ac	fsite	0x4c	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434bba90	
+0x1434cb7ac	fsite	0x4c	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be010	
 0x1434cb91c	ext_scaled	0x68		Game_PitLane_OnPitLimOnUpdate+0x4c	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434cb91c	fsite	0x4c	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34cde60	
-0x1434cb91c	fsite	0x4c	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bbc00	
-0x1434cb91c	fsite	0x4c	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34be190	
+0x1434cb91c	fsite	0x4c	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cde60	
+0x1434cb91c	fsite	0x4c	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434bbc00	
+0x1434cb91c	fsite	0x4c	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be190	
 0x1434cbd74	ext_scaled	0x68		Game_PitLane_ExitControlRelease+0xb4	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434cbd74	fsite	0xb4	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ce250	
-0x1434cbd74	fsite	0xb4	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bbff0	
-0x1434cbd74	fsite	0xb4	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34be580	
+0x1434cbd74	fsite	0xb4	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce250	
+0x1434cbd74	fsite	0xb4	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434bbff0	
+0x1434cbd74	fsite	0xb4	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be580	
 0x1434cbde2	ext_scaled	0x68		Game_PitLane_ExitControlRelease+0x122	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + r14 + 0x68]
-0x1434cbde2	fsite	0x122	4a8b443668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ce250	
-0x1434cbde2	fsite	0x122	4a8b443668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bbff0	
-0x1434cbde2	fsite	0x122	4a8b443668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34be580	
+0x1434cbde2	fsite	0x122	4a8b443668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce250	
+0x1434cbde2	fsite	0x122	4a8b443668	ea	.xtls	scan:relocations.py fsites, start 0x1434bbff0	
+0x1434cbde2	fsite	0x122	4a8b443668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be580	
 0x1434cbfe4	ext_scaled	0x68		Game_PitLane_EnterControlRelease+0xb4	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434cbfe4	fsite	0xb4	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ce4c0	
-0x1434cbfe4	fsite	0xb4	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bc260	
-0x1434cbfe4	fsite	0xb4	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34be7f0	
+0x1434cbfe4	fsite	0xb4	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce4c0	
+0x1434cbfe4	fsite	0xb4	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434bc260	
+0x1434cbfe4	fsite	0xb4	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be7f0	
 0x1434cc024	ext_scaled	0x68		Game_PitLane_EnterControlRelease+0xf4	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + r14 + 0x68]
-0x1434cc024	fsite	0xf4	4a8b443668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34ce4c0	
-0x1434cc024	fsite	0xf4	4a8b443668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bc260	
-0x1434cc024	fsite	0xf4	4a8b443668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34be7f0	
+0x1434cc024	fsite	0xf4	4a8b443668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434ce4c0	
+0x1434cc024	fsite	0xf4	4a8b443668	ea	.xtls	scan:relocations.py fsites, start 0x1434bc260	
+0x1434cc024	fsite	0xf4	4a8b443668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434be7f0	
 0x1434cc84b	ext_scaled	0x68		Game_PitLane_UpdateLimitZones+0x19b	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + r15 + 0x68]
-0x1434cc84b	fsite	0x19b	4a8b443868	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34cec40	
-0x1434cc84b	fsite	0x19b	4a8b443868	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bc9e0	
-0x1434cc84b	fsite	0x19b	4a8b443868	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bef70	
+0x1434cc84b	fsite	0x19b	4a8b443868	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
+0x1434cc84b	fsite	0x19b	4a8b443868	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
+0x1434cc84b	fsite	0x19b	4a8b443868	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
 0x1434ccb5d	ext_scaled	0x68		Game_PitLane_UpdateLimitZones+0x4ad	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rax + r15 + 0x68]
-0x1434ccb5d	fsite	0x4ad	4a8b443868	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34cec40	
-0x1434ccb5d	fsite	0x4ad	4a8b443868	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bc9e0	
-0x1434ccb5d	fsite	0x4ad	4a8b443868	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bef70	
+0x1434ccb5d	fsite	0x4ad	4a8b443868	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
+0x1434ccb5d	fsite	0x4ad	4a8b443868	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
+0x1434ccb5d	fsite	0x4ad	4a8b443868	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434bef70	
 0x1434cec08	ext_scaled	0x68		Game_PitLane_OnGarageCrewMessage+0x28	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434cec08	fsite	0x28	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d1170	
-0x1434cec08	fsite	0x28	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bef10	
-0x1434cec08	fsite	0x28	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c14a0	
+0x1434cec08	fsite	0x28	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1170	
+0x1434cec08	fsite	0x28	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434bef10	
+0x1434cec08	fsite	0x28	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c14a0	
 0x1434cf842	ext_scaled	0x68		Game_PitLane_VehicleEntering+0x82	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdi + rax + 0x68]
-0x1434cf842	fsite	0x82	488b440768	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d1d50	
-0x1434cf842	fsite	0x82	488b440768	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bfaf0	
-0x1434cf842	fsite	0x82	488b440768	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c2080	
+0x1434cf842	fsite	0x82	488b440768	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1d50	
+0x1434cf842	fsite	0x82	488b440768	ea	.xtls	scan:relocations.py fsites, start 0x1434bfaf0	
+0x1434cf842	fsite	0x82	488b440768	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2080	
 0x1434cf92c	ext_scaled	0x68		Game_PitLane_VehicleEntering+0x16c	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdi + rax + 0x68]
-0x1434cf92c	fsite	0x16c	488b440768	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d1d50	
-0x1434cf92c	fsite	0x16c	488b440768	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bfaf0	
-0x1434cf92c	fsite	0x16c	488b440768	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c2080	
+0x1434cf92c	fsite	0x16c	488b440768	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d1d50	
+0x1434cf92c	fsite	0x16c	488b440768	ea	.xtls	scan:relocations.py fsites, start 0x1434bfaf0	
+0x1434cf92c	fsite	0x16c	488b440768	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2080	
 0x1434cfb81	ext_scaled	0x68		Game_PitLane_ResetCarToTrack+0xe1	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434cfb81	fsite	0xe1	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d2030	
-0x1434cfb81	fsite	0xe1	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bfdd0	
-0x1434cfb81	fsite	0xe1	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c2360	
+0x1434cfb81	fsite	0xe1	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2030	
+0x1434cfb81	fsite	0xe1	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434bfdd0	
+0x1434cfb81	fsite	0xe1	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2360	
 0x1434cfcaf	ext_scaled	0x68		Game_PitLane_VehicleEnteringInternal+0x7f	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rcx, qword ptr [rdi + r14 + 0x68]
-0x1434cfcaf	fsite	0x7f	4a8b4c3768	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d21c0	
-0x1434cfcaf	fsite	0x7f	4a8b4c3768	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bff60	
-0x1434cfcaf	fsite	0x7f	4a8b4c3768	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c24f0	
+0x1434cfcaf	fsite	0x7f	4a8b4c3768	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cfcaf	fsite	0x7f	4a8b4c3768	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cfcaf	fsite	0x7f	4a8b4c3768	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
 0x1434cfe47	ext_scaled	0x68		Game_PitLane_VehicleEnteringInternal+0x217	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdi + rax + 0x68]
-0x1434cfe47	fsite	0x217	488b440768	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d21c0	
-0x1434cfe47	fsite	0x217	488b440768	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34bff60	
-0x1434cfe47	fsite	0x217	488b440768	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c24f0	
+0x1434cfe47	fsite	0x217	488b440768	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d21c0	
+0x1434cfe47	fsite	0x217	488b440768	ea	.xtls	scan:relocations.py fsites, start 0x1434bff60	
+0x1434cfe47	fsite	0x217	488b440768	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c24f0	
 0x1434d0235	ext_scaled	0x68		Game_PitLane_EnterVehicleAndRefreshEntry+0x25	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + r14 + 0x68]
-0x1434d0235	fsite	0x25	4a8b443168	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d27a0	
-0x1434d0235	fsite	0x25	4a8b443168	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0540	
-0x1434d0235	fsite	0x25	4a8b443168	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c2ad0	
+0x1434d0235	fsite	0x25	4a8b443168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d27a0	
+0x1434d0235	fsite	0x25	4a8b443168	ea	.xtls	scan:relocations.py fsites, start 0x1434c0540	
+0x1434d0235	fsite	0x25	4a8b443168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2ad0	
 0x1434d03b4	ext_scaled	0x68		Game_PitLane_EnterLimitZone+0x74	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdi + rax + 0x68]
-0x1434d03b4	fsite	0x74	488b440768	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d28d0	
-0x1434d03b4	fsite	0x74	488b440768	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0670	
-0x1434d03b4	fsite	0x74	488b440768	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c2c00	
+0x1434d03b4	fsite	0x74	488b440768	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d28d0	
+0x1434d03b4	fsite	0x74	488b440768	ea	.xtls	scan:relocations.py fsites, start 0x1434c0670	
+0x1434d03b4	fsite	0x74	488b440768	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2c00	
 0x1434d03f4	ext_scaled	0x68		Game_PitLane_EnterLimitZone+0xb4	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rdi + r12 + 0x68]
-0x1434d03f4	fsite	0xb4	4a8b442768	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d28d0	
-0x1434d03f4	fsite	0xb4	4a8b442768	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0670	
-0x1434d03f4	fsite	0xb4	4a8b442768	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c2c00	
+0x1434d03f4	fsite	0xb4	4a8b442768	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d28d0	
+0x1434d03f4	fsite	0xb4	4a8b442768	ea	.xtls	scan:relocations.py fsites, start 0x1434c0670	
+0x1434d03f4	fsite	0xb4	4a8b442768	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c2c00	
 0x1434d0824	ext_scaled	0x68		Game_PitLane_ExitLimitZone+0x74	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434d0824	fsite	0x74	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d2d40	
-0x1434d0824	fsite	0x74	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0ae0	
-0x1434d0824	fsite	0x74	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c3070	
+0x1434d0824	fsite	0x74	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2d40	
+0x1434d0824	fsite	0x74	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434c0ae0	
+0x1434d0824	fsite	0x74	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3070	
 0x1434d08f1	ext_scaled	0x68		Game_PitLane_ExitLimitZone+0x141	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434d08f1	fsite	0x141	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d2d40	
-0x1434d08f1	fsite	0x141	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0ae0	
-0x1434d08f1	fsite	0x141	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c3070	
+0x1434d08f1	fsite	0x141	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2d40	
+0x1434d08f1	fsite	0x141	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434c0ae0	
+0x1434d08f1	fsite	0x141	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3070	
 0x1434d0a04	ext_scaled	0x68		Game_PitLane_ExitLimitZone+0x254	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + r14 + 0x68]
-0x1434d0a04	fsite	0x254	4a8b443668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d2d40	
-0x1434d0a04	fsite	0x254	4a8b443668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0ae0	
-0x1434d0a04	fsite	0x254	4a8b443668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c3070	
+0x1434d0a04	fsite	0x254	4a8b443668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2d40	
+0x1434d0a04	fsite	0x254	4a8b443668	ea	.xtls	scan:relocations.py fsites, start 0x1434c0ae0	
+0x1434d0a04	fsite	0x254	4a8b443668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3070	
 0x1434d0a94	ext_scaled	0x68		Game_PitLane_ExitLimitZone+0x2e4	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434d0a94	fsite	0x2e4	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d2d40	
-0x1434d0a94	fsite	0x2e4	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c0ae0	
-0x1434d0a94	fsite	0x2e4	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c3070	
+0x1434d0a94	fsite	0x2e4	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d2d40	
+0x1434d0a94	fsite	0x2e4	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434c0ae0	
+0x1434d0a94	fsite	0x2e4	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3070	
 0x1434d16c8	ext_scaled	0x68		Game_Pitlane_Multiplayer_triggerGarageDriveOut+0x28	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + r12 + 0x68]
-0x1434d16c8	fsite	0x28	4a8b442168	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d3c30	
-0x1434d16c8	fsite	0x28	4a8b442168	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c19d0	
-0x1434d16c8	fsite	0x28	4a8b442168	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c3f60	
+0x1434d16c8	fsite	0x28	4a8b442168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d3c30	
+0x1434d16c8	fsite	0x28	4a8b442168	ea	.xtls	scan:relocations.py fsites, start 0x1434c19d0	
+0x1434d16c8	fsite	0x28	4a8b442168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c3f60	
 0x1434d1817	ext_scaled	0x68		Game_Pitlane_Multiplayer_teleportToGarage+0x27	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rcx + r13 + 0x68]
-0x1434d1817	fsite	0x27	4a8b442968	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d3d80	
-0x1434d1817	fsite	0x27	4a8b442968	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1b20	
-0x1434d1817	fsite	0x27	4a8b442968	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c40b0	
+0x1434d1817	fsite	0x27	4a8b442968	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d3d80	
+0x1434d1817	fsite	0x27	4a8b442968	ea	.xtls	scan:relocations.py fsites, start 0x1434c1b20	
+0x1434d1817	fsite	0x27	4a8b442968	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c40b0	
 0x1434d1b74	ext_scaled	0x68		Game_Pitlane_Multiplayer_vehicleEnteringPitLane+0xc4	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rax, qword ptr [rsi + rax + 0x68]
-0x1434d1b74	fsite	0xc4	488b440668	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d4040	
-0x1434d1b74	fsite	0xc4	488b440668	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1de0	
-0x1434d1b74	fsite	0xc4	488b440668	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c4370	
+0x1434d1b74	fsite	0xc4	488b440668	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d4040	
+0x1434d1b74	fsite	0xc4	488b440668	ea	.xtls	scan:relocations.py fsites, start 0x1434c1de0	
+0x1434d1b74	fsite	0xc4	488b440668	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c4370	
 0x1434d1e16	ext_scaled	0x68		Game_PitLaneSystem_Multiplayer_handlePitLaneEventMessage+0x256	.xtls	scan:build/pit/rows.py cluster	car state read (base the PitLaneSystem, index the vehicle id << 4): mov rcx, qword ptr [rdi + rcx + 0x68]
-0x1434d1e16	fsite	0x256	488b4c0f68	steam-26566308	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34d4150	
-0x1434d1e16	fsite	0x256	488b4c0f68	ea	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c1ef0	
-0x1434d1e16	fsite	0x256	488b4c0f68	ea-1-0-145	.xtls	scan:fsite line-up (the relocations.py fsites rule), start 0x34c4480	
+0x1434d1e16	fsite	0x256	488b4c0f68	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434d4150	
+0x1434d1e16	fsite	0x256	488b4c0f68	ea	.xtls	scan:relocations.py fsites, start 0x1434c1ef0	
+0x1434d1e16	fsite	0x256	488b4c0f68	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434c4480	
 0x1434cc784	ext_step	0x10		Game_PitLane_UpdateLimitZones+0xd4	.xtls	decomp:own disasm 0x1434cc6b0;xref:0x1434cc788	walk step: add rdx, 0x10 of the pit lane state count walk (reads the car state mov rsi, [rdx] at 0x1434cc78d, then its state dword +4); walk start 0x1434cc74c (lea rdx, [rcx+0x68], rcx the PitLaneSystem, the car state of pair 0); cmp r11, rsi at 0x1434cc788 ends it at the vehicle list size ([sys+0x2a0]+0x28..+0x30), not 27, so entry 27 read +0x218 (Steam crash Game_PitLane_UpdateLimitZones+0xe0, run 20261212-185304-f1)
 0x1434cc784	fsite	0xd4	4883c210	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434cec40	
 0x1434cc784	fsite	0xd4	4883c210	ea	.xtls	scan:relocations.py fsites, start 0x1434bc9e0	
@@ -264,3 +264,27 @@ va	field	old	new	site	section	evidence	notes
 0x1434c46c8	fsite	0x1b8	4a8b4c2108	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1434c6a90	
 0x1434c46c8	fsite	0x1b8	4a8b4c2108	ea	.xtls	scan:relocations.py fsites, start 0x1434b4840	
 0x1434c46c8	fsite	0x1b8	4a8b4c2108	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1434b6dc0	
+0x140bea4d4	imm	0x1a	VEHICLES - 1	Game_Entrants_BuildResultRowsWithBestLap+0xb4	.xtls	scan:build/pit/scan/pairs.tsv and own disasm of 0x140bea420	image: vehicle bound before pit stop count read: cmp rdx, 0x1a; ja 0x140bea4f0; raised to VEHICLES - 1 so cars 27+ read their PitLaneSystem car state +0x14
+0x140bea4d4	fsite	0xb4	4883fa1a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x140beaed0	
+0x140bea4d4	fsite	0xb4	4883fa1a	ea	.xtls	scan:relocations.py fsites, start 0x140be8d90	
+0x140bea4d4	fsite	0xb4	4883fa1a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x140be9840	
+0x140bea4e8	ext_scaled	0x68		Game_Entrants_BuildResultRowsWithBestLap+0xc8	.xtls	scan:build/pit/scan/pairs.tsv and own disasm of 0x140bea420	image: car state read for result row pit stop count (base [rdi + 0x2b0] PitLaneSystem, index r8 = id << 4): mov rcx, qword ptr [rcx + r8 + 0x68]
+0x140bea4e8	fsite	0xc8	4a8b4c0168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x140beaed0	
+0x140bea4e8	fsite	0xc8	4a8b4c0168	ea	.xtls	scan:relocations.py fsites, start 0x140be8d90	
+0x140bea4e8	fsite	0xc8	4a8b4c0168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x140be9840	
+0x1418f8b84	imm	0x1a	VEHICLES - 1	Ui_PlayerSelect_SetResultRowNodes+0xe4	.xtls	scan:build/pit/scan/pairs.tsv and own disasm of 0x1418f8aa0	image: vehicle bound before Race Director / result row pit stop count read: cmp rax, 0x1a; ja 0x1418f8b9b; raised to VEHICLES - 1 so cars 27+ read their PitLaneSystem car state +0x14
+0x1418f8b84	fsite	0xe4	4883f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1418fa280	
+0x1418f8b84	fsite	0xe4	4883f81a	ea	.xtls	scan:relocations.py fsites, start 0x1418f2ff0	
+0x1418f8b84	fsite	0xe4	4883f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1418f47d0	
+0x1418f8b92	ext_scaled	0x68		Ui_PlayerSelect_SetResultRowNodes+0xf2	.xtls	scan:build/pit/scan/pairs.tsv and own disasm of 0x1418f8aa0	image: car state read for Race Director / result row pit stop count (base [rsi + 0x58] PitLaneSystem, index rax = id << 4): mov rax, qword ptr [rcx + rax + 0x68]
+0x1418f8b92	fsite	0xf2	488b440168	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1418fa280	
+0x1418f8b92	fsite	0xf2	488b440168	ea	.xtls	scan:relocations.py fsites, start 0x1418f2ff0	
+0x1418f8b92	fsite	0xf2	488b440168	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1418f47d0	
+0x1418fb74b	imm	0x1a	VEHICLES - 1	Ui_PlayerSelect_SetResultRowNodes+0x2cab	.xtls	scan:build/pit/scan/pairs.tsv and own disasm of 0x1418f8aa0	image: vehicle bound before Race Director pit status read (default 0x10 In Garage): cmp r8, 0x1a; ja 0x1418fb761; raised to VEHICLES - 1 so cars 27+ read their live PitLaneSystem car state +4 instead of showing In Garage
+0x1418fb74b	fsite	0x2cab	4983f81a	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1418fa280	
+0x1418fb74b	fsite	0x2cab	4983f81a	ea	.xtls	scan:relocations.py fsites, start 0x1418f2ff0	
+0x1418fb74b	fsite	0x2cab	4983f81a	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1418f47d0	
+0x1418fb759	ext_scaled	0x68		Ui_PlayerSelect_SetResultRowNodes+0x2cb9	.xtls	scan:build/pit/scan/pairs.tsv and own disasm of 0x1418f8aa0	image: car state read for Race Director pit status (base [rsi + 0x58] PitLaneSystem, index r8 = id << 4): mov rax, qword ptr [rax + r8 + 0x68]
+0x1418fb759	fsite	0x2cb9	4a8b440068	steam-26566308	.xtls	scan:relocations.py fsites, start 0x1418fa280	
+0x1418fb759	fsite	0x2cb9	4a8b440068	ea	.xtls	scan:relocations.py fsites, start 0x1418f2ff0	
+0x1418fb759	fsite	0x2cb9	4a8b440068	ea-1-0-145	.xtls	scan:relocations.py fsites, start 0x1418f47d0	
