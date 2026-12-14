@@ -1099,7 +1099,7 @@ impl Shell {
                         }
                         side.gave_up = None;
                         side.run = Some(Run {
-                            started,
+                            started: *started,
                             at: crate::services::game::now_secs() as u64,
                             stopping: false,
                             usage: report,
@@ -1497,7 +1497,7 @@ impl Shell {
 /// What a side game's start came to: the game started, a change on this computer it needs first, or careers the
 /// addons on now would crash, for the player to decide on.
 enum Begun {
-    Started(Started),
+    Started(Box<Started>),
     Ask(Setup),
     Migrate(Vec<CareerMigration>),
 }
@@ -1555,7 +1555,7 @@ fn start_game(
             started
         }
     };
-    Ok(Begun::Started(started))
+    Ok(Begun::Started(Box::new(started)))
 }
 
 #[cfg(test)]
