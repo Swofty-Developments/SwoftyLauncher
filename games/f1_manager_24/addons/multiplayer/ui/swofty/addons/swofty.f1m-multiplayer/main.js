@@ -1104,7 +1104,7 @@ define([], function () {
         var buttons = [];
         buttons.push(me.ready
             ? button(h, "NOT READY", function () { c.act("ready", { ready: false }); }, { off: !!c.busy, light: true })
-            : button(h, "CONTINUE", function () { c.act("ready", { ready: true }); }, { off: !!c.busy }));
+            : button(h, "READY", function () { c.act("ready", { ready: true }); }, { off: !!c.busy }));
         var countdown = null;
         if (host && others.length) {
             if (day.can_advance_without)
