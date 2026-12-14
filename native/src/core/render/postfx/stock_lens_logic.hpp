@@ -56,20 +56,29 @@ class StockLensRequests {
     struct Request {
         std::string addon, pass;
         StockEffect target;
+        const void *module;
     };
 
 public:
     bool empty() const { return requests.empty(); }
 
-    void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target)
+    void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target, const void *module)
     {
-        const auto it = std::find_if(requests.begin(), requests.end(), [&](const Request &request) {
+        auto matches = [&](const Request &request) {
             return request.addon == addon && request.pass == pass && request.target == target;
-        });
-        if (enabled && it == requests.end())
-            requests.push_back({addon, pass, target});
-        else if (!enabled && it != requests.end())
-            requests.erase(it);
+        };
+        if (!enabled) {
+            std::erase_if(requests, matches);
+            return;
+        }
+        if (std::none_of(requests.begin(), requests.end(),
+                         [&](const Request &request) { return matches(request) && request.module == module; }))
+            requests.push_back({addon, pass, target, module});
+    }
+
+    bool drop_module(const void *module)
+    {
+        return std::erase_if(requests, [module](const Request &request) { return request.module == module; }) != 0;
     }
 
     void add_views(StockLensSnapshot::Masks &masks, const std::string &addon, const std::string &pass, const When &when) const

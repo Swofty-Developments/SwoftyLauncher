@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/hooks/hooks.hpp"
+#include "core/render/stock_lens.hpp"
 #include "core/runtime/loader/bindings.hpp"
 #include "core/runtime/loader/code_encryption.hpp"
 #include "core/runtime/loader/core_sets.hpp"
@@ -58,6 +59,7 @@ void drop_module(HMODULE m)
     runtime::events_drop_module(m);
     runtime::career_start_drop_module(m);
     swofty_core::hooks::drop_module(m);
+    render::postfx::drop_stock_lens_requests(m);
 }
 
 }

@@ -10,6 +10,7 @@ int main()
 {
     StockLensRequests requests;
     StockLensSnapshot snapshot;
+    int first = 0, second = 0, failed = 0;
     constexpr auto water = StockEffect::lens_waterdrops;
     constexpr auto dry = StockEffect::dry_screen_splats;
     constexpr When cockpit{1u << COCKPIT, 0};
@@ -24,10 +25,10 @@ int main()
     };
 
     assert(!snapshot.suppresses(water, COCKPIT, 0, true));
-    requests.set("first", "lens", true, water);
-    requests.set("first", "lens", true, water);
-    requests.set("second", "lens", true, water);
-    requests.set("first", "other", true, dry);
+    requests.set("first", "lens", true, water, &first);
+    requests.set("first", "lens", true, water, &first);
+    requests.set("second", "lens", true, water, &second);
+    requests.set("first", "other", true, dry, &first);
     publish();
     // Eligibility is available before the pass ever records or receives data.
     assert(snapshot.suppresses(water, COCKPIT, 0, true));
@@ -46,14 +47,27 @@ int main()
 
     publish(false);
     assert(snapshot.suppresses(water, COCKPIT, 0, true));
-    requests.set("second", "lens", false, water);
+    requests.set("second", "lens", false, water, &second);
     publish(false);
     assert(!snapshot.suppresses(water, COCKPIT, 0, true));
     publish();
     assert(snapshot.suppresses(water, COCKPIT, 0, true));
-    requests.set("first", "lens", false, water);
+    requests.set("first", "lens", false, water, &first);
     publish();
     assert(!snapshot.suppresses(water, COCKPIT, 0, true));
+    assert(snapshot.suppresses(dry, TCAM_OFFSET, 0, true));
+
+    requests.set("first", "lens", true, water, &first);
+    requests.set("first", "lens", true, water, &failed);
+    requests.set("second", "lens", true, water, &failed);
+    publish();
+    assert(requests.drop_module(&failed));
+    assert(!requests.drop_module(&failed));
+    publish();
+    assert(snapshot.suppresses(water, COCKPIT, 0, true));
+    publish(false);
+    assert(!snapshot.suppresses(water, COCKPIT, 0, true));
+    publish();
     assert(snapshot.suppresses(dry, TCAM_OFFSET, 0, true));
 
     StockLensSnapshot::Masks masks{};

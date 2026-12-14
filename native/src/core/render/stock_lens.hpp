@@ -12,4 +12,5 @@ bool arm_stock_lens();
 
 namespace render::postfx {
 bool suppress_stock_lens(StockEffect target);
+void drop_stock_lens_requests(const void *module);
 }

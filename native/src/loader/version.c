@@ -309,6 +309,7 @@ static SwoftyApi api_v1 = {1,    slog, module_base, scan, NULL, NULL, NULL, NULL
 static SwoftyCoreInitFn core_init;
 static SwoftyCoreCommitFn core_commit;
 static SwoftyCoreStageFn core_stage;
+static void (*core_postfx_drop_module)(HMODULE);
 static HMODULE core_module;
 static struct {
     wchar_t name[MAX_PATH];
@@ -364,6 +365,7 @@ static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
             /* v1 plugins scan through the core as well, so on a packed build they are refused encrypted code. */
             api_v1.scan = api.scan;
             core_stage = (SwoftyCoreStageFn)(void *)GetProcAddress(m, "SwoftyCoreStage");
+            core_postfx_drop_module = (void (*)(HMODULE))(void *)GetProcAddress(m, "SwoftyCorePostfxDropModule");
             slog("addon %ls: provides the mixin API v%u%s", name, api.version, core_stage ? ", stage handlers" : "");
         } else {
             slog("addon %ls: exports SwoftyCoreAttach but did not attach", name);
@@ -1343,7 +1345,14 @@ static void finish_batch(int first)
         slog("addons: mixin commit done, %d mixin addon(s) active", core_commit());
     for (int i = first; i < deferred_count; i++) {
         slog("addon %ls: calling %s (API v1)", deferred[i].name, deferred[i].symbol);
-        finish_init(deferred[i].name, deferred[i].symbol, deferred[i].init(&api_v1));
+        int result = deferred[i].init(&api_v1);
+        if (!result && core_postfx_drop_module) {
+            HMODULE module = NULL;
+            if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   (LPCWSTR)deferred[i].init, &module))
+                core_postfx_drop_module(module);
+        }
+        finish_init(deferred[i].name, deferred[i].symbol, result);
     }
     slog("addons: done, %d addon(s) loaded, %d initialised", addons_loaded, addons_ready);
 }
