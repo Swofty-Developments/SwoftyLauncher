@@ -4240,7 +4240,7 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.12.0"
+version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2c3e324da4c95177d6291d4c8730197c0d1822f8a9766814a4a44fa5ab797c9c"
 dependencies = [
@@ -7109,7 +7109,7 @@ dependencies = [
 
 [[package]]
 name = "rayon"
-version = "1.12.0"
+version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d"
 dependencies = [
@@ -8365,7 +8365,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-addon"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "semver",
  "serde",
@@ -8376,7 +8376,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-ads"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "open",
  "serde",
@@ -8388,7 +8388,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-ads-helper"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "gtk",
  "swofty-ads",
@@ -8397,14 +8397,14 @@ dependencies = [
 
 [[package]]
 name = "swofty-builtins"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "swofty-addon",
 ]
 
 [[package]]
 name = "swofty-cli"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -8420,7 +8420,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-core"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "aes 0.9.4",
  "aws-lc-rs",
@@ -8452,7 +8452,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-formats"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "aes 0.9.4",
  "bcdec_rs",
@@ -8467,14 +8467,14 @@ dependencies = [
 
 [[package]]
 name = "swofty-i18n"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "swofty-launcher"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8514,7 +8514,7 @@ dependencies = [
 
 [[package]]
 name = "swofty-preview"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "image",
  "pollster 1.0.3",
@@ -8530,11 +8530,11 @@ dependencies = [
 
 [[package]]
 name = "swofty-sdk"
-version = "1.12.0"
+version = "1.12.1"
 
 [[package]]
 name = "swofty-shaders"
-version = "1.12.0"
+version = "1.12.1"
 dependencies = [
  "serde",
  "serde_json",
