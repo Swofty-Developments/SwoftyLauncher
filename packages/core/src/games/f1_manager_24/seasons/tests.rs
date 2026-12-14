@@ -925,7 +925,8 @@ fn race_children_fixture(d: &Dir) -> Connection {
         .unwrap();
         p
     };
-    let templates = "INSERT INTO Races_Templates VALUES (2, 1, 0, 0, 0, 10.0, 20.0), (3, 5, 0, 0, 0, 10.0, 20.0);";
+    let templates =
+        "INSERT INTO Races_Templates VALUES (2, 1, 0, 0, 0, 10.0, 20.0), (3, 5, 0, 0, 0, 10.0, 20.0);";
     let v = make("v.db", templates);
     let s = make("s.db", templates);
     let mut rows = String::from(templates);
@@ -937,12 +938,16 @@ fn race_children_fixture(d: &Dir) -> Connection {
             "INSERT INTO Races_Results VALUES (2020, 2, {pos}); INSERT INTO Races_Results VALUES (2019, 1, {pos});"
         ));
     }
-    rows.push_str("INSERT INTO Races_QualifyingResults VALUES (2020, 2, 1), (2019, 1, 1);INSERT INTO Other VALUES (2);");
+    rows.push_str(
+        "INSERT INTO Races_QualifyingResults VALUES (2020, 2, 1), (2019, 1, 1);INSERT INTO Other VALUES (2);",
+    );
     let m = make("m.db", &rows);
     let c = Connection::open(&m).unwrap();
     c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
-    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()]).unwrap();
-    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()]).unwrap();
+    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()])
+        .unwrap();
+    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()])
+        .unwrap();
     c
 }
 
@@ -964,9 +969,21 @@ fn a_shift_to_2020_drops_the_results_of_the_race_it_removes() {
     assert_eq!(violations(&c), 0);
     assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE TrackID = 38"), 0);
     assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 0);
-    assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults WHERE RaceID = 2"), 0);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_QualifyingResults WHERE RaceID = 2"
+        ),
+        0
+    );
     assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 1"), 20);
-    assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults WHERE RaceID = 1"), 1);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_QualifyingResults WHERE RaceID = 1"
+        ),
+        1
+    );
     assert_eq!(q(&c, "SELECT count(*) FROM Other"), 1);
     assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE SeasonID = 2020"), 2);
 }
@@ -978,7 +995,13 @@ fn a_shift_to_2021_keeps_the_2020_race_and_its_results() {
     delta_table(&c, "Races_Results").unwrap();
     races(&c, 2024, 2021, 44928).unwrap();
     assert_eq!(violations(&c), 0);
-    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE TrackID = 38 AND SeasonID = 2020"), 1);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races WHERE TrackID = 38 AND SeasonID = 2020"
+        ),
+        1
+    );
     assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 20);
     assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults"), 2);
 }
