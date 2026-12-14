@@ -128,6 +128,7 @@ impl Pipeline<'_, '_> {
             self.add_tracks(&mut db.db, fitted, &ui_lists, &mut row_ids)
         })?;
         let tracked = db.added_keys();
+        let lengths = crate::activation::limits::track_lengths(&db.db);
         let track_changes = match fitted.is_empty() {
             true => Vec::new(),
             false => crate::tracks::changed_records(&db.db, &db.shipped_db),
@@ -153,7 +154,7 @@ impl Pipeline<'_, '_> {
             self.write_database(db, staged, &recorded.row_adders, inputs.room_asked)
         })?;
         crate::diagnostics::phases::time_part("build.database.place", || {
-            self.place_tracks(fitted, &worlds, &recorded.ai_teams, grid)
+            self.place_tracks(fitted, &worlds, &recorded.ai_teams, grid, &lengths)
         })?;
         Ok(edits)
     }
