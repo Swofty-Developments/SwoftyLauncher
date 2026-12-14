@@ -1252,6 +1252,12 @@ void placement_close_registration() { placement_attach::registration_open.store(
 
 bool placement_requested() { return placement_attach::permitted(); }
 
+bool placement_grown(uintptr_t placement)
+{
+    return placement != 0 && placement_attach::attached.load(std::memory_order_acquire) &&
+           placement == placement_attach::owner() && swofty::mem::readable(placement, placement::EXPANDED_SIZE);
+}
+
 const char *placement_admit(std::string_view mode, std::string_view list, std::string_view track, size_t entrants,
                             bool formation_disabled)
 {

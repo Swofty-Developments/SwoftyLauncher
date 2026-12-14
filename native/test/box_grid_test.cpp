@@ -133,11 +133,152 @@ static void row_tests()
            "parse_scoring takes the three schema values only");
 }
 
+static bg::SplineNode line_seg(float d0, float d1, float x0, float y0, float z0, float x1, float y1, float z1)
+{
+    bg::SplineNode n{};
+    n.d0 = d0;
+    n.d1 = d1;
+    n.len = d1 - d0;
+    // P(t) = 0.5 * (c0 + t*c1): c0 = 2*P0, c1 = 2*(P1 - P0).
+    n.pos_c[0][0] = 2.f * x0;
+    n.pos_c[0][1] = 2.f * y0;
+    n.pos_c[0][2] = 2.f * z0;
+    n.pos_c[1][0] = 2.f * (x1 - x0);
+    n.pos_c[1][1] = 2.f * (y1 - y0);
+    n.pos_c[1][2] = 2.f * (z1 - z0);
+    const float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    const float l = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (l > 1e-5f) {
+        n.tan_c[0][0] = 2.f * dx / l;
+        n.tan_c[0][1] = 2.f * dy / l;
+        n.tan_c[0][2] = 2.f * dz / l;
+    }
+    return n;
+}
+
+static bg::SplineLane make_oval_track(float straight_len, float radius)
+{
+    // Closed stadium oval:
+    // 1) Main straight of length `straight_len` heading -Z along X = 0 (z from +straight_len/2 down to -straight_len/2),
+    //    split across s = 0 near the middle so pole (ahead of s = 0) wraps backwards across s = 0 -> length!
+    // 2) Semicircle at -Z of radius `radius` from X = 0 to X = 2*radius
+    // 3) Back straight heading +Z along X = 2*radius
+    // 4) Entry semicircle at +Z of radius `radius` from X = 2*radius curving onto the main straight at (0, +straight_len/2)
+    bg::SplineLane lane{};
+    lane.closed = true;
+    std::vector<std::array<float, 3>> pts;
+    const int n_str = std::max(10, int(straight_len / 10.f));
+    const int n_arc = 32;
+    const float pi = 3.14159265f;
+    // Start s = 0 halfway down the main straight (z = 0), heading -Z to z = -straight_len/2:
+    for (int i = 0; i < n_str / 2; ++i) {
+        float u = float(i) / float(n_str / 2);
+        pts.push_back({0.f, -15.f, -u * 0.5f * straight_len});
+    }
+    // Turn 1 semicircle around (radius, -straight_len/2) from angle pi to 2*pi:
+    for (int i = 0; i < n_arc; ++i) {
+        float a = pi + (float(i) / float(n_arc)) * pi;
+        pts.push_back({radius + radius * std::cos(a), -15.f, -0.5f * straight_len - radius * std::sin(a)});
+    }
+    // Back straight heading +Z along x = 2*radius:
+    for (int i = 0; i < n_str; ++i) {
+        float u = float(i) / float(n_str);
+        pts.push_back({2.f * radius, -12.f, -0.5f * straight_len + u * straight_len});
+    }
+    // Final corner semicircle around (radius, +straight_len/2) from angle 0 to pi, climbing from -12 to -15:
+    for (int i = 0; i < n_arc; ++i) {
+        float frac = float(i) / float(n_arc);
+        float a = frac * pi;
+        float y = -12.f + (-3.f) * frac;
+        pts.push_back({radius + radius * std::cos(a), y, 0.5f * straight_len + radius * std::sin(a)});
+    }
+    // Second half of main straight from z = +straight_len/2 back to z = 0 (s -> track.length):
+    for (int i = 0; i < n_str / 2; ++i) {
+        float u = float(i) / float(n_str / 2);
+        pts.push_back({0.f, -15.f, 0.5f * straight_len * (1.f - u)});
+    }
+
+    float s = 0.f;
+    for (size_t i = 0; i < pts.size(); ++i) {
+        const auto &a = pts[i];
+        const auto &b = pts[(i + 1) % pts.size()];
+        const float dx = b[0] - a[0], dz = b[2] - a[2];
+        const float seg = std::sqrt(dx * dx + dz * dz);
+        lane.nodes.push_back(line_seg(s, s + seg, a[0], a[1], a[2], b[0], b[1], b[2]));
+        s += seg;
+    }
+    lane.length = s;
+    return lane;
+}
+
+static std::vector<bg::Mat4> stock_f1_grid_heading_neg_z(float pole_z)
+{
+    // Stock 22-car F1 grid heading -Z (row2 = (0,0,-1), row0 = (-1,0,0), row1 = (0,1,0)), 8 m per car:
+    std::vector<bg::Mat4> out;
+    for (int k = 0; k < 22; ++k) {
+        bg::Mat4 m{};
+        m.m[0] = -1.f;
+        m.m[5] = 1.f;
+        m.m[10] = -1.f;
+        m.m[12] = (k & 1) ? 4.5f : -3.0f; // matches Bahrain's asymmetric -3.0 / +4.5 m offsets
+        m.m[13] = -15.f;
+        m.m[14] = pole_z + 8.f * float(k);
+        m.m[15] = 1.f;
+        out.push_back(m);
+    }
+    return out;
+}
+
+static void spline_grid_tests()
+{
+    // 1. Long straight (Bahrain-like 700 m straight, pole 120 m past s = 0 so 60 cars wrap across s = 0 -> length):
+    auto long_track = make_oval_track(700.f, 80.f);
+    auto stock_long = stock_f1_grid_heading_neg_z(-120.f);
+
+    expect(!bg::build_spline_grid(long_track, stock_long, 22).has_value(),
+           "stock <= 24-car grids stay untouched by default");
+
+    auto p60 = bg::build_spline_grid(long_track, stock_long, 60);
+    expect(p60.has_value() && p60->slots.size() == 60, "60-car long-straight spline grid builds 60 slots");
+    if (p60) {
+        expect(std::fabs(p60->step - 4.5f) < 1e-3f,
+               "60-car long-straight grid packs at 4.5 m/car (265.5 m span instead of 472 m)");
+        expect(p60->curved_slots == 0, "all 60 slots fit on the long straight with 0 curved slots");
+        const auto &pole = p60->slots[0];
+        expect(std::fabs(pole.m[12] - (-3.0f)) < 0.05f && std::fabs(pole.m[14] - (-120.f)) < 0.2f &&
+                   pole.m[10] < -0.99f && pole.m[0] < -0.99f,
+               "slot 0 anchors directly on pole with matching right-handed basis");
+        const auto &last = p60->slots[59];
+        const float expected_last_z = -120.f + 59.f * 4.5f; // +145.5 m (wraps cleanly across z = 0 / s = 0!)
+        expect(std::fabs(last.m[12] - 4.5f) < 0.1f && std::fabs(last.m[14] - expected_last_z) < 0.5f,
+               "slot 59 wraps cleanly across the s = 0 lap seam without any gap jump");
+    }
+
+    // 2. Short straight (Monaco/Imola-like 180 m straight, pole at z = -60 -> only 150 m behind pole before the final corner):
+    auto short_track = make_oval_track(180.f, 60.f);
+    auto stock_short = stock_f1_grid_heading_neg_z(-60.f);
+    auto ps60 = bg::build_spline_grid(short_track, stock_short, 60);
+    expect(ps60.has_value() && ps60->slots.size() == 60, "60-car short-straight spline grid builds 60 slots");
+    if (ps60) {
+        expect(std::fabs(ps60->step - 4.0f) < 1e-3f, "short-straight grid tightens to 4.0 m/car minimum step");
+        expect(ps60->curved_slots > 10, "rear slots follow the spline around the final corner");
+        const auto &tail = ps60->slots[59];
+        // Rear car is partway around the semicircle (x > 10 m, rotated heading with significant +X/-X component and climbed y > -15):
+        const float rot_det = tail.m[0] * (tail.m[5] * tail.m[10] - tail.m[6] * tail.m[9]) -
+                              tail.m[1] * (tail.m[4] * tail.m[10] - tail.m[6] * tail.m[8]) +
+                              tail.m[2] * (tail.m[4] * tail.m[9] - tail.m[5] * tail.m[8]);
+        expect(tail.m[12] > 10.f && std::fabs(tail.m[8]) > 0.25f && tail.m[13] > -14.9f &&
+                   std::fabs(rot_det - 1.f) < 1e-2f,
+               "corner-placed tail car follows track curve, elevation climb, and keeps an orthonormal right-handed matrix");
+    }
+}
+
 int main()
 {
     scoring_tests();
     rule_107_tests();
     row_tests();
+    spline_grid_tests();
     printf("%s\n", fails ? "box_grid_test: FAILED" : "box_grid_test: all passed");
     return fails ? 1 : 0;
 }
