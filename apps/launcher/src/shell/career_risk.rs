@@ -30,10 +30,7 @@ impl Shell {
         let Some(career) = found.into_iter().next() else {
             return;
         };
-        crate::app::app_log::note(&format!(
-            "play: asking which track {}'s {} rounds were",
-            career.career, career.slot_name
-        ));
+        crate::app::app_log::note(&format!("play: {}", career.asking_line()));
         let text = trf!(
             "{career} has rounds at {slot} from a track addon of the old kind. Which track were they? The save is backed up first.",
             career = career.career,
@@ -147,16 +144,7 @@ impl Shell {
                 .iter()
                 .filter(|r| r.addon.as_ref().is_some_and(|a| a.0 == id))
             {
-                crate::app::app_log::note(&format!(
-                    "addon {id} turned off: career {} (save {}) races {} in {}, so that weekend can't load",
-                    r.career,
-                    r.save.display(),
-                    r.track.as_deref().unwrap_or(&r.slot),
-                    r.round.map_or_else(
-                        || "next season".to_owned(),
-                        |n| format!("round {n} on {}", r.date.as_deref().unwrap_or("an unknown date"))
-                    ),
-                ));
+                crate::app::app_log::note(&format!("addon {id} turned off: {}", r.line()));
             }
         })
         .detach();

@@ -135,7 +135,22 @@ pub struct CareerMigration {
     pub choices: Vec<SlotChoice>,
 }
 
+impl CareerAtRisk {
+    /// The line for the log about this career.
+    pub fn line(&self) -> String {
+        f1_manager_24::tracks::careers::line(self)
+    }
+}
+
 impl CareerMigration {
+    /// The line for the log when the player is asked which track the rounds were.
+    pub fn asking_line(&self) -> String {
+        format!(
+            "asking which track {}'s {} rounds were",
+            self.career, self.slot_name
+        )
+    }
+
     /// More than one installed addon that is on had the slot: the player is asked.
     pub fn ask(&self) -> bool {
         self.choices.iter().filter(|c| c.on).count() > 1
