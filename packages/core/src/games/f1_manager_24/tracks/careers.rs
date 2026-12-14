@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use rusqlite::{Connection, OpenFlags};
 
 use super::super::build::addons::{Folder, OnAddon, Source};
+use super::super::build::apply::StandIn;
 use super::super::build::records::{self, Picks, Schemas};
 use super::super::build::{self, Std};
 use super::super::career::db::{Cell, Db};
@@ -28,6 +29,8 @@ pub struct Unrun {
     pub races: Vec<i64>,
     /// The round of the first of them in its season.
     pub round: Option<i64>,
+    /// The game day of the first of them.
+    pub day: Option<i64>,
     /// Its template is on, so the seasons to come race there too.
     pub template: bool,
 }
@@ -65,14 +68,14 @@ pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
     let ids = free().map(|s| s.id).chain(own);
     for id in ids {
         let slot = Id { id };
-        let races: Vec<(i64, i64)> = conn
+        let races: Vec<(i64, i64, i64)> = conn
             .prepare(
-                "SELECT r.RaceID, (SELECT count(*) FROM Races o WHERE o.SeasonID = r.SeasonID AND o.Day <= r.Day) \
+                "SELECT r.RaceID, (SELECT count(*) FROM Races o WHERE o.SeasonID = r.SeasonID AND o.Day <= r.Day), r.Day \
                  FROM Races r WHERE r.TrackID = ?1 AND r.State <> 2 \
                  AND r.SeasonID >= coalesce((SELECT CurrentSeason FROM Player_State), 0) \
                  ORDER BY r.SeasonID, r.Day",
             )?
-            .query_map([slot.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .query_map([slot.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let template = conn
             .prepare("SELECT 1 FROM Races_Templates WHERE TrackID = ?1 AND Disabled = 0")?
@@ -81,6 +84,7 @@ pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
             out.push(Unrun {
                 slot: slot.id,
                 round: races.first().map(|r| r.1),
+                day: races.first().map(|r| r.2),
                 races: races.into_iter().map(|r| r.0).collect(),
                 template,
             });
@@ -135,6 +139,98 @@ fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Taken {
         .filter_map(|r| serde_json::from_value::<Track>(r.data.clone()).ok())
         .filter_map(|t| t.slots().ok().map(|(s, _)| (s.id, t.name.clone())))
         .collect()
+}
+
+/// The stock track a placeholder copies: Bahrain.
+const PLACEHOLDER_BASE: u32 = 2;
+
+/// The own ids the game has to read although no addon on builds a track there, which is an id a save in the saves
+/// folder races: the track of an installed addon that is off (named, with its own base), or an id no installed addon
+/// has (`<id> (not installed)`, a copy of [`PLACEHOLDER_BASE`]). An id no save races has no stand-in, and neither has
+/// one two installed addons both claim.
+pub fn standins(folder: &Folder, schemas: &Schemas) -> Vec<StandIn> {
+    standins_with(folder, saves::folder().as_deref(), schemas)
+}
+
+/// [`standins`] with the saves folder `saves_dir`, when there is one.
+pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schemas) -> Vec<StandIn> {
+    let root = folder.dir.ancestors().nth(2).map(Path::to_path_buf);
+    let (Some(root), Some(saves)) = (root, saves_dir) else {
+        return Vec::new();
+    };
+    let risks = at_risk_with(&root, saves, schemas);
+    let raced: Vec<(u32, Option<String>)> = risks
+        .iter()
+        .filter_map(|r| {
+            let id = r.slot.strip_prefix("new_")?.parse::<u32>().ok()?;
+            Some((id, r.track.clone()))
+        })
+        .collect();
+    if raced.is_empty() {
+        return Vec::new();
+    }
+    let (on, _) = folder.on();
+    let taken_now: Vec<u32> = taken(&on, schemas, &folder.picks())
+        .into_iter()
+        .map(|t| t.0)
+        .collect();
+    let mut out: Vec<StandIn> = Vec::new();
+    let mut clashed: Vec<u32> = Vec::new();
+    for a in folder
+        .installed()
+        .into_iter()
+        .filter(|a| !on.iter().any(|o| o.id == a.id))
+    {
+        let records = records::resolve(std::slice::from_ref(&a), schemas, &Picks::default());
+        for t in records
+            .of("track")
+            .iter()
+            .filter_map(|r| serde_json::from_value::<Track>(r.data.clone()).ok())
+        {
+            let Ok((slot, base)) = t.slots() else {
+                continue;
+            };
+            if !slot.native() || taken_now.contains(&slot.id) || !raced.iter().any(|r| r.0 == slot.id) {
+                continue;
+            }
+            match out.iter().find(|s| s.id == slot.id) {
+                Some(_) => clashed.push(slot.id),
+                None => out.push(StandIn {
+                    id: slot.id,
+                    name: t.name.clone(),
+                    base: base.id,
+                    addon: Some((a.id.clone(), a.name.clone())),
+                }),
+            }
+        }
+    }
+    out.retain(|s| !clashed.contains(&s.id));
+    for risk in &risks {
+        let Some(id) = risk.slot.strip_prefix("new_").and_then(|i| i.parse::<u32>().ok()) else {
+            continue;
+        };
+        let installed = out.iter().any(|s| s.id == id) || clashed.contains(&id);
+        if risk.addon.is_none()
+            && !installed
+            && !taken_now.contains(&id)
+            && Slot::new_id(id).is_some_and(Slot::native)
+            && !out.iter().any(|s| s.id == id)
+        {
+            let known = risk
+                .track
+                .as_deref()
+                .and_then(|t| t.split(" (").next())
+                .map_or_else(|| id.to_string(), str::to_owned);
+            out.push(StandIn {
+                id,
+                name: format!("{known} (not installed)"),
+                base: PLACEHOLDER_BASE,
+                addon: None,
+            });
+        }
+    }
+    out.sort_by_key(|s| s.id);
+    out
 }
 
 fn career_name(save: &Listed) -> String {
@@ -203,6 +299,7 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
                 addon: has.map(|(a, _)| (a.id.clone(), a.name.clone())),
                 back: unrun.round.and(back(&save.path, &unrun.races)),
                 round: unrun.round,
+                date: unrun.day.map(super::super::career::names::date),
                 races: unrun.races,
             });
         }
@@ -278,9 +375,10 @@ pub fn line(a: &CareerAtRisk) -> String {
         None => format!("the {} slot", slot_words(&a.slot)),
     };
     let track = a.track.clone().unwrap_or_else(|| format!("{place}'s track"));
-    let when = match a.round {
-        Some(n) => format!("in round {n}"),
-        None => "next season".to_owned(),
+    let when = match (a.round, &a.date) {
+        (Some(n), Some(d)) => format!("in round {n} on {d}"),
+        (Some(n), None) => format!("in round {n}"),
+        _ => "next season".to_owned(),
     };
     let fix = match &a.addon {
         Some((_, name)) => format!("turn {name} on to play it"),
@@ -290,8 +388,9 @@ pub fn line(a: &CareerAtRisk) -> String {
         },
     };
     format!(
-        "career {} races {track} {when}, at {place} no track addon on takes, so that weekend can't load; {fix}",
-        a.career
+        "career {} (save {}) races {track} {when}, at {place} no track addon on takes, so that weekend can't load; {fix}",
+        a.career,
+        a.save.display()
     )
 }
 
@@ -554,8 +653,9 @@ pub fn migrate_all_with(
 ) -> Result<Vec<String>> {
     let mut lines = Vec::new();
     for c in to_migrate_with(root, saves_dir, schemas) {
-        let to = match c.choices.as_slice() {
-            [only] => Some(only.clone()),
+        let mut on = c.choices.iter().filter(|x| x.on);
+        let to = match (on.next(), on.next()) {
+            (Some(only), None) => Some(only.clone()),
             _ => answers
                 .iter()
                 .find(|(k, s, _)| *k == c.key && *s == c.slot)

@@ -154,6 +154,29 @@ impl Game {
     }
 }
 
+/// The stand-ins the build makes and the log line for those it leaves out: when `own_ids_off` says the game can't have
+/// ids of its own, no stand-in can be armed either.
+pub fn standins_to_build(
+    standins: &[apply::StandIn],
+    own_ids_off: Option<&str>,
+) -> (Vec<apply::StandIn>, Option<String>) {
+    match own_ids_off {
+        Some(why) if !standins.is_empty() => (
+            Vec::new(),
+            Some(format!(
+                "stand-ins left out, not available on this game build: {}: {why}",
+                standins
+                    .iter()
+                    .map(|s| format!("{} (id {})", s.name, s.id))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        ),
+        Some(_) => (Vec::new(), None),
+        None => (standins.to_vec(), None),
+    }
+}
+
 /// What the launcher brings to a build: the std lib's folder, the registries' schemas and the appliers of the
 /// build-time registries.
 #[derive(Default)]
@@ -386,6 +409,8 @@ pub fn build(
         serde_json::to_string(&picks).unwrap_or_default(),
         serde_json::to_string(&strings).unwrap_or_default()
     );
+    let standins = source.standins(&std_lib.schemas);
+    let extra = format!("{extra}\nstandins {standins:?}");
     let bridge = source.bridge();
     let extra = match &bridge {
         Some(url) => format!("{extra}\nbridge {url}"),
@@ -471,7 +496,12 @@ pub fn build(
     }
 
     let work = dir.join("work");
-    let mut out = apply::Out::default();
+    let (seed, left_out) = standins_to_build(&standins, std_lib.own_ids_off.as_deref());
+    built.lines.extend(left_out);
+    let mut out = apply::Out {
+        standins: seed,
+        ..apply::Out::default()
+    };
     let cx = apply::Ctx {
         stock,
         on: &on,
@@ -510,6 +540,17 @@ pub fn build(
                 name,
                 id: u8::try_from(id).ok()?,
                 base: u8::try_from(base).ok()?,
+                content: true,
+            })
+        }));
+    built
+        .track_slots
+        .extend(out.standin_slots.drain(..).filter_map(|(name, id, base)| {
+            Some(super::native::TrackSlot {
+                name,
+                id: u8::try_from(id).ok()?,
+                base: u8::try_from(base).ok()?,
+                content: false,
             })
         }));
     built
@@ -545,6 +586,15 @@ pub fn build(
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
+        off_tracks: standins
+            .iter()
+            .map(|s| registry::OffTrack {
+                id: s.id,
+                name: s.name.clone(),
+                addon: s.addon.as_ref().map(|a| a.0.clone()),
+                addon_name: s.addon.as_ref().map(|a| a.1.clone()),
+            })
+            .collect(),
         ..registry
     };
     tree.put(registry::PATH, registry.to_bytes());

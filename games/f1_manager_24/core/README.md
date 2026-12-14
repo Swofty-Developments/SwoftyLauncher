@@ -10,7 +10,7 @@ Every Gameface view (`Frontend.html`, `RaceWeekend.html`, `TeamManagement.html`,
 `swofty/registry.json`, applies the runtime registries, installs the SWOFTY menu and starts each addon's entry module
 with its `std` object.
 
-Version **0.3.0**, running std **1.2.0**.
+Version **0.3.1**, running std **1.2.0**.
 
 ## Files
 
@@ -21,7 +21,7 @@ needs to read or patch a stock file.
 
 | Path | What it is |
 |---|---|
-| `core.json` | `{ "core": "0.3.0", "std": "1.2.0" }`, which the build writes into the registry; keep it equal to `VERSION` and `STD_VERSION` in `core.js` |
+| `core.json` | `{ "core": "0.3.1", "std": "1.2.0" }`, which the build writes into the registry; keep it equal to `VERSION` and `STD_VERSION` in `core.js` |
 | `hook/RequireConfig.js` | The RequireJS config every view loads first: `baseUrl`, `paths.swofty`, `deps: ['swofty/core']` |
 | `core.js` | `swofty/core`: boot, the registry, the records, addon loading, the `std` object |
 | `std.js` | `swofty/std`: `VERSION`, `ready` and `forAddon(id)` for addon modules other than the entry module |
@@ -45,6 +45,7 @@ needs to read or patch a stock file.
 | `lib/entry.js` | The SWOFTY button and the `menu.entry` buttons on the game's main menu, and the SWOFTY button in the game's options menu |
 | `lib/home.js` | The main menu's home panel: who is signed in to Discord, the launcher's version and player count, the latest video |
 | `lib/http.js` | The one XMLHttpRequest wrapper (timeout, status, JSON) and the loopback queue: every request to 127.0.0.1 runs one at a time |
+| `lib/stop.js` | The stop before a race weekend: on the career hub, the Continue press into a weekend whose next race is at a track id that is not in the game (`registry.off_tracks` names the addon, installed but off) shows a message with one way back and never sends `AdvanceToNextEvent` |
 | `lib/native.js` | Swofty Std native's hello (`track.slots` and the ids it added), and `connect()`, which hands its socket to `std.native` |
 | `css/core.css` | Styles for the areas and the few SWOFTY page parts the stock Settings CSS has no class for |
 | `img/swofty.svg` | The SWOFTY button's icon |

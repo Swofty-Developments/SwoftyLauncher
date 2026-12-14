@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use swofty_formats::unreal::zen::Package as Zen;
 
 use super::build::addons::{Kind, OnAddon};
-use super::build::apply::{Applier, Ctx, Out};
+use super::build::apply::{Applier, Ctx, Out, StandIn};
 use super::build::container::Package;
 use super::build::records::Record;
 use super::volta::{Change, Named, Set};
@@ -540,17 +540,48 @@ impl Applier for Tracks {
                 Err(e) => out.left_out(&p.record.addon, left_out(p.record, &e)),
             }
         }
-        if built.is_empty() {
+        let stand: Vec<(&'static Slot, &'static Slot, &StandIn)> = out
+            .standins
+            .iter()
+            .filter(|s| !built.iter().any(|p| p.slot.id == s.id) && !clash.iter().any(|c| c.0 == s.id))
+            .filter_map(|s| {
+                Some((
+                    Slot::new_id(s.id).filter(|n| n.native())?,
+                    SLOTS.iter().find(|b| b.id == s.base)?,
+                    s,
+                ))
+            })
+            .collect();
+        if built.is_empty() && stand.is_empty() {
             return;
         }
+        let standins: Vec<StandIn> = stand.iter().map(|s| s.2.clone()).collect();
+        let stand: Vec<(&'static Slot, &'static Slot)> = stand.iter().map(|s| (s.0, s.1)).collect();
         let tables = if built.iter().any(|p| p.slot != p.base) {
             tables::stock_tables(cx.stock, cx.work)
         } else {
             Ok(Vec::new())
         };
-        match tables.and_then(|t| Ok((t, race_data(&built, cx)?))) {
+        match tables.and_then(|t| Ok((t, race_data(&built, &stand, cx)?))) {
             Ok((tables, packages)) => {
                 out.packages.extend(packages);
+                for (slot, base) in &stand {
+                    out.standin_slots.push((slot.name.to_owned(), slot.id, base.id));
+                }
+                for s in &standins {
+                    out.lines.push(format!(
+                        "track: id {} \"{}\" has no level on: its data copies {} so the game can read it{}",
+                        s.id,
+                        s.name,
+                        SLOTS
+                            .iter()
+                            .find(|b| b.id == s.base)
+                            .map_or("a stock track", |b| b.key),
+                        s.addon
+                            .as_ref()
+                            .map_or(String::new(), |(_, n)| format!(" (the addon {n} is off)"))
+                    ));
+                }
                 for p in &built {
                     out.db.extend(database(p, &tables));
                 }
@@ -911,8 +942,12 @@ fn loading_art(p: &Planned, rel: &str, cx: &Ctx) -> Result<Option<Package>> {
 
 /// The race-sim data assets with every slot's entries taken from its base and its sessions at the record's time of
 /// day.
-fn race_data(built: &[Planned], cx: &Ctx) -> Result<Vec<Package>> {
-    let pairs: Vec<(&Slot, &Slot)> = built.iter().map(|p| (p.slot, p.base)).collect();
+fn race_data(built: &[Planned], stand: &[(&Slot, &Slot)], cx: &Ctx) -> Result<Vec<Package>> {
+    let pairs: Vec<(&Slot, &Slot)> = built
+        .iter()
+        .map(|p| (p.slot, p.base))
+        .chain(stand.iter().copied())
+        .collect();
     let times: Vec<(&Slot, TimeOfDay)> = built
         .iter()
         .filter_map(|p| Some((p.slot, p.track.time_of_day?)))

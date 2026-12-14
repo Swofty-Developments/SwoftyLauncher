@@ -1960,6 +1960,7 @@ fn track_slot(name: &str, id: u8) -> native::TrackSlot {
         name: name.to_owned(),
         id,
         base: 2,
+        content: true,
     }
 }
 
@@ -2528,4 +2529,26 @@ fn arm_no_longer_refuses_a_build_it_cannot_arm_the_tracks_for() {
     };
     native::arm(&t.0.join("build"), &game, Some(&dist(&t)), &mut built).unwrap();
     assert!(built.problems.is_empty());
+}
+
+#[test]
+fn stand_ins_are_left_out_with_a_log_line_when_own_ids_are_off() {
+    let stand = vec![build::apply::StandIn {
+        id: 29,
+        name: "Autopolis".to_owned(),
+        base: 5,
+        addon: Some(("x.auto".to_owned(), "Auto".to_owned())),
+    }];
+    let (made, line) = build::standins_to_build(&stand, None);
+    assert_eq!((made.len(), line), (1, None));
+    let (made, line) = build::standins_to_build(&stand, Some("the game build isn't supported"));
+    assert!(made.is_empty());
+    let line = line.unwrap();
+    assert!(
+        line.contains("stand-ins left out")
+            && line.contains("Autopolis (id 29)")
+            && line.contains("isn't supported"),
+        "{line}"
+    );
+    assert_eq!(build::standins_to_build(&[], Some("why")), (Vec::new(), None));
 }

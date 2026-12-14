@@ -7,7 +7,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_i18n::trf;
 
 use super::scale::px;
 use super::theme::Palette;
@@ -69,75 +68,6 @@ pub(crate) fn thumb(photo: Option<Arc<Image>>, w: f32, h: f32, p: Palette) -> Di
         .rounded(px(6.))
         .overflow_hidden()
         .child(photo_box(photo, h, p))
-}
-
-/// A mini round card: the track's picture with an optional badge over it, its round (or `when` in words when there
-/// is no round) and its name.
-pub(crate) fn track_tile(
-    name: &str,
-    photo: Option<Arc<Image>>,
-    round: Option<i64>,
-    when: &str,
-    badge: Option<(&str, Hsla)>,
-    p: Palette,
-) -> Div {
-    h_flex()
-        .gap(px(10.))
-        .items_center()
-        .p(px(8.))
-        .flex_1()
-        .min_w_0()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(p.border_variant)
-        .bg(p.background)
-        .child(
-            div()
-                .relative()
-                .child(thumb(photo, 72., 44., p))
-                .children(badge.map(|(text, colour)| {
-                    div()
-                        .absolute()
-                        .top(px(3.))
-                        .left(px(3.))
-                        .child(pill(text.to_owned(), colour, p))
-                })),
-        )
-        .child(
-            v_flex()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(p.text_placeholder)
-                        .child(match round {
-                            Some(r) => trf!("Round {round}", round = r),
-                            None => when.to_owned(),
-                        }),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .truncate()
-                        .child(name.to_owned()),
-                ),
-        )
-}
-
-/// `before` an arrow and `after`, side by side.
-pub(crate) fn before_after(before: Div, after: Div, p: Palette) -> Div {
-    h_flex()
-        .gap(px(10.))
-        .items_center()
-        .child(before)
-        .child(
-            Icon::new(IconName::ArrowRight)
-                .size(px(18.))
-                .flex_shrink_0()
-                .text_color(p.text_muted),
-        )
-        .child(after)
 }
 
 /// What a round card shows.
@@ -344,38 +274,5 @@ pub(crate) fn track_card(spec: TrackSpec, chosen: bool, width: f32, p: Palette) 
                         .truncate()
                         .child(spec.place),
                 ),
-        )
-}
-
-/// A career save as a card: its icon, the career's name and a line under it (the save slot).
-pub(crate) fn career_card(name: String, sub: Option<String>, width: f32, p: Palette) -> Div {
-    h_flex()
-        .gap(px(8.))
-        .items_center()
-        .w(px(width))
-        .flex_shrink_0()
-        .p(px(10.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(p.border_variant)
-        .bg(p.surface)
-        .child(Icon::new(IconName::Save).size(px(16.)).text_color(p.text_muted))
-        .child(
-            v_flex()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .truncate()
-                        .child(name),
-                )
-                .children(sub.map(|s| {
-                    div()
-                        .text_size(px(11.))
-                        .text_color(p.text_placeholder)
-                        .truncate()
-                        .child(s)
-                })),
         )
 }

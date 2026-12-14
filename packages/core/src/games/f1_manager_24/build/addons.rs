@@ -154,6 +154,11 @@ pub trait Source {
     fn home(&self) -> Option<super::super::home::Home> {
         None
     }
+
+    /// The own ids that have to be readable without a track built for them: see [`super::apply::StandIn`].
+    fn standins(&self, _schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
+        Vec::new()
+    }
 }
 
 /// Another source with the options bridge URL `url` and the launcher's home data `home`, which leaves out the
@@ -220,6 +225,10 @@ impl Source for Bridged<'_> {
 
     fn home(&self) -> Option<super::super::home::Home> {
         self.home.clone()
+    }
+
+    fn standins(&self, schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
+        self.source.standins(schemas)
     }
 }
 
@@ -381,5 +390,9 @@ impl Source for Folder {
 
     fn strings(&self) -> Vec<super::records::Record> {
         crate::games::f1_manager_24::career::strings::records(&self.dir)
+    }
+
+    fn standins(&self, schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
+        crate::games::f1_manager_24::tracks::careers::standins(self, schemas)
     }
 }

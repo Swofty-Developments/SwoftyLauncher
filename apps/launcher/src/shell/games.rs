@@ -12,7 +12,7 @@ use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
 use swofty_core::games::{
-    self, Addons, CareerAtRisk, CareerMigration, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
+    self, Addons, CareerMigration, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
 };
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
@@ -1110,7 +1110,6 @@ impl Shell {
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
-                    Ok(Begun::Careers(risks)) => this.ask_careers(asked, risks, window, cx),
                     Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
@@ -1330,7 +1329,7 @@ impl Shell {
             Err(e) => window.notify(Notification::error(e.to_string()), cx),
             Ok(()) => {
                 if let Some(launch) = launch.filter(|_| !on) {
-                    self.warn_careers(launch, id, window, cx);
+                    self.log_careers(launch, id, window, cx);
                 }
             }
         }
@@ -1500,7 +1499,6 @@ impl Shell {
 enum Begun {
     Started(Started),
     Ask(Setup),
-    Careers(Vec<CareerAtRisk>),
     Migrate(Vec<CareerMigration>),
 }
 
@@ -1535,12 +1533,6 @@ fn start_game(
             if !ask.is_empty() && !careers_ok {
                 return Ok(Begun::Migrate(ask));
             }
-        }
-    }
-    if !set_up && !careers_ok {
-        let risks = launch.careers_at_risk(root);
-        if !risks.is_empty() {
-            return Ok(Begun::Careers(risks));
         }
     }
     match set_up {

@@ -48,6 +48,21 @@ pub struct Registry {
     /// The career types of the addons on, for the New Career picker; the stock career is not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub careers: Vec<super::careers::Career>,
+    /// The own ids the game reads without a track built for them (an installed addon's track while it is off, or a
+    /// track a save races that no installed addon has), which the in-game core names when the next race is at one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub off_tracks: Vec<OffTrack>,
+}
+
+/// An own id with no level on: see [`super::apply::StandIn`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OffTrack {
+    pub id: u32,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addon_name: Option<String>,
 }
 
 /// The launcher's bridge URLs.
@@ -187,6 +202,7 @@ impl Registry {
             bridge: None,
             home: None,
             careers: Vec::new(),
+            off_tracks: Vec::new(),
         }
     }
 

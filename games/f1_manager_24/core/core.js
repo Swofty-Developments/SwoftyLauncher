@@ -1,11 +1,11 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, colours, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, stop) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
-    const VERSION = "0.3.0";
+    const VERSION = "0.3.1";
     const STD_VERSION = "1.2.0";
     const POLL_MS = 250;
     const OPTIONS_SYNC_MS = 1000;
@@ -179,6 +179,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             out.track = r.tracks.filter((t) => t && typeof t.addon === "string").map((t) => ({ id: t.addon + "/" + (t.slot || t.name), addon: t.addon, key: String(t.slot || t.name || ""), data: t }));
         }
         r.records = out;
+        r.off_tracks = Array.isArray(r.off_tracks) ? r.off_tracks : [];
         return r;
     }
 
@@ -1439,6 +1440,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             return picker.install({ uiRoot: uiRoot(), base: baseUrl() }).catch((e) => log.core.error("the season picker failed to install", e));
         career.resolveLoaded(null);
         career.resumeCreated();
+        if (status.view === "TeamManagement")
+            return stop.install({ modules, registry, tracks, trackIdOf, data }).catch((e) => log.core.error("the weekend stop failed to install", e));
         return null;
     }
 
