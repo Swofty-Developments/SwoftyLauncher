@@ -58,6 +58,8 @@ warning: Mugello (mod.mugello): track Mugello is left out; the game has room for
 
 Tracks from track records take their places first: the core adds their rows in game.
 
+Then come the tracks the build's season calendars race at: the track of every race weekend and calendar event that an on addon's database op files add (`add-row` into `schedule.activities` or `schedule.all_track_events`), whichever option gates the row. They take their places before the other tracks, wherever their addon is in the load order, so a season keeps its rounds while a track nobody's calendar uses is left out. The kept tracks stay in load order. Rounds an addon's program adds while the profile builds, and tracks a custom championship or career calendar was saved with, are not known to the check.
+
 Play shows the same count and the first four names as a warning titled **Too many tracks**, and the Addons page marks each addon that loses a track with **Left out: the game holds 64 tracks**. The check runs when Play is pressed, so the marker follows the last Play.
 
 The check fits the tracks of the on addons' op files and track records the way a build fits them, without building the profile or starting any addon's program. A track that an addon's program adds while the profile builds counts in the build's notice only.
