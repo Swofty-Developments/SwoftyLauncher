@@ -56,7 +56,9 @@ impl Shell {
             .children(self.game_pill(p, cx))
             .when(typed, |d| {
                 d.child(self.discover_type_pill(p, cx))
-                    .when(self.browser.has_platforms(), |d| d.child(self.platform_pill(p, cx)))
+                    .when(self.browser.has_platforms(), |d| {
+                        d.child(self.platform_pill(p, cx))
+                    })
             })
             .child(self.discover_sort_pill(p, cx))
             .child(divider(p))

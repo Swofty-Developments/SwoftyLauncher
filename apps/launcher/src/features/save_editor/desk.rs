@@ -226,10 +226,7 @@ impl Shell {
             d.subject.update(cx, |s, cx| s.set_value("", window, cx));
             d.body.update(cx, |s, cx| s.set_value("", window, cx));
             d.writing = false;
-            post(
-                Notification::success(tr("Added to the inbox.")),
-                cx,
-            );
+            post(Notification::success(tr("Added to the inbox.")), cx);
         }
     }
 
