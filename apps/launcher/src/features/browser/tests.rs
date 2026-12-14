@@ -857,3 +857,18 @@ fn f1_25_discover_keeps_every_category_and_platform() {
     assert_eq!(Where::offered(F1_25), Where::ALL);
     assert!(swofty_core::games::def(F1_25).discover.code);
 }
+
+#[test]
+fn switching_games_discards_old_replies_even_after_switching_back() {
+    let mut feed = Feed::default();
+    let first = feed.visit();
+    assert!(feed.begin_fetch());
+    assert!(feed.begin_sync());
+    assert!(feed.current(&first));
+    assert!(!Feed::default().current(&first));
+    feed.leave_game();
+    assert!(!feed.current(&first));
+    assert!(feed.begin_fetch());
+    assert!(feed.begin_sync());
+    assert!(feed.current(&feed.visit()));
+}
