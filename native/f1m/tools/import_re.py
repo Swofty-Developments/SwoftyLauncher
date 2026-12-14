@@ -20,13 +20,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.path.join(HERE, '..', 're', 'db')
 OUT = os.path.join(HERE, '..', 'core', 'sites.h')
 LOADER_OUT = os.path.join(HERE, '..', 'common', 'loader_rows.h')
-DEFAULT = '/mnt/work/F1/f1m/scratch/mp/re/db'
 FILES = ['signatures.json', 'functions.tsv', 'globals.tsv', 'verify.tsv']
 DIRS = {'builds': '.json', 'structs': '.h'}
 
 
 def main():
-    src = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
+    if len(sys.argv) != 2:
+        sys.exit('usage: import_re.py <re/db folder>')
+    src = sys.argv[1]
     for name in FILES:
         if not os.path.isfile(os.path.join(src, name)):
             sys.exit(f'import_re.py: {src} has no {name}')

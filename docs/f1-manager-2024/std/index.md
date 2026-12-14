@@ -7,8 +7,6 @@ description: Swofty Std for F1 Manager 2024 is built on records. An addon declar
 
 **Swofty Std for F1 Manager 2024** (`std 1.0.0`) is built on one idea: an addon **declares records in registries**, and the standard library applies them. A record is a piece of data with a key: a custom track, a change to the game's database, a string, an image, a stock element to hide or replace. The standard library knows how each registry reaches the game. An addon never touches selectors, the game's modules, its live data paths, its paks or its database tables by hand.
 
-<!-- TODO(docs): Swofty Std is the contract in /mnt/work/F1/f1m/STD.md. In code: the schemas and the runtime (uicore), record collection, layers, conflicts and the db schema (build, cdd295669). Not yet: the track schema (track), when conditions and ui.element overlay (uicore). Check the names here as they land. -->
-
 ## The registry in one example
 
 Monaco Classic makes Monaco 100 laps for new careers, renames the race, gives the track a new banner and hides the team radio in the race view. It is four records and no code.
