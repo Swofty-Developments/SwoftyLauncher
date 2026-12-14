@@ -1775,18 +1775,16 @@ fn a_career_with_rounds_in_a_free_slot_is_found_once_an_own_id_addon_is_on_and_t
     addon("pajko.f1m-jerez", "jerez", "Jerez", 36);
     assert_eq!(careers::to_migrate_with(&root, &saves, &schemas), vec![], "off");
     assert_eq!(
-        careers::standins(
+        careers::standins_with(
             &crate::games::f1_manager_24::build::addons::Folder::new(&root),
+            Some(&saves),
             &schemas
         )
         .iter()
-        .map(|t| (t.id, t.addon.as_ref().map(|a| a.0.as_str()).unwrap_or("")))
+        .map(|t| t.id)
         .collect::<Vec<_>>(),
-        vec![
-            (36, "pajko.f1m-jerez"),
-            (43, "twilight.f1m-bahrain-reverse"),
-            (44, "twilight.f1m-saudi-reverse")
-        ]
+        Vec::<u32>::new(),
+        "off addons no save races get no stand-in"
     );
     dir.file(
         "data/games/f1_manager_24/enabled.json",
@@ -2616,4 +2614,61 @@ fn stand_ins_copy_the_table_a_pak_addon_mounts_and_keep_its_entries() {
             Some(layered.store_entry(assets::TRACK_DATA).unwrap())
         );
     }
+}
+
+#[test]
+fn a_stand_in_is_made_only_for_an_id_a_save_races_and_only_then_is_native_asked() {
+    let dir = Dir::new("standins-raced");
+    let saves = dir.0.join("SaveGames");
+    let db = career_db(
+        &dir,
+        "INSERT INTO Races_Templates VALUES (31, 1);
+         UPDATE Races SET TrackID = 31 WHERE RaceID = 151; UPDATE Races SET TrackID = 77 WHERE RaceID = 152;",
+    );
+    dir.file(
+        "SaveGames/save2.sav",
+        &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    );
+    let root = dir.0.join("data");
+    let addon = |id: &str, key: &str, name: &str, at: u32| {
+        let dir_of = format!("data/games/f1_manager_24/addons/{id}");
+        dir.file(
+            &format!("{dir_of}/swofty.json"),
+            json!({ "id": id, "name": name, "version": "0.2.0", "kind": ["track"],
+                "compat": { "game": "f1_manager_24", "std": "^1" } })
+            .to_string()
+            .as_bytes(),
+        );
+        dir.file(
+            &format!("{dir_of}/registry/track.json"),
+            json!({ "records": [{ "registry": "track", "key": key,
+                "data": { "slot": "new", "id": at, "base": "bahrain", "layout": "reverse", "name": name } }] })
+            .to_string()
+            .as_bytes(),
+        );
+    };
+    let mut schemas = crate::games::f1_manager_24::build::records::Schemas::built_in();
+    schemas.insert("track", schema());
+    addon("a.f1m-raced", "raced", "Raced", 31);
+    addon("b.f1m-quiet", "quiet", "Quiet", 44);
+    let folder = crate::games::f1_manager_24::build::addons::Folder::new(&root);
+    let got = |saves_dir: Option<&Path>| {
+        careers::standins_with(&folder, saves_dir, &schemas)
+            .iter()
+            .map(|t| (t.id, t.addon.as_ref().map(|a| a.0.clone())))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        got(Some(&saves)),
+        vec![(31, Some("a.f1m-raced".to_owned())), (77, None)],
+        "the raced off addon and the raced id nobody has, not the quiet addon"
+    );
+    assert_eq!(got(None), vec![], "without a saves folder nothing is raced");
+    assert!(!crate::games::f1_manager_24::play::native_asked_in(&root, None));
+    let empty = dir.0.join("EmptySaves");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(!crate::games::f1_manager_24::play::standins_asked_in(
+        &root,
+        Some(&empty)
+    ));
 }

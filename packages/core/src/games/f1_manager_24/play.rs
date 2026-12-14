@@ -714,20 +714,30 @@ pub const APP: steam::options::App = steam::options::App {
 
 /// Whether an addon on in `root` asks for a native capability this launcher knows.
 pub fn native_asked(root: &Path) -> bool {
+    native_asked_in(root, crate::games::f1_manager_24::saves::folder().as_deref())
+}
+
+/// [`native_asked`] with the saves folder `saves_dir`, when there is one.
+pub fn native_asked_in(root: &Path, saves_dir: Option<&Path>) -> bool {
     Store::new(root).on().iter().any(|a| {
         a.manifest
             .native
             .iter()
             .any(|n| native::CAPABILITIES.contains(&n.as_str()))
-    }) || standins_asked(root)
+    }) || standins_asked_in(root, saves_dir)
 }
 
-/// Whether the build gives an own track id a stand-in (an addon's track while it is off, or an id a save races), which
+/// Whether the build gives an own track id a stand-in (an id a save races whose addon is off or not installed), which
 /// arms `track.slots` without any addon on asking for it.
 pub fn standins_asked(root: &Path) -> bool {
+    standins_asked_in(root, crate::games::f1_manager_24::saves::folder().as_deref())
+}
+
+/// [`standins_asked`] with the saves folder `saves_dir`, when there is one.
+pub fn standins_asked_in(root: &Path, saves_dir: Option<&Path>) -> bool {
     let std = build::Std::find();
     let folder = build::addons::Folder::new(root);
-    !tracks::careers::standins(&folder, &std.schemas).is_empty()
+    !tracks::careers::standins_with(&folder, saves_dir, &std.schemas).is_empty()
 }
 
 /// The Steam install whose launch options for the copy in `game_dir` still need [`native::with_override`]: on

@@ -144,15 +144,31 @@ fn taken(addons: &[OnAddon], schemas: &Schemas, picks: &Picks) -> Taken {
 /// The stock track a placeholder copies: Bahrain.
 const PLACEHOLDER_BASE: u32 = 2;
 
-/// The own ids the game has to read although no addon on builds a track there: each installed addon's tracks while it
-/// is off (named, with their own base), then each id a save in the saves folder races that no installed addon has
-/// (`<id> (not installed)`, a copy of [`PLACEHOLDER_BASE`]). An id two installed addons both claim has no stand-in.
+/// The own ids the game has to read although no addon on builds a track there, which is an id a save in the saves
+/// folder races: the track of an installed addon that is off (named, with its own base), or an id no installed addon
+/// has (`<id> (not installed)`, a copy of [`PLACEHOLDER_BASE`]). An id no save races has no stand-in, and neither has
+/// one two installed addons both claim.
 pub fn standins(folder: &Folder, schemas: &Schemas) -> Vec<StandIn> {
     standins_with(folder, saves::folder().as_deref(), schemas)
 }
 
 /// [`standins`] with the saves folder `saves_dir`, when there is one.
 pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schemas) -> Vec<StandIn> {
+    let root = folder.dir.ancestors().nth(2).map(Path::to_path_buf);
+    let (Some(root), Some(saves)) = (root, saves_dir) else {
+        return Vec::new();
+    };
+    let risks = at_risk_with(&root, saves, schemas);
+    let raced: Vec<(u32, Option<String>)> = risks
+        .iter()
+        .filter_map(|r| {
+            let id = r.slot.strip_prefix("new_")?.parse::<u32>().ok()?;
+            Some((id, r.track.clone()))
+        })
+        .collect();
+    if raced.is_empty() {
+        return Vec::new();
+    }
     let (on, _) = folder.on();
     let taken_now: Vec<u32> = taken(&on, schemas, &folder.picks())
         .into_iter()
@@ -174,7 +190,7 @@ pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schema
             let Ok((slot, base)) = t.slots() else {
                 continue;
             };
-            if !slot.native() || taken_now.contains(&slot.id) {
+            if !slot.native() || taken_now.contains(&slot.id) || !raced.iter().any(|r| r.0 == slot.id) {
                 continue;
             }
             match out.iter().find(|s| s.id == slot.id) {
@@ -189,30 +205,28 @@ pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schema
         }
     }
     out.retain(|s| !clashed.contains(&s.id));
-    let root = folder.dir.ancestors().nth(2).map(Path::to_path_buf);
-    if let (Some(root), Some(saves)) = (root, saves_dir) {
-        for risk in at_risk_with(&root, saves, schemas) {
-            let Some(id) = risk.slot.strip_prefix("new_").and_then(|i| i.parse::<u32>().ok()) else {
-                continue;
-            };
-            let installed = out.iter().any(|s| s.id == id) || clashed.contains(&id);
-            if risk.addon.is_none()
-                && !installed
-                && !taken_now.contains(&id)
-                && Slot::new_id(id).is_some_and(Slot::native)
-            {
-                let known = risk
-                    .track
-                    .as_deref()
-                    .and_then(|t| t.split(" (").next())
-                    .map_or_else(|| id.to_string(), str::to_owned);
-                out.push(StandIn {
-                    id,
-                    name: format!("{known} (not installed)"),
-                    base: PLACEHOLDER_BASE,
-                    addon: None,
-                });
-            }
+    for risk in &risks {
+        let Some(id) = risk.slot.strip_prefix("new_").and_then(|i| i.parse::<u32>().ok()) else {
+            continue;
+        };
+        let installed = out.iter().any(|s| s.id == id) || clashed.contains(&id);
+        if risk.addon.is_none()
+            && !installed
+            && !taken_now.contains(&id)
+            && Slot::new_id(id).is_some_and(Slot::native)
+            && !out.iter().any(|s| s.id == id)
+        {
+            let known = risk
+                .track
+                .as_deref()
+                .and_then(|t| t.split(" (").next())
+                .map_or_else(|| id.to_string(), str::to_owned);
+            out.push(StandIn {
+                id,
+                name: format!("{known} (not installed)"),
+                base: PLACEHOLDER_BASE,
+                addon: None,
+            });
         }
     }
     out.sort_by_key(|s| s.id);

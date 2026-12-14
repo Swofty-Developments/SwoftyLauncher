@@ -57,7 +57,7 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         if (d.why === "off")
             return first + "which is in the addon " + d.addon + ", and that addon is off. Playing it would crash the game. Turn the addon on in Swofty Launcher, close the game and press Play again.";
         if (d.why === "not loaded")
-            return first + "which is in the addon " + d.addon + ", but the game did not load that track (track.slots: " + ctx.tracks.slotStatus() + "). Playing it would crash the game. Close the game and press Play again.";
+            return first + "which is in the addon " + d.addon + ", but the game didn't load that track. Playing it would crash the game. Close the game and press Play again.";
         return first + "which no installed addon has. Playing it would crash the game. Install the addon that has that track and turn it on in Swofty Launcher, close the game and press Play again.";
     }
 
@@ -110,7 +110,7 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
 
     function show(next, why) {
         const text = message(next.id);
-        log.core.warn("stopped before the weekend (" + why + "): race " + next.race + " is at track " + next.id + "; " + text);
+        log.core.warn("stopped before the weekend (" + why + "): race " + next.race + " is at track " + next.id + " (track.slots: " + ctx.tracks.slotStatus() + "); " + text);
         latched = next.race;
         shown = text;
         render();
