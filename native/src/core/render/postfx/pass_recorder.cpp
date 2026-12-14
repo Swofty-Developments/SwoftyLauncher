@@ -146,9 +146,9 @@ void PassRecorder::read_times(Slot &s)
         double avg = p.ms_sum / p.ms_frames;
         if (avg > p.budget_ms) {
             if (++p.over >= 3 && !p.off) {
-                p.off = true;
-                swofty::log("[postfx] %s is off: it took %.3f ms of GPU time a frame, over its %.2f ms budget",
-                            pipeline.config.describe(p).c_str(), avg, p.budget_ms);
+                disable_effect(pipeline.config.passes, p);
+                swofty::log("[postfx] %s exceeded its %.2f ms budget at %.3f ms per frame, disabling %s",
+                            pipeline.config.describe(p).c_str(), p.budget_ms, avg, p.inst >= 0 ? "the effect" : "the pass");
             }
         } else
             p.over = 0;

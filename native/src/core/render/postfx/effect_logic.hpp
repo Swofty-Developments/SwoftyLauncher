@@ -9,6 +9,17 @@
 
 namespace render::postfx {
 
+// Later passes can sample textures written by a failed pass. Leaving them live replays the last good frame.
+// Legacy passes have no instance and must not switch off unrelated effects that also use the -1 sentinel.
+template <class Pass> inline void disable_effect(std::vector<Pass> &passes, Pass &failed)
+{
+    failed.off = true;
+    if (failed.inst >= 0)
+        for (auto &p : passes)
+            if (p.inst == failed.inst)
+                p.off = true;
+}
+
 inline constexpr int IN_NONE = -1, IN_ORIGINAL = -2, IN_PREVIOUS = -3;
 inline constexpr size_t MAX_INPUTS = 8, SLOTS = 32;
 
