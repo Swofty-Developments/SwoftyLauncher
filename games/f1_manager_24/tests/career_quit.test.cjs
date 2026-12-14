@@ -5,6 +5,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const CAREER = path.join(__dirname, "..", "core", "std", "career.js");
+const QUIET = path.join(__dirname, "..", "core", "lib", "quiet.js");
+
+function loadQuiet(log) {
+    let deps = null;
+    let factory = null;
+    new Function("define", fs.readFileSync(QUIET, "utf8"))((d, f) => { deps = d; factory = f; });
+    const exports = {};
+    factory.apply(null, deps.map((d) => (d === "exports" ? exports : d === "require" ? () => ({}) : log)));
+    return exports;
+}
 
 function clock() {
     const timers = [];
@@ -48,10 +58,11 @@ function load(model) {
     let deps = null;
     new Function("define", fs.readFileSync(CAREER, "utf8"))((d, f) => { deps = d; factory = f; });
     const exports = {};
-    const lookup = { "../lib/log": log, "../lib/http": http, "../lib/game": {}, "../lib/data": data };
+    const quiet = loadQuiet(log);
+    const lookup = { "../lib/log": log, "../lib/quiet": quiet, "../lib/http": http, "../lib/game": {}, "../lib/data": data };
     factory.apply(null, deps.map((d) => (d === "exports" ? exports : d === "require" ? () => ({}) : lookup[d])));
     const M = { Engine: { sendEvent: (name) => events.push(name) } };
-    return { career: exports, M, lines, events };
+    return { career: exports, M, lines, events, quiet };
 }
 
 async function withClock(fn) {
@@ -124,5 +135,61 @@ test("QuitGame is never sent inside the call that starts the settle", async () =
         assert.deepStrictEqual(events, []);
         await c.run(20000);
         assert.deepStrictEqual(events, ["QuitGame"]);
+    });
+});
+
+function pollerOn(quiet, reads, name) {
+    return () => { if (!quiet.gate(name)) reads.push(Date.now()); };
+}
+
+test("no poll fires in the quit window, and polling resumes once the main menu is back", async () => {
+    await withClock(async (c) => {
+        const model = { get: () => undefined, http: () => ({ waiting: 0, active: 0 }) };
+        const { career, M, lines, events, quiet } = load(model);
+        const listeners = [];
+        M.Nav = { onChange: { add: (f) => listeners.push(f), remove: (f) => { const i = listeners.indexOf(f); if (i >= 0) listeners.splice(i, 1); } } };
+        M.Screens = { ScreenID: { MainMenu: 7 } };
+        const reads = [];
+        const poll = pollerOn(quiet, reads, "the core poll");
+        poll();
+        assert.strictEqual(reads.length, 1, "polls before the window");
+        career.settleThenQuit(M, "save2");
+        poll();
+        await c.run(20000);
+        poll();
+        assert.deepStrictEqual(events, ["QuitGame"]);
+        assert.strictEqual(reads.length, 1, "no read from the settle wait through QuitGame");
+        assert.ok(quiet.held());
+        listeners.slice().forEach((f) => f({ screenID: 3 }));
+        poll();
+        assert.strictEqual(reads.length, 1, "another screen is not the main menu");
+        listeners.slice().forEach((f) => f({ screenID: 7 }));
+        assert.ok(!quiet.held());
+        poll();
+        assert.strictEqual(reads.length, 2, "reads again after the menu is back");
+        const text = lines.join("\n");
+        assert.match(text, /quit window: open \(career quit\)/);
+        assert.match(text, /quit window: paused the core poll/);
+        assert.match(text, /quit window: closed \(career quit\)/);
+        assert.match(text, /quit window: resumed the core poll/);
+        assert.ok(text.indexOf("paused the core poll") < text.indexOf("closed (career quit)"));
+        assert.strictEqual(listeners.length, 0, "the menu watcher removes itself");
+    });
+});
+
+test("a window nobody closes ends by itself and says so", async () => {
+    await withClock(async (c) => {
+        const model = { get: () => undefined, http: () => ({ waiting: 0, active: 0 }) };
+        const { career, M, lines, quiet } = load(model);
+        const reads = [];
+        const poll = pollerOn(quiet, reads, "the slot watch");
+        career.settleThenQuit(M, "save2");
+        await c.run(20000);
+        poll();
+        assert.strictEqual(reads.length, 0);
+        await c.run(100000);
+        poll();
+        assert.strictEqual(reads.length, 1);
+        assert.match(lines.join("\n"), /was never released, ending it after 90000 ms/);
     });
 });

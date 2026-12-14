@@ -2,7 +2,7 @@
 // built-in stock type, the active type, the `career` event, the `when.career` test and the launcher bridge's
 // career/of lookup for a loaded save. The picker (lib/picker.js) sets the type while New Career runs; a loaded career
 // gets its type from the slot the player loaded. The active type returns to stock at the main menu.
-define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../lib/data"], function (require, exports, log, http, game, data) {
+define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../lib/game", "../lib/data"], function (require, exports, log, quiet, http, game, data) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -384,11 +384,13 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             return Promise.resolve();
         }
         return new Promise((resolve, reject) => {
-            const timer = setTimeout(() => { M.Nav.onChange.remove(watch); reject(new Error("the game did not return to the main menu")); }, MENU_WAIT_MS);
+            quiet.hold("quit to menu");
+            const timer = setTimeout(() => { M.Nav.onChange.remove(watch); quiet.release("quit to menu"); reject(new Error("the game did not return to the main menu")); }, MENU_WAIT_MS);
             const watch = (change) => {
                 if (change.screenID === M.Screens.ScreenID.MainMenu) {
                     clearTimeout(timer);
                     M.Nav.onChange.remove(watch);
+                    quiet.release("quit to menu");
                     resolve();
                 }
             };
@@ -572,8 +574,21 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         return look();
     }
 
+    function releaseAtMenu(M, name) {
+        if (!M || !M.Nav || !M.Nav.onChange || !M.Screens || !M.Screens.ScreenID)
+            return;
+        const watch = (change) => {
+            if (change && change.screenID === M.Screens.ScreenID.MainMenu) {
+                M.Nav.onChange.remove(watch);
+                quiet.release(name);
+            }
+        };
+        M.Nav.onChange.add(watch);
+    }
+
     function settleThenQuit(M, slot) {
         const step = (what) => { log.core.info("career quit: " + what); };
+        quiet.hold("career quit");
         step("save " + slot + " written, waiting for it to stay unchanged for " + QUIET_SAVE_MS + " ms (cap " + QUIET_CAP_MS + " ms)");
         const idle = () => data.get(["Save"], "isBusy", false) !== true;
         return stable(() => slotPrint(slot) + savePrint(), QUIET_SAVE_MS, QUIET_CAP_MS, idle).then((r) => {
@@ -592,11 +607,13 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             step("sending QuitGame from a fresh timer in " + QUIT_DELAY_MS + " ms");
             return log.flush ? log.flush() : null;
         }).then(() => new Promise((resolve) => setTimeout(() => {
+            releaseAtMenu(M, "career quit");
             try {
                 sendRaw(M, "QuitGame");
             }
             catch (e) {
                 log.core.error("career quit: QuitGame threw", e);
+                quiet.release("career quit");
             }
             resolve();
         }, QUIT_DELAY_MS)));

@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, colours, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, stop) {
+define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop"], function (require, exports, log, quiet, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, stop) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -306,6 +306,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         const Live = class SwoftyLive extends preact.Component {
             componentDidMount() {
                 const tick = () => {
+                    if (quiet.gate("live views"))
+                        return;
                     this.tick = (this.tick || 0) + 1;
                     this.forceUpdate();
                 };
@@ -1306,6 +1308,8 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     }
 
     function poll() {
+        if (quiet.gate("the core poll"))
+            return;
         try {
             detectScreen();
             syncOptions(false);
@@ -1427,7 +1431,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
 
     function reportLoopback() {
         const s = http.stats();
-        if (s.started)
+        if (s.started && !quiet.gate("the loopback report"))
             log.core.info("loopback: " + s.started + " requests, one at a time; " + s.timedOut + " timed out, " + s.dropped + " dropped, "
                 + s.refused + " refused, at most " + s.maxWaiting + " waiting");
         setTimeout(reportLoopback, LOOPBACK_REPORT_MS);
