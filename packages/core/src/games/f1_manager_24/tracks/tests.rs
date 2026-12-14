@@ -2470,6 +2470,8 @@ fn own_id_track_over_more_action(game_dir: &Path, utoc: &Path) {
                 base_slot.name
             );
         }
+    }
+}
 
 /// Own ids no addon on builds get entries in both race-sim maps copied from their base, the stock entries stay byte for
 /// byte, and the slots come out without a level of their own.
@@ -2560,4 +2562,58 @@ fn own_id_tracks_are_left_out_with_one_line_when_the_native_loader_cannot_take_t
     let left: Vec<&String> = out.lines.iter().filter(|l| l.contains("left out")).collect();
     assert_eq!(left.len(), 1, "{:?}", out.lines);
     assert!(left[0].contains("Slot 29 Test") && left[0].contains("isn't supported by the native loader"));
+
+/// A stand-in's entries are copied from the table a pak addon mounts (`F1M_MOREACTION_UTOC`, as above), through the
+/// same stock the build gives the tracks, and the mod's own entries stay as it made them.
+#[test]
+fn stand_ins_copy_the_table_a_pak_addon_mounts_and_keep_its_entries() {
+    let (Some(game_dir), Some(utocs)) = (
+        std::env::var_os("F1M_GAME_DIR").map(PathBuf::from),
+        std::env::var("F1M_MOREACTION_UTOC").ok(),
+    ) else {
+        return;
+    };
+    for utoc in utocs.split(':') {
+        let base = Paks::new(&game_dir);
+        let layered = stock::Layered::new(&base, &[PathBuf::from(utoc)]);
+        let dir = Dir::new("standins-layered");
+        let resolved = Resolved::default();
+        let cx = Ctx {
+            stock: &layered,
+            on: &[],
+            resolved: &resolved,
+            work: &dir.0,
+            culture: None,
+        };
+        let mut out = Out {
+            standins: vec![StandIn {
+                id: 29,
+                name: "Off Track".to_owned(),
+                base: 5,
+                addon: Some(("x.off".to_owned(), "Off".to_owned())),
+            }],
+            ..Out::default()
+        };
+        Tracks.apply(&[], &cx, &mut out);
+        assert!(out.dropped.is_empty(), "{:?}", out.dropped);
+        let built = out
+            .packages
+            .iter()
+            .find(|p| p.path == assets::TRACK_DATA)
+            .expect("the track table is rebuilt");
+        let zen = Zen::parse(&built.data).unwrap();
+        assert!(zen.names.iter().any(|n| n == "ERaceTrack::Swofty29"));
+        let modded = layered.package(assets::TRACK_DATA).unwrap();
+        assert_ne!(modded, base.package(assets::TRACK_DATA).unwrap());
+        let new = [Slot::new_id(29).unwrap()];
+        assert_eq!(
+            assets::stock_values(&modded, &new).unwrap(),
+            assets::stock_values(&built.data, &new).unwrap(),
+            "the mod's entries changed"
+        );
+        assert_eq!(
+            built.store,
+            Some(layered.store_entry(assets::TRACK_DATA).unwrap())
+        );
+    }
 }
