@@ -25,6 +25,7 @@ using check::expect;
 using check::has;
 
 static const std::string STEAM = "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356";
+static const std::string EPIC = "e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1";
 static const std::string NONCE = "0123456789abcdef0123456789abcdef";
 static const int64_t NOW = 1'800'000'000;
 
@@ -142,6 +143,55 @@ static void builds()
     std::string other = STEAM;
     other[63] = other[63] == '6' ? '7' : '6';
     expect(!known_build(other) && !known_build("") && !known_build(STEAM.substr(1)), "any other exe is unknown");
+    auto *epic = known_build(EPIC);
+    expect(epic && !std::strcmp(epic->name, "Epic 1.10.0"), "Epic 1.10.0 is a known build");
+    expect(epic && epic->section_count == 2 && !std::strcmp(epic->sections[0].from, ".udata") &&
+               !std::strcmp(epic->sections[0].to, ".srdata"),
+           "its section names map onto the analysed ones");
+    expect(known_build_names() == "Epic 1.10.0, Steam 1.11.0", "the log names the known builds");
+}
+
+static void build_rows()
+{
+    using namespace f1m;
+    std::vector<uint8_t> text(4096, 0xcc), other(4096, 0xcc);
+    const uint8_t fn[] = {0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x57, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8b, 0xf9};
+    std::memcpy(text.data() + 64, fn, sizeof fn);
+    auto id = [](const std::vector<RowResult> &rs, const char *row) -> const RowResult & {
+        for (const auto &r : rs)
+            if (r.id == row)
+                return r;
+        static RowResult none;
+        return none;
+    };
+    const auto *steam = known_build(STEAM);
+    const auto *epic = known_build(EPIC);
+    auto on_steam = resolve_rows(*steam, {{".udata", text.data(), text.size(), 0x1000}});
+    expect(id(on_steam, "ue.find_function_checked").why.empty() &&
+               id(on_steam, "ue.find_function_checked").address == reinterpret_cast<uintptr_t>(text.data() + 64),
+           "on Steam a row scans the section it names");
+    auto steam_in_epic_name = resolve_rows(*steam, {{".srdata", text.data(), text.size(), 0x1000}});
+    expect(has(id(steam_in_epic_name, "ue.find_function_checked").why, "no .udata section"),
+           "on Steam a section under another name is not scanned");
+    auto on_epic = resolve_rows(*epic, {{".srdata", text.data(), text.size(), 0x1000}, {".udata", other.data(), other.size(), 0x9000}});
+    expect(id(on_epic, "ue.find_function_checked").why.empty(),
+           "on Epic the analysed .udata is its .srdata, and its own .udata (a data section) is not scanned");
+    auto miss = id(on_epic, "career.export");
+    expect(has(miss.why, "does not resolve on this build") && !miss.address, "a row the build file lists as a miss says so");
+
+    const uint8_t at[] = {0x40, 0x53, 0x48, 0x83};
+    std::memcpy(text.data() + 200, at, sizeof at);
+    SwoftyF1mRowOverride ov[] = {{{"ue.process_event", "func_start", nullptr, nullptr, 0, 0, 0, 0, "40 53 48 83", 0}, 0x1000 + 200},
+                                 {{"ue.name_pool", "data", ".srdata", "AA BB CC DD", 0, 0, 0, 4, nullptr, 0}, 0}};
+    SwoftyF1mSectionMap map[] = {{".udata", ".srdata"}};
+    SwoftyF1mKnownBuild fake = {"x", "Test 1", map, 1, ov, 2, nullptr, 0};
+    auto o = resolve_rows(fake, {{".srdata", text.data(), text.size(), 0x1000}});
+    expect(id(o, "ue.process_event").why.empty() && id(o, "ue.process_event").address == reinterpret_cast<uintptr_t>(text.data() + 200),
+           "a row given as a target is checked at that image offset against its bytes");
+    expect(has(id(o, "ue.name_pool").why, "no match"), "an override with its own pattern scans for it");
+    text[201] = 0;
+    o = resolve_rows(fake, {{".srdata", text.data(), text.size(), 0x1000}});
+    expect(has(id(o, "ue.process_event").why, "not the ones it expects"), "the bytes at a given target must be the expected ones");
 }
 
 static void rows()
@@ -173,7 +223,7 @@ static void rows()
     expect(has(out[4].why, ".rdata"), "a row in a section the exe lacks names it");
     expect(out[5].why.empty(), "a row with no section searches every section");
     expect(has(out[6].why, "parse"), "a pattern that is not hex does not parse");
-    auto db = resolve_rows(secs);
+    auto db = resolve_rows(*known_build(STEAM), secs);
     bool none = db.size() == site_row_count();
     for (size_t i = 0; i < db.size(); i++)
         none = none && !db[i].why.empty() && (SWOFTY_F1M_SITE_ROWS[i].pattern || has(db[i].why, "not found yet"));
@@ -632,6 +682,7 @@ int main()
     arm_files();
     grants();
     builds();
+    build_rows();
     rows();
     table();
     queue();

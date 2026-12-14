@@ -15,10 +15,15 @@ namespace f1m {
 // The known build with this SHA-256, or nullptr: on any other exe every capability is unavailable: build.
 const SwoftyF1mKnownBuild *known_build(std::string_view sha256);
 
+// "Steam 1.11.0, Epic 1.10.0", for the log.
+std::string known_build_names();
+
 struct Section {
     std::string name;
     const uint8_t *start = nullptr;
     size_t size = 0;
+    // The section's offset in the image, for a row the build file gives as a target with no pattern.
+    uintptr_t rva = 0;
 };
 
 struct RowResult {
@@ -34,10 +39,12 @@ struct RowResult {
     std::string why;
 };
 
+// The rows as `build` has them (its section names for the analysed ones, its overrides over the analysed rows, no
+// scan for the rows its file lists as not resolving), each resolved in `sections`, the running exe's image.
+std::vector<RowResult> resolve_rows(const SwoftyF1mKnownBuild &build, const std::vector<Section> &sections);
+
 // Each row's match in `sections` (the running exe's image), resolved by its kind.
 std::vector<RowResult> resolve_rows(const SwoftyF1mSiteRow *rows, size_t count, const std::vector<Section> &sections);
-std::vector<RowResult> resolve_rows(const std::vector<Section> &sections);
-
 // The rows of the shipped database: signatures.json's, then pending.tsv's.
 size_t site_row_count();
 

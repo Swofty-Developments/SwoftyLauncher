@@ -27,6 +27,13 @@ if ! cmp -s "$OUT/gen/sites.h" f1m/core/sites.h || ! cmp -s "$OUT/gen/loader_row
     exit 1
 fi
 
+python3 f1m/tools/support.py f1m/re/db "$OUT/gen/build_table.rs"
+if ! cmp -s "$OUT/gen/build_table.rs" ../packages/core/src/games/f1_manager_24/build_table.rs; then
+    echo "build.sh: packages/core/src/games/f1_manager_24/build_table.rs is not what native/f1m/re/db makes; run" \
+        "python3 native/f1m/tools/support.py native/f1m/re/db packages/core/src/games/f1_manager_24/build_table.rs" >&2
+    exit 1
+fi
+
 "${PIN[@]}" zig cc -target "$TARGET" -O2 -Wall -Wextra -Werror -D__USE_MINGW_ANSI_STDIO=1 -s -shared -Isrc/loader -Iinclude \
     -If1m/common -o "$OUT/version.dll" f1m/loader/version.c f1m/loader/version.def
 CXXFLAGS=(-target "$TARGET" -std=c++23 -O2 -Wall -Wextra -Werror -Wno-nullability-completeness -fms-extensions

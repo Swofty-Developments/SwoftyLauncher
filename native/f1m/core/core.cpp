@@ -67,8 +67,9 @@ int Core::start(const Env &env)
     if (known)
         log().line("build: %s, a build the core knows", known->name);
     else
-        log().line("build: unknown (only Steam 1.11.0 is known); every capability is unavailable: build, and the core "
-                   "touches nothing in the game");
+        log().line("build: unknown (known: %s); every capability is unavailable: build, and the core touches nothing "
+                   "in the game",
+                   known_build_names().c_str());
 
     std::string why;
     auto arm_text = read_file(env.native_dir / "arm.json", SMALL_FILE);
@@ -104,7 +105,7 @@ int Core::start(const Env &env)
     rows_.clear();
     if (known) {
         int found = 0, missing = 0;
-        for (auto &r : resolve_rows(env.sections)) {
+        for (auto &r : resolve_rows(*known, env.sections)) {
             if (r.why.empty())
                 found++;
             else
@@ -142,8 +143,12 @@ int Core::start(const Env &env)
     live().start(
         env.platform, rows_, table_, [this](std::string_view event, const std::string &json) { emit(event, json); },
         [](const std::string &line) { log().line("%s", line.c_str()); });
-    for (const auto &[name, s] : table_.all())
+    for (const auto &[name, s] : table_.all()) {
         log().line("capability %s: %s", name.c_str(), text(s).c_str());
+        auto row = rows_.find(s.reason);
+        if (!s.ok() && row != rows_.end() && !row->second.why.empty())
+            log().line("  refused on %s: %s: %s", build_.c_str(), s.reason.c_str(), row->second.why.c_str());
+    }
     if (game_queue().available())
         log().line("game thread queue: on (drained on UGameEngine::Tick)");
     else

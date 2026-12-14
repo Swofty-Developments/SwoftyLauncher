@@ -272,7 +272,7 @@ static inline int swofty_f1m_track_plan(uintptr_t base, size_t size, const Swoft
     }
     uint32_t p = swofty_f1m_loader_rva(rows, nrows, sha256, "track.slots.enum_params");
     if (!p) {
-        snprintf(why, cap, "track.slots.enum_params: no row for this build");
+        snprintf(why, cap, "track.slots.enum_params: no row for this build (its build file lists it as not resolving, or has none)");
         return 0;
     }
     const SwoftyF1mEnumParams *params = (const SwoftyF1mEnumParams *)(base + p);

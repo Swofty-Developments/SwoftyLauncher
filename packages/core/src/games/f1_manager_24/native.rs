@@ -226,13 +226,21 @@ pub fn own_ids_off(build_dir: &Path, game_dir: &Path, dist: Option<&Path>) -> Op
     }
     match exe_sha256(build_dir, &exe(game_dir)) {
         Err(e) => return Some(format!("the game's exe couldn't be read to tell its build: {e}")),
-        Ok(sha) if sha != STEAM_1_11_0 => {
-            return Some(format!(
-                "this copy's game build ({}) isn't supported by the native loader yet",
-                &sha[..12]
-            ));
-        }
-        Ok(_) => {}
+        Ok(sha) => match super::build_support::by_sha(&sha) {
+            None => {
+                return Some(format!(
+                    "this copy's game build ({}) isn't one the native loader knows yet",
+                    &sha[..12]
+                ));
+            }
+            Some(build) if !build.has(TRACK_SLOTS) => {
+                return Some(format!(
+                    "{TRACK_SLOTS} isn't available on {} yet, and the game can't take a track id of its own without it",
+                    build.label()
+                ));
+            }
+            Some(_) => {}
+        },
     }
     conflict(game_dir).map(|dir| {
         format!(
@@ -398,12 +406,32 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
             }
         }
     }
-    if sha != STEAM_1_11_0 {
-        built.warnings.push(format!(
-            "the game's exe ({}) is not Steam 1.11.0, the one build Swofty Std native knows; every native \
-             capability will be unavailable: build",
-            &sha[..12]
-        ));
+    match super::build_support::by_sha(&sha) {
+        None => built.warnings.push(format!(
+            "the game's exe ({}) is not a build Swofty Std native knows ({}); every native capability will be \
+             unavailable: build",
+            &sha[..12],
+            super::build_support::builds()
+                .iter()
+                .map(super::build_support::KnownBuild::label)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+        Some(build) => {
+            let lacking: Vec<&str> = arm
+                .capabilities
+                .iter()
+                .map(String::as_str)
+                .filter(|c| !build.has(c))
+                .collect();
+            if !lacking.is_empty() {
+                built.warnings.push(format!(
+                    "native on {}: {} will answer unavailable, its rows aren't all found on this build yet",
+                    build.label(),
+                    lacking.join(", ")
+                ));
+            }
+        }
     }
     if let Some(dir) = conflict(game_dir) {
         built.warnings.push(format!(
@@ -416,9 +444,10 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
     std::fs::create_dir_all(parent).map_err(io_err(parent))?;
     crate::write_json(&staged, &arm)?;
     built.lines.push(format!(
-        "native: {} armed for the exe {} ({})",
+        "native: {} armed for the exe {} ({}, {})",
         arm.capabilities.join(", "),
         &sha[..12],
+        super::build_support::by_sha(&sha).map_or_else(|| "unknown build".to_owned(), |b| b.label()),
         arm.addons
             .iter()
             .map(|(id, caps)| format!("{id}: {}", caps.join(", ")))

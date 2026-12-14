@@ -118,6 +118,14 @@ const SwoftyF1mKnownBuild *known_build(std::string_view sha256)
     return nullptr;
 }
 
+std::string known_build_names()
+{
+    std::string out;
+    for (const auto &b : SWOFTY_F1M_KNOWN_BUILDS)
+        out += (out.empty() ? "" : ", ") + std::string(b.name);
+    return out;
+}
+
 std::vector<RowResult> resolve_rows(const SwoftyF1mSiteRow *rows, size_t count, const std::vector<Section> &sections)
 {
     std::vector<RowResult> out(count);
@@ -190,9 +198,61 @@ std::vector<RowResult> resolve_rows(const SwoftyF1mSiteRow *rows, size_t count, 
     return out;
 }
 
-std::vector<RowResult> resolve_rows(const std::vector<Section> &sections)
+std::vector<RowResult> resolve_rows(const SwoftyF1mKnownBuild &build, const std::vector<Section> &sections)
 {
-    return resolve_rows(SWOFTY_F1M_SITE_ROWS, site_row_count(), sections);
+    const size_t count = site_row_count();
+    std::vector<SwoftyF1mSiteRow> rows(SWOFTY_F1M_SITE_ROWS, SWOFTY_F1M_SITE_ROWS + count);
+    std::vector<unsigned> targets(count, 0);
+    std::vector<std::string> known_miss(count);
+    for (size_t r = 0; r < count; r++) {
+        for (int i = 0; i < build.section_count; i++)
+            if (rows[r].section && !std::strcmp(rows[r].section, build.sections[i].from))
+                rows[r].section = build.sections[i].to;
+        for (int i = 0; i < build.override_count; i++)
+            if (!std::strcmp(rows[r].id, build.overrides[i].row.id)) {
+                rows[r] = build.overrides[i].row;
+                targets[r] = build.overrides[i].target_rva;
+            }
+        for (int i = 0; i < build.miss_count; i++)
+            if (!std::strcmp(rows[r].id, build.misses[i].row)) {
+                rows[r].pattern = nullptr;
+                known_miss[r] = std::string("does not resolve on this build: ") + build.misses[i].why;
+            }
+    }
+    auto out = resolve_rows(rows.data(), count, sections);
+    uintptr_t image = 0;
+    for (const auto &s : sections)
+        if (!image && s.rva)
+            image = reinterpret_cast<uintptr_t>(s.start) - s.rva;
+    for (size_t r = 0; r < count; r++) {
+        if (!known_miss[r].empty()) {
+            out[r].why = known_miss[r];
+        } else if (targets[r]) {
+            out[r].why.clear();
+            auto *at = image ? section_of(sections, image + targets[r], 1) : nullptr;
+            if (!at) {
+                out[r].why = "its target is outside the exe's image";
+                continue;
+            }
+            out[r].match = out[r].site = out[r].address = image + targets[r];
+            int want[64];
+            int n = rows[r].expect ? parse_pattern(rows[r].expect, want, 64) : 0;
+            if (n <= 0 || !section_of(sections, out[r].address, static_cast<size_t>(n))) {
+                out[r].why = "the bytes it expects at its target are missing or run past the image";
+                out[r].address = 0;
+                continue;
+            }
+            auto *p = reinterpret_cast<const uint8_t *>(out[r].address);
+            for (int i = 0; i < n; i++)
+                if (want[i] >= 0 && p[i] != want[i]) {
+                    out[r].why = "the bytes at its target are not the ones it expects";
+                    out[r].address = 0;
+                    break;
+                }
+            out[r].thunk = rows[r].thunk != 0;
+        }
+    }
+    return out;
 }
 
 size_t site_row_count() { return sizeof SWOFTY_F1M_SITE_ROWS / sizeof *SWOFTY_F1M_SITE_ROWS; }

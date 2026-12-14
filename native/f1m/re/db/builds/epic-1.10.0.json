@@ -11,6 +11,7 @@
   "packed": true,
   "file_version": "1.10.0.447131"
  },
+ "note": "F1 Manager 2024 Epic 1.10.0 (ProductVersion 1.10.0.447131, built 2024-11-25), the copy we hold; 1.11 shipped on all platforms on 25 Feb 2025, so the current Epic build is not this one. Only the rows whose Steam patterns still match resolve; the misses were not hand-found. Ported with buildport.py.",
  "sections": {
   ".udata": ".srdata",
   ".xtext": ".edata"

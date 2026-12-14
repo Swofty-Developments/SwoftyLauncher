@@ -6,6 +6,8 @@ pub mod addons;
 pub mod applied;
 pub mod bridge;
 pub mod build;
+pub mod build_support;
+mod build_table;
 pub mod career;
 pub mod elements;
 pub mod home;

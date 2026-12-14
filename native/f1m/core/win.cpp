@@ -254,7 +254,7 @@ std::vector<f1m::Section> image_sections()
             continue;
         char name[9] = {};
         std::memcpy(name, s->Name, 8);
-        out.push_back({name, base + s->VirtualAddress, s->Misc.VirtualSize});
+        out.push_back({name, base + s->VirtualAddress, s->Misc.VirtualSize, s->VirtualAddress});
     }
     return out;
 }

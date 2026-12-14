@@ -7,6 +7,7 @@
   "pe_timestamp": 1739474423,
   "image_base": "0x140000000",
   "distribution": "Steam",
+  "version": "1.11.0",
   "packed": true
  },
  "note": "F1 Manager 2024 Steam 1.11.0 (buildid 17356935), the KB build: its patterns are the signatures in signatures.json. Denuvo: original code in .udata, relocated bodies in .xtext (both readable on disk); the core scans the section each row names.",

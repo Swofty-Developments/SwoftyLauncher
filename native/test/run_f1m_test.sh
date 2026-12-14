@@ -16,6 +16,14 @@ if ! cmp -s "$OUT/sites.h" f1m/core/sites.h || ! cmp -s "$OUT/loader_rows.h" f1m
     exit 1
 fi
 echo "f1m: sites.h and loader_rows.h match native/f1m/re/db"
+python3 f1m/tools/support.py f1m/re/db "$OUT/build_table.rs"
+if ! cmp -s "$OUT/build_table.rs" ../packages/core/src/games/f1_manager_24/build_table.rs; then
+    echo "f1m: packages/core/src/games/f1_manager_24/build_table.rs is not what native/f1m/re/db makes; run" \
+        "python3 native/f1m/tools/support.py native/f1m/re/db packages/core/src/games/f1_manager_24/build_table.rs" >&2
+    exit 1
+fi
+echo "f1m: build_table.rs matches native/f1m/re/db"
+python3 f1m/tools/test_builds.py
 "$OUT/f1m_gate_test"
 "$OUT/f1m_core_test"
 "$OUT/f1m_bridge_test"

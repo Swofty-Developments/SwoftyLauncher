@@ -2510,7 +2510,7 @@ fn the_native_loader_gate_names_why_own_id_tracks_are_off() {
     let build_dir = t.0.join("build");
     let dist = dist(&t);
     let why = native::own_ids_off(&build_dir, &game, Some(&dist)).unwrap();
-    assert!(why.contains("isn't supported by the native loader yet"), "{why}");
+    assert!(why.contains("isn't one the native loader knows yet"), "{why}");
     let why = native::own_ids_off(&build_dir, &game, None).unwrap();
     assert!(why.contains("isn't installed"), "{why}");
 }
