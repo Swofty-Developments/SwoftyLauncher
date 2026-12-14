@@ -17,7 +17,10 @@ define([], function () {
         { id: "warning", label: "Warning" },
         { id: "time_penalty", label: "Time penalty", seconds: true },
         { id: "drive_through", label: "Drive-through" },
-        { id: "position_drop", label: "Grid drop" }
+        { id: "stop_go", label: "Stop-go" },
+        { id: "position_drop", label: "Grid drop", places: true },
+        { id: "lap_deleted", label: "Lap deleted", lap: true },
+        { id: "disqualified", label: "Disqualified" }
     ];
     var COMMANDS = {
         safety_car: "Safety Car",
@@ -62,9 +65,11 @@ define([], function () {
         return body;
     }
 
-    function decisionBody(report, car, choice, seconds, text) {
+    function decisionBody(report, car, choice, extra, text) {
         var body = { report: report === undefined ? null : report, car: car, decision: choice };
-        if (choice === "time_penalty") body.seconds = Math.max(1, Math.min(300, Math.round(seconds || 0)));
+        if (choice === "time_penalty") body.seconds = Math.max(1, Math.min(300, Math.round(extra || 0)));
+        if (choice === "position_drop") body.grid_places = Math.max(1, Math.min(22, Math.round(extra || 0)));
+        if (choice === "lap_deleted") body.lap = Math.max(1, Math.min(200, Math.round(extra || 0)));
         if (text) body.text = String(text).slice(0, 512);
         return body;
     }
@@ -106,7 +111,10 @@ define([], function () {
             case "warning": return name + ": warning.";
             case "time_penalty": return name + ": " + (decision.seconds || 0) + " second time penalty.";
             case "drive_through": return name + ": drive-through penalty.";
-            case "position_drop": return name + ": grid place penalty.";
+            case "stop_go": return name + ": stop-go penalty.";
+            case "position_drop": return name + ": grid drop of " + (decision.grid_places || 0) + " places.";
+            case "lap_deleted": return name + ": lap " + (decision.lap || 0) + " deleted.";
+            case "disqualified": return name + ": disqualified.";
             default: return name + ": decision.";
         }
     }
