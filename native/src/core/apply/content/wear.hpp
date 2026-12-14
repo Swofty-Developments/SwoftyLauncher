@@ -432,8 +432,13 @@ inline void lower_identity(const std::string &id, const Value &rec, const Lookup
         set["car_number"] = std::to_string(rec["number"].as_int());
     if (rec["head"].is_string() && !rec["head"].as_string().empty())
         set["head"] = label_of(lookup, "driver.head", rec["head"].as_string());
-    if (rec["audio_name"].is_string() && !rec["audio_name"].as_string().empty())
-        set["audio_name"] = rec["audio_name"];
+    // Omission inherits the donor. A blank asks for the game's generic commentary name.
+    if (rec["audio_name"].is_string()) {
+        if (rec["audio_name"].as_string().empty())
+            set["audio_name"] = "DefaultName";
+        else
+            set["audio_name"] = rec["audio_name"];
+    }
     if (rec["seasons_completed"].is_int())
         set["f1_seasons_completed"] = std::to_string(rec["seasons_completed"].as_int());
     if (rec["garage_slot"].is_int())
