@@ -76,5 +76,16 @@ int main()
     snapshot.publish(masks);
     assert(!snapshot.suppresses(dry, TRACKSIDE, 0, true));
     assert(!snapshot.suppresses(dry, TCAM_OFFSET, 0, true));
+    assert(!StockLensInitScope::initializer());
+    {
+        StockLensInitScope init(&first);
+        assert(StockLensInitScope::initializer() == &first);
+        {
+            StockLensInitScope nested(&failed);
+            assert(StockLensInitScope::initializer() == &failed);
+        }
+        assert(StockLensInitScope::initializer() == &first);
+    }
+    assert(!StockLensInitScope::initializer());
     puts("Stock lens suppression policy passed.");
 }

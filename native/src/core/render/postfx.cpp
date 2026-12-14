@@ -180,7 +180,7 @@ void Pipeline::end_frame(ULONGLONG now)
 
 void Pipeline::poll_broken_stock_lens(ULONGLONG now)
 {
-    if (!stock_lens_ready || stock_lens.empty())
+    if (!stock_lens_ready)
         return;
     killed_now();
     config.poll_toggles();
@@ -544,6 +544,11 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
     HMODULE module = nullptr;
     if (addon_at(caller, &module) != owner)
         return -3;
+    if (const auto *initializer = StockLensInitScope::initializer()) {
+        HMODULE initializing_module = nullptr;
+        if (addon_at(initializer, &initializing_module) == owner)
+            module = initializing_module;
+    }
     // Register before entering the track, so the hooks see the game create the stock pipeline.
     if (enabled && !render::d3d12::arm_stock_lens())
         return 1;
@@ -555,10 +560,19 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
 
 }
 
-// Optional bootstrap-loader callback for an API v1 initializer that returned failure.
-extern "C" __declspec(dllexport) void SwoftyCorePostfxDropModule(HMODULE module)
+// The bootstrap still supplies its API v1 table. This wrapper only tracks the lifetime of stock-effect requests.
+extern "C" __declspec(dllexport) int SwoftyCorePostfxInitLegacy(SwoftyAddonInitFn init, const SwoftyApi *api)
 {
-    render::postfx::drop_stock_lens_requests(module);
+    const auto *initializer = reinterpret_cast<const void *>(init);
+    render::postfx::StockLensInitScope stock_lens_init(initializer);
+    const int result = init(api);
+    if (!result) {
+        HMODULE module = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(initializer), &module);
+        render::postfx::drop_stock_lens_requests(module);
+    }
+    return result;
 }
 
 extern "C" __declspec(dllexport) int SwoftyCorePostfxReplaceStockLens(const char *addon_id, const char *pass, bool enabled)

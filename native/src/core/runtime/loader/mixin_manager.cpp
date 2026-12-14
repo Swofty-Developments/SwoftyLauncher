@@ -30,6 +30,7 @@ constinit MixinManager manager;
 int timed_init(SwoftyAddonInitFn init, std::string dll, const char *pass)
 {
     perf::Stopwatch watch;
+    render::postfx::StockLensInitScope stock_lens_init(reinterpret_cast<const void *>(init));
     int r = init(api);
     double ms = watch.total_ms();
     api->log(perf::STEP_LINE, ms, ("addon init " + dll + pass).c_str());
@@ -125,6 +126,7 @@ void MixinManager::drop(size_t i, const char *fmt, const char *a, const char *b,
     char why[512];
     snprintf(why, sizeof why, fmt, a, b, c);
     addons_[i].active = false;
+    render::postfx::drop_stock_lens_requests(addons_[i].module);
     api->log("[core] addon %s dropped: %s; none of its mixins install", addons_[i].name.c_str(), why);
 }
 
