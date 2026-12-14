@@ -8,6 +8,7 @@ use super::dates;
 use super::routes::{Career, Place};
 use super::shift::{DAYS, delta_table, rewrite};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
+use crate::games::Probe;
 use crate::games::f1_manager_24::build::careers::stamp;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::saves;
@@ -877,4 +878,28 @@ fn make_e3c() {
         back.older[0] == back.db,
     );
     std::fs::write(fx.join("e3c.txt"), report).unwrap();
+}
+
+#[test]
+fn an_epic_only_install_gives_the_bridge_its_copy_and_its_save_folder() {
+    let d = Dir::new("epic-bridge");
+    let game = d.0.join("Epic Games/F1Manager2024");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::write(game.join("F1Manager24.exe"), b"MZ").unwrap();
+    let manifests = d.0.join("Manifests");
+    std::fs::create_dir_all(&manifests).unwrap();
+    let item = json!({ "InstallLocation": game, "LaunchExecutable": "F1Manager24.exe" });
+    std::fs::write(manifests.join("f1m.item"), item.to_string()).unwrap();
+    let config = crate::session::Config::default();
+    let probe = Probe {
+        config: &config,
+        steam_roots: Vec::new(),
+        epic_manifests: vec![manifests],
+        legendary_installs: Vec::new(),
+    };
+    let career = Career::new(&d.0.join("data"));
+    assert_eq!(career.game_dir_in(&probe), Some(game.clone()));
+    let saves = career.saves_for(career.game_dir_in(&probe)).unwrap();
+    assert!(saves.ends_with("SaveGames"));
+    assert!(crate::games::f1_manager_24::saved_dir(&game).is_some_and(|s| saves.starts_with(s)));
 }
