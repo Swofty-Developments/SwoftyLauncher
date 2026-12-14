@@ -360,6 +360,8 @@ pub fn build(
     std_lib: &Std,
 ) -> Result<Built> {
     let (on, left) = source.on();
+    let layered = stock::Layered::new(stock, &paks::containers(&on));
+    let stock: &dyn Stock = &layered;
     let picks = source.picks();
     let strings = source.strings();
     let core = std_lib.core.as_ref();
@@ -605,6 +607,12 @@ pub fn build(
     let (placed, lines) = paks::placed(&on);
     built.files.extend(placed);
     built.lines.extend(lines);
+    let layers = layered.used();
+    if !layers.is_empty() {
+        built
+            .lines
+            .push(format!("built over the pak addons' own: {}", layers.join(", ")));
+    }
     crate::write_json(&dir.join(SAVED_FILE), &built)?;
     Ok(built)
 }

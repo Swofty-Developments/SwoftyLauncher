@@ -2577,3 +2577,222 @@ fn the_core_runs_std_1_2_and_the_season_addons_resolve_and_build_against_it() {
         built.warnings
     );
 }
+
+fn set_options(t: &Tree, addon: &str, values: Value) {
+    t.file(
+        &format!("data/games/f1_manager_24/addon-data/{addon}/options.json"),
+        values.to_string().as_bytes(),
+    );
+}
+
+fn more_action_paks(t: &Tree, paks: Value) {
+    t.addon(
+        "a.more-action",
+        "pak".into(),
+        json!({
+            "options": [
+                { "id": "intensity", "type": "choice", "values": ["realistic", "spicy"], "default": "realistic" },
+                { "id": "edition", "type": "choice", "values": ["standard", "strategy"], "default": "standard" }
+            ],
+            "paks": paks
+        }),
+    );
+    for set in ["RS", "RT", "SS", "ST"] {
+        for ext in ["pak", "utoc", "ucas"] {
+            t.file(
+                &format!("data/games/f1_manager_24/addons/a.more-action/paks/{set}.{ext}"),
+                set.as_bytes(),
+            );
+        }
+    }
+    t.enable(&["a.more-action"]);
+}
+
+fn four_sets() -> Value {
+    json!([
+        { "set": "RS", "when": { "intensity": "realistic", "edition": "standard" } },
+        { "set": "RT", "when": { "intensity": "realistic", "edition": "strategy" } },
+        { "set": "SS", "when": { "intensity": "spicy", "edition": "standard" } },
+        { "set": "ST", "when": { "intensity": "spicy", "edition": "strategy" } }
+    ])
+}
+
+fn mounted(built: &Built) -> Vec<String> {
+    built
+        .files
+        .iter()
+        .filter(|f| f.name.ends_with(".utoc") && f.name != "zzzz_swofty_P.utoc")
+        .map(|f| std::fs::read_to_string(&f.src).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_pak_addon_mounts_only_the_set_its_options_name() {
+    let t = Tree::new("pak-options");
+    more_action_paks(&t, four_sets());
+    let stock = FakeStock::pages();
+    let by_default = run(&t, &stock, None);
+    assert_eq!(mounted(&by_default), ["RS"]);
+    let names: Vec<_> = by_default.files.iter().map(|f| f.name.as_str()).collect();
+    assert!(names.contains(&"zzzz_swofty_1_a.more-action_P.utoc"), "{names:?}");
+    assert!(!by_default.files.iter().any(|f| f.name.contains("_2_")));
+
+    set_options(&t, "a.more-action", json!({ "intensity": "spicy" }));
+    let spicy = run(&t, &stock, None);
+    assert!(!spicy.reused, "an option change rebuilds");
+    assert_eq!(mounted(&spicy), ["SS"]);
+
+    set_options(
+        &t,
+        "a.more-action",
+        json!({ "intensity": "spicy", "edition": "strategy" }),
+    );
+    assert_eq!(mounted(&run(&t, &stock, None)), ["ST"]);
+
+    set_options(
+        &t,
+        "a.more-action",
+        json!({ "intensity": "realistic", "edition": "strategy" }),
+    );
+    let back = run(&t, &stock, None);
+    assert_eq!(mounted(&back), ["RT"]);
+    assert!(
+        back.lines
+            .iter()
+            .any(|l| l == "a.more-action: paks/RT as zzzz_swofty_1_a.more-action_P"),
+        "{:?}",
+        back.lines
+    );
+}
+
+#[test]
+fn a_value_no_set_is_listed_for_mounts_nothing_and_a_missing_set_is_said() {
+    let t = Tree::new("pak-options-none");
+    more_action_paks(
+        &t,
+        json!([{ "set": "RS", "when": { "intensity": "realistic" } }, { "set": "Gone" }]),
+    );
+    set_options(&t, "a.more-action", json!({ "intensity": "spicy" }));
+    let built = run(&t, &FakeStock::pages(), None);
+    assert!(mounted(&built).is_empty());
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l == "a.more-action: paks/Gone is not in the addon's folder"),
+        "{:?}",
+        built.lines
+    );
+}
+
+#[test]
+fn a_pak_addon_with_no_list_still_mounts_every_set() {
+    let t = Tree::new("pak-options-all");
+    more_action_paks(&t, json!([]));
+    let built = run(&t, &FakeStock::pages(), None);
+    assert_eq!(mounted(&built).len(), 4);
+}
+
+fn mod_container(t: &Tree, addon: &str, set: &str, packages: &[(&str, Vec<u8>, StoreEntry)]) {
+    let mut writer = swofty_formats::unreal::iostore::ContainerWriter::new(set);
+    for (path, data, store) in packages {
+        writer.add_package(path, data.clone(), store.clone()).unwrap();
+    }
+    let out = t.0.join(format!("mod-{set}"));
+    std::fs::create_dir_all(&out).unwrap();
+    let [utoc, ucas, pak] = writer.write_set(&out, &PakWriter::new(MOUNT)).unwrap();
+    for (src, ext) in [(pak, "pak"), (utoc, "utoc"), (ucas, "ucas")] {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/{addon}/paks/{set}.{ext}"),
+            &std::fs::read(src).unwrap(),
+        );
+    }
+}
+
+#[test]
+fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
+    let t = Tree::new("pak-layered");
+    let stock = volta_stock(&t);
+
+    let modded_db = {
+        let path = t.0.join("modded.db");
+        std::fs::copy(t.0.join("fixture.db"), &path).unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute("UPDATE Races_Tracks SET Laps = 99 WHERE TrackID = 1", [])
+            .unwrap();
+        drop(conn);
+        std::fs::read(&path).unwrap()
+    };
+    let mods_store = StoreEntry {
+        export_count: 7,
+        export_bundle_count: 9,
+        ..StoreEntry::default()
+    };
+    t.addon("a.more-action", "pak".into(), json!({}));
+    mod_container(
+        &t,
+        "a.more-action",
+        "RaceMod",
+        &[(volta::PACKAGE, fixture_package(&modded_db), mods_store.clone())],
+    );
+    t.addon("b.records", "ui".into(), Value::Null);
+    record_file(
+        &t,
+        "b.records",
+        "db.json",
+        json!([{ "registry": "db", "key": "reverse", "data": { "insert": {
+            "table": "Races_Tracks", "rows": [{ "TrackID": 30, "Name": "Reverse", "Laps": 57 }] } } }]),
+    );
+    t.enable(&["a.more-action", "b.records"]);
+    let built = run(&t, &stock, None);
+
+    let generated = built
+        .files
+        .iter()
+        .find(|f| f.name == "zzzz_swofty_P.utoc")
+        .unwrap();
+    let c = Container::open(&generated.src, None).unwrap();
+    let package = c.read(volta::PACKAGE).unwrap();
+    let rows = names(&package[volta::sqlite_range(&package).unwrap()], &t.0);
+    assert!(
+        rows.contains(&(1, "AlbertPark".to_owned(), 99)),
+        "the mod's change is kept: {rows:?}"
+    );
+    assert!(
+        rows.contains(&(30, "Reverse".to_owned(), 57)),
+        "the build's own row is added: {rows:?}"
+    );
+    assert!(rows.contains(&(2, "Bahrain".to_owned(), 57)), "{rows:?}");
+    let id = swofty_formats::unreal::iostore::package_id("/Game/Database/Volta");
+    assert_eq!(c.store_entry(id).unwrap().unwrap(), mods_store);
+    assert!(
+        built
+            .lines
+            .iter()
+            .any(|l| l.starts_with("built over the pak addons' own: ") && l.contains("Volta.uasset")),
+        "{:?}",
+        built.lines
+    );
+
+    let alone = {
+        let t = Tree::new("pak-layered-base");
+        let stock = volta_stock(&t);
+        t.addon("b.records", "ui".into(), Value::Null);
+        record_file(
+            &t,
+            "b.records",
+            "db.json",
+            json!([{ "registry": "db", "key": "reverse", "data": { "insert": {
+                "table": "Races_Tracks", "rows": [{ "TrackID": 30, "Name": "Reverse", "Laps": 57 }] } } }]),
+        );
+        t.enable(&["b.records"]);
+        let built = run(&t, &stock, None);
+        let c = Container::open(&built.files[1].src, None).unwrap();
+        let package = c.read(volta::PACKAGE).unwrap();
+        names(&package[volta::sqlite_range(&package).unwrap()], &t.0)
+    };
+    assert!(
+        alone.contains(&(1, "AlbertPark".to_owned(), 58)),
+        "without the mod the stock value stands"
+    );
+}

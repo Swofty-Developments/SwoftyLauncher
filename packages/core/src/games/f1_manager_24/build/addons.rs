@@ -2,10 +2,11 @@
 //! values, and the core's option values. [`Source`] is where they come from; [`Folder`] reads the game's addon folder
 //! itself.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::records::Dropped;
@@ -51,6 +52,17 @@ impl Kind {
     }
 }
 
+/// One container set of a `pak` addon's `paks/` folder and the option values it is mounted for. A `pak` addon with
+/// no `paks` list mounts every set it has; with one, only the listed sets whose `when` all hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PakSet {
+    /// The set's name in `paks/`, without its extension.
+    pub set: String,
+    /// Option id to value: every pair must be what the addon's option is set to. Empty mounts the set always.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub when: BTreeMap<String, String>,
+}
+
 /// One addon a build takes.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OnAddon {
@@ -68,9 +80,46 @@ pub struct OnAddon {
     pub dir: PathBuf,
     /// The Swofty Std native capabilities it asks for, as its manifest names them.
     pub native: Vec<String>,
+    /// The manifest's `paks`: which of its container sets are mounted for which option values.
+    pub paks: Vec<PakSet>,
 }
 
 impl OnAddon {
+    /// What the addon's option `id` is set to: the player's value, else the manifest's default, as text.
+    pub fn option(&self, id: &str) -> Option<String> {
+        let text = |v: &Value| match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Bool(b) => Some(b.to_string()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        };
+        self.saved.get(id).and_then(text).or_else(|| {
+            self.option_list
+                .iter()
+                .find(|o| o.get("id").and_then(Value::as_str) == Some(id))
+                .and_then(|o| o.get("default"))
+                .and_then(text)
+        })
+    }
+
+    /// The names of the container sets this addon mounts, or `None` when it lists none and mounts them all.
+    pub fn mounted_sets(&self) -> Option<Vec<&str>> {
+        match self.paks.is_empty() {
+            true => None,
+            false => Some(
+                self.paks
+                    .iter()
+                    .filter(|p| {
+                        p.when
+                            .iter()
+                            .all(|(id, want)| self.option(id).as_deref() == Some(want))
+                    })
+                    .map(|p| p.set.as_str())
+                    .collect(),
+            ),
+        }
+    }
+
     pub fn has(&self, kind: Kind) -> bool {
         self.kinds.contains(&kind)
     }
@@ -191,6 +240,8 @@ struct Manifest {
     options: Vec<Value>,
     #[serde(default)]
     native: Vec<String>,
+    #[serde(default)]
+    paks: Vec<PakSet>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -289,6 +340,7 @@ impl Folder {
             saved,
             dir,
             native: m.native,
+            paks: m.paks,
         })
     }
 

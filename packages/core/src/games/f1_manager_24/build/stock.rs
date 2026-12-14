@@ -3,6 +3,7 @@
 //! the launcher.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use swofty_formats::unreal::AesKey;
 use swofty_formats::unreal::iostore::{self, Container, StoreEntry};
@@ -235,5 +236,71 @@ impl Stock for Paks {
                     "the game's container header has no store entry for {name}"
                 ))
             })
+    }
+}
+
+/// The packages the `pak` addons on mount over the game's own: what a build changes starts from the version that
+/// would win the mount order without the build, so an addon that edits a package the build also writes (a track's
+/// entries in `RaceSim/RaceTrackDataAsset` over a mod's race-sim values) is merged with, not undone by it. A
+/// container that doesn't open is left out; the files and sizes are always the base paks'.
+pub struct Layered<'a> {
+    base: &'a dyn Stock,
+    mods: Vec<Container>,
+    used: Mutex<Vec<String>>,
+}
+
+impl<'a> Layered<'a> {
+    /// `base` with the containers `utocs` over it, the later ones over the earlier.
+    pub fn new(base: &'a dyn Stock, utocs: &[PathBuf]) -> Self {
+        let key = key();
+        Self {
+            base,
+            mods: utocs
+                .iter()
+                .filter_map(|u| Container::open(u, Some(&key)).ok())
+                .collect(),
+            used: Mutex::default(),
+        }
+    }
+
+    fn holding(&self, rel: &str) -> Option<&Container> {
+        self.mods.iter().rev().find(|c| c.file(rel).is_some())
+    }
+
+    /// The packages a build took from an addon's container instead of the game's, each once.
+    pub fn used(&self) -> Vec<String> {
+        self.used.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+impl Stock for Layered<'_> {
+    fn size(&self, rel: &str) -> Result<u64> {
+        self.base.size(rel)
+    }
+
+    fn file(&self, rel: &str) -> Result<Vec<u8>> {
+        self.base.file(rel)
+    }
+
+    fn package(&self, rel: &str) -> Result<Vec<u8>> {
+        let Some(c) = self.holding(rel) else {
+            return self.base.package(rel);
+        };
+        let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        if !used.iter().any(|u| u == rel) {
+            used.push(rel.to_owned());
+        }
+        Ok(c.read(rel)?)
+    }
+
+    fn store_entry(&self, rel: &str) -> Result<StoreEntry> {
+        let own = self.holding(rel).and_then(|c| {
+            let name = iostore::package_name(rel)?;
+            c.store_entry(iostore::package_id(&name)).ok().flatten()
+        });
+        match own {
+            Some(entry) => Ok(entry),
+            None => self.base.store_entry(rel),
+        }
     }
 }
