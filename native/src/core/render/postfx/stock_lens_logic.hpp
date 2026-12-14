@@ -95,7 +95,7 @@ public:
             return request.addon == addon && request.pass == pass && request.target == target;
         };
         if (!enabled) {
-            std::erase_if(requests, matches);
+            std::erase_if(requests, [&](const Request &r) { return matches(r) && (!initializing || r.module == module); });
             return true;
         }
         if (std::none_of(requests.begin(), requests.end(),

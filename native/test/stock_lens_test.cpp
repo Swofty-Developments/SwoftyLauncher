@@ -64,6 +64,11 @@ int main()
     assert(requests.set("first", "lens", true, water, &failed, true));
     publish();
     assert(!snapshot.suppresses(water, COCKPIT, 0, true));
+    assert(requests.set("first", "lens", true, water, &first));
+    assert(requests.set("first", "lens", false, water, &failed, true));
+    publish();
+    assert(snapshot.suppresses(water, COCKPIT, 0, true));
+    assert(requests.set("first", "lens", true, water, &failed, true));
     assert(requests.set("first", "lens", true, water, &helper));
     assert(requests.revoke_module("first", &failed));
     assert(!requests.revoke_module("first", &failed));
