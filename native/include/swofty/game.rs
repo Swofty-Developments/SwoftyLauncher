@@ -25343,8 +25343,38 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_PitLane_ExitSafetyCarPose: Binding = Binding {
+        id: "site_Game_PitLane_ExitSafetyCarPose",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_HoldBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_HoldBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_HoldSafetyCarPose: Binding = Binding {
+        id: "site_Game_PitLane_HoldSafetyCarPose",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_PitLane_ManagerAllocSize: Binding = Binding {
         id: "site_Game_PitLane_ManagerAllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ProjectTeamBoxDistance: Binding = Binding {
+        id: "site_Game_PitLane_ProjectTeamBoxDistance",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_ProjectTeamBoxPose: Binding = Binding {
+        id: "site_Game_PitLane_ProjectTeamBoxPose",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_SeedTeamBoxPose: Binding = Binding {
+        id: "site_Game_PitLane_SeedTeamBoxPose",
         kind: "site",
         status: Status::Experimental,
     };
@@ -25353,8 +25383,53 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_PitLane_SettleSafetyCarPose: Binding = Binding {
+        id: "site_Game_PitLane_SettleSafetyCarPose",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_SplineBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_SplineBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_SplineSafetyCarHeading: Binding = Binding {
+        id: "site_Game_PitLane_SplineSafetyCarHeading",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_PitLane_SystemAllocSize: Binding = Binding {
         id: "site_Game_PitLane_SystemAllocSize",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_UpdateCurrentBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_UpdateCurrentBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_UpdateDistanceCacheBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_UpdateDistanceCacheBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_UpdateExitBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_UpdateExitBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_UpdateOtherBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_UpdateOtherBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_UpdatePoseCacheBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_UpdatePoseCacheBoxRequest",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_PitLane_UpdateReleaseBoxRequest: Binding = Binding {
+        id: "site_Game_PitLane_UpdateReleaseBoxRequest",
         kind: "site",
         status: Status::Experimental,
     };
