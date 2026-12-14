@@ -1779,7 +1779,6 @@
   "and {count} more career": ["e mais {count} carreira", "e mais {count} de carreiras", "e mais {count} carreiras"],
   "{count} round": ["{count} rodada", "{count} de rodadas", "{count} rodadas"],
   "Add a round": "Adicionar rodada",
-  "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.": "Pistas próprias prontas para adicionar: {tracks}. Escolha Adicionar rodada e depois uma em Suas pistas próprias.",
   "{track} is now a round on {date}. Save to write it into the career.": "{track} agora é uma rodada em {date}. Salve para gravá-la na carreira.",
   "Adds {track} as round {round} on {date}. No round is replaced.": "Adiciona {track} como rodada {round} em {date}. Nenhuma rodada é substituída.",
   "No free day is left for this track.": "Não há mais dia livre para esta pista.",

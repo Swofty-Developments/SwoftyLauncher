@@ -464,14 +464,10 @@ impl Shell {
             .filter_map(|pr| open.swap.customs.get(pr.custom).map(|c| c.track.name.clone()))
             .collect();
         let hint = (!ready.is_empty() && picked.is_none() && !adding).then(|| {
-            div()
-                .flex_1()
-                .text_size(px(12.))
-                .text_color(p.accent)
-                .child(trf!(
-                    "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.",
-                    tracks = ready.join(", ")
-                ))
+            div().flex_1().text_size(px(12.)).text_color(p.accent).child(trf!(
+                "Custom tracks ready: {tracks}. Pick a round to put one in its place, or choose Add a round.",
+                tracks = ready.join(", ")
+            ))
         });
         let compact = picked.is_some() || adding;
         let cards: Vec<AnyElement> = offer
@@ -897,14 +893,14 @@ impl Shell {
         let calendar_tiles = tiles(&calendar, cx);
         let other_tiles = tiles(&others, cx);
         let nothing = customs.is_empty() && calendar.is_empty() && others.is_empty();
-        let preview =
-            open.swap
-                .track
-                .and_then(|t| offer.choice(t))
-                .map(|choice| match (choice.race, round) {
-                    (Some(_), Some(round)) => self.career_swap_preview(offer, round, choice, p, cx),
-                    _ => self.career_add_preview(offer, choice, p, cx),
-                });
+        let preview = open
+            .swap
+            .track
+            .and_then(|t| offer.choice(t))
+            .map(|choice| match round {
+                Some(round) => self.career_swap_preview(offer, round, choice, p, cx),
+                None => self.career_add_preview(offer, choice, p, cx),
+            });
         v_flex()
             .gap(px(14.))
             .child(Input::new(&self.save_editor.picker).tap_sm())
@@ -947,6 +943,7 @@ impl Shell {
             _ if here => Some(tr("This round's track").to_owned()),
             Some(_) if round.is_none() => Some(tr("Already on this calendar").to_owned()),
             Some(r) => r.fixed.clone(),
+            None if round.is_some() => None,
             None => locked.map(|why| trf!("No round can be added: {reason}.", reason = why)),
         };
         let badge = match (look.custom, at) {
@@ -1229,7 +1226,22 @@ impl Shell {
                     tr("Swap"),
                 )
             }
-            None => (String::new(), tr("Swap")),
+            None if choice.custom.is_some() => (
+                trf!(
+                    "Puts {track} into this career, then on round {round}, which keeps its date and format. No round is added.",
+                    track = choice.name,
+                    round = round.round
+                ),
+                tr("Put in"),
+            ),
+            None => (
+                trf!(
+                    "Round {round} keeps its date and format and takes the weather {track} usually has.",
+                    round = round.round,
+                    track = choice.name
+                ),
+                tr("Replace"),
+            ),
         };
         let (race, track) = (round.race, choice.track);
         let editable = self.save_editor.editable();

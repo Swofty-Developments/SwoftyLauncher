@@ -1704,7 +1704,6 @@
   "and {count} more career": ["还有 {count} 个生涯"],
   "{count} round": ["{count} 个回合"],
   "Add a round": "添加回合",
-  "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.": "可添加的自定义赛道：{tracks}。选择“添加回合”，再从“你的自定义赛道”里选择。",
   "{track} is now a round on {date}. Save to write it into the career.": "{track} 现在是 {date} 的一个回合。保存后写入生涯。",
   "Adds {track} as round {round} on {date}. No round is replaced.": "把 {track} 添加为 {date} 的第 {round} 回合。不会替换任何回合。",
   "No free day is left for this track.": "这条赛道已没有空闲日期。",

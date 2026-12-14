@@ -1704,7 +1704,6 @@
   "and {count} more career": ["y {count} carrera más", "y {count} carreras más"],
   "{count} round": ["{count} ronda", "{count} rondas"],
   "Add a round": "Añadir ronda",
-  "Custom tracks ready to add: {tracks}. Choose Add a round, then one under Your custom tracks.": "Circuitos propios listos para añadir: {tracks}. Elige Añadir ronda y luego uno en Tus circuitos propios.",
   "{track} is now a round on {date}. Save to write it into the career.": "{track} es ahora una ronda el {date}. Guarda para escribirla en la carrera.",
   "Adds {track} as round {round} on {date}. No round is replaced.": "Añade {track} como ronda {round} el {date}. No se reemplaza ninguna ronda.",
   "No free day is left for this track.": "No queda ningún día libre para este circuito.",
