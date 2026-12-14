@@ -3,6 +3,7 @@
 #include "core/render/stock_lens.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -12,86 +13,71 @@ namespace render::postfx {
 constexpr uint32_t STOCK_LENS_VIEWS =
     (1u << COCKPIT) | (1u << TCAM) | (1u << TCAM_OFFSET) | (1u << NOSE) | (1u << NOSE_ALT) | (1u << WING);
 
-constexpr uint32_t stock_effect_bit(StockEffect target) { return 1u << static_cast<uint32_t>(target); }
-
-// Pipeline writers serialize through their existing lock. Stock draw hooks
-// read the camera serial and the ready targets together without taking it.
+// Each target has one view mask for each combination of paused and replay.
+// Draw hooks consult it with the current view, including on the first frame of a camera switch.
 class StockLensSnapshot {
+    static constexpr size_t TARGETS = static_cast<size_t>(StockEffect::dry_screen_splats) + 1;
+    static constexpr uint32_t MODES = (PAUSED | REPLAY) + 1;
+    static_assert(MODES * VIEWS <= 64);
+
 public:
-    void publish(uint32_t serial, uint32_t targets)
+    using Masks = std::array<uint64_t, TARGETS>;
+
+    static uint64_t view_mask(const When &when)
     {
-        const uint64_t next = targets ? (uint64_t(serial) << 32) | targets : 0;
-        if (state.load(std::memory_order_relaxed) != next)
-            state.store(next, std::memory_order_release);
+        const uint64_t views = when.views & STOCK_LENS_VIEWS;
+        uint64_t mask = 0;
+        for (uint32_t mode = 0; mode < MODES; ++mode)
+            if (!(when.skip & mode))
+                mask |= views << (mode * VIEWS);
+        return mask;
     }
 
-    bool allows(StockEffect target, uint32_t serial, bool valid) const
+    void publish(const Masks &masks)
     {
-        const uint64_t ready = state.load(std::memory_order_acquire);
-        return valid && uint32_t(ready >> 32) == serial && (uint32_t(ready) & stock_effect_bit(target));
+        for (size_t i = 0; i < state.size(); ++i)
+            if (state[i].load(std::memory_order_relaxed) != masks[i])
+                state[i].store(masks[i], std::memory_order_relaxed);
+    }
+
+    bool suppresses(StockEffect target, uint32_t view, uint32_t flags, bool valid) const
+    {
+        if (!valid || view >= VIEWS || (flags & (MENU | CUTSCENE | PHOTO | SPECTATING)))
+            return false;
+        const uint32_t mode = flags & (PAUSED | REPLAY);
+        return (state[static_cast<size_t>(target)].load(std::memory_order_relaxed) & (uint64_t{1} << (mode * VIEWS + view))) != 0;
     }
 
 private:
-    std::atomic<uint64_t> state{0};
+    std::array<std::atomic<uint64_t>, TARGETS> state{};
 };
 
 class StockLensRequests {
     struct Request {
         std::string addon, pass;
         StockEffect target;
-        unsigned last_frame = 0;
-        uint32_t last_serial = 0;
-        bool ready = false;
     };
-
-    static auto find(auto &requests, const std::string &addon, const std::string &pass, StockEffect target)
-    {
-        return std::find_if(requests.begin(), requests.end(), [&](const Request &request) {
-            return request.addon == addon && request.pass == pass && request.target == target;
-        });
-    }
 
 public:
     bool empty() const { return requests.empty(); }
 
-    bool forget_recording(const std::string &addon, const std::string &pass)
+    void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target)
     {
-        bool changed = false;
-        for (auto &request : requests)
-            if (request.addon == addon && request.pass == pass && request.ready) {
-                request.ready = false;
-                changed = true;
-            }
-        return changed;
-    }
-
-    void set(const std::string &addon, const std::string &pass, bool enabled, StockEffect target = StockEffect::lens_waterdrops)
-    {
-        auto it = find(requests, addon, pass, target);
+        const auto it = std::find_if(requests.begin(), requests.end(), [&](const Request &request) {
+            return request.addon == addon && request.pass == pass && request.target == target;
+        });
         if (enabled && it == requests.end())
             requests.push_back({addon, pass, target});
         else if (!enabled && it != requests.end())
             requests.erase(it);
     }
 
-    void recorded(const std::string &addon, const std::string &pass, unsigned frame, uint32_t serial)
+    void add_views(StockLensSnapshot::Masks &masks, const std::string &addon, const std::string &pass, const When &when) const
     {
-        for (auto &request : requests)
-            if (request.addon == addon && request.pass == pass) {
-                request.ready = true;
-                request.last_frame = frame;
-                request.last_serial = serial;
-            }
-    }
-
-    bool eligible(const std::string &addon, const std::string &pass, unsigned frame, uint32_t serial, const When &when,
-                  uint32_t view, uint32_t flags, bool valid, StockEffect target = StockEffect::lens_waterdrops) const
-    {
-        if (view >= VIEWS || !(STOCK_LENS_VIEWS & (1u << view)) || !when.views ||
-            (flags & (MENU | CUTSCENE | PHOTO | SPECTATING)) || ineligible(when, view, flags, valid))
-            return false;
-        const auto it = find(requests, addon, pass, target);
-        return it != requests.end() && it->ready && serial == it->last_serial && frame - it->last_frame <= 1;
+        const uint64_t views = StockLensSnapshot::view_mask(when);
+        for (const auto &request : requests)
+            if (request.addon == addon && request.pass == pass)
+                masks[static_cast<size_t>(request.target)] |= views;
     }
 
 private:

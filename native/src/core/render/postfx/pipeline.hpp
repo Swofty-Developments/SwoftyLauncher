@@ -57,7 +57,6 @@ public:
 
     void setup();
     bool killed_now();
-    void mark_broken();
     void publish_stock_lens();
     void retire(std::vector<IUnknown *> objects);
     void on_present(IDXGISwapChain3 *sc, const d3d12::Swapchain *known, void *caller);

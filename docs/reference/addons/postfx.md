@@ -495,12 +495,11 @@ output from that pass, or handle the skipped output explicitly.
 ### Replacing stock lens droplets
 
 A native addon can call `swofty::postfx::replace_stock_lens(addon_id, pass, true)` before entering a
-track. Use an owned final picture pass with an explicit `views` filter and publish its data with
-`set_data`. An accepted request starts suppressing the stock screen-waterdrop draw after that pass
-records with data for the same view. The request expires for that view after a missed game frame.
-Each addon and pass can hold its own request. Use `replace_stock_lens(addon_id, pass, false)` to release
-that request. Suppression continues while at least one requested pass is ready and eligible for the
-current view. Stock resumes when no request qualifies.
+track. Use an owned final picture pass with an explicit `views` filter. Each enabled request
+suppresses the stock screen-waterdrop draw in the pass's eligible views. Suppression stays active
+when the replacement pass skips a frame or has no data. Addons should release their request with
+`replace_stock_lens(addon_id, pass, false)` when they want the stock effect back. Stock resumes
+when the last eligible request is released or its pass or addon is disabled.
 
 The initial recognizer covers the verified Steam 1.0.145 stock lens pipeline and the forward onboard
 views: cockpit, T-cam, offset T-cam, wing and both nose views. Unknown pipelines, unrecognized views,
@@ -510,12 +509,12 @@ stock particles while their draw is suppressed.
 ### Replacing stock dry screen splats
 
 Use `swofty::postfx::replace_stock_effect(addon_id, pass, StockEffect::dry_screen_splats, true)`
-with the same owned final pass, explicit view filter and replacement data contract. The target
+with the same owned final pass, explicit view filter and request lifetime. The target
 covers the stock dry foliage and dust screen splats. It is independent of waterdrop suppression.
 For example, a pass with `when.views: ["cockpit"]` takes over only in cockpit, while a pass with
 `when.views: ["tcam_offset"]` can take over only in offset T-cam.
 
-One eligible request for the target is enough. Release a request by calling with `false`. A missing
-or stale pass, camera cut or unrecognized draw leaves the stock effect active. The game continues
-simulating the particles. The default and existing waterdrop API keep their original behavior.
+One eligible request for the target is enough. Release a request by calling with `false`. A view
+without an eligible request or an unrecognized draw leaves the stock effect active. The game
+continues simulating the particles.
 The recognizer covers the verified Steam 1.0.145 pipeline.

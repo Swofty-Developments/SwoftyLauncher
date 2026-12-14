@@ -218,7 +218,7 @@ bool ListPlacement::on_barrier(ID3D12GraphicsCommandList *list, UINT n, const D3
         if (w.back) {
             back_use(w.back).place.place(pipeline.frame_count);
             if (!pipeline.gpu.device && !pipeline.recorder.init(w.back)) {
-                pipeline.mark_broken();
+                pipeline.broken = true;
                 return false;
             }
             int k = pipeline.recorder.pick_slot();

@@ -93,36 +93,24 @@ bool Pipeline::killed_now()
     last_check = now;
     bool was = killed;
     killed = GetFileAttributesW(off_file.c_str()) != INVALID_FILE_ATTRIBUTES;
-    if (killed && !was)
-        stock_lens_snapshot.publish(0, 0);
-    if (killed != was)
+    if (killed != was) {
+        publish_stock_lens();
         swofty::log(killed ? "[postfx] swofty/postfx.off exists; every pass is off"
                            : "[postfx] swofty/postfx.off is gone; passes run again");
+    }
     return killed;
-}
-
-void Pipeline::mark_broken()
-{
-    broken = true;
-    stock_lens_snapshot.publish(0, 0);
 }
 
 void Pipeline::publish_stock_lens()
 {
-    if (stock_lens.empty())
-        return;
-    const auto view = frontend::view::current();
-    uint32_t targets = 0;
-    if (device_armed && !broken && !killed && !config.shaders_off)
+    StockLensSnapshot::Masks masks{};
+    if (!stock_lens.empty() && !killed && !config.shaders_off)
         for (const RenderPass &p : config.passes) {
-            if (p.output >= 0 || !p.pso || !p.on || p.off || p.ruled_off || config.addon_off(p.addon_id))
+            if (p.output >= 0 || !p.on || p.off || p.ruled_off || config.addon_off(p.addon_id))
                 continue;
-            for (const auto target : {StockEffect::lens_waterdrops, StockEffect::dry_screen_splats})
-                if (stock_lens.eligible(p.addon_id, p.name, frame_count, view.serial, p.when, view.kind, view.flags, view.valid,
-                                        target))
-                    targets |= stock_effect_bit(target);
+            stock_lens.add_views(masks, p.addon_id, p.name, p.when);
         }
-    stock_lens_snapshot.publish(view.serial, targets);
+    stock_lens_snapshot.publish(masks);
 }
 
 void Pipeline::retire(std::vector<IUnknown *> objects) { retired.retire(std::move(objects), frame_count); }
@@ -177,7 +165,6 @@ void Pipeline::end_frame(ULONGLONG now)
     frame_at = now;
     note_idle();
     frame_count++;
-    publish_stock_lens();
     report.stats.presented++;
     report.stats.without += report.trace.runs == 0;
     report.stats.doubled += report.trace.runs > 1;
@@ -199,7 +186,8 @@ void Pipeline::tick(ULONGLONG now)
         live_at = now;
         config.refresh_live();
     }
-    publish_stock_lens();
+    if (!stock_lens.empty())
+        publish_stock_lens();
 }
 
 void Pipeline::stat_line(ULONGLONG now)
@@ -345,6 +333,8 @@ void Pipeline::passes_listed()
         return false;
     });
     recorder.any_data.store(!recorder.pass_data.empty(), std::memory_order_relaxed);
+    if (!stock_lens.empty())
+        publish_stock_lens();
 }
 
 void Pipeline::setup()
@@ -480,26 +470,22 @@ extern "C" __declspec(dllexport) int SwoftyCorePostfxSetData(const char *addon_i
         }
     }
     bool known = false, running = false;
-    std::unique_lock lock(pipeline.lock);
-    for (const RenderPass &p : pipeline.config.passes)
-        if (p.addon_id == addon_id && p.name == pass) {
-            known = true;
-            running = running || (pipeline.device_armed && !pipeline.broken && !p.off && !p.ruled_off && p.on &&
-                                  !pipeline.config.addon_off(p.addon_id) && (!p.requires_data || size));
-        }
+    {
+        std::lock_guard<std::recursive_mutex> g(pipeline.lock);
+        for (const RenderPass &p : pipeline.config.passes)
+            if (p.addon_id == addon_id && p.name == pass) {
+                known = true;
+                running = running || (pipeline.device_armed && !pipeline.broken && !p.off && !p.ruled_off && p.on &&
+                                      !pipeline.config.addon_off(p.addon_id) && (!p.requires_data || size));
+            }
+    }
     if (!known)
         return -4;
-    // A removal must also retire the recorded readiness. Keep the pipeline
-    // lock through the data update so a record cannot race that removal.
-    if (size)
-        lock.unlock();
     {
         std::lock_guard<std::mutex> g(pipeline.recorder.data_lock);
         pipeline.recorder.pass_data.set(key, data, size);
         pipeline.recorder.any_data.store(!pipeline.recorder.pass_data.empty(), std::memory_order_relaxed);
     }
-    if (!size && pipeline.stock_lens.forget_recording(addon_id, pass))
-        pipeline.publish_stock_lens();
     return running ? 0 : 1;
 }
 
@@ -508,7 +494,7 @@ namespace render::postfx {
 bool suppress_stock_lens(StockEffect target)
 {
     const auto view = frontend::view::current();
-    return pipeline.stock_lens_snapshot.allows(target, view.serial, view.valid);
+    return pipeline.stock_lens_snapshot.suppresses(target, view.kind, view.flags, view.valid);
 }
 
 static int replace_stock_effect(const char *addon_id, const char *pass, StockEffect target, bool enabled, void *caller)
@@ -523,10 +509,7 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
         return 1;
     const std::lock_guard lock(pipeline.lock);
     pipeline.stock_lens.set(owner, pass, enabled, target);
-    if (pipeline.stock_lens.empty())
-        pipeline.stock_lens_snapshot.publish(0, 0);
-    else
-        pipeline.publish_stock_lens();
+    pipeline.publish_stock_lens();
     return 0;
 }
 
