@@ -3714,8 +3714,10 @@ fn an_f1_manager_24_crash_played_last_keeps_its_minidump_when_f1_25_logs_fill_th
     put(&copy_dir.join("F1Manager24.exe"), "MZ");
     put(
         &f1m.join("sessions/20261214-111817/session.json"),
-        serde_json::to_string(&json!({"launcher": "1.12.0", "game_dir": copy_dir, "started": 1, "addons": [], "applied": []}))
-            .unwrap(),
+        serde_json::to_string(
+            &json!({"launcher": "1.12.0", "game_dir": copy_dir, "started": 1, "addons": [], "applied": []}),
+        )
+        .unwrap(),
     );
     let saved = root
         .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
@@ -3723,7 +3725,10 @@ fn an_f1_manager_24_crash_played_last_keeps_its_minidump_when_f1_25_logs_fill_th
         &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
         "<FGenericCrashContext><ErrorMessage>Unhandled Exception</ErrorMessage></FGenericCrashContext>",
     );
-    put(&saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"), noise(300_000, 9));
+    put(
+        &saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"),
+        noise(300_000, 9),
+    );
     let mut found = report(&game);
     found.f1_manager_24 = Some(crate::games::Found {
         game: crate::game::GameId::F1Manager24,
