@@ -162,6 +162,12 @@ struct World final : Platform {
         set<int32_t>(array_addr() + ue::ARRAY_COUNT, static_cast<int32_t>(items.size()));
         return o;
     }
+    void item_cluster(uintptr_t o, int32_t v)
+    {
+        for (size_t i = 0; i < items.size(); i++)
+            if (items[i] == o)
+                set<int32_t>(reinterpret_cast<uintptr_t>(chunk->data()) + i * ue::ITEM_SIZE + ue::ITEM_CLUSTER, v);
+    }
     void item_flags(uintptr_t o, uint32_t f)
     {
         for (size_t i = 0; i < items.size(); i++)
@@ -983,6 +989,97 @@ void gate_session_and_failed_write()
     expect(st.code == Code::failed && f.s.stock() && !m.applied(), "a write that does not read back is rolled back: " + text(st));
 }
 
+std::string with_targets(const std::string &list, std::string json = set_json())
+{
+    json.replace(1, 0, "\"targets\":" + list + ",");
+    return json;
+}
+
+void targets_select_the_writes()
+{
+    Scene s;
+    Looks l = s.make();
+    std::string out;
+    Status st = l.apply(with_targets("[\"CarActor.CarDataAssetObject\"]"), &out);
+    expect(st.ok() && l.applied() && has(out, "\"writes\":1"), "targets keeps only the soft write: " + text(st) + " " + out);
+    expect(s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.stock_mat && s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.stock_wheel &&
+               s.soft(s.cdo_car) != "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset",
+           "no hard pointer is written, the soft path is");
+    for (const auto &w : s.w.written)
+        expect(w.second != 8, "no 8 byte (pointer) write happened");
+    l.restore(&out);
+    expect(s.stock(), "restore puts it back");
+    Scene t;
+    Looks m = t.make();
+    expect(m.apply(with_targets("[\"CarActor.Nope\"]"), &out).code == Code::refused && t.w.writes == 0,
+           "a target no write has is refused");
+    expect(m.apply(with_targets("[]"), &out).code == Code::refused, "an empty targets is refused");
+    expect(m.apply(with_targets("\"CarActor.CarDataAssetObject\""), &out).code == Code::refused, "targets must be a list");
+    expect(m.apply(with_targets("[\"CarMaterialController.TeamMaterialData\"]"), &out).ok() && has(out, "\"writes\":1"),
+           "a hard-pointer-only variant works too");
+}
+
+void hard_pointers_are_checked()
+{
+    std::string out;
+    {
+        Scene s;
+        Looks l = s.make();
+        Logged log;
+        l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+        Status st = l.apply(set_json(), &out);
+        expect(st.ok() && l.applied() && log.count("hard pointer") >= 3,
+               "every hard pointer is logged: " + std::to_string(log.count("hard pointer")));
+        bool full = false;
+        for (const auto &x : log.lines)
+            full = full || (has(x, "hard pointer Default__") && has(x, " at 0x") && has(x, "holder index") &&
+                            has(x, "item flags 0x") && has(x, "cluster 0") && has(x, "index ") && has(x, "stock "));
+        expect(full, "the line has the address, names, flags and InternalIndex");
+    }
+    {
+        Scene s;
+        Looks l = s.make();
+        s.w.item_cluster(s.a_mat, 12);
+        Status st = l.apply(set_json(), &out);
+        expect(st.code == Code::failed && has(st.reason, "garbage collection cluster") && s.stock() && s.w.writes == 0 &&
+                   !l.applied(),
+               "a pointee in a cluster is refused, nothing written: " + text(st));
+    }
+    {
+        Scene s;
+        Looks l = s.make();
+        s.w.item_cluster(s.cdo_ctrl, -3);
+        Status st = l.apply(set_json(), &out);
+        expect(st.code == Code::failed && has(st.reason, "holder") && s.stock() && s.w.writes == 0,
+               "a holder in a cluster is refused: " + text(st));
+    }
+    for (uint32_t bit : {21u, 28u, 29u}) {
+        Scene s;
+        Looks l = s.make();
+        s.w.item_flags(s.a_mat, 1u << bit);
+        Status st = l.apply(set_json(), &out);
+        expect(st.code == Code::failed && has(st.reason, "garbage, unreachable or pending kill") && s.stock() && s.w.writes == 0,
+               "a pointee flagged " + std::to_string(bit) + " is refused: " + text(st));
+    }
+    {
+        Scene s;
+        Looks l = s.make();
+        s.w.item_cluster(s.cdo_car, 5);
+        Status st = l.apply(with_targets("[\"CarActor.CarDataAssetObject\"]"), &out);
+        expect(st.ok() && l.applied(), "a clustered holder does not matter for a soft write: " + text(st));
+    }
+    {
+        Scene s;
+        Looks l = s.make();
+        s.w.item_cluster(s.cdo_ctrl, 7);
+        std::string probe = "{\"writes\":[{\"class\":\"CarMaterialController\",\"property\":\"TeamMaterialData\"}]}";
+        Status st = l.probe(probe, &out);
+        expect(st.ok() && has(out, "\"cluster\":7") && has(out, "\"value_cluster\":0") && has(out, "\"value_index\":") &&
+                   s.w.writes == 0,
+               "the probe prints the holder and value cluster and index, read only: " + out);
+    }
+}
+
 void failures_leave_stock()
 {
     Scene s;
@@ -1134,6 +1231,8 @@ int main()
     gate_dying_and_counts();
     gate_default_unchanged_and_refusals();
     gate_session_and_failed_write();
+    targets_select_the_writes();
+    hard_pointers_are_checked();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

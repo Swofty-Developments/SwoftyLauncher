@@ -91,11 +91,15 @@ private:
     };
 
     static Status parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars);
+    static Status select_targets(const swofty::json::Value &in, std::vector<Write> *writes);
     bool dying(uintptr_t obj, int32_t index) const;
     Census census(const std::vector<Write> &writes, bool gate_cars) const;
     std::string census_text(const Census &c) const;
     std::string cutscene_readback(const Census &c, const std::vector<Write> &writes) const;
     bool in_session() const { return session_ && session_(); }
+    // A hard pointer is only written when its value is a live object in a valid slot, not garbage, with a class, and neither
+    // the holder nor the value sits in a garbage collection cluster.
+    bool pointer_problem(uintptr_t holder, int32_t holder_index, uintptr_t value, std::string *why) const;
     Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, std::string *result);
     void drop(const std::string &why);
     void note(const std::string &line) const;

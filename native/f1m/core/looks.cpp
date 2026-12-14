@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <set>
 
@@ -13,6 +14,13 @@
 namespace f1m {
 
 namespace {
+
+std::string hex(uint64_t v)
+{
+    char b[24];
+    std::snprintf(b, sizeof b, "%llx", static_cast<unsigned long long>(v));
+    return b;
+}
 
 bool path_ok(const std::string &s, const char *root = looks::ASSET_ROOT)
 {
@@ -153,6 +161,35 @@ Status Looks::parse(const swofty::json::Value &in, std::vector<Write> *out, bool
                                    std::string(looks::ASSET_ROOT) + "<year>/...\"}: " + x.cls + "." + x.property);
         out->push_back(std::move(x));
     }
+    return select_targets(in, out);
+}
+
+Status Looks::select_targets(const swofty::json::Value &in, std::vector<Write> *writes)
+{
+    const auto *list = in["targets"].if_array();
+    if (!in["targets"].is_null() && (!list || list->empty()))
+        return Status::refused("a set's targets is a non-empty list of \"Class.Property\"");
+    if (!list)
+        return Status::good();
+    std::set<std::string> wanted;
+    for (const auto &t : *list) {
+        if (!t.is_string())
+            return Status::refused("a set's targets is a non-empty list of \"Class.Property\"");
+        wanted.insert(std::string(t.as_string()));
+    }
+    std::vector<Write> kept;
+    std::set<std::string> found;
+    for (auto &w : *writes) {
+        std::string key = w.cls + "." + w.property;
+        if (wanted.count(key)) {
+            found.insert(key);
+            kept.push_back(std::move(w));
+        }
+    }
+    for (const auto &key : wanted)
+        if (!found.count(key))
+            return Status::refused("targets names " + key + ", which no write of the set has");
+    *writes = std::move(kept);
     return Status::good();
 }
 
@@ -246,6 +283,32 @@ std::string Looks::cutscene_readback(const Census &c, const std::vector<Write> &
         }
     }
     return out;
+}
+
+bool Looks::pointer_problem(uintptr_t holder, int32_t holder_index, uintptr_t value, std::string *why) const
+{
+    int32_t vi = r_.index_of(value);
+    if (!value || vi < 0 || r_.object(vi) != value) {
+        *why = "the pointer's value has no valid InternalIndex slot";
+        return true;
+    }
+    if (!r_.class_of(value)) {
+        *why = "the pointer's value has no class";
+        return true;
+    }
+    if (dying(value, vi)) {
+        *why = "the pointer's value is garbage, unreachable or pending kill";
+        return true;
+    }
+    if (r_.item_cluster(vi) != 0) {
+        *why = "the pointer's value sits in a garbage collection cluster";
+        return true;
+    }
+    if (r_.item_cluster(holder_index) != 0) {
+        *why = "the holder of the pointer (" + r_.object_name(holder) + ") sits in a garbage collection cluster";
+        return true;
+    }
+    return false;
 }
 
 void Looks::note(const std::string &line) const
@@ -468,6 +531,17 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             uintptr_t stock_obj = 0;
             std::memcpy(&stock_obj, t.stock, 8);
             uintptr_t want = loaded[t.write], have = r_.class_of(want);
+            std::string why;
+            int32_t wi = r_.index_of(want);
+            note("hard pointer " + r_.object_name(t.object) + " (" + t.cls + ") " + w.property + " at 0x" + hex(t.address) +
+                 " (holder index " + std::to_string(t.index) + ", item flags 0x" + hex(r_.item_flags(t.index)) + ", cluster " +
+                 std::to_string(r_.item_cluster(t.index)) + ") <- " + r_.object_name(want) + " (" + r_.class_name(want) +
+                 ", index " + std::to_string(wi) + ", flags 0x" + hex(r_.object_flags(want)) + ", item flags 0x" +
+                 hex(r_.item_flags(wi)) + ", cluster " + std::to_string(r_.item_cluster(wi)) + "), stock " +
+                 (stock_obj ? r_.object_name(stock_obj) : std::string("(empty)")));
+            if (pointer_problem(t.object, t.index, want, &why))
+                return Status::failed(why + ": " + w.cls + "." + w.property + " on " + r_.object_name(t.object) +
+                                      " is not written");
             if (stock_obj) {
                 if (have != r_.class_of(stock_obj))
                     return Status::failed(w.asset + " is a " + r_.object_name(have) + ", the stock value of " + w.cls + "." +
@@ -722,12 +796,20 @@ Status Looks::probe(std::string_view json, std::string *result) const
                 o["flags"] = static_cast<int64_t>(flags);
                 o["item_flags"] = static_cast<int64_t>(item);
                 o["serial"] = static_cast<int64_t>(r_.item_serial(i));
+                o["index"] = static_cast<int64_t>(i);
+                o["cluster"] = static_cast<int64_t>(r_.item_cluster(i));
                 if (found) {
                     uint8_t v[looks::TARGET_MAX] = {};
                     if (found->type == "ObjectProperty" && p_.read(obj + found->offset, v, 8)) {
                         uintptr_t value = 0;
                         std::memcpy(&value, v, 8);
                         o["value"] = value ? r_.class_name(value) + " " + path_name(r_, value) : std::string("(empty)");
+                        if (value) {
+                            int32_t vi = r_.index_of(value);
+                            o["value_index"] = static_cast<int64_t>(vi);
+                            o["value_item_flags"] = static_cast<int64_t>(r_.item_flags(vi));
+                            o["value_cluster"] = static_cast<int64_t>(r_.item_cluster(vi));
+                        }
                     } else if (found->type == "StructProperty" && found->size == looks::PATH_SIZE &&
                                p_.read(obj + found->offset, v, 16)) {
                         o["value"] = soft_text(r_, v);

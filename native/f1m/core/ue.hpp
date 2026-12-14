@@ -29,7 +29,7 @@ inline constexpr uint32_t RF_CLASS_DEFAULT = 0x10, RF_ARCHETYPE = 0x20, RF_BEGIN
 inline constexpr uint32_t ITEM_GARBAGE = 1u << 21, ITEM_UNREACHABLE = 1u << 28, ITEM_PENDING_KILL = 1u << 29;
 // The array item's own flags (EInternalObjectFlags) and serial number, after the object pointer; UObjectBase's
 // InternalIndex is the slot. Only the guard's count of live instances acts on a bit (see ITEM_GARBAGE).
-inline constexpr uintptr_t ITEM_FLAGS = 0x8, ITEM_SERIAL = 0x10, OBJ_INDEX = 0xc;
+inline constexpr uintptr_t ITEM_FLAGS = 0x8, ITEM_CLUSTER = 0xc, ITEM_SERIAL = 0x10, OBJ_INDEX = 0xc;
 // UStruct: SuperStruct, the first FProperty of ChildProperties. FField: its FFieldClass, Next, Name. FFieldClass: Name
 // first. FProperty: ElementSize, Offset_Internal.
 inline constexpr uintptr_t STRUCT_SUPER = 0x40, STRUCT_CHILD_PROPS = 0x50, STRUCT_PROPS_SIZE = 0x58;
@@ -75,6 +75,8 @@ public:
     bool is_subclass(uintptr_t cls, uintptr_t parent) const;
     // The array item's flags for slot i, 0 when it does not read.
     uint32_t item_flags(int32_t i) const;
+    // FUObjectItem.ClusterRootIndex: not 0 for a member or root of a garbage collection cluster.
+    int32_t item_cluster(int32_t i) const;
     // The object's flags (RF_*), 0 when they do not read.
     uint32_t object_flags(uintptr_t obj) const;
     // The class an object has (its UClass), 0 when it does not read.
