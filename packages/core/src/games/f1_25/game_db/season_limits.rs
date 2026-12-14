@@ -144,7 +144,8 @@ pub fn setup_mode_lists(db: &Gvdb, shipped: &Gvdb, owner: Owner, name: Name) -> 
 /// Tables of `upgrade_type_metadata` rows past the 32 a career session's stack arena holds, grouped by row count
 /// and adders.
 pub fn upgrade_types(db: &Gvdb, shipped: &Gvdb, owner: Owner, name: Name) -> Vec<String> {
-    let mut groups: BTreeMap<(usize, usize, Vec<(String, usize)>), usize> = BTreeMap::new();
+    type Group = (usize, usize, Vec<(String, usize)>);
+    let mut groups: BTreeMap<Group, usize> = BTreeMap::new();
     for r in db.records.iter() {
         let parent = fnv1a64_unwind(r.key, UPGRADE_COUNT);
         if db.get_key(fnv1a64_from(parent, UPGRADE_FIRST)).is_none() {
