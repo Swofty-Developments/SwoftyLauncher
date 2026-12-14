@@ -307,24 +307,55 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
     out
 }
 
-/// The newest career save in `saves_dir` when it still races, or has a template for, tracks with an id of their own
-/// (past the game's own), which a copy without `track.slots` can't load.
-pub fn unloadable(root: &Path, saves_dir: &Path) -> Option<crate::games::UnloadableCareer> {
+/// The newest career save in `saves_dir` when it still races, or has a template for, tracks the game can't load: an id
+/// of its own on a copy without `track.slots` (`own_ids_off`), or a track in a free slot that no addon on in the data
+/// folder `root` takes.
+pub fn unloadable(
+    root: &Path,
+    saves_dir: &Path,
+    own_ids_off: bool,
+) -> Option<crate::games::UnloadableCareer> {
+    unloadable_with(root, saves_dir, own_ids_off, &Std::find().schemas)
+}
+
+/// [`unloadable`] with the registries' `schemas`.
+pub fn unloadable_with(
+    root: &Path,
+    saves_dir: &Path,
+    own_ids_off: bool,
+    schemas: &Schemas,
+) -> Option<crate::games::UnloadableCareer> {
     let save = saves::list(saves_dir).into_iter().next()?;
     let found = read(&save, &build::build_dir(root)).ok()?;
+    let folder = Folder::new(root);
+    let (on, _) = folder.on();
+    let now: Vec<u32> = taken(&on, schemas, &folder.picks())
+        .into_iter()
+        .map(|t| t.0)
+        .collect();
     let tracks: Vec<String> = found
         .iter()
         .map(|u| u.slot)
-        .filter(|id| *id > super::MAX_ID)
+        .filter(|id| {
+            if own_ids_off && *id > super::MAX_ID {
+                true
+            } else {
+                !now.contains(id)
+            }
+        })
         .map(|id| match known_track(id) {
             Some((_, name)) => format!("{name} ({id})"),
-            None => format!("track {id}"),
+            None => match SLOTS.iter().find(|s| s.id == id) {
+                Some(s) => format!("{} ({id})", s.name),
+                None => format!("track {id}"),
+            },
         })
         .collect();
     (!tracks.is_empty()).then(|| crate::games::UnloadableCareer {
         career: career_name(&save),
         save: save.path,
         tracks,
+        needs_steam: own_ids_off,
     })
 }
 
