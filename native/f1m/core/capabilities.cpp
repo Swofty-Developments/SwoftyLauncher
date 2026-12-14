@@ -138,8 +138,8 @@ std::string CapabilityTable::json() const
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
 
-Status CapabilityTable::check_call(std::string_view capability, std::string_view method, const Arm &arm,
-                                   const std::string *addon, const Grant *grant) const
+Status CapabilityTable::check_call(std::string_view capability, std::string_view method, const Arm &arm, const std::string *addon,
+                                   const Grant *grant) const
 {
     Status s = status(capability);
     if (!s.ok())
@@ -153,9 +153,9 @@ Status CapabilityTable::check_call(std::string_view capability, std::string_view
             if (!row_missing_ || !row_missing_(row).empty())
                 return Status::unavailable(row);
     if (addon && !arm.allows(*addon, capability))
-        return Status::refused((addon->empty() ? std::string("the call names no addon") : *addon + " did not list " +
-                                                                                               std::string(capability) +
-                                                                                               " in its native permissions"));
+        return Status::refused((addon->empty()
+                                    ? std::string("the call names no addon")
+                                    : *addon + " did not list " + std::string(capability) + " in its native permissions"));
     if (def && def->needs_grant(method) && !(grant && grant->covers(capability)))
         return Status::refused(std::string(capability) + "." + std::string(method) +
                                " needs a session grant; the launcher writes one when it starts the game for a room");

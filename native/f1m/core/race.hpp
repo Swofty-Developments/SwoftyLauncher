@@ -18,8 +18,8 @@ namespace f1m {
 
 namespace sim {
 // URaceSimManager.
-inline constexpr uintptr_t SESSION = 0x1b0, FLAGS = 0x24c, DRIVER_COMMANDS = 0x770, CARS = 0x95bc00,
-                           PLAYER_TEAM = 0x99aca8, SECOND = 0x99af1c, SESSION_TYPE = 0xa045c0;
+inline constexpr uintptr_t SESSION = 0x1b0, FLAGS = 0x24c, DRIVER_COMMANDS = 0x770, CARS = 0x95bc00, PLAYER_TEAM = 0x99aca8,
+                           SECOND = 0x99af1c, SESSION_TYPE = 0xa045c0;
 inline constexpr uintptr_t COMMAND_STRIDE = 0x50, CAR_STRIDE = 0x10d8;
 // The session's car count byte, at [sim + SESSION] + COUNT.
 inline constexpr uintptr_t COUNT = 0x5d60c;
@@ -37,14 +37,14 @@ struct DriverByte {
     uintptr_t offset;
 };
 inline constexpr std::array<DriverByte, 9> DRIVER_BYTES = {{{"lift_coast", 0x1},
-                                                           {"pace", 0x3},
-                                                           {"ers", 0x5},
-                                                           {"attack", 0x7},
-                                                           {"defend", 0x9},
-                                                           {"clear_air", 0xb},
-                                                           {"kerbs", 0xd},
-                                                           {"ers_overtake", 0xf},
-                                                           {"team_mate_past", 0x19}}};
+                                                            {"pace", 0x3},
+                                                            {"ers", 0x5},
+                                                            {"attack", 0x7},
+                                                            {"defend", 0x9},
+                                                            {"clear_air", 0xb},
+                                                            {"kerbs", 0xd},
+                                                            {"ers_overtake", 0xf},
+                                                            {"team_mate_past", 0x19}}};
 } // namespace sim
 
 enum class Controller { player, ai, remote };

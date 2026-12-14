@@ -80,7 +80,7 @@ bool http_answers(uint16_t port, int timeout_ms)
 }
 
 Conflict find_conflict(const std::filesystem::path &exe_dir, const std::filesystem::path &paks_dir,
-                          const std::function<bool(uint16_t)> &answers, uint16_t port)
+                       const std::function<bool(uint16_t)> &answers, uint16_t port)
 {
     std::error_code ec;
     for (const char *mods : {"ue4ss/Mods", "Mods"}) {

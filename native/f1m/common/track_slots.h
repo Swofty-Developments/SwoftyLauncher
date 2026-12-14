@@ -59,12 +59,36 @@ _Static_assert(sizeof(SwoftyF1mEnumerator) == 16, "FEnumeratorParam");
 
 /* The stock enumerators in table order (Steam 1.11.0), and ERaceTrack_MAX, which UE adds after the highest value. */
 static const char *const SWOFTY_F1M_TRACK_STOCK_NAMES[SWOFTY_F1M_TRACK_STOCK] = {
-    "INVALID",    "AlbertPark", "Bahrain",   "Shanghai",          "Baku",
-    "Barcelona",  "Monaco",     "Montreal",  "PaulRicard",        "RedBullRing",
-    "Silverstone", "Jeddah",    "Hungaroring", "SpaFrancorchamps", "Monza",
-    "MarinaBay",  "Sochi",      "Suzuka",    "HermanosRodriguez", "CircuitOfTheAmericas",
-    "Interlagos", "YasMarina",  "Miami",     "Zandvoort",         "Imola",
-    "Vegas",      "Qatar",      "FIRST",     "LAST",              "COUNT",
+    "INVALID",
+    "AlbertPark",
+    "Bahrain",
+    "Shanghai",
+    "Baku",
+    "Barcelona",
+    "Monaco",
+    "Montreal",
+    "PaulRicard",
+    "RedBullRing",
+    "Silverstone",
+    "Jeddah",
+    "Hungaroring",
+    "SpaFrancorchamps",
+    "Monza",
+    "MarinaBay",
+    "Sochi",
+    "Suzuka",
+    "HermanosRodriguez",
+    "CircuitOfTheAmericas",
+    "Interlagos",
+    "YasMarina",
+    "Miami",
+    "Zandvoort",
+    "Imola",
+    "Vegas",
+    "Qatar",
+    "FIRST",
+    "LAST",
+    "COUNT",
 };
 static const int64_t SWOFTY_F1M_TRACK_STOCK_VALUES[SWOFTY_F1M_TRACK_STOCK] = {
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 1, 26, 27,
@@ -175,8 +199,8 @@ static inline int swofty_f1m_track_rows_check(const SwoftyF1mEnumParams *params,
         return 0;
     }
     if (params->count != SWOFTY_F1M_TRACK_STOCK || params->object_flags != SWOFTY_F1M_TRACK_OBJECT_FLAGS) {
-        snprintf(why, cap, "track.slots.enum_params: NumEnumerators %d, ObjectFlags %#x (stock: %d, %#x)",
-                 (int)params->count, (unsigned)params->object_flags, SWOFTY_F1M_TRACK_STOCK, SWOFTY_F1M_TRACK_OBJECT_FLAGS);
+        snprintf(why, cap, "track.slots.enum_params: NumEnumerators %d, ObjectFlags %#x (stock: %d, %#x)", (int)params->count,
+                 (unsigned)params->object_flags, SWOFTY_F1M_TRACK_STOCK, SWOFTY_F1M_TRACK_OBJECT_FLAGS);
         return 0;
     }
     const SwoftyF1mEnumerator *table = params->enumerators;
@@ -240,8 +264,8 @@ static inline uint32_t swofty_f1m_loader_rva(const SwoftyF1mLoaderRow *rows, siz
         if (strcmp(rows[i].row, row) || strlen(rows[i].sha256) != strlen(sha256))
             continue;
         size_t k = 0;
-        while (rows[i].sha256[k] && swofty_f1m_track_lower((unsigned char)rows[i].sha256[k]) ==
-                                        swofty_f1m_track_lower((unsigned char)sha256[k]))
+        while (rows[i].sha256[k] &&
+               swofty_f1m_track_lower((unsigned char)rows[i].sha256[k]) == swofty_f1m_track_lower((unsigned char)sha256[k]))
             k++;
         if (!rows[i].sha256[k])
             return rows[i].rva;
@@ -259,9 +283,9 @@ typedef struct {
    sha256: the slots, then this build's row, then the stock enum at it. With slots, it builds the table in table
    and names. 1 with the plan, else 0 with why. */
 static inline int swofty_f1m_track_plan(uintptr_t base, size_t size, const SwoftyF1mLoaderRow *rows, size_t nrows,
-                                        const char *sha256, const SwoftyF1mTrackSlot *slots, int n,
-                                        SwoftyF1mEnumerator *table, int table_cap, char *names, size_t names_cap,
-                                        SwoftyF1mTrackPlan *plan, char *why, size_t cap)
+                                        const char *sha256, const SwoftyF1mTrackSlot *slots, int n, SwoftyF1mEnumerator *table,
+                                        int table_cap, char *names, size_t names_cap, SwoftyF1mTrackPlan *plan, char *why,
+                                        size_t cap)
 {
     plan->params = NULL;
     plan->entries = 0;
@@ -272,7 +296,8 @@ static inline int swofty_f1m_track_plan(uintptr_t base, size_t size, const Swoft
     }
     uint32_t p = swofty_f1m_loader_rva(rows, nrows, sha256, "track.slots.enum_params");
     if (!p) {
-        snprintf(why, cap, "track.slots.enum_params: no row for this build (its build file lists it as not resolving, or has none)");
+        snprintf(why, cap,
+                 "track.slots.enum_params: no row for this build (its build file lists it as not resolving, or has none)");
         return 0;
     }
     const SwoftyF1mEnumParams *params = (const SwoftyF1mEnumParams *)(base + p);

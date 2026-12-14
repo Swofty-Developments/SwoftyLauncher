@@ -15,7 +15,9 @@ bool path_ok(const std::string &s, const char *root = looks::ASSET_ROOT)
 {
     if (s.rfind(root, 0) != 0 || s.size() > 256 || s.find("..") != std::string::npos)
         return false;
-    return std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '/' || c == '.' || c == '-'; });
+    return std::all_of(s.begin(), s.end(), [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '/' || c == '.' || c == '-';
+    });
 }
 
 bool split_path(const std::string &s, std::string *package, std::string *asset)
@@ -47,7 +49,8 @@ bool Looks::fname(const std::string &text, uint64_t *out)
     auto in = r_.find_property(conv_, "InString");
     auto rv = r_.find_property(conv_, "ReturnValue");
     uint32_t total = 0;
-    if (!in || !rv || in->size != 16 || rv->size != 8 || !p_.get(conv_ + ue::STRUCT_PROPS_SIZE, &total) || total < 24 || total > 256)
+    if (!in || !rv || in->size != 16 || rv->size != 8 || !p_.get(conv_ + ue::STRUCT_PROPS_SIZE, &total) || total < 24 ||
+        total > 256)
         return false;
     std::u16string wide(text.begin(), text.end());
     wide.push_back(u'\0');
@@ -101,8 +104,8 @@ uintptr_t Looks::load(const std::string &path, std::string *why, bool ours)
 
 bool Looks::alive(uintptr_t object, int32_t index, int32_t serial, const std::string &name, const std::string &cls) const
 {
-    return object && index >= 0 && r_.object(index) == object && r_.item_serial(index) == serial && r_.object_name(object) == name &&
-           r_.class_name(object) == cls;
+    return object && index >= 0 && r_.object(index) == object && r_.item_serial(index) == serial &&
+           r_.object_name(object) == name && r_.class_name(object) == cls;
 }
 
 namespace {
@@ -130,8 +133,9 @@ Status Looks::apply(std::string_view json, std::string *result)
     const swofty::json::Value in = swofty::json::parse(json, &err);
     const auto *list = in["writes"].if_array();
     if (!in.is_object() || !list || list->empty() || list->size() > looks::MAX_WRITES || !in["set"].is_string())
-        return Status::refused("a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
-                               std::to_string(looks::MAX_WRITES) + " writes");
+        return Status::refused(
+            "a look set is {\"set\": \"<id>\", \"writes\": [{\"class\", \"property\", \"asset\"}, ...]} with 1 to " +
+            std::to_string(looks::MAX_WRITES) + " writes");
     std::vector<Write> writes;
     for (const auto &w : *list) {
         Write x{std::string(w["class"].as_string()), std::string(w["property"].as_string()), std::string(w["asset"].as_string()),
@@ -158,7 +162,8 @@ Status Looks::apply(std::string_view json, std::string *result)
         restored_previous = true;
         put_back(&drift, &failed);
         if (!failed.empty())
-            return Status::failed("the look applied before could not be put back (" + failed.front() + "); nothing new is written");
+            return Status::failed("the look applied before could not be put back (" + failed.front() +
+                                  "); nothing new is written");
     }
 
     std::vector<uintptr_t> loaded(writes.size(), 0);
@@ -185,11 +190,12 @@ Status Looks::apply(std::string_view json, std::string *result)
             return Status::failed(writes[i].cls + " has no property " + writes[i].property);
         const Property &pr = *plans[i].prop;
         plans[i].soft_ptr = pr.type == "SoftObjectProperty" && pr.size == looks::SOFT_PTR_SIZE;
-        bool soft_path = pr.type == "StructProperty" && pr.size == looks::PATH_SIZE && r_.object_name(pr.inner) == "SoftObjectPath";
+        bool soft_path =
+            pr.type == "StructProperty" && pr.size == looks::PATH_SIZE && r_.object_name(pr.inner) == "SoftObjectPath";
         plans[i].hard = pr.type == "ObjectProperty" && pr.size == 8;
         if (!plans[i].soft_ptr && !soft_path && !plans[i].hard)
-            return Status::failed(writes[i].cls + "." + writes[i].property + " is a " + pr.type + " of " + std::to_string(pr.size) +
-                                  " bytes, not a soft path, a soft pointer or an object pointer");
+            return Status::failed(writes[i].cls + "." + writes[i].property + " is a " + pr.type + " of " +
+                                  std::to_string(pr.size) + " bytes, not a soft path, a soft pointer or an object pointer");
     }
 
     std::map<uintptr_t, uint64_t> mask;
@@ -223,7 +229,8 @@ Status Looks::apply(std::string_view json, std::string *result)
                 continue;
             auto prop = r_.find_property(cls, writes[w].property);
             if (!prop || prop->offset != plans[w].prop->offset || prop->size != plans[w].prop->size)
-                return Status::failed(r_.object_name(obj) + " lays " + writes[w].property + " out differently from " + writes[w].cls);
+                return Status::failed(r_.object_name(obj) + " lays " + writes[w].property + " out differently from " +
+                                      writes[w].cls);
             Target t;
             t.object = obj;
             t.index = r_.index_of(obj);
@@ -258,8 +265,8 @@ Status Looks::apply(std::string_view json, std::string *result)
             uintptr_t want = loaded[t.write], have = r_.class_of(want);
             if (stock_obj) {
                 if (have != r_.class_of(stock_obj))
-                    return Status::failed(w.asset + " is a " + r_.object_name(have) + ", the stock value of " + w.cls + "." + w.property +
-                                          " is a " + r_.class_name(stock_obj) + ": refused");
+                    return Status::failed(w.asset + " is a " + r_.object_name(have) + ", the stock value of " + w.cls + "." +
+                                          w.property + " is a " + r_.class_name(stock_obj) + ": refused");
                 t.stock_obj = stock_obj;
                 t.stock_index = r_.index_of(stock_obj);
                 t.stock_serial = r_.item_serial(t.stock_index);
@@ -270,7 +277,8 @@ Status Looks::apply(std::string_view json, std::string *result)
                     return Status::failed("the stock value of " + w.cls + "." + w.property + " (" + t.stock_name +
                                           ") has no path or no slot, so it could not be loaded again at the restore: refused");
             } else if (!plans[t.write].prop->inner || !r_.is_subclass(have, plans[t.write].prop->inner)) {
-                return Status::failed(w.asset + " is not known to be a " + w.cls + "." + w.property + "'s class (the stock value is empty): refused");
+                return Status::failed(w.asset + " is not known to be a " + w.cls + "." + w.property +
+                                      "'s class (the stock value is empty): refused");
             }
             std::memcpy(t.look, &want, 8);
         } else {
@@ -335,7 +343,8 @@ bool Looks::stock_bytes(const Target &t, uint8_t *out, std::map<std::string, uin
             std::string load_why;
             uintptr_t again = load(t.stock_path, &load_why, false);
             if (!again || r_.object_name(again) != t.stock_name || r_.class_name(again) != t.stock_class) {
-                *why = "the stock " + t.stock_class + " " + t.stock_path + " is gone and could not be loaded again (" + load_why + ")";
+                *why = "the stock " + t.stock_class + " " + t.stock_path + " is gone and could not be loaded again (" + load_why +
+                       ")";
                 return false;
             }
             it = reloaded.emplace(t.stock_path, again).first;
@@ -497,7 +506,8 @@ Status Looks::probe(std::string_view json, std::string *result) const
                         uintptr_t value = 0;
                         std::memcpy(&value, v, 8);
                         o["value"] = value ? r_.class_name(value) + " " + path_name(r_, value) : std::string("(empty)");
-                    } else if (found->type == "StructProperty" && found->size == looks::PATH_SIZE && p_.read(obj + found->offset, v, 16)) {
+                    } else if (found->type == "StructProperty" && found->size == looks::PATH_SIZE &&
+                               p_.read(obj + found->offset, v, 16)) {
                         o["value"] = soft_text(r_, v);
                     } else if (found->type == "SoftObjectProperty" && p_.read(obj + found->offset, v, 24)) {
                         o["value"] = soft_text(r_, v + looks::SOFT_PTR_PATH);

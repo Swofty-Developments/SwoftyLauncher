@@ -185,8 +185,8 @@ static void track_slots_early(const wchar_t *arm_path)
     SwoftyF1mTrackPlan plan;
     if (!swofty_f1m_track_plan(base, nt->OptionalHeader.SizeOfImage, SWOFTY_F1M_LOADER_ROWS,
                                sizeof SWOFTY_F1M_LOADER_ROWS / sizeof *SWOFTY_F1M_LOADER_ROWS, exe_sha, early_arm.slots,
-                               early_arm.slot_count, track_table, SWOFTY_F1M_TRACK_TABLE_CAP, track_names,
-                               sizeof track_names, &plan, why, sizeof why)) {
+                               early_arm.slot_count, track_table, SWOFTY_F1M_TRACK_TABLE_CAP, track_names, sizeof track_names,
+                               &plan, why, sizeof why)) {
         snprintf(track_status, sizeof track_status, "unavailable: %s", why);
         note("track.slots: %s; ERaceTrack stays stock", track_status);
         return;
@@ -329,8 +329,9 @@ static DWORD WINAPI arm_worker(LPVOID param)
         return 0;
     }
     note("core: loaded %ls", core_path);
-    SwoftyF1mBoot boot = {sizeof boot, SWOFTY_F1M_BOOT_VERSION, exe_path, native_dir, sha, lines, seconds,
-                          track_listed ? track_status : NULL, track_added, track_added_count};
+    SwoftyF1mBoot boot = {
+        sizeof boot, SWOFTY_F1M_BOOT_VERSION, exe_path, native_dir, sha, lines, seconds, track_listed ? track_status : NULL,
+        track_added, track_added_count};
     int started = start(&boot);
     if (started != 0) {
         note("core: SwoftyF1mCoreStart returned %d; plugins stay unloaded", started);

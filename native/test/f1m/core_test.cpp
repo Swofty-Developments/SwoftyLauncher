@@ -125,9 +125,10 @@ static void grants()
            "a grant written after the game started (beyond the skew) is refused");
     expect(read_grant(grant_json(NOW + GRANT_SKEW - 5, NOW + 3600, "[]"), NOW).state == GrantState::fresh,
            "a launcher clock a little ahead is fine");
-    expect(read_grant(std::string("{\"schema\": 1, \"nonce\": \"" + NONCE + "\", \"issued\": \"1\", \"expires\": 2}"), NOW).state ==
-               GrantState::bad_window,
-           "times that are not integers are a bad window");
+    expect(
+        read_grant(std::string("{\"schema\": 1, \"nonce\": \"" + NONCE + "\", \"issued\": \"1\", \"expires\": 2}"), NOW).state ==
+            GrantState::bad_window,
+        "times that are not integers are a bad window");
 }
 
 static void builds()
@@ -173,7 +174,8 @@ static void build_rows()
     auto steam_in_epic_name = resolve_rows(*steam, {{".srdata", text.data(), text.size(), 0x1000}});
     expect(has(id(steam_in_epic_name, "ue.find_function_checked").why, "no .udata section"),
            "on Steam a section under another name is not scanned");
-    auto on_epic = resolve_rows(*epic, {{".srdata", text.data(), text.size(), 0x1000}, {".udata", other.data(), other.size(), 0x9000}});
+    auto on_epic =
+        resolve_rows(*epic, {{".srdata", text.data(), text.size(), 0x1000}, {".udata", other.data(), other.size(), 0x9000}});
     expect(id(on_epic, "ue.find_function_checked").why.empty(),
            "on Epic the analysed .udata is its .srdata, and its own .udata (a data section) is not scanned");
     auto miss = id(on_epic, "career.export");
@@ -181,17 +183,20 @@ static void build_rows()
 
     const uint8_t at[] = {0x40, 0x53, 0x48, 0x83};
     std::memcpy(text.data() + 200, at, sizeof at);
-    SwoftyF1mRowOverride ov[] = {{{"ue.process_event", "func_start", nullptr, nullptr, 0, 0, 0, 0, "40 53 48 83", 0}, 0x1000 + 200},
-                                 {{"ue.name_pool", "data", ".srdata", "AA BB CC DD", 0, 0, 0, 4, nullptr, 0}, 0}};
+    SwoftyF1mRowOverride ov[] = {
+        {{"ue.process_event", "func_start", nullptr, nullptr, 0, 0, 0, 0, "40 53 48 83", 0}, 0x1000 + 200},
+        {{"ue.name_pool", "data", ".srdata", "AA BB CC DD", 0, 0, 0, 4, nullptr, 0}, 0}};
     SwoftyF1mSectionMap map[] = {{".udata", ".srdata"}};
     SwoftyF1mKnownBuild fake = {"x", "Test 1", map, 1, ov, 2, nullptr, 0};
     auto o = resolve_rows(fake, {{".srdata", text.data(), text.size(), 0x1000}});
-    expect(id(o, "ue.process_event").why.empty() && id(o, "ue.process_event").address == reinterpret_cast<uintptr_t>(text.data() + 200),
+    expect(id(o, "ue.process_event").why.empty() &&
+               id(o, "ue.process_event").address == reinterpret_cast<uintptr_t>(text.data() + 200),
            "a row given as a target is checked at that image offset against its bytes");
     expect(has(id(o, "ue.name_pool").why, "no match"), "an override with its own pattern scans for it");
     text[201] = 0;
     o = resolve_rows(fake, {{".srdata", text.data(), text.size(), 0x1000}});
-    expect(has(id(o, "ue.process_event").why, "not the ones it expects"), "the bytes at a given target must be the expected ones");
+    expect(has(id(o, "ue.process_event").why, "not the ones it expects"),
+           "the bytes at a given target must be the expected ones");
 }
 
 static void rows()
@@ -280,7 +285,8 @@ static void table()
     g.capabilities = {"career.live"};
     expect(t.check_call("race.read", "frame", in.arm, &hud, nullptr).ok(), "an addon that listed race.read may read");
     auto s = t.check_call("race.read", "frame", in.arm, &mp, nullptr);
-    expect(s.code == Code::refused && has(s.reason, "swofty.mp did not list race.read"), "an addon that did not list it is refused");
+    expect(s.code == Code::refused && has(s.reason, "swofty.mp did not list race.read"),
+           "an addon that did not list it is refused");
     expect(t.check_call("race.read", "frame", in.arm, &none, nullptr).code == Code::refused, "a call naming no addon is refused");
     expect(t.check_call("career.live", "export", in.arm, &mp, nullptr).ok(), "career.live.export needs no grant");
     s = t.check_call("career.live", "import", in.arm, &mp, nullptr);
@@ -323,7 +329,8 @@ static void queue()
     using namespace f1m;
     GameQueue q;
     auto s = q.post([] {});
-    expect(s.code == Code::unavailable && s.reason == "engine.tick", "the queue is off until the tick hook: unavailable: engine.tick");
+    expect(s.code == Code::unavailable && s.reason == "engine.tick",
+           "the queue is off until the tick hook: unavailable: engine.tick");
     q.set_available(true);
     std::vector<int> order;
     expect(q.post([&] { order.push_back(1); }).ok() && q.post([&] { order.push_back(2); }).ok() &&
@@ -408,7 +415,8 @@ static void conflicts()
     auto never = [](uint16_t) { return false; };
     expect(find_conflict(exe_dir, paks, never, 47624).name.empty(), "a clean game has no conflict");
 
-    std::string index = std::string(1000, '\0') + "../../../F1Manager24/Content/project/mods/Multiplayer/index.js" + std::string(64, '\0');
+    std::string index =
+        std::string(1000, '\0') + "../../../F1Manager24/Content/project/mods/Multiplayer/index.js" + std::string(64, '\0');
     check::write(paks / "pakchunk0-Windows.pak", index);
     check::write(paks / "zzzz_swofty_mods_P.pak", index);
     expect(find_conflict(exe_dir, paks, never, 47624).name.empty(), "the game's own paks and ours are not scanned");
@@ -416,7 +424,8 @@ static void conflicts()
     expect(find_conflict(exe_dir, paks, never, 47624).name.empty(), "a pak without the modules is no conflict");
     check::write(paks / "~mods" / "f1mp_P.pak", index);
     auto c = find_conflict(exe_dir, paks, never, 47624);
-    expect(c.name == "F1M24OnlineNative" && has(c.where, "f1mp_P.pak"), "a pak with project/mods/Multiplayer/ is the community mod");
+    expect(c.name == "F1M24OnlineNative" && has(c.where, "f1mp_P.pak"),
+           "a pak with project/mods/Multiplayer/ is the community mod");
     std::filesystem::remove(paks / "~mods" / "f1mp_P.pak");
 
     std::filesystem::create_directories(exe_dir / "ue4ss" / "Mods" / "F1M24OnlineNative");
@@ -425,7 +434,13 @@ static void conflicts()
     std::filesystem::remove_all(exe_dir / "ue4ss");
 
     uint16_t asked = 0;
-    c = find_conflict(exe_dir, paks, [&](uint16_t p) { asked = p; return true; }, 47700);
+    c = find_conflict(
+        exe_dir, paks,
+        [&](uint16_t p) {
+            asked = p;
+            return true;
+        },
+        47700);
     expect(c.name == "F1M24OnlineNative" && asked == 47700 && has(c.where, "127.0.0.1:47700"),
            "its server answering on the loopback is a conflict");
 
@@ -485,8 +500,8 @@ static f1m::Reply catcher(Answer &a)
 
 static void serve_echo(const char *method, const char *args, SwoftyF1mDoneFn done, void *call, void *user)
 {
-    std::string out = std::string("{\"method\":\"") + method + "\",\"args\":" + args + ",\"user\":" +
-                      std::to_string(*static_cast<int *>(user)) + "}";
+    std::string out = std::string("{\"method\":\"") + method + "\",\"args\":" + args +
+                      ",\"user\":" + std::to_string(*static_cast<int *>(user)) + "}";
     done(SwoftyF1mStatus{SWOFTY_F1M_OK, "ok"}, out.data(), out.size(), call);
 }
 
@@ -508,7 +523,8 @@ static void core_start()
             all_build = all_build && s.code == Code::unavailable && s.reason == "build";
         expect(all_build, "on an unknown build every capability is unavailable: build");
         auto lines = check::read(g.env.saved_dir / "Swofty" / "native.log");
-        expect(has(lines, "loader: armed: career.live") && has(lines, "loader: hashed the exe"), "the loader's lines head the log");
+        expect(has(lines, "loader: armed: career.live") && has(lines, "loader: hashed the exe"),
+               "the loader's lines head the log");
         expect(has(lines, "build: unknown") && has(lines, "capability race.read: unavailable: build"),
                "the log says the build is unknown and each capability's status");
         expect(has(c.hello_json(), "\"build\":\"unknown\""), "the hello says the build is unknown");
@@ -517,8 +533,9 @@ static void core_start()
     }
     {
         Game g(STEAM);
-        check::write(g.env.native_dir / "arm.json",
-                     arm_json("[\"race.read\", \"career.live\"]", "{\"swofty.mp\": [\"career.live\"], \"swofty.hud\": [\"race.read\"]}"));
+        check::write(
+            g.env.native_dir / "arm.json",
+            arm_json("[\"race.read\", \"career.live\"]", "{\"swofty.mp\": [\"career.live\"], \"swofty.hud\": [\"race.read\"]}"));
         g.env.track_slots = "ok";
         g.env.track_slot_list = {{"Autopolis", 29}, {"Jerez", 30}};
         auto session = g.dir.path / "session folder";
@@ -534,8 +551,7 @@ static void core_start()
         expect(c.log_path() == session / "native.log", "with a session folder named, the log goes there");
         expect(check::read(session / "native.1.log") == "the run before", "the run before is kept as native.1.log");
         auto lines = check::read(session / "native.log");
-        expect(has(lines, "build: Steam 1.11.0") &&
-                   has(lines, "rows: 0 of " + std::to_string(site_row_count()) + " resolve") &&
+        expect(has(lines, "build: Steam 1.11.0") && has(lines, "rows: 0 of " + std::to_string(site_row_count()) + " resolve") &&
                    has(lines, "ue.guobjectarray: the exe has no .udata section") && has(lines, "granted career.live"),
                "the log has the build, the rows and why each does not resolve, and the grant");
         expect(has(lines, "game thread queue: unavailable: ue.guobjectarray"), "the log says the queue is off and why");
@@ -549,14 +565,16 @@ static void core_start()
         expect(err.ok() && hello["name"].as_string() == "swofty-std-native" && hello["build"].as_string() == "Steam 1.11.0" &&
                    hello["api"].as_int() == SWOFTY_F1M_API_VERSION &&
                    hello["capabilities"]["race.read"].as_string() == "unavailable: ue.guobjectarray" &&
-                   hello["session"]["state"].as_string() == "fresh" && hello["session"]["capabilities"][0].as_string() == "career.live",
+                   hello["session"]["state"].as_string() == "fresh" &&
+                   hello["session"]["capabilities"][0].as_string() == "career.live",
                "the hello: name, build, api, capability table and session");
         expect(hello["track_slots"].is_array() && hello["track_slots"].size() == 0,
                "the hello lists no track names while track.slots is not ok");
 
         Answer a;
         c.dispatch({1, "swofty.mp", "", "capabilities", "null"}, catcher(a));
-        expect(a.called && a.status.ok() && has(a.result, "swofty-std-native"), "the core's capabilities method answers the hello");
+        expect(a.called && a.status.ok() && has(a.result, "swofty-std-native"),
+               "the core's capabilities method answers the hello");
         a = {};
         c.dispatch({2, "swofty.mp", "", "explode", "null"}, catcher(a));
         expect(a.status.code == Code::refused, "an unknown core method is refused");
@@ -584,7 +602,8 @@ static void core_start()
                "a result that is not JSON goes back as a JSON string");
         a = {};
         c.dispatch({7, "swofty.hud", "plugin:missing", "x", "null"}, catcher(a));
-        expect(a.status.code == Code::unavailable && has(a.status.reason, "no plugin serves missing"), "an unserved name is unavailable");
+        expect(a.status.code == Code::unavailable && has(a.status.reason, "no plugin serves missing"),
+               "an unserved name is unavailable");
         size_t dropped = c.unserve_where([](void *fn) { return fn == reinterpret_cast<void *>(serve_text); });
         expect(dropped == 1 && c.unserve("text").code == Code::refused && c.unserve("swofty.mp").ok(),
                "a plugin's services drop when it unloads");
@@ -598,7 +617,8 @@ static void core_start()
         std::filesystem::create_directories(g.env.exe.parent_path() / "ue4ss" / "Mods" / "F1M24OnlineNative");
         Core c;
         c.start(g.env);
-        expect(c.status("race.read").reason == "conflicting mod F1M24OnlineNative", "with the community mod in, every capability says so");
+        expect(c.status("race.read").reason == "conflicting mod F1M24OnlineNative",
+               "with the community mod in, every capability says so");
         expect(has(check::read(g.env.saved_dir / "Swofty" / "native.log"), "conflict: F1M24OnlineNative is installed"),
                "the log names the conflict");
         c.stop();
@@ -630,7 +650,8 @@ static void core_start()
         c.start(g.env);
         expect(!c.grant(), "an expired grant grants nothing");
         auto lines = check::read(g.env.saved_dir / "Swofty" / "native.log");
-        expect(has(lines, "arm.json: missing") && has(lines, "session: expired"), "the log says arm.json is missing and the grant expired");
+        expect(has(lines, "arm.json: missing") && has(lines, "session: expired"),
+               "the log says arm.json is missing and the grant expired");
         c.stop();
         f1m::log().close();
     }
@@ -640,19 +661,23 @@ static void abi_tables()
 {
     using namespace f1m;
     Game g(STEAM);
-    check::write(g.env.native_dir / "arm.json", arm_json("[\"race.read\", \"race.puppet\"]", "{\"p\": [\"race.read\", \"race.puppet\"]}"));
+    check::write(g.env.native_dir / "arm.json",
+                 arm_json("[\"race.read\", \"race.puppet\"]", "{\"p\": [\"race.read\", \"race.puppet\"]}"));
     core().start(g.env);
     const SwoftyF1mGame *game = SwoftyF1mCoreGame();
     const SwoftyF1mRace *race = SwoftyF1mCoreRace();
     const SwoftyF1mCareer *career = SwoftyF1mCoreCareer();
     const SwoftyF1mBridge *bridge = SwoftyF1mCoreBridge();
-    expect(game->size == sizeof(SwoftyF1mGame) && game->version == SWOFTY_F1M_GAME_VERSION && race->size == sizeof(SwoftyF1mRace) &&
-               career->size == sizeof(SwoftyF1mCareer) && bridge->size == sizeof(SwoftyF1mBridge),
+    expect(game->size == sizeof(SwoftyF1mGame) && game->version == SWOFTY_F1M_GAME_VERSION &&
+               race->size == sizeof(SwoftyF1mRace) && career->size == sizeof(SwoftyF1mCareer) &&
+               bridge->size == sizeof(SwoftyF1mBridge),
            "every table has its size and version");
     auto s = game->capability("race.read");
-    expect(s.code == SWOFTY_F1M_UNAVAILABLE && !std::strcmp(s.reason, "ue.guobjectarray"), "capability answers the table's status");
+    expect(s.code == SWOFTY_F1M_UNAVAILABLE && !std::strcmp(s.reason, "ue.guobjectarray"),
+           "capability answers the table's status");
     expect(!std::strcmp(game->build(), STEAM.c_str()), "build answers the exe's SHA-256");
-    expect(!std::strcmp(game->session_nonce(), "") && !game->granted("race.puppet"), "without a session.json: no nonce, nothing granted");
+    expect(!std::strcmp(game->session_nonce(), "") && !game->granted("race.puppet"),
+           "without a session.json: no nonce, nothing granted");
     char buf[16] = "junk";
     size_t len = 99;
     s = race->frame(buf, sizeof buf, &len);
@@ -667,7 +692,8 @@ static void abi_tables()
     expect(bridge->emit("x", "{}").code == SWOFTY_F1M_UNAVAILABLE && bridge->emit("", "{}").code == SWOFTY_F1M_REFUSED,
            "emit needs the bridge and a name");
     game->log("hello from a plugin");
-    expect(has(check::read(g.env.saved_dir / "Swofty" / "native.log"), "plugin: hello from a plugin"), "log writes to the core's log");
+    expect(has(check::read(g.env.saved_dir / "Swofty" / "native.log"), "plugin: hello from a plugin"),
+           "log writes to the core's log");
     const SwoftyF1mHost *h = host_for("swofty.mp.dll");
     expect(h->size == sizeof(SwoftyF1mHost) && !std::strcmp(h->plugin, "swofty.mp.dll") && h->game == game && h->race == race &&
                h->career == career && h->bridge == bridge,

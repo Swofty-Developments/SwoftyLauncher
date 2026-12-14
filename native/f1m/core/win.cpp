@@ -53,7 +53,8 @@ bool guarded_try_lock(LPCRITICAL_SECTION cs)
     }
 }
 
-safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_push, g_pop, g_registrar, g_advance, g_day_end, g_can_advance, g_ai_setup;
+safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_push, g_pop, g_registrar, g_advance, g_day_end, g_can_advance,
+    g_ai_setup;
 std::vector<safetyhook::Allocation> g_relays;
 uintptr_t g_controller_leaf = 0, g_team_filter = 0;
 
@@ -157,9 +158,12 @@ uintptr_t ai_setup(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t state, ui
 
 std::string hook_error(const safetyhook::InlineHook::Error &e)
 {
-    static const char *const NAMES[] = {"no memory near the target for the trampoline", "an instruction did not decode",
-                                        "a short jump in the bytes it moves", "a rip-relative instruction out of range",
-                                        "an instruction it cannot move", "the code would not unprotect",
+    static const char *const NAMES[] = {"no memory near the target for the trampoline",
+                                        "an instruction did not decode",
+                                        "a short jump in the bytes it moves",
+                                        "a rip-relative instruction out of range",
+                                        "an instruction it cannot move",
+                                        "the code would not unprotect",
                                         "not enough room at the target"};
     return e.type < sizeof NAMES / sizeof *NAMES ? NAMES[e.type] : "safetyhook error " + std::to_string(e.type);
 }
@@ -196,8 +200,14 @@ std::string redirect(uintptr_t site, size_t disp, size_t len, void *detour)
 
 class WinPlatform final : public f1m::Platform {
 public:
-    bool read(uintptr_t at, void *out, size_t n) override { return at && guarded_copy(out, reinterpret_cast<const void *>(at), n); }
-    bool write(uintptr_t at, const void *in, size_t n) override { return at && guarded_copy(reinterpret_cast<void *>(at), in, n); }
+    bool read(uintptr_t at, void *out, size_t n) override
+    {
+        return at && guarded_copy(out, reinterpret_cast<const void *>(at), n);
+    }
+    bool write(uintptr_t at, const void *in, size_t n) override
+    {
+        return at && guarded_copy(reinterpret_cast<void *>(at), in, n);
+    }
     bool call(uintptr_t fn, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t *ret) override
     {
         return fn && guarded_call(reinterpret_cast<GameFn>(fn), a, b, c, ret);
@@ -316,8 +326,8 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     if (boot->track_slots)
         env.track_slots = std::string(boot->track_slots);
     for (int32_t i = 0; boot->track_slot_list && i < boot->track_slot_count; i++)
-        env.track_slot_list.push_back({boot->track_slot_list[i].name ? boot->track_slot_list[i].name : "",
-                                       boot->track_slot_list[i].id});
+        env.track_slot_list.push_back(
+            {boot->track_slot_list[i].name ? boot->track_slot_list[i].name : "", boot->track_slot_list[i].id});
     return f1m::core().start(env);
 }
 

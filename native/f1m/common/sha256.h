@@ -27,7 +27,8 @@ static inline uint32_t swofty_sha256_ror(uint32_t x, int n) { return (x >> n) | 
 
 static inline void swofty_sha256_init(SwoftySha256 *s)
 {
-    static const uint32_t IV[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    static const uint32_t IV[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
     memcpy(s->h, IV, sizeof IV);
     s->bytes = 0;
     s->fill = 0;
@@ -47,7 +48,8 @@ static inline void swofty_sha256_block(SwoftySha256 *s, const uint8_t *p)
     for (int i = 0; i < 64; i++) {
         uint32_t t1 = h + (swofty_sha256_ror(e, 6) ^ swofty_sha256_ror(e, 11) ^ swofty_sha256_ror(e, 25)) + ((e & f) ^ (~e & g)) +
                       SWOFTY_SHA256_K[i] + w[i];
-        uint32_t t2 = (swofty_sha256_ror(a, 2) ^ swofty_sha256_ror(a, 13) ^ swofty_sha256_ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+        uint32_t t2 =
+            (swofty_sha256_ror(a, 2) ^ swofty_sha256_ror(a, 13) ^ swofty_sha256_ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
         h = g;
         g = f;
         f = e;

@@ -165,7 +165,8 @@ int main()
                 return;
             }
             if (call.method == "echo") {
-                reply(Status::good(), "{\"addon\":\"" + call.addon + "\",\"capability\":\"" + call.capability + "\",\"args\":" + call.args + "}");
+                reply(Status::good(),
+                      "{\"addon\":\"" + call.addon + "\",\"capability\":\"" + call.capability + "\",\"args\":" + call.args + "}");
                 return;
             }
             reply(Status::unavailable("ue.objects"), {});
@@ -177,7 +178,8 @@ int main()
     {
         Bridge other([](const Call &, Reply r) { r(Status::good(), {}); }, [] { return std::string("{}"); });
         uint16_t p2 = other.start(first, static_cast<uint16_t>(first + 1), &why);
-        expect(p2 == 0 && has(why, "no free port in " + std::to_string(first)), "with every port taken it starts nowhere and says why");
+        expect(p2 == 0 && has(why, "no free port in " + std::to_string(first)),
+               "with every port taken it starts nowhere and says why");
     }
 
     std::string hello = http_get(port, "/swofty/std/hello HTTP/1.1\r\nHost: 127.0.0.1");
@@ -209,7 +211,8 @@ int main()
     expect(has(c.handshake, "Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "the accept key is RFC 6455's");
     expect(check::wait_for([&] { return bridge.connections() == 1; }), "the bridge counts the connection");
 
-    c.text("{\"id\": 1, \"addon\": \"swofty.mp\", \"capability\": \"race.read\", \"method\": \"echo\", \"args\": {\"a\": [1, 2]}}");
+    c.text(
+        "{\"id\": 1, \"addon\": \"swofty.mp\", \"capability\": \"race.read\", \"method\": \"echo\", \"args\": {\"a\": [1, 2]}}");
     auto a = json(c.message());
     expect(a["id"].as_int() == 1 && a["status"].as_string() == "ok" && a["result"]["addon"].as_string() == "swofty.mp" &&
                a["result"]["args"]["a"][1].as_int() == 2 && !a.contains("reason"),
@@ -229,8 +232,8 @@ int main()
     int before = dispatched;
     c.text("{\"id\": 10, \"addon\": \"swofty.mp\", \"capability\": \"race.read\", \"method\": \"echo\"}");
     a = json(c.message());
-    expect(a["id"].is_null() && a["status"].as_string() == "refused" && has(a["reason"].as_string(), "call 10 is still in flight") &&
-               dispatched == before,
+    expect(a["id"].is_null() && a["status"].as_string() == "refused" &&
+               has(a["reason"].as_string(), "call 10 is still in flight") && dispatched == before,
            "a second call with an id in flight is refused without reaching the dispatcher");
     c.text("{\"id\": 11, \"addon\": \"swofty.mp\", \"capability\": \"race.read\", \"method\": \"echo\"}");
     a = json(c.message());
@@ -254,7 +257,8 @@ int main()
     expect(a["status"].as_string() == "refused" && a["id"].is_null(), "a message that is not JSON is refused");
     c.text("{\"id\": \"x\", \"method\": \"echo\"}");
     a = json(c.message());
-    expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "integer id"), "a call with no integer id is refused");
+    expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "integer id"),
+           "a call with no integer id is refused");
     c.text("{\"id\": 20}");
     a = json(c.message());
     expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "no method"), "a call with no method is refused");

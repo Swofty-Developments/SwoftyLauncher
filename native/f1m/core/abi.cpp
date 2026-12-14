@@ -114,8 +114,14 @@ SwoftyF1mStatus career_import(const void *bytes, size_t size, int mode, SwoftyF1
     return to_c(s.ok() ? live().career_import(std::string(static_cast<const char *>(bytes), size), mode, answer(done, user)) : s);
 }
 
-SwoftyF1mStatus career_save_slot(const char *, SwoftyF1mDoneFn, void *) { return pending(SWOFTY_F1M_CAP_CAREER_LIVE, "save_slot", "career.slots"); }
-SwoftyF1mStatus career_load_slot(const char *, SwoftyF1mDoneFn, void *) { return pending(SWOFTY_F1M_CAP_CAREER_LIVE, "load_slot", "career.slots"); }
+SwoftyF1mStatus career_save_slot(const char *, SwoftyF1mDoneFn, void *)
+{
+    return pending(SWOFTY_F1M_CAP_CAREER_LIVE, "save_slot", "career.slots");
+}
+SwoftyF1mStatus career_load_slot(const char *, SwoftyF1mDoneFn, void *)
+{
+    return pending(SWOFTY_F1M_CAP_CAREER_LIVE, "load_slot", "career.slots");
+}
 SwoftyF1mStatus flow_hold(const char *reason)
 {
     Status s = allowed(SWOFTY_F1M_CAP_CAREER_FLOW, "hold");
@@ -134,7 +140,10 @@ SwoftyF1mStatus flow_advance_to(int64_t day, SwoftyF1mDoneFn done, void *user)
     return to_c(s.ok() ? live().flow_advance_to(day, answer(done, user)) : s);
 }
 
-SwoftyF1mStatus flow_close_blockers(SwoftyF1mDoneFn, void *) { return pending(SWOFTY_F1M_CAP_CAREER_FLOW, "close_blockers", "career.flow.blocker_args"); }
+SwoftyF1mStatus flow_close_blockers(SwoftyF1mDoneFn, void *)
+{
+    return pending(SWOFTY_F1M_CAP_CAREER_FLOW, "close_blockers", "career.flow.blocker_args");
+}
 
 SwoftyF1mStatus career_set_human_teams(const char *json)
 {
@@ -192,7 +201,10 @@ SwoftyF1mStatus puppet_end()
     return to_c(s.ok() ? live().puppet(false) : s);
 }
 
-SwoftyF1mStatus puppet_apply(const char *, const char *) { return pending(SWOFTY_F1M_CAP_RACE_PUPPET, "apply", "race.read.fields"); }
+SwoftyF1mStatus puppet_apply(const char *, const char *)
+{
+    return pending(SWOFTY_F1M_CAP_RACE_PUPPET, "apply", "race.read.fields");
+}
 SwoftyF1mStatus puppet_incidents(int) { return pending(SWOFTY_F1M_CAP_RACE_PUPPET, "incidents", "race.incidents"); }
 
 SwoftyF1mStatus bridge_emit(const char *event, const char *json)
@@ -202,22 +214,45 @@ SwoftyF1mStatus bridge_emit(const char *event, const char *json)
     return to_c(core().emit(event, json ? json : ""));
 }
 
-SwoftyF1mStatus bridge_serve(const char *name, SwoftyF1mServeFn fn, void *user) { return to_c(core().serve(name ? name : "", fn, user)); }
+SwoftyF1mStatus bridge_serve(const char *name, SwoftyF1mServeFn fn, void *user)
+{
+    return to_c(core().serve(name ? name : "", fn, user));
+}
 SwoftyF1mStatus bridge_unserve(const char *name) { return to_c(core().unserve(name ? name : "")); }
 
 const SwoftyF1mGame GAME = {
-    sizeof(SwoftyF1mGame), SWOFTY_F1M_GAME_VERSION, game_capability, game_state, game_subscribe, game_unsubscribe, game_post,
-    game_build, game_session_nonce, game_granted, game_log,
+    sizeof(SwoftyF1mGame),
+    SWOFTY_F1M_GAME_VERSION,
+    game_capability,
+    game_state,
+    game_subscribe,
+    game_unsubscribe,
+    game_post,
+    game_build,
+    game_session_nonce,
+    game_granted,
+    game_log,
 };
 
 const SwoftyF1mCareer CAREER = {
-    sizeof(SwoftyF1mCareer), SWOFTY_F1M_CAREER_VERSION, career_export, career_import, career_save_slot, career_load_slot,
-    flow_hold, flow_release, flow_advance_to, flow_close_blockers, career_set_human_teams, career_human_teams,
+    sizeof(SwoftyF1mCareer),
+    SWOFTY_F1M_CAREER_VERSION,
+    career_export,
+    career_import,
+    career_save_slot,
+    career_load_slot,
+    flow_hold,
+    flow_release,
+    flow_advance_to,
+    flow_close_blockers,
+    career_set_human_teams,
+    career_human_teams,
 };
 
 const SwoftyF1mRace RACE = {
-    sizeof(SwoftyF1mRace), SWOFTY_F1M_RACE_VERSION, race_frame, race_set_controllers, race_command, race_no_pause_layers,
-    puppet_begin, puppet_end, puppet_apply, puppet_incidents,
+    sizeof(SwoftyF1mRace), SWOFTY_F1M_RACE_VERSION, race_frame,   race_set_controllers,
+    race_command,          race_no_pause_layers,    puppet_begin, puppet_end,
+    puppet_apply,          puppet_incidents,
 };
 
 const SwoftyF1mBridge BRIDGE = {sizeof(SwoftyF1mBridge), SWOFTY_F1M_BRIDGE_VERSION, bridge_emit, bridge_serve, bridge_unserve};
@@ -229,7 +264,8 @@ const SwoftyF1mHost *host_for(const char *plugin)
     static std::mutex m;
     static std::list<SwoftyF1mHost> *hosts = new std::list<SwoftyF1mHost>;
     std::lock_guard<std::mutex> lock(m);
-    hosts->push_back({sizeof(SwoftyF1mHost), SWOFTY_F1M_HOST_VERSION, intern(plugin ? plugin : ""), &GAME, &CAREER, &RACE, &BRIDGE});
+    hosts->push_back(
+        {sizeof(SwoftyF1mHost), SWOFTY_F1M_HOST_VERSION, intern(plugin ? plugin : ""), &GAME, &CAREER, &RACE, &BRIDGE});
     return &hosts->back();
 }
 

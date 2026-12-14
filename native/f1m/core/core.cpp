@@ -295,10 +295,10 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LOOKS && (m == "set" || m == "restore" || m == "status" || m == "probe")) {
-        s = m == "set" ? live().looks_apply(call.args, queued)
+        s = m == "set"       ? live().looks_apply(call.args, queued)
             : m == "restore" ? live().looks_restore(queued)
-            : m == "probe" ? live().looks_probe(call.args, queued)
-                           : live().looks_status(queued);
+            : m == "probe"   ? live().looks_probe(call.args, queued)
+                             : live().looks_status(queued);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "export") {
@@ -321,7 +321,10 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused("import takes {\"bytes\": \"<base64>\", \"mode\": \"live\" | \"reload\"}"), {});
             return;
         }
-        s = live().career_import(std::move(bytes), mode == "reload" ? SWOFTY_F1M_IMPORT_RELOAD : mode == "live" ? SWOFTY_F1M_IMPORT_LIVE : -1,
+        s = live().career_import(std::move(bytes),
+                                 mode == "reload" ? SWOFTY_F1M_IMPORT_RELOAD
+                                 : mode == "live" ? SWOFTY_F1M_IMPORT_LIVE
+                                                  : -1,
                                  queued);
         if (s.ok())
             return;

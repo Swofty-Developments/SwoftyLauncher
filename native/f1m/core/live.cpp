@@ -94,8 +94,9 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     for (const auto &n : needs()) {
         std::vector<std::string> caps;
         for (const auto &[name, s] : table.all())
-            if (n.caps.empty() ? !loader_applied(name)
-                               : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) { return name == c; }) != n.caps.end())
+            if (n.caps.empty() ? !loader_applied(name) : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) {
+                                                             return name == c;
+                                                         }) != n.caps.end())
                 caps.push_back(name);
         bool wanted = false;
         for (const auto &c : caps)
@@ -196,7 +197,8 @@ bool Live::on_advance_pressed(uintptr_t view)
         reason = hold_reason_;
     }
     if (emit_)
-        emit_(SWOFTY_F1M_EVENT_CONTINUE_PRESSED, swofty::json::dump(swofty::json::Value(swofty::json::Object{{"reason", reason}})));
+        emit_(SWOFTY_F1M_EVENT_CONTINUE_PRESSED,
+              swofty::json::dump(swofty::json::Value(swofty::json::Object{{"reason", reason}})));
     return false;
 }
 
@@ -412,7 +414,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         if (std::string_view(c->name) == "pit_release") {
             uint32_t flags = 0;
             uint8_t hold = 0;
-            if (!p_->get(s + sim::FLAGS, &flags) || !p_->get(car_block(s, static_cast<unsigned>(car)) + sim::CAR_RELEASE_HOLD, &hold)) {
+            if (!p_->get(s + sim::FLAGS, &flags) ||
+                !p_->get(car_block(s, static_cast<unsigned>(car)) + sim::CAR_RELEASE_HOLD, &hold)) {
                 done(Status::failed("the car's pit state does not read"), {});
                 return;
             }
@@ -429,7 +432,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             ran = p_->call(row(c->row), handlers, static_cast<uintptr_t>(car), v, &ret);
             via = "handler";
         } else if (c->sim_row && resolved(c->sim_row)) {
-            ran = p_->call(row(c->sim_row), s, static_cast<uintptr_t>(car), c->fixed >= 0 ? static_cast<uintptr_t>(c->fixed) : v, &ret);
+            ran = p_->call(row(c->sim_row), s, static_cast<uintptr_t>(car), c->fixed >= 0 ? static_cast<uintptr_t>(c->fixed) : v,
+                           &ret);
             via = "sim";
         } else {
             done(Status::unavailable("the race's command handlers are not captured yet (they are when a race weekend's "
@@ -519,7 +523,8 @@ Status Live::flow_advance_to(int64_t day, Done done)
         return Status::unavailable("hooks");
     int64_t today = last_day_;
     if (today >= 0 && day <= today)
-        return Status::refused("day " + std::to_string(day) + " is not ahead (the last day that ended is " + std::to_string(today) + ")");
+        return Status::refused("day " + std::to_string(day) + " is not ahead (the last day that ended is " +
+                               std::to_string(today) + ")");
     {
         std::lock_guard<std::mutex> lock(m_);
         if (advance_.on)
@@ -572,7 +577,8 @@ Status Live::flow_advance_to(int64_t day, Done done)
 Looks *Live::looks()
 {
     if (!looks_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool") && resolved("ue.process_event"))
-        looks_ = std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
+        looks_ =
+            std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
     return looks_.get();
 }
 
@@ -583,8 +589,9 @@ Status Live::looks_apply(std::string json, Done done)
     return game_queue().post([this, json = std::move(json), done = std::move(done)] {
         Looks *l = looks();
         std::string result;
-        Status st = !l ? Status::unavailable("ue.process_event") : advancing(event_manager()) ? Status::busy("days are advancing")
-                                                                                              : l->apply(json, &result);
+        Status st = !l                           ? Status::unavailable("ue.process_event")
+                    : advancing(event_manager()) ? Status::busy("days are advancing")
+                                                 : l->apply(json, &result);
         if (log_)
             log_("career.looks apply: " + text(st) + (result.empty() ? "" : " " + result));
         done(st, std::move(result));
@@ -625,7 +632,8 @@ Status Live::looks_status(Done done)
         return Status::unavailable("hooks");
     return game_queue().post([this, done = std::move(done)] {
         Looks *l = looks();
-        done(l ? Status::good() : Status::unavailable("ue.process_event"), l ? l->status_json() : std::string("{\"applied\":false}"));
+        done(l ? Status::good() : Status::unavailable("ue.process_event"),
+             l ? l->status_json() : std::string("{\"applied\":false}"));
     });
 }
 
@@ -639,7 +647,8 @@ Status Live::career_export(Done done)
         CareerSites sites{row("career.export"), row("career.import_step1"), row("career.import_step2"),
                           row("career.import_restore"), row("career.import_step3")};
         std::string bytes;
-        Status st = advancing(event_manager()) ? Status::busy("days are advancing") : export_career(*p_, sites, save_handler(), &bytes);
+        Status st =
+            advancing(event_manager()) ? Status::busy("days are advancing") : export_career(*p_, sites, save_handler(), &bytes);
         career_busy_ = false;
         done(st, std::move(bytes));
     });

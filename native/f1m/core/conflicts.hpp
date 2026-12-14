@@ -23,6 +23,6 @@ struct Conflict {
 // The conflicting mod found for the exe in exe_dir and the pak folder paks_dir. `answers` probes a loopback port
 // (http_answers in the game; tests pass their own).
 Conflict find_conflict(const std::filesystem::path &exe_dir, const std::filesystem::path &paks_dir,
-                          const std::function<bool(uint16_t)> &answers, uint16_t port);
+                       const std::function<bool(uint16_t)> &answers, uint16_t port);
 
 } // namespace f1m

@@ -86,8 +86,8 @@ void Bridge::stop()
 
 void Bridge::emit(std::string_view event, std::string_view data_json)
 {
-    std::string msg = "{\"event\":" + swofty::json::dump(swofty::json::Value(std::string(event))) + ",\"data\":" +
-                      (data_json.empty() ? std::string("null") : std::string(data_json)) + "}";
+    std::string msg = "{\"event\":" + swofty::json::dump(swofty::json::Value(std::string(event))) +
+                      ",\"data\":" + (data_json.empty() ? std::string("null") : std::string(data_json)) + "}";
     std::lock_guard<std::mutex> lock(out_m_);
     outbox_.push_back({0, false, 0, std::move(msg)});
 }

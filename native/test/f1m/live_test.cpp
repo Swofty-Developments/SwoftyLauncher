@@ -192,8 +192,8 @@ static void database()
            "the RE lane's build file is the known build");
     expect(capability_defs().size() == 10, "ten capabilities, with career.humans, career.looks, track.slots and track.ai_base");
     auto t = table();
-    expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() &&
-               t.status("race.control").ok() && t.status("race.puppet").ok() && t.status("career.flow").ok(),
+    expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
+               t.status("race.puppet").ok() && t.status("career.flow").ok(),
            "with the shipped rows resolved, every capability but career.humans is ok");
     expect(t.status("career.humans").reason == "career.humans.deadlines",
            "career.humans stays off until its hard-deadline checks exist");
@@ -201,8 +201,10 @@ static void database()
     Grant g;
     g.capabilities = {"race.puppet", "career.live"};
     std::string mp = "swofty.mp";
-    expect(t.check_call("race.puppet", "apply", a, &mp, &g).reason == "race.read.fields", "puppet.apply waits on race.read.fields");
-    expect(t.check_call("race.puppet", "incidents", a, &mp, &g).reason == "race.incidents", "puppet.incidents waits on race.incidents");
+    expect(t.check_call("race.puppet", "apply", a, &mp, &g).reason == "race.read.fields",
+           "puppet.apply waits on race.read.fields");
+    expect(t.check_call("race.puppet", "incidents", a, &mp, &g).reason == "race.incidents",
+           "puppet.incidents waits on race.incidents");
     expect(t.check_call("race.puppet", "begin", a, &mp, &g).ok(), "puppet.begin with the grant may run");
     expect(t.check_call("career.live", "save_slot", a, &mp, &g).reason == "career.slots", "save_slot waits on career.slots");
     expect(t.check_call("game", "state", a, &mp, nullptr).reason == "game.state.fields", "game.state waits on its fields");
@@ -280,9 +282,10 @@ static void hooks()
         auto t = table();
         std::vector<std::string> lines;
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
-        expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) && p.hooked(Hook::controller_for) &&
-                   p.hooked(Hook::time_scale_push) && p.hooked(Hook::time_scale_pop) && p.hooked(Hook::registrar) &&
-                   p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
+        expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) &&
+                   p.hooked(Hook::controller_for) && p.hooked(Hook::time_scale_push) && p.hooked(Hook::time_scale_pop) &&
+                   p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) &&
+                   p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
@@ -448,11 +451,17 @@ static void race()
     auto f = swofty::json::parse(json, &err);
     expect(err.ok() && f["car_count"].as_int() == 4 && f["player_team"].as_int() == 1 && f["cars"][2]["team"].as_int() == 1 &&
                f["cars"][2]["control"].as_string() == "player" && f["cars"][0]["control"].as_string() == "ai" &&
-               f["cars"][2]["driver_commands"]["pace"].as_int() == 4 && f["unavailable"]["fields"].as_string() == "race.read.fields",
+               f["cars"][2]["driver_commands"]["pace"].as_int() == 4 &&
+               f["unavailable"]["fields"].as_string() == "race.read.fields",
            "the frame has the session, each car's team, control and driver commands, and says what it lacks");
 
     std::vector<std::vector<uintptr_t>> calls;
-    auto record = [&](const char *row) { p.fns[at(rows, row)] = [&calls](uintptr_t a, uintptr_t b, uintptr_t c) { calls.push_back({a, b, c}); return uintptr_t(0); }; };
+    auto record = [&](const char *row) {
+        p.fns[at(rows, row)] = [&calls](uintptr_t a, uintptr_t b, uintptr_t c) {
+            calls.push_back({a, b, c});
+            return uintptr_t(0);
+        };
+    };
     for (const char *r : {"race.cmd.pace", "race.cmd.pit_release", "race.sim.retire", "race.cmd.retire"})
         record(r);
     Answer a;
@@ -470,7 +479,8 @@ static void race()
     a = {};
     l.command(3, "pace", "{\"value\": 2}", a.done());
     l.on_engine_tick();
-    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 3, 2}, "with the handlers captured, the handler runs");
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 3, 2},
+           "with the handlers captured, the handler runs");
     a = {};
     l.command(9, "pace", "{\"value\": 2}", a.done());
     l.on_engine_tick();
@@ -479,7 +489,8 @@ static void race()
     a = {};
     l.command(1, "pit_release", "null", a.done());
     l.on_engine_tick();
-    expect(a.status.code == Code::refused && has(a.status.reason, "release block"), "pit release under the session's block is refused");
+    expect(a.status.code == Code::refused && has(a.status.reason, "release block"),
+           "pit release under the session's block is refused");
     put(sim::FLAGS, uint32_t(0));
     sim[sim::CARS + 1 * sim::CAR_STRIDE + sim::CAR_RELEASE_HOLD] = 1;
     a = {};
@@ -520,7 +531,8 @@ static void career()
     struct ByteArray {
         uint8_t *data;
         int32_t num, max;
-    } game_copy{reinterpret_cast<uint8_t *>(image.data()), static_cast<int32_t>(image.size()), static_cast<int32_t>(image.size())};
+    } game_copy{reinterpret_cast<uint8_t *>(image.data()), static_cast<int32_t>(image.size()),
+                static_cast<int32_t>(image.size())};
     p.allow(handler.data(), handler.size());
     p.allow(&game_copy, sizeof game_copy);
     p.allow(image.data(), image.size());
@@ -541,15 +553,24 @@ static void career()
     std::vector<std::string> steps;
     std::string loaded;
     bool accept = true;
-    p.fns[0x200] = [&](uintptr_t, uintptr_t, uintptr_t) { steps.push_back("release"); return uintptr_t(0); };
+    p.fns[0x200] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        steps.push_back("release");
+        return uintptr_t(0);
+    };
     p.fns[0x300] = [&](uintptr_t, uintptr_t img, uintptr_t) {
         steps.push_back("load");
         auto *arr = *reinterpret_cast<ByteArray **>(img);
         loaded.assign(reinterpret_cast<char *>(arr->data), static_cast<size_t>(arr->num));
         return uintptr_t(accept ? 1 : 0);
     };
-    p.fns[0x400] = [&](uintptr_t, uintptr_t, uintptr_t) { steps.push_back("failed"); return uintptr_t(0); };
-    p.fns[0x500] = [&](uintptr_t, uintptr_t, uintptr_t) { steps.push_back("rebuild"); return uintptr_t(0); };
+    p.fns[0x400] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        steps.push_back("failed");
+        return uintptr_t(0);
+    };
+    p.fns[0x500] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        steps.push_back("rebuild");
+        return uintptr_t(0);
+    };
     std::string note;
     expect(import_career(p, s, h, image.data(), image.size(), &note).ok() && loaded == image &&
                steps == std::vector<std::string>{"release", "load", "rebuild"} && handler[career::HANDLER_LOADED] == 1,
@@ -562,7 +583,8 @@ static void career()
            "a refused image runs the game's failure step and writes its result, as the game's import does");
     expect(import_career(p, s, h, "not a db at all!", 16, &note).code == Code::refused, "bytes that are not SQLite are refused");
     p.held_elsewhere = true;
-    expect(import_career(p, s, h, image.data(), image.size(), &note).code == Code::busy, "an import is busy under another's lock");
+    expect(import_career(p, s, h, image.data(), image.size(), &note).code == Code::busy,
+           "an import is busy under another's lock");
     p.held_elsewhere = false;
 
     Live l;
@@ -623,7 +645,8 @@ static void reflection()
     p.allow(chunks, sizeof chunks);
     Reflection r(p, reinterpret_cast<uintptr_t>(arr.data()), reinterpret_cast<uintptr_t>(pool.data()));
     expect(r.name(n_none) == "None" && r.name(n_class, 3) == "SaveGameHandler_2", "names decode, with their number");
-    expect(r.count() == 3 && r.object(1) == 0 && r.class_name(items[2]) == "SaveGameHandler", "objects and their class names read");
+    expect(r.count() == 3 && r.object(1) == 0 && r.class_name(items[2]) == "SaveGameHandler",
+           "objects and their class names read");
     expect(r.find_by_class("SaveGameHandler") == items[2], "a class's live object is found, past its default object");
     expect(r.find_by_class("RaceSimManager") == 0, "a class with no object finds nothing");
     expect(r.find_name("SaveGameHandler") == n_class && !r.find_name("Nope"), "a name in the pool gives its index");
@@ -677,7 +700,8 @@ static void flow()
     expect(l.flow_advance_to(103, a.done()).ok(), "advance_to is queued");
     expect(l.flow_advance_to(104, a.done()).code == Code::busy, "one advance_to at a time");
     l.on_engine_tick();
-    expect(advanced.size() == 1 && advanced[0] == std::vector<uintptr_t>{g, 3, 1}, "AdvanceDays runs on the event manager for the day count");
+    expect(advanced.size() == 1 && advanced[0] == std::vector<uintptr_t>{g, 3, 1},
+           "AdvanceDays runs on the event manager for the day count");
     Answer busy;
     expect(l.career_import(std::string("SQLite format 3\0", 16), SWOFTY_F1M_IMPORT_LIVE, busy.done()).ok(),
            "a career import queues while days advance");
@@ -690,7 +714,8 @@ static void flow()
     expect(!a.called, "the run goes on until the guard stops it");
     l.on_day_end(103);
     l.on_engine_tick();
-    expect(a.called && a.status.ok() && has(a.result, "\"stopped_by\":\"day\"") && ev.has(SWOFTY_F1M_EVENT_ADVANCED, "\"day\":103"),
+    expect(a.called && a.status.ok() && has(a.result, "\"stopped_by\":\"day\"") &&
+               ev.has(SWOFTY_F1M_EVENT_ADVANCED, "\"day\":103"),
            "the day-end guard stops the run on the day, and the day reached matches");
 
     a = {};
@@ -741,9 +766,11 @@ static void humans()
     Live l;
     std::string result, json;
     expect(l.set_human_teams("[3, 7]", &result).ok() && has(result, "career_load"), "human teams before a career loads");
-    expect(l.on_ai_team_filter(1) && !l.on_ai_team_filter(3) && !l.on_ai_team_filter(7), "the filter keeps human teams off the AI list");
+    expect(l.on_ai_team_filter(1) && !l.on_ai_team_filter(3) && !l.on_ai_team_filter(7),
+           "the filter keeps human teams off the AI list");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "human_teams answers what the last list build applied");
-    expect(l.set_human_teams("[3]", &result).ok() && has(result, "next_load"), "after a list build a change applies at the next load");
+    expect(l.set_human_teams("[3]", &result).ok() && has(result, "next_load"),
+           "after a list build a change applies at the next load");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "until then the last build's teams stay in effect");
     expect(l.set_human_teams("{}", &result).code == Code::refused && l.set_human_teams("[\"x\"]", &result).code == Code::refused,
            "team ids are a list of numbers");

@@ -53,8 +53,8 @@ static std::string slots_why(const std::vector<SwoftyF1mTrackSlot> &slots)
 static void arm_slots()
 {
     SwoftyF1mArm a;
-    expect(gate(with_slots("[{\"name\": \"Autopolis\", \"id\": 29}, {\"id\": 30, \"x\": [1, {}], \"name\": \"Jerez\"}]"),
-                STEAM, &a) == SWOFTY_F1M_ARM_OK,
+    expect(gate(with_slots("[{\"name\": \"Autopolis\", \"id\": 29}, {\"id\": 30, \"x\": [1, {}], \"name\": \"Jerez\"}]"), STEAM,
+                &a) == SWOFTY_F1M_ARM_OK,
            "arm.json with track_slots arms");
     expect(a.slot_count == 2 && !std::strcmp(a.slots[0].name, "Autopolis") && a.slots[0].id == 29 &&
                !std::strcmp(a.slots[1].name, "Jerez") && a.slots[1].id == 30 && !a.slots_error,
@@ -79,10 +79,10 @@ static void arm_slots()
     for (int i = 0; i <= SWOFTY_F1M_TRACK_SLOTS_MAX; i++)
         many += (i ? ",{\"name\": \"T" : "{\"name\": \"T") + std::to_string(i) + "\", \"id\": " + std::to_string(29 + i) + "}";
     many += "]";
-    expect(gate(with_slots(many), STEAM, &a) == SWOFTY_F1M_ARM_OK && a.slots_error &&
-               a.slot_count == SWOFTY_F1M_TRACK_SLOTS_MAX,
+    expect(gate(with_slots(many), STEAM, &a) == SWOFTY_F1M_ARM_OK && a.slots_error && a.slot_count == SWOFTY_F1M_TRACK_SLOTS_MAX,
            "more slots than the loader keeps sets slots_error");
-    expect(gate(with_slots("[{\"name\": }]"), STEAM, &a) == SWOFTY_F1M_ARM_UNREADABLE, "track_slots that is not JSON is unreadable");
+    expect(gate(with_slots("[{\"name\": }]"), STEAM, &a) == SWOFTY_F1M_ARM_UNREADABLE,
+           "track_slots that is not JSON is unreadable");
     expect(gate(std::string("{\"schema\": 1, \"exe_sha256\": \"") + STEAM +
                     "\", \"capabilities\": [\"game\"], \"track_slots\": [], \"track_slots\": []}",
                 STEAM, &a) == SWOFTY_F1M_ARM_UNREADABLE,
@@ -155,16 +155,19 @@ static void track_plan()
 {
     bool shipped = false;
     for (const auto &r : SWOFTY_F1M_LOADER_ROWS)
-        shipped = shipped || (!std::strcmp(r.row, "track.slots.enum_params") && !std::strcmp(r.sha256, STEAM) && r.rva == 0x74c4fc8u);
+        shipped =
+            shipped || (!std::strcmp(r.row, "track.slots.enum_params") && !std::strcmp(r.sha256, STEAM) && r.rva == 0x74c4fc8u);
     expect(shipped, "loader_rows.h has ERaceTrack's FEnumParams on Steam 1.11.0 at exe+0x74c4fc8");
 
-    SwoftyF1mLoaderRow rows[] = {{"0000000000000000000000000000000000000000000000000000000000000000", "track.slots.enum_params", 8},
-                                 {STEAM, "track.slots.enum_params", static_cast<uint32_t>(Image::PARAMS)}};
+    SwoftyF1mLoaderRow rows[] = {
+        {"0000000000000000000000000000000000000000000000000000000000000000", "track.slots.enum_params", 8},
+        {STEAM, "track.slots.enum_params", static_cast<uint32_t>(Image::PARAMS)}};
     std::string upper = STEAM;
     for (auto &c : upper)
         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     expect(swofty_f1m_loader_rva(rows, 2, upper.c_str(), "track.slots.enum_params") == Image::PARAMS &&
-               !swofty_f1m_loader_rva(rows, 2, STEAM, "other") && !swofty_f1m_loader_rva(rows, 1, STEAM, "track.slots.enum_params"),
+               !swofty_f1m_loader_rva(rows, 2, STEAM, "other") &&
+               !swofty_f1m_loader_rva(rows, 1, STEAM, "track.slots.enum_params"),
            "a row is looked up by build (any case) and name");
 
     SwoftyF1mEnumerator table[SWOFTY_F1M_TRACK_TABLE_CAP];
@@ -188,7 +191,8 @@ static void track_plan()
     expect(!plan(im, rows, 2, {{"Autopolis", 28}}, table, SWOFTY_F1M_TRACK_TABLE_CAP, &p, &why) &&
                why.rfind("track_slots: ", 0) == 0 && !p.params,
            "bad slots: refused before the rows are read (" + why + ")");
-    expect(!plan(im, rows, 1, {}, table, SWOFTY_F1M_TRACK_TABLE_CAP, &p, &why) && why.find("no row for this build") != std::string::npos,
+    expect(!plan(im, rows, 1, {}, table, SWOFTY_F1M_TRACK_TABLE_CAP, &p, &why) &&
+               why.find("no row for this build") != std::string::npos,
            "another build: no row");
     expect(!plan(im, rows, 2, {{"Autopolis", 29}}, table, SWOFTY_F1M_TRACK_STOCK + 1, &p, &why) &&
                why.find("does not fit") != std::string::npos,
@@ -203,7 +207,9 @@ static void track_plan()
         {[](Image &i) { i.params()->name = "ERaceTrack"; }, "Name/CppType"},
         {[](Image &i) { std::memcpy(i.bytes.data() + Image::NAMES, "ERaceTracc", 10); }, "Name/CppType"},
         {[](Image &i) { i.params()->enumerators = nullptr; }, "outside the image"},
-        {[](Image &i) { i.params()->enumerators = reinterpret_cast<SwoftyF1mEnumerator *>(i.bytes.data() + i.bytes.size() - 32); },
+        {[](Image &i) {
+             i.params()->enumerators = reinterpret_cast<SwoftyF1mEnumerator *>(i.bytes.data() + i.bytes.size() - 32);
+         },
          "outside the image"},
         {[](Image &i) { i.table()[27].value = 2; }, "enumerator 27 is not ERaceTrack::FIRST = 1"},
         {[](Image &i) { i.table()[29].name = "ERaceTrack::COUNT"; }, "enumerator 29"},
@@ -217,7 +223,8 @@ static void track_plan()
                std::string("a changed enum is refused: ") + b.says + " (" + why + ")");
     }
     SwoftyF1mLoaderRow far[] = {{STEAM, "track.slots.enum_params", 0x3ff0}};
-    expect(!plan(im, far, 1, {}, table, SWOFTY_F1M_TRACK_TABLE_CAP, &p, &why) && why.find("outside the image") != std::string::npos,
+    expect(!plan(im, far, 1, {}, table, SWOFTY_F1M_TRACK_TABLE_CAP, &p, &why) &&
+               why.find("outside the image") != std::string::npos,
            "a row past the image's end is refused");
 
     char list[24];
@@ -226,7 +233,8 @@ static void track_plan()
     expect(!std::strcmp(list, "Autopolis=29, Jerez=30"), std::string("the list for the log: ") + list);
     SwoftyF1mTrackSlot three[] = {{"Autopolis", 29}, {"Jerez", 30}, {"Nurburgring", 31}};
     swofty_f1m_track_list(three, 3, list, sizeof list);
-    expect(std::strlen(list) == sizeof list - 1 && !std::strcmp(list + sizeof list - 4, "..."), std::string("cut short: ") + list);
+    expect(std::strlen(list) == sizeof list - 1 && !std::strcmp(list + sizeof list - 4, "..."),
+           std::string("cut short: ") + list);
 }
 
 int main()
