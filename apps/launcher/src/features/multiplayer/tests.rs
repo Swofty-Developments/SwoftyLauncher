@@ -1632,7 +1632,7 @@ mod career {
 
     #[test]
     fn the_co_op_page_shows_its_careers_or_what_stands_in_for_them() {
-        const NO_ACCESS: &str = "your Discord account does not have Co-op access";
+        const NO_ACCESS: &str = "your Discord account does not have Multiplayer Access";
         let now = Instant::now();
         let mut c = Careers::default();
         assert_eq!(c.listing(), Listing::Loading, "the first read is out");
@@ -1698,7 +1698,7 @@ mod career {
 
         for failed in [
             "the room server didn't answer",
-            "your Discord account does not have Co-op access",
+            "your Discord account does not have Multiplayer Access",
             "the session module isn't loaded",
         ] {
             c.took(Err(failed.into()), now);
@@ -1922,7 +1922,7 @@ mod career {
     #[test]
     fn a_co_op_room_the_server_turns_away_goes_back_to_the_careers_with_its_sentence() {
         const OPEN: &str = "this career is already open in another room";
-        const NO_ACCESS: &str = "your Discord account does not have Co-op access";
+        const NO_ACCESS: &str = "your Discord account does not have Multiplayer Access";
         const NOT_YOURS: &str = "you can only continue a career you are in";
         let refused = |phase: Phase, code: &str, text: &str| {
             let problem = serde_json::json!({"code": code, "text": text, "retry": false});

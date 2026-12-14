@@ -460,7 +460,7 @@ mod tests {
         assert!(room_home(false, true, true) == Page::Multiplayer);
         assert!(
             room_home(true, true, false) == Page::Multiplayer,
-            "a co-op room joined by its code without Co-op access still has a page"
+            "a co-op room joined by its code without Multiplayer Access still has a page"
         );
         assert!(
             room_home(false, false, true) == Page::Coop,

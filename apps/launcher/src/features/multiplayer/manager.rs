@@ -386,10 +386,9 @@ impl Shell {
 
     /// Why this account can't play: the server's own words when a call was refused for it.
     pub(crate) fn manager_denied(&self) -> String {
-        self.manager
-            .refused
-            .clone()
-            .unwrap_or_else(|| tr("Your account doesn't have F1 Manager 2024 multiplayer access.").to_owned())
+        self.manager.refused.clone().unwrap_or_else(|| {
+            tr("F1 Manager 2024 multiplayer needs the Multiplayer Access role.").to_owned()
+        })
     }
 
     /// Keeps the module's room watcher running while this launcher is in a room and signed in, and the page's view

@@ -1536,7 +1536,7 @@
   "Not synced yet.": "Ainda não sincronizado.",
   "Sign in to play multiplayer.": "Entre para jogar o multijogador.",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "Saia e entre de novo: o launcher ainda não sabe o ID da sua conta.",
-  "Your account doesn't have F1 Manager 2024 multiplayer access.": "Sua conta não tem acesso ao multijogador do F1 Manager 2024.",
+  "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "O multijogador do F1 Manager 2024 exige o cargo Multiplayer Access.",
   "You're in a room already. Leave it first to join another.": "Você já está em uma sala. Saia dela primeiro para entrar em outra.",
   "The room isn't connected yet. Try again in a moment.": "A sala ainda não está conectada. Tente de novo em instantes.",
   "A player with the invite code can take it.": "Um jogador com o código de convite pode ocupá-la.",

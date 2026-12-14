@@ -1461,7 +1461,7 @@
   "Not synced yet.": "Ещё не синхронизировано.",
   "Sign in to play multiplayer.": "Войдите, чтобы играть в мультиплеер.",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "Выйдите и войдите снова: лаунчер ещё не знает ID вашего аккаунта.",
-  "Your account doesn't have F1 Manager 2024 multiplayer access.": "У вашего аккаунта нет доступа к мультиплееру F1 Manager 2024.",
+  "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "Для мультиплеера F1 Manager 2024 нужна роль Multiplayer Access.",
   "You're in a room already. Leave it first to join another.": "Вы уже в комнате. Сначала выйдите из неё, чтобы присоединиться к другой.",
   "The room isn't connected yet. Try again in a moment.": "Комната ещё не подключена. Попробуйте ещё раз чуть позже.",
   "A player with the invite code can take it.": "Его может занять игрок с кодом приглашения.",

@@ -1461,7 +1461,7 @@
   "Not synced yet.": "尚未同步。",
   "Sign in to play multiplayer.": "登录后即可玩多人游戏。",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "请退出后重新登录：启动器还不知道你的账号 ID。",
-  "Your account doesn't have F1 Manager 2024 multiplayer access.": "你的账号没有 F1 Manager 2024 多人游戏权限。",
+  "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "F1 Manager 2024 多人游戏需要 Multiplayer Access 角色。",
   "You're in a room already. Leave it first to join another.": "你已经在一个房间中。请先离开，再加入其他房间。",
   "The room isn't connected yet. Try again in a moment.": "房间尚未连接。请稍后再试。",
   "A player with the invite code can take it.": "持有邀请码的玩家可以接手。",
