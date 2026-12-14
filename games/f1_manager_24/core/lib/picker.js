@@ -28,6 +28,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         StandardBackground: "common/components/StandardBackground",
         Layer: "common/components/Layer",
         Icon: "common/components/Icon",
+        TeamLogo: "project/components/TeamLogo",
         ButtonBehaviour: "common/components/ButtonBehaviour",
         Dialog: "project/modules/dialogsModule/components/HorizontalDialogBox",
         DialogTypes: "project/modules/dialogsModule/data/DialogTypes",
@@ -85,10 +86,6 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         return id === PICKER_ID || id === TEAMS_ID;
     }
 
-    function initials(name) {
-        const words = String(name || "").split(/\s+/).filter(Boolean);
-        return (words.length > 1 ? words[0][0] + words[1][0] : String(name || "?").slice(0, 2)).toUpperCase();
-    }
 
     function proceedStock() {
         flowTeam = null;
@@ -218,14 +215,12 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             render(props, state, context) {
                 const { team, focused, toggled } = props;
                 const modifiers = classNames(props.modifiers, context && context.theme, { notFocused: !focused }, { focused, toggled });
-                const logo = team.logo ? url(team.logo) : null;
                 return h(m.ButtonBehaviour.ButtonBehaviour, {
                     rootClassName: "TeamIconToggle_root SwoftyTeams_toggle", modifiers, focused, toggled, toggleable: true,
                     onSelect: props.onSelect, onToggle: props.onToggle, onHover: this.onHover, inputName: m.InputTypes.InputName.None,
                 },
                     h("div", { className: classNames("TeamIconToggle_teamColorBackground", { focused, toggled }), style: { backgroundColor: team.colour || undefined } }),
-                    logo ? h(m.Icon.Icon, { rootClassName: "TeamIconToggle_teamIcon SwoftyTeams_logo", src: logo, modifiers: classNames(modifiers, "hasTeamColorBackground") })
-                        : h("div", { className: "SwoftyTeams_initials" }, initials(team.name)),
+                    h(m.TeamLogo.TeamLogo, { rootClassName: "TeamIconToggle_teamIcon", team: team.team, modifiers: classNames("frontendTeamIconButton", modifiers, { focused, toggled }, { hasTeamColorBackground: focused || toggled }) }),
                     toggled ? h("div", { className: "TeamIconToggle_toggleBorder" }) : null);
             }
             onHover = () => {
@@ -295,11 +290,10 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                         })));
             }
             panel(type, team) {
-                const logo = team.logo ? url(team.logo) : null;
                 const colour = team.colour || "#ffffff";
                 return h("div", { className: "SwoftyTeams_panel", style: { "--swoftyTeamColour": colour } },
                     h("div", { className: "SwoftyTeams_panelWash", style: { backgroundImage: "linear-gradient(90deg, " + colour + "66, transparent 70%)" } }),
-                    h("div", { className: "SwoftyTeams_emblem" }, logo ? h(m.Icon.Icon, { rootClassName: "SwoftyTeams_emblemLogo", src: logo }) : h("div", { className: "SwoftyTeams_emblemInitials" }, initials(team.name))),
+                    h("div", { className: "SwoftyTeams_emblem" }, h(m.TeamLogo.TeamLogoBig, { rootClassName: "SwoftyTeams_emblemLogo", team: team.team, modifiers: "careerSettingsBanner" })),
                     h("div", { className: "SwoftyTeams_text" },
                         h("div", { className: "SwoftyTeams_season" }, type ? type.name : ""),
                         h("div", { className: "SwoftyTeams_name" }, team.name),

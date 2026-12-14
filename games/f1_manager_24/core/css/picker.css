@@ -198,21 +198,6 @@
     height: 100%;
 }
 
-.SwoftyTeams_emblemLogo {
-    width: 24rem;
-    height: 24rem;
-    background-size: contain;
-    background-repeat: no-repeat;
-    background-position: center;
-}
-
-.SwoftyTeams_emblemInitials {
-    font-family: DisplayFont;
-    font-size: 12rem;
-    color: var(--whiteColor);
-    opacity: 0.9;
-}
-
 .SwoftyTeams_text {
     position: relative;
     display: flex;
@@ -273,28 +258,6 @@
 
 .SwoftyTeams_toggle {
     position: relative;
-}
-
-.SwoftyTeams_logo {
-    width: 3.8rem;
-    height: 3.8rem;
-    background-size: contain;
-    background-repeat: no-repeat;
-    background-position: center;
-}
-
-.SwoftyTeams_initials {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    bottom: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-family: DisplayFont;
-    font-size: 2.2rem;
-    color: var(--whiteColor);
 }
 
 .swofty-build-root {
@@ -358,4 +321,8 @@
 
 .SwoftyTeams_row {
     justify-content: center;
+}
+
+.SwoftyTeams_emblemLogo {
+    position: relative;
 }
