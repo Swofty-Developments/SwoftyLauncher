@@ -4,6 +4,7 @@ mod career_dialog;
 mod career_edits;
 mod career_set;
 mod coop;
+mod deal_cards;
 mod fix;
 mod manager;
 mod manager_born;

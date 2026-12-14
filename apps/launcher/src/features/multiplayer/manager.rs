@@ -127,6 +127,7 @@ pub(crate) struct ManagerRooms {
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) shown: super::manager_shown::Shown,
     pub(crate) trading: super::manager_trade::Trading,
+    pub(crate) deals: super::deal_cards::Deals,
 }
 
 impl ManagerRooms {
@@ -156,6 +157,7 @@ impl ManagerRooms {
             smooth: Default::default(),
             shown: Default::default(),
             trading: Default::default(),
+            deals: Default::default(),
         }
     }
 }
@@ -455,6 +457,7 @@ impl Shell {
         }
         self.career_lease(cx);
         self.manager_trades_poll(cx);
+        self.deal_poll(cx);
         self.manager_born_tick(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown {

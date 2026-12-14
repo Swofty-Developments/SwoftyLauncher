@@ -959,6 +959,7 @@ impl Shell {
             )
         });
         rail.extend(self.manager_trade_card(room, p, cx));
+        rail.extend(self.deal_card(room, p, cx));
         let log = rail_card(tr("SYNC LOG"), p)
             .gap(px(12.))
             .children(last)

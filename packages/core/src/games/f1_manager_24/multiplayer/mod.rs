@@ -838,6 +838,18 @@ impl Client {
         self.read("live.state", Value::Null).unwrap_or_default()
     }
 
+    /// The room's manager deals as player `player` sees them (the host's book, filtered to the deals they are in).
+    pub fn deals(&self, player: &str) -> Result<Vec<Value>, String> {
+        let answer: Value = self.read("deals.book", json!({ "player": player }))?;
+        Ok(answer["deals"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Sends a deal topic (`deals.offer`, `deals.counter`, `deals.accept`, `deals.decline`) to the room's host.
+    pub fn deal_send(&self, topic: &str, body: Value) -> Result<(), String> {
+        self.call("deals.send", json!({ "topic": topic, "body": body }))
+            .map(drop)
+    }
+
     /// The host's DB Editor opened (`on`) or closed the room's career: players' copies wait while it is open.
     pub fn career_editing(&self, on: bool) -> Result<Room, String> {
         self.read("career.editing", json!({ "on": on }))
