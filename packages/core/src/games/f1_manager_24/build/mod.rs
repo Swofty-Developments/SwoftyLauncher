@@ -511,6 +511,7 @@ pub fn build(
         built.lines.push(format!("db editor texts: {}", strings.len()));
     }
     out.records.extend(strings);
+    tree.record_files(&on, &resolved, &mut built.warnings);
     let registry = registry::Registry::new(
         registry::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_owned(),

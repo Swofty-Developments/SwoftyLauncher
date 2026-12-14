@@ -7,8 +7,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::addons::{Kind, OnAddon};
-use super::records::Picks;
+use super::records::{Picks, Resolved};
 use crate::games::{Conflict, Won};
+use serde_json::Value;
 
 /// Where the generated pak's UI files go below its mount point.
 pub const UI_ROOT: &str = "F1Manager24/Content/UIGameface";
@@ -188,6 +189,69 @@ impl Tree {
     }
 
     /// Puts the build's own `bytes` at `rel`, over whatever was there.
+    /// The path under `/Game/UIGameface/` of the addon's file `rel`, which the runtime reads as
+    /// `swofty/addons/<id>/<rel>`: the file the addon's `ui/` folder put there, else the file beside its
+    /// `swofty.json`, copied in. `None` when neither exists.
+    pub fn addon_file(&mut self, addon: &OnAddon, rel: &str) -> Option<String> {
+        let rel = rel.replace('\\', "/");
+        let rel = rel.trim_start_matches('/').trim_start_matches("./");
+        let path = format!("{CORE}/addons/{}/{rel}", addon.id);
+        if !self.files.contains_key(&path) && crate::games::store::inside(rel) {
+            let from = rel.split('/').fold(addon.dir.clone(), |p, part| p.join(part));
+            if let Ok(bytes) = std::fs::read(from) {
+                self.put(&path, bytes);
+            }
+        }
+        self.files.contains_key(&path).then_some(path)
+    }
+
+    /// Packs the files the runtime records name (`image` and `menu.entry` icons, `font` files) the way
+    /// [`Tree::addon_file`] does, with a warning for one that is nowhere.
+    pub fn record_files(&mut self, on: &[OnAddon], resolved: &Resolved, warnings: &mut Vec<String>) {
+        for (registry, fields) in [
+            ("image", &["file"][..]),
+            ("font", &["file"]),
+            ("menu.entry", &["icon"]),
+        ] {
+            for r in resolved.of(registry) {
+                let Some(addon) = on.iter().find(|a| a.id == r.addon) else {
+                    continue;
+                };
+                let mut names: Vec<&str> = fields
+                    .iter()
+                    .filter_map(|f| r.data.get(*f).and_then(Value::as_str))
+                    .collect();
+                if registry == "font" {
+                    names.extend(
+                        r.data
+                            .get("files")
+                            .and_then(Value::as_array)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|f| f.get("file").and_then(Value::as_str)),
+                    );
+                }
+                for rel in names {
+                    let outside = rel.starts_with(&format!("{CORE}/")) || rel.contains("..") || {
+                        let scheme = rel.split_once(':').map(|(s, _)| s);
+                        scheme.is_some_and(|s| {
+                            !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
+                        })
+                    };
+                    if outside {
+                        continue;
+                    }
+                    if self.addon_file(addon, rel).is_none() {
+                        warnings.push(format!(
+                            "{}: {}: {registry} {}: {rel} is not a file in the addon's folder or its ui/swofty/addons/{}/ folder",
+                            r.addon, r.file, r.key, addon.id
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     pub fn put(&mut self, rel: &str, bytes: Vec<u8>) {
         self.files.insert(
             rel.to_owned(),

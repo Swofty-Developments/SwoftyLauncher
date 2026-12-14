@@ -24,7 +24,7 @@ An `image` record replaces a game image with an image from the addon. Its key is
 }
 ```
 
-- **`file`**: the image, a PNG, SVG, JPG or WebP file, as a path in the addon's folder `ui/swofty/addons/<id>/`.
+- **`file`**: the image, a PNG, SVG, JPG or WebP file, as a path in the addon's folder `ui/swofty/addons/<id>/`, or beside `swofty.json` (`career/2020/teams/x.png`) when that folder has no such file. The launcher puts it in the generated pak; a file that is in neither is a build warning.
 - The game draws the image at the size of the one it replaces. Make it the same size and shape.
 - One record per key applies. Two records on one key are a [conflict](/f1-manager-2024/std/conflicts).
 

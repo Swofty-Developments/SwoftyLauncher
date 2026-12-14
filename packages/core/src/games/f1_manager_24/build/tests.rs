@@ -2796,3 +2796,67 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
         "without the mod the stock value stands"
     );
 }
+
+#[test]
+fn runtime_record_files_beside_the_manifest_are_packed_like_ui_files() {
+    let t = Tree::new("record-files");
+    t.addon("a.logos", "ui".into(), Value::Null);
+    t.file(
+        "data/games/f1_manager_24/addons/a.logos/career/2020/teams/ferrari-small.png",
+        b"beside",
+    );
+    t.file(
+        "data/games/f1_manager_24/addons/a.logos/fonts/Mono.woff2",
+        b"font",
+    );
+    t.file(
+        "data/games/f1_manager_24/addons/a.logos/ui/swofty/addons/a.logos/img/own.png",
+        b"own",
+    );
+    record_file(
+        &t,
+        "a.logos",
+        "r.json",
+        json!([
+            { "registry": "image", "key": "team.1.logo-small", "data": { "file": "career/2020/teams/ferrari-small.png" } },
+            { "registry": "image", "key": "team.2.logo-small", "data": { "file": "img/own.png" } },
+            { "registry": "image", "key": "team.3.logo-small", "data": { "file": "career/2020/teams/nope.png" } },
+            { "registry": "image", "key": "team.4.logo-small", "data": { "file": "https://example.com/x.png" } },
+            { "registry": "font", "key": "Mono", "data": { "files": [ { "file": "fonts/Mono.woff2" } ] } }
+        ]),
+    );
+    t.enable(&["a.logos"]);
+    let mut std_lib = std_of(None);
+    for (name, schema) in [
+        (
+            "image",
+            json!({ "type": "object", "required": ["file"], "properties": { "file": { "type": "string" } } }),
+        ),
+        ("font", json!({ "type": "object" })),
+    ] {
+        std_lib.schemas.insert(name, schema);
+    }
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    let pak = read_pak(&built.files[0].src);
+    assert_eq!(
+        pak[&ui_path("swofty/addons/a.logos/career/2020/teams/ferrari-small.png")],
+        b"beside"
+    );
+    assert_eq!(pak[&ui_path("swofty/addons/a.logos/img/own.png")], b"own");
+    assert_eq!(pak[&ui_path("swofty/addons/a.logos/fonts/Mono.woff2")], b"font");
+    assert!(!pak.keys().any(|k| k.contains("example.com")));
+    has(
+        &built.warnings,
+        "image team.3.logo-small: career/2020/teams/nope.png is not a file in the addon's folder",
+    );
+    assert_eq!(
+        built
+            .warnings
+            .iter()
+            .filter(|w| w.contains("is not a file"))
+            .count(),
+        1,
+        "{:?}",
+        built.warnings
+    );
+}

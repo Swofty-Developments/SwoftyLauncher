@@ -13,7 +13,6 @@ use super::records::{Dropped, Record, Resolved};
 use super::stock::Stock;
 use super::ui::Tree;
 use crate::games::f1_manager_24::volta::{self, Named};
-use crate::games::store::inside;
 use crate::{Error, Result, io_err};
 
 /// The folder of the type databases, in the build's folder.
@@ -239,26 +238,14 @@ pub fn list(on: &[OnAddon], resolved: &Resolved, tree: &mut Tree, warnings: &mut
         let Some(addon) = on.iter().find(|a| a.id == r.addon) else {
             continue;
         };
-        let mut file = |rel: &str| {
-            let path = format!("swofty/addons/{}/{rel}", addon.id);
-            let beside = || {
-                let from = rel.split('/').fold(addon.dir.clone(), |p, part| p.join(part));
-                inside(rel).then(|| std::fs::read(from).ok()).flatten()
-            };
-            if !tree.files.contains_key(&path)
-                && let Some(bytes) = beside()
-            {
-                tree.put(&path, bytes);
-            }
-            match tree.files.contains_key(&path) {
-                true => Some(path),
-                false => {
-                    warnings.push(format!(
+        let mut file = |rel: &str| match tree.addon_file(addon, rel) {
+            Some(path) => Some(path),
+            None => {
+                warnings.push(format!(
                         "{}: {}: career {}: {rel} is not a file in the addon's folder or its ui/swofty/addons/{}/ folder, so it is left out",
                         r.addon, r.file, r.key, addon.id
                     ));
-                    None
-                }
+                None
             }
         };
         let text = |f: &str| r.data.get(f).and_then(Value::as_str).map(str::to_owned);
