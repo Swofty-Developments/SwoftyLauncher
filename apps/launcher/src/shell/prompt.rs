@@ -127,7 +127,10 @@ impl Shell {
                             shell
                                 .update(cx, |s, cx| {
                                     s.game.rediscover = true;
-                                    s.reload(cx)
+                                    s.reload(cx);
+                                    if s.games.side().is_some() {
+                                        s.reload_lib(cx);
+                                    }
                                 })
                                 .ok();
                             window.notify(Notification::success(message), cx);

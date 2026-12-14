@@ -244,7 +244,7 @@ impl Shell {
         let native = a.native(&current_version());
         let coop = (self.coop_shown() && self.browser.coop_fit(a))
             .then(|| coop_badge(format!("{id}-coop"), a.coop_only, p));
-        let platforms = match self.browser.typed() {
+        let platforms = match self.browser.has_platforms() {
             true => Where::tags(a.platforms()),
             false => Vec::new(),
         };

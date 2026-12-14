@@ -21,6 +21,14 @@ use crate::ui::scale::px;
 use swofty_core::game_folder::busy::Busy;
 use swofty_core::store::Store;
 
+/// Where `game`'s catalog is listed and saved: its own store's feed, or F1 25's.
+pub(crate) fn feed_of(root: &Path, game: swofty_core::game::GameId) -> catalog::Feed {
+    match swofty_core::games::def(game).addons {
+        Some(shelf) => shelf.feed(root),
+        None => catalog::Feed::f1_25(root),
+    }
+}
+
 pub(crate) struct Browser {
     /// The game whose catalog this is.
     pub(crate) game: swofty_core::game::GameId,
@@ -107,10 +115,7 @@ impl Browser {
                 Browser::refresh_if_stale(shell, cx);
             }
         });
-        let source = match swofty_core::games::def(game).addons {
-            Some(shelf) => shelf.feed(root),
-            None => catalog::Feed::f1_25(root),
-        };
+        let source = feed_of(root, game);
         let cached = source.cached();
         let feed = Feed {
             saved: cached.is_some(),
@@ -187,10 +192,22 @@ impl Browser {
             && !self.hide_code
     }
 
-    /// Whether the game's addons have kinds, categories and tested platforms, which the landing, the filters and
-    /// the cards show; a game whose every addon is code has none of them.
+    /// Whether the game's addons have categories and tested platforms, which the landing, the filters and the cards
+    /// show; a game whose every addon is code has none of them.
     pub(super) fn typed(&self) -> bool {
-        !swofty_core::games::def(self.game).addon_kinds.is_empty()
+        !swofty_core::games::def(self.game).discover.categories.is_empty()
+    }
+
+    pub(super) fn has_platforms(&self) -> bool {
+        !swofty_core::games::def(self.game).discover.platforms.is_empty()
+    }
+
+    pub(super) fn runs_code(&self) -> bool {
+        swofty_core::games::def(self.game).discover.code
+    }
+
+    pub(super) fn shelves(&self) -> Vec<Tab> {
+        super::filters::shelves(self.game, &self.addons)
     }
 
     /// Whether a fetch, a star sync, a detail load or an install is running, whose answer comes back here.
@@ -431,6 +448,9 @@ pub(crate) struct BrowserNeeds<'a> {
     pub(crate) locked: bool,
     /// The game folder build running now, which holds the addons it builds.
     pub(crate) building: Option<&'a Busy>,
+    /// The name of the game on screen while it plays its addons from the store ([`Shell::playing_in_place`]): no
+    /// installed addon is replaced until it closes.
+    pub(crate) playing_in_place: Option<&'static str>,
     /// The sign-in of an account that plays career rooms.
     pub(crate) room_token: Option<&'a str>,
 }
@@ -452,6 +472,7 @@ impl Hosted for Browser {
 impl Host<Browser> for Shell {
     fn split(&mut self) -> (&mut Browser, BrowserNeeds<'_>) {
         let locked = self.data_move_locked();
+        let playing_in_place = self.playing_in_place();
         let library = match self.games.side() {
             Some(side) => &side.library,
             None => &self.library,
@@ -463,6 +484,7 @@ impl Host<Browser> for Shell {
                 library,
                 locked,
                 building: self.game.build.as_ref(),
+                playing_in_place,
                 room_token: self
                     .account
                     .session

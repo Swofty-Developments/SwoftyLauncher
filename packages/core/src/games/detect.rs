@@ -30,6 +30,7 @@ pub struct Probe<'a> {
     pub config: &'a Config,
     pub steam_roots: Vec<PathBuf>,
     pub epic_manifests: Vec<PathBuf>,
+    pub legendary_installs: Vec<PathBuf>,
 }
 
 impl<'a> Probe<'a> {
@@ -38,6 +39,7 @@ impl<'a> Probe<'a> {
             config,
             steam_roots: steam::steam_roots(),
             epic_manifests: epic_manifest_dirs(),
+            legendary_installs: super::heroic::installed_files(),
         }
     }
 }
@@ -68,6 +70,9 @@ impl Detect for ByStores {
                     for dir in epic_installs(&probe.epic_manifests, exe) {
                         push(&mut out, info.game, dir, *store, None);
                     }
+                    for app in super::heroic::apps(&probe.legendary_installs, exe) {
+                        push(&mut out, info.game, app.dir, *store, None);
+                    }
                 }
                 StoreId::EaApp { .. } => {}
             }
@@ -97,10 +102,40 @@ fn epic_manifest_dirs() -> Vec<PathBuf> {
         .collect()
 }
 
+/// A game the Epic Games Launcher installed: its folder and the three ids its launch URI names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpicApp {
+    pub dir: PathBuf,
+    pub namespace: String,
+    pub item: String,
+    pub app: String,
+}
+
+impl EpicApp {
+    /// The Epic Games Launcher URI that starts the game, with the launcher signing it in: `None` when the manifest
+    /// lacked an id.
+    pub fn launch_uri(&self) -> Option<String> {
+        let ids = [&self.namespace, &self.item, &self.app];
+        ids.iter()
+            .all(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric()))
+            .then(|| {
+                format!(
+                    "com.epicgames.launcher://apps/{}%3A{}%3A{}?action=launch&silent=true",
+                    self.namespace, self.item, self.app
+                )
+            })
+    }
+}
+
 /// The install folders of the Epic Games Launcher manifests (`*.item`) in `dirs` whose launch exe is
 /// `exe` and is in the folder.
 pub fn epic_installs(dirs: &[PathBuf], exe: &str) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::new();
+    epic_apps(dirs, exe).into_iter().map(|a| a.dir).collect()
+}
+
+/// The games of the manifests in `dirs` whose launch exe is `exe` and is in the folder, with their ids.
+pub fn epic_apps(dirs: &[PathBuf], exe: &str) -> Vec<EpicApp> {
+    let mut out: Vec<EpicApp> = Vec::new();
     for dir in dirs {
         let mut items: Vec<PathBuf> = std::fs::read_dir(dir)
             .into_iter()
@@ -110,24 +145,47 @@ pub fn epic_installs(dirs: &[PathBuf], exe: &str) -> Vec<PathBuf> {
             .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("item")))
             .collect();
         items.sort();
-        for install in items.iter().filter_map(|i| epic_item(i, exe)) {
-            if !out.iter().any(|o| same_dir(o, &install)) {
-                out.push(install);
+        for app in items.iter().filter_map(|i| epic_item(i, exe)) {
+            if !out.iter().any(|o| same_dir(&o.dir, &app.dir)) {
+                out.push(app);
             }
         }
     }
     out
 }
 
-fn epic_item(path: &Path, exe: &str) -> Option<PathBuf> {
+/// The Epic game in `game_dir` among the manifests in `dirs`.
+pub fn epic_app_in(dirs: &[PathBuf], exe: &str, game_dir: &Path) -> Option<EpicApp> {
+    epic_apps(dirs, exe)
+        .into_iter()
+        .find(|a| same_dir(&a.dir, game_dir))
+}
+
+/// Where the Epic Games Launcher keeps its manifests on this computer.
+pub fn epic_dirs() -> Vec<PathBuf> {
+    epic_manifest_dirs()
+}
+
+fn epic_item(path: &Path, exe: &str) -> Option<EpicApp> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
     struct Item {
         install_location: PathBuf,
         launch_executable: String,
+        #[serde(default)]
+        catalog_namespace: String,
+        #[serde(default)]
+        catalog_item_id: String,
+        #[serde(default)]
+        app_name: String,
     }
     let item: Item = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     let launch = PathBuf::from(item.launch_executable.replace('\\', "/"));
     let named = launch.file_name()?.to_str()?.eq_ignore_ascii_case(exe);
-    (named && item.install_location.join(&launch).is_file()).then_some(item.install_location)
+    (named && item.install_location.join(&launch).is_file()).then_some(EpicApp {
+        dir: item.install_location,
+        namespace: item.catalog_namespace,
+        item: item.catalog_item_id,
+        app: item.app_name,
+    })
 }
