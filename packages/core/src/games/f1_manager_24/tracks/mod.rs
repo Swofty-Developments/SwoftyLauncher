@@ -1118,7 +1118,24 @@ fn slot_changes(
         };
         out.push(("races_tracks".to_owned(), Change::Sql(rows)));
         for t in tables {
-            out.push((t.name.clone(), Change::Sql(vec![t.mirror(id, from)])));
+            let mut sql = Vec::new();
+            // These stock tables keep their 2021 label even in later careers. A save
+            // can lose the season but retain the base rows. Restore their parent with
+            // the schema defaults before copying so the new rows have valid links.
+            if target == Target::Save
+                && matches!(t.name.as_str(), "Races_Strategies" | "Races_TeamPerformance")
+                && t.columns.iter().any(|c| c == "SeasonID")
+            {
+                sql.push(format!(
+                    "INSERT INTO Seasons (SeasonID) SELECT 2021 \
+                     WHERE NOT EXISTS (SELECT 1 FROM Seasons WHERE SeasonID = 2021) \
+                     AND (SELECT CurrentSeason FROM Player_State) > 2021 \
+                     AND EXISTS (SELECT 1 FROM {} WHERE TrackID = {from} AND SeasonID = 2021)",
+                    t.name
+                ));
+            }
+            sql.push(t.mirror(id, from));
+            out.push((t.name.clone(), Change::Sql(sql)));
         }
         // A new career reads the winner of each calendar track's last race, and a past race with no results (the
         // stock Sochi 2021 race) crashes it, so the slot's past races without results go.
