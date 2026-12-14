@@ -723,6 +723,10 @@ inline constexpr fn<"Game_FfbThrustmaster_ConfigureEffects", Game_FfbThrustmaste
 using Game_Fill_PerformanceComparison_t = void(void *comparison);
 inline constexpr fn<"Game_Fill_PerformanceComparison", Game_Fill_PerformanceComparison_t> Game_Fill_PerformanceComparison{}; // L2 experimental
 inline constexpr address<"Game_FlowState_EnterBootLogout"> Game_FlowState_EnterBootLogout{}; // L2 experimental
+using Game_Format_BgStyleName_t = void **(void **out_str, char *name, char *style);
+inline constexpr fn<"Game_Format_BgStyleName", Game_Format_BgStyleName_t> Game_Format_BgStyleName{}; // L2 experimental
+using Game_Format_EmblemStyleName_t = void **(void **out_str, char *name, char *style);
+inline constexpr fn<"Game_Format_EmblemStyleName", Game_Format_EmblemStyleName_t> Game_Format_EmblemStyleName{}; // L2 experimental
 inline constexpr address<"Game_FormationLapPresentation_BuildTimeline"> Game_FormationLapPresentation_BuildTimeline{}; // L2 experimental
 inline constexpr address<"Game_FreeLookCameraModifier_Update"> Game_FreeLookCameraModifier_Update{}; // L2 experimental
 inline constexpr address<"Game_FriendsList_OnGetFriendsDone"> Game_FriendsList_OnGetFriendsDone{}; // L2 experimental
@@ -1315,6 +1319,8 @@ using Game_SaveSlotManager_Deserialise_t = int(void *iface, void *bag, void *ctx
 inline constexpr fn<"Game_SaveSlotManager_Deserialise", Game_SaveSlotManager_Deserialise_t> Game_SaveSlotManager_Deserialise{}; // L2 experimental
 using Game_SaveSlotManager_SelectSlot_t = int(void *manager, uint64_t slot_id, bool force, uint32_t a4);
 inline constexpr fn<"Game_SaveSlotManager_SelectSlot", Game_SaveSlotManager_SelectSlot_t> Game_SaveSlotManager_SelectSlot{}; // L2 experimental
+using Game_Scenarios_FindByName_t = void *(const char *name);
+inline constexpr fn<"Game_Scenarios_FindByName", Game_Scenarios_FindByName_t> Game_Scenarios_FindByName{}; // L2 experimental
 inline constexpr address<"Game_SceneManagerSpawn_MergeScene"> Game_SceneManagerSpawn_MergeScene{}; // L2 experimental
 using Game_SceneManagerSpawn_SpawnScene_t = void *(void *mgr, const uint8_t *opts, void *scene, const float *mtx44, void *ov_a, void *ov_b, uint64_t p7);
 inline constexpr fn<"Game_SceneManagerSpawn_SpawnScene", Game_SceneManagerSpawn_SpawnScene_t> Game_SceneManagerSpawn_SpawnScene{}; // L2 experimental
@@ -1382,6 +1388,8 @@ inline constexpr address<"Game_StatEvent_OnLapCompleted"> Game_StatEvent_OnLapCo
 inline constexpr address<"Game_StatEvent_OnRaceFinished"> Game_StatEvent_OnRaceFinished{}; // L2 experimental
 inline constexpr address<"Game_StatEvent_OnSectorCompleted"> Game_StatEvent_OnSectorCompleted{}; // L2 experimental
 inline constexpr address<"Game_StatEvent_SubscribeMessageHandlers"> Game_StatEvent_SubscribeMessageHandlers{}; // L2 experimental
+using Game_StatEvent_SumTransactionAmountsBySide_t = void(void *ptrVec, int32_t *sumSide0, int32_t *sumSide1);
+inline constexpr fn<"Game_StatEvent_SumTransactionAmountsBySide", Game_StatEvent_SumTransactionAmountsBySide_t> Game_StatEvent_SumTransactionAmountsBySide{}; // L2 experimental
 inline constexpr address<"Game_StatEvent_UnsubscribeMessageHandlers"> Game_StatEvent_UnsubscribeMessageHandlers{}; // L2 experimental
 inline constexpr address<"Game_StatEvent_WriteCompleteF1WRace"> Game_StatEvent_WriteCompleteF1WRace{}; // L2 experimental
 inline constexpr address<"Game_StatEvent_WriteF1WeekendFinished"> Game_StatEvent_WriteF1WeekendFinished{}; // L2 experimental
@@ -1546,6 +1554,8 @@ inline constexpr address<"Game_VotingManager_CastVote"> Game_VotingManager_CastV
 inline constexpr address<"Game_VotingManager_Destroy"> Game_VotingManager_Destroy{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_HandleStatus"> Game_VotingManager_HandleStatus{}; // L2 experimental
 inline constexpr address<"Game_VotingManager_SetStatus"> Game_VotingManager_SetStatus{}; // L2 experimental
+using Game_WeekendSetup_ReadRowsThreeProperties_t = void(void *self);
+inline constexpr fn<"Game_WeekendSetup_ReadRowsThreeProperties", Game_WeekendSetup_ReadRowsThreeProperties_t> Game_WeekendSetup_ReadRowsThreeProperties{}; // L2 experimental
 inline constexpr address<"Game_WonDriverChampionship_Initialise"> Game_WonDriverChampionship_Initialise{}; // L2 experimental
 inline constexpr address<"Game_WonDriverChampionship_Initialise_2"> Game_WonDriverChampionship_Initialise_2{}; // L2 experimental
 inline constexpr address<"Game_WrinkleModifierMorphRig_Parse"> Game_WrinkleModifierMorphRig_Parse{}; // L2 experimental

@@ -5027,6 +5027,16 @@ pub type Game_Failure_Apply_t =
 pub type Game_FfbThrustmaster_ConfigureEffects_t =
     unsafe extern "C" fn(effect: *mut c_void, lanes: *const f32) -> i32;
 pub type Game_Fill_PerformanceComparison_t = unsafe extern "C" fn(comparison: *mut c_void);
+pub type Game_Format_BgStyleName_t = unsafe extern "C" fn(
+    out_str: *mut *mut c_void,
+    name: *mut c_char,
+    style: *mut c_char,
+) -> *mut *mut c_void;
+pub type Game_Format_EmblemStyleName_t = unsafe extern "C" fn(
+    out_str: *mut *mut c_void,
+    name: *mut c_char,
+    style: *mut c_char,
+) -> *mut *mut c_void;
 pub type Game_FrontendTransitionVM_OnScreenActivated_t = unsafe extern "C" fn(vm: *mut c_void);
 pub type Game_FullRaceReplaySystem_Init_t = unsafe extern "C" fn(
     self_: *mut c_void,
@@ -5231,6 +5241,7 @@ pub type Game_SaveSlotManager_Deserialise_t =
     unsafe extern "C" fn(iface: *mut c_void, bag: *mut c_void, ctx: *mut c_void) -> c_int;
 pub type Game_SaveSlotManager_SelectSlot_t =
     unsafe extern "C" fn(manager: *mut c_void, slot_id: u64, force: bool, a4: u32) -> c_int;
+pub type Game_Scenarios_FindByName_t = unsafe extern "C" fn(name: *const c_char) -> *mut c_void;
 pub type Game_SceneManagerSpawn_SpawnScene_t = unsafe extern "C" fn(
     mgr: *mut c_void,
     opts: *const u8,
@@ -5253,6 +5264,8 @@ pub type Game_Set_VehicleController_Thunk_t =
     unsafe extern "C" fn(system: *mut c_void, vehicle: u64, ai: u32, flag: i32);
 pub type Game_SpeechSystem_PostLine_t =
     unsafe extern "C" fn(speech: *mut c_void, line: *mut c_void, retrigger: u8);
+pub type Game_StatEvent_SumTransactionAmountsBySide_t =
+    unsafe extern "C" fn(ptrVec: *mut c_void, sumSide0: *mut i32, sumSide1: *mut i32);
 pub type Game_TeamHQAdvanceViewModel_OnCommandRaised_t =
     unsafe extern "C" fn(vm: *mut c_void, cmd: *mut *mut NeStr, data: *mut c_void) -> u64;
 pub type Game_TeamHQAdvanceViewModel_PressAdvance_t = unsafe extern "C" fn(vm: *mut c_void);
@@ -5306,6 +5319,7 @@ pub type Game_Vfx_UpdateWheelTyreInstance_t = unsafe extern "C" fn(
     wheel_params: *const c_void,
 );
 pub type Game_VideoExportModule_Initialise_t = unsafe extern "C" fn(module: *mut c_void) -> c_int;
+pub type Game_WeekendSetup_ReadRowsThreeProperties_t = unsafe extern "C" fn(self_: *mut c_void);
 pub type Game_Write_AnalyticsJsonObject_t =
     unsafe extern "C" fn(out: *mut c_void, ctx: *mut c_void, rec: i64, writer: i64) -> *mut c_void;
 pub type Gdb_Define_RewardsTableColumns_t = unsafe extern "C" fn(self_: *mut c_void, schema: *mut c_void);
@@ -5914,8 +5928,10 @@ pub type Vm_Despawn_UpgradeListNodes_t = unsafe extern "C" fn(list: *mut c_void)
 pub type Vm_GetOrCreate_ListChild_t =
     unsafe extern "C" fn(registry: *mut c_void, parent: *mut c_void, hash: *const u32) -> *mut *mut c_void;
 pub type Vm_Init_UpgradeLoadoutSlot_t = unsafe extern "C" fn(self_: *mut c_void) -> *mut c_void;
+pub type Vm_Invoke_IndexedVfunc1B8_UntilZero_t = unsafe extern "C" fn(obj: *mut c_void);
 pub type Vm_List_AppendChild_t = unsafe extern "C" fn(list: *mut c_void) -> *mut *mut c_void;
 pub type Vm_Node_Clear_t = unsafe extern "C" fn(unused: *mut c_void, node: *mut c_void) -> bool;
+pub type Vm_Node_RemoveAllChildren_t = unsafe extern "C" fn(node: *mut c_void) -> bool;
 pub type Vm_NotificationButton_BuildNameCommand_t =
     unsafe extern "C" fn(out: *mut c_void, src: *mut c_void, a3: *mut c_void, a4: *mut c_void) -> *mut c_void;
 pub type Vm_Raise_NodeEvent_WithArgPairs_t = unsafe extern "C" fn(
@@ -5926,6 +5942,26 @@ pub type Vm_Raise_NodeEvent_WithArgPairs_t = unsafe extern "C" fn(
     key2: *mut c_void,
     val2: *mut c_void,
 );
+pub type Vm_Register_TypeHandler_14437db80_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437e700_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437eb20_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437ef40_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437f220_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437f500_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437fb30_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_14437fe10_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_1443800f0_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
+pub type Vm_Register_TypeHandler_1443803d0_t =
+    unsafe extern "C" fn(registry: *mut c_void, context: *mut c_void) -> u64;
 pub type Vm_Release_FinanceTabNodes_t = unsafe extern "C" fn(self_: *mut c_void);
 pub type Vm_Release_Node_t = unsafe extern "C" fn(registry: *mut c_void, node: *mut c_void);
 pub type Vm_Release_PerkRowNodes_t = unsafe extern "C" fn(self_: *mut c_void);
@@ -11862,6 +11898,16 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_Format_BgStyleName: Binding = Binding {
+        id: "Game_Format_BgStyleName",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_Format_EmblemStyleName: Binding = Binding {
+        id: "Game_Format_EmblemStyleName",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_FormationLapPresentation_BuildTimeline: Binding = Binding {
         id: "Game_FormationLapPresentation_BuildTimeline",
         kind: "func",
@@ -14377,6 +14423,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_Scenarios_FindByName: Binding = Binding {
+        id: "Game_Scenarios_FindByName",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_SceneManagerSpawn_MergeScene: Binding = Binding {
         id: "Game_SceneManagerSpawn_MergeScene",
         kind: "func",
@@ -14669,6 +14720,11 @@ pub mod bindings {
     };
     pub const Game_StatEvent_SubscribeMessageHandlers: Binding = Binding {
         id: "Game_StatEvent_SubscribeMessageHandlers",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_StatEvent_SumTransactionAmountsBySide: Binding = Binding {
+        id: "Game_StatEvent_SumTransactionAmountsBySide",
         kind: "func",
         status: Status::Experimental,
     };
@@ -15374,6 +15430,11 @@ pub mod bindings {
     };
     pub const Game_VotingManager_SetStatus: Binding = Binding {
         id: "Game_VotingManager_SetStatus",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Game_WeekendSetup_ReadRowsThreeProperties: Binding = Binding {
+        id: "Game_WeekendSetup_ReadRowsThreeProperties",
         kind: "func",
         status: Status::Experimental,
     };
@@ -23392,6 +23453,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Vm_Invoke_IndexedVfunc1B8_UntilZero: Binding = Binding {
+        id: "Vm_Invoke_IndexedVfunc1B8_UntilZero",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Vm_List_AppendChild: Binding = Binding {
         id: "Vm_List_AppendChild",
         kind: "func",
@@ -23447,6 +23513,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Vm_Node_RemoveAllChildren: Binding = Binding {
+        id: "Vm_Node_RemoveAllChildren",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Vm_NotificationButton_BuildNameCommand: Binding = Binding {
         id: "Vm_NotificationButton_BuildNameCommand",
         kind: "func",
@@ -23459,6 +23530,56 @@ pub mod bindings {
     };
     pub const Vm_Register_CustomisationAndMenuViewModelTypes: Binding = Binding {
         id: "Vm_Register_CustomisationAndMenuViewModelTypes",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437db80: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437db80",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437e700: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437e700",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437eb20: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437eb20",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437ef40: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437ef40",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437f220: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437f220",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437f500: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437f500",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437fb30: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437fb30",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_14437fe10: Binding = Binding {
+        id: "Vm_Register_TypeHandler_14437fe10",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_1443800f0: Binding = Binding {
+        id: "Vm_Register_TypeHandler_1443800f0",
+        kind: "func",
+        status: Status::Experimental,
+    };
+    pub const Vm_Register_TypeHandler_1443803d0: Binding = Binding {
+        id: "Vm_Register_TypeHandler_1443803d0",
         kind: "func",
         status: Status::Experimental,
     };
