@@ -104,8 +104,6 @@ pub(crate) struct Side {
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
-    /// The copy can't take a track with an id of its own, so track addons need the Steam copy.
-    pub(crate) no_own_ids: bool,
     /// The installed addons whose tracks the copy can't take.
     pub(crate) needs_steam: Vec<String>,
     /// The newest career save, when it names tracks the copy can't load.
@@ -144,7 +142,6 @@ impl Side {
             core_problems: Vec::new(),
             careers: swofty_core::games::Careers::default(),
             addon_options: HashMap::new(),
-            no_own_ids: false,
             needs_steam: Vec::new(),
             unloadable: None,
             asides: Vec::new(),
@@ -189,12 +186,10 @@ impl Side {
         self.asides = launch.map(|l| l.careers_aside(root)).unwrap_or_default();
         match (launch, dir) {
             (Some(l), Some(dir)) => {
-                self.no_own_ids = l.own_ids_unavailable(&dir);
                 self.needs_steam = l.needs_steam_copy(root, &dir);
                 self.native_note = l.native_note(&dir);
             }
             _ => {
-                self.no_own_ids = false;
                 self.needs_steam.clear();
                 self.native_note = None;
             }

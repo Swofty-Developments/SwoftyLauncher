@@ -277,9 +277,12 @@ impl Shell {
         )
     }
 
-    /// A track addon of the side game on show when its copy can't take tracks of an id of their own.
+    /// An installed addon of the side game whose tracks have an id of their own, on a copy that can't take them.
+    /// The catalog doesn't say which tracks an addon has, so an addon not installed yet is not tagged.
     fn track_needs_steam(&self, a: &Addon) -> bool {
-        self.games.side().is_some_and(|s| s.no_own_ids) && a.kind.iter().any(|k| k == "track")
+        self.games
+            .side()
+            .is_some_and(|s| s.needs_steam.iter().any(|n| n == &a.id))
     }
 
     pub(super) fn browser_card(
