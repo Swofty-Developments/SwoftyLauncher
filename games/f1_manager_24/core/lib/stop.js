@@ -82,14 +82,16 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
         }), root);
     }
 
+    function blocks(advance, next, available) {
+        if (WEEKEND_ADVANCES.indexOf(advance) < 0)
+            return false;
+        return !!next && !available(next.id);
+    }
+
     function stopFor() {
         const advance = read(["Calendar", "NextEvent"], "advanceType");
-        if (WEEKEND_ADVANCES.indexOf(advance) < 0)
-            return null;
         const next = nextTrack();
-        if (!next || ctx.tracks.available(next.id))
-            return null;
-        return next;
+        return blocks(advance, next, (id) => ctx.tracks.available(id)) ? next : null;
     }
 
     function hook() {
@@ -140,4 +142,5 @@ define(["require", "exports", "./log", "./game"], function (require, exports, lo
     }
 
     exports.install = install;
+    exports.blocks = blocks;
 });
