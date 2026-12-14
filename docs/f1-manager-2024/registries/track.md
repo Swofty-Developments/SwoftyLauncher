@@ -1,11 +1,11 @@
 ---
 title: track
-description: A track record puts a custom track in one of F1 Manager 2024's slots - the free Sochi and Paul Ricard slots or a stock track's - built from a stock level with its own layout, name, laps, minimaps and art. The standard library builds the level, the race data, the database rows, the strings and the images.
+description: A track record adds a custom track at an id of its own, built from a stock level with its own layout, name, laps, minimaps and art. The standard library builds the level, the race data, the database rows, the strings and the images.
 ---
 
 # track
 
-A `track` record puts a custom track in a slot. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the slot's name, the race line, the slot's race data, its `Races_Tracks` and `Races_Templates` rows, its names in the game's own text and as `string` records, and the images for its art. The slot's past races with no results, such as the stock Sochi 2021 race, are taken out of `Races`.
+A `track` record adds a custom track at an id of its own, next to the game's 26 tracks. A track never takes a stock track's place. The launcher builds everything the game needs from it at **Play**, from your own copy of the game: the level of its `base` track under the track's own name, the race line, the track's race data, its `Races_Tracks` and `Races_Templates` rows, its names in the game's own text and as `string` records, and the images for its art.
 
 ```json [registry/track.json]
 {
@@ -14,7 +14,8 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
       "registry": "track",
       "key": "bahrain-reverse",
       "data": {
-        "slot": "sochi",
+        "slot": "new",
+        "id": 43,
         "base": "bahrain",
         "layout": "reverse",
         "name": "Bahrain Reverse",
@@ -50,12 +51,10 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 }
 ```
 
-`slot`, `base` and `name` are required. Every other field left out takes the base track's value, or the slot's own.
+`slot`, `base` and `name` are required, and `id` with `"slot": "new"`. Every other field left out takes the base track's value.
 
-- **`slot`**: the slot the track takes. `sochi` and `paul_ricard` are free. Any other track id replaces that track. `new` gives the track an id of its own. See [Slots](#slots).
-- **`id`**: with `"slot": "new"`, the track's own id: 27, or 29 to 127. Keep it the same in every version of the addon, since careers keep their races by it. Two tracks with one id are a conflict, like two tracks in one slot. An id from 29 up exists in the game only through Swofty Std native's `track.slots`, so the addon lists `track.slots` in its manifest's `native`.
-
-<!-- TODO(docs): "slot": "new" is the track lane's general path (tracks::Slot::new_id; 27 = ERaceTrack::COUNT, 29+ = ERaceTrack::Swofty<id>). tracks::NEW_SLOTS is on: track.slots is proven in game at id 29 (re's run 20261213-040524-re, proof/re/armed-20261213-040524/: Swofty29 raced 33 laps live at 16x with pit stops, a safety car, the podium and results). 27 has no box proof of its own. Swofty's own ids (notes/track.md): 29 and 30 cut layouts of Bahrain, 31-42 the ports in PORT.md's order. Say it works. -->
+- **`slot`**: `new`, which gives the track the id in `id`. A stock track's key (`sochi`, `paul_ricard`, `imola` and the rest) is refused: an addon that names one has to be updated. See [Ids](#ids).
+- **`id`**: the track's own id: 27, or 29 to 127. Keep it the same in every version of the addon, since careers keep their races by it. Two tracks with one id are a conflict. The game knows an id from 29 up only through Swofty Std native's [`track.slots`](/f1-manager-2024/std/native#track-slots), which the launcher arms for any build that has such a track: the addon needn't list it in `native`. Where the game's build can't take it, the track is [left out](#at-play) and **Play** goes on.
 - **`base`**: the stock track whose level the track is built from: scenery, cameras, crowds and lighting. Its race data, database row, weather and art are the defaults. No game file ships in the addon.
 - **`layout`**: the race line. `"base"`, the default, keeps the base track's. `"reverse"` drives it the other way round: start and finish, corners, braking, pit lane, DRS zones, sectors and grid. A path names a file in the addon: a `.json` [line file](#line-files), or a `RaceSimTrackComponent` export's bytes.
 - **`cameras`**: a `.json` [cameras file](#cameras-files) in the addon placing the race view's cameras on the track. Left out, the base track's cameras stay where they are, each on its stretch of the slot's line.
@@ -64,17 +63,17 @@ A `track` record puts a custom track in a slot. The launcher builds everything t
 - **`country`**, **`city`**: shown with the track (`TRACK_COUNTRY_<id>`, `TRACK_CITY_<id>`). Left out, the base track's show.
 - **`translations`**: the names in other languages, by the game's culture code: `de`, `es`, `es-MX`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`, `ru`, `tr`, `zh-Hans` or `zh-Hant`. Each takes `name`, `race_name`, `country` and `city`. A language or a name left out shows the English one.
 - **`laps`**: race laps, 1 to 200. **`length_km`**: the lap length the game shows.
-- **`calendar`**: puts the track in the calendar new careers start with, in the week of the stock race it `replaces`, such as `{ "replaces": "imola", "sprint": true }`. That race's template is turned off: the stock track stays in the game, out of the default calendar. `sprint` makes it a sprint weekend; the replaced race's format unless given. No race is ever added to the calendar. Without `calendar`, a track in a free slot gets a template that is turned off: it is in the database and not in the default calendar of new careers. A track in a stock track's slot keeps that track's week. Swofty's own track addons leave `calendar` out: the player puts a custom track into a career with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**. See [Racing a custom track](/f1-manager-2024/guide/tracks#racing-a-custom-track).
-- **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must be framed as the level's `MiniMapComponent` maps the world: with a `layout` line file, the slot's level gets a square of its own, turned as the base's, the AI line's `lap` centred across it and 8 % of its side from its top and longer sides (`tools/f1m-ue/minimap.py` draws the picture that way); other layouts keep the base's square.
-- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG. Each left out keeps the slot's own, but for `flag`, `thumbnail` and `header`. `loading` takes the place of the slot's own loading screen picture, cropped from its middle to 16:9 (3840x2160). At an id of its own the track gets a loading picture of its own, and the generated pak carries the game's `DefaultGame.ini` with the loading screen's list grown to that id; the stock entries stay as they are. While it does, a `DefaultGame.ini` in another pak (one in `~mods`, say) doesn't apply. `loading` isn't applied yet in the `sochi` slot, whose loading picture is the startup screen's too; the build warns.
+- **`calendar`**: `{ "sprint": true }` makes the track's weekend a sprint weekend. The track is never in the calendar new careers start with: the player adds it to a career as a round with the [DB Editor](/f1-manager-2024/guide/db-editor)'s **Calendar**, or puts it on a round with **Put in**. See [Racing a custom track](/f1-manager-2024/guide/tracks#racing-a-custom-track). `replaces` is refused, since a track never takes a stock race off the calendar.
+- **`minimap`**: SVGs for the game's track pictures, by variant. A variant left out uses the base track's when the layout keeps its shape. `minimap`, the race view's live map under the car dots, must be framed as the level's `MiniMapComponent` maps the world: with a `layout` line file, the track's level gets a square of its own, turned as the base's, the AI line's `lap` centred across it and 8 % of its side from its top and longer sides (`tools/f1m-ue/minimap.py` draws the picture that way); other layouts keep the base's square. A picture drawn in another frame is one log line at **Play**, and the track stays with the picture as drawn: the car dots then sit off the line.
+- **`art`**: `thumbnail` for the track banners, `header` for the large circuit-screen backgrounds, `loading` for the screen shown while the track loads, `flag` for its flag. PNG or SVG; `loading` takes PNG, cropped from its middle to 16:9 (3840x2160). The track gets a loading picture of its own, and the generated pak carries the game's `DefaultGame.ini` with the loading screen's list grown to that id; the stock entries stay as they are. While it does, a `DefaultGame.ini` in another pak (one in `~mods`, say) doesn't apply. Left out, `loading` shows none of its own.
 - The flag in game is `art.flag`. Without it, it is the stock flag of `country` when a stock track has one (`Bahrain`, `Japan`, `United States`, `USA`, `Great Britain`, `UK`, `UAE`, ...), else the `base` track's flag.
-- The banner and background photos in game are `art.thumbnail` and `art.header`. Without them, they are the `base` track's stock photos, so a track in the Paul Ricard slot doesn't show Paul Ricard. A track with `levels` keeps the slot's own, and at an id of its own, which has none, shows no photo. An outline with no `minimap` SVG and no base of the same shape (a `base` or `reverse` layout without `levels`) is the slot's own, and empty at an id of its own.
-- A track in the `sochi` or `paul_ricard` slot, or at an id of its own, shows the sun or the moon in its weather as its `base` track does, and the base track's country on Home's race preparation tile.
+- The banner and background photos in game are `art.thumbnail` and `art.header`. Without them, they are the `base` track's stock photos. A track with `levels` shows no photo of its own. An outline with no `minimap` SVG is the `base` track's when the layout keeps its shape (a `base` or `reverse` layout without `levels`), else empty.
+- A track shows the sun or the moon in its weather as its `base` track does, and the base track's country on Home's race preparation tile.
 - The circuit card on **Race Targets** and the car performance screen shows the track's `name`, where the game names a track by its country.
-- A track at an id of its own plays the `base` track's race intro and cinematics. With `levels` it plays none, since they are filmed in the base track's scenery, and goes from the weekend straight to the race.
-- **`levels`**: scenery the addon brings as cooked levels (an F1 Manager 2024 / Unreal 5.1 IoStore cook) in its `paks/` folder, such as `{ "add": ["/Game/SwoftyTracks/Jerez/Lvl_Jerez"] }`. The slot's level streams them in place of the base track's scenery. It keeps the base's lighting levels unless `keep` lists other parts of package names (`[]` keeps none); the base's full-screen map goes, since it draws the base track's outline. A package name is `/Game` followed by segments of letters, digits, `_` and `-` joined by single slashes. When no container in `paks/` holds an added level, the build warns and the slot keeps the base's scenery. A different circuit's scenery needs its own race line too: `layout` naming a `.json` line file. Only the bases built as a World Composition take `levels`: `bahrain`, `jeddah`, `marina_bay`, `yas_marina`, `vegas` and `qatar`. The other stock levels are World Partitions, and a track with `levels` on one of them is left out with a warning.
-- **`time_of_day`**: when the slot's sessions run. The sky follows their start times and the floodlights their night flags. `"day"` runs them all in daylight: a base raced at night gets Suzuka's start times (practice from 11:30, the race at 14:00), a base raced by day keeps its own. `"night"` keeps the base track's night sessions and times, and on a base raced by day it runs practice 2, qualifying and the race at night at Bahrain's times. Left out, the sessions run when the base track's do. Every World Composition base is raced at night, so a track with `levels` usually wants `"day"`.
-- **`db`**: more `Races_Tracks` columns of the slot's row, by name, over the base track's values.
+- A track plays the `base` track's race intro and cinematics. With `levels` it plays none, since they are filmed in the base track's scenery, and goes from the weekend straight to the race.
+- **`levels`**: scenery the addon brings as cooked levels (an F1 Manager 2024 / Unreal 5.1 IoStore cook) in its `paks/` folder, such as `{ "add": ["/Game/SwoftyTracks/Jerez/Lvl_Jerez"] }`. The track's level streams them in place of the base track's scenery. It keeps the base's lighting levels unless `keep` lists other parts of package names (`[]` keeps none); the base's full-screen map goes, since it draws the base track's outline. A package name is `/Game` followed by segments of letters, digits, `_` and `-` joined by single slashes. When no container in `paks/` holds an added level, the build warns and the slot keeps the base's scenery. A different circuit's scenery needs its own race line too: `layout` naming a `.json` line file. Only the bases built as a World Composition take `levels`: `bahrain`, `jeddah`, `marina_bay`, `yas_marina`, `vegas` and `qatar`. The other stock levels are World Partitions, and a track with `levels` on one of them is left out with a warning.
+- **`time_of_day`**: when the track's sessions run. The sky follows their start times and the floodlights their night flags. `"day"` runs them all in daylight: a base raced at night gets Suzuka's start times (practice from 11:30, the race at 14:00), a base raced by day keeps its own. `"night"` keeps the base track's night sessions and times, and on a base raced by day it runs practice 2, qualifying and the race at night at Bahrain's times. Left out, the sessions run when the base track's do. Every World Composition base is raced at night, so a track with `levels` usually wants `"day"`.
+- **`db`**: more `Races_Tracks` columns of the track's row, by name, over the base track's values.
 - Paths are from the addon's folder.
 
 <!-- TODO(docs): from the track lane's schema (games/f1_manager_24/std/schemas/track.json, 7b01fddf7; translations 647ef6404) and its build (tracks/mod.rs, 165ce988f; past races f33924298; FirstRace from the base 18f5a836d; game text tracks/strings.rs 647ef6404 and db9c51572, English and the player's language: Steam's, else GameUserSettings.ini [Internationalization] Culture or Language, bff17586d). Calendar rule from the lead (2026-12-12): the applier never adds a race (the 25th-race crash, notes/track.md). swofty's decision (2026-12-13): our track addons take their own slot with no `calendar`, and players swap tracks into a career with the DB Editor (Bahrain Reverse 0.1.4, Saudi Reverse 0.1.1). In game: track run 20261212-115811-track, proof/track/06-15 (a new career races Bahrain Reverse as round 1 on the reversed layout, from Saved/Paks). That run's leftovers have fixes in code, not yet proven: the calendar panel and mail's stock Sochi strings (Volta.locres), the bottom bar's flag and countdown (uicore b44bfb4c5 holds each view's app until the records apply), First Grand Prix 2014 (Sochi's; 18f5a836d). Flag order from uicore core/std/images.js (06aec5a48). The build lines are from the code: replace them with a box build's. -->
@@ -91,20 +90,27 @@ The build log names each track it builds, and the game's text it changes:
 
 ```text
 track names in en; a language switch takes effect at the next Play
-track: twilight.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the sochi slot, built from bahrain (driven the other way)
+track: twilight.f1m-bahrain-reverse/bahrain-reverse "Bahrain Reverse" in the new_43 slot, built from bahrain (driven the other way)
 files: F1Manager24/Content/Localization/Volta/en/Volta.locres
 ```
 
 The names go into the game's own text in English and in the game's language: the one picked for it in Steam, else the one in the game's own settings. The inbox, the calendar and the screens drawn before Swofty Std starts read that text. After a language change, press **Play** again. When the game's text can't be changed, the build warns, and those places show the slot's stock names:
 
 ```text
-track names: the game's own text keeps its names, so its mails and some screens show the slots' stock names: <error>
+track names: the game's own text keeps its names, so its mails and some screens show the stock names: <error>
 ```
 
-A track that can't be built is left out with a warning, and the slot keeps the game's own:
+A track that can't be built is left out with a warning, and the game keeps its own:
 
 ```text
-yourname.tracks: registry/track.json: track imola-classic is left out: calendar.replaces "sochi" is not a race in the stock calendar
+yourname.tracks: registry/track.json: track imola-classic is left out: calendar.replaces would take a stock race off the calendar, which a track no longer does
+yourname.tracks: registry/track.json: track sochi-night is left out: this track needs an update: it takes the game's own sochi slot, and a track only adds a track of its own id now
+```
+
+On a copy whose game build can't take an id of its own (Swofty Std native isn't installed, the build's `track.slots` isn't available, or the community multiplayer mod is in the game folder), the build leaves those tracks out with one log line and **Play** goes on:
+
+```text
+tracks left out, not available on this game build: Jerez (pajko.f1m-jerez, id 36): <why>
 ```
 
 A track with `levels` gets a second line:
@@ -130,12 +136,6 @@ A track with `art.loading` says so, and at an id of its own names its place in t
 ```text
 track: yourname.tracks/imola-night shows art/loading.png while it loads
 track: swofty.f1m-hanoi/hanoi shows art/loading.png while it loads (the loading screen's picture 31)
-```
-
-In the `sochi` slot it builds with a warning instead:
-
-```text
-yourname.tracks: registry/track.json: track sochi-night: the sochi slot shows the game's generic loading picture, which the startup screen shares, so art/loading.png isn't applied
 ```
 
 ## Line files
@@ -172,7 +172,7 @@ yourname.tracks: registry/track.json: track jerez is left out: layout/jerez.json
 The build line names the file:
 
 ```text
-track: yourname.tracks/jerez "Jerez" in the new_31 slot, built from bahrain (the line in layout/jerez.json)
+track: yourname.tracks/jerez "Jerez" in the new_60 slot, built from bahrain (the line in layout/jerez.json)
 ```
 
 <!-- TODO(docs): from the track lane's generator (tracks/generate.rs: Splice, Cut, AiLine, from_ai, number_turns, fits) and schema (games/f1_manager_24/std/schemas/track.json layout), feat 3fa07fbff: runoff and the barriers left out 04d04eed0, from_shape 68922c3e9, corners cadac4e13 (port-prod-1). The Jerez gate (track run 055220, port-prod-2's Jerez line file with runoff from tools/f1m-ue walls.py, plain generator, cadac4e13's CLI) raced 33 laps at 16x with no DNF; the lead calls generated lines race-ready. from_shape and corners have no race of their own. The cuts form (`{ "cuts": [{ "from", "via", "to" }], "pit_exit" }`, a layout on the base's own roads; error `cut 2 overlaps another`) is held out of the page: two cut layouts of Bahrain (ids 29, 30) hung at weekend load (GameThread spin) in track's runs 061211 and 065227. The lead first suspected fewer corners than the base (a cut layout 10, Bahrain 15). The minimap bullet's framing covers a cuts file's line too (port-prod-1 a4a28c912: "the lap (an AI line's `lap`, or the line a file of `cuts` builds)"). Port-ue found the cause in ecb354b3e: the base's cameras pointed past the cut line's nodes (the cut layouts' hang), and the build now maps them onto the slot's line and refuses a level that still points past it. Put the cuts back in both places once a cut layout is proven in game with ecb354b3e. Coordinates in the examples are made up. tools/f1m-ue/line.py writes AI line files from a converted track (--walls for runoff): document it if it becomes an author tool. -->
@@ -207,7 +207,7 @@ Jerez's file has 17 `main`, 17 `optional`, 8 `statics`, 6 `pit` and 9 `helicams`
 
 `tools/f1m-ue/cameras.py <cameras export> <line.json> <out.json>` makes one from a port's F1 25 camera export.
 
-Without a cameras file, each of the base's cameras keeps its place, and its stretch of the line moves onto the slot's line: by place on the base's own scenery, by share of the lap under scenery of the addon's own (`levels.add`).
+Without a cameras file, each of the base's cameras keeps its place, and its stretch of the line moves onto the track's line: by place on the base's own scenery, by share of the lap under scenery of the addon's own (`levels.add`).
 
 The game hangs loading a weekend whose cameras point past the race line's nodes, so the build checks every level it changes and leaves such a track out:
 
@@ -226,18 +226,31 @@ A track with `levels` has no map view yet: at 16x, and with the camera toggle, t
 
 <!-- TODO(docs): from port-ue's ecb354b3e (tracks/cameras.rs: Cameras, Shot, Stretch, Helicam, problem, place, check, Rule::Position/Share; tracks/mod.rs cameras_file and level(); schema `cameras`), in feat at 3227bf06d. Proven in game on Jerez (port-ue). The map view note is port-ue's. The main shot jer_rc_020 and the counts are Jerez's real file (port-ue, cameras/jerez.cameras.json from cameras.py); the other shots in the example are made up. The refusal is what a cut layout of Bahrain (72 lap + 17 pit nodes) would print unmapped: stock Bahrain has 108 lap + 17 pit, C1 covers 106..1 through the finish line and the pit cameras sit on 109..123; the mapping makes it build. -->
 
-## Slots
+## Ids
 
-| Slot | TrackID | Slot | TrackID |
+A track's `id` is its own: 27, or 29 to 127. Ids 28 and below 27 are the game's. The published track addons use these:
+
+```text
+31  Autopolis            32  Sokol               33  Delhi (Buddh)
+34  Hanoi                35  Hockenheim          36  Jerez
+37  Korea (Yeongam)      38  Nürburgring         39  Sepang
+40  Fuji Speedway        41  Adelaide            42  Anderstorp
+43  Bahrain Reverse      44  Saudi Arabia Reverse
+```
+
+Pick an id no published addon uses, and keep it. A track races next to the full stock calendar and is in the track picker of **Create a Season**. Two `track` records with one id are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order. The track left out isn't in the game.
+
+`base` is a stock track with a level, by key. Stock tracks have these ids:
+
+| Track | TrackID | Track | TrackID |
 |---|---|---|---|
 | `albert_park` | 1 | `marina_bay` | 15 |
-| `bahrain` | 2 | `sochi` | 16, free |
-| `shanghai` | 3 | `suzuka` | 17 |
-| `baku` | 4 | `hermanos_rodriguez` | 18 |
-| `barcelona` | 5 | `circuit_of_the_americas` | 19 |
-| `monaco` | 6 | `interlagos` | 20 |
-| `montreal` | 7 | `yas_marina` | 21 |
-| `paul_ricard` | 8, free | `miami` | 22 |
+| `bahrain` | 2 | `suzuka` | 17 |
+| `shanghai` | 3 | `hermanos_rodriguez` | 18 |
+| `baku` | 4 | `circuit_of_the_americas` | 19 |
+| `barcelona` | 5 | `interlagos` | 20 |
+| `monaco` | 6 | `yas_marina` | 21 |
+| `montreal` | 7 | `miami` | 22 |
 | `red_bull_ring` | 9 | `zandvoort` | 23 |
 | `silverstone` | 10 | `imola` | 24 |
 | `jeddah` | 11 | `vegas` | 25 |
@@ -245,11 +258,7 @@ A track with `levels` has no map view yet: at 16x, and with the camera toggle, t
 | `spa_francorchamps` | 13 | | |
 | `monza` | 14 | | |
 
-`sochi` and `paul_ricard` have a database row and no level. A track there races next to the full stock calendar, and Swofty Std adds it to the track picker of **Create a Season**. A track in any other slot replaces that stock track while its addon is on. `sochi` and `paul_ricard` can't be a `base`.
-
-With `"slot": "new"`, a track takes an id of its own instead: 27, or 29 to 127. It races next to the full stock calendar, as the free slots do. The game knows an id from 29 up only through the native capability [`track.slots`](/f1-manager-2024/std/native#track-slots), so such an addon lists `"native": ["track.slots"]`.
-
-One track goes in each slot. Two `track` records on one slot are a [conflict](/f1-manager-2024/std/conflicts): the player's pick, else the higher `priority`, else the later addon in load order. Give a track its own slot: the track left out isn't in the game at all.
+`sochi` (16) and `paul_ricard` (8) have a database row and no level: they can't be a `base`.
 
 ## Changing a track
 
