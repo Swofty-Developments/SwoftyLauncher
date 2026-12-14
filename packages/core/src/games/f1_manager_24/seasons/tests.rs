@@ -1028,7 +1028,9 @@ fn historical_lineup_pairs_the_new_drivers_without_losing_engineer_history() {
             .prepare("SELECT * FROM Staff_RaceEngineerDriverAssignments ORDER BY DriverID")
             .unwrap();
         let pairs: Vec<[i64; 5]> = rows
-            .query_map([], |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
+            .query_map([], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])
+            })
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
