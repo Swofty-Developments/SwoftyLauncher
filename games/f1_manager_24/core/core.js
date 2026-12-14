@@ -22,6 +22,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         TrackUtil: "project/utils/TrackUtil",
         TeamLogoConfig: "project/utils/TeamLogoConfig",
         Color: "common/lib/color",
+        CharacterImage: "project/components/CharacterImage",
     };
     const LATE_MODULES = {
         DataStore: "common/core/DataStore",
@@ -882,6 +883,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         images.setGate((id) => tracks.allowed(id));
         tracks.installTrackUtil(modules.TrackUtil);
         images.installTeams(modules.TeamLogoConfig);
+        images.installStaff(modules.CharacterImage);
         for (const rec of r.image)
             own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
         let anyBase = false;

@@ -142,6 +142,33 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         wrap(TeamLogoConfig, "getLargeIconURLForFTeam", (id) => "team." + id + ".logo-large", true);
     }
 
+    function installStaff(CharacterImage) {
+        const proto = CharacterImage && CharacterImage.CharacterImage && CharacterImage.CharacterImage.prototype;
+        const original = proto && proto.render;
+        if (typeof original !== "function" || original.__swoftyStaff)
+            return false;
+        const wrapped = function (props, state, context) {
+            if (images.size && props && props.staffId !== undefined && props.staffId !== null && props.staffId !== -1) {
+                try {
+                    const face = find("staff." + props.staffId + ".face");
+                    const body = find("staff." + props.staffId + ".body");
+                    if (face || body) {
+                        state = Object.assign({}, state);
+                        if (face)
+                            state.faceImage = texture(face);
+                        if (body)
+                            state.bodyImage = texture(body);
+                    }
+                }
+                catch (e) { }
+            }
+            return original.call(this, props, state, context);
+        };
+        wrapped.__swoftyStaff = true;
+        proto.render = wrapped;
+        return true;
+    }
+
     function set(key, url, owner) {
         if (typeof key !== "string" || !key || typeof url !== "string" || !url) {
             log.core.warn("image record " + key + " from " + owner + " has no file");
@@ -179,6 +206,7 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
     exports.VARIANTS = VARIANTS;
     exports.installTracks = installTracks;
     exports.installTeams = installTeams;
+    exports.installStaff = installStaff;
     exports.set = set;
     exports.flagFrom = flagFrom;
     exports.photosFrom = photosFrom;

@@ -18,6 +18,8 @@ An [`image`](/f1-manager-2024/registries/image) record names a game image by its
 | `team.<team>.logo-small` | the team's small logo |
 | `team.<team>.logo` | the team's logo |
 | `team.<team>.logo-large` | the team's large logo |
+| `staff.<staff>.face` | the face photo of the staff member with that StaffID, wherever the game draws it |
+| `staff.<staff>.body` | the body photo of the staff member with that StaffID |
 
 The minimap variants: `small-light`, `small-dark`, `medium`, `large`, `large-dark`, `minimap`, `sectors`, `speed` and `background`.
 

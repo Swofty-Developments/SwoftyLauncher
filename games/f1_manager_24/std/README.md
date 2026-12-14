@@ -166,6 +166,7 @@ Colombia; any other Spanish-speaking Latin American country is matched too if th
 | `track.<id>.flag` | The country flag |
 | `track.<id>.scenario`, `track.<id>.scenario-deluxe` | The scenario mode artwork |
 | `team.<id>.logo-small`, `team.<id>.logo`, `team.<id>.logo-large` | The team logo at its three sizes |
+| `staff.<StaffID>.face`, `staff.<StaffID>.body` | The face or body photo of one staff member, in every component that draws it (driver cards, standings, the inbox) |
 
 ### Fonts
 

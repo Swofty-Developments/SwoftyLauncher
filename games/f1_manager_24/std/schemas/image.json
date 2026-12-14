@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://swofty.net/schemas/f1_manager_24/std/1/image.json",
   "title": "image record data",
-  "description": "Replaces a game image by its image key (the record key, for example track.16.banner or team.3.logo). file is relative to the addon's folder ui/swofty/addons/<id>/.",
+  "description": "Replaces a game image by its image key (the record key, for example track.16.banner, team.3.logo, staff.254.face or staff.254.body; staff images replace the face or body of that StaffID everywhere the game draws it). file is relative to the addon's folder ui/swofty/addons/<id>/.",
   "type": "object",
   "required": [
     "file"
