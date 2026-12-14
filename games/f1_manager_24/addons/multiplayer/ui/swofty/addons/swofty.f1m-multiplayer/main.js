@@ -35,18 +35,6 @@ define([], function () {
         return names[id] || "Team " + id;
     }
 
-    function loadRow(room) {
-        if (room.team === null || room.team === undefined)
-            return "the newest row";
-        return "the newest " + teamName(room, room.team) + " row";
-    }
-
-    function slotName(room) {
-        var slot = room.slot || "";
-        var parts = slot.split(/[\\/]/);
-        return parts[parts.length - 1] || "its slot";
-    }
-
     function linkText(link) {
         if (!link)
             return "";
@@ -352,6 +340,8 @@ define([], function () {
     }
 
     var CHAT_SHOWN = 20;
+    var MOMENT_MS = 3500;
+    var TEAM_LOGO_MODULE = "project/components/TeamLogo";
 
     function chatAgo(at, now) {
         if (!at)
@@ -391,6 +381,10 @@ define([], function () {
             escape: function () { heldUntil = now() + ESCAPE_HOLD_MS; },
             blocks: function (isCancel, editing) { return !!isCancel && (editing || now() < heldUntil); },
         };
+    }
+
+    function isEscape(e) {
+        return !!e && (e.keyCode === 27 || e.key === "Escape" || e.key === "Esc");
     }
 
     function chatBody(text) {
@@ -480,14 +474,31 @@ define([], function () {
 
         RoomChat.prototype.editing = function () {
             var el = typeof document !== "undefined" ? document.activeElement : null;
-            return !!(el && this.sendBox && this.sendBox.contains && this.sendBox.contains(el));
+            return !!this.focused || !!(el && this.sendBox && this.sendBox.contains && this.sendBox.contains(el));
         };
 
-        RoomChat.prototype.cancelTyping = function () {
+        RoomChat.prototype.leaveField = function () {
             var el = typeof document !== "undefined" ? document.activeElement : null;
-            this.setState({ text: "" });
+            this.focused = false;
             if (el && this.sendBox && this.sendBox.contains && this.sendBox.contains(el) && typeof el.blur === "function")
                 el.blur();
+        };
+
+        RoomChat.prototype.attachBox = function (el) {
+            var self = this;
+            if (el === self.sendBox)
+                return;
+            if (self.sendBox && self.sendBox.removeEventListener) {
+                self.sendBox.removeEventListener("focusin", self.onFocusIn, true);
+                self.sendBox.removeEventListener("focusout", self.onFocusOut, true);
+            }
+            self.sendBox = el;
+            if (el && el.addEventListener) {
+                self.onFocusIn = function () { self.focused = true; };
+                self.onFocusOut = function () { self.focused = false; };
+                el.addEventListener("focusin", self.onFocusIn, true);
+                el.addEventListener("focusout", self.onFocusOut, true);
+            }
         };
 
         RoomChat.prototype.guardEscape = function () {
@@ -495,12 +506,12 @@ define([], function () {
             if (!sendOn || typeof window === "undefined" || !window.addEventListener)
                 return;
             self.onKey = function (e) {
-                if (e.keyCode !== 27 || !self.editing())
+                if (!isEscape(e) || !self.editing())
                     return;
                 self.guard.escape();
                 e.stopImmediatePropagation();
                 e.preventDefault();
-                self.cancelTyping();
+                self.leaveField();
             };
             window.addEventListener("keydown", self.onKey, true);
             if (!std.game || typeof std.game.require !== "function")
@@ -513,19 +524,20 @@ define([], function () {
                 self.block = function (e) { return self.guard.blocks(e && e.inputName === cancel, self.editing()); };
                 input.onShouldBlockInput.add(self.block);
                 self.input = input;
+                self.setState({ guarded: true });
             }, function () { return null; });
         };
 
         RoomChat.prototype.componentDidMount = function () {
             var self = this;
+            self.timer = setTimeout(function () { return null; }, 0);
+            self.guardEscape();
             if (sendOn && std.game && typeof std.game.require === "function") {
                 std.game.require(INPUT_FIELD).then(function (m) {
                     if (self.timer !== null && m && m.InputField)
                         self.setState({ field: m.InputField });
                 }, function () { return null; });
             }
-            self.timer = setTimeout(function () { return null; }, 0);
-            self.guardEscape();
             self.poll();
         };
 
@@ -536,6 +548,7 @@ define([], function () {
                 window.removeEventListener("keydown", this.onKey, true);
             if (this.input && this.block)
                 this.input.onShouldBlockInput.remove(this.block);
+            this.attachBox(null);
         };
 
         RoomChat.prototype.componentDidUpdate = function () {
@@ -596,7 +609,7 @@ define([], function () {
                     state.unread + " new " + (state.unread === 1 ? "line" : "lines")) : null,
                 state.sendError ? h("div", { className: "f1m-mp-error" }, state.sendError) : null,
                 state.said ? h("div", { className: "f1m-mp-error" }, state.said) : null,
-                state.field && sendOn ? h("div", { className: "f1m-mp-chat-send", ref: function (el) { self.sendBox = el; } },
+                state.field && state.guarded && sendOn ? h("div", { className: "f1m-mp-chat-send", ref: function (el) { self.attachBox(el); } },
                     h(state.field, {
                         rootClassName: "f1m-mp-chat-field",
                         text: state.text,
@@ -624,6 +637,12 @@ define([], function () {
         self.continued = 0;
         self.notices = [];
         self.shown = {};
+        self.picked = {};
+        self.moment = null;
+        self.dayDate = null;
+        self.orderNote = null;
+        self.teamModule = null;
+        self.toastSeen = {};
         self.socket = std.native && std.native.plugin ? std.native.plugin(PLUGIN) : null;
         if (self.socket) {
             self.socket.on("state", function (doc) { self.take(doc, true); });
@@ -663,6 +682,7 @@ define([], function () {
         this.doc = doc;
         this.docAt = Date.now();
         this.error = doc.error || null;
+        this.noteDay(doc.live);
         if (pushed)
             this.pushed = Date.now();
         var list = doc.live && Array.isArray(doc.live.notices) ? doc.live.notices : [];
@@ -670,9 +690,60 @@ define([], function () {
             this.notice(list[i]);
     };
 
+    Client.prototype.noteDay = function (live) {
+        var day = live && live.day;
+        if (!day || !day.date)
+            return;
+        if (this.dayDate && this.dayDate !== day.date)
+            this.moment = { date: day.date, at: Date.now() };
+        this.dayDate = day.date;
+    };
+
+    Client.prototype.note = function (text) {
+        this.orderNote = text;
+        return Promise.resolve(false);
+    };
+
+    Client.prototype.myCars = function () {
+        var ds = this.std.game && this.std.game.data;
+        if (!ds || typeof ds.get !== "function")
+            return [];
+        var out = [];
+        ["PlayerCar1", "PlayerCar2"].forEach(function (key) {
+            var ctx = ["RaceSim", key];
+            var index = ds.get(ctx, "index", null);
+            if (typeof index !== "number")
+                return;
+            out.push({
+                car: index,
+                driver: String(ds.get(ctx, "driverCode", "") || ""),
+                laps: ds.get(ctx, "lapsWithFuelLoad", null),
+                usage: ds.get(ctx, "estimatedFuelUsagePerLap", null),
+            });
+        });
+        return out;
+    };
+
+    Client.prototype.order = function (car, command, args) {
+        var self = this;
+        var native = self.std.native;
+        if (!native || typeof native.call !== "function") {
+            self.orderNote = "The game's native side isn't running, so the order can't be sent.";
+            return Promise.resolve(false);
+        }
+        return native.call("race.control", "command", { car: car, command: command, args: args || {} }).then(function (r) {
+            var ok = !!(r && r.status === "ok");
+            self.orderNote = ok ? null : ((r && r.reason) || "The game refused the order.");
+            if (ok && args && args.value !== undefined)
+                self.picked[car + ":" + command] = args.value;
+            return ok;
+        });
+    };
+
     Client.prototype.notice = function (n) {
         if (!n || !n.id || this.notices.some(function (x) { return x.id === n.id; }))
             return;
+        TOASTS.show({ id: "notice-" + n.id, kind: NOTICE_KIND[n.kind] || "info", body: String(n.text || ""), ttl_ms: 8000 });
         this.notices.unshift({ id: n.id, kind: n.kind || "info", text: String(n.text || ""), at: seconds(n.at), seen: Date.now() });
         this.notices.sort(function (a, b) { return b.at - a.at; });
         if (this.notices.length > 20)
@@ -792,37 +863,9 @@ define([], function () {
         }, label);
     }
 
-    function dayLine(c) {
-        var live = c.live();
-        var day = live && live.day;
-        if (!day)
-            return null;
-        if (day.advancing)
-            return "Advancing" + (day.next ? " to " + day.next : " the day") + "...";
-        var me = c.me();
-        var others = c.waitingFor().filter(function (m) { return !me || m.id !== me.id; }).map(function (m) { return m.name; });
-        if (me && !me.ready)
-            return others.length ? "Press Continue when you're done. Also waiting for " + names(others) + "." : "Press Continue when you're done: everyone else is ready.";
-        if (others.length)
-            return "Ready. Waiting for " + names(others) + ".";
-        return "Everyone is ready: the host's game goes on" + (day.next ? " to " + day.next : "") + ".";
-    }
-
     function nameOf(live, id) {
         var m = (live.members || []).filter(function (x) { return x.id === id; })[0];
         return m ? m.name : id;
-    }
-
-    function modeLine(live) {
-        if (!live)
-            return null;
-        if (live.phase === 2)
-            return "Live: days and race weekends together.";
-        var f = live.fallback;
-        var missing = f && Array.isArray(f.missing) ? f.missing.map(function (m) {
-            return m.capability + " on " + nameOf(live, m.member) + "'s game (" + m.why + ")";
-        }) : [];
-        return "Save sync only" + (f && f.reason ? ": " + f.reason.replace(/\.+$/, "") : "") + (missing.length ? ". Missing: " + missing.join("; ") : "") + ".";
     }
 
     function gateSeat(live, m, hostSees) {
@@ -840,25 +883,75 @@ define([], function () {
         return null;
     }
 
-    function memberRow(h, room, live, m) {
+    var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var TYRES = [{ v: 2, label: "SOFT" }, { v: 1, label: "MEDIUM" }, { v: 0, label: "HARD" }, { v: 3, label: "INTER" }, { v: 4, label: "WET" }];
+    var ERS = [{ v: 0, label: "NEUTRAL" }, { v: 1, label: "HARVEST" }, { v: 2, label: "BOOST" }, { v: 3, label: "TOP UP" }];
+    var PACE = [{ v: 0, label: "ATTACK" }, { v: 1, label: "AGGRESSIVE" }, { v: 2, label: "STANDARD" }, { v: 3, label: "LIGHT" }, { v: 4, label: "CONSERVE" }];
+    var DEFEND = [{ v: 0, label: "HOLD BEHIND" }, { v: 1, label: "NEUTRAL" }, { v: 2, label: "RACING LINE" }];
+    var ATTACK = [{ v: 0, label: "HIGH RISK" }, { v: 1, label: "MEDIUM" }, { v: 2, label: "LOW RISK" }];
+
+    function dayLabel(date) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ""));
+        if (!m)
+            return String(date || "");
+        return Number(m[3]) + " " + MONTHS[Number(m[2]) - 1] + " " + m[1];
+    }
+
+    function secsLeft(c, s) {
+        return Math.max(0, Math.round(s - (Date.now() - (c.docAt || Date.now())) / 1000));
+    }
+
+    function logo(h, c, m) {
+        if (!c.teamModule || typeof m.team !== "number")
+            return h("span", { className: "f1m-mp-logo-none" });
+        return h(c.teamModule.TeamLogoSmall, { team: m.team, rootClassName: "f1m-mp-logo" });
+    }
+
+    function playerState(live, m) {
+        if (m.spectator)
+            return { text: "SPECTATING", badge: "f1m-mp-badge-off" };
+        if (!m.connected)
+            return { text: "AWAY", badge: "f1m-mp-badge-off" };
+        if (m.blocked)
+            return { text: "BLOCKED", badge: "f1m-mp-badge-blocked" };
+        if (m.live && Array.isArray(m.live.missing) && m.live.missing.length)
+            return { text: "GAME NOT READY", badge: "f1m-mp-badge-blocked" };
+        if (live.day && live.day.advancing)
+            return { text: "SYNCING", badge: "f1m-mp-badge-sync" };
+        if (m.ready)
+            return { text: "READY", badge: "f1m-mp-badge-ready" };
+        return { text: "WORKING", badge: "f1m-mp-badge-wait" };
+    }
+
+    function playerRow(h, c, room, live, m) {
+        var st = playerState(live, m);
         var hostSees = (live.members || []).some(function (x) { return x.id === live.me && x.host; });
-        var state = !m.connected ? "OFFLINE" : m.blocked ? "BLOCKED" : (m.host && !hostSees ? null : (m.ready ? "READY" : "NOT READY"));
-        var badge = !m.connected ? "f1m-mp-badge-off" : m.blocked ? "f1m-mp-badge-blocked" : m.ready ? "f1m-mp-badge-ready" : "f1m-mp-badge-wait";
         if (m.connected && !m.blocked && live.race && live.race.gate) {
             var seat = gateSeat(live, m, hostSees);
-            state = seat ? seat.text : null;
-            badge = seat ? seat.badge : badge;
+            if (seat)
+                st = seat;
         }
-        var row = h("div", { className: "f1m-mp-seat" },
+        var row = h("div", { className: "f1m-mp-seat" + (m.id === live.me ? " f1m-mp-seat-me" : "") },
+            h("span", { className: "f1m-mp-swatch", style: typeof m.team === "number" ? { backgroundColor: "var(--team" + m.team + ")" } : null }),
+            logo(h, c, m),
             h("span", { className: "f1m-mp-seat-name" }, m.name),
             m.host ? h("span", { className: "f1m-mp-badge" }, "HOST") : null,
             m.id === live.me ? h("span", { className: "f1m-mp-badge" }, "YOU") : null,
             h("span", { className: "f1m-mp-seat-team" }, teamName(room, m.team)),
-            state ? h("span", { className: "f1m-mp-badge " + badge }, state) : null,
+            h("span", { className: "f1m-mp-badge " + st.badge }, st.text),
             m.connected && typeof m.ping_ms === "number" && m.id !== live.me ? h("span", { className: "f1m-mp-ping" }, m.ping_ms + " ms") : null);
         if (!m.blocked || typeof m.blocked !== "string")
             return row;
         return h("div", null, row, h("div", { className: "f1m-mp-blocked" }, m.blocked));
+    }
+
+    function playersPanel(h, c, room, live) {
+        var day = live.day;
+        return h("div", { className: "f1m-mp-players" },
+            h("div", { className: "f1m-mp-panel-head" },
+                h("span", { className: "f1m-mp-code-label" }, "PLAYERS"),
+                day ? h("span", { className: "f1m-mp-day" }, "Day " + dayLabel(day.date)) : null),
+            h("div", { className: "f1m-mp-seats" }, (live.members || []).map(function (m) { return playerRow(h, c, room, live, m); })));
     }
 
     function gateLeft(c, gate) {
@@ -898,7 +991,7 @@ define([], function () {
         var parts = Array.isArray(gate.parts) ? gate.parts : [];
         var without = Array.isArray(gate.can_start_without) ? gate.can_start_without : [];
         var held = parts.map(function (p) { return p.member; }).filter(function (id, i, all) { return id !== live.me && all.indexOf(id) === i && without.indexOf(id) < 0; });
-        var rows = [h("div", { className: "f1m-mp-status" }, gateLine(c, live))];
+        var rows = [h("div", { className: "f1m-mp-gate-title" }, "SESSION START"), h("div", { className: "f1m-mp-status" }, gateLine(c, live))];
         parts.forEach(function (p) {
             rows.push(h("div", { className: "f1m-mp-notice f1m-mp-notice-parts" }, partText(live, p) + "."));
         });
@@ -915,7 +1008,51 @@ define([], function () {
         return h("div", { className: "f1m-mp-gate" }, rows);
     }
 
-    function raceBlock(h, c, live) {
+    function chip(h, label, onClick, on, off) {
+        return h("span", {
+            className: "f1m-mp-chip" + (on ? " f1m-mp-chip-on" : "") + (off ? " f1m-mp-chip-off" : ""),
+            onClick: function () { if (!off) onClick(); },
+        }, label);
+    }
+
+    function carPanel(h, c, car) {
+        var off = !!c.busy;
+        var ping = function (command, args) { return function () { c.order(car.car, command, args); }; };
+        var picked = function (command, v) { return c.picked[car.car + ":" + command] === v; };
+        var lapsNow = car.laps;
+        var fuelStep = function (d) {
+            var laps = Math.max(0, (typeof lapsNow === "number" ? lapsNow : 0) + d);
+            var kg = typeof car.usage === "number" ? Math.round(laps * car.usage * 10) / 10 : null;
+            if (kg === null)
+                return c.note("Fuel needs the car's fuel usage per lap from the game.");
+            c.order(car.car, "fuel_load", { fuel: kg, laps: laps });
+        };
+        return h("div", { className: "f1m-mp-car" },
+            h("div", { className: "f1m-mp-panel-head" },
+                h("span", { className: "f1m-mp-code-label" }, "CAR " + car.car + (car.driver ? " · " + car.driver : "")),
+                h("span", null, null)),
+            h("div", { className: "f1m-mp-row" },
+                chip(h, "BOX NOW", ping("pit_call_in", { value: true }), false, off),
+                chip(h, "CANCEL CALL", ping("pit_call_in", { value: false }), false, off),
+                h("span", { className: "f1m-mp-chip-label" }, "TYRES"),
+                TYRES.map(function (t) { return chip(h, t.label, ping("tyre_select", { value: t.v }), picked("tyre_select", t.v), off); })),
+            h("div", { className: "f1m-mp-row" },
+                h("span", { className: "f1m-mp-chip-label" }, "FUEL"),
+                chip(h, "-1 LAP", function () { fuelStep(-1); }, false, off),
+                chip(h, "+1 LAP", function () { fuelStep(1); }, false, off),
+                h("span", { className: "f1m-mp-chip-label" }, "ERS"),
+                ERS.map(function (e) { return chip(h, e.label, ping("ers", { value: e.v }), picked("ers", e.v), off); })),
+            h("div", { className: "f1m-mp-row" },
+                h("span", { className: "f1m-mp-chip-label" }, "PACE"),
+                PACE.map(function (p) { return chip(h, p.label, ping("pace", { value: p.v }), picked("pace", p.v), off); })),
+            h("div", { className: "f1m-mp-row" },
+                h("span", { className: "f1m-mp-chip-label" }, "DEFEND"),
+                DEFEND.map(function (p) { return chip(h, p.label, ping("defend", { value: p.v }), picked("defend", p.v), off); }),
+                h("span", { className: "f1m-mp-chip-label" }, "ATTACK"),
+                ATTACK.map(function (p) { return chip(h, p.label, ping("attack", { value: p.v }), picked("attack", p.v), off); })));
+    }
+
+    function racePanel(h, c, live) {
         var race = live.race;
         if (!race)
             return null;
@@ -923,77 +1060,106 @@ define([], function () {
         var asks = Array.isArray(race.asks) ? race.asks : [];
         if (race.gate)
             return gateBlock(h, c, live);
-        return h("div", { className: "f1m-mp-race" },
-            h("div", { className: "f1m-mp-status" },
-                (typeof race.session === "string" ? race.session + ": the host's game" : "The host's game") + " runs the session" +
-                (typeof race.rate === "number" ? " at " + race.rate + "x" : "") + (host ? "." : ". Speed changes are asks to the host.")),
-            host ? asks.map(function (a) {
+        var status = h("div", { className: "f1m-mp-status" },
+            (typeof race.session === "string" ? race.session + ": the host's game" : "The host's game") + " runs the session" +
+            (typeof race.rate === "number" ? " at " + race.rate + "x" : "") + (host ? "." : ". Speed changes are asks to the host."));
+        if (host)
+            return h("div", { className: "f1m-mp-race" }, status, asks.map(function (a) {
                 return h("div", { className: "f1m-mp-row" },
                     h("span", null, nameOf(live, a.member) + " asks for " + a.rate + "x"),
                     button(h, "SET " + a.rate + "X", function () { c.act("rate", { rate: a.rate }); }, { off: !!c.busy }));
-            }) : h("div", { className: "f1m-mp-row" },
+            }));
+        var cars = c.myCars();
+        if (c.me() && c.me().spectator)
+            return h("div", { className: "f1m-mp-race" }, status);
+        return h("div", { className: "f1m-mp-race" }, status,
+            h("div", { className: "f1m-mp-row" },
                 RATES.map(function (r) {
                     return button(h, (race.my_ask === r ? "ASKED " : "ASK ") + r + "X", function () { c.act("rate", { rate: r }); }, { off: !!c.busy || race.rate === r, light: true });
-                })));
+                })),
+            cars.length ? cars.map(function (car) { return carPanel(h, c, car); })
+                : h("div", { className: "f1m-mp-note" }, "Your cars show here when the session has loaded."),
+            c.orderNote ? h("div", { className: "f1m-mp-error" }, c.orderNote) : null);
+    }
+
+    function waitBanner(h, c, live) {
+        var day = live.day;
+        var me = c.me();
+        if (!day || !me || day.advancing || (live.race && live.race.gate))
+            return null;
+        var host = !!me.host;
+        if (me.spectator)
+            return h("div", { className: "f1m-mp-banner" }, h("div", { className: "f1m-mp-status" },
+                "You are spectating: you see the days and the race. Your team plays on the host's side."));
+        var others = c.waitingFor().filter(function (m) { return m.id !== me.id; });
+        var names_ = names(others.map(function (m) { return m.name; }));
+        var text;
+        if (!me.ready)
+            text = others.length ? "Press Continue when you're done. Also waiting for " + names_ + "." : "Press Continue when you're done: everyone else is ready.";
+        else
+            text = others.length ? "Ready. Waiting for " + names_ + "." : "Everyone is ready: the game goes on.";
+        var chips = others.map(function (m) {
+            return h("span", { className: "f1m-mp-chip f1m-mp-chip-wait" }, m.name);
+        });
+        var buttons = [];
+        buttons.push(me.ready
+            ? button(h, "NOT READY", function () { c.act("ready", { ready: false }); }, { off: !!c.busy, light: true })
+            : button(h, "READY", function () { c.act("ready", { ready: true }); }, { off: !!c.busy }));
+        var countdown = null;
+        if (host && others.length) {
+            if (day.can_advance_without)
+                buttons.push(button(h, "ADVANCE WITHOUT " + names(others.map(function (m) { return String(m.name || "").toUpperCase(); })),
+                    function () { c.act("advance", { without: others.map(function (m) { return m.id; }) }); }, { off: !!c.busy, light: true }));
+            else if (typeof day.without_after_s === "number")
+                countdown = "You can go on without them in " + secsLeft(c, day.without_after_s) + " s.";
+        }
+        return h("div", { className: "f1m-mp-banner" + (others.length ? " f1m-mp-banner-wait" : "") },
+            h("div", { className: "f1m-mp-status" }, text),
+            chips.length ? h("div", { className: "f1m-mp-row" }, chips) : null,
+            countdown ? h("div", { className: "f1m-mp-note" }, countdown) : null,
+            h("div", { className: "f1m-mp-row" }, buttons));
+    }
+
+    function dayMoment(h, c, live) {
+        var day = live.day;
+        if (day && day.advancing)
+            return h("div", { className: "f1m-mp-moment f1m-mp-moment-run" },
+                h("div", { className: "f1m-mp-code-label" }, "ADVANCING THE DAY"),
+                h("div", { className: "f1m-mp-moment-bar" }));
+        if (c.moment && Date.now() - c.moment.at < MOMENT_MS)
+            return h("div", { className: "f1m-mp-moment" },
+                h("div", { className: "f1m-mp-code-label" }, "DAY ADVANCED"),
+                h("div", { className: "f1m-mp-day" }, dayLabel(c.moment.date)),
+                h("div", { className: "f1m-mp-moment-bar f1m-mp-moment-fade" }));
+        return null;
     }
 
     function liveBlock(h, c, room, live) {
         if (live.phase !== 2)
-            return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-mode f1m-mp-mode-p1" }, modeLine(live)));
+            return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, "Starting the room's live game..."));
         var me = c.me();
-        var host = !!(me && me.host);
-        var day = live.race && live.race.gate ? null : live.day;
-        var others = c.waitingFor().filter(function (m) { return !me || m.id !== me.id; });
-        var buttons = [];
-        if (me && day && !day.advancing) {
-            buttons.push(me.ready
-                ? button(h, "NOT READY", function () { c.act("ready", { ready: false }); }, { off: !!c.busy, light: true })
-                : button(h, "READY", function () { c.act("ready", { ready: true }); }, { off: !!c.busy }));
-            if (host && day.can_advance_without && others.length)
-                buttons.push(button(h, "ADVANCE WITHOUT " + names(others.map(function (m) { return String(m.name || "").toUpperCase(); })),
-                    function () { c.act("advance", { without: others.map(function (m) { return m.id; }) }); }, { off: !!c.busy, light: true }));
-        }
+        var paused = live.paused ? h("div", { className: "f1m-mp-banner f1m-mp-banner-wait" },
+            h("div", { className: "f1m-mp-status" }, "Paused: " + (live.paused.name || nameOf(live, live.paused.member)) + "'s game lacks " +
+                String(live.paused.capability || "a capability") + ". The room waits for it."),
+            me && me.host && live.paused.member !== (me && me.id)
+                ? h("div", { className: "f1m-mp-row" }, button(h, "ADVANCE WITHOUT " + String(live.paused.name || "THEM").toUpperCase(),
+                    function () { c.act("advance", { without: [live.paused.member] }); }, { off: !!c.busy, light: true }))
+                : null) : null;
+        return h("div", { className: "f1m-mp-live" },
+            live.host_left ? h("div", { className: "f1m-mp-error" }, "The host left the room. It waits for them; their game picks up where it was when they come back.") : null,
+            dayMoment(h, c, live),
+            paused,
+            playersPanel(h, c, room, live),
+            waitBanner(h, c, live),
+            racePanel(h, c, live),
+            notices(h, c));
+    }
+
+    function notices(h, c) {
         var notes = c.notices.slice(0, 8).map(function (n) {
             return h("div", { className: "f1m-mp-notice f1m-mp-notice-" + n.kind }, h("span", { className: "f1m-mp-when" }, ago(n.at)), n.text);
         });
-        return h("div", { className: "f1m-mp-live" },
-            h("div", { className: "f1m-mp-mode" }, modeLine(live)),
-            live.host_left ? h("div", { className: "f1m-mp-error" }, "The host left the room. It waits for them; their game picks up where it was when they come back.") : null,
-            h("div", { className: "f1m-mp-seats" }, (live.members || []).map(function (m) { return memberRow(h, room, live, m); })),
-            day ? h("div", { className: "f1m-mp-status" }, dayLine(c)) : null,
-            buttons.length ? h("div", { className: "f1m-mp-row" }, buttons) : null,
-            day && host && day.can_advance_without === false && others.length > 0 && day.without_after_s > 0
-                ? h("div", { className: "f1m-mp-note" }, "You can go on without them after " + day.without_after_s + " s; the game's AI then decides for their team where a deadline is due.") : null,
-            raceBlock(h, c, live),
-            notes.length ? h("div", { className: "f1m-mp-code-label" }, "NOTICES") : null,
-            notes);
-    }
-
-    function phase1Block(h, std, c, doc, room) {
-        var busy = c.busy === "sync" || doc.busy;
-        var why = doc.in_game || (atMenu(std) ? null :
-            "Sync here from the main menu, with no career loaded. While you play, the launcher sends what you save by itself.");
-        var blocked = busy || !!why;
-        return h("div", { className: "f1m-mp-p1" },
-            h("div", { className: "f1m-mp-seats" }, (room.members || []).length ? room.members.map(function (s) {
-                return h("div", { className: "f1m-mp-seat" },
-                    h("span", { className: "f1m-mp-seat-name" }, s.name),
-                    s.host ? h("span", { className: "f1m-mp-badge" }, "HOST") : null,
-                    h("span", { className: "f1m-mp-seat-team" }, teamName(room, s.team)),
-                    s.waiting ? h("span", { className: "f1m-mp-badge f1m-mp-badge-wait" }, "CHANGES WAITING") : null);
-            }) : h("div", { className: "f1m-mp-note" }, "No players yet.")),
-            h("div", { className: "f1m-mp-status" },
-                room.status ? room.status + (room.at ? " (" + ago(room.at) + ")" : "") : "Not synced yet."),
-            button(h, busy ? "SYNCING..." : "SYNC NOW", function () { c.act("sync", { screen: std.screen ? std.screen.current : null }, true); }, { off: blocked }),
-            why ? h("div", { className: "f1m-mp-note" }, why) : null,
-            h("div", { className: "f1m-mp-note" },
-                "Save in game before you quit: what you managed since the game's last save is lost. The launcher " +
-                "sends what you saved, and a new version from " + (room.host ? "the players" : "the host") +
-                " comes in as a save: in Load Career, load " + loadRow(room) + ". The list shows the old " +
-                "details until you restart the game."),
-            h("div", { className: "f1m-mp-note" },
-                "Steam Cloud uploads " + slotName(room) + " when the game exits, and may ask about a conflict " +
-                "if another computer changed it."));
+        return notes.length ? h("div", null, h("div", { className: "f1m-mp-code-label" }, "NOTICES"), notes) : null;
     }
 
     function build(std) {
@@ -1036,8 +1202,7 @@ define([], function () {
                         (room.version ? " · version " + room.version : "")),
                     h("div", { className: "f1m-mp-note" }, linkText(doc.link)),
                     c.error ? h("div", { className: "f1m-mp-error" }, c.error) : null,
-                    live ? liveBlock(h, c, room, live) : null,
-                    !live || live.phase !== 2 ? phase1Block(h, std, c, doc, room) : null,
+                    live ? liveBlock(h, c, room, live) : h("div", { className: "f1m-mp-note" }, "The room's live game starts when the career is in the room."),
                     RoomChat ? h(RoomChat, {}) : null);
             }
         }
@@ -1071,10 +1236,98 @@ define([], function () {
         return null;
     }
 
+    function towerRows() {
+        if (typeof document === "undefined" || !document.querySelectorAll)
+            return [];
+        var out = [];
+        var rows = document.querySelectorAll(".RaceStandingsRow_root");
+        for (var i = 0; i < rows.length; i++) {
+            var el = rows[i];
+            var m = /(?:^|\s)team(\d+)(?=\s|$)/.exec(String(el.className || ""));
+            var pos = el.querySelector(".RaceStandingsRow_positionLabel, .RaceStandingsRow_position");
+            var name = el.querySelector(".RaceStandingsRow_name");
+            out.push({ el: el, team: m ? Number(m[1]) : null, pos: pos ? String(pos.textContent || "").trim() : "", code: name ? String(name.textContent || "").trim() : "", name: name });
+        }
+        return out;
+    }
+
+    function tagLayer() {
+        var el = document.getElementById("f1m-mp-tags");
+        if (!el) {
+            el = document.createElement("div");
+            el.id = "f1m-mp-tags";
+            el.className = "f1m-mp-tags";
+            document.body.appendChild(el);
+        }
+        return el;
+    }
+
+    function paintTags(c) {
+        var layer = tagLayer();
+        layer.textContent = "";
+        var live = c.live();
+        if (!live)
+            return;
+        var byTeam = {};
+        (live.members || []).forEach(function (m) {
+            if (typeof m.team === "number" && !m.spectator)
+                byTeam[m.team] = m;
+        });
+        towerRows().forEach(function (r) {
+            var m = r.team !== null ? byTeam[r.team] : null;
+            if (!m || !r.el.getBoundingClientRect)
+                return;
+            var box = (r.name || r.el).getBoundingClientRect();
+            if (!box.height)
+                return;
+            var tag = document.createElement("div");
+            tag.className = "f1m-mp-tag" + (m.connected ? "" : " f1m-mp-tag-off");
+            tag.textContent = m.name;
+            tag.style.left = Math.round(box.right + 6) + "px";
+            tag.style.top = Math.round(box.top + (box.height - 14) / 2) + "px";
+            layer.appendChild(tag);
+        });
+    }
+
+    Client.prototype.tick = function () {
+        var live = this.live();
+        var session = live && live.race && typeof live.race.session === "string" ? live.race.session : null;
+        if (session) {
+            this.sessionOn = session;
+            var rows = towerRows().map(function (r) { return { pos: r.pos, code: r.code, team: r.team }; });
+            if (rows.length)
+                this.snap = rows;
+        } else if (this.sessionOn && this.snap) {
+            this.recap = { session: this.sessionOn, rows: this.snap, at: Date.now(), dismissed: false };
+            this.sessionOn = null;
+            this.snap = null;
+        }
+        if (live)
+            paintTags(this);
+    };
+
+    function recapCards(h, c) {
+        var r = c.recap;
+        var live = c.live();
+        if (!r || r.dismissed || !live)
+            return null;
+        return (live.members || []).filter(function (m) { return !m.spectator && typeof m.team === "number"; }).map(function (m) {
+            var best = r.rows.filter(function (x) { return x.team === m.team; })[0];
+            return h("div", { key: "recap-" + m.id, className: "f1m-mp-recap" },
+                h("div", { className: "f1m-mp-toast-kind" }, "RESULTS · " + String(r.session).toUpperCase()),
+                h("div", { className: "f1m-mp-toast-title" }, m.name + " · " + teamName(c.doc.room, m.team)),
+                h("div", { className: "f1m-mp-toast-text" }, best ? "Best finish P" + best.pos.replace(/^P/i, "") + " with " + best.code : "No car in the standings."),
+                h("div", { className: "f1m-mp-row" }, button(h, "DISMISS", function () { r.dismissed = true; }, { light: true })));
+        }).filter(Boolean);
+    }
+
     function Strip(props) {
         var std = props.std;
         var h = std.h;
         var c = client;
+        var live0 = c ? c.live() : null;
+        if (live0 && live0.race && live0.race.gate)
+            return h("div", { className: "f1m-mp-gatecard" }, gateBlock(h, c, live0));
         var s = c ? stripText(c) : null;
         if (!s)
             return null;
@@ -1094,24 +1347,125 @@ define([], function () {
             }, { off: !!c.busy, light: true }) : null);
     }
 
+    var KIND_LABEL = { fia: "FIA", offer: "OFFER", chat: "CHAT", info: "NOTICE", warn: "WARNING", ready: "READY" };
+    var NOTICE_KIND = { deadline: "info", host_edit: "info", member: "info", host: "warn", order_refused: "warn", parts: "warn", stuck: "warn", paused: "warn" };
+
+    function createToasts(clock) {
+        var tick = typeof clock === "function" ? clock : function () { return Date.now(); };
+        var items = [];
+        var actionListeners = [];
+        var seq = 0;
+        var api = {
+            show: function (opts) {
+                var o = opts || {};
+                var kind = Object.prototype.hasOwnProperty.call(KIND_LABEL, o.kind) ? o.kind : "info";
+                var ttl = 6000;
+                if (typeof o.ttl_ms === "number")
+                    ttl = o.ttl_ms <= 0 ? 0 : Math.max(1000, Math.min(60000, o.ttl_ms));
+                var id = o.id !== undefined && o.id !== null && String(o.id) !== "" ? String(o.id) : "toast-" + (++seq);
+                var actions = Array.isArray(o.actions) ? o.actions.slice(0, 2).map(function (a) {
+                    return { id: String((a && a.id) || ""), label: String((a && a.label) || "OK").toUpperCase() };
+                }) : [];
+                var team = typeof o.team === "number" ? o.team : null;
+                var item = { id: id, kind: kind, title: String(o.title || ""), body: String(o.body || ""), team: team, at: Date.now(), ttl: ttl, actions: actions };
+                items = items.filter(function (t) { return t.id !== id; });
+                item.at = tick();
+                items.push(item);
+                if (items.length > 4)
+                    items.shift();
+                return id;
+            },
+            dismiss: function (id) {
+                items = items.filter(function (t) { return t.id !== id; });
+            },
+            onAction: function (fn) {
+                if (typeof fn !== "function")
+                    return function () { };
+                actionListeners.push(fn);
+                return function () {
+                    var i = actionListeners.indexOf(fn);
+                    if (i >= 0)
+                        actionListeners.splice(i, 1);
+                };
+            },
+            act: function (id, actionId) {
+                actionListeners.slice().forEach(function (fn) {
+                    try { fn(id, actionId); } catch (e) { /* a listener's error stays with that listener */ }
+                });
+                api.dismiss(id);
+            },
+            list: function (now) {
+                var t = typeof now === "number" ? now : tick();
+                return items.filter(function (x) { return !x.ttl || t - x.at < x.ttl; });
+            },
+        };
+        return api;
+    }
+
+    var TOASTS = createToasts();
+
+    function Toasts(props) {
+        var h = props.std.h;
+        var c = client;
+        var list = TOASTS.list();
+        var recaps = c ? recapCards(h, c) : null;
+        if (!list.length && !(recaps && recaps.length))
+            return null;
+        return h("div", { className: "f1m-mp-toasts" }, (recaps || []).concat(list.map(function (t) {
+            var member = t.team !== null && c && c.teamModule ? h(c.teamModule.TeamLogoSmall, { team: t.team, rootClassName: "f1m-mp-logo" }) : null;
+            return h("div", { key: t.id, className: "f1m-mp-toast f1m-mp-toast-" + t.kind + (t.team !== null ? " f1m-mp-toast-team" : ""),
+                style: t.team !== null ? { borderLeftColor: "var(--team" + t.team + ")" } : null },
+                h("div", { className: "f1m-mp-toast-head" },
+                    member,
+                    h("span", { className: "f1m-mp-toast-kind" }, KIND_LABEL[t.kind])),
+                t.title ? h("div", { className: "f1m-mp-toast-title" }, t.title) : null,
+                t.body ? h("div", { className: "f1m-mp-toast-text" }, t.body) : null,
+                h("div", { className: "f1m-mp-row" },
+                    t.actions.map(function (a) {
+                        return button(h, a.label, function () { TOASTS.act(t.id, a.id); }, {});
+                    }),
+                    button(h, "DISMISS", function () { TOASTS.dismiss(t.id); }, { light: true })));
+        })));
+    }
+
     return {
         load: function (std) {
             std.css("main.css");
+            var root = typeof globalThis !== "undefined" ? globalThis : window;
+            root.swoftyMp = Object.freeze(Object.assign({}, root.swoftyMp || {}, {
+                notify: Object.freeze({
+                    show: TOASTS.show,
+                    dismiss: TOASTS.dismiss,
+                    onAction: TOASTS.onAction,
+                }),
+            }));
             client = new Client(std);
             Page = build(std);
             wire(std);
+            if (std.game && typeof std.game.require === "function")
+                std.game.require(TEAM_LOGO_MODULE).then(function (m) {
+                    if (client && m && m.TeamLogoSmall)
+                        client.teamModule = m;
+                }, function () { return null; });
             std.ui.mount("hub.top", Strip, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
+            std.every(REDRAW_MS, function () { if (client) client.tick(); });
+            std.ui.mount("hub.top", Toasts, {}, { every: 500 });
+            std.ui.mount("raceweekend.top", Toasts, {}, { every: 500 });
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
                 (std.native ? "; std.native " + std.native.state : ""));
         },
         createLaunch: createLaunch,
+        createToasts: createToasts,
+        noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
+        dayLabel: dayLabel,
+        playerState: playerState,
         chatUpdate: chatUpdate,
         chatAgo: chatAgo,
-        loadRow: loadRow,
         chatBody: chatBody,
         chatPollMs: chatPollMs,
         chatEscapeGuard: chatEscapeGuard,
+        isEscape: isEscape,
         chatSend: chatSend,
         seasonsApi: seasonsApi,
         MultiplayerPage: function (props) {

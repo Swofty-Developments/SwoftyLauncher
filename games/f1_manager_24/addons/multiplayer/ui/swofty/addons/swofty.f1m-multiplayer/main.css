@@ -2,9 +2,7 @@
 .f1m-mp-code-label { font-size: 0.75rem; letter-spacing: 0.15rem; opacity: 0.7; }
 .f1m-mp-code { font-size: 1.8rem; font-weight: bold; letter-spacing: 0.3rem; }
 .f1m-mp-role { opacity: 0.85; }
-.f1m-mp-live, .f1m-mp-p1, .f1m-mp-race, .f1m-mp-gate { display: flex; flex-direction: column; gap: 0.4rem; }
-.f1m-mp-mode { font-weight: bold; }
-.f1m-mp-mode-p1 { color: #ffc400; }
+.f1m-mp-live, .f1m-mp-race, .f1m-mp-gate, .f1m-mp-players, .f1m-mp-car, .f1m-mp-banner { display: flex; flex-direction: column; gap: 0.4rem; }
 .f1m-mp-seats { display: flex; flex-direction: column; gap: 0.15rem; margin: 0.2rem 0; }
 .f1m-mp-seat { display: flex; align-items: center; gap: 0.6rem; padding: 0.15rem 0.6rem; background-color: rgba(255, 255, 255, 0.06); }
 .f1m-mp-seat-name { font-weight: bold; }
@@ -44,3 +42,39 @@
 .f1m-mp-strip-host_edit { border-top-color: #3fa9f5; }
 .f1m-mp-strip-host, .f1m-mp-strip-fallback, .f1m-mp-strip-order_refused, .f1m-mp-strip-stuck { border-top-color: #e10600; }
 .f1m-mp-strip .f1m-mp-btn { padding: 0.4vh 1.2vh; font-size: 1.4vh; }
+
+.f1m-mp-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.f1m-mp-day { font-size: 0.85rem; font-weight: bold; letter-spacing: 0.08rem; }
+.f1m-mp-swatch { width: 0.35rem; align-self: stretch; flex-shrink: 0; background-color: rgba(255, 255, 255, 0.3); }
+.f1m-mp-logo { width: 1.6rem; height: 1.6rem; flex-shrink: 0; }
+.f1m-mp-logo-none { width: 1.6rem; flex-shrink: 0; }
+.f1m-mp-seat-me { outline: 0.1rem solid rgba(255, 255, 255, 0.35); }
+.f1m-mp-badge-sync { background-color: rgba(63, 169, 245, 0.45); }
+.f1m-mp-chip { font-size: 0.72rem; letter-spacing: 0.08rem; padding: 0.2rem 0.5rem; color: #ffffff; background-color: rgba(255, 255, 255, 0.12); cursor: pointer; pointer-events: auto; }
+.f1m-mp-chip-on { background-color: #ffffff; color: #000000; }
+.f1m-mp-chip-off { opacity: 0.4; cursor: default; }
+.f1m-mp-chip-wait { background-color: rgba(255, 196, 0, 0.35); cursor: default; }
+.f1m-mp-chip-label { font-size: 0.7rem; letter-spacing: 0.1rem; opacity: 0.6; align-self: center; }
+.f1m-mp-car { padding: 0.4rem 0.6rem; background-color: rgba(255, 255, 255, 0.05); }
+.f1m-mp-banner { padding: 0.5rem 0.7rem; background-color: rgba(255, 255, 255, 0.06); border-left: 0.25rem solid rgba(255, 255, 255, 0.4); }
+.f1m-mp-banner-wait { border-left-color: #ffc400; }
+.f1m-mp-moment { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.6rem 0.8rem; background-color: rgba(255, 255, 255, 0.1); }
+.f1m-mp-moment-bar { height: 0.2rem; background-color: #ffffff; transform-origin: left center; }
+.f1m-mp-moment-fade { animation: f1m-mp-shrink 3.5s linear forwards; }
+.f1m-mp-moment-run .f1m-mp-moment-bar { width: 40%; animation: f1m-mp-sweep 1.2s ease-in-out infinite alternate; }
+@keyframes f1m-mp-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes f1m-mp-sweep { from { transform: translateX(0); } to { transform: translateX(150%); } }
+.f1m-mp-gate-title { font-size: 0.8rem; letter-spacing: 0.15rem; font-weight: bold; }
+.f1m-mp-gatecard { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 1vh; padding: 1vh 1.4vh; color: #ffffff; font-size: 1.6vh; background-color: rgba(10, 10, 14, 0.92); border-top: 0.3vh solid #ffc400; max-width: 40vw; pointer-events: auto; }
+.f1m-mp-toasts { position: absolute; right: 2vw; top: 12vh; display: flex; flex-direction: column; gap: 1vh; width: 26vw; pointer-events: auto; }
+.f1m-mp-toast { display: flex; flex-direction: column; gap: 0.5vh; padding: 1vh 1.2vh; color: #ffffff; font-size: 1.5vh; background-color: rgba(10, 10, 14, 0.94); border-left: 0.35vh solid #ffffff; }
+.f1m-mp-toast-info { border-left-color: #ffffff; }
+.f1m-mp-toast-fia { border-left-color: #e10600; }
+.f1m-mp-toast-offer { border-left-color: #3fa9f5; }
+.f1m-mp-toast-warn { border-left-color: #ffc400; }
+.f1m-mp-toast-kind { font-size: 1.1vh; letter-spacing: 0.2vh; opacity: 0.7; }
+.f1m-mp-toast-title { font-weight: bold; }
+.f1m-mp-tags { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+.f1m-mp-tag { position: fixed; padding: 0 0.4rem; font-size: 1.2vh; line-height: 1.6vh; font-weight: bold; letter-spacing: 0.05vh; color: #000000; background-color: #ffffff; white-space: nowrap; }
+.f1m-mp-tag-off { opacity: 0.45; }
+.f1m-mp-recap { display: flex; flex-direction: column; gap: 0.5vh; padding: 1vh 1.2vh; color: #ffffff; font-size: 1.5vh; background-color: rgba(10, 10, 14, 0.94); border-left: 0.35vh solid #3fa9f5; pointer-events: auto; }
