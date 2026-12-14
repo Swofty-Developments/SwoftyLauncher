@@ -1,4 +1,4 @@
-define([], function () {
+define(["./racecontrol"], function (RC) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -1100,6 +1100,7 @@ define([], function () {
             client = new Client(std);
             Page = build(std);
             wire(std);
+            RC.mount(std, { host: false, send: function (topic, body, to) { return client && client.socket ? client.socket.call("topic", { topic: topic, to: to, body: body }) : Promise.resolve(null); } });
             std.ui.mount("hub.top", Strip, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
