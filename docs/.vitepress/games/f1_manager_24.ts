@@ -30,6 +30,7 @@ export default {
           items: [
             { text: "DB Editor", link: "/f1-manager-2024/guide/db-editor" },
             { text: "Custom tracks", link: "/f1-manager-2024/guide/tracks" },
+            { text: "Multiplayer careers", link: "/f1-manager-2024/guide/multiplayer" },
           ],
         },
         launcher,
