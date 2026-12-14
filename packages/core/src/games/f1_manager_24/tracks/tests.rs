@@ -2312,18 +2312,24 @@ fn migrate_all_moves_real_careers_to_their_addons_ids_and_backs_each_up() {
     );
 }
 
-/// More Action's variant (`F1M_MOREACTION_UTOC`, the `.utoc` of one of its sets) carries its own `RaceTrackDataAsset`
+/// More Action's variants (`F1M_MOREACTION_UTOC`, the `.utoc` of each of its sets, `:` apart) carries its own `RaceTrackDataAsset`
 /// with the stock tracks' values changed. A build over it keeps every one of those entries and adds the own id's.
 #[test]
 fn a_track_at_an_own_id_is_added_to_the_race_track_table_a_pak_addon_mounts() {
-    let (Some(game_dir), Some(utoc)) = (
+    let (Some(game_dir), Some(utocs)) = (
         std::env::var_os("F1M_GAME_DIR").map(PathBuf::from),
-        std::env::var_os("F1M_MOREACTION_UTOC").map(PathBuf::from),
+        std::env::var("F1M_MOREACTION_UTOC").ok(),
     ) else {
         return;
     };
-    let base = Paks::new(&game_dir);
-    let layered = stock::Layered::new(&base, &[utoc]);
+    for utoc in utocs.split(':') {
+        own_id_track_over_more_action(&game_dir, Path::new(utoc));
+    }
+}
+
+fn own_id_track_over_more_action(game_dir: &Path, utoc: &Path) {
+    let base = Paks::new(game_dir);
+    let layered = stock::Layered::new(&base, &[utoc.to_path_buf()]);
     let stock_bytes = base.package(assets::TRACK_DATA).unwrap();
     let modded = layered.package(assets::TRACK_DATA).unwrap();
     assert_ne!(
@@ -2373,4 +2379,29 @@ fn a_track_at_an_own_id_is_added_to_the_race_track_table_a_pak_addon_mounts() {
             + mods_values.iter().find(|v| v.0 == "Bahrain").unwrap().1.len()
     );
     assert_eq!(assets::track_data(&built, &pairs, &[], &[]).unwrap(), built);
+    for base_slot in SLOTS.iter().filter(|s| mods_values.iter().any(|v| v.0 == s.name)) {
+        for (time, ratio) in [(TimeOfDay::Day, 0.8), (TimeOfDay::Night, 1.2)] {
+            let pairs = [(new, base_slot)];
+            let in_stock = assets::track_data(&stock_bytes, &pairs, &[(new, time)], &[(new, ratio)]);
+            let built = assets::track_data(&modded, &pairs, &[(new, time)], &[(new, ratio)]);
+            assert_eq!(
+                in_stock.is_ok(),
+                built.is_ok(),
+                "{} over {}: the stock {:?}, the mod's {:?}",
+                base_slot.name,
+                utoc.display(),
+                in_stock.err(),
+                built.as_ref().err()
+            );
+            let Ok(built) = built else {
+                continue;
+            };
+            let after = assets::stock_values(&built, &[new]).unwrap();
+            assert!(
+                mods_values.iter().zip(&after).all(|(a, b)| a == b),
+                "{}",
+                base_slot.name
+            );
+        }
+    }
 }

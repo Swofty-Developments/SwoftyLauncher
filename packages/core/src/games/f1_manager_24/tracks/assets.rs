@@ -430,15 +430,17 @@ pub fn track_data(
     Ok(bytes)
 }
 
-/// Where `FuelBurnPerLap` is in `value` (an entry's value), found by its shape: the base engine temperature (110),
-/// the burn per lap, then the three pace modes' multipliers.
+/// Where `FuelBurnPerLap` is in `value` (an entry's value), found by its shape: the base engine temperature, the
+/// burn per lap, then the three pace modes' multipliers. The game ships 110 and a burn of 1.1 to 2.4; a pak addon that
+/// gives each circuit its own character, as More Action does, moves both (65 to 150 and 1.0 to 2.6 over its variants),
+/// so only the multipliers, which no addon moves, pin the place.
 fn burn_at(value: &[u8]) -> Result<usize> {
     let float = |v: &[u8], at: usize| f32::from_le_bytes(v[at..at + 4].try_into().expect("4 bytes"));
     let found: Vec<usize> = (0..value.len().saturating_sub(20))
         .filter(|&at| {
             let f = |k: usize| float(value, at + 4 * k);
-            f(0) == 110.0
-                && (1.0..2.5).contains(&f(1))
+            (50.0..200.0).contains(&f(0))
+                && (0.5..4.0).contains(&f(1))
                 && (1.04..1.2).contains(&f(2))
                 && (0.97..0.99).contains(&f(3))
                 && (0.7..0.95).contains(&f(4))
@@ -739,6 +741,19 @@ mod tests {
         burn_scaled(&mut v, 0.5).unwrap();
         assert_eq!(floats(&v, 40, 6), [110.0, 0.925, 1.1, 0.98, 0.8, 1.0]);
         assert!(burn_scaled(&mut [0; 64], 0.5).is_err());
+    }
+
+    #[test]
+    fn the_burn_is_found_where_a_pak_addon_moved_the_engine_temperature_and_the_burn() {
+        for (temp, burn) in [(110.0, 1.85), (68.75, 1.0), (148.5, 2.55), (101.75, 0.9)] {
+            let mut v = vec![9u8; 40];
+            put(&mut v, &[temp, burn, 1.1, 0.98, 0.8, 1.0]);
+            burn_scaled(&mut v, 0.5).unwrap();
+            assert_eq!(floats(&v, 40, 2), [temp, burn * 0.5]);
+        }
+        let mut other = vec![9u8; 40];
+        put(&mut other, &[110.0, 1.3281, 50.0, 0.535, 0.52, 1.0]);
+        assert!(burn_scaled(&mut other, 0.5).is_err());
     }
 
     #[test]
