@@ -1426,6 +1426,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return null;
         var items = Deals.incoming((client.dealTopics || []).concat(live.topics || []), live.me);
         OFFERS.sync(items);
+        OFFERS.expired((client.dealTopics || []).concat(live.topics || []), live.me);
         return Deals.panel(props.std.h, button, items, function (act, id) { OFFERS.answer(act, id); });
     }
 

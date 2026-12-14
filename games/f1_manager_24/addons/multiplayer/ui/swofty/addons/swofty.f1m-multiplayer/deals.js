@@ -2,6 +2,7 @@ define([], function () {
     "use strict";
 
     var OFFER = "deals.offer";
+    var EXPIRED = "deals.expired";
     var KINDS = {
         loan: "Driver loan",
         reserve_loan: "Reserve loan",
@@ -44,6 +45,21 @@ define([], function () {
         });
     }
 
+    function expiries(topics, me) {
+        var out = [];
+        var seen = {};
+        (Array.isArray(topics) ? topics : []).forEach(function (t) {
+            if (!t || t.topic !== EXPIRED || !t.body || t.body.id === undefined) return;
+            var b = t.body;
+            if (b.from !== me && b.to !== me) return;
+            var key = String(b.id);
+            if (seen[key]) return;
+            seen[key] = true;
+            out.push({ id: b.id, kind: b.kind, note: b.note || "" });
+        });
+        return out;
+    }
+
     function answer(act, id) {
         var topic = ANSWERS[act];
         if (!topic) return null;
@@ -65,6 +81,7 @@ define([], function () {
         var notify = options.notify;
         var send = options.send;
         var shown = {};
+        var expiredShown = {};
 
         function dealId(id) {
             return typeof id === "string" && id.indexOf(PREFIX) === 0 ? id.slice(PREFIX.length) : null;
@@ -93,6 +110,20 @@ define([], function () {
                 });
                 shown = now;
             },
+            expired: function (topics, me) {
+                expiries(topics, me).forEach(function (item) {
+                    var key = "expired-" + String(item.id);
+                    if (expiredShown[key]) return;
+                    expiredShown[key] = true;
+                    if (notify && typeof notify.show === "function") notify.show({
+                        id: key,
+                        kind: "offer",
+                        title: kindLabel(item.kind) + " offer expired",
+                        body: "Nobody answered it in time.",
+                        ttl_ms: 9000
+                    });
+                });
+            },
             answer: function (act, id) {
                 var m = answer(act, id);
                 if (m) send(m);
@@ -115,6 +146,7 @@ define([], function () {
     return {
         kindLabel: kindLabel,
         incoming: incoming,
+        expiries: expiries,
         answer: answer,
         notice: notice,
         createOffers: createOffers,

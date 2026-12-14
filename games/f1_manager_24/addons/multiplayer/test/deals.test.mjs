@@ -80,3 +80,11 @@ test("the panel renders nothing without offers and two buttons for each offer", 
     const row = out.kids[0].kids.find((k) => k && k.props && k.props.className === "f1m-mp-row");
     assert.deepEqual(row.kids.map((b) => b.label), ["ACCEPT", "DECLINE"]);
 });
+
+test("an expired offer is named once to each side, never to a bystander", () => {
+    const expired = { topic: "deals.expired", at: 9, body: { id: 1, kind: "loan", from: "a", to: "b", by: "a", status: "expired" } };
+    assert.equal(d.expiries([offer(1), expired], "a").length, 1);
+    assert.equal(d.expiries([offer(1), expired, expired], "b").length, 1);
+    assert.equal(d.expiries([expired], "z").length, 0);
+    assert.equal(d.incoming([offer(1), expired], "b").length, 0, "an expired offer is no longer offered");
+});
