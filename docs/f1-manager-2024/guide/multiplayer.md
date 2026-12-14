@@ -41,7 +41,7 @@ The host's game runs the career, so its difficulty and created team are the host
 The room page walks through **Career shared**, **Your save** and **Play**. **Continue** loads your newest save, which after a sync is the Multiplayer Career. **Sync now** syncs at once, and the page says when the room last synced and what it took.
 
 - While you play, the launcher sends what you save. Save in game before you quit: what you managed after the game's last save is lost.
-- A new version goes into the room's save slot when the game is closed, or when you press **SYNC NOW** on the **Multiplayer** page of the in-game **SWOFTY** menu at the main menu with no career loaded. Load it from **Load Career**. The list shows the old details until you restart the game.
+- A new version goes into the room's save slot when the game is closed, or when you press **SYNC NOW** on the **Multiplayer** page of the in-game **SWOFTY** menu at the main menu with no career loaded. In **Load Career**, load the newest row with your team: the list names saves by team, date and stage, not by slot. It shows the old details until you restart the game.
 - Each player's standing is **Runs the career**, **Up to date**, **Changes waiting for the host**, **Played an older day** or **Nothing sent yet**.
 
 The launcher turns on the **Multiplayer** addon while you are in a room. Start the game from the launcher: it runs the room.

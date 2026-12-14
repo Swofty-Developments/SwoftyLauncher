@@ -111,6 +111,7 @@
   "Looking for the game…": "Поиск игры…",
   "Measuring…": "Подсчёт…",
   "Multiplayer": "Мультиплеер",
+  "Multiplayer Career": "Мультиплеерная карьера",
   "New profile": "Новый профиль",
   "News": "Новости",
   "Next": "Далее",
@@ -1709,5 +1710,6 @@
   "Your {career} career in {save} needs {addon}, which isn't installed.": "Для карьеры {career} в {save} нужен {addon}, но он не установлен.",
   "Turn it on": "Включить",
   "{count} save": ["{count} сохранение", "{count} сохранения", "{count} сохранений"],
-  "No saves of this type yet": "Сохранений этого типа пока нет"
+  "No saves of this type yet": "Сохранений этого типа пока нет",
+  "Turn on the addon of that season first.": "Сначала включите аддон этого сезона."
 }

@@ -386,8 +386,17 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             log.core.info("career start: resuming " + type.id + " after " + p.stage);
             career.set(type.id, true);
             flowTeam = typeof p.team === "number" ? p.team : null;
-            if (p.stage === "quit" || p.stage === "start")
-                return career.runStart(type, { team: flowTeam === null ? undefined : flowTeam, slot: typeof p.slot === "string" ? p.slot : null, from: 1 }).catch(() => null);
+            const BORN = career.BORN;
+            if (p.stage === BORN.LOAD || p.stage === BORN.LOADED || p.stage === BORN.FAILED) {
+                career.set(type.id, false);
+                if (p.stage === BORN.FAILED)
+                    return null;
+                return career.pendingPut({ career: type.id, team: flowTeam, slot: typeof p.slot === "string" ? p.slot : null, stage: BORN.FAILED, why: "the career did not open after the season was applied" });
+            }
+            if (p.stage === "quit" || p.stage === "start" || p.stage === BORN.QUIT || p.stage === BORN.START) {
+                const born = p.stage === BORN.QUIT || p.stage === BORN.START;
+                return career.runStart(type, { team: flowTeam === null ? undefined : flowTeam, slot: typeof p.slot === "string" ? p.slot : null, from: 1, born, show: !born }).catch(() => null);
+            }
             if (p.stage === "load") {
                 career.set(type.id, false);
                 return career.pendingPut(null);

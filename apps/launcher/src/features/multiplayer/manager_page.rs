@@ -152,7 +152,7 @@ impl Shell {
     }
 
     fn manager_lobby_header(&self, open: bool, cx: &mut Context<Self>) -> PageHeader {
-        let header = PageHeader::new(tr("Multiplayer")).subtitle(tr(
+        let header = PageHeader::new(tr("Multiplayer Career")).subtitle(tr(
             "Run your own team in a shared F1 Manager 2024 career. The launcher keeps everyone's save in step.",
         ));
         match open {
@@ -958,6 +958,7 @@ impl Shell {
                 ),
             )
         });
+        rail.extend(self.manager_trade_card(room, p, cx));
         let log = rail_card(tr("SYNC LOG"), p)
             .gap(px(12.))
             .children(last)
@@ -986,16 +987,22 @@ impl Shell {
     pub(crate) fn manager_dialog(
         &mut self,
         p: Palette,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         if self.games.active != GameId::F1Manager24 || self.navigation.page != Page::Multiplayer {
             return None;
         }
-        let card = match self.manager.dialog.clone()? {
-            Dialog::Create(c) => self.manager_create_dialog(&c, p, window.viewport_size().height, cx),
-            Dialog::Join(j) => self.manager_join_dialog(&j, p, cx),
-            Dialog::Rejoin => self.manager_rejoin_dialog(p, cx),
+        self.manager_preview_trade(window, cx);
+        let card = match self.manager.trading.dialog.clone() {
+            Some(trade) => trade.into_any_element(),
+            None => match self.manager.dialog.clone()? {
+                Dialog::Create(c) => self
+                    .manager_create_dialog(&c, p, window.viewport_size().height, cx)
+                    .into_any_element(),
+                Dialog::Join(j) => self.manager_join_dialog(&j, p, cx).into_any_element(),
+                Dialog::Rejoin => self.manager_rejoin_dialog(p, cx).into_any_element(),
+            },
         };
         let shell = cx.entity().downgrade();
         Some(

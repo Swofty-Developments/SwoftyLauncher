@@ -21,6 +21,8 @@ pub(super) const NAMES: &[&str] = &[
     "lobby-empty",
     "host",
     "player",
+    "trade",
+    "trade-card",
     "closed",
     "create",
     "join",
@@ -104,8 +106,14 @@ fn show(shell: &mut Shell, name: &str) {
         _ => rooms(),
     };
     match name {
-        "host" => {
+        "host" | "trade" | "trade-card" => {
             m.view.room = room(true);
+            if name != "host"
+                && let Some(kai) = m.view.room.as_mut().and_then(|r| r.members.last_mut())
+            {
+                kai.team = None;
+                kai.team_name = None;
+            }
             m.view.link = Some(Link::Live);
             m.view.online = online();
         }
@@ -275,6 +283,39 @@ fn look() -> Option<Look> {
         "room_addons": true,
     }))
     .ok()
+}
+
+pub(super) fn trade_dialog(
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Option<Entity<super::trade_dialog::TradeDialog>> {
+    use super::trade_dialog::TradeDialog;
+    if name() != Some("trade") {
+        return None;
+    }
+    let driver = |staff: i64, name: &str, team: i64, pos: i64, number: i64, locked: Option<&str>| {
+        json!({"staff": staff, "name": name, "team": team, "pos": pos, "race": pos <= 2, "salary": 19_500_000,
+               "end_season": 2026, "number": number, "locked": locked})
+    };
+    let drivers = serde_json::from_value(json!({
+        "mine": [driver(4, "Lando Norris", 2, 1, 4, None), driver(81, "Oscar Piastri", 2, 2, 81, None),
+                 driver(99, "Pato Garcia", 2, 3, 99, None),
+                 driver(14, "Zak Brown Jr", 2, 4, 14, Some("also drives for another team and stays put"))],
+        "theirs": [driver(16, "Charles Leclerc", 1, 1, 16, None), driver(44, "Lewis Hamilton", 1, 2, 44, None),
+                   driver(55, "Dino Beganovic", 1, 3, 55, None)],
+    }))
+    .ok()?;
+    let now = crate::services::game::now_secs() as i64;
+    let trades = serde_json::from_value(json!([
+        {"id": "7", "from": "u-jordi", "from_name": "Jordi", "to": ME, "to_name": "Alex", "give": [16], "get": [81],
+         "cash": 2_500_000, "note": "Fancy a swap?", "status": "proposed", "created_at": now - 600, "updated_at": now - 600},
+        {"id": "6", "from": ME, "from_name": "Alex", "to": "u-jordi", "to_name": "Jordi", "give": [99], "get": [55],
+         "cash": 0, "status": "applied", "text": "Trade: Pato Garcia to Ferrari, Dino Beganovic to McLaren",
+         "created_at": now - 90_000, "updated_at": now - 80_000},
+    ]))
+    .ok()?;
+    let (user, with, with_name) = (ME.to_owned(), "u-jordi".to_owned(), "Jordi".to_owned());
+    Some(cx.new(|cx| TradeDialog::preview(window, user, with, with_name, drivers, trades, cx)))
 }
 
 #[cfg(test)]

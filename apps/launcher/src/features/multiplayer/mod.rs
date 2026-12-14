@@ -12,6 +12,7 @@ mod manager_preview;
 mod manager_shown;
 #[cfg(test)]
 mod manager_tests;
+mod manager_trade;
 mod model;
 mod page;
 mod preview;
@@ -28,6 +29,9 @@ mod tests;
 mod tracker;
 #[cfg(test)]
 mod tracker_tests;
+mod trade_dialog;
+#[cfg(test)]
+mod trade_dialog_tests;
 
 pub(crate) use career_set::kind_name;
 pub(crate) use manager::{ManagerRooms, before_start, session_over};

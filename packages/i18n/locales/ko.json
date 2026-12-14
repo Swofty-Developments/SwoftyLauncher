@@ -585,6 +585,7 @@
   "Move…": "이동…",
   "Moving your addons and saves": "애드온과 세이브를 이동하는 중",
   "Multiplayer": "멀티플레이어",
+  "Multiplayer Career": "멀티플레이어 커리어",
   "Multiplayer is unavailable and cannot be enabled. The component is downloaded automatically and verified against pinned SHA-256 digests.": "멀티플레이어를 사용할 수 없으며 활성화할 수도 없습니다. 구성 요소는 자동으로 다운로드되며 고정된 SHA-256 다이제스트로 검증됩니다.",
   "My times": "내 기록",
   "NAME": "이름",
@@ -1784,5 +1785,6 @@
   "Your {career} career in {save} needs {addon}, which isn't installed.": "{save}의 {career} 커리어에는 {addon}이(가) 필요하지만 설치되어 있지 않습니다.",
   "Turn it on": "켜기",
   "{count} save": ["저장 {count}개"],
-  "No saves of this type yet": "이 유형의 저장 파일이 아직 없습니다"
+  "No saves of this type yet": "이 유형의 저장 파일이 아직 없습니다",
+  "Turn on the addon of that season first.": "먼저 해당 시즌의 애드온을 켜세요."
 }

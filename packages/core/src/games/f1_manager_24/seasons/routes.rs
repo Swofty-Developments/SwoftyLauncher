@@ -22,6 +22,8 @@ pub struct Pending {
     pub slot: Option<Value>,
     #[serde(default)]
     pub stage: Option<String>,
+    #[serde(default)]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

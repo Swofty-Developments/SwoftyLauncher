@@ -111,6 +111,7 @@
   "Looking for the game…": "Buscando el juego…",
   "Measuring…": "Midiendo…",
   "Multiplayer": "Multijugador",
+  "Multiplayer Career": "Trayectoria multijugador",
   "New profile": "Nuevo perfil",
   "News": "Noticias",
   "Next": "Siguiente",
@@ -1709,5 +1710,6 @@
   "Your {career} career in {save} needs {addon}, which isn't installed.": "Tu carrera {career} en {save} necesita {addon}, que no está instalado.",
   "Turn it on": "Activar",
   "{count} save": ["{count} partida", "{count} partidas"],
-  "No saves of this type yet": "Aún no hay partidas de este tipo"
+  "No saves of this type yet": "Aún no hay partidas de este tipo",
+  "Turn on the addon of that season first.": "Activa primero el addon de esa temporada."
 }

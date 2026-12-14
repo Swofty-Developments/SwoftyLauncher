@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, colours, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, stop) {
+define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./lib/picker", "./lib/options", "./lib/stop", "./std/gate"], function (require, exports, log, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, picker, optionRows, stop, gate) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -622,6 +622,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
             native: nativeApi,
             career: career.api(wrappers.career(nativeApi)),
             flow: wrappers.flow(nativeApi),
+            gate: gate.forAddon(owner, addon.native, (handle) => own(owner, handle)),
             tracks: wrappers.tracks(),
             events: Object.freeze({
                 on(name, callback) {
@@ -1449,6 +1450,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
 
     function boot() {
         status.view = viewName();
+        gate.setView(status.view);
         http.guardPage();
         setTimeout(reportLoopback, LOOPBACK_FIRST_REPORT_MS);
         log.core.info("Swofty Std " + STD_VERSION + " (core " + VERSION + ") starting in " + status.view + " (" + baseUrl() + ")");
@@ -1552,7 +1554,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
     exports.early = early;
     exports.ready = new Promise((resolve) => setTimeout(() => boot().then(resolve, resolve), 0));
     try {
-        window.swofty = { version: VERSION, std: STD_VERSION, status, native: native.state, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };
+        window.swofty = { version: VERSION, std: STD_VERSION, status, native: native.state, gate: gate.state, stdFor, setOption, open: (page) => menu.open(page), close: () => menu.close(), log: log.lines };
     }
     catch (e) { }
 });

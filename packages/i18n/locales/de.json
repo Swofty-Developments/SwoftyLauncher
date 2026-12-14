@@ -585,6 +585,7 @@
   "Move…": "Verschieben…",
   "Moving your addons and saves": "Deine Addons und Spielstände werden verschoben",
   "Multiplayer": "Mehrspieler",
+  "Multiplayer Career": "Mehrspieler-Karriere",
   "Multiplayer is unavailable and cannot be enabled. The component is downloaded automatically and verified against pinned SHA-256 digests.": "Mehrspieler ist nicht verfügbar und kann nicht aktiviert werden. Die Komponente wird automatisch heruntergeladen und gegen festgelegte SHA-256-Prüfsummen verifiziert.",
   "My times": "Meine Zeiten",
   "NAME": "NAME",
@@ -1784,5 +1785,6 @@
   "Your {career} career in {save} needs {addon}, which isn't installed.": "Deine {career}-Karriere in {save} braucht {addon}, das nicht installiert ist.",
   "Turn it on": "Einschalten",
   "{count} save": ["{count} Spielstand", "{count} Spielstände"],
-  "No saves of this type yet": "Noch keine Spielstände dieses Typs"
+  "No saves of this type yet": "Noch keine Spielstände dieses Typs",
+  "Turn on the addon of that season first.": "Schalte zuerst das Addon dieser Saison ein."
 }

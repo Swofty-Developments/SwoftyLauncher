@@ -111,6 +111,7 @@
   "Looking for the game…": "正在查找游戏…",
   "Measuring…": "正在计算…",
   "Multiplayer": "多人游戏",
+  "Multiplayer Career": "多人生涯",
   "New profile": "新建配置",
   "News": "新闻",
   "Next": "下一步",
@@ -1709,5 +1710,6 @@
   "Your {career} career in {save} needs {addon}, which isn't installed.": "{save} 中的 {career} 生涯需要 {addon}，但它尚未安装。",
   "Turn it on": "打开",
   "{count} save": ["{count} 个存档"],
-  "No saves of this type yet": "还没有此类型的存档"
+  "No saves of this type yet": "还没有此类型的存档",
+  "Turn on the addon of that season first.": "请先开启该赛季的插件。"
 }

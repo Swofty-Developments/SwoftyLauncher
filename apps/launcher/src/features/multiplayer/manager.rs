@@ -126,6 +126,7 @@ pub(crate) struct ManagerRooms {
     pub(crate) scroll: ScrollHandle,
     pub(crate) smooth: crate::ui::scroll::SmoothScroll,
     pub(crate) shown: super::manager_shown::Shown,
+    pub(crate) trading: super::manager_trade::Trading,
 }
 
 impl ManagerRooms {
@@ -154,6 +155,7 @@ impl ManagerRooms {
             scroll: ScrollHandle::new(),
             smooth: Default::default(),
             shown: Default::default(),
+            trading: Default::default(),
         }
     }
 }
@@ -452,6 +454,7 @@ impl Shell {
             cx.notify();
         }
         self.career_lease(cx);
+        self.manager_trades_poll(cx);
         self.manager_born_tick(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown {
@@ -750,6 +753,11 @@ impl Shell {
 
     /// Closes the popup; a room looked at and not joined is left on the server.
     pub(crate) fn manager_close_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.manager.trading.dialog.take().is_some() {
+            self.manager.trading.recheck();
+            cx.notify();
+            return;
+        }
         let looked = match self.manager.dialog.take() {
             Some(Dialog::Join(Join { look: Some(look), .. })) => Some(look.code),
             _ => None,
