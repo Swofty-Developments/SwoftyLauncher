@@ -23,6 +23,8 @@ An [`image`](/f1-manager-2024/registries/image) record names a game image by its
 
 The minimap variants: `small-light`, `small-dark`, `medium`, `large`, `large-dark`, `minimap`, `sectors`, `speed` and `background`.
 
+A record can name a game image by its path instead of a file, for example `{ "game": "TeamLogos/Standard/Ferrari" }` for the game's own emblem; nothing is copied into the addon.
+
 <!-- TODO(docs): from the uicore lane's games/f1_manager_24/core/std/images.js (51356a712: TrackUtil and TeamLogoConfig wrapped by key); the descriptions from notes/TRACKDATA.md. Check the sizes, and regenerate when images.js changes. -->
 
 The game's teams, by id:

@@ -52,7 +52,7 @@ and loading art are documented with the build).
 | Registry | Key | `data` | What it does |
 |---|---|---|---|
 | `string` | a localisation key (`TRACK_NAME_16`, `SWOFTY_MENU`, ...) | `{ "en": "...", "<culture>": "..." }`, `en` required | Replaces the game's text for that key in every view, also where the game nests it in another key (`[RACE_NAME_YEAR:Race=[RACE_NAME_16]:...]`). Texts are keyed by Unreal culture name (below); the player's culture is used, then its parent (`es-MX` -> `es`), then `en` |
-| `image` | an image key (below) | `{ "file": "img/x.png" }` (PNG, SVG, JPG or WebP) | Replaces a game image |
+| `image` | an image key (below) | `{ "file": "img/x.png" }` (PNG, SVG, JPG or WebP), or `{ "game": "TeamLogos/Standard/Ferrari" }` for an image the game already loads | Replaces a game image |
 | `font` | a font family | `{ "file", "weight", "style" }` or `{ "files": [ ... ] }` | Registers the family for the addon's CSS |
 | `ui.element` | a stock element id (below) | `{ "mode": "replace" \| "overlay", "component", "props", "live" }` or `{ "mode": "hide" }` | `replace` draws the addon's component in place of a stock element when the game draws it, `overlay` hides the stock element and keeps the component drawn in that element's area (below) for the whole view, also when the game wouldn't show the element, `hide` hides it |
 | `menu.page` | a page key | `{ "title", "component", "order" }` | A page in the SWOFTY menu |

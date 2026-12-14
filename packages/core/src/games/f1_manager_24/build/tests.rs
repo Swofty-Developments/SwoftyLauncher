@@ -2927,6 +2927,43 @@ fn the_colour_schema_takes_hex_colours_and_a_career_condition_only() {
     );
 }
 
+#[test]
+fn a_game_image_record_copies_nothing_and_an_invalid_game_path_is_refused() {
+    let t = Tree::new("game-image");
+    t.addon("a.logos", "ui".into(), Value::Null);
+    record_file(
+        &t,
+        "a.logos",
+        "r.json",
+        json!([
+            { "registry": "image", "key": "team.3.logo", "data": { "game": "TeamLogos/Standard/Ferrari", "when": { "career": "2020" } } },
+            { "registry": "image", "key": "team.4.logo", "data": { "game": "../TeamLogos/Standard/Ferrari" } },
+            { "registry": "image", "key": "team.5.logo", "data": { "game": "https://example.com/x" } },
+            { "registry": "image", "key": "team.6.logo", "data": { "game": "/TeamLogos/Standard/Ferrari" } },
+            { "registry": "image", "key": "team.7.logo", "data": { "game": "Ferrari" } },
+            { "registry": "image", "key": "team.8.logo", "data": { "game": "TeamLogos/Standard/Ferrari", "file": "x.png" } },
+            { "registry": "image", "key": "team.9.logo", "data": {} }
+        ]),
+    );
+    t.enable(&["a.logos"]);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../games/f1_manager_24/std/schemas");
+    let mut std_lib = std_of(None);
+    std_lib
+        .schemas
+        .insert("image", crate::read_json(&repo.join("image.json")).unwrap());
+    let built = run_std(&t, &FakeStock::pages(), &std_lib);
+    let pak = read_pak(&built.files[0].src);
+    assert!(!pak.keys().any(|k| k.contains("TeamLogos")));
+    assert!(
+        !built.warnings.iter().any(|w| w.contains("is not a file")),
+        "{:?}",
+        built.warnings
+    );
+    let refused: Vec<&str> = built.problems.iter().map(|p| p.text.as_str()).collect();
+    assert_eq!(refused.len(), 6, "{refused:#?}");
+    assert!(!refused.iter().any(|p| p.contains("team.3.logo")), "{refused:#?}");
+}
+
 fn amd_signature(source: &str) -> (Vec<String>, Vec<String>) {
     let open = source.find("define([").expect("an AMD define");
     let after = &source[open + "define([".len()..];

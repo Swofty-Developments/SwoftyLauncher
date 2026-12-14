@@ -31,9 +31,11 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         const wrapped = function () {
             if (images.size) {
                 try {
-                    const url = find(keyOf.apply(null, arguments));
-                    if (url)
-                        return asTexture ? texture(url) : url;
+                    const entry = images.get(keyOf.apply(null, arguments));
+                    if (entry && entry.game)
+                        return entry.url;
+                    if (entry && entry.url)
+                        return asTexture ? texture(entry.url) : entry.url;
                 }
                 catch (e) { }
             }
@@ -150,14 +152,14 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         const wrapped = function (props, state, context) {
             if (images.size && props && props.staffId !== undefined && props.staffId !== null && props.staffId !== -1) {
                 try {
-                    const face = find("staff." + props.staffId + ".face");
-                    const body = find("staff." + props.staffId + ".body");
+                    const face = images.get("staff." + props.staffId + ".face");
+                    const body = images.get("staff." + props.staffId + ".body");
                     if (face || body) {
                         state = Object.assign({}, state);
                         if (face)
-                            state.faceImage = texture(face);
+                            state.faceImage = face.game ? face.url : texture(face.url);
                         if (body)
-                            state.bodyImage = texture(body);
+                            state.bodyImage = body.game ? body.url : texture(body.url);
                     }
                 }
                 catch (e) { }
@@ -169,15 +171,21 @@ define(["require", "exports", "../lib/log"], function (require, exports, log) {
         return true;
     }
 
-    function set(key, url, owner) {
+    const GAME_PATH = /^[A-Za-z0-9_]+(\/[A-Za-z0-9_-]+)+$/;
+
+    function set(key, url, owner, game) {
         if (typeof key !== "string" || !key || typeof url !== "string" || !url) {
             log.core.warn("image record " + key + " from " + owner + " has no file");
+            return null;
+        }
+        if (game && !GAME_PATH.test(url)) {
+            log.core.warn("image record " + key + " from " + owner + ": " + url + " is not a game image path");
             return null;
         }
         const previous = images.get(key);
         if (previous && previous.owner !== owner)
             log.core.warn("image " + key + ": " + owner + " replaces " + previous.owner);
-        const entry = { owner, url };
+        const entry = { owner, url, game: !!game };
         images.set(key, entry);
         return { remove() { if (images.get(key) === entry) images.delete(key); } };
     }

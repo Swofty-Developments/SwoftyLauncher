@@ -885,7 +885,7 @@ define(["require", "exports", "./lib/log", "./lib/game", "./lib/data", "./lib/ev
         images.installTeams(modules.TeamLogoConfig);
         images.installStaff(modules.CharacterImage);
         for (const rec of r.image)
-            own(rec.addon + "#records", bind(rec, () => images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
+            own(rec.addon + "#records", bind(rec, () => rec.data.game ? images.set(rec.key, rec.data.game, rec.addon, true) : images.set(rec.key, fileUrl(rec.addon, rec.data.file), rec.addon)));
         let anyBase = false;
         colours.install(modules.Color && modules.Color.Color, document.body);
         for (const rec of r.colour)
