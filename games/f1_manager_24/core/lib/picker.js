@@ -492,13 +492,73 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
         Engine.sendEvent.__swofty = true;
     }
 
+    const logoData = new Map();
+
+    function logoUrl(type, team) {
+        const rec = career.teamLogo(type, team);
+        return rec ? uiRoot + "swofty/addons/" + rec.addon + "/" + rec.file : null;
+    }
+
+    function loadLogo(address) {
+        if (logoData.has(address))
+            return logoData.get(address);
+        const entry = { data: null, promise: null };
+        entry.promise = new Promise((resolve) => {
+            try {
+                const xhr = new XMLHttpRequest();
+                xhr.open("GET", address, true);
+                xhr.responseType = "arraybuffer";
+                xhr.timeout = 8000;
+                xhr.onload = () => {
+                    try {
+                        if (xhr.status === 200 && xhr.response) {
+                            const bytes = new Uint8Array(xhr.response);
+                            let text = "";
+                            for (let i = 0; i < bytes.length; i += 8192)
+                                text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+                            entry.data = btoa(text);
+                        }
+                    }
+                    catch (e) { }
+                    resolve(entry.data);
+                };
+                xhr.onerror = () => resolve(null);
+                xhr.ontimeout = () => resolve(null);
+                xhr.send();
+            }
+            catch (e) {
+                resolve(null);
+            }
+        });
+        logoData.set(address, entry);
+        return entry;
+    }
+
+    function preloadLogos(info) {
+        const type = info && !info.stock ? career.find(info.career) : null;
+        if (!type || !Array.isArray(type.teams))
+            return;
+        for (const t of type.teams) {
+            const address = logoUrl(type, t.team);
+            if (address)
+                loadLogo(address);
+        }
+    }
+
+    function lookupSlot(slot) {
+        return career.lookup(slot).then((info) => {
+            preloadLogos(info);
+            return info;
+        });
+    }
+
     function prefetchSlots(fresh) {
         if (!career.hasBridge())
             return;
         if (fresh)
             career.forget();
         for (const slot of career.slotNames())
-            career.lookup(slot);
+            lookupSlot(slot);
         watchSlots();
     }
 
@@ -517,7 +577,7 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
             const names = career.slotNames();
             for (const slot of names) {
                 if (!career.cached(slot))
-                    career.lookup(slot);
+                    lookupSlot(slot);
             }
         }, SLOT_WATCH_TICK_MS);
     }
@@ -554,9 +614,17 @@ define(["require", "exports", "./log", "./game", "./style", "../std/strings", ".
                             item.teamName = team;
                         item.__swoftyNamed = true;
                     }
+                    if (type && !item.__swoftyIcon) {
+                        const address = logoUrl(type, item.teamID);
+                        const entry = address ? loadLogo(address) : null;
+                        if (entry && entry.data) {
+                            item.customTeamLogo = entry.data;
+                            item.__swoftyIcon = true;
+                        }
+                    }
                 }
                 else if (slot && !info) {
-                    career.lookup(slot);
+                    lookupSlot(slot);
                 }
             }
             catch (e) { }

@@ -16,6 +16,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     let nativeApi = null;
     let current = { type: STOCK, pending: false };
     let stringRecs = [];
+    let imageRecs = [];
     let generation = 0;
 
     function setup(registry, eventBus) {
@@ -25,6 +26,8 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
         looks = Array.isArray(lr) ? lr : [];
         const sr = registry && registry.records && registry.records.string;
         stringRecs = Array.isArray(sr) ? sr : [];
+        const ir = registry && registry.records && registry.records.image;
+        imageRecs = Array.isArray(ir) ? ir : [];
         types = Array.isArray(registry && registry.careers) ? registry.careers.filter((c) => c && typeof c.id === "string" && typeof c.name === "string") : [];
     }
 
@@ -41,6 +44,25 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
             const en = rec.data && rec.data.en;
             if (typeof en === "string" && en)
                 return en;
+        }
+        return null;
+    }
+
+    function teamLogo(type, id) {
+        if (!type || type.stock || id === undefined || id === null)
+            return null;
+        const keys = ["team." + Number(id) + ".logo", "team." + Number(id) + ".logo-small", "team." + Number(id) + ".logo-large"];
+        for (const key of keys) {
+            for (const rec of imageRecs) {
+                if (rec.key !== key)
+                    continue;
+                const when = rec.when || (rec.data && rec.data.when);
+                if (!usesCareer(when) || !holds(when, rec.addon, type))
+                    continue;
+                const file = rec.data && rec.data.file;
+                if (typeof file === "string" && file && file.indexOf("..") < 0)
+                    return { addon: rec.addon, file: file.replace(/\\/g, "/").replace(/^\/+/, "").replace(/^\.\//, "") };
+            }
         }
         return null;
     }
@@ -689,6 +711,7 @@ define(["require", "exports", "../lib/log", "../lib/http", "../lib/game", "../li
     exports.load = load;
     exports.slotNames = slotNames;
     exports.teamShort = teamShort;
+    exports.teamLogo = teamLogo;
     exports.blocksStock = blocksStock;
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;
