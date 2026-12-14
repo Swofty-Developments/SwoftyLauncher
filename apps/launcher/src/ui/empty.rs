@@ -1,5 +1,6 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::v_flex;
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Sizable, v_flex};
 use gpui_kit::*;
 
 use super::tokens::{space, text};
@@ -14,6 +15,7 @@ pub(crate) struct EmptyState {
     title: SharedString,
     body: Option<SharedString>,
     action: Option<AnyElement>,
+    spinning: bool,
 }
 
 impl EmptyState {
@@ -23,7 +25,13 @@ impl EmptyState {
             title: title.into(),
             body: None,
             action: None,
+            spinning: false,
         }
+    }
+
+    pub(crate) fn spinning(mut self) -> Self {
+        self.spinning = true;
+        self
     }
 
     pub(crate) fn body(mut self, body: impl Into<SharedString>) -> Self {
@@ -40,13 +48,23 @@ impl EmptyState {
 impl RenderOnce for EmptyState {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = palette(cx);
+        let icon = if self.spinning && !cx.reduce_motion() {
+            crate::ui::atoms::tile(44., p).child(
+                Spinner::new()
+                    .icon(self.icon)
+                    .with_size(px(22.))
+                    .color(p.text_muted),
+            )
+        } else {
+            badge(self.icon, 44., p)
+        };
         v_flex()
             .flex_1()
             .items_center()
             .justify_center()
             .gap(space::sm())
             .pb(px(48.))
-            .child(badge(self.icon, 44., p))
+            .child(icon)
             .child(
                 div()
                     .pt(space::sm())

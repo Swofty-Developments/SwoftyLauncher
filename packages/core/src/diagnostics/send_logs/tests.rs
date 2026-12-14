@@ -1609,6 +1609,27 @@ fn crash_reports_ignore_an_exhausted_budget_and_dumps_say_why_a_dump_is_missing(
 }
 
 #[test]
+fn oversized_minidump_cannot_block_a_room_report() {
+    let root = tmp("room-dump-relay");
+    let (store, game) = fake_data(&root);
+    let loader = game.join("swofty");
+    let dump = loader.join("crash-20261021-122616.dmp");
+    put(&loader.join("crash-20261021-122616.txt"), CRASH);
+    put(&game.join(NET_TRACE), "room disconnected");
+    let file = std::fs::File::create(&dump).unwrap();
+    file.set_len((12 << 20) + 1).unwrap();
+    drop(file);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let zip = bundle.zip().unwrap();
+    assert!(!names(&zip).iter().any(|n| n.ends_with(".dmp")));
+    assert!(entry(&zip, "crash/dumps.txt").contains("minidump left out"));
+    assert!(entry(&zip, "crash/crash-20261021-122616.txt").contains("Swofty crash report"));
+    assert!(entry(&zip, "game/net-trace.log").contains("room disconnected"));
+    assert_eq!(std::fs::metadata(&dump).unwrap().len(), (12 << 20) + 1);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn skips_a_minidump_too_big_for_the_bundle() {
     let root = tmp("crashbig");
     let (store, game) = fake_data(&root);
@@ -2267,6 +2288,23 @@ fn sends_the_room_logs_trace_and_state_without_secrets() {
             assert!(!text.contains(secret), "{name} carries {secret}: {text}");
         }
     }
+}
+
+#[test]
+fn large_room_trace_fits_the_relay_and_keeps_the_last_event() {
+    let root = tmp("long-room-trace");
+    let (store, game) = fake_data(&root);
+    let trace = game.join(NET_TRACE);
+    put(&trace, "first event\n");
+    let mut file = std::fs::File::create(&trace).unwrap();
+    file.write_all(&vec![b'x'; 16 << 20]).unwrap();
+    file.write_all(b"\nlast event\n").unwrap();
+    drop(file);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261026-101010");
+    let trace = entry(&bundle.zip().unwrap(), "game/net-trace.log");
+    assert!(trace.len() <= 12 << 20);
+    assert!(trace.ends_with("last event\n"));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

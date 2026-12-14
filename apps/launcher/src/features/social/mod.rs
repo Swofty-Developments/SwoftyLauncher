@@ -81,6 +81,7 @@ pub(crate) struct Ui {
 /// The social side of the launcher for whoever is signed in.
 pub(crate) struct Social {
     pub(crate) data: Data,
+    dismissed_notifications: HashSet<String>,
     pub(crate) load: Load,
     /// Debug builds with `SWOFTY_SOCIAL_MOCK=1`: made-up data and actions that only change it locally;
     /// `SWOFTY_SOCIAL_MOCK=offline` acts as if the server had no social API.
@@ -173,6 +174,7 @@ impl Social {
         ];
         Self {
             data: Data::default(),
+            dismissed_notifications: HashSet::new(),
             load: Load::Off,
             mock: cfg!(debug_assertions) && std::env::var_os("SWOFTY_SOCIAL_MOCK").is_some_and(|v| v != "0"),
             token: None,
@@ -269,7 +271,18 @@ impl Social {
 
     /// The social notifications, newest first.
     pub(crate) fn notifications(&self) -> Vec<Notification> {
-        self.data.notifications.clone()
+        self.data
+            .notifications
+            .iter()
+            .filter(|notice| !self.dismissed_notifications.contains(&notice.id))
+            .cloned()
+            .collect()
+    }
+
+    /// Dismiss the current list for this sign-in, including when it is refreshed by the server.
+    pub(crate) fn clear_notifications(&mut self) {
+        self.dismissed_notifications
+            .extend(self.data.notifications.iter().map(|n| n.id.clone()));
     }
 
     pub(crate) fn accept_request(&mut self, id: &str, cx: &mut Context<Shell>) {

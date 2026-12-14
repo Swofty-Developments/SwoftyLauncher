@@ -27,6 +27,10 @@ impl Render for Shell {
                 .children(self.popup_layer(p, cx))
                 .children(self.ads.sweep());
         }
+        if let Some(found) = self.found_data_view(p, cx) {
+            self.ads.begin(false);
+            return found.children(self.popup_layer(p, cx)).children(self.ads.sweep());
+        }
         let state = self.play_state();
         if self
             .ads
@@ -211,7 +215,6 @@ impl Render for Shell {
             .children(self.profile_editor(p, cx))
             .children(self.report_dialog(p, cx))
             .children(self.data_move_overlay(p, cx))
-            .children(self.found_data_overlay(p, cx))
             .when(self.overlays.dropping, |d| d.child(self.drop_overlay(p)))
             .children(self.scale_rescue(p, window, cx))
             .children(self.tour_layer(p, window, cx))

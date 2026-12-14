@@ -47,7 +47,9 @@ pub const KEPT_DIR: &str = "logs";
 pub const KEPT: usize = 10;
 pub const LAUNCH_LOGS: [&str; 2] = ["state/launcher-run.log", "state/wrapper-run.log"];
 pub const NET_TRACE: &str = "swofty/net-trace.log";
-pub const NET_TRACE_CAP: u64 = 16 << 20;
+/// The relay extractor rejects an entire report above 12 MiB per entry.
+/// The on-disk multiplayer trace may reach 16 MiB, so reserve space for the truncation notice.
+pub const NET_TRACE_CAP: u64 = RELAY_ENTRY_CAP - GAP_NOTE;
 /// How many saved fingerprint comparisons a bundle carries, newest first.
 const PRINTS_SENT: usize = 3;
 
@@ -65,7 +67,9 @@ const WINDOW_KEEP: u64 = 512 << 10;
 const EVIDENCE_KEEP: u64 = 64 << 10;
 const GAP_NOTE: u64 = 128;
 const PERF_READ: u64 = 1 << 20;
-const DUMP_CAP: u64 = 24 << 20;
+// The relay checks uncompressed bytes, even for a dump that compresses to a tiny ZIP.
+const RELAY_ENTRY_CAP: u64 = 12 << 20;
+const DUMP_CAP: u64 = RELAY_ENTRY_CAP;
 /// How many crash reports a bundle carries, newest first; only the newest keeps its minidump, the others
 /// are listed in `crash/dumps.txt`.
 pub const CRASHES_SENT: usize = 5;

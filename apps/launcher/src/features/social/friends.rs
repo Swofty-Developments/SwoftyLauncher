@@ -68,9 +68,9 @@ impl Shell {
         let p = palette(cx);
         let body = match self.social.load.clone() {
             Load::Ready => self.friends_ready(window, p, cx),
-            Load::Loading => {
-                EmptyState::new(IconName::LoaderCircle, tr("Loading friends…")).into_any_element()
-            }
+            Load::Loading => EmptyState::new(IconName::LoaderCircle, tr("Loading friends…"))
+                .spinning()
+                .into_any_element(),
             Load::Unavailable => EmptyState::new(IconName::Users, tr("Friends aren't available right now"))
                 .body(tr("The server can't be reached, or it doesn't have friends yet."))
                 .action(

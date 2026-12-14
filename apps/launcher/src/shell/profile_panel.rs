@@ -232,6 +232,7 @@ impl Shell {
                 true => d,
                 false => d.cursor_pointer().hover(move |s| s.bg(p.hover)),
             })
+            .when(!open, |d| d.justify_center())
             .child(ring)
             .when(open, |d| {
                 d.child(
@@ -339,6 +340,7 @@ impl Shell {
         h_flex()
             .id("profile-new")
             .m(px(5.))
+            .when(!open, |d| d.justify_center())
             .h(px(ROW_H))
             .flex_shrink_0()
             .px(px(2.))
