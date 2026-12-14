@@ -781,7 +781,13 @@ impl Shell {
                                 .or_else(|| copies.first().map(|c| &c.dir));
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
                             let unloadable = copy.and_then(|dir| d.launch?.career_unloadable(&root, dir));
-                            (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made, unloadable)
+                            (
+                                d.info.game,
+                                copies,
+                                d.loader.and_then(|l| l.core_dir()),
+                                made,
+                                unloadable,
+                            )
                         })
                         .collect::<Vec<_>>()
                 })
@@ -1349,8 +1355,10 @@ impl Shell {
         let launch = side.def.launch;
         if on && side.needs_steam.iter().any(|a| a == id) {
             window.notify(
-                Notification::error(tr("Its tracks need the Steam copy of the game; this copy can't load them."))
-                    .title(tr("Needs the Steam copy")),
+                Notification::error(tr(
+                    "Its tracks need the Steam copy of the game; this copy can't load them.",
+                ))
+                .title(tr("Needs the Steam copy")),
                 cx,
             );
             self.reload_side(cx);

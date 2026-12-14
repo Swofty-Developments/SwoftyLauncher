@@ -128,7 +128,10 @@ impl Shell {
     /// Why the launcher places no native files in this copy, when it doesn't.
     fn settings_side_native_note(&self, side: &Side) -> Option<Group> {
         let why = side.native_note.clone()?;
-        Some(Group::new(tr("Native code")).row(SettingRow::new(tr("Not placed in this copy")).description(why)))
+        Some(
+            Group::new(tr("Native code"))
+                .row(SettingRow::new(tr("Not placed in this copy")).description(why)),
+        )
     }
 
     /// The Steam launch option Play sets for a Steam copy, with a way to take it back once set.

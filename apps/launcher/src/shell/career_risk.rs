@@ -151,7 +151,12 @@ impl Shell {
     }
 
     /// Moves the career save `save` into the launcher's backups, off the UI thread, and says what it did.
-    pub(crate) fn move_career_aside(&mut self, save: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_career_aside(
+        &mut self,
+        save: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(launch) = self.games.side().and_then(|s| s.def.launch) else {
             return;
         };
