@@ -26,7 +26,7 @@ Every conflict is a warning in the build summary, with the addons that claim the
 
 ```text
 ui.element race.timing_tower is claimed by someone.tower and yourname.broadcast-tower; yourname.broadcast-tower has it as its priority is the highest
-track sochi is claimed by yourname.bahrain-reverse and someone.portimao; someone.portimao has it as it loads later
+track new 60 is claimed by yourname.bahrain-reverse and someone.portimao; someone.portimao has it as it loads later
 string TRACK_NAME_16 is claimed by yourname.bahrain-reverse and someone.portimao; yourname.bahrain-reverse has it as the player picked it
 ```
 
@@ -36,11 +36,11 @@ In the Library, the addon that loses says so on its row, with the target in word
 Its fastest lap banner is replaced by Hello Weekend's                       Use this one
 ```
 
-Two tracks in one slot warn on both addons, since only one of the tracks is in the game:
+Two tracks at one id warn on both addons, since only one of the tracks is in the game:
 
 ```text
-Not in the game: Portimão takes the Sochi track slot too. Turn one of them off           Use this one
-Bahrain Reverse takes the Sochi track slot too and is not in the game. Turn one of them off
+Not in the game: Portimão takes the New 60 track slot too. Turn one of them off           Use this one
+Bahrain Reverse takes the New 60 track slot too and is not in the game. Turn one of them off
 ```
 
 **Use this one** picks it, and the next build gives it the target. The picked addon's panel then says:

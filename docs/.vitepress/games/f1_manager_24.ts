@@ -29,8 +29,9 @@ export default {
           text: "In the launcher",
           items: [
             { text: "DB Editor", link: "/f1-manager-2024/guide/db-editor" },
+            { text: "Seasons", link: "/f1-manager-2024/guide/seasons" },
             { text: "Custom tracks", link: "/f1-manager-2024/guide/tracks" },
-            { text: "Multiplayer careers", link: "/f1-manager-2024/guide/multiplayer" },
+            { text: "Multiplayer Career", link: "/f1-manager-2024/guide/multiplayer" },
           ],
         },
         launcher,

@@ -5,7 +5,7 @@ description: The images of F1 Manager 2024 that an image record can replace, by 
 
 # Image keys
 
-An [`image`](/f1-manager-2024/registries/image) record names a game image by its key. `<track>` is a [TrackID](/f1-manager-2024/registries/track#slots), 1 to 26, and `<team>` a team's id.
+An [`image`](/f1-manager-2024/registries/image) record names a game image by its key. `<track>` is a [TrackID](/f1-manager-2024/registries/track#slots), 1 to 26 or an id of a track's own, and `<team>` a team's id.
 
 | Key | What it is |
 |---|---|

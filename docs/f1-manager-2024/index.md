@@ -38,7 +38,7 @@ features:
     link: /f1-manager-2024/guide/db-editor
   - icon: flag
     title: Custom tracks
-    details: Track addons fill the game's free <em>Sochi</em> and <em>Paul Ricard</em> slots or replace a stock track, with their own name and minimap.
+    details: Track addons add a track at an id of its own, next to the stock calendar, with its own name, minimap and scenery.
     link: /f1-manager-2024/guide/tracks
   - icon: chip
     title: Swofty Std
@@ -74,7 +74,7 @@ cta:
 ```json
 {
   "records": [
-    { "registry": "track", "key": "bahrain-reverse", "data": { "slot": "sochi", "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse", "laps": 57 } },
+    { "registry": "track", "key": "bahrain-reverse", "data": { "slot": "new", "id": 43, "base": "bahrain", "layout": "reverse", "name": "Bahrain Reverse", "laps": 57 } },
     { "registry": "ui.element", "key": "race.timing_tower", "data": { "mode": "replace", "component": "TimingTower" } },
     { "registry": "db", "key": "monaco-laps", "data": { "set": { "table": "Races_Tracks", "where": { "TrackID": 6 }, "values": { "Laps": 100 } } } }
   ]
