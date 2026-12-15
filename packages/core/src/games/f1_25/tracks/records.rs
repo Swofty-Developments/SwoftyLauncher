@@ -20,9 +20,11 @@ pub struct RecordTrack {
     pub base: Option<String>,
     pub slot: Option<String>,
     pub files: Option<String>,
-    /// The record's `video`, a circuit intro for every box or one per box, or why it can't be read.
+    /// Ask for the pre-race coverage even in a series for which the addon has no map.
+    pub broadcast_intro: bool,
+    /// The record's `video`, one F1 map or a map per series, or why it can't be read.
     pub video: Option<Result<VideoSet, String>>,
-    /// The record's `time_trial_video`, the same shapes, for the Time Trial track select's background.
+    /// The record's `time_trial_video`, one file or the two F1 keys, for the track select background.
     pub time_trial_video: Option<Result<VideoSet, String>>,
 }
 
@@ -59,6 +61,10 @@ pub fn record_tracks(dir: &Path, addon: &str, data_files: &[String]) -> Vec<Reco
                 base: s("base"),
                 slot: s("slot"),
                 files: s("files"),
+                broadcast_intro: value
+                    .get("broadcast_intro")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
                 video: video_of(value, "video"),
                 time_trial_video: video_of(value, "time_trial_video"),
             });

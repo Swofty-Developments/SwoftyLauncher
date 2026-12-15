@@ -8433,6 +8433,7 @@ dependencies = [
  "png 0.18.1",
  "rars",
  "regex",
+ "roxmltree 0.21.1",
  "rusqlite",
  "rustls",
  "semver",

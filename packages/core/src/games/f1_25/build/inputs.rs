@@ -208,7 +208,7 @@ impl Inputs {
             })
             .collect();
         fitted.take_slots(&planner, setup.exe_dir.as_deref(), setup.loader.is_some())?;
-        fitted.hash(&mut hash)?;
+        fitted.hash(&mut hash, &game.dir)?;
         let resolve = |rel: &str| run.original(rel);
         let addon_dir = |id: &str| run.addon_dir(id);
         let handling::Read {

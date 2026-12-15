@@ -214,6 +214,7 @@ pub(super) fn track_ops(
 }
 
 /// The tracks a build adds.
+#[cfg_attr(test, derive(Default))]
 pub(super) struct Tracks {
     /// Each track package kept, with its folder and the origin of the op that adds it, in load order.
     pub kept: Vec<(PathBuf, TrackPackage, Origin)>,
@@ -221,7 +222,7 @@ pub(super) struct Tracks {
     pub slots: Vec<Option<&'static str>>,
     /// The addons whose track records add their rows in game.
     pub recorded: BTreeSet<String>,
-    /// The circuit intros the kept track records ship.
+    /// Circuit intros, opening shots and Time Trial backgrounds of kept tracks.
     pub videos: Vec<crate::tracks::TrackVideo>,
     /// The codes of the tracks left out that no kept track stands for.
     left_codes: Vec<String>,
@@ -274,7 +275,7 @@ impl Tracks {
         let kept_codes = tracks
             .iter()
             .filter(|(_, _, o)| recorded.contains(&o.addon))
-            .map(|(_, p, _)| p.track_code.clone())
+            .map(|(_, p, o)| (o.addon.clone(), p.track_code.clone()))
             .collect();
         let (videos, notes) = crate::tracks::track_videos(&store.addons_dir(), run.order, std16, &kept_codes);
         built.warnings.extend(notes);
@@ -342,7 +343,7 @@ impl Tracks {
         self.kept.is_empty()
     }
 
-    pub fn hash(&self, hash: &mut BuildHash) -> Result<()> {
+    pub fn hash(&self, hash: &mut BuildHash, game: &std::path::Path) -> Result<()> {
         hash.update(crate::activation::db::REGISTRY_JSON);
         for (dir, pkg, _) in &self.kept {
             hash.json(pkg);
@@ -350,14 +351,21 @@ impl Tracks {
             let meta = std::fs::metadata(&erp).map_err(io_err(&erp))?;
             hash.update(format!("{}|{:?}", meta.len(), meta.modified().ok()));
         }
+        if super::broadcast::requested(&self.videos) {
+            hash.stamp("race broadcasts", &game.join("game.dat"));
+        }
+        for v in &self.videos {
+            hash.update(format!("broadcast {} {} {};", v.id, v.code, v.broadcast_intro));
+        }
         for p in self.videos.iter().flat_map(|v| &v.placed) {
             let meta = std::fs::metadata(&p.source).map_err(io_err(&p.source))?;
             hash.update(format!(
-                "video {}|{}|{}|{:?}",
+                "video {}|{}|{}|{:?}|{:?}",
                 p.game_path,
                 p.source.display(),
                 meta.len(),
-                meta.modified().ok()
+                meta.modified().ok(),
+                p.seconds
             ));
         }
         Ok(())
