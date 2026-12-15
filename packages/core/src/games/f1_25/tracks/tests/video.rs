@@ -95,6 +95,30 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn a_track_manifest_and_a_record_share_video_validation_and_fallbacks() {
+    let root = scratch("manifest");
+    for fields in [
+        r#""video": "all.bk2""#,
+        r#""video": {"f1_2026": "all.bk2", "f2": "f2.bk2"}, "time_trial_video": "all.bk2""#,
+        r#""video": {"f1": "all.bk2", "f2": "absent.bk2"}"#,
+        r#""video": {"f2": "f2.bk2"}, "time_trial_video": {"f2": "f2.bk2"}"#,
+        r#""time_trial_video": {"f1_2026": "all.bk2"}"#,
+        r#""broadcast_intro": true"#,
+        r#""broadcast_intro": "true", "video": "../outside.bk2""#,
+    ] {
+        let standard = addon_with_fields(&root, fields, &["all.bk2", "f2.bk2"]);
+        let (expected, notes) = run(&root, &standard, &["ring"]);
+        let pkg: TrackPackage =
+            serde_json::from_str(&format!(r#"{{"track_code":"ring", "erp":"ring.erp", {fields}}}"#)).unwrap();
+        let mut warnings = Vec::new();
+        let video = package_video(&root.join("mod.v"), "mod.v", &pkg, &mut warnings);
+        assert_eq!(video.as_ref(), expected.first(), "{fields}");
+        assert_eq!(warnings, notes, "{fields}");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn the_value_is_below_videos_and_unique_by_addon_and_code() {
     assert_eq!(
         video_value("mod.okayama", "okayama"),

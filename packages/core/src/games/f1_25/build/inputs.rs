@@ -187,6 +187,8 @@ impl Inputs {
             }
         }
         let mut fitted = Tracks::fit(run, &mut planner, &mut built, std16)?;
+        // A track.add addon can request a broadcast without registering any records.
+        runtime.assets.early_stage |= setup.loader.is_some() && super::broadcast::requested(&fitted.videos);
         let mods: Vec<SessionMod> = planner
             .take_items()
             .into_iter()

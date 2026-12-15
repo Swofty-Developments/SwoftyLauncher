@@ -246,12 +246,11 @@ fn clip(v: &TrackVideo, slot: Slot) -> Option<&Placed> {
 }
 
 fn wants(v: &TrackVideo, series: &str) -> bool {
-    v.broadcast_intro
-        || if series == F2 {
-            clip(v, Slot::IntroF2).is_some()
-        } else {
-            clip(v, Slot::Intro).is_some() || clip(v, Slot::Intro26).is_some()
-        }
+    if series == F2 {
+        v.f2_intro()
+    } else {
+        v.broadcast_intro || clip(v, Slot::Intro).is_some() || clip(v, Slot::Intro26).is_some()
+    }
 }
 
 fn section<'a>(

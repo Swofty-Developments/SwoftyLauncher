@@ -17,15 +17,15 @@ int main()
                 "c/dropped":{"code":"dropped","actions":"<absent/>"}
             }}]})");
         auto b = base_of({track("game/donor", "donor"), track("a/map", "ring", {}, trk::Kind::record),
-                          track("b/old", "old", {}, trk::Kind::record)});
-        b.tracks[0].stat_id = 13;
+                          track("b/old", "old", {}, trk::Kind::older)});
+        b.tracks[0].stat_id = 14; // A stock track stays untouched even without its own sequence.
         b.tracks[1].stat_id = 254;
         b.tracks[2].stat_id = 43;
         auto race = trk::race_broadcast(b, source);
         expect(race.count == 2 && race.xml.starts_with("<race>") && race.xml.ends_with("</race>") &&
                    race.xml.contains("<map/>") && race.xml.contains("<older/>") && !race.xml.contains("<stock/>") &&
                    !race.xml.contains("<absent/>") && race.xml.contains("value=\"254\"") && race.xml.contains("value=\"43\""),
-               "broadcast binds only active added records with their assigned stat IDs");
+               "broadcast binds active track records and track.add packages with their assigned stat IDs");
         b.tracks[1].stat_id = 39;
         expect(trk::race_broadcast(b, source).count == 1, "an existing stock sequence is never doubled");
         b.tracks[1].stat_id = 43;

@@ -277,12 +277,19 @@ impl Tracks {
             .filter(|(_, _, o)| recorded.contains(&o.addon))
             .map(|(_, p, o)| (o.addon.clone(), p.track_code.clone()))
             .collect();
-        let (videos, notes) = crate::tracks::track_videos(&store.addons_dir(), run.order, std16, &kept_codes);
+        let (mut videos, notes) =
+            crate::tracks::track_videos(&store.addons_dir(), run.order, std16, &kept_codes);
         built.warnings.extend(notes);
         // A manifest's own names: defaults, so an addon's lang.set for the same key still wins. Without the
         // in-game loader the strings can't reach the game, so the track keeps its base track's names.
         let lang = planner.route(Kind::Lang) == Route::Runtime;
-        for (_, pkg, origin) in tracks.iter_mut().filter(|(_, _, o)| !recorded.contains(&o.addon)) {
+        for (dir, pkg, origin) in tracks.iter_mut().filter(|(_, _, o)| !recorded.contains(&o.addon)) {
+            videos.extend(crate::tracks::package_video(
+                dir,
+                &origin.addon,
+                pkg,
+                &mut built.warnings,
+            ));
             let strings = pkg.name_strings();
             if strings.is_empty() {
                 continue;

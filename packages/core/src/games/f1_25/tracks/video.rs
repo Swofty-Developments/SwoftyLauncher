@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::record_tracks;
+use super::{RecordTrack, record_tracks};
+use crate::content::track_package::TrackPackage;
 use crate::stdlib::deps::Std;
 
 pub const MAX_VIDEO_BYTES: u64 = 256 * 1024 * 1024;
@@ -138,7 +139,7 @@ pub struct Placed {
     pub game_path: String,
 }
 
-/// The videos a track record ships: the files and where the build puts them.
+/// The videos a track ships: the files and where the build puts them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackVideo {
     pub id: String,
@@ -149,6 +150,12 @@ pub struct TrackVideo {
     /// when the record ships no F1 circuit intro, so the row keeps its base's.
     pub value: Option<String>,
     pub placed: Vec<Placed>,
+}
+
+impl TrackVideo {
+    pub(crate) fn f2_intro(&self) -> bool {
+        self.broadcast_intro || self.placed.iter().any(|p| p.slot == Slot::IntroF2)
+    }
 }
 
 fn safe(s: &str) -> String {
@@ -274,12 +281,20 @@ pub fn track_videos(
     (out, warnings)
 }
 
-fn place_video(
+/// A kept track.add package without a track record. Its paths start next to
+/// manifest.json and its ID must match the one the core builds from older-tracks.json.
+pub(crate) fn package_video(
     dir: &Path,
     addon: &str,
-    t: super::RecordTrack,
+    pkg: &TrackPackage,
     warnings: &mut Vec<String>,
 ) -> Option<TrackVideo> {
+    let code = &pkg.track_code;
+    let t = RecordTrack::from_fields(addon, code, code.clone(), |f| pkg.extra.get(f));
+    place_video(dir, addon, t, warnings)
+}
+
+fn place_video(dir: &Path, addon: &str, t: RecordTrack, warnings: &mut Vec<String>) -> Option<TrackVideo> {
     let value = video_value(addon, &t.code);
     let mut checked: BTreeMap<String, Result<Checked, String>> = BTreeMap::new();
     let mut placed = Vec::new();

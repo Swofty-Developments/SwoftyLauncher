@@ -743,7 +743,7 @@ Two tracks that provide the same venue both stay in the base. The venue, and eve
 
 An added circuit can open a race with the game's establishing shots, a title card, a greeting from the commentators, the session weather and a map of the circuit. The map is a pre-rendered Bink 2 movie. The game continues with its own talking points and starting grid.
 
-Use a declarative `track` record in `registry/track.json`. The registry added `video` in `track/1.2`, the F1 season keys and `time_trial_video` in `track/1.3`, and the F2 key and `broadcast_intro` in `track/1.5`.
+Use the track's existing format. For [track.add packages](#track-packages), edit the package manifest. For a declarative `track` record, edit `registry/track.json`. The registry added `video` in `track/1.2`, the F1 season keys and `time_trial_video` in `track/1.3`, and the F2 key and `broadcast_intro` in `track/1.5`.
 
 ```json
 {
@@ -759,9 +759,9 @@ Use a declarative `track` record in `registry/track.json`. The registry added `v
         "city": { "literal": "Okayama" }
       },
       "video": {
-        "f1": "videos/okayama.bk2",
-        "f1_2026": "videos/okayama-2026.bk2",
-        "f2": "videos/okayama-f2.bk2"
+        "f1": "videos/track_map/okayama.bk2",
+        "f1_2026": "videos/track_map/26/okayama.bk2",
+        "f2": "videos/track_map/f2/okayama_f2.bk2"
       }
     }
   }
@@ -770,11 +770,39 @@ Use a declarative `track` record in `registry/track.json`. The registry added `v
 
 A usable map enables the opening for that series. Set `"broadcast_intro": true` to show the opening and weather in both series even without a map. An addon with neither field keeps its existing race presentation. `time_trial_video` alone has no effect on a race.
 
-The launcher needs the record in a registry data file at build time. The paths start at the addon root. Setting only `extra["video"]` in a native registration callback is too late to place the movie.
+For a registry track the launcher needs the record in a registry data file at build time. The paths start at the addon root. Setting only `extra["video"]` in a native registration callback is too late to place the movie.
 
-For an [imported track](#imported-tracks), keep the published addon ID. Declare all the addon's tracks in the registry. A `track.add` operation in the same addon can still place the files. Put video paths on the record. Carry over the menu keys and their translations using `lang.string` or `lang.set`. The legacy manifest's `names` defaults apply only to addons without track records.
+### Track packages
+
+For an [imported track](#imported-tracks) or an addon using `track.add` without track records, put `video`, `broadcast_intro` and `time_trial_video` at the top level of the track's `manifest.json`. All three are optional. Paths start in the folder containing that manifest. For example, when the operation has `"source": "track"`, the F2 movie below lives at `track/videos/track_map/f2/okayama_f2.bk2`.
+
+```json [track/manifest.json]
+{
+  "track_code": "okayama",
+  "erp": "okayama.erp",
+  "activation": { "copy_from_track": "suzuka" },
+  "names": {
+    "title": "Okayama",
+    "circuit": "Okayama International Circuit",
+    "city_name": "Okayama",
+    "gp_long_name": "Okayama Grand Prix",
+    "gp_long_name_multiline": "Okayama Grand Prix"
+  },
+  "video": {
+    "f1": "videos/track_map/okayama.bk2",
+    "f1_2026": "videos/track_map/26/okayama.bk2",
+    "f2": "videos/track_map/f2/okayama_f2.bk2"
+  }
+}
+```
+
+Keep the published addon ID, activation and operations. The manifest's `names` take plain text or translations with an `eng` entry. Supply `gp_long_name_multiline` for the F1 title card and `gp_long_name` for the grid. An F2 opening uses `city_name`, falling back to `title`, for the event names in each F2 data set with its own name block. With neither field, the event names stay as configured. Explicit database operations run after activation and can override these choices.
+
+If the addon declares any `track` records, the core creates its track rows at boot. In that case put the videos and names on the records for all the addon's tracks. A `track.add` operation can still place their files. Its manifest's videos and name defaults are ignored. A Time Trial background never changes which tracks offer Time Trial.
 
 ### One video per box
+
+The keys choose the series and season. Choose any valid source filename inside the package. The launcher uses the destinations below regardless of the source filename.
 
 | Key | Race map in the game folder | Time Trial background |
 |---|---|---|
@@ -818,7 +846,7 @@ The existing F1 database value stays in place if there is no usable F1 clip. A n
 
 On Steam build 26566308 the race director in `game/eca.xml` schedules the opening by `currentTrack`. The F1 `TrackVideo` database value alone cannot schedule it. F2 has a separate director group with explicit movie paths.
 
-The core still writes the `TrackVideo_N` row labelled `broadcast_video` when an F1 map is present. The UI can read that row as `current_track.broadcast_video`. The race script selects the F1 map by `seasonStatId`. For example, the 2026 Austrian Grand Prix opens `track_map/26/austria.bk2`. F2 in Melbourne opens `track_map/f2/melbourne_f2.bk2`. The installation has 24 standard F1 maps, 25 for F1 2026 and 25 for F2.
+An F1 map updates the `TrackVideo_N` row labelled `broadcast_video` during activation for a `track.add` package or at boot for a record. The UI can read that row as `current_track.broadcast_video`. The race script selects the F1 map by `seasonStatId`. For example, the 2026 Austrian Grand Prix opens `track_map/26/austria.bk2`. F2 in Melbourne opens `track_map/f2/melbourne_f2.bk2`. The installation has 24 standard F1 maps, 25 for F1 2026 and 25 for F2.
 
 The launcher reads the installed script from NeFS. It keeps the original groups and prepares additional actions under `onStartRace / Talking_Points / GenericRace` for the standard F1, F1 World and F2 openings. The core binds these actions to the actual stat IDs assigned to active tracks at boot. It skips stock IDs, ambiguous IDs and tracks that did not get a row. A conflicting file override or an unreadable script leaves the original director in place. The game archive stays untouched.
 
@@ -834,7 +862,7 @@ Time Trial backgrounds use `Ne_VideoManager_OpenVideo`, so they do not appear in
 
 ### F2
 
-Both F2 seasons share `video.f2`. For an F2-only race map, `"video": { "f2": "videos/feature.bk2" }` is enough. With just a string `video` the track gets its F1 map only. Use `broadcast_intro` as well to show the F2 title and weather without a movie.
+Both F2 seasons share `video.f2`. For an F2-only race map, `"video": { "f2": "videos/track_map/f2/okayama_f2.bk2" }` is enough. With just a string `video` the track gets its F1 map only. Use `broadcast_intro` as well to show the F2 title and weather without a movie.
 
 ### Track selection videos
 

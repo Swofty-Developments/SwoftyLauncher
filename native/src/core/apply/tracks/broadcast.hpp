@@ -54,7 +54,7 @@ inline Broadcast race_broadcast(const Base &base, const swofty::json::Value &pla
                 return {};
         out.xml += s["stock"].as_string();
         for (auto &t : base.tracks) {
-            if (t.kind != Kind::record)
+            if (t.kind == Kind::stock)
                 continue;
             const auto &shots = s["tracks"][t.id];
             if (!shots.is_object() || shots["code"].as_string() != t.code || shots["actions"].as_string().empty())

@@ -18,6 +18,10 @@ fn record_track_game(root: &Path) -> Game {
         Record::new("tracks.Track_0._metadata_", 2, "melbourne"),
         Record::new("tracks.Track_0.statId", 0, "5"),
         Record::new("tracks.Track_0.track_resource", 2, "2019"),
+        Record::new("tracks.Track_0._TrackVideo_instancecount_", 0, "1"),
+        Record::new("tracks.Track_0.TrackVideo_0.value", 2, "track_map/melbourne.bk2"),
+        Record::new("tracks.Track_0.length_metres", 0, "5278"),
+        Record::new("tracks.Track_0.fuel_burn_per_lap", 1, "2.0"),
         Record::new("tracks.Track_1._metadata_", 2, "sochi"),
         Record::new("tracks.Track_1.statId", 0, "9"),
         Record::new("tracks.Track_1.track_resource", 2, "2019"),
@@ -1444,6 +1448,112 @@ fn the_track_check_never_starts_an_addon_program_and_still_finds_the_limit() {
     let limit = check.limit.expect("7 tracks past the room for 21");
     assert_eq!(limit.names, codes[21..].to_vec());
     assert_eq!(limit.addons.len(), 7);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_track_add_movie_keeps_the_activation_and_database_ops_until_a_record_takes_over() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-package-video-{}", std::process::id()));
+    let game = record_track_game(&root);
+    let store = Store::new(root.join("data"));
+    let src = root.join("src");
+    let dir = src.join("track");
+    std::fs::create_dir_all(dir.join("movies")).unwrap();
+    std::fs::write(
+        src.join("swofty.json"),
+        r#"{
+        "schema_version":1, "id":"mod.ring", "name":"Test Ring", "version":"1.0.0", "author":"t",
+        "compat":{"game":"f1_25"}, "operations":{"assets":["ops.json"], "database":["fuel.json"]}
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("ops.json"),
+        r#"{"schema_version":1,"ops":[{"op":"track.add","source":"track"}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("fuel.json"),
+        r#"{"schema_version":1,"strict":true,"ops":[
+        {"op":"set","select":"tracks.Track[_metadata_=ring]","field":"fuel_burn_per_lap","value":"1.5"}
+    ]}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("manifest.json"), r#"{
+        "track_code":"ring", "erp":"ring.erp",
+        "activation":{"copy_from_track":"melbourne","track_overrides":[{"path":"length_metres","value":"4500"}]},
+        "video":{"f1":"movies/race.bk2","f2":"movies/race.bk2"}, "time_trial_video":{"f1_2026":"movies/race.bk2"}
+    }"#).unwrap();
+    let world = "eaid://environment_package/tracks/ring/wep/ring_common.wep";
+    std::fs::write(dir.join("ring.erp"), archive_of("WEP", &[world], 0)).unwrap();
+    let mut bink = [0; 36];
+    bink[..4].copy_from_slice(b"KB2j");
+    bink[8..12].copy_from_slice(&477u32.to_le_bytes());
+    bink[28] = 30;
+    bink[32] = 1;
+    std::fs::write(dir.join("movies/race.bk2"), bink).unwrap();
+    store.install_addon(&src).unwrap();
+    store
+        .update_profile("default", |p| p.set_enabled("mod.ring", true))
+        .unwrap();
+    let built = build(&store, "default", &game).unwrap();
+    let source = store.addons_dir().join("mod.ring/track/movies/race.bk2");
+    for path in [
+        "videos/track_map/swofty/mod.ring/ring.bk2",
+        "videos/track_map/26/swofty/mod.ring/ring.bk2",
+        "videos/track_map/swofty/f2/mod.ring/ring.bk2",
+        "videos/track_select/26/ring.bk2",
+    ] {
+        assert_eq!(built.plan.added[path], source);
+    }
+    assert!(!built.plan.added.contains_key("videos/track_select/ring.bk2"));
+    let db = Gvdb::parse(&std::fs::read(&built.plan.data[GVDB]).unwrap()).unwrap();
+    let get = |path| db.get_text(path).unwrap();
+    assert_eq!(get("tracks._Track_instancecount_"), "3");
+    assert_eq!(get("tracks.Track_2.length_metres"), "4500");
+    assert_eq!(get("tracks.Track_2.fuel_burn_per_lap"), "1.5");
+    assert_eq!(
+        get("tracks.Track_0.TrackVideo_0.value"),
+        "track_map/melbourne.bk2"
+    );
+    assert_eq!(
+        get("tracks.Track_2.TrackVideo_0.value"),
+        "track_map/swofty/mod.ring/ring.bk2"
+    );
+    assert_eq!(
+        crate::tracks::read_older(&store.root, "default")[0].stat_id,
+        Some(10)
+    );
+
+    // Keep track.add for placement. A record supplies its own paths or no movies at all.
+    std::fs::create_dir_all(src.join("registry")).unwrap();
+    std::fs::write(
+        src.join("registry/track.json"),
+        r#"{
+        "track":{"ring":{"code":"ring","base":"game/melbourne","video":{"f2":"track/movies/race.bk2"}}}
+    }"#,
+    )
+    .unwrap();
+    std::fs::write(src.join("fuel.json"), r#"{"schema_version":1,"ops":[]}"#).unwrap();
+    store.install_addon(&src).unwrap();
+    let recorded = build(&store, "default", &game).unwrap();
+    assert!(crate::tracks::read_older(&store.root, "default").is_empty());
+    assert_eq!(
+        recorded
+            .plan
+            .added
+            .keys()
+            .filter(|k| k.starts_with("videos/track_"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        recorded.plan.added["videos/track_map/swofty/f2/mod.ring/ring.bk2"],
+        source
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
