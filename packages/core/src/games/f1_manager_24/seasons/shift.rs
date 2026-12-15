@@ -406,6 +406,7 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
          INSERT INTO Staff_PerformanceStats_StartOfMonth (StaffID, StatID, Val) SELECT StaffID, StatID, Val FROM Staff_PerformanceStats;"
     ))
     .map_err(sql)?;
+    drop_orphans(conn, "Seasons", "SeasonID")?;
     deadlines(conn, year, delta, yd)?;
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
@@ -419,6 +420,42 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     .map_err(sql)?;
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
+    Ok(())
+}
+
+pub(super) fn drop_orphans(conn: &Connection, parent: &str, key: &str) -> Result<()> {
+    let mut links: Vec<(String, String)> = Vec::new();
+    for table in tables(conn, "main")? {
+        let found: Vec<(String, String)> = conn
+            .prepare(&format!("PRAGMA main.foreign_key_list({})", quote(&table)))
+            .and_then(|mut s| {
+                s.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .map_err(sql)?
+            .into_iter()
+            .filter(|(to, _, to_key)| to == parent && to_key.as_deref().is_none_or(|k| k == key))
+            .map(|(_, from, _)| (table.clone(), from))
+            .collect();
+        links.extend(found);
+    }
+    for (table, column) in links {
+        conn.execute_batch(&format!(
+            "DELETE FROM main.{} WHERE {} IS NOT NULL AND {} NOT IN (SELECT {} FROM main.{})",
+            quote(&table),
+            quote(&column),
+            quote(&column),
+            quote(key),
+            quote(parent)
+        ))
+        .map_err(sql)?;
+    }
     Ok(())
 }
 
