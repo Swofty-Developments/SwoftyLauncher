@@ -59,12 +59,12 @@ jobs:
             grep -iq 'You must be Supporter' "$screenshot.txt"
             grep -iq 'Plus One works' "$screenshot.txt"
             convert "$screenshot" -crop 154x46+643+377 +repage -resize 300% -colorspace gray -negate "$screenshot.button.png"
-  tesseract "$screenshot.button.png" stdout --psm 7 > "$screenshot.button.txt" 2>/dev/null
-  cat "$screenshot.button.txt"
-  grep -iq 'Go to Donate' "$screenshot.button.txt"
-  if [ "$game" = f1_25 ]; then
-    xdotool mousemove --window "$wid" 720 401 click 1
-    sleep 4
+            tesseract "$screenshot.button.png" stdout --psm 7 > "$screenshot.button.txt" 2>/dev/null
+            cat "$screenshot.button.txt"
+            grep -iq 'Go to Donate' "$screenshot.button.txt"
+            if [ "$game" = f1_25 ]; then
+              xdotool mousemove --window "$wid" 720 401 click 1
+              sleep 4
               donate="$RUNNER_TEMP/access-screens/donate.png"
               import -window "$wid" "$donate"
               tesseract "$donate" stdout > "$donate.txt" 2>/dev/null
