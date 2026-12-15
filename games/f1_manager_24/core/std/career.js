@@ -307,6 +307,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const SLOT_WAIT_MS = 6000;
     const MENU_WAIT_MS = 20000;
     const LOAD_WAIT_MS = 5000;
+    const LOAD_QUIET_MS = 15000;
     const STUCK_TITLE = "Season cars";
     const STUCK_MESSAGE = "Season cars couldn't be switched back. Restart the game to play a stock career.";
     const DIFFICULTY = { veryeasy: 0, easy: 1, medium: 2, hard: 3, veryhard: 4 };
@@ -937,6 +938,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         const show = !opts || opts.show !== false;
         const named = slot === undefined || slot === null ? null : String(slot);
         return modules().then((M) => {
+            quiet.hold("career load", LOAD_QUIET_MS);
             const wait = new Promise((resolve) => setTimeout(() => resolve(true), LOAD_WAIT_MS));
             return Promise.race([prepareLoad(named), wait]).then((ok) => {
                 if (ok === false) {
@@ -946,6 +948,9 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                     throw new Error(STUCK_MESSAGE);
                 }
                 sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
+            }).catch((e) => {
+                quiet.release("career load");
+                throw e;
             });
         });
     }
