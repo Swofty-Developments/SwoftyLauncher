@@ -37,7 +37,7 @@ jobs:
           }
           trap cleanup EXIT
           timeout 15 bash -c 'until wmctrl -m >/dev/null 2>&1; do sleep 1; done'
-          for game in f1_25 f1_manager_24; do
+          for game in f1_manager_24 f1_25; do
             export SWOFTY_DATA_DIR="$RUNNER_TEMP/access-$game"
             mkdir -p "$SWOFTY_DATA_DIR/multiplayer"
             printf '{"onboarding":2,"game":"%s","ui_scale":100,"tours_seen":["game-picker"]}\n' "$game" > "$SWOFTY_DATA_DIR/config.json"
@@ -58,12 +58,13 @@ jobs:
             cat "$screenshot.txt"
             grep -iq 'You must be Supporter' "$screenshot.txt"
             grep -iq 'Plus One works' "$screenshot.txt"
-            grep -iq 'Go to Donate' "$screenshot.txt"
-            if [ "$game" = f1_25 ]; then
-              tesseract "$screenshot" stdout tsv > "$screenshot.tsv" 2>/dev/null
-              read -r x y < <(awk -F '\t' '$12 == "Go" && $10 > 0 { print $7 + ($9 / 2), $8 + ($10 / 2); exit }' "$screenshot.tsv" | awk '{printf "%d %d\n",$1,$2}')
-              xdotool mousemove --window "$wid" "$x" "$y" click 1
-              sleep 4
+            convert "$screenshot" -crop 154x46+643+377 +repage -resize 300% -colorspace gray -negate "$screenshot.button.png"
+  tesseract "$screenshot.button.png" stdout --psm 7 > "$screenshot.button.txt" 2>/dev/null
+  cat "$screenshot.button.txt"
+  grep -iq 'Go to Donate' "$screenshot.button.txt"
+  if [ "$game" = f1_25 ]; then
+    xdotool mousemove --window "$wid" 720 401 click 1
+    sleep 4
               donate="$RUNNER_TEMP/access-screens/donate.png"
               import -window "$wid" "$donate"
               tesseract "$donate" stdout > "$donate.txt" 2>/dev/null
