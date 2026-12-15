@@ -18,7 +18,6 @@ swofty-core = { path = "packages/core" }
 swofty-formats = { path = "packages/formats" }
 swofty-i18n = { path = "packages/i18n" }
 swofty-preview = { path = "packages/preview" }
-swofty-sdk = { path = "packages/sdk" }
 swofty-shaders = { path = "packages/shaders" }
 aes = "0.9"
 anyhow = "1"
