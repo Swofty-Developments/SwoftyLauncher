@@ -875,6 +875,17 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         });
     }
 
+    function abandonStart() {
+        lastFailure = null;
+        if (flowing)
+            return Promise.resolve(null);
+        if (ui && ui.notice)
+            ui.notice(null);
+        reset();
+        restoreLooks();
+        return pendingPut(null);
+    }
+
     function discardStock() {
         if (!bridge)
             return Promise.reject(new Error("the launcher's career bridge is not available"));
@@ -1002,6 +1013,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.retryStart = retryStart;
     exports.resumeStage = resumeStage;
     exports.discardStock = discardStock;
+    exports.abandonStart = abandonStart;
     exports.beginCreate = beginCreate;
     exports.resumeCreated = resumeCreated;
     exports.settleThenQuit = settleThenQuit;

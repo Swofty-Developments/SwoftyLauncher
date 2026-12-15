@@ -115,6 +115,28 @@ test("a failed removal throws and leaves the saved stage so the player can still
     assert.strictEqual(t.getPending().stage, "start");
 });
 
+test("Dismiss clears the saved stage, the failure and the pending type so the next launch does not run the start again", async () => {
+    const t = load({ answers: { start: FAIL } });
+    const type = t.career.find("a/2023");
+    await assert.rejects(t.career.runStart(type, { team: 3, slot: "save2", from: 1 }));
+    assert.strictEqual(t.getPending().stage, "start");
+    assert.ok(t.career.isPending());
+    await t.career.abandonStart();
+    assert.strictEqual(t.getPending().stage, null, "the stage is gone");
+    assert.ok(!t.career.isPending());
+    assert.strictEqual(t.career.current().stock, true);
+    assert.deepStrictEqual(t.ui.notices[t.ui.notices.length - 1], null, "the notice is cleared");
+    assert.ok(!t.requests.some((r) => r.route === "discard"), "no save is touched");
+    await assert.rejects(t.career.retryStart(), /no failed start to retry/);
+});
+
+test("Retry and Resume refuse cleanly when nothing is left to run, so the picker can offer Dismiss again", async () => {
+    const t = load({ answers: { start: FAIL } });
+    await assert.rejects(t.career.retryStart(), /no failed start to retry/);
+    await assert.rejects(t.career.resumeStage(), /no saved stage to resume/);
+    assert.deepStrictEqual(t.ui.notices, [], "neither touches the notice before it can run");
+});
+
 test("a failure in another step still uses the blocking overlay, unchanged", async () => {
     const t = load();
     t.career.setCalls({ quitToMenu: () => Promise.reject(new Error("menu never came back")) });
