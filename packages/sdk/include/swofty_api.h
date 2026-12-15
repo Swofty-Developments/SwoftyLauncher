@@ -2006,6 +2006,7 @@ typedef struct SwoftyLiveCar {
 #define SWOFTY_LIVE_SHAVE_MFD (1ull << 21)
 #define SWOFTY_LIVE_SHAVE_CAMERA (1ull << 22)
 #define SWOFTY_LIVE_SHAVE_SUGGESTED_GEAR (1ull << 23)
+#define SWOFTY_LIVE_SHAVE_PRACTICE_TARGET (1ull << 24)
 
 #define SWOFTY_LIVE_NO_CAR 0xff
 #define SWOFTY_LIVE_SC_DEPLOYED 0
@@ -2109,9 +2110,13 @@ typedef struct SwoftyLiveSession {
        none. The game suggests a gear only with its gearbox assist on Manual and Suggested Gear; with any other
        gearbox assist the value stays 0. The value the game sends as m_suggestedGear: from the game's suggested gear
        object where the core's suggested gear read is on for the running build, else from the game's UDP Car Telemetry
-       packet while its UDP telemetry output is on. It and pad3 take what was reserved[1]. */
+       packet while its UDP telemetry output is on. */
     uint8_t suggested_gear;
-    uint8_t pad3[3];
+    /* The player's timed practice target (SWOFTY_LIVE_SHAVE_PRACTICE_TARGET). When the bit is set, the game is
+       showing the programme's clock. practice_target_valid is 1 when it has a valid signed delta, elapsed minus
+       target in milliseconds. Both fields take what was pad3. */
+    uint8_t practice_target_valid;
+    int16_t practice_target_delta_ms;
 } SwoftyLiveSession;
 
 #define SWOFTY_LIVE_TURN_OFFICIAL 1
