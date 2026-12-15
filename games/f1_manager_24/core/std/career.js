@@ -466,9 +466,23 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             sendRaw(M, "ChangeRaceSimAIDifficulty", race);
     }
 
+    let hubReached = false;
+    let createTimer = null;
+
     function overlay(show, state) {
+        if (state && state.error && hubReached && !flowing) {
+            log.core.warn("career: not showing an error overlay over the hub: " + state.error);
+            return;
+        }
         if (show && ui && ui.overlay)
             ui.overlay(state);
+    }
+
+    function endCreateWait() {
+        if (createTimer !== null) {
+            clearTimeout(createTimer);
+            createTimer = null;
+        }
     }
 
     const CREATE_WAIT_MS = 120000;
@@ -502,6 +516,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     }
 
     function finishCreated(result, failure) {
+        endCreateWait();
         if (failure)
             createdFailure = failure;
         else
@@ -652,6 +667,10 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             finishCreated({ slot: null });
             return Promise.resolve(null);
         }
+        hubReached = true;
+        endCreateWait();
+        if (ui && ui.overlay)
+            ui.overlay(null);
         return pendingGet().then((p) => {
             if (!p || p.stage !== "created") {
                 finishCreated({ slot: null });
@@ -747,6 +766,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         const first = o.from || 0;
         let failedAt = -1;
         flowing = true;
+        hubReached = false;
+        endCreateWait();
         set(type.id, true);
         overlay(show, { year: type.year, step: steps[first][0], error: null });
         let chain = modules();
@@ -823,6 +844,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             return Promise.reject(new Error("unknown career type " + o.type));
         if (flowing)
             return Promise.reject(new Error("a career is already being started"));
+        hubReached = false;
+        endCreateWait();
         const season = type && !type.stock ? type : null;
         const show = o.show !== false;
         return modules().then((M) => {
@@ -845,7 +868,10 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 applySettings(M, o.settings);
                 sendRaw(M, "NewCareer");
                 return new Promise((resolve, reject) => {
-                    setTimeout(() => {
+                    createTimer = setTimeout(() => {
+                        createTimer = null;
+                        if (hubReached || createdResult || createdFailure)
+                            return;
                         flowing = false;
                         overlay(show, { error: "The game did not switch to the new career." });
                         reject(new Error("the frontend view did not switch to the career hub within " + CREATE_WAIT_MS / 1000 + " s"));
