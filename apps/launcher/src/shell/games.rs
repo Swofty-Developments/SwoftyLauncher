@@ -1332,6 +1332,18 @@ impl Shell {
         cx.notify();
     }
 
+    /// Ends the side game's own process at once, for a game that didn't close when asked.
+    pub(crate) fn kill_side(&mut self) {
+        let Some(run) = self.games.side_mut().and_then(|s| s.run.as_mut()) else {
+            return;
+        };
+        let pid = run.started.game_pid();
+        crate::app::app_log::note(&format!("play: ending pid {pid}, which didn't close when asked"));
+        if let Err(e) = swofty_core::platform::process::kill_process(pid) {
+            crate::app::app_log::action("end the game").failed(&e);
+        }
+    }
+
     /// Plays the copy of the side game `game` at `dir` from now on, and looks again at what Play set up for it.
     pub(crate) fn pick_side_copy(&mut self, game: GameId, dir: PathBuf, cx: &mut Context<Self>) {
         let Some(side) = self.games.sides.iter_mut().find(|s| s.game() == game) else {
