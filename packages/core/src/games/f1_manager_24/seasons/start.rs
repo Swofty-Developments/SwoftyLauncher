@@ -82,6 +82,22 @@ pub fn career_of(save: &Save) -> Result<Of> {
     })
 }
 
+pub fn already(path: &Path, career_ids: &[&str]) -> Option<Started> {
+    let save = saves::read(path).ok()?;
+    let of = career_of(&save).ok()?;
+    if !career_ids.contains(&of.career.as_str()) {
+        return None;
+    }
+    let db = Db::open(&save.db).ok()?;
+    Some(Started {
+        career: of.career,
+        year: of.year,
+        day: save.meta()?.day,
+        races: races_in_season(&db, RACES_IN_SEASON).ok()?,
+        backup: backup_path(path),
+    })
+}
+
 fn temp(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "swofty-f1m-{tag}-{}-{}.db",
