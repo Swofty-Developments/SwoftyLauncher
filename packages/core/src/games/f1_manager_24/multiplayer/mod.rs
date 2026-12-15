@@ -983,12 +983,15 @@ impl Client {
     /// Gets the room ready before the launcher starts the game for it in the copy `game_dir`: the room's save synced
     /// and in the list the game reads at start, the player's own autosave kept aside, and the in-game page's bridge.
     /// From here to [`Client::session_exited`], a module that runs live sessions may ask `native.grant` for the room.
-    /// Gives a line for anything that went wrong.
-    pub fn session_start(&self, game_dir: &Path) -> Vec<String> {
+    /// Gives a line for anything that went wrong, and refuses the start of a room session the module can't make live.
+    pub fn session_start(&self, game_dir: &Path) -> Result<Vec<String>, String> {
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
-        self.read::<Lines>("session.start", Value::Null)
-            .map_or_else(|e| vec![e], |a| a.lines)
+        match self.read::<Lines>("session.start", Value::Null) {
+            Ok(a) => Ok(a.lines),
+            Err(e) if self.room().is_some() => Err(e),
+            Err(e) => Ok(vec![e]),
+        }
     }
 
     /// After the game the launcher started for the room closed, or a start that didn't start it: the bridge stops,

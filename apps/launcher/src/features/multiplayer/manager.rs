@@ -972,11 +972,20 @@ pub(crate) fn before_start(
             ));
         }
     }
-    let set: Vec<AddonAt> = client
-        .as_ref()
-        .and_then(|c| c.room())
-        .map(|r| r.played_set().to_vec())
-        .unwrap_or_default();
+    let room = client.as_ref().and_then(|c| c.room());
+    let mut set: Vec<AddonAt> = room.as_ref().map(|r| r.played_set().to_vec()).unwrap_or_default();
+    if set.is_empty()
+        && let (Some(c), Some(r), Some(t)) = (client.as_ref(), room.as_ref(), token)
+        && r.room_addons
+        && !r.host
+        && r.career.is_some()
+    {
+        let here = Here::read(root, &saves_folder()?, Some(copy));
+        set = c
+            .room_addons(t, &here, None)
+            .map_err(|e| format!("{}: {}", tr("Couldn't read the room's addons"), sentence(&e)))?
+            .addons;
+    }
     if !set.is_empty() {
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
@@ -1000,8 +1009,13 @@ pub(crate) fn before_start(
             i,
         )?;
     }
-    for line in client.map(|c| c.session_start(copy)).unwrap_or_default() {
-        note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+    if let Some(c) = client {
+        let lines = c
+            .session_start(copy)
+            .map_err(|e| format!("{}: {}", tr("The room can't start live"), sentence(&e)))?;
+        for line in lines {
+            note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+        }
     }
     Ok(())
 }
