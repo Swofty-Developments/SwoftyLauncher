@@ -1315,3 +1315,243 @@ fn a_season_without_custom_objects_adds_nothing_and_one_with_them_carries_them_t
     assert_eq!(q(&db.conn, "SELECT count(*) FROM Custom_Log"), 0);
     assert_eq!(plain_objects.iter().filter(|o| !with.contains(o)).count(), 0);
 }
+
+type TutorialRow = (i64, i64, Option<String>, Option<i64>, i64);
+
+fn tutorial_rows(c: &Connection) -> Vec<TutorialRow> {
+    c.prepare("SELECT SequenceID, State, CurrentStep, StaffID, UnlockDay FROM Onboarding_Tutorial_Enum_Sequences ORDER BY 1")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+fn tutorial_db(active: i64, state: i64, step: Option<&str>) -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Onboarding_Tutorial_Enum_Sequences (SequenceID INTEGER PRIMARY KEY, Name TEXT, State INTEGER, CurrentStep TEXT, PlayerStepReferenceID INTEGER, PlayerStepType INTEGER, StaffID INTEGER, UnlockDay INTEGER);\
+         CREATE TABLE Onboarding_Tutorial_RestrictedActions (TutorialIsActiveSetting INTEGER PRIMARY KEY, BlockDaysAdvancement INTEGER);\
+         CREATE TABLE Staff_BasicData (StaffID INTEGER PRIMARY KEY);\
+         CREATE TABLE Player_State (Day INTEGER);\
+         INSERT INTO Staff_BasicData VALUES (1); INSERT INTO Player_State VALUES (43877);",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO Onboarding_Tutorial_Enum_Sequences VALUES (0, 'TM1_Introduction', ?1, ?2, 5, 1, 556, 0)",
+        rusqlite::params![state, step],
+    )
+    .unwrap();
+    c.execute_batch(
+        "INSERT INTO Onboarding_Tutorial_Enum_Sequences VALUES (1, 'TM2_Emails', 0, NULL, NULL, NULL, NULL, 98537), (2, 'TM4_CarPart', 4, NULL, NULL, NULL, NULL, 0)",
+    )
+    .unwrap();
+    c.execute(
+        "INSERT INTO Onboarding_Tutorial_RestrictedActions VALUES (?1, 0)",
+        [active],
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn the_tutorial_release_sets_the_experienced_values_and_leaves_other_saves_alone() {
+    let stuck = tutorial_db(1, 2, Some("TM1-01"));
+    assert!(super::shift::release_tutorial(&stuck, true).unwrap());
+    assert_eq!(
+        tutorial_rows(&stuck),
+        [
+            (0, 0, None, Some(1), 0),
+            (1, 0, None, None, 43882),
+            (2, 0, None, None, 0)
+        ]
+    );
+    assert_eq!(
+        q(
+            &stuck,
+            "SELECT TutorialIsActiveSetting FROM Onboarding_Tutorial_RestrictedActions"
+        ),
+        0
+    );
+    assert!(!super::shift::release_tutorial(&stuck, false).unwrap());
+
+    let experienced = tutorial_db(0, 0, None);
+    let before = tutorial_rows(&experienced);
+    assert!(!super::shift::release_tutorial(&experienced, false).unwrap());
+    assert_eq!(tutorial_rows(&experienced), before);
+
+    let moved_on = tutorial_db(1, 2, Some("TM1-05"));
+    let before = tutorial_rows(&moved_on);
+    assert!(!super::shift::release_tutorial(&moved_on, true).unwrap());
+    assert_eq!(tutorial_rows(&moved_on), before);
+    assert!(super::shift::release_tutorial(&moved_on, false).unwrap());
+}
+
+#[test]
+fn a_default_guidance_start_gets_the_tutorial_released_and_a_stuck_save_is_repaired_once() {
+    let Some(fx) = fixtures() else { return };
+    let (Some(default), Some(stuck)) = (
+        Some(fx.join("default.sav")).filter(|p| p.is_file()),
+        Some(fx.join("stuck2020.sav")).filter(|p| p.is_file()),
+    ) else {
+        return;
+    };
+    let d = Dir::new("release");
+    let season = season_db(&fx, &d.0, 2020);
+    let volta = std::fs::read(fx.join("volta.db")).unwrap();
+    let started = d.0.join("save1.sav");
+    std::fs::copy(&default, &started).unwrap();
+    super::start::start(&d.0, &started, &season, &volta).unwrap();
+    let db = Db::open(&saves::read(&started).unwrap().db).unwrap();
+    assert_eq!(
+        q(
+            &db.conn,
+            "SELECT TutorialIsActiveSetting FROM Onboarding_Tutorial_RestrictedActions"
+        ),
+        0
+    );
+    assert!(tutorial_rows(&db.conn).iter().all(|r| r.1 == 0 && r.2.is_none()));
+
+    let path = d.0.join("save2.sav");
+    std::fs::copy(&stuck, &path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let r = super::start::release(&d.0, &path, false).unwrap();
+    assert!(r.changed);
+    assert_eq!(std::fs::read(r.backup.unwrap()).unwrap(), before);
+    let after = std::fs::read(&path).unwrap();
+    let saved = saves::read(&path).unwrap();
+    let db = Db::open(&saved.db).unwrap();
+    assert_eq!(
+        q(
+            &db.conn,
+            "SELECT TutorialIsActiveSetting FROM Onboarding_Tutorial_RestrictedActions"
+        ),
+        0
+    );
+    assert!(tutorial_rows(&db.conn).iter().all(|r| r.1 == 0 && r.2.is_none()));
+    assert_eq!(career_of(&saved).unwrap().year, 2020);
+    let again = super::start::release(&d.0, &path, false).unwrap();
+    assert!(!again.changed);
+    assert_eq!(std::fs::read(&path).unwrap(), after);
+
+    let plain = d.0.join("save3.sav");
+    std::fs::copy(fx.join("fresh.sav"), &plain).unwrap();
+    let before = std::fs::read(&plain).unwrap();
+    assert!(!super::start::release(&d.0, &plain, false).unwrap().changed);
+    assert_eq!(std::fs::read(&plain).unwrap(), before);
+    assert!(!super::start::release_backup(&plain).exists());
+}
+
+#[test]
+fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinels() {
+    let Some(fx) = fixtures() else { return };
+    for year in [2025_i64, 2026] {
+        if !fx.join(format!("addon-{year}/db.json")).is_file() {
+            continue;
+        }
+        let dir = Dir::new(&format!("forward-{year}"));
+        let season = season_db(&fx, &dir.0, year);
+        let volta = std::fs::read(fx.join("volta.db")).unwrap();
+        let fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+        let (started, done) = rewrite_save(&fresh, &season, &volta, "2026-12-14T00:00:00Z").unwrap();
+        assert_eq!((done.year, done.base), (year, 2024));
+        assert_eq!(done.delta, dates::delta(2024, year));
+        assert!(done.delta < 0);
+        let db = Db::open(&started.db).unwrap();
+        let c = &db.conn;
+        assert_eq!(q(c, "SELECT CurrentSeason FROM Player_State"), year);
+        let day = q(c, "SELECT Day FROM Player_State");
+        assert_eq!(dates::civil(day).0, year);
+        assert_eq!(
+            (day - dates::week_1_monday(year)).rem_euclid(7),
+            (45340 - dates::JAN_1_2024).rem_euclid(7)
+        );
+        assert!(q(c, &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}")) > 0);
+        assert_eq!(
+            q(
+                c,
+                &format!("SELECT count(*) FROM Races WHERE SeasonID > {year} OR SeasonID IN (2024)")
+            ),
+            0
+        );
+        assert_eq!(
+            q(c, "SELECT count(*) FROM Races WHERE SeasonID < 2024"),
+            q(
+                &Db::open(&fresh.db).unwrap().conn,
+                "SELECT count(*) FROM Races WHERE SeasonID < 2024"
+            )
+        );
+        let first = q(c, &format!("SELECT MIN(Day) FROM Races WHERE SeasonID = {year}"));
+        assert_eq!(dates::civil(first).0, year);
+        let anchor = Db::open(&fresh.db).unwrap();
+        for (t, cols) in DAYS {
+            for col in *cols {
+                let keep = |db: &rusqlite::Connection| {
+                    db.prepare(&format!(
+                        "SELECT {col} FROM {t} WHERE {col} < 40000 OR {col} >= {NEVER_DAY} ORDER BY 1"
+                    ))
+                    .and_then(|mut s| {
+                        s.query_map([], |r| r.get::<_, i64>(0))?
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    })
+                    .unwrap_or_default()
+                };
+                assert_eq!(keep(&anchor.conn), keep(c), "{t}.{col} kept values moved");
+            }
+        }
+        let pits: Vec<i64> = c
+            .prepare("SELECT DISTINCT Day FROM Staff_PitCrew_DevelopmentPlan WHERE Day > 40000 ORDER BY Day")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(!pits.is_empty());
+        assert!(pits.iter().all(|d| dates::civil(*d).0 >= year));
+        assert_eq!(
+            q(
+                c,
+                "SELECT count(*) FROM Seasons_Deadlines WHERE SeasonID <> (SELECT CurrentSeason FROM Player_State)"
+            ),
+            0
+        );
+    }
+}
+
+#[test]
+fn play_fixes_only_the_newest_season_save_that_is_still_at_its_first_tutorial_dialog() {
+    let Some(fx) = fixtures() else { return };
+    let Some(stuck) = Some(fx.join("stuck2020.sav")).filter(|p| p.is_file()) else {
+        return;
+    };
+    let d = Dir::new("release-newest");
+    let older = d.0.join("save1.sav");
+    let newest = d.0.join("save2.sav");
+    std::fs::copy(&stuck, &older).unwrap();
+    std::fs::copy(fx.join("fresh.sav"), &newest).unwrap();
+    let set = |p: &Path, secs: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap()
+    };
+    set(&older, 1_000_000);
+    set(&newest, 2_000_000);
+    let before = std::fs::read(&older).unwrap();
+    assert!(super::start::release_newest(&d.0, &d.0).is_none());
+    assert_eq!(std::fs::read(&older).unwrap(), before);
+    assert!(!super::start::release_backup(&older).exists());
+
+    set(&older, 3_000_000);
+    let said = super::start::release_newest(&d.0, &d.0).unwrap();
+    assert!(said.contains("save1"));
+    assert_eq!(
+        std::fs::read(super::start::release_backup(&older)).unwrap(),
+        before
+    );
+    assert!(super::start::release_newest(&d.0, &d.0).is_none());
+    let plain = std::fs::read(&newest).unwrap();
+    assert_eq!(plain, std::fs::read(fx.join("fresh.sav")).unwrap());
+}

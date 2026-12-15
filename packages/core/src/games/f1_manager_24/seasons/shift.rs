@@ -260,9 +260,9 @@ pub fn rewrite(db: &Db, season: &Path, volta: &Path, created: &str) -> Result<Do
 
 fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
     let (career, year) = season_year(conn)?;
-    if year >= base {
+    if year == base {
         return Err(Error::Other(format!(
-            "the career starts in {base}; a {year} start is not before it"
+            "the career starts in {base}; a {year} start is the season it already is"
         )));
     }
     let delta = dates::delta(base, year);
@@ -387,8 +387,11 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     for (t, cols) in YEARS {
         for c in *cols {
             let c = quote(c);
-            conn.execute_batch(&format!("UPDATE {} SET {c} = {c} - {yd}", quote(t)))
-                .map_err(sql)?;
+            conn.execute_batch(&format!(
+                "UPDATE {t} SET {c} = {c} - {yd} + {PARK};UPDATE {t} SET {c} = {c} - {PARK}",
+                t = quote(t)
+            ))
+            .map_err(sql)?;
         }
     }
     let made = day_expr("DayCreated", delta, yd);
@@ -414,8 +417,39 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
         [created],
     )
     .map_err(sql)?;
+    release_tutorial(conn, true)?;
     custom_objects(conn)?;
     Ok(())
+}
+
+const TUTORIAL: &str = "Onboarding_Tutorial_Enum_Sequences";
+const TUTORIAL_GATE: &str = "Onboarding_Tutorial_RestrictedActions";
+
+pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
+    if !exists(conn, "main", TUTORIAL)? || !exists(conn, "main", TUTORIAL_GATE)? {
+        return Ok(false);
+    }
+    let on = one(
+        conn,
+        &format!("SELECT count(*) FROM {TUTORIAL_GATE} WHERE TutorialIsActiveSetting = 1"),
+    )? > 0;
+    let fresh = one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM {TUTORIAL} WHERE Name = 'TM1_Introduction' AND State = 2 AND CurrentStep = 'TM1-01'"
+        ),
+    )? > 0;
+    if !on || (fresh_only && !fresh) {
+        return Ok(false);
+    }
+    conn.execute_batch(&format!(
+        "UPDATE {TUTORIAL} SET State = 0, CurrentStep = NULL, PlayerStepReferenceID = NULL, PlayerStepType = NULL, StaffID = NULL, UnlockDay = 0;\
+         UPDATE {TUTORIAL} SET StaffID = 1 WHERE Name = 'TM1_Introduction' AND EXISTS (SELECT 1 FROM Staff_BasicData WHERE StaffID = 1);\
+         UPDATE {TUTORIAL} SET UnlockDay = (SELECT Day FROM Player_State) + 5 WHERE Name = 'TM2_Emails';\
+         UPDATE {TUTORIAL_GATE} SET TutorialIsActiveSetting = 0;"
+    ))
+    .map_err(sql)?;
+    Ok(true)
 }
 
 fn names(conn: &Connection, q: &str) -> Result<Vec<String>> {
@@ -525,7 +559,7 @@ fn expertise(conn: &Connection) -> Result<()> {
     .map_err(sql)
 }
 
-fn drop_race_children(conn: &Connection, year: i64) -> Result<()> {
+fn drop_race_children(conn: &Connection, first: i64) -> Result<()> {
     let mut links: Vec<(String, String)> = Vec::new();
     for table in tables(conn, "main")? {
         let found: Vec<(String, String)> = conn
@@ -549,7 +583,7 @@ fn drop_race_children(conn: &Connection, year: i64) -> Result<()> {
     }
     for (table, column) in links {
         conn.execute_batch(&format!(
-            "DELETE FROM main.{} WHERE {} IN (SELECT RaceID FROM main.Races WHERE SeasonID >= {year})",
+            "DELETE FROM main.{} WHERE {} IN (SELECT RaceID FROM main.Races WHERE SeasonID >= {first})",
             quote(&table),
             quote(&column)
         ))
@@ -575,10 +609,11 @@ pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<
     ]
     .join(", ");
     let cols = format!("SeasonID, Day, TrackID, State, {weather}, WeekendType");
-    drop_race_children(conn, year)?;
+    let first = year.min(base);
+    drop_race_children(conn, first)?;
     conn.execute_batch(&format!(
         "CREATE TEMP TABLE _w AS SELECT TrackID, {weather} FROM main.Races WHERE SeasonID = {base};\
-         DELETE FROM main.Races WHERE SeasonID >= {year};\
+         DELETE FROM main.Races WHERE SeasonID >= {first};\
          CREATE TEMP TABLE _new AS SELECT {cols} FROM main.Races WHERE 0;\
          INSERT INTO _new ({cols}) \
          SELECT {year}, {w1} + 7 * t.WeekOfYear + t.StartingWeekDay + 2, t.TrackID, 0, {list}, t.WeekendType \
@@ -603,9 +638,10 @@ pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<
 }
 
 fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
+    let first = year.min(base);
     conn.execute_batch(&format!(
         "CREATE TEMP TABLE _ds AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
-         DELETE FROM main.Races_DriverStandings WHERE SeasonID >= {year};\
+         DELETE FROM main.Races_DriverStandings WHERE SeasonID >= {first};\
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, c.StaffID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, c.TeamID, c.PosInTeam), 0, 0, 1 \
          FROM (SELECT k.StaffID, MIN(k.TeamID) AS TeamID, MIN(k.PosInTeam) AS PosInTeam FROM main.Staff_Contracts k \
@@ -616,7 +652,7 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
          SELECT {year}, DriverID, 0, 0, 0, 0, RaceFormula FROM _ds;\
          DROP TABLE _ds;\
          CREATE TEMP TABLE _ts AS SELECT * FROM main.Races_TeamStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
-         DELETE FROM main.Races_TeamStandings WHERE SeasonID >= {year};\
+         DELETE FROM main.Races_TeamStandings WHERE SeasonID >= {first};\
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, t.TeamID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, t.TeamID), 0, 0, 1 \
          FROM main.Teams t LEFT JOIN main.Races_TeamStandings p ON p.SeasonID = {year} - 1 AND p.RaceFormula = 1 AND p.TeamID = t.TeamID \
@@ -632,6 +668,8 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
 const CALENDAR_DAYS: &str = "Staff_PitCrew_DevelopmentPlan";
 
 pub(super) const NEVER_DAY: i64 = 90000;
+
+const PARK: i64 = 1_000_000;
 
 pub(super) fn day_expr(col: &str, delta: i64, yd: i64) -> String {
     let date = format!("date('1899-12-30', '+' || {col} || ' days')");

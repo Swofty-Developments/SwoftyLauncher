@@ -210,7 +210,8 @@ impl Career {
                 ),
             },
             ("discard", "POST") => self.discard(body),
-            ("start" | "of" | "pending" | "discard", _) => {
+            ("release", "POST") => self.release(body),
+            ("start" | "of" | "pending" | "discard" | "release", _) => {
                 failure(405, "the career routes answer GET and POST")
             }
             _ => return None,
@@ -307,6 +308,34 @@ impl Career {
             ),
             Err(Refused::Failed(picked, e)) => failure_with(500, "start_failed", e, picked.as_ref()),
         }
+    }
+
+    fn release(&self, body: &[u8]) -> (u16, Value) {
+        #[derive(Deserialize)]
+        struct Ask {
+            #[serde(default)]
+            slot: Option<Value>,
+        }
+        let Ok(ask) = serde_json::from_slice::<Ask>(body) else {
+            return failure(400, "the body isn't {\"slot\"} JSON");
+        };
+        match self.release_slot(ask.slot.as_ref()) {
+            Ok((slot, r)) => (
+                200,
+                json!({ "ok": true, "slot": slot, "changed": r.changed, "backup": r.backup }),
+            ),
+            Err(e) => failure(500, e),
+        }
+    }
+
+    pub fn release_slot(&self, slot: Option<&Value>) -> Result<(String, start::Released), String> {
+        let path = self.slot(slot)?;
+        let released = start::release(&self.root, &path, false).map_err(|e| e.to_string())?;
+        let slot = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok((slot, released))
     }
 
     pub fn start_slot(&self, career: &str, slot: Option<&Value>) -> Result<(String, start::Started), String> {
