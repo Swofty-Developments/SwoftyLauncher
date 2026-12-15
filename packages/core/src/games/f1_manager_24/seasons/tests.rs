@@ -1555,3 +1555,19 @@ fn play_fixes_only_the_newest_season_save_that_is_still_at_its_first_tutorial_di
     let plain = std::fs::read(&newest).unwrap();
     assert_eq!(plain, std::fs::read(fx.join("fresh.sav")).unwrap());
 }
+
+#[test]
+fn rows_left_pointing_at_a_removed_season_go() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Seasons (SeasonID INTEGER PRIMARY KEY);\
+         CREATE TABLE Record (StaffID INTEGER NOT NULL, SeasonID INTEGER NOT NULL REFERENCES Seasons(SeasonID), TeamID INTEGER NOT NULL);\
+         INSERT INTO Seasons VALUES (2021), (2022);\
+         INSERT INTO Record VALUES (1, 2021, 3), (2, 2022, 3), (3, 2023, 3), (4, 2024, 3);",
+    )
+    .unwrap();
+    assert_eq!(violations(&c), 2);
+    drop_orphans(&c, "Seasons", "SeasonID").unwrap();
+    assert_eq!(violations(&c), 0);
+    assert_eq!(q(&c, "SELECT count(*) FROM Record"), 2);
+}
