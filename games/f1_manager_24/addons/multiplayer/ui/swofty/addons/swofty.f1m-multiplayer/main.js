@@ -1146,7 +1146,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return h("div", { className: "f1m-mp-banner" }, h("div", { className: "f1m-mp-status" },
                 "You are spectating: you see the days and the race. Your team plays on the host's side."));
         var others = c.waitingFor().filter(function (m) { return m.id !== me.id; });
-        var names_ = names(others.map(function (m) { return m.name; }));
+        var names_ = names(others.map(waitName));
         var text;
         if (!me.ready)
             text = others.length ? "Press Continue when you're done. Also waiting for " + names_ + "." : "Press Continue when you're done: everyone else is ready.";
@@ -1194,7 +1194,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     }
 
     function liveBlock(h, c, room, live) {
-        if (live.phase !== 2)
+        if (live.not_live)
             return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, notLiveLine(live)));
         var me = c.me();
         var paused = live.paused ? h("div", { className: "f1m-mp-banner f1m-mp-banner-wait" },
@@ -1268,10 +1268,14 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return MultiplayerPage;
     }
 
+    function waitName(m) {
+        return m.host ? m.name + " (host: their Continue moves the day)" : m.name;
+    }
+
     function notLiveLine(live) {
-        var stuck = (live.notices || []).filter(function (n) { return n && n.kind === "stuck" && n.why; })[0];
-        var why = stuck ? " (" + stuck.why + ")" : "";
-        if (live.role === "host")
+        var why = live.not_live ? " (" + live.not_live + ")" : "";
+        var host = (live.members || []).some(function (m) { return m.id === live.me && m.host; });
+        if (host)
             return "Your game isn't playing the room live yet" + why + ". Close the game and press Play on the room page.";
         return "Waiting for the host's game to play the room live" + why + ". Continue waits until it does.";
     }
@@ -1282,7 +1286,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return null;
         if (live.host_left)
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
-        if (live.phase !== 2)
+        if (live.not_live)
             return { text: notLiveLine(live), kind: "host" };
         var fresh = c.fresh();
         if (fresh.length)
@@ -1295,7 +1299,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return { text: "Advancing" + (day.next ? " to " + day.next : " the day") + "...", kind: "info" };
         var me = c.me();
         if (live.phase === 2 && day && me && (me.ready || Date.now() - c.continued < POLL_MS * 2)) {
-            var waiting = c.waitingFor().filter(function (m) { return m.id !== me.id; }).map(function (m) { return m.name; });
+            var waiting = c.waitingFor().filter(function (m) { return m.id !== me.id; }).map(waitName);
             if (waiting.length)
                 return { text: "Ready. Waiting for " + names(waiting) + ".", kind: "wait", without: me.host && day.can_advance_without };
         }
@@ -1392,7 +1396,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     function stripState(s, live) {
         if (live.host_left)
             return { label: "HOST LEFT", icon: "plug", tone: "red" };
-        if (live.phase !== 2)
+        if (live.not_live)
             return { label: "NOT LIVE YET", icon: "live", tone: "grey" };
         if (s.kind === "asks")
             return { label: "HOST DECIDES", icon: "crown", tone: "blue" };
