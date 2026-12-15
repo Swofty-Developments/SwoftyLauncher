@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "name": "site_Game_GridScorePrestigeRecord",
+ "table": "globals",
+ "author": "Swofty-Developments",
+ "row": {
+  "addr": "0x14120e5c5",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "game",
+  "evidence": "decomp:AWS Spot Steam 26566308 Game_GridSetup_ComputeEntityByteMinusScaledCount_x10 0x14120ebc0-0x14120ec5d;xref:0x14120ebfd",
+  "notes": "R8 is the prestige record returned from the session lookup. Before reading its flag and count, the callback has loaded the default minus-one adjustment in xmm6. With no record the guard copies the default to xmm7, as the game does, then resumes at the entry lookup."
+ },
+ "signature": {
+  "id": "game.grid_score_prestige_record",
+  "section": ".xtls",
+  "pattern": "49 C1 E1 04 4F 8B 44 08 08 C5 FA 10 35 ?? ?? ?? ?? 41 80 B8 88 05 00 00 00",
+  "match": "0x14120e5b4",
+  "anchor": "0x11",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x14120e5c5",
+  "kind": "mid",
+  "names": [
+   "site_Game_GridScorePrestigeRecord"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-15",
+    "by": "Swofty-Developments",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/boxes/box_grid.cpp"
+  ],
+  "expect": "41 80 B8 88 05 00 00 00",
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x14120ebf4",
+  "made_on_target": "0x14120ec05",
+  "twin": "made on steam-26566308; the target 0x14120ec05 is KB 0x14120e5c5: Game_FeaturedEventModeComponent_SetupStartingGrid (0x1207940) and Game_GridSetup_FindQualiResult (0x120ec60) on either side both sit 0x640 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2026-12-15",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x14120ebf4",
+    "target": "0x14120ec05"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "a89df3132832eadb28ea59209711c0abf252a50ef611a78839b97e216f59373d"
+  }
+ ]
+}

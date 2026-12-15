@@ -62,6 +62,9 @@
 namespace {
 
 constexpr const char *MIXIN = "swofty_core.dll (grid rules per box)";
+constexpr const char *SCORE_MIXIN = "swofty_core.dll (grid score record)";
+constexpr const char *SCORE_RECORD = "site_Game_GridScorePrestigeRecord";
+constexpr const char *SCORE_ENTITY = "site_Game_GridScoreEntityLookup";
 constexpr const char *RECORD_FN = "Sess_Record_GroupTimes";
 constexpr const char *BUILD_FN = "Sess_Build_GroupResult";
 constexpr const char *FIND_FN = "Sess_Find_GroupRowPosition";
@@ -103,6 +106,23 @@ struct GridHooks : runtime::loader::HookSet<> {
 };
 
 constinit GridHooks hooks;
+runtime::loader::MixinGate score_gate;
+uintptr_t score_entity = 0;
+std::atomic<bool> warned_missing_score{false};
+
+void score_record(SwoftyContext *context)
+{
+    // The rank callback has already loaded its default adjustment into xmm6. An entrant can be present before
+    // the corresponding prestige record is available, so keep the game's disabled-prestige score in that case.
+    constexpr size_t count_offset = 0x584;
+    constexpr size_t count_and_flag = sizeof(uint32_t) + sizeof(uint8_t);
+    if (context->r8 && mem::readable(context->r8 + count_offset, count_and_flag))
+        return;
+    context->xmm7 = context->xmm6;
+    context->rip = score_entity;
+    if (!warned_missing_score.exchange(true, std::memory_order_relaxed))
+        swofty::log("[grid] an entrant's prestige record is unavailable; using the default rank adjustment");
+}
 std::atomic<bool> rows_on{false}; // a row pattern is active (fast path for every other placement)
 thread_local uintptr_t override_request = 0;
 thread_local bg::Vec3 override_pos{};
@@ -381,7 +401,15 @@ void box_grid_set(const std::optional<box_grid::Rule> &rule, const std::string &
 static std::vector<CoreMixins> box_grid_mixins()
 {
     std::vector<CoreMixins> out;
-    if (hooks.gate.offered() || !code_ready())
+    if (!code_ready())
+        return out;
+    if (!score_gate.offered()) {
+        score_gate.offer();
+        score_entity = swofty::api->resolve(SCORE_ENTITY);
+        if (score_entity && swofty::api->resolve(SCORE_RECORD))
+            out.push_back({SCORE_MIXIN, {{SCORE_RECORD, SWOFTY_MIXIN_SITE, 100, (void *)&score_record, nullptr}}});
+    }
+    if (hooks.gate.offered())
         return out;
     if (!swofty_core::apply::content::any_grid_rule())
         return out;
@@ -414,6 +442,8 @@ static std::vector<CoreMixins> box_grid_mixins()
 
 static void box_grid_commit()
 {
+    if (score_gate.settle() && core_mixins_active(SCORE_MIXIN))
+        swofty::log("[grid] missing prestige records use the default rank adjustment");
     if (!wanted || !hooks.gate.settle())
         return;
     swofty::log("[grid] grid rules per box %s",
