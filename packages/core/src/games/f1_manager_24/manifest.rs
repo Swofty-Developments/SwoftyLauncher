@@ -209,16 +209,16 @@ impl Manifest {
 
     /// The values of the options `paks` is keyed on that no set is mounted for, as `a = x, b = y` lines.
     pub fn unmounted(&self) -> Vec<String> {
-        let ids: Vec<&String> =
-            self.paks
-                .iter()
-                .flat_map(|p| p.when.keys().filter(|k| *k != CAREER))
-                .fold(Vec::new(), |mut all, id| {
-                    if !all.contains(&id) {
-                        all.push(id);
-                    }
-                    all
-                });
+        let ids: Vec<&String> = self
+            .paks
+            .iter()
+            .flat_map(|p| p.when.keys().filter(|k| *k != CAREER))
+            .fold(Vec::new(), |mut all, id| {
+                if !all.contains(&id) {
+                    all.push(id);
+                }
+                all
+            });
         if ids.is_empty() {
             return Vec::new();
         }

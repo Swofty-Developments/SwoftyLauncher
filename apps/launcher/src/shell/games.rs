@@ -916,10 +916,7 @@ impl Shell {
                                 (GameId::F1Manager24, Some(dir)) => room_armed(dir),
                                 _ => Vec::new(),
                             };
-                            let stale = s
-                                .copy
-                                .as_deref()
-                                .and_then(|dir| s.launch.stale_look(&root, dir));
+                            let stale = s.copy.as_deref().and_then(|dir| s.launch.stale_look(&root, dir));
                             let made = (!lines.is_empty())
                                 .then(|| s.copy.and_then(|dir| s.launch.made_setup(&root, &dir)));
                             (s.game, made, s.launch.waits_for_exit(&root), armed, stale)

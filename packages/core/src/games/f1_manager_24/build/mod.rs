@@ -408,10 +408,11 @@ pub fn build(
             !own
         });
     }
-    let look = on
-        .iter()
-        .any(OnAddon::career_scoped)
-        .then(|| source.career_look().unwrap_or_else(|| super::saves::career_type::STOCK.to_owned()));
+    let look = on.iter().any(OnAddon::career_scoped).then(|| {
+        source
+            .career_look()
+            .unwrap_or_else(|| super::saves::career_type::STOCK.to_owned())
+    });
     if let Some(look) = &look {
         for a in on.iter_mut().filter(|a| a.career_scoped()) {
             a.career_look = Some(look.clone());
