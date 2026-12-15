@@ -49,8 +49,8 @@ constexpr uintptr_t DIR_ACTIVE = 0xd1, DIR_BLOCKED = 0xd2, DIR_CURRENT_DRIVER = 
                     DIR_REQUESTED_DRIVER = 0xdc, DIR_REQUESTED_CAMERA = 0xe0;
 constexpr size_t AI_UPDATE_SLOT = 1;
 constexpr uint32_t NO_CAR = 0xffffffffu, NO_CAR_LIMIT = 64;
-constexpr uintptr_t RULES_RESULTS = 0x1c68, RESULTS_BEGIN = 0x148, RESULTS_END = 0x150, ENTRY_VEHICLE = 0x0,
-                    ENTRY_PENALTY = 0x38, ENTRY_PENALTY_KEY = 0x40;
+constexpr uintptr_t RULES_RESULTS = 0x1c68, RESULTS_BEGIN = 0x148, RESULTS_END = 0x150, ENTRY_VEHICLE = 0x0, ENTRY_PENALTY = 0x38,
+                    ENTRY_PENALTY_KEY = 0x40;
 constexpr double MAX_PENALTY = 3600.0;
 
 struct Spec {

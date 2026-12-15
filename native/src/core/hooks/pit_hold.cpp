@@ -125,7 +125,9 @@ void play(void *instance, const char *name)
     swofty::log("[pit hold] car %u: crew clip %s%s%s, the crew %s for %.2f s%s", car, n.c_str(),
                 missing ? " (its stop-go clip did not load)" : "",
                 table.car(car).clips.load() > 1 ? " again in this stop (a flashback), the wait starts over" : "",
-                m == CREW_STRETCH ? "plays the stop-go wait" : m == CREW_FREEZE ? "stands still" : "works at once and the car waits",
+                m == CREW_STRETCH  ? "plays the stop-go wait"
+                : m == CREW_FREEZE ? "stands still"
+                                   : "works at once and the car waits",
                 table.car(car).stop.load(), lead);
 }
 
@@ -155,8 +157,8 @@ void clip_start(SwoftyContext *c)
     bool timed = table.car(car).timing.load();
     bool ended = table.crew_start(car);
     if (timed || ended)
-        swofty::log("[pit hold] car %u: the stop-go clip's Start event at clip time %.2f s, after %.2f s of crew wait%s",
-                    car, table.clip_time(car), table.car(car).waited.load(), ended ? "" : " (the wait had already ended)");
+        swofty::log("[pit hold] car %u: the stop-go clip's Start event at clip time %.2f s, after %.2f s of crew wait%s", car,
+                    table.clip_time(car), table.car(car).waited.load(), ended ? "" : " (the wait had already ended)");
 }
 
 void crew_mode()
