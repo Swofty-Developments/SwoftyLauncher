@@ -1,0 +1,93 @@
+name: GPUI Windows desktop smoke test
+on:
+  push:
+    branches: [verify/gpui-window-win47]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: test
+      - name: Build the Launcher
+        run: cargo build --locked -p swofty-launcher
+      - name: Exercise actual Launcher windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class SmokeWindow {
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+              public static extern IntPtr FindWindow(string className, string title);
+              [DllImport("user32.dll")]
+              public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              [DllImport("user32.dll")]
+              public static extern bool PostMessageW(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
+          }
+          '@
+          $env:SWOFTY_DATA_DIR = Join-Path $env:RUNNER_TEMP 'swofty-gpui-smoke'
+          $logDir = $env:SWOFTY_DATA_DIR
+          New-Item -ItemType Directory -Path $logDir | Out-Null
+          $configPath = Join-Path $logDir 'config.json'
+          Set-Content -LiteralPath $configPath -Value '{"console":true}'
+          $launcher = Resolve-Path 'target/debug/swofty-launcher.exe'
+          function Find-LauncherWindow($appProcess, $title) {
+              for ($i = 0; $i -lt 60; $i++) {
+                  if ($appProcess.HasExited) { throw "Launcher exited before showing $title" }
+                  $window = [SmokeWindow]::FindWindow($null, $title)
+                  if ($window -ne [IntPtr]::Zero) {
+                      [uint32]$actualOwner = 0
+                      [void][SmokeWindow]::GetWindowThreadProcessId($window, [ref]$actualOwner)
+                      if ($actualOwner -eq $appProcess.Id) { return $window }
+                  }
+                  Start-Sleep -Seconds 1
+              }
+              throw "No Launcher window named $title"
+          }
+          function Close-LauncherWindow($window) {
+              if (-not [SmokeWindow]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+                  throw 'WM_CLOSE could not be sent'
+              }
+          }
+          function Confirm-LauncherExit($appProcess) {
+              if (-not $appProcess.WaitForExit(25000)) { throw 'Launcher did not exit after the window closed' }
+              if ($appProcess.ExitCode -ne 0) { throw "Launcher exited with code $($appProcess.ExitCode)" }
+          }
+          $appProcess = $null
+          try {
+              $appProcess = Start-Process $launcher -PassThru -RedirectStandardOutput "$logDir/main.log" -RedirectStandardError "$logDir/main.err"
+              $main = Find-LauncherWindow $appProcess 'Swofty Launcher'
+              $console = Find-LauncherWindow $appProcess 'Swofty Launcher: Console'
+              if ($main -eq $console) { throw 'Expected two different windows' }
+              Close-LauncherWindow $console
+              for ($i = 0; $i -lt 15; $i++) {
+                  if ((Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json).console -ne $true) { break }
+                  Start-Sleep -Seconds 1
+              }
+              if ((Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json).console -eq $true) {
+                  throw 'Closing the console left its saved preference on'
+              }
+              if ($appProcess.HasExited) { throw 'Closing the console exited the Launcher' }
+              Close-LauncherWindow $main
+              Confirm-LauncherExit $appProcess
+              Write-Host 'Main window and restored console both opened. Closing the console cleared its saved setting. Closing the main window exited normally.'
+              foreach ($demo in @('selection', 'chart')) {
+                  $title = if ($demo -eq 'selection') { 'Swofty — Selection dialogs' } else { 'Swofty — Native charts' }
+                  $appProcess = Start-Process $launcher -ArgumentList "--$demo-demo" -PassThru -RedirectStandardOutput "$logDir/$demo.log" -RedirectStandardError "$logDir/$demo.err"
+                  Close-LauncherWindow (Find-LauncherWindow $appProcess $title)
+                  Confirm-LauncherExit $appProcess
+                  Write-Host "$demo demo opened and exited normally"
+              }
+          } finally {
+              if ($appProcess -and -not $appProcess.HasExited) {
+                  Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue
+              }
+              Get-ChildItem -Path $logDir -File | Where-Object { $_.Extension -in '.log', '.err' } | Get-Content
+              Get-Content "$logDir/state/launcher-app.log" -ErrorAction SilentlyContinue
+          }
