@@ -1167,6 +1167,34 @@ fn a_shift_to_2021_keeps_the_2020_race_and_its_results() {
 }
 
 #[test]
+fn a_template_the_career_left_without_a_week_takes_the_seasons_week() {
+    let d = Dir::new("undated-template");
+    let c = race_children_fixture(&d);
+    c.execute_batch(
+        "UPDATE main.Races_Templates SET WeekOfYear = NULL, StartingWeekDay = NULL WHERE TrackID = 3;\
+         UPDATE s.Races_Templates SET WeekOfYear = 7, StartingWeekDay = 4 WHERE TrackID = 3;",
+    )
+    .unwrap();
+    races(&c, 2024, 2021, 44928).unwrap();
+    assert_eq!(
+        q(&c, "SELECT Day FROM Races WHERE SeasonID = 2021 AND TrackID = 3"),
+        44928 + 7 * 7 + 4 + 2
+    );
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE Day IS NULL"), 0);
+}
+
+#[test]
+fn a_calendar_track_with_no_week_anywhere_is_named_instead_of_failing_on_a_null_day() {
+    let d = Dir::new("undated-everywhere");
+    let c = race_children_fixture(&d);
+    c.execute_batch("UPDATE main.Races_Templates SET WeekOfYear = NULL WHERE TrackID = 3; UPDATE s.Races_Templates SET WeekOfYear = NULL WHERE TrackID = 3;")
+        .unwrap();
+    let err = races(&c, 2024, 2021, 44928).unwrap_err().to_string();
+    assert!(err.contains("tracks 3"), "{err}");
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE SeasonID = 2020"), 1);
+}
+
+#[test]
 fn historical_lineup_pairs_the_new_drivers_without_losing_engineer_history() {
     let c = Connection::open_in_memory().unwrap();
     c.execute_batch(

@@ -647,14 +647,28 @@ pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<
     .join(", ");
     let cols = format!("SeasonID, Day, TrackID, State, {weather}, WeekendType");
     let first = year.min(base);
+    let week = "COALESCE(t.WeekOfYear, st.WeekOfYear)";
+    let weekday = "COALESCE(t.StartingWeekDay, st.StartingWeekDay)";
+    let kind = "COALESCE(t.WeekendType, st.WeekendType, 0)";
+    let join = "main.Races_Templates t LEFT JOIN s.Races_Templates st ON st.TrackID = t.TrackID";
+    let undated = names(
+        conn,
+        &format!("SELECT CAST(t.TrackID AS TEXT) FROM {join} WHERE t.Disabled = 0 AND ({week} IS NULL OR {weekday} IS NULL) ORDER BY t.TrackID"),
+    )?;
+    if !undated.is_empty() {
+        return Err(Error::Other(format!(
+            "the season's calendar turns on the tracks {} but gives them no week of the year or starting weekday",
+            undated.join(", ")
+        )));
+    }
     drop_race_children(conn, first)?;
     conn.execute_batch(&format!(
         "CREATE TEMP TABLE _w AS SELECT TrackID, {weather} FROM main.Races WHERE SeasonID = {base};\
          DELETE FROM main.Races WHERE SeasonID >= {first};\
          CREATE TEMP TABLE _new AS SELECT {cols} FROM main.Races WHERE 0;\
          INSERT INTO _new ({cols}) \
-         SELECT {year}, {w1} + 7 * t.WeekOfYear + t.StartingWeekDay + 2, t.TrackID, 0, {list}, t.WeekendType \
-         FROM main.Races_Templates t LEFT JOIN _w w ON w.TrackID = t.TrackID WHERE t.Disabled = 0;"
+         SELECT {year}, {w1} + 7 * {week} + {weekday} + 2, t.TrackID, 0, {list}, {kind} \
+         FROM {join} LEFT JOIN _w w ON w.TrackID = t.TrackID WHERE t.Disabled = 0;"
     ))
     .map_err(sql)?;
     if exists(conn, "s", EXTRA)? {
