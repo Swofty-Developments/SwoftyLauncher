@@ -1415,7 +1415,7 @@ fn a_default_guidance_start_gets_the_tutorial_released_and_a_stuck_save_is_repai
     let path = d.0.join("save2.sav");
     std::fs::copy(&stuck, &path).unwrap();
     let before = std::fs::read(&path).unwrap();
-    let r = super::start::release(&d.0, &path).unwrap();
+    let r = super::start::release(&d.0, &path, false).unwrap();
     assert!(r.changed);
     assert_eq!(std::fs::read(r.backup.unwrap()).unwrap(), before);
     let after = std::fs::read(&path).unwrap();
@@ -1430,14 +1430,14 @@ fn a_default_guidance_start_gets_the_tutorial_released_and_a_stuck_save_is_repai
     );
     assert!(tutorial_rows(&db.conn).iter().all(|r| r.1 == 0 && r.2.is_none()));
     assert_eq!(career_of(&saved).unwrap().year, 2020);
-    let again = super::start::release(&d.0, &path).unwrap();
+    let again = super::start::release(&d.0, &path, false).unwrap();
     assert!(!again.changed);
     assert_eq!(std::fs::read(&path).unwrap(), after);
 
     let plain = d.0.join("save3.sav");
     std::fs::copy(fx.join("fresh.sav"), &plain).unwrap();
     let before = std::fs::read(&plain).unwrap();
-    assert!(!super::start::release(&d.0, &plain).unwrap().changed);
+    assert!(!super::start::release(&d.0, &plain, false).unwrap().changed);
     assert_eq!(std::fs::read(&plain).unwrap(), before);
     assert!(!super::start::release_backup(&plain).exists());
 }
@@ -1516,4 +1516,42 @@ fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinel
             0
         );
     }
+}
+
+#[test]
+fn play_fixes_only_the_newest_season_save_that_is_still_at_its_first_tutorial_dialog() {
+    let Some(fx) = fixtures() else { return };
+    let Some(stuck) = Some(fx.join("stuck2020.sav")).filter(|p| p.is_file()) else {
+        return;
+    };
+    let d = Dir::new("release-newest");
+    let older = d.0.join("save1.sav");
+    let newest = d.0.join("save2.sav");
+    std::fs::copy(&stuck, &older).unwrap();
+    std::fs::copy(fx.join("fresh.sav"), &newest).unwrap();
+    let set = |p: &Path, secs: u64| {
+        std::fs::File::options()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap()
+    };
+    set(&older, 1_000_000);
+    set(&newest, 2_000_000);
+    let before = std::fs::read(&older).unwrap();
+    assert!(super::start::release_newest(&d.0, &d.0).is_none());
+    assert_eq!(std::fs::read(&older).unwrap(), before);
+    assert!(!super::start::release_backup(&older).exists());
+
+    set(&older, 3_000_000);
+    let said = super::start::release_newest(&d.0, &d.0).unwrap();
+    assert!(said.contains("save1"));
+    assert_eq!(
+        std::fs::read(super::start::release_backup(&older)).unwrap(),
+        before
+    );
+    assert!(super::start::release_newest(&d.0, &d.0).is_none());
+    let plain = std::fs::read(&newest).unwrap();
+    assert_eq!(plain, std::fs::read(fx.join("fresh.sav")).unwrap());
 }

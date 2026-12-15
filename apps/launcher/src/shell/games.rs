@@ -1071,7 +1071,7 @@ impl Shell {
         let asked = opening.clone();
         let pressed = SystemTime::now();
         cx.spawn_in(window, async move |this, cx| {
-            let (started, report, room) = cx
+            let (started, report, room, fixed) = cx
                 .background_executor()
                 .spawn(async move {
                     let mut note = |n: ClientNote| match n {
@@ -1095,6 +1095,10 @@ impl Shell {
                         ),
                         false => Ok(()),
                     };
+                    let fixed = launch.fix_stuck_career(&root, &copy);
+                    if let Some(line) = &fixed {
+                        crate::app::app_log::note(&format!("play: {name}: {line}"));
+                    }
                     let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {
                         start_game(launch, &root, &copy, opening, set_up, careers_ok, how, &mut note)
                     });
@@ -1113,7 +1117,7 @@ impl Shell {
                     if let Ok(mut s) = stage.lock() {
                         *s = None;
                     }
-                    (started, report, room)
+                    (started, report, room, fixed)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -1121,6 +1125,9 @@ impl Shell {
                     return;
                 };
                 side.starting = false;
+                if let Some(line) = fixed {
+                    window.notify(Notification::info(line).title(tr("Fixed a stuck tutorial")), cx);
+                }
                 match started {
                     Ok(Begun::Started(started)) => {
                         crate::app::app_log::note(&format!(
