@@ -1035,6 +1035,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let manager = self.games.side().is_some_and(|s| s.game() == GameId::F1Manager24);
+        if manager && !self.manager_addons_ready(window, cx) {
+            return;
+        }
         if manager && self.career_pending() {
             let asked = opening.clone();
             self.career_flushed(window, cx, move |this, window, cx| {

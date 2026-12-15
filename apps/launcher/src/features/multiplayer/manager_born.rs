@@ -199,7 +199,8 @@ impl Shell {
         let Some(Dialog::Create(c)) = self.manager.dialog.clone() else {
             return;
         };
-        if self.manager_in_room() || self.manager.pending.is_some() {
+        if self.manager_in_room() || self.manager.pending.is_some() || !self.manager_addons_ready(window, cx)
+        {
             return;
         }
         let first = self.manager.first.read(cx).value().to_string();
