@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::dates;
 use super::routes::{Career, Place};
-use super::shift::{DAYS, delta_table, races, rewrite};
+use super::shift::{DAYS, NEVER_DAY, delta_table, races, rewrite};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
 use crate::games::f1_manager_24::build::careers::stamp;
@@ -1198,4 +1198,31 @@ fn historical_lineup_pairs_the_new_drivers_without_losing_engineer_history() {
             ]
         );
     }
+}
+
+#[test]
+fn the_never_sentinel_in_a_day_column_is_not_shifted() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE T (UnlockDay INTEGER); INSERT INTO T VALUES (100000), (90000), (45354), (45361), (0)",
+    )
+    .unwrap();
+    c.execute_batch(&format!(
+        "UPDATE T SET UnlockDay = {}",
+        super::shift::day_expr("UnlockDay", 1463, 4)
+    ))
+    .unwrap();
+    let rows: Vec<i64> = c
+        .prepare("SELECT UnlockDay FROM T ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    assert_eq!(rows[0], 100000);
+    assert_eq!(rows[1], 90000);
+    assert_eq!(rows[2], 45354 - 1463);
+    assert_ne!(rows[3], 45361);
+    assert_eq!(rows[4], 0);
+    const { assert!(NEVER_DAY > 45657 + 365 * 100) };
 }
