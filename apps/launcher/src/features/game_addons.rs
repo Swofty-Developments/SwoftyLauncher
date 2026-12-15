@@ -78,8 +78,18 @@ impl Shell {
             .icon(IconName::Users)
             .into_any_element()
         });
+        let look = side.stale_look.as_ref().map(|career| {
+            Callout::info(trf!(
+                "Restart {game} to load the {career} look. The game only loads looks when it starts.",
+                game = name,
+                career = career
+            ))
+            .icon(IconName::RotateCcw)
+            .into_any_element()
+        });
         waits
             .into_iter()
+            .chain(look)
             .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
             .chain(self.side_unloadable_career(cx))

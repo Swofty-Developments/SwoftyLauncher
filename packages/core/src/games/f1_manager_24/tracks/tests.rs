@@ -51,6 +51,7 @@ fn addon(dir: &Path) -> OnAddon {
         dir: dir.to_path_buf(),
         native: Vec::new(),
         paks: Vec::new(),
+        career_look: None,
     }
 }
 

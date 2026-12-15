@@ -2748,6 +2748,66 @@ fn a_pak_addon_with_no_list_still_mounts_every_set() {
     assert_eq!(mounted(&built).len(), 4);
 }
 
+struct Looking<'a>(Folder, &'a str);
+
+impl Source for Looking<'_> {
+    fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
+        self.0.on()
+    }
+
+    fn career_look(&self) -> Option<String> {
+        Some(self.1).filter(|l| !l.is_empty()).map(str::to_owned)
+    }
+}
+
+fn run_looking(t: &Tree, look: &str) -> Built {
+    build(
+        &build_dir(&t.data()),
+        &Looking(Folder::new(&t.data()), look),
+        &FakeStock::pages(),
+        &game("stock 1"),
+        &std_of(None),
+    )
+    .unwrap()
+}
+
+fn career_sets() -> Value {
+    json!([
+        { "set": "RS" },
+        { "set": "RT", "when": { "career": "season-2025" } },
+        { "set": "SS", "when": { "career": "season-2026" } }
+    ])
+}
+
+#[test]
+fn a_pak_set_scoped_to_a_career_is_mounted_only_for_the_newest_careers_look() {
+    let t = Tree::new("pak-career-look");
+    more_action_paks(&t, career_sets());
+    let stock = run_looking(&t, "");
+    assert_eq!(mounted(&stock), ["RS"]);
+    assert_eq!(stock.look.as_deref(), Some("stock"));
+    let a = run_looking(&t, "a.more-action/season-2025");
+    assert!(!a.reused, "a new look rebuilds");
+    assert_eq!(mounted(&a), ["RS", "RT"]);
+    assert_eq!(a.look.as_deref(), Some("a.more-action/season-2025"));
+    let b = run_looking(&t, "a.more-action/season-2026");
+    assert_eq!(mounted(&b), ["RS", "SS"]);
+    assert_eq!(mounted(&run_looking(&t, "other.addon/season-2025")), ["RS"]);
+    assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
+}
+
+#[test]
+fn an_addon_with_no_career_scoped_set_builds_the_same_whatever_the_look() {
+    let t = Tree::new("pak-career-look-none");
+    more_action_paks(&t, four_sets());
+    let stock = run_looking(&t, "");
+    let season = run_looking(&t, "a.more-action/season-2026");
+    assert!(season.reused);
+    assert_eq!(season.hash, stock.hash);
+    assert_eq!(season.look, None);
+    assert_eq!(mounted(&season), ["RS"]);
+}
+
 const OTHER: &str = "F1Manager24/Content/Other/Thing.uasset";
 
 fn mod_container(t: &Tree, addon: &str, set: &str, packages: &[(&str, Vec<u8>, StoreEntry)]) {
