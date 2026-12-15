@@ -125,7 +125,7 @@ impl Shell {
 
 fn plus_one_step(title: &'static str, body: &'static str, stacked: bool, p: Palette) -> Div {
     v_flex()
-        .when(!stacked, |d| d.flex_1().basis_0())
+        .when(!stacked, |d| d.flex_1())
         .min_w_0()
         .justify_center()
         .gap(px(6.))
