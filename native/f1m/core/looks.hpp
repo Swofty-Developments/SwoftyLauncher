@@ -12,11 +12,14 @@
 #include "status.hpp"
 #include "ue.hpp"
 
-// career.looks: the car look of a season career, written into the game's class defaults through reflection and put
-// back to stock at unload and at the main menu. No hook: assets load through the game's own loader
-// (UKismetSystemLibrary::LoadAsset_Blocking, called through ProcessEvent on the game thread), names come from
-// UKismetStringLibrary::Conv_StringToName, and the writes are the data of properties found by reflection, on the class
-// default objects and archetypes only, never on a live instance.
+// career.looks: the car look of a season career, written through reflection and put back to stock by the restore command.
+// No hook: assets load through the game's own loader (UKismetSystemLibrary::LoadAsset_Blocking, called through ProcessEvent
+// on the game thread, once per write when a set is applied, so apply at the confirm dialog, not during a race), names come
+// from UKismetStringLibrary::Conv_StringToName, and the writes are the data of properties found by reflection. A plain set
+// writes class default objects and archetypes only, never a live instance. A set with "follow": true also writes live
+// instances (see FOLLOW_MS): soft paths always, object pointers only with "live_hard": true. The main menu is restored by
+// the restore command only; a following set also restores itself when the career unloads, and a new career in the same
+// run gets no look until a new set is sent.
 //
 // A look set is {"set": "<id>", "writes": [{"class", "property", "asset", "class_asset"?}]}: `class` is a class's name
 // ("CarActor", "BP_WheelFront_A_Right_C"), every class default object and archetype of it and of its subclasses gets
