@@ -62,7 +62,8 @@ class Database(unittest.TestCase):
         targets = sites.sig_targets(sigs)
         by = {b['label']: sites.availability(b, caps, rows, loader_ids, targets) for b in builds}
         self.assertEqual(by['Steam 1.11.0']['track.slots'], '')
-        self.assertEqual(by['Steam 1.11.0']['career.humans'], 'career.humans.deadlines')
+        self.assertEqual(by['Steam 1.11.0']['career.humans'], '')
+        self.assertEqual(by['Steam 1.11.0']['career.flow'], '')
         self.assertEqual(by['Epic 1.10.0']['game'], '')
         self.assertEqual(by['Epic 1.10.0']['track.ai_base'], '')
         self.assertEqual(by['Epic 1.10.0']['track.slots'], 'track.slots.enum_params')

@@ -24,6 +24,8 @@ pub struct Pending {
     #[serde(default)]
     pub stage: Option<String>,
     #[serde(default)]
+    pub why: Option<String>,
+    #[serde(default)]
     pub since: Option<i64>,
 }
 

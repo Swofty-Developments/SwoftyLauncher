@@ -917,6 +917,13 @@ fn the_career_routes_answer_of_and_pending() {
         ),
         (Some("a/2023"), Some(3), Some("manager"))
     );
+    let failed = br#"{"career":"a/2023","team":3,"slot":"save4","stage":"born-failed","why":"no hub"}"#;
+    routes.handle("pending", "POST", "", failed).unwrap();
+    let (_, got) = routes.handle("pending", "GET", "", b"").unwrap();
+    assert_eq!(
+        (got["stage"].as_str(), got["why"].as_str()),
+        (Some("born-failed"), Some("no hub"))
+    );
     let clear = br#"{"career":null,"team":null,"slot":null,"stage":null}"#;
     routes.handle("pending", "POST", "", clear).unwrap();
     assert_eq!(
