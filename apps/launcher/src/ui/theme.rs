@@ -119,6 +119,7 @@ fn apply(light: bool, cx: &mut App) {
             tab_library: hex(0x855700),
             tab_discover: hex(0x15736a),
             tab_levels: hex(0x984500),
+            tab_editor: hex(0x175785),
             tab_trial: hex(0xa23835),
             tab_store: hex(0xa82b5d),
             tab_multiplayer: hex(0xa23835),
