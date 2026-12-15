@@ -1073,3 +1073,92 @@ fn the_never_sentinel_in_a_day_column_is_not_shifted() {
     assert_eq!(rows[4], 0);
     const { assert!(NEVER_DAY > 45657 + 365 * 100) };
 }
+
+const CUSTOM: &str = "CREATE TABLE IF NOT EXISTS Custom_Targets (Id INTEGER PRIMARY KEY, Val REAL);\
+    CREATE INDEX IF NOT EXISTS Custom_Targets_Val ON Custom_Targets (Val);\
+    INSERT OR REPLACE INTO Custom_Targets VALUES (1, 1.5), (2, 2.5);\
+    CREATE TABLE IF NOT EXISTS Custom_Log (Note TEXT);\
+    DROP TRIGGER IF EXISTS Custom_OnTeam;\
+    CREATE TRIGGER Custom_OnTeam AFTER UPDATE OF TeamID ON Player BEGIN INSERT INTO Custom_Log VALUES ('team'); END;";
+
+fn objects(c: &Connection) -> Vec<String> {
+    c.prepare("SELECT type || ':' || name FROM main.sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY 1")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+#[test]
+fn custom_tables_and_triggers_are_copied_after_the_rewrite_and_not_fired() {
+    let main = Connection::open_in_memory().unwrap();
+    main.execute_batch("CREATE TABLE Player (TeamID INTEGER); INSERT INTO Player VALUES (1);")
+        .unwrap();
+    main.execute_batch("ATTACH DATABASE ':memory:' AS s; ATTACH DATABASE ':memory:' AS v;")
+        .unwrap();
+    main.execute_batch("CREATE TABLE s.Player (TeamID INTEGER); CREATE TABLE v.Player (TeamID INTEGER);")
+        .unwrap();
+    main.execute_batch(
+        "CREATE TABLE s.Custom_Targets (Id INTEGER PRIMARY KEY, Val REAL);\
+         CREATE INDEX s.Custom_Targets_Val ON Custom_Targets (Val);\
+         INSERT INTO s.Custom_Targets VALUES (1, 1.5), (2, 2.5);\
+         CREATE TABLE s.Custom_Log (Note TEXT);\
+         CREATE TRIGGER s.Custom_OnTeam AFTER UPDATE OF TeamID ON Player BEGIN INSERT INTO Custom_Log VALUES ('team'); END;",
+    )
+    .unwrap();
+    super::shift::custom_objects(&main).unwrap();
+    assert_eq!(q(&main, "SELECT count(*) FROM main.Custom_Targets"), 2);
+    assert_eq!(q(&main, "SELECT count(*) FROM main.Custom_Log"), 0);
+    assert_eq!(
+        q(
+            &main,
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = 'Custom_OnTeam'"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &main,
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'index' AND name = 'Custom_Targets_Val'"
+        ),
+        1
+    );
+    super::shift::custom_objects(&main).unwrap();
+    assert_eq!(q(&main, "SELECT count(*) FROM main.Custom_Targets"), 2);
+    main.execute_batch("UPDATE Player SET TeamID = 2").unwrap();
+    assert_eq!(q(&main, "SELECT count(*) FROM main.Custom_Log"), 1);
+}
+
+#[test]
+fn a_season_without_custom_objects_adds_nothing_and_one_with_them_carries_them_to_the_career() {
+    let Some(fx) = fixtures() else { return };
+    let plain = season("custom-plain", 2020).unwrap();
+    let plain_objects = objects(&open(&plain).conn);
+    assert!(
+        plain_objects
+            .iter()
+            .all(|o| !o.contains(":Custom_") && !o.starts_with("trigger:S33"))
+    );
+    let dir = Dir::new("custom-with");
+    let season = season_db(&fx, &dir.0, 2020);
+    Connection::open(&season).unwrap().execute_batch(CUSTOM).unwrap();
+    let volta = std::fs::read(fx.join("volta.db")).unwrap();
+    let fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+    let (started, _) = rewrite_save(&fresh, &season, &volta, "2026-12-14T00:00:00Z").unwrap();
+    let db = Db::open(&started.db).unwrap();
+    let with = objects(&db.conn);
+    let extra: Vec<&String> = with.iter().filter(|o| !plain_objects.contains(o)).collect();
+    assert_eq!(
+        extra,
+        [
+            "index:Custom_Targets_Val",
+            "table:Custom_Log",
+            "table:Custom_Targets",
+            "trigger:Custom_OnTeam"
+        ]
+    );
+    assert_eq!(q(&db.conn, "SELECT count(*) FROM Custom_Targets"), 2);
+    assert_eq!(q(&db.conn, "SELECT count(*) FROM Custom_Log"), 0);
+    assert_eq!(plain_objects.iter().filter(|o| !with.contains(o)).count(), 0);
+}

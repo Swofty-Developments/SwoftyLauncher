@@ -414,6 +414,88 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
         [created],
     )
     .map_err(sql)?;
+    custom_objects(conn)?;
+    Ok(())
+}
+
+fn names(conn: &Connection, q: &str) -> Result<Vec<String>> {
+    conn.prepare(q)
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)
+}
+
+fn create_if_missing(text: &str) -> String {
+    for kind in ["CREATE TABLE ", "CREATE UNIQUE INDEX ", "CREATE INDEX "] {
+        if let Some(rest) = text.strip_prefix(kind) {
+            return format!("{kind}IF NOT EXISTS {rest}");
+        }
+    }
+    text.to_string()
+}
+
+fn definition(conn: &Connection, kind: &str, name: &str) -> Result<String> {
+    conn.query_row(
+        "SELECT sql FROM s.sqlite_master WHERE type = ?1 AND name = ?2",
+        [kind, name],
+        |r| r.get(0),
+    )
+    .map_err(sql)
+}
+
+pub(super) fn custom_objects(conn: &Connection) -> Result<()> {
+    let own = [MARKER, EXTRA];
+    let skip = own.map(|n| format!("'{n}'")).join(", ");
+    let tables = names(
+        conn,
+        &format!(
+            "SELECT name FROM s.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+             AND name NOT IN ({skip}) AND name NOT IN (SELECT name FROM v.sqlite_master WHERE type = 'table') ORDER BY name"
+        ),
+    )?;
+    for t in &tables {
+        conn.execute_batch(&create_if_missing(&definition(conn, "table", t)?))
+            .map_err(sql)?;
+        let into: Vec<String> = columns(conn, "main", t)?
+            .into_iter()
+            .map(|c| c.0)
+            .filter(|c| {
+                columns(conn, "s", t)
+                    .map(|s| s.iter().any(|x| &x.0 == c))
+                    .unwrap_or(false)
+            })
+            .collect();
+        let list = join(&into, "");
+        conn.execute_batch(&format!(
+            "INSERT OR REPLACE INTO main.{} ({list}) SELECT {list} FROM s.{}",
+            quote(t),
+            quote(t)
+        ))
+        .map_err(sql)?;
+    }
+    for t in &tables {
+        let indexes = names(
+            conn,
+            &format!(
+                "SELECT name FROM s.sqlite_master WHERE type = 'index' AND sql IS NOT NULL AND tbl_name = '{}' ORDER BY name",
+                t.replace('\'', "''")
+            ),
+        )?;
+        for i in indexes {
+            conn.execute_batch(&create_if_missing(&definition(conn, "index", &i)?))
+                .map_err(sql)?;
+        }
+    }
+    let triggers = names(
+        conn,
+        "SELECT name FROM s.sqlite_master WHERE type = 'trigger' \
+         AND name NOT IN (SELECT name FROM v.sqlite_master WHERE type = 'trigger') ORDER BY rowid",
+    )?;
+    for t in triggers {
+        conn.execute_batch(&format!("DROP TRIGGER IF EXISTS main.{}", quote(&t)))
+            .map_err(sql)?;
+        conn.execute_batch(&definition(conn, "trigger", &t)?)
+            .map_err(sql)?;
+    }
     Ok(())
 }
 
