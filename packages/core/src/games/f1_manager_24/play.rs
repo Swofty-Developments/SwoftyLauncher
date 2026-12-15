@@ -841,6 +841,7 @@ pub fn tidy_with(
         return Vec::new();
     }
     let mut lines = settle_room(root);
+    lines.extend(super::seasons::routes::settle(root));
     let _held = match APPLYING.try_lock() {
         Ok(held) => held,
         Err(TryLockError::Poisoned(p)) => p.into_inner(),
