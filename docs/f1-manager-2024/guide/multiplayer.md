@@ -21,6 +21,8 @@ The room gets an invite code to share. Your own saves are never used for it.
 
 A room that needs addons you don't have says **Your game can't play this career**. **Get room addons** installs them.
 
+The launcher then starts the game. The room's career goes into a free save slot, and the game loads it from the main menu by itself: there is nothing to click. If it stays at the main menu, open **Load Career** and pick the newest save.
+
 ## Playing live
 
 - Keep your game open. The room plays in it.

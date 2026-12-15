@@ -28,6 +28,32 @@ pub struct Report {
     pub capabilities: BTreeMap<String, &'static str>,
 }
 
+impl Report {
+    /// Why this game can't manage a team in a Multiplayer Career, as the player reads it; none when every
+    /// capability is there.
+    pub fn refusal(&self) -> Option<String> {
+        let missing: Vec<&str> = self
+            .capabilities
+            .iter()
+            .filter(|(_, state)| **state != "ok")
+            .map(|(name, _)| name.as_str())
+            .collect();
+        if missing.is_empty() {
+            return None;
+        }
+        Some(if !self.native {
+            "This launcher has no Swofty Std native files for F1 Manager 2024: update the launcher, then try again."
+                .to_owned()
+        } else {
+            format!(
+                "Your F1 Manager 2024 ({}) can't play a Multiplayer Career with this launcher yet: {} unavailable.",
+                self.build,
+                missing.join(", ")
+            )
+        })
+    }
+}
+
 /// The check for the game installed in `game_dir`, or none without a game folder.
 pub fn of(game_dir: Option<&Path>) -> Option<Report> {
     let exe = native::exe(game_dir?);
@@ -61,5 +87,22 @@ mod tests {
         assert_eq!(report.capabilities.len(), 6);
         assert!(report.capabilities.values().all(|s| *s == "ok"));
         assert!(of(None).is_none());
+    }
+
+    #[test]
+    fn a_game_without_the_live_capabilities_is_refused_with_why() {
+        let with = |build: &str, native: bool, state: &'static str| Report {
+            build: build.into(),
+            native,
+            capabilities: LIVE.iter().map(|c| ((*c).to_owned(), state)).collect(),
+        };
+        assert_eq!(with("Steam 1.11.0", true, "ok").refusal(), None);
+        let stale = with("unknown build", true, "unavailable").refusal().unwrap();
+        assert!(
+            stale.contains("(unknown build)") && stale.contains("race.puppet"),
+            "{stale}"
+        );
+        let bare = with("Steam 1.11.0", false, "unavailable").refusal().unwrap();
+        assert!(bare.contains("update the launcher"), "{bare}");
     }
 }
