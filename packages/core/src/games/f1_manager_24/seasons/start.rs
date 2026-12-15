@@ -165,3 +165,65 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         backup,
     })
 }
+
+#[derive(Debug)]
+pub struct Released {
+    pub changed: bool,
+    pub backup: Option<PathBuf>,
+}
+
+pub fn release_backup(save: &Path) -> PathBuf {
+    let name = save
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    save.with_file_name(format!("{name}.swofty-pre-release"))
+}
+
+pub fn release(root: &Path, path: &Path) -> Result<Released> {
+    let mut save = saves::read(path)?;
+    let mut changed = false;
+    let mut released = |bytes: &mut Vec<u8>| -> Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let db = Db::open(bytes)?;
+        if shift::release_tutorial(&db.conn, false)? {
+            *bytes = db.bytes()?;
+            changed = true;
+        }
+        Ok(())
+    };
+    released(&mut save.db)?;
+    for older in &mut save.older {
+        released(older)?;
+    }
+    if !changed {
+        return Ok(Released {
+            changed: false,
+            backup: None,
+        });
+    }
+    let backup = release_backup(path);
+    if !backup.exists() {
+        std::fs::copy(path, &backup).map_err(io_err(&backup))?;
+    }
+    let restore = |e: Error| {
+        std::fs::copy(&backup, path).ok();
+        e
+    };
+    saves::write(root, path, &save).map_err(&restore)?;
+    let check = || -> Result<()> {
+        let back = saves::read(path)?;
+        let db = Db::open(&back.db)?;
+        if shift::release_tutorial(&db.conn, false)? {
+            return Err(Error::Other("the tutorial is still on after the repair".into()));
+        }
+        Ok(())
+    };
+    check().map_err(&restore)?;
+    Ok(Released {
+        changed: true,
+        backup: Some(backup),
+    })
+}

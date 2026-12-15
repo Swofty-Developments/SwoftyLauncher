@@ -414,8 +414,39 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
         [created],
     )
     .map_err(sql)?;
+    release_tutorial(conn, true)?;
     custom_objects(conn)?;
     Ok(())
+}
+
+const TUTORIAL: &str = "Onboarding_Tutorial_Enum_Sequences";
+const TUTORIAL_GATE: &str = "Onboarding_Tutorial_RestrictedActions";
+
+pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
+    if !exists(conn, "main", TUTORIAL)? || !exists(conn, "main", TUTORIAL_GATE)? {
+        return Ok(false);
+    }
+    let on = one(
+        conn,
+        &format!("SELECT count(*) FROM {TUTORIAL_GATE} WHERE TutorialIsActiveSetting = 1"),
+    )? > 0;
+    let fresh = one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM {TUTORIAL} WHERE Name = 'TM1_Introduction' AND State = 2 AND CurrentStep = 'TM1-01'"
+        ),
+    )? > 0;
+    if !on || (fresh_only && !fresh) {
+        return Ok(false);
+    }
+    conn.execute_batch(&format!(
+        "UPDATE {TUTORIAL} SET State = 0, CurrentStep = NULL, PlayerStepReferenceID = NULL, PlayerStepType = NULL, StaffID = NULL, UnlockDay = 0;\
+         UPDATE {TUTORIAL} SET StaffID = 1 WHERE Name = 'TM1_Introduction' AND EXISTS (SELECT 1 FROM Staff_BasicData WHERE StaffID = 1);\
+         UPDATE {TUTORIAL} SET UnlockDay = (SELECT Day FROM Player_State) + 5 WHERE Name = 'TM2_Emails';\
+         UPDATE {TUTORIAL_GATE} SET TutorialIsActiveSetting = 0;"
+    ))
+    .map_err(sql)?;
+    Ok(true)
 }
 
 fn names(conn: &Connection, q: &str) -> Result<Vec<String>> {
