@@ -102,13 +102,18 @@ pub fn unrun(conn: &Connection) -> rusqlite::Result<Vec<Unrun>> {
 /// no entry for, so every one of them needs a track data entry whether or not a race is left there.
 pub fn referenced(conn: &Connection) -> rusqlite::Result<Vec<u32>> {
     let tables: Vec<String> = conn
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )?
         .query_map([], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let mut ids = std::collections::BTreeSet::new();
     for table in tables {
         let has = conn
-            .prepare(&format!("SELECT 1 FROM pragma_table_info('{}') WHERE name = 'TrackID'", table.replace('\'', "''")))?
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('{}') WHERE name = 'TrackID'",
+                table.replace('\'', "''")
+            ))?
             .exists([])?;
         if !has {
             continue;
@@ -215,7 +220,10 @@ pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schema
     for save in saves::list(saves) {
         for id in referenced_in(&save, &work).unwrap_or_default() {
             if !raced.iter().any(|r| r.0 == id) {
-                raced.push((id, known_track(id).map(|(addon, name)| format!("{name} ({addon})"))));
+                raced.push((
+                    id,
+                    known_track(id).map(|(addon, name)| format!("{name} ({addon})")),
+                ));
             }
         }
     }
@@ -261,9 +269,9 @@ pub fn standins_with(folder: &Folder, saves_dir: Option<&Path>, schemas: &Schema
     for (id, track) in &raced {
         let id = *id;
         let installed = out.iter().any(|s| s.id == id) || clashed.contains(&id);
-        let has_addon = risks
-            .iter()
-            .any(|r| r.addon.is_some() && r.slot.strip_prefix("new_").and_then(|i| i.parse::<u32>().ok()) == Some(id));
+        let has_addon = risks.iter().any(|r| {
+            r.addon.is_some() && r.slot.strip_prefix("new_").and_then(|i| i.parse::<u32>().ok()) == Some(id)
+        });
         if !has_addon
             && !installed
             && !taken_now.contains(&id)
