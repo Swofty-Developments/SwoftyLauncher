@@ -217,6 +217,12 @@ pub trait Launch: Sync {
         None
     }
 
+    /// While the game runs: the name of the newest career's type when the look the game mounted at launch is not
+    /// its, so the game has to restart to show it.
+    fn stale_look(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
     /// The installed addons whose tracks the copy in `game_dir` can't take, which need the Steam copy.
     fn needs_steam_copy(&self, _root: &Path, _game_dir: &Path) -> Vec<String> {
         Vec::new()

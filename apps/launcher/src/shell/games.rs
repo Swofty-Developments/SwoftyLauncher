@@ -95,6 +95,9 @@ pub(crate) struct Side {
     /// The native capabilities a multiplayer room's session armed for the copy, which the Library and the play bar
     /// say; set off the UI thread.
     pub(crate) armed: Vec<String>,
+    /// The career type whose look the running game has to restart to load, when its newest career is not the one
+    /// the game mounted at launch.
+    pub(crate) stale_look: Option<String>,
     /// The options of the game's own core, which its Swofty card lists.
     pub(crate) core_options: Vec<swofty_core::games::CoreOption>,
     /// Why Play would refuse the game's next build, which its Swofty card shows.
@@ -138,6 +141,7 @@ impl Side {
             made_setup: None,
             waits: false,
             armed: Vec::new(),
+            stale_look: None,
             core_options: Vec::new(),
             core_problems: Vec::new(),
             careers: swofty_core::games::Careers::default(),
@@ -912,22 +916,24 @@ impl Shell {
                                 (GameId::F1Manager24, Some(dir)) => room_armed(dir),
                                 _ => Vec::new(),
                             };
+                            let stale = s.copy.as_deref().and_then(|dir| s.launch.stale_look(&root, dir));
                             let made = (!lines.is_empty())
                                 .then(|| s.copy.and_then(|dir| s.launch.made_setup(&root, &dir)));
-                            (s.game, made, s.launch.waits_for_exit(&root), armed)
+                            (s.game, made, s.launch.waits_for_exit(&root), armed, stale)
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, made, waits, armed) in done {
+                for (game, made, waits, armed, stale) in done {
                     let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
                         continue;
                     };
-                    if side.waits != waits || side.armed != armed {
+                    if side.waits != waits || side.armed != armed || side.stale_look != stale {
                         side.waits = waits;
                         side.armed = armed;
+                        side.stale_look = stale;
                         cx.notify();
                     }
                     if let Some(made) = made {

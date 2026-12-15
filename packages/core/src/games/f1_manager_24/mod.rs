@@ -281,6 +281,10 @@ impl Launch for Play {
         tracks::careers::put_back(root, &risk.save, &risk.races)
     }
 
+    fn stale_look(&self, root: &Path, game_dir: &Path) -> Option<String> {
+        play::stale_look(root, game_dir)
+    }
+
     fn waits_for_exit(&self, root: &Path) -> bool {
         play::waits(root)
     }
