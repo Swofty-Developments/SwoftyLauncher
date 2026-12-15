@@ -371,6 +371,9 @@ impl Career {
         if since.is_some_and(|since| picked.mtime < since) {
             return Err(Refused::Stale(picked));
         }
+        if let Some(started) = start::already(&path, &[&db.id, &db.key]) {
+            return Ok((picked, started));
+        }
         let volta = self.volta().map_err(|e| fail(Some(&picked), e.to_string()))?;
         let started = start::start(&self.root, &path, &db.path, &volta)
             .map_err(|e| fail(Some(&picked), e.to_string()))?;
