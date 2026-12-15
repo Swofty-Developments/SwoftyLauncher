@@ -469,6 +469,18 @@ fn apply_unless(
         .cloned()
         .collect();
     let blocked = applied::foreign(&store, game_dir, dir, &natives)?;
+    if !blocked.is_empty() && build::room_armed(game_dir, crate::catalog::now_secs()).is_some() {
+        return Err(Error::Other(format!(
+            "the multiplayer room plays live through Swofty Std native, and {} in the game's exe folder belongs to \
+             another mod, which the launcher never replaces: move it out of the game folder (or verify the game's \
+             files in Steam or Epic), then press Play",
+            blocked
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
     if !blocked.is_empty() {
         wanted.retain(|w| !native::is_native(&w.name));
         lines.push(format!(

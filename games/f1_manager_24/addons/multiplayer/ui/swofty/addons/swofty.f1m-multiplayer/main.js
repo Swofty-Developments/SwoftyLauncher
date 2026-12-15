@@ -58,6 +58,24 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     }
 
     var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
+    var ICONS = {
+        crown: '<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>',
+        live: '<circle cx="12" cy="12" r="4" fill="{c}" stroke="none"/><circle cx="12" cy="12" r="8.5"/>',
+        check: '<path d="M4.5 12.5l4.5 4.5L19.5 7"/>',
+        hourglass: '<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>',
+        advance: '<path d="M4 12h14M13 6l6 6-6 6"/>',
+        paused: '<rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/>',
+        blocked: '<circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/>',
+        eye: '<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+        plug: '<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>',
+        flag: '<path d="M5 21V4M5 4h12l-2.5 4L17 12H5"/>',
+        chat: '<path d="M4 5h16v11H9l-5 4z"/>'
+    };
+    var TONE = { grey: "#9aa3ad", amber: "#ffc400", green: "#00c878", blue: "#3fa9f5", red: "#e10600", white: "#ffffff" };
+    var NOTICE_LABEL = { deadline: "DEADLINE", host_edit: "HOST EDIT", member: "MEMBER", host: "HOST", order_refused: "REFUSED", parts: "PARTS NEEDED", stuck: "NOT PLAYING", paused: "PAUSED", info: "NOTICE", fia: "FIA", ready: "READY" };
+    var NOTICE_TONE = { deadline: "amber", host_edit: "blue", member: "white", host: "red", order_refused: "red", parts: "amber", stuck: "red", paused: "amber", info: "white", fia: "red", ready: "green" };
+    var NOTICE_ICON = { deadline: "hourglass", host_edit: "chat", member: "eye", host: "crown", order_refused: "blocked", parts: "flag", stuck: "plug", paused: "paused", info: "chat", fia: "flag", ready: "check" };
+    var BADGE_ICON = { SPECTATING: "eye", AWAY: "plug", BLOCKED: "blocked", "GAME NOT READY": "blocked", SYNCING: "advance", READY: "check", "READY TO START": "check", WORKING: "hourglass", WAITING: "hourglass", "PARTS NEEDED": "flag" };
     var MENU_SETTLE_MS = 1500;
     var HUB_WAIT_MS = 120000;
     var CREATED_WAIT_MS = 180000;
@@ -869,6 +887,28 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return this.notices.filter(function (n) { return now - n.seen < NOTICE_MS && now - n.at * 1000 < NOTICE_MS + POLL_MS; });
     };
 
+    function icon(h, name, color, cls) {
+        var body = ICONS[name];
+        if (!body)
+            return null;
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + body.split("{c}").join(color) + "</svg>";
+        return h("img", { className: "f1m-mp-icon" + (cls ? " " + cls : ""), src: "data:image/svg+xml," + encodeURIComponent(svg), alt: "" });
+    }
+
+    function initials(name) {
+        var words = String(name || "").trim().split(/\s+/).filter(Boolean);
+        if (!words.length)
+            return "?";
+        if (words.length === 1)
+            return words[0].slice(0, 2).toUpperCase();
+        return (words[0].charAt(0) + words[words.length - 1].charAt(0)).toUpperCase();
+    }
+
+    function chip(h, m, cls) {
+        var style = typeof m.team === "number" ? { borderColor: "var(--team" + m.team + ")" } : null;
+        return h("span", { className: "f1m-mp-pchip" + (m.connected === false ? " f1m-mp-pchip-off" : "") + (cls ? " " + cls : ""), style: style, title: m.name }, initials(m.name));
+    }
+
     function button(h, label, onClick, opts) {
         var o = opts || {};
         return h("div", {
@@ -946,13 +986,13 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                 st = seat;
         }
         var row = h("div", { className: "f1m-mp-seat" + (m.id === live.me ? " f1m-mp-seat-me" : "") },
-            h("span", { className: "f1m-mp-swatch", style: typeof m.team === "number" ? { backgroundColor: "var(--team" + m.team + ")" } : null }),
+            chip(h, m, "f1m-mp-pchip-seat"),
             logo(h, c, m),
             h("span", { className: "f1m-mp-seat-name" }, m.name),
-            m.host ? h("span", { className: "f1m-mp-badge" }, "HOST") : null,
+            m.host ? h("span", { className: "f1m-mp-badge f1m-mp-badge-host" }, icon(h, "crown", TONE.amber, "f1m-mp-icon-sm"), "HOST") : null,
             m.id === live.me ? h("span", { className: "f1m-mp-badge" }, "YOU") : null,
             h("span", { className: "f1m-mp-seat-team" }, teamName(room, m.team)),
-            h("span", { className: "f1m-mp-badge " + st.badge }, st.text),
+            h("span", { className: "f1m-mp-badge " + st.badge }, icon(h, BADGE_ICON[st.text], "#ffffff", "f1m-mp-icon-sm"), st.text),
             m.connected && typeof m.ping_ms === "number" && m.id !== live.me ? h("span", { className: "f1m-mp-ping" }, m.ping_ms + " ms") : null);
         if (!m.blocked || typeof m.blocked !== "string")
             return row;
@@ -1106,7 +1146,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return h("div", { className: "f1m-mp-banner" }, h("div", { className: "f1m-mp-status" },
                 "You are spectating: you see the days and the race. Your team plays on the host's side."));
         var others = c.waitingFor().filter(function (m) { return m.id !== me.id; });
-        var names_ = names(others.map(function (m) { return m.name; }));
+        var names_ = names(others.map(waitName));
         var text;
         if (!me.ready)
             text = others.length ? "Press Continue when you're done. Also waiting for " + names_ + "." : "Press Continue when you're done: everyone else is ready.";
@@ -1148,13 +1188,17 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return null;
     }
 
+    function pausedText(live) {
+        return "Paused: " + (live.paused.name || nameOf(live, live.paused.member)) + "'s game lacks " +
+            String(live.paused.capability || "a capability") + ". The room waits for it.";
+    }
+
     function liveBlock(h, c, room, live) {
-        if (live.phase !== 2)
-            return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, "Starting the room's live game..."));
+        if (live.not_live)
+            return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, notLiveLine(live)));
         var me = c.me();
         var paused = live.paused ? h("div", { className: "f1m-mp-banner f1m-mp-banner-wait" },
-            h("div", { className: "f1m-mp-status" }, "Paused: " + (live.paused.name || nameOf(live, live.paused.member)) + "'s game lacks " +
-                String(live.paused.capability || "a capability") + ". The room waits for it."),
+            h("div", { className: "f1m-mp-status" }, pausedText(live)),
             me && me.host && live.paused.member !== (me && me.id)
                 ? h("div", { className: "f1m-mp-row" }, button(h, "ADVANCE WITHOUT " + String(live.paused.name || "THEM").toUpperCase(),
                     function () { c.act("advance", { without: [live.paused.member] }); }, { off: !!c.busy, light: true }))
@@ -1171,7 +1215,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
 
     function notices(h, c) {
         var notes = c.notices.slice(0, 8).map(function (n) {
-            return h("div", { className: "f1m-mp-notice f1m-mp-notice-" + n.kind }, h("span", { className: "f1m-mp-when" }, ago(n.at)), n.text);
+            return h("div", { className: "f1m-mp-notice f1m-mp-notice-" + n.kind }, h("span", { className: "f1m-mp-when" }, ago(n.at)), icon(h, NOTICE_ICON[n.kind] || "chat", TONE[NOTICE_TONE[n.kind]] || TONE.white, "f1m-mp-icon-sm"), n.text);
         });
         return notes.length ? h("div", null, h("div", { className: "f1m-mp-code-label" }, "NOTICES"), notes) : null;
     }
@@ -1224,12 +1268,26 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return MultiplayerPage;
     }
 
+    function waitName(m) {
+        return m.host ? m.name + " (host: their Continue moves the day)" : m.name;
+    }
+
+    function notLiveLine(live) {
+        var why = live.not_live ? " (" + live.not_live + ")" : "";
+        var host = (live.members || []).some(function (m) { return m.id === live.me && m.host; });
+        if (host)
+            return "Your game isn't playing the room live yet" + why + ". Close the game and press Play on the room page.";
+        return "Waiting for the host's game to play the room live" + why + ". Continue waits until it does.";
+    }
+
     function stripText(c) {
         var live = c.live();
         if (!live)
             return null;
         if (live.host_left)
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
+        if (live.not_live)
+            return { text: notLiveLine(live), kind: "host" };
         var fresh = c.fresh();
         if (fresh.length)
             return { text: fresh[0].text, kind: fresh[0].kind };
@@ -1241,7 +1299,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return { text: "Advancing" + (day.next ? " to " + day.next : " the day") + "...", kind: "info" };
         var me = c.me();
         if (live.phase === 2 && day && me && (me.ready || Date.now() - c.continued < POLL_MS * 2)) {
-            var waiting = c.waitingFor().filter(function (m) { return m.id !== me.id; }).map(function (m) { return m.name; });
+            var waiting = c.waitingFor().filter(function (m) { return m.id !== me.id; }).map(waitName);
             if (waiting.length)
                 return { text: "Ready. Waiting for " + names(waiting) + ".", kind: "wait", without: me.host && day.can_advance_without };
         }
@@ -1335,6 +1393,20 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         }).filter(Boolean);
     }
 
+    function stripState(s, live) {
+        if (live.host_left)
+            return { label: "HOST LEFT", icon: "plug", tone: "red" };
+        if (live.not_live)
+            return { label: "NOT LIVE YET", icon: "live", tone: "grey" };
+        if (s.kind === "asks")
+            return { label: "HOST DECIDES", icon: "crown", tone: "blue" };
+        if (s.kind === "wait")
+            return { label: "WAITING FOR", icon: "hourglass", tone: "amber" };
+        if (s.kind === "info" && live.day && live.day.advancing)
+            return { label: "ADVANCING", icon: "advance", tone: "blue" };
+        return { label: NOTICE_LABEL[s.kind] || "NOTICE", icon: NOTICE_ICON[s.kind] || "chat", tone: NOTICE_TONE[s.kind] || "white" };
+    }
+
     function Strip(props) {
         var std = props.std;
         var h = std.h;
@@ -1343,22 +1415,43 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         if (live0 && live0.race && live0.race.gate)
             return h("div", { className: "f1m-mp-gatecard" }, gateBlock(h, c, live0));
         var s = c ? stripText(c) : null;
+        var live = c ? c.live() : null;
+        if (!s && live && live.phase === 2 && live.paused)
+            s = { text: pausedText(live), kind: "paused" };
+        if (!s && live && live.phase === 2 && c.me() && c.me().ready)
+            s = { text: "Your game is set. Nothing to do until the room moves on.", kind: "ready" };
         if (!s)
             return null;
+        var st = stripState(s, live);
+        var me = c.me();
+        var text = s.text;
+        var action = null;
         if (s.kind === "asks") {
-            var live = c.live();
             var a = live.race.asks[0];
             var who = (live.members || []).filter(function (m) { return m.id === a.member; })[0];
-            return h("div", { className: "f1m-mp-strip" },
-                h("span", null, (who ? who.name : a.member) + " asks for " + a.rate + "x"),
-                button(h, "SET " + a.rate + "X", function () { c.act("rate", { rate: a.rate }); }, { off: !!c.busy }));
+            text = (who ? who.name : a.member) + " asks for " + a.rate + "x";
+            action = button(h, "SET " + a.rate + "X", function () { c.act("rate", { rate: a.rate }); }, { off: !!c.busy });
+        } else if (s.without) {
+            var others = c.waitingFor().filter(function (m) { return !me || m.id !== me.id; });
+            if (others.length)
+                action = button(h, "GO ON WITHOUT THEM", function () {
+                    c.act("advance", { without: others.map(function (m) { return m.id; }) });
+                }, { off: !!c.busy, light: true });
         }
-        var others = s.without ? c.waitingFor().filter(function (m) { return !c.me() || m.id !== c.me().id; }) : [];
-        return h("div", { className: "f1m-mp-strip f1m-mp-strip-" + s.kind },
-            h("span", null, s.text),
-            s.without && others.length ? button(h, "GO ON WITHOUT THEM", function () {
-                c.act("advance", { without: others.map(function (m) { return m.id; }) });
-            }, { off: !!c.busy, light: true }) : null);
+        var people = s.kind === "wait" ? c.waitingFor().filter(function (m) { return !me || m.id !== me.id; }) : [];
+        var host = (live.members || []).filter(function (m) { return m.host; })[0];
+        var day = live.day && live.day.date ? dayLabel(live.day.date) : null;
+        return h("div", { className: "f1m-mp-strip f1m-mp-strip-" + s.kind + " f1m-mp-tone-" + st.tone },
+            h("div", { className: "f1m-mp-strip-tab" },
+                icon(h, st.icon, TONE[st.tone] || TONE.white, "f1m-mp-icon-strip"),
+                h("span", { className: "f1m-mp-strip-label" }, st.label)),
+            h("div", { className: "f1m-mp-strip-body" },
+                people.length ? h("div", { className: "f1m-mp-strip-people" }, people.map(function (m) { return chip(h, m); })) : null,
+                text ? h("div", { className: "f1m-mp-strip-text" }, text) : null),
+            action,
+            h("div", { className: "f1m-mp-strip-meta" },
+                host ? h("span", { className: "f1m-mp-strip-hostchip" }, icon(h, "crown", TONE.amber, "f1m-mp-icon-sm"), "HOST") : null,
+                day ? h("span", { className: "f1m-mp-strip-day" }, day) : null));
     }
 
     var KIND_LABEL = { fia: "FIA", offer: "OFFER", chat: "CHAT", info: "NOTICE", warn: "WARNING", ready: "READY" };
@@ -1504,6 +1597,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         chatPollMs: chatPollMs,
         chatEscapeGuard: chatEscapeGuard,
         isEscape: isEscape,
+        notLiveLine: notLiveLine,
         chatSend: chatSend,
         seasonsApi: seasonsApi,
         MultiplayerPage: function (props) {

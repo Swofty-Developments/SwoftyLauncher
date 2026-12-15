@@ -118,6 +118,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) error: Option<String>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) pending: Option<Pending>,
+    /// The window that starts the game again for the room once the game that made its career has closed.
+    pub(crate) relaunch: Option<AnyWindowHandle>,
     pub(crate) first: Entity<InputState>,
     pub(crate) last: Entity<InputState>,
     pub(crate) room_name: Entity<InputState>,
@@ -152,6 +154,7 @@ impl ManagerRooms {
             error: None,
             dialog: None,
             pending: None,
+            relaunch: None,
             first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
             last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
             room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
@@ -921,13 +924,25 @@ impl Shell {
     /// room's slot and is synced, and the player's own autosave comes back, off the UI thread.
     pub(crate) fn manager_game_closed(&mut self, cx: &mut Context<Self>) {
         self.manager_born_closed(cx);
+        let relaunch = self.manager.relaunch.take();
         if !std::mem::take(&mut self.manager.playing) {
             return;
         }
         let root = self.store.root.clone();
-        cx.background_executor()
-            .spawn(async move { session_over(&root) })
-            .detach();
+        let over = cx.background_executor().spawn(async move { session_over(&root) });
+        let Some(handle) = relaunch else {
+            over.detach();
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            over.await;
+            handle
+                .update(cx, |_, window, cx| {
+                    this.update(cx, |s, cx| s.manager_play_room(window, cx)).ok();
+                })
+                .ok();
+        })
+        .detach();
     }
 }
 
@@ -943,6 +958,13 @@ pub(crate) fn before_start(
     token: Option<&str>,
 ) -> Result<(), String> {
     let client = mp::loaded();
+    if client
+        .as_ref()
+        .is_some_and(|c| c.room().is_some_and(|r| r.team.is_some()))
+        && let Some(why) = mp::report::of(Some(copy)).and_then(|r| r.refusal())
+    {
+        return Err(why);
+    }
     if let Some(c) = client.as_ref().filter(|c| c.room().is_some_and(|r| r.host)) {
         let refusals = c
             .live()
@@ -957,11 +979,20 @@ pub(crate) fn before_start(
             ));
         }
     }
-    let set: Vec<AddonAt> = client
-        .as_ref()
-        .and_then(|c| c.room())
-        .map(|r| r.played_set().to_vec())
-        .unwrap_or_default();
+    let room = client.as_ref().and_then(|c| c.room());
+    let mut set: Vec<AddonAt> = room.as_ref().map(|r| r.played_set().to_vec()).unwrap_or_default();
+    if set.is_empty()
+        && let (Some(c), Some(r), Some(t)) = (client.as_ref(), room.as_ref(), token)
+        && r.room_addons
+        && !r.host
+        && r.career.is_some()
+    {
+        let here = Here::read(root, &saves_folder()?, Some(copy));
+        set = c
+            .room_addons(t, &here, None)
+            .map_err(|e| format!("{}: {}", tr("Couldn't read the room's addons"), sentence(&e)))?
+            .addons;
+    }
     if !set.is_empty() {
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
@@ -985,8 +1016,13 @@ pub(crate) fn before_start(
             i,
         )?;
     }
-    for line in client.map(|c| c.session_start(copy)).unwrap_or_default() {
-        note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+    if let Some(c) = client {
+        let lines = c
+            .session_start(copy)
+            .map_err(|e| format!("{}: {}", tr("The room can't start live"), sentence(&e)))?;
+        for line in lines {
+            note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+        }
     }
     Ok(())
 }
