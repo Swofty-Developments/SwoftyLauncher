@@ -357,6 +357,13 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     function slotKeys() {
         const out = {};
         const keys = new Set();
+        try {
+            for (const k of data.children(["Save", "Saves"], { prop: "slotName", limit: 256 }))
+                keys.add(String(k));
+        }
+        catch (e) {
+            log.core.warn("career: the saves list has no children read: " + e);
+        }
         let gap = 0;
         for (let i = 0; i < SLOT_SCAN_MAX && gap < SLOT_SCAN_GAP; ++i) {
             if (data.get(["Save", "Saves", String(i)], "slotName", undefined) !== undefined) {
