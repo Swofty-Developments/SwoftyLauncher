@@ -18,6 +18,11 @@ pub struct LivePage {
     pub host_left: bool,
     /// The room waits for this player's game, which lacks a capability.
     pub paused: Option<Paused>,
+    /// Why this player's game isn't playing the room live yet: the host's game hasn't started the live session, or
+    /// the room can't start it. None while it plays live.
+    pub not_live: Option<String>,
+    /// Why the room's live engine stopped for this player.
+    pub blocked: Option<String>,
 }
 
 /// The player whose game lacks a capability, and the capability, while the room is paused for it.
@@ -92,10 +97,20 @@ pub struct Gate {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Notice {
+    #[serde(deserialize_with = "id_text")]
     pub id: String,
     pub kind: String,
     pub text: String,
     pub at: i64,
+}
+
+/// A notice's id as text: the live engine numbers its notices, and an older one named them.
+fn id_text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => s,
+        serde_json::Value::Null => String::new(),
+        other => other.to_string(),
+    })
 }
 
 /// What a seat shows, in the order the room page asks for it.
@@ -172,6 +187,23 @@ impl LivePage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_engines_numbered_notices_and_the_not_live_reason_read() {
+        let page: LivePage = serde_json::from_value(serde_json::json!({
+            "phase": 2,
+            "me": "u1",
+            "not_live": "the host's game hasn't started the room's live session yet",
+            "notices": [{ "id": 7, "kind": "waiting", "text": "Waiting for Swofty", "at": 1 }],
+            "status": { "state": "running" },
+        }))
+        .unwrap();
+        assert_eq!(page.notices[0].id, "7");
+        assert_eq!(
+            page.not_live.as_deref(),
+            Some("the host's game hasn't started the room's live session yet")
+        );
+    }
 
     #[test]
     fn a_launch_is_refused_for_each_player_whose_check_does_not_pass() {
