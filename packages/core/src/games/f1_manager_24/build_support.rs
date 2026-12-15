@@ -143,9 +143,12 @@ mod tests {
         assert!(
             epic.has("game")
                 && epic.has("track.ai_base")
-                && !epic.has("track.slots")
+                && epic.has("track.slots")
                 && !epic.has("career.live")
         );
+        let current = by_identity(440_031_232, 1_739_472_822).unwrap();
+        assert_eq!(current.label(), "Epic 1.11.0");
+        assert!(current.has("game") && current.has("track.slots") && !current.has("race.read"));
         assert!(by_sha("00").is_none() && by_identity(553_445_376, 1).is_none());
     }
 
