@@ -1477,3 +1477,82 @@ fn play_fixes_only_the_newest_season_save_that_is_still_at_its_first_tutorial_di
     let plain = std::fs::read(&newest).unwrap();
     assert_eq!(plain, std::fs::read(fx.join("fresh.sav")).unwrap());
 }
+
+#[test]
+fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinels() {
+    let Some(fx) = fixtures() else { return };
+    for year in [2025_i64, 2026] {
+        if !fx.join(format!("addon-{year}/db.json")).is_file() {
+            continue;
+        }
+        let dir = Dir::new(&format!("forward-{year}"));
+        let season = season_db(&fx, &dir.0, year);
+        let volta = std::fs::read(fx.join("volta.db")).unwrap();
+        let fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+        let (started, done) = rewrite_save(&fresh, &season, &volta, "2026-12-14T00:00:00Z").unwrap();
+        assert_eq!((done.year, done.base), (year, 2024));
+        assert_eq!(done.delta, dates::delta(2024, year));
+        assert!(done.delta < 0);
+        let db = Db::open(&started.db).unwrap();
+        let c = &db.conn;
+        assert_eq!(q(c, "SELECT CurrentSeason FROM Player_State"), year);
+        let day = q(c, "SELECT Day FROM Player_State");
+        assert_eq!(dates::civil(day).0, year);
+        assert_eq!(
+            (day - dates::week_1_monday(year)).rem_euclid(7),
+            (45340 - dates::JAN_1_2024).rem_euclid(7)
+        );
+        assert_eq!(
+            q(c, &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}")) > 0,
+            true
+        );
+        assert_eq!(
+            q(
+                c,
+                &format!("SELECT count(*) FROM Races WHERE SeasonID > {year} OR SeasonID IN (2024)")
+            ),
+            0
+        );
+        assert_eq!(
+            q(c, "SELECT count(*) FROM Races WHERE SeasonID < 2024"),
+            q(
+                &Db::open(&fresh.db).unwrap().conn,
+                "SELECT count(*) FROM Races WHERE SeasonID < 2024"
+            )
+        );
+        let first = q(c, &format!("SELECT MIN(Day) FROM Races WHERE SeasonID = {year}"));
+        assert_eq!(dates::civil(first).0, year);
+        let anchor = Db::open(&fresh.db).unwrap();
+        for (t, cols) in DAYS {
+            for col in *cols {
+                let keep = |db: &rusqlite::Connection| {
+                    db.prepare(&format!(
+                        "SELECT {col} FROM {t} WHERE {col} < 40000 OR {col} >= {NEVER_DAY} ORDER BY 1"
+                    ))
+                    .and_then(|mut s| {
+                        s.query_map([], |r| r.get::<_, i64>(0))?
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    })
+                    .unwrap_or_default()
+                };
+                assert_eq!(keep(&anchor.conn), keep(c), "{t}.{col} kept values moved");
+            }
+        }
+        let pits: Vec<i64> = c
+            .prepare("SELECT DISTINCT Day FROM Staff_PitCrew_DevelopmentPlan WHERE Day > 40000 ORDER BY Day")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(!pits.is_empty());
+        assert!(pits.iter().all(|d| dates::civil(*d).0 >= year));
+        assert_eq!(
+            q(
+                c,
+                "SELECT count(*) FROM Seasons_Deadlines WHERE SeasonID <> (SELECT CurrentSeason FROM Player_State)"
+            ),
+            0
+        );
+    }
+}
