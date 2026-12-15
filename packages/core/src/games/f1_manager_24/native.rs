@@ -262,6 +262,19 @@ pub fn own_ids_off(build_dir: &Path, game_dir: &Path, dist: Option<&Path>) -> Op
     })
 }
 
+/// What the Library, the Addon Browser and Discover say on an addon whose tracks need the Steam copy.
+pub const NEEDS_STEAM_COPY: &str = "Needs the Steam copy";
+
+/// Whether the copy in `game_dir` can't take a track with an id of its own: its exe is a build without `track.slots`
+/// or one the native loader doesn't know, which loads and hooks nothing. An exe that can't
+/// be read says nothing.
+pub fn own_ids_unavailable(game_dir: &Path) -> bool {
+    match super::build_support::check(&exe(game_dir)) {
+        super::build_support::Support::Unreadable => false,
+        support => !support.has(TRACK_SLOTS),
+    }
+}
+
 /// `arm.json`, as the loader and the core read it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arm {
@@ -358,6 +371,23 @@ pub fn win64_name(rel: &str) -> String {
 /// back out of the copy. Warns about names it doesn't know, a missing `dist` or exe, an exe the core doesn't know
 /// and the community multiplayer mod.
 pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut Built) -> Result<()> {
+    #[cfg(test)]
+    if std::env::var_os("SWOFTY_TEST_ANY_BUILD").is_some() {
+        return arm_with(build_dir, game_dir, dist, built, |_| {
+            super::build_support::by_identity(553_445_376, 1_739_474_423)
+        });
+    }
+    arm_with(build_dir, game_dir, dist, built, super::build_support::by_sha)
+}
+
+/// [`arm`] with `known` telling the builds by the exe's SHA-256.
+pub fn arm_with(
+    build_dir: &Path,
+    game_dir: &Path,
+    dist: Option<&Path>,
+    built: &mut Built,
+    known: impl Fn(&str) -> Option<&'static super::build_support::KnownBuild>,
+) -> Result<()> {
     let staged = build_dir.join("native").join(ARM_FILE);
     for (id, names) in &built.native {
         for n in unknown(names) {
@@ -418,17 +448,20 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
             }
         }
     }
-    match super::build_support::by_sha(&sha) {
-        None => built.warnings.push(format!(
-            "the game's exe ({}) is not a build Swofty Std native knows ({}); every native capability will be \
-             unavailable: build",
-            &sha[..12],
-            super::build_support::builds()
-                .iter()
-                .map(super::build_support::KnownBuild::label)
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
+    match known(&sha) {
+        None => {
+            built.warnings.push(format!(
+                "the game's exe ({}) is not a build Swofty Std native knows ({}); native is not placed in this \
+                 copy, and custom tracks need the Steam copy",
+                &sha[..12],
+                super::build_support::builds()
+                    .iter()
+                    .map(super::build_support::KnownBuild::label)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+            return clear();
+        }
         Some(build) => {
             let lacking: Vec<&str> = arm
                 .capabilities
@@ -459,7 +492,7 @@ pub fn arm(build_dir: &Path, game_dir: &Path, dist: Option<&Path>, built: &mut B
         "native: {} armed for the exe {} ({}, {})",
         arm.capabilities.join(", "),
         &sha[..12],
-        super::build_support::by_sha(&sha).map_or_else(|| "unknown build".to_owned(), |b| b.label()),
+        known(&sha).map_or_else(|| "unknown build".to_owned(), |b| b.label()),
         arm.addons
             .iter()
             .map(|(id, caps)| format!("{id}: {}", caps.join(", ")))

@@ -112,7 +112,20 @@ impl Shell {
         }
     }
 
-    fn bulk_switch(&mut self, on: bool, plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
+    fn bulk_switch(&mut self, on: bool, mut plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
+        if on && let Some(side) = self.games.side() {
+            let before = plan.apply.len();
+            plan.apply.retain(|id| !side.needs_steam.contains(id));
+            if plan.apply.len() < before {
+                window.notify(
+                    Notification::error(tr(
+                        "Its tracks need the Steam copy of the game; this copy can't load them.",
+                    ))
+                    .title(tr("Needs the Steam copy")),
+                    cx,
+                );
+            }
+        }
         if plan.skipped > 0 {
             window.notify(
                 Notification::info(trn(

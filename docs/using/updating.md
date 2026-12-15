@@ -64,6 +64,8 @@ The launcher compares your installed addons with the [Addon Browser](/using/addo
 
 To keep the versions you have, select **Skip this version** (**Skip these versions**) on the line next to **Update addons**. **Play** comes back, and the next version of each addon is offered again. A skipped version installs from the addon's Addon Browser page.
 
+In F1 Manager 2024, **Update addons** replaces **Play** while an enabled addon has a compatible update. Install these updates before playing your profile or creating a multiplayer career. An established multiplayer room uses the versions the host set for that room.
+
 1. Close F1 25. **Update addons** appears once the game exits.
 2. Select **Update addons**. Each update joins the [Downloads queue](/using/addon-browser#downloads), is checked against its SHA-256, and replaces the installed version. Its switch and settings stay as they were in every profile.
 3. Select the download card above the Play bar to open **Downloads** and see each update's progress or error. **Play** comes back when the batch finishes.

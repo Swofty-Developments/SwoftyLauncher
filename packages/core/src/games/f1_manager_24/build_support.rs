@@ -137,15 +137,18 @@ mod tests {
     fn steam_and_epic_are_known_builds_with_their_own_capabilities() {
         let steam = by_sha("1198FEB7B1F39653FE51F04C9B0ACB4D125A67D0E8BA6BDA1FA353B3368AB356").unwrap();
         assert_eq!(steam.label(), "Steam 1.11.0");
-        assert!(steam.has("track.slots") && steam.has("race.control") && !steam.has("career.humans"));
+        assert!(steam.has("track.slots") && steam.has("race.control") && steam.has("career.humans"));
         let epic = by_identity(486_163_456, 1_732_564_587).unwrap();
         assert_eq!(epic.label(), "Epic 1.10.0");
         assert!(
             epic.has("game")
                 && epic.has("track.ai_base")
-                && !epic.has("track.slots")
+                && epic.has("track.slots")
                 && !epic.has("career.live")
         );
+        let current = by_identity(440_031_232, 1_739_472_822).unwrap();
+        assert_eq!(current.label(), "Epic 1.11.0");
+        assert!(current.has("game") && current.has("track.slots") && !current.has("race.read"));
         assert!(by_sha("00").is_none() && by_identity(553_445_376, 1).is_none());
     }
 

@@ -3,7 +3,7 @@
 // or a click opens in the browser through the launcher. The data is the registry's `home` (F1 25's home_menu.json,
 // pictures in the pak) and, while Play runs, `bridge.home`, read again every minute, with its pictures served live.
 // The poll, the open request and the live picture loads all go through the core's loopback queue (lib/http.js).
-define(["require", "exports", "./log", "./http", "./game", "../std/strings"], function (require, exports, log, http, game, strings) {
+define(["require", "exports", "./log", "./quiet", "./http", "./game", "../std/strings"], function (require, exports, log, quiet, http, game, strings) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -106,6 +106,10 @@ define(["require", "exports", "./log", "./http", "./game", "../std/strings"], fu
 
     function poll() {
         clearTimeout(timer);
+        if (quiet.gate("the home poll")) {
+            timer = setTimeout(poll, POLL_MS);
+            return;
+        }
         http.request("GET", homeUrl, undefined, undefined, "home.poll").then((reply) => {
             if (reply.status === 200 && valid(reply.json)) {
                 live = reply.json;

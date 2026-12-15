@@ -76,6 +76,9 @@ pub struct Built {
     /// `track.slots` capability ([`super::native::TrackSlot`]).
     #[serde(default)]
     pub track_slots: Vec<super::native::TrackSlot>,
+    /// The career type look the build mounted its career-scoped pak sets for; none when no addon has such a set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
     /// The career type databases the build made, in `careers/` beside the generated pak.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub careers: Vec<careers::CareerDb>,
@@ -391,7 +394,30 @@ pub fn build(
     game: &Game,
     std_lib: &Std,
 ) -> Result<Built> {
-    let (on, left) = source.on();
+    let (mut on, left) = source.on();
+    let mut off_lines = Vec::new();
+    if let Some(why) = std_lib.own_ids_off.as_deref() {
+        on.retain(|a| {
+            let own = super::tracks::own_id_tracks(&a.dir);
+            if own {
+                off_lines.push(format!(
+                    "{}: treated as off, its tracks have an id of their own and need the Steam copy: {why}",
+                    a.id
+                ));
+            }
+            !own
+        });
+    }
+    let look = on.iter().any(OnAddon::career_scoped).then(|| {
+        source
+            .career_look()
+            .unwrap_or_else(|| super::saves::career_type::STOCK.to_owned())
+    });
+    if let Some(look) = &look {
+        for a in on.iter_mut().filter(|a| a.career_scoped()) {
+            a.career_look = Some(look.clone());
+        }
+    }
     let layered = stock::Layered::new(stock, &paks::containers(&on));
     let stock: &dyn Stock = &layered;
     let picks = source.picks();
@@ -424,6 +450,10 @@ pub fn build(
         Some(why) => format!("{extra}\nown ids off {why}"),
         None => extra,
     };
+    let extra = match &look {
+        Some(look) => format!("{extra}\ncareer look {look}"),
+        None => extra,
+    };
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
         saved.reused = true;
@@ -444,9 +474,11 @@ pub fn build(
             .filter(|a| !a.native.is_empty())
             .map(|a| (a.id.clone(), a.native.clone()))
             .collect(),
+        look,
         ..Built::default()
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
+    built.lines.extend(off_lines);
 
     let mut tree = Tree::default();
     let versions = core.map(CoreDir::versions).unwrap_or_default();

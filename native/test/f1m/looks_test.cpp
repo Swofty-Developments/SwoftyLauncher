@@ -46,6 +46,12 @@ struct World final : Platform {
     std::vector<std::pair<uintptr_t, size_t>> written;
     bool break_load = false;
 
+    bool call4(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t *) override { return false; }
+    bool call_float(uintptr_t, uintptr_t, float, uintptr_t *) override { return false; }
+    bool call_float3(uintptr_t, uintptr_t, uintptr_t, float, uintptr_t, uintptr_t *) override { return false; }
+    bool call6(uintptr_t, const std::array<uintptr_t, 6> &, uintptr_t *) override { return false; }
+    uint32_t thread_id() override { return 0; }
+
     uintptr_t alloc(size_t n)
     {
         blobs.emplace_back(n, 0);

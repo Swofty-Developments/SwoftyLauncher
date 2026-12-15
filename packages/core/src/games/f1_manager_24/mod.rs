@@ -65,13 +65,18 @@ pub const SAVED_DIR: &str = "F1Manager24/Saved";
 pub const SAVED_DIR_ENV: &str = "SWOFTY_F1M_SAVED_DIR";
 
 /// The game's own `Saved` folder for the copy in `game_dir`: under `%LOCALAPPDATA%` on Windows, and in the Proton
-/// prefix of the copy's Steam library elsewhere, or [`SAVED_DIR_ENV`].
+/// or Wine prefix of the selected Linux copy, or [`SAVED_DIR_ENV`].
 pub fn saved_dir(game_dir: &Path) -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os(SAVED_DIR_ENV).filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
     if cfg!(windows) {
         return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(SAVED_DIR));
+    }
+    let files = super::heroic::installed_files();
+    let heroic = super::heroic::app_in(&files, play::EXE, game_dir);
+    if let Some(app) = heroic.filter(|a| a.config_root.is_some()) {
+        return heroic_saved(&app);
     }
     let steamapps = game_dir.parent()?.parent()?;
     Some(
@@ -81,6 +86,34 @@ pub fn saved_dir(game_dir: &Path) -> Option<PathBuf> {
             .join("pfx/drive_c/users/steamuser/AppData/Local")
             .join(SAVED_DIR),
     )
+}
+
+/// A Wine prefix has drive_c directly inside it. Proton can put it under pfx instead.
+/// Only use an existing profile. Guessing a new one leaves the game and editor looking in different places.
+fn heroic_saved(app: &super::heroic::HeroicApp) -> Option<PathBuf> {
+    let prefix = super::heroic::wine_prefix(app)?;
+    let mut profiles = std::collections::BTreeSet::new();
+    for base in [prefix.clone(), prefix.join("pfx")] {
+        let Ok(users) = std::fs::read_dir(base.join("drive_c/users")) else {
+            continue;
+        };
+        for user in users.flatten() {
+            let local = user.path().join("AppData/Local");
+            if !local.is_dir() || user.file_name().to_string_lossy().eq_ignore_ascii_case("Public") {
+                continue;
+            }
+            if let Ok(dir) = local.canonicalize() {
+                profiles.insert(dir.join(SAVED_DIR));
+            }
+        }
+    }
+    if profiles.len() > 1 {
+        profiles.retain(|p| p.is_dir());
+    }
+    if profiles.len() != 1 {
+        return None;
+    }
+    profiles.pop_first()
 }
 
 /// The `Paks` folder in the game's own `Saved` folder, which the game mounts like `Content/Paks/`.
@@ -123,9 +156,12 @@ impl Place {
         match self {
             Place::Mods => Ok(applied::mods_dir(game_dir)),
             Place::SavedPaks => saved_dir(game_dir).map(|d| d.join(SAVED_PAKS)).ok_or_else(|| {
-                crate::Error::Other(
-                    "can't find F1 Manager 2024's Saved folder: %LOCALAPPDATA% isn't set".into(),
-                )
+                let hint = if cfg!(windows) {
+                    "%LOCALAPPDATA% isn't set"
+                } else {
+                    "check the Wine prefix in Heroic and run the game there once"
+                };
+                crate::Error::Other(format!("can't find F1 Manager 2024's Saved folder: {hint}"))
             }),
         }
     }
@@ -178,8 +214,60 @@ impl Launch for Play {
         play::tidy(root)
     }
 
+    fn fix_stuck_career(&self, root: &Path, game_dir: &Path) -> Option<String> {
+        seasons::start::release_newest(root, &saves::folder_for(Some(game_dir))?)
+    }
+
     fn careers_at_risk(&self, root: &Path) -> Vec<crate::games::CareerAtRisk> {
         play::careers_at_risk(root)
+    }
+
+    fn career_unloadable(&self, root: &Path, game_dir: &Path) -> Option<crate::games::UnloadableCareer> {
+        tracks::careers::unloadable(
+            root,
+            &saves::folder_for(Some(game_dir))?,
+            native::own_ids_unavailable(game_dir),
+        )
+    }
+
+    fn needs_steam_copy(&self, root: &Path, game_dir: &Path) -> Vec<String> {
+        use build::addons::Folder;
+        if !native::own_ids_unavailable(game_dir) {
+            return Vec::new();
+        }
+        Folder::new(root)
+            .installed()
+            .into_iter()
+            .filter(|a| tracks::own_id_tracks(&a.dir))
+            .map(|a| a.id)
+            .collect()
+    }
+
+    fn own_ids_unavailable(&self, game_dir: &Path) -> bool {
+        native::own_ids_unavailable(game_dir)
+    }
+
+    fn native_note(&self, game_dir: &Path) -> Option<String> {
+        match build_support::check(&native::exe(game_dir)) {
+            build_support::Support::Unsupported => Some(
+                "Swofty Std native isn't placed in this copy: its game build isn't one the native loader knows, so it \
+                 would load and hook nothing. Custom tracks need the Steam copy."
+                    .to_owned(),
+            ),
+            _ => None,
+        }
+    }
+
+    fn move_career_aside(&self, root: &Path, save: &Path) -> Result<crate::games::AsideCareer> {
+        tracks::careers::move_aside(root, save)
+    }
+
+    fn careers_aside(&self, root: &Path) -> Vec<crate::games::AsideCareer> {
+        tracks::careers::asides(root)
+    }
+
+    fn restore_career_aside(&self, _root: &Path, aside: &crate::games::AsideCareer) -> Result<String> {
+        tracks::careers::restore_aside(aside)
     }
 
     fn careers_to_migrate(&self, root: &Path) -> Vec<crate::games::CareerMigration> {
@@ -195,6 +283,10 @@ impl Launch for Play {
 
     fn put_back(&self, root: &Path, risk: &crate::games::CareerAtRisk) -> Result<()> {
         tracks::careers::put_back(root, &risk.save, &risk.races)
+    }
+
+    fn stale_look(&self, root: &Path, game_dir: &Path) -> Option<String> {
+        play::stale_look(root, game_dir)
     }
 
     fn waits_for_exit(&self, root: &Path) -> bool {
