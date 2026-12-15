@@ -1437,7 +1437,7 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         ..build::Built::default()
     };
     let other = t.0.join("build-unknown");
-    native::arm(&other, &game, Some(&dist), &mut unknown).unwrap();
+    native::arm_with(&other, &game, Some(&dist), &mut unknown, build_support::by_sha).unwrap();
     assert!(
         unknown.files.is_empty(),
         "an exe the loader doesn't know gets neither version.dll nor swofty/native"
