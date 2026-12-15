@@ -330,7 +330,7 @@ impl Career {
 
     pub fn release_slot(&self, slot: Option<&Value>) -> Result<(String, start::Released), String> {
         let path = self.slot(slot)?;
-        let released = start::release(&self.root, &path).map_err(|e| e.to_string())?;
+        let released = start::release(&self.root, &path, false).map_err(|e| e.to_string())?;
         let slot = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
