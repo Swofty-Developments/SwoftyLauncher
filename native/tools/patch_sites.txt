@@ -241,6 +241,7 @@ core/hooks/session_points.hpp: make(director_set_active, DIRECTOR_SET_ACTIVE, re
 core/hooks/vtable_point.hpp: bool install(bool late, const std::string &subscribers) override => none
 core/hooks/ui_points.hpp: bool install(bool late, const std::string &subscribers) override => none
 core/loading/game_settings.cpp: list.push_back({Getter<K>::target, SWOFTY_MIXIN_WRAP, 100, (void *)&get<K>, (void **)&orig<K>}); => inline binding-consts target
+core/live/live_state.cpp: auto hook = runtime::loader::install(g_practice_target_hook, site, reinterpret_cast<void *>(&practice_target_label), => inline sig PRACTICE_TARGET_LABEL
 core/render/d3d12/arm_gate.cpp: if (!install(*e.hook, targets[i], detours[i], e.name)) => outside d3d12
 core/render/d3d12/depth_writer_probe.cpp: install(hooks.heap, d[14], reinterpret_cast<void *>(&create_heap), "depth writer CreateDescriptorHeap") && => outside d3d12
 core/render/d3d12/depth_writer_probe.cpp: install(hooks.srv, d[18], reinterpret_cast<void *>(&create_srv), "depth writer CreateShaderResourceView") && => outside d3d12
