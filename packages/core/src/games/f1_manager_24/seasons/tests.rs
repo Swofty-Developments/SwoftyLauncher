@@ -6,7 +6,9 @@ use serde_json::json;
 
 use super::dates;
 use super::routes::{Career, Place};
-use super::shift::{DAYS, NEVER_DAY, delta_table, drop_orphans, previous_season, races, rewrite};
+use super::shift::{
+    DAYS, NEVER_DAY, current_season_objectives, delta_table, drop_orphans, previous_season, races, rewrite,
+};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
 use crate::games::f1_manager_24::build::careers::stamp;
@@ -1289,6 +1291,66 @@ fn a_season_with_no_year_before_it_gets_the_rows_the_game_reads_for_the_previous
             "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2020"
         ),
         2
+    );
+}
+
+#[test]
+fn the_boards_season_objectives_follow_the_start_year_when_the_season_data_left_them_on_the_template_year() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Board_SeasonObjectives (TeamID INTEGER NOT NULL, SeasonID INTEGER NOT NULL, TargetPos INTEGER NOT NULL, \
+         State INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (TeamID, SeasonID));\
+         INSERT INTO Board_SeasonObjectives VALUES (1, 2024, 2, 0), (2, 2024, 4, 0), (3, 2024, 1, 0);",
+    )
+    .unwrap();
+    current_season_objectives(&c, 2026).unwrap();
+    current_season_objectives(&c, 2026).unwrap();
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Board_SeasonObjectives WHERE SeasonID = 2026"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Board_SeasonObjectives WHERE SeasonID = 2024"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT TargetPos FROM Board_SeasonObjectives WHERE TeamID = 2 AND SeasonID = 2026"
+        ),
+        4
+    );
+}
+
+#[test]
+fn the_boards_season_objectives_of_a_season_that_already_has_them_are_left_alone() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Board_SeasonObjectives (TeamID INTEGER NOT NULL, SeasonID INTEGER NOT NULL, TargetPos INTEGER NOT NULL, \
+         State INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (TeamID, SeasonID));\
+         INSERT INTO Board_SeasonObjectives VALUES (1, 2023, 3, 0), (2, 2023, 5, 0);",
+    )
+    .unwrap();
+    current_season_objectives(&c, 2023).unwrap();
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Board_SeasonObjectives WHERE SeasonID = 2023"
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT TargetPos FROM Board_SeasonObjectives WHERE TeamID = 2"
+        ),
+        5
     );
 }
 
