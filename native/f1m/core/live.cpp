@@ -57,6 +57,8 @@ const std::vector<Need> &needs()
         {Hook::can_advance_day, "career.flow.can_advance_day", {"career.flow"}},
         {Hook::ai_team_filter, "career.humans.ai_team_filter_site", {"career.humans"}},
         {Hook::ai_setup, "race.ai_setup", {"track.ai_base"}},
+        {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
+        {Hook::team_row_copy, "career.guard.team_row_copy", {"career.guard"}},
     };
     return list;
 }
@@ -94,6 +96,10 @@ const char *hook_name(Hook h)
         return "BuildAITeamList's filter";
     case Hook::ai_setup:
         return "RaceAIStrategist::Setup";
+    case Hook::team_data_build:
+        return "GetTeamData's team data build";
+    case Hook::team_row_copy:
+        return "the team row getter's copy";
     }
     return "?";
 }
@@ -106,6 +112,7 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     table_ = &table;
     emit_ = std::move(emit);
     log_ = log;
+    team_guard_.set_log(log);
     build_ = std::move(build);
     bool tick = false;
     for (const auto &n : needs()) {
@@ -128,7 +135,8 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build ||
+                 n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -458,6 +466,12 @@ bool Live::on_ai_team_filter(int64_t team)
     humans_applied_.insert(team);
     return false;
 }
+
+void Live::on_team_row_missing(uintptr_t row, int64_t team) { team_guard_.missing(row, team); }
+
+void Live::on_team_row_found(uintptr_t row) { team_guard_.found(row); }
+
+bool Live::on_team_data_build(uintptr_t row) { return team_guard_.skip_build(row); }
 
 uintptr_t Live::row(const char *id) const
 {

@@ -21,6 +21,7 @@ An addon lists the capabilities it uses in `swofty.json`:
 | [`track.slots`](#track-slots) | Adds track ids past the game's own, for tracks with an id of their own |
 | `track.ai_base` | Has the game's AI read a base track's tables for a track with an id of its own. Armed whenever `track.slots` adds a track |
 | [`career.looks`](/f1-manager-2024/registries/car-look) | Sets a car look on the game's objects |
+| `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team |
 
 A name this launcher doesn't know is left out: `yourname.tracks asks for the native capability "race.read", which this launcher doesn't know; it is left out`.
 
@@ -61,9 +62,9 @@ Swofty Std native writes `native.log` in the launcher's session folder for a sta
 
 | Build | Available |
 |---|---|
-| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base` |
-| Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base` |
-| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base` |
+| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard` |
+| Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard` |
+| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard` |
 
 Steam 1.11.0 and Epic 1.11.0 have every capability, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
 

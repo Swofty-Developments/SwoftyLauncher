@@ -280,6 +280,8 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.slots.name_autosave", "data", ".udata", "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 83 C4 28 E9 ?? ?? ?? ?? CC CC CC CC CC CC CC CC CC 48 83 EC 28 48 8D 05", 1, 0, 7, 3, NULL, 0},
     {"career.slots.name_save_prefix", "data", ".udata", "48 8B 57 08 E8 ?? ?? ?? ?? 41 B8 01 00 00 00 48 8D 15", 1, 15, 7, 18, NULL, 0},
     {"race.gate.stage_proceed", "func_start", ".xtext", "40 53 48 83 EC 20 80 B9 F2 00 00 00 00 48 89 CB", 0, 0, 0, 0, NULL, 0},
+    {"career.guard.team_row_copy", "func_start", ".xtext", "48 8D 55 A0 48 89 D9 E8 ?? ?? ?? ??", 2, 7, 5, 0, NULL, 0},
+    {"career.guard.team_data_build", "func_start", ".xtext", "4C 8D 8C 24 A0 00 00 00 48 89 D9 4C 8D 44 24 20 48 8D 94 24 90 02 00 00 E8 ?? ?? ?? ??", 2, 24, 5, 0, NULL, 0},
     {"career.import_reload", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.puppet.writes", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -301,6 +303,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"race.puppet", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update"},
     {"track.slots", "-", "track.slots.enum_params"},
     {"track.ai_base", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.ai_setup"},
+    {"career.guard", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.guard.team_data_build,career.guard.team_row_copy"},
 };
 
 static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {

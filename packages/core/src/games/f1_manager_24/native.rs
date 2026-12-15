@@ -21,7 +21,7 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 10] = [
+pub const CAPABILITIES: [&str; 11] = [
     "game",
     "career.live",
     "career.humans",
@@ -32,6 +32,7 @@ pub const CAPABILITIES: [&str; 10] = [
     "race.puppet",
     "track.slots",
     "track.ai_base",
+    "career.guard",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";

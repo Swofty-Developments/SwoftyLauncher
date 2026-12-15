@@ -548,6 +548,14 @@
   "race.gate.stage_proceed": {
    "match": "0x1509d1cd0",
    "target": "0x1509d1cd0"
+  },
+  "career.guard.team_row_copy": {
+   "match": "0x14f1e8436",
+   "target": "0x141ff0360"
+  },
+  "career.guard.team_data_build": {
+   "match": "0x14fab00eb",
+   "target": "0x1420a5cd0"
   }
  },
  "unresolvable": {},
@@ -561,6 +569,7 @@
   "race.control": true,
   "race.puppet": true,
   "track.slots": true,
-  "track.ai_base": true
+  "track.ai_base": true,
+  "career.guard": true
  }
 }

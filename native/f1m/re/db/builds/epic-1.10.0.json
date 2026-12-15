@@ -306,6 +306,14 @@
   "race.sim.session_end": {
    "match": "0x1422b1e60",
    "target": "0x1422b1e60"
+  },
+  "career.guard.team_row_copy": {
+   "match": "0x1503e6bd6",
+   "target": "0x141fe4e90"
+  },
+  "career.guard.team_data_build": {
+   "match": "0x150dcdc58",
+   "target": "0x142096d20"
   }
  },
  "unresolvable": {
@@ -371,6 +379,7 @@
   "race.control": false,
   "race.puppet": false,
   "track.slots": true,
-  "track.ai_base": true
+  "track.ai_base": true,
+  "career.guard": true
  }
 }
