@@ -238,7 +238,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             for (const r of mine)
                 for (const w of r.data.writes)
                     writes.push(w);
-            return nativeBounded("set", { set: String(mine[0].data.set || type.key), writes }).then((reply) => {
+            return nativeBounded("set", { set: String(mine[0].data.set || type.key), writes, follow: true }).then((reply) => {
                 if (reply.status !== "ok")
                     log.core.info("career.looks.set: " + reply.status + (reply.reason ? " (" + reply.reason + ")" : "") + ", stock cars");
                 return reply.status === "ok";
