@@ -1440,6 +1440,7 @@ fn a_default_guidance_start_gets_the_tutorial_released_and_a_stuck_save_is_repai
     assert!(!super::start::release(&d.0, &plain).unwrap().changed);
     assert_eq!(std::fs::read(&plain).unwrap(), before);
     assert!(!super::start::release_backup(&plain).exists());
+}
 
 #[test]
 fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinels() {
