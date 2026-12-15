@@ -1017,6 +1017,36 @@ fn the_folder_source_takes_enabled_addons_in_order_and_leaves_out_broken_ones() 
 }
 
 #[test]
+fn a_season_with_bundled_cars_replaces_only_its_enabled_companion() {
+    let t = Tree::new("bundled-cars");
+    let season = "swofty.f1m-seasons-2022";
+    let companion = "swofty.f1m-cars-2022";
+    let other_year = "swofty.f1m-cars-2023";
+    t.addon(season, "database".into(), Value::Null);
+    t.addon(companion, "pak".into(), Value::Null);
+    t.addon(other_year, "pak".into(), Value::Null);
+    let folder = Folder::new(&t.data());
+    let ids = || folder.on().0.into_iter().map(|a| a.id).collect::<Vec<_>>();
+
+    t.enable(&[companion, season, other_year]);
+    assert_eq!(ids(), [companion, season, other_year]);
+
+    let path = t.addon(
+        season,
+        json!(["database", "pak"]),
+        json!({ "native": [records::CAREER_LOOKS] }),
+    );
+    std::fs::create_dir_all(path.join("paks")).unwrap();
+    std::fs::create_dir_all(path.join("registry")).unwrap();
+    std::fs::write(path.join("registry/cars.json"), br#"{"records":[]}"#).unwrap();
+    assert_eq!(ids(), [season, other_year]);
+    assert_eq!(folder.installed().len(), 3);
+
+    t.enable(&[companion, other_year]);
+    assert_eq!(ids(), [companion, other_year]);
+}
+
+#[test]
 fn pak_addons_keep_their_sets_under_load_order_names() {
     let t = Tree::new("paks");
     t.addon("a.ui", "ui".into(), serde_json::Value::Null);
