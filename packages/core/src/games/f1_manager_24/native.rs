@@ -297,7 +297,8 @@ pub struct Arm {
 }
 
 fn asks_for(asks: &[(String, Vec<String>)], capability: &str) -> bool {
-    asks.iter().any(|(_, names)| names.iter().any(|n| n == capability))
+    asks.iter()
+        .any(|(_, names)| names.iter().any(|n| n == capability))
 }
 
 /// The `arm.json` for the addons' asks (`(id, names)`) and the exe `exe_sha256`; None when no addon asks for a
@@ -422,9 +423,11 @@ pub fn arm_with(
     {
         asks.push(("swofty.tracks".to_owned(), vec![TRACK_SLOTS.to_owned()]));
     }
-    let guard_only = !asks
-        .iter()
-        .any(|(_, names)| names.iter().any(|n| n != TRACK_GUARD && CAPABILITIES.contains(&n.as_str())));
+    let guard_only = !asks.iter().any(|(_, names)| {
+        names
+            .iter()
+            .any(|n| n != TRACK_GUARD && CAPABILITIES.contains(&n.as_str()))
+    });
     if !built.files.is_empty() && dist.is_some_and(holds_dist) && !asks_for(&asks, TRACK_GUARD) {
         asks.push(("swofty.track-guard".to_owned(), vec![TRACK_GUARD.to_owned()]));
     }

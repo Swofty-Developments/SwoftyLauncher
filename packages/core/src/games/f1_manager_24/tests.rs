@@ -2158,7 +2158,10 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
     assert_eq!(arm.addons.keys().collect::<Vec<_>>(), ["swofty.track-guard"]);
     assert!(arm.track_slots.is_empty());
     assert!(
-        modded.files.iter().any(|f| f.name == native::win64_name(native::LOADER)),
+        modded
+            .files
+            .iter()
+            .any(|f| f.name == native::win64_name(native::LOADER)),
         "the loader goes in with the guard"
     );
 
@@ -2173,14 +2176,21 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
 
     let mut vanilla = build::Built::default();
     arm_known(&build_dir, &game, Some(&dist), &mut vanilla).unwrap();
-    assert!(!staged.exists(), "a copy with nothing placed gets no native files");
+    assert!(
+        !staged.exists(),
+        "a copy with nothing placed gets no native files"
+    );
 
     let mut no_dist = build::Built {
         files: placed(),
         ..build::Built::default()
     };
     arm_known(&build_dir, &game, None, &mut no_dist).unwrap();
-    assert!(!staged.exists() && no_dist.warnings.is_empty(), "{:?}", no_dist.warnings);
+    assert!(
+        !staged.exists() && no_dist.warnings.is_empty(),
+        "{:?}",
+        no_dist.warnings
+    );
 
     let mut unknown = build::Built {
         files: placed(),
@@ -2189,7 +2199,10 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
     native::arm_with(&build_dir, &game, Some(&dist), &mut unknown, |_| None).unwrap();
     assert!(!staged.exists());
     assert!(
-        unknown.warnings.iter().any(|w| w.contains("the crash guard is not placed")),
+        unknown
+            .warnings
+            .iter()
+            .any(|w| w.contains("the crash guard is not placed")),
         "{:?}",
         unknown.warnings
     );
