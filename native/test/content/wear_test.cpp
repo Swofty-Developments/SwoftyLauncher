@@ -508,7 +508,8 @@ static const char *NAME_RECORDS = R"j({
     "keyed": { "donor": "game/lance_stroll",
                "names": { "first": "lng_k_first", "last": "lng_k_last", "full": "lng_k_full", "code": "KEY" },
                "look": "mod.f2012/ida_look" },
-    "blank_audio": { "donor": "game/lance_stroll", "audio_name": "", "look": "mod.f2012/ida_look" },
+    "blank_audio": { "donor": "game/lance_stroll", "audio_name": "",
+                     "names": { "code": "BLK" }, "look": "mod.f2012/ida_look" },
     "standard": { "donor": "game/lance_stroll", "audio_name": "DefaultName",
                   "names": { "first": { "literal": "Sam" }, "last": { "literal": "Öhl" }, "full": { "literal": "Sam Öhl" }, "code": "OHL" },
                   "nationality": "russia", "look": "mod.f2012/ida_look" }
@@ -546,7 +547,7 @@ static void literal_name_tests(const std::string &regs)
     content::expand(st, x, stat);
     for (auto &l : x.lines["driver.identity"])
         std::printf("      %s\n", l.c_str());
-    check(x.records["driver.identity"] == 3 && x.refused["driver.identity"] == 0, "the three name records apply");
+    check(x.records["driver.identity"] == 4 && x.refused["driver.identity"] == 0, "all four name records apply");
     auto &e = x.engine;
     auto texts = x.texts["driver.identity"];
     auto has_text = [&](const std::string &tag, const std::string &value) {
