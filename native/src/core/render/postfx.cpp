@@ -100,10 +100,28 @@ bool Pipeline::killed_now()
     last_check = now;
     bool was = killed;
     killed = GetFileAttributesW(off_file.c_str()) != INVALID_FILE_ATTRIBUTES;
-    if (killed != was)
+    if (killed != was) {
+        publish_stock_lens();
         swofty::log(killed ? "[postfx] swofty/postfx.off exists; every pass is off"
                            : "[postfx] swofty/postfx.off is gone; passes run again");
+    }
     return killed;
+}
+
+void Pipeline::publish_stock_lens()
+{
+    // Addon registration can run while setup is still loading the pass and toggle lists.
+    if (!stock_lens_ready)
+        return;
+    StockLensSnapshot::Masks masks{};
+    if (device_armed && !stock_lens.empty() && !killed && !config.shaders_off)
+        for (const RenderPass &p : config.passes) {
+            // A shader rejected by the renderer still owns its request until explicitly disabled.
+            if (p.output >= 0 || !p.on || p.ruled_off || config.addon_off(p.addon_id))
+                continue;
+            stock_lens.add_views(masks, p.addon_id, p.name, p.when);
+        }
+    stock_lens_snapshot.publish(masks);
 }
 
 void Pipeline::retire(std::vector<IUnknown *> objects) { retired.retire(std::move(objects), frame_count); }
@@ -168,6 +186,19 @@ void Pipeline::end_frame(ULONGLONG now)
     report.trace = FrameReport::Trace{};
 }
 
+void Pipeline::poll_broken_stock_lens(ULONGLONG now)
+{
+    if (!stock_lens_ready)
+        return;
+    killed_now();
+    config.poll_toggles();
+    if (now - live_at >= 250) {
+        live_at = now;
+        config.refresh_live();
+    }
+    publish_stock_lens();
+}
+
 // The toggle keys, the live settings, the shader config and the rules.
 void Pipeline::tick(ULONGLONG now)
 {
@@ -179,6 +210,10 @@ void Pipeline::tick(ULONGLONG now)
     if (now - live_at >= 250) {
         live_at = now;
         config.refresh_live();
+    }
+    if (!stock_lens.empty()) {
+        killed_now();
+        publish_stock_lens();
     }
 }
 
@@ -258,11 +293,13 @@ void Pipeline::on_present(IDXGISwapChain3 *sc, const d3d12::Swapchain *known, vo
     static const uint32_t probe = perf::probe("core", "postfx Present");
     perf::Scope p(probe);
     std::lock_guard<std::recursive_mutex> g(lock);
-    if (broken)
-        return;
-    fg_on = !known || !known->queue || !known->fg.empty() || (known->streamline && frame_gen_on(GetTickCount64()));
     ULONGLONG now = GetTickCount64();
     present_at.store(now, std::memory_order_relaxed);
+    if (broken) {
+        poll_broken_stock_lens(now);
+        return;
+    }
+    fg_on = !known || !known->queue || !known->fg.empty() || (known->streamline && frame_gen_on(GetTickCount64()));
     std::string by = own_frames_by(known, caller);
     bool generated = !by.empty();
     report.stats.generated += generated;
@@ -302,7 +339,11 @@ void Pipeline::flow_frame(double, void *)
     if (!postfx::presents_gone(now, presented, started))
         return;
     std::lock_guard<std::recursive_mutex> g(lock);
-    if (broken || !frame_clock.flow(now, started))
+    if (broken) {
+        poll_broken_stock_lens(now);
+        return;
+    }
+    if (!frame_clock.flow(now, started))
         return;
     if (!std::exchange(told_flow, true))
         swofty::log("[postfx] no Present has reached the core's swapchain hooks for %llu ms; the game's own frames "
@@ -325,6 +366,11 @@ void Pipeline::passes_listed()
         return false;
     });
     recorder.any_data.store(!recorder.pass_data.empty(), std::memory_order_relaxed);
+    stock_lens_ready = true;
+    if (!stock_lens.empty()) {
+        killed_now();
+        publish_stock_lens();
+    }
 }
 
 void Pipeline::setup()
@@ -417,13 +463,15 @@ std::wstring module_path(HMODULE m)
 }
 
 // The id of the addon whose native code is at `at` (postfx::addon_of_module); empty for code that isn't an addon's.
-std::string addon_at(const void *at)
+std::string addon_at(const void *at, HMODULE *module = nullptr)
 {
     HMODULE m = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             static_cast<LPCWSTR>(at), &m) ||
         !m)
         return {};
+    if (module)
+        *module = m;
     return postfx::addon_of_module(module_path(m), module_path(nullptr));
 }
 
@@ -490,23 +538,45 @@ namespace render::postfx {
 
 bool suppress_stock_lens(StockEffect target)
 {
-    const std::unique_lock lock(pipeline.lock, std::try_to_lock);
-    if (!lock || !pipeline.device_armed || pipeline.broken || pipeline.killed)
-        return false;
     const auto view = frontend::view::current();
-    for (const RenderPass &p : pipeline.config.passes) {
-        if (p.output >= 0 || !p.pso || !p.on || p.off || p.ruled_off ||
-            !pipeline.stock_lens.eligible(p.addon_id, p.name, pipeline.frame_count, view.serial, p.when, view.kind, view.flags,
-                                          view.valid, target) ||
-            pipeline.config.addon_off(p.addon_id))
-            continue;
-        const std::unique_lock data(pipeline.recorder.data_lock, std::try_to_lock);
-        if (!data)
-            return false;
-        if (pipeline.recorder.pass_data.find(DataStore::key(p.addon_id, p.name)))
-            return true;
+    return pipeline.stock_lens_snapshot.suppresses(target, view.kind, view.flags, view.valid);
+}
+
+void revoke_stock_lens_requests(const void *module)
+{
+    if (!module)
+        return;
+    const std::string owner = addon_at(module);
+    if (owner.empty())
+        return;
+    const std::lock_guard lock(pipeline.lock);
+    if (pipeline.stock_lens.revoke_module(owner, module))
+        pipeline.publish_stock_lens();
+}
+
+void begin_stock_lens_init(const void *module)
+{
+    const std::string owner = module ? addon_at(module) : std::string();
+    if (owner.empty())
+        return;
+    const std::lock_guard lock(pipeline.lock);
+    pipeline.stock_lens.begin_module(owner, module);
+    if (!pipeline.stock_lens.empty())
+        pipeline.publish_stock_lens();
+}
+
+void finish_stock_lens_init(const void *module, bool success)
+{
+    if (!module)
+        return;
+    if (!success) {
+        revoke_stock_lens_requests(module);
+        return;
     }
-    return false;
+    const std::lock_guard lock(pipeline.lock);
+    pipeline.stock_lens.activate_module(module);
+    if (!pipeline.stock_lens.empty())
+        pipeline.publish_stock_lens();
 }
 
 static int replace_stock_effect(const char *addon_id, const char *pass, StockEffect target, bool enabled, void *caller)
@@ -514,16 +584,43 @@ static int replace_stock_effect(const char *addon_id, const char *pass, StockEff
     if (!addon_id || !*addon_id || !pass || !*pass)
         return -1;
     const std::string owner = lower(addon_id);
-    if (addon_at(caller) != owner)
+    HMODULE module = nullptr;
+    if (addon_at(caller, &module) != owner)
         return -3;
+    const HMODULE caller_module = module;
+    bool initializing = false;
+    if (const auto *initializer = StockLensInitScope::initializer()) {
+        HMODULE initializing_module = nullptr;
+        if (addon_at(initializer, &initializing_module) == owner) {
+            module = initializing_module;
+            initializing = true;
+        }
+    }
     // Register before entering the track, so the hooks see the game create the stock pipeline.
     if (enabled && !render::d3d12::arm_stock_lens())
         return 1;
     const std::lock_guard lock(pipeline.lock);
-    pipeline.stock_lens.set(owner, pass, enabled, target);
+    if ((caller_module != module && pipeline.stock_lens.is_revoked(caller_module)) ||
+        !pipeline.stock_lens.set(owner, pass, enabled, target, module, initializing))
+        return -3;
+    pipeline.publish_stock_lens();
     return 0;
 }
 
+}
+
+// The bootstrap still supplies its API v1 table. This wrapper only tracks the lifetime of stock-effect requests.
+extern "C" __declspec(dllexport) int SwoftyCorePostfxInitLegacy(SwoftyAddonInitFn init, const SwoftyApi *api)
+{
+    const auto *initializer = reinterpret_cast<const void *>(init);
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                       static_cast<LPCWSTR>(initializer), &module);
+    render::postfx::begin_stock_lens_init(module);
+    render::postfx::StockLensInitScope stock_lens_init(initializer);
+    const int result = init(api);
+    render::postfx::finish_stock_lens_init(module, result != 0);
+    return result;
 }
 
 extern "C" __declspec(dllexport) int SwoftyCorePostfxReplaceStockLens(const char *addon_id, const char *pass, bool enabled)
