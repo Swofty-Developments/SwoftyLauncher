@@ -897,7 +897,7 @@ void follow_set()
     uintptr_t live_ctrl = s.w.object(s.controller_bp, "BP_CarMaterialController_C_4");
     s.w.set<uintptr_t>(live_ctrl + 0x100, s.stock_mat);
     std::string j = gated_json();
-    j.replace(1, 0, "\"follow\":true,");
+    j.replace(1, 0, "\"follow\":true,\"live_hard\":true,");
     Status st = l.apply(j, &out);
     expect(st.ok() && l.applied() && !l.pending() && l.following() && has(out, "\"follow\":true"),
            "a following set applies at once even with a live race car: " + text(st) + " " + out);
@@ -934,6 +934,33 @@ void follow_set()
            "restore puts the stock value back on live instances too and stops following: " + out);
     l.tick(2000);
     expect(s.soft(live_car) != CAR, "no pass after the restore");
+}
+
+void follow_leaves_live_hard_pointers()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    std::string out;
+    uintptr_t live_car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uint32_t>(live_car + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(live_car + 0x108, s.w.name("DA_CarDataAsset"));
+    uintptr_t live_ctrl = s.w.object(s.controller_bp, "BP_CarMaterialController_C_4");
+    s.w.set<uintptr_t>(live_ctrl + 0x100, s.stock_mat);
+    std::string j = gated_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set without live_hard applies: " + out);
+    l.tick(1000);
+    expect(s.soft(live_car) == CAR, "a live soft path is written");
+    expect(s.w.get<uintptr_t>(live_ctrl + 0x100) == s.stock_mat,
+           "a live object pointer is left alone unless live_hard is set; the class defaults are written");
+    expect(s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat, "the controller's class default holds the look");
+    uintptr_t reloaded = s.w.cdo(s.controller_bp);
+    s.w.set<uintptr_t>(reloaded + 0x100, s.stock_mat);
+    l.tick(1100);
+    expect(s.w.get<uintptr_t>(reloaded + 0x100) == s.a_mat, "a reloaded controller class default is written on the next pass");
+    l.restore(&out);
+    expect(s.w.get<uintptr_t>(live_ctrl + 0x100) == s.stock_mat && s.soft(live_car) != CAR, "restore leaves stock");
 }
 
 void gate_refuses_other_cars()
@@ -1284,6 +1311,7 @@ int main()
     failed_apply_at_zero_is_failed();
     gate_only_cutscene_cars();
     follow_set();
+    follow_leaves_live_hard_pointers();
     gate_refuses_other_cars();
     gate_dying_and_counts();
     gate_default_unchanged_and_refusals();

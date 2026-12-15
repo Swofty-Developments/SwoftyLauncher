@@ -151,7 +151,7 @@ private:
     std::vector<Write> pending_writes_;
     int64_t check_ms_ = looks::CHECK_MS, last_pass_us_ = 0, pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
     size_t min_alive_ = 0;
-    bool gate_cars_ = false, pending_gate_ = false, follow_ = false;
+    bool gate_cars_ = false, pending_gate_ = false, follow_ = false, live_hard_ = false;
     std::vector<Shape> shapes_;
     int64_t follow_ms_ = looks::FOLLOW_MS, last_follow_ms_ = 0, last_follow_log_ms_ = 0, last_follow_us_ = 0;
     size_t follow_added_ = 0, follow_rewritten_ = 0, follow_skipped_ = 0, follow_logged_ = 0, follow_last_logged_ = 0;

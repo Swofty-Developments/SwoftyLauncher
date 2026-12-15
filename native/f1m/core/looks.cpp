@@ -617,6 +617,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     targets_ = std::move(targets);
     gate_cars_ = gate_cars;
     follow_ = follow;
+    live_hard_ = in["live_hard"].as_bool();
     follow_added_ = follow_rewritten_ = follow_skipped_ = follow_logged_ = follow_last_logged_ = 0;
     last_follow_ms_ = last_follow_log_ms_ = 0;
     follow_ms_ = looks::FOLLOW_MS;
@@ -745,6 +746,8 @@ void Looks::follow_pass(int64_t now_ms)
             if (!(m.mask & (uint64_t(1) << w)) || !ready[w] || !like[w])
                 continue;
             const Shape &s = shapes_[w];
+            if (!def && s.hard && !live_hard_)
+                continue;
             const Property &prop = m.props.at(w);
             uintptr_t at = obj + prop.offset;
             uint8_t now[looks::TARGET_MAX] = {};
