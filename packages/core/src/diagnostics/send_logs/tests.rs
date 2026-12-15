@@ -3777,6 +3777,32 @@ fn bundles_the_notes_of_refused_multiplayer_uploads_and_never_their_saves() {
 }
 
 #[test]
+fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
+    let root = tmp("f1m-live-logs");
+    let (store, game) = fake_data(&root);
+    let mp = store.root.join("games/f1_manager_24/mp");
+    let base = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+    for (i, name) in ["old", "mid", "new"].iter().enumerate() {
+        let path = mp.join(format!("live/{name}.jsonl"));
+        put(&path, format!(r#"{{"at":{i},"kind":"event"}}"#));
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(base + std::time::Duration::from_secs(60 * i as u64))
+            .unwrap();
+    }
+    put(&mp.join("launch-trace.log"), "1 hub: launcher asks create\n");
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let names: Vec<&str> = bundle.entries.iter().map(|e| e.path.as_str()).collect();
+    assert!(names.contains(&"f1_manager_24/live/new.jsonl"), "{names:?}");
+    assert!(names.contains(&"f1_manager_24/live/mid.jsonl"), "{names:?}");
+    assert!(!names.contains(&"f1_manager_24/live/old.jsonl"), "{names:?}");
+    assert!(names.contains(&"f1_manager_24/launch-trace.log"), "{names:?}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn a_player_who_never_ran_f1_manager_24_gets_one_line_and_no_folder() {
     let root = tmp("f1m-none");
     let (store, game) = fake_data(&root);
