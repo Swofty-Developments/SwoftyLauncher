@@ -2,7 +2,7 @@
 //! the host's controls, the entry points for deals and Race Control, and the room's log. The games play the room; the
 //! page shows where it is and who it waits for.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -15,10 +15,14 @@ use swofty_i18n::{tr, trf};
 use super::manager::{SEATS, Work, ago};
 use super::manager_page::hint;
 use super::manager_shown::team_colour;
+use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, SeatCard, fit_columns, rail_card, rail_note, team_mark};
+
+/// How long the launcher waits to send its live-ready check again after it didn't reach the room.
+const REPORT_RETRY: Duration = Duration::from_secs(15);
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -550,10 +554,19 @@ impl Shell {
             return;
         };
         self.manager.reported = Some(report.clone());
-        cx.background_executor()
-            .spawn(async move {
-                let _ = ask.with(|here| client.live_report(here, &report));
-            })
-            .detach();
+        cx.spawn(async move |this, cx| {
+            let sent = cx
+                .background_executor()
+                .spawn(async move { ask.with(|here| client.live_report(here, &report)) })
+                .await;
+            if let Err(e) = sent {
+                note(&format!(
+                    "play: F1 Manager 2024: multiplayer: the live-ready check didn't reach the room: {e}"
+                ));
+                cx.background_executor().timer(REPORT_RETRY).await;
+                this.update(cx, |this, _| this.manager.reported = None).ok();
+            }
+        })
+        .detach();
     }
 }
