@@ -26,8 +26,9 @@
 //
 // "follow": true keeps the set on (see FOLLOW_MS): live instances get the look too, soft paths always and object pointers
 // only with "live_hard": true, and only once an instance has been seen finished (loaded, initialised, not dying) on two
-// passes in a row. A following set restores itself when the career is unloaded (the game's event manager gone after it
-// was seen) and when the core is torn down; the main-menu restore command works as before.
+// passes in a row. A following set restores itself when the career is unloaded (the game's event manager gone for
+// CAREER_GONE_MS in a row after it was seen). The destructor restores too, but the shipped core never destroys its Looks (Live
+// is a leaked singleton), so teardown does not restore; the restore command works as before.
 namespace f1m {
 
 namespace looks {
@@ -41,7 +42,7 @@ inline constexpr int64_t CHECK_MS = 100, SLOW_CHECK_MS = 500, SLOW_PASS_US = 200
 // every object of a written class that does not hold the look gets it, class defaults and archetypes always, live
 // instances except the gate's exempt class. Needed because the game reloads Blueprint classes and spawns its cars after a
 // write made at the menu.
-inline constexpr int64_t FOLLOW_MS = 50, FOLLOW_SLOW_MS = 250;
+inline constexpr int64_t FOLLOW_MS = 50, FOLLOW_SLOW_MS = 250, CAREER_GONE_MS = 500, FOLLOW_LOG_MS = 2000;
 // The "cars" gate of a set: only CarActor-derived objects block the write, except instances of exactly CAR_EXEMPT (the
 // menu's placed cutscene cars). Wheels and the material controller do not block; no gate means every live instance of a
 // written class blocks.
@@ -167,6 +168,8 @@ private:
     std::function<void(const std::string &)> log_;
     std::function<bool()> session_, career_;
     bool career_seen_ = false;
+    int64_t career_null_ms_ = 0, last_follow_census_ms_ = 0;
+    size_t follow_unfinished_ = 0, follow_waiting_ = 0;
     std::map<uintptr_t, int32_t> seen_;
 };
 

@@ -644,6 +644,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     follow_ = follow;
     live_hard_ = in["live_hard"].as_bool();
     career_seen_ = career_ && career_();
+    career_null_ms_ = last_follow_census_ms_ = 0;
+    follow_unfinished_ = follow_waiting_ = 0;
     seen_.clear();
     follow_added_ = follow_rewritten_ = follow_skipped_ = follow_logged_ = follow_last_logged_ = 0;
     last_follow_ms_ = last_follow_log_ms_ = 0;
@@ -716,11 +718,16 @@ void Looks::follow_pass(int64_t now_ms)
     last_follow_ms_ = now_ms;
     const auto began = std::chrono::steady_clock::now();
     if (career_) {
-        if (career_())
+        if (career_()) {
             career_seen_ = true;
-        else if (career_seen_) {
-            career_gone();
-            return;
+            career_null_ms_ = 0;
+        } else if (career_seen_) {
+            if (!career_null_ms_)
+                career_null_ms_ = now_ms;
+            if (now_ms - career_null_ms_ >= looks::CAREER_GONE_MS) {
+                career_gone();
+                return;
+            }
         }
     }
     std::vector<bool> ready(writes_.size(), false);
@@ -743,7 +750,7 @@ void Looks::follow_pass(int64_t now_ms)
     std::map<uintptr_t, Match> classes;
     std::vector<Target> added;
     std::map<uintptr_t, int32_t> seen_now;
-    size_t live_new = 0, rewrote = 0, skipped = 0;
+    size_t live_new = 0, rewrote = 0, skipped = 0, unfinished_n = 0, waiting_n = 0;
     std::string sample;
     int32_t n = r_.count();
     for (int32_t i = 0; i < n; i++) {
@@ -772,14 +779,20 @@ void Looks::follow_pass(int64_t now_ms)
             continue;
         uint32_t flags = r_.object_flags(obj);
         bool def = flags & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE);
-        if (dying(obj, i) || unfinished(obj) || (!def && m.exempt))
+        if (dying(obj, i) || (!def && m.exempt))
             continue;
+        if (unfinished(obj)) {
+            unfinished_n++;
+            continue;
+        }
         if (!def) {
             int32_t serial = r_.item_serial(i);
             seen_now[obj] = serial;
             auto before = seen_.find(obj);
-            if (before == seen_.end() || before->second != serial)
+            if (before == seen_.end() || before->second != serial) {
+                waiting_n++;
                 continue;
+            }
         }
         for (size_t w = 0; w < writes_.size(); w++) {
             if (!(m.mask & (uint64_t(1) << w)) || !ready[w] || !like[w])
@@ -876,6 +889,14 @@ void Looks::follow_pass(int64_t now_ms)
                                   }),
                    targets_.end());
     follow_added_ += added.size();
+    follow_unfinished_ = unfinished_n;
+    follow_waiting_ = waiting_n;
+    if (!last_follow_census_ms_ || now_ms - last_follow_census_ms_ >= looks::FOLLOW_LOG_MS) {
+        last_follow_census_ms_ = now_ms;
+        note("follow: census: " + std::to_string(targets_.size()) + " targets, " + std::to_string(unfinished_n) +
+             " objects not finished (flags), " + std::to_string(waiting_n) + " waiting for a second sighting, skipped " +
+             std::to_string(follow_skipped_) + ", pass " + std::to_string(last_follow_us_) + " us");
+    }
     last_follow_us_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
     follow_ms_ = last_follow_us_ > looks::SLOW_PASS_US ? looks::FOLLOW_SLOW_MS : looks::FOLLOW_MS;
     if (!sample.empty() || rewrote) {
@@ -1116,6 +1137,8 @@ std::string Looks::status_json()
         o["follow_added"] = static_cast<int64_t>(follow_added_);
         o["follow_rewritten"] = static_cast<int64_t>(follow_rewritten_);
         o["follow_skipped"] = static_cast<int64_t>(follow_skipped_);
+        o["follow_unfinished"] = static_cast<int64_t>(follow_unfinished_);
+        o["follow_waiting"] = static_cast<int64_t>(follow_waiting_);
     }
     swofty::json::Array arr;
     for (size_t w = 0; w < writes_.size(); w++) {

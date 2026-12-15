@@ -998,9 +998,18 @@ void follow_restores_with_the_career()
         expect(l.following() && s.soft(car) == CAR, "a career loaded: it follows and writes the live car");
         career = false;
         l.tick(1300);
-        expect(!l.following() && !l.applied() && s.stock() && s.soft(car) != CAR,
-               "the career unloaded: the stock values are back, on the live car too, and it stopped");
         l.tick(1400);
+        expect(l.following() && s.soft(car) == CAR, "one null read of the event manager is not an unload");
+        career = true;
+        l.tick(1500);
+        career = false;
+        for (int64_t at = 1600; at < 2000; at += 100)
+            l.tick(at);
+        expect(l.following(), "a gap shorter than the debounce, after a read that saw the career, is not an unload");
+        l.tick(2100);
+        expect(!l.following() && !l.applied() && s.stock() && s.soft(car) != CAR,
+               "the career gone for the debounce: the stock values are back, on the live car too, and it stopped");
+        l.tick(2200);
         expect(s.soft(car) != CAR, "nothing is written after");
         career = true;
         std::string j2 = gated_json();
