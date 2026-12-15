@@ -1,0 +1,92 @@
+name: GPUI window smoke test
+on:
+  push:
+    branches: [verify/gpui-window-smoke47]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: test
+      - name: Install an X11 display and software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth openbox wmctrl xdotool mesa-vulkan-drivers
+      - name: Build the Launcher
+        run: cargo build --locked -p swofty-launcher
+      - name: Exercise actual Launcher windows
+        env:
+          XDG_SESSION_TYPE: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          export SWOFTY_DATA_DIR="$RUNNER_TEMP/swofty-gpui-smoke"
+          mkdir -p "$SWOFTY_DATA_DIR"
+          printf '%s\n' '{"console":true}' > "$SWOFTY_DATA_DIR/config.json"
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash <<'SMOKE'
+          set -euo pipefail
+          app_pid=
+          openbox > "$SWOFTY_DATA_DIR/openbox.log" 2>&1 &
+          wm_pid=$!
+          cleanup() {
+            if [ -n "$app_pid" ]; then kill "$app_pid" 2>/dev/null || true; fi
+            kill "$wm_pid" 2>/dev/null || true
+            cat "$SWOFTY_DATA_DIR"/launcher-*.log "$SWOFTY_DATA_DIR/state/launcher-app.log" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          timeout 15 bash -c 'until wmctrl -m >/dev/null 2>&1; do sleep 1; done'
+          window() {
+            local pattern=$1 found
+            for _ in $(seq 60); do
+              found=$(xdotool search --onlyvisible --name "$pattern" 2>/dev/null | head -1 || true)
+              if [ -n "$found" ]; then printf '%s\n' "$found"; return; fi
+              kill -0 "$app_pid" 2>/dev/null || break
+              sleep 1
+            done
+            printf 'No visible window with title %s\n' "$pattern" >&2
+            wmctrl -l >&2 || true
+            return 1
+          }
+          close_window() {
+            wmctrl -i -c "$(printf '0x%x' "$1")"
+          }
+          wait_for_exit() {
+            for _ in $(seq 25); do
+              if ! kill -0 "$app_pid" 2>/dev/null; then
+                wait "$app_pid"
+                app_pid=
+                return
+              fi
+              sleep 1
+            done
+            printf 'Launcher did not exit after closing the primary window\n' >&2
+            return 1
+          }
+          target/debug/swofty-launcher > "$SWOFTY_DATA_DIR/launcher-main.log" 2>&1 &
+          app_pid=$!
+          main=$(window '^Swofty Launcher$')
+          console=$(window '^Swofty Launcher: Console$')
+          test "$main" != "$console"
+          close_window "$console"
+          timeout 15 bash -c 'until jq -e ".console != true" "$SWOFTY_DATA_DIR/config.json" >/dev/null; do sleep 1; done'
+          xdotool getwindowname "$main"
+          close_window "$main"
+          wait_for_exit
+          printf 'Launcher opened both windows, closing the console cleared its preference, and closing the main window exited.\n'
+          for demo in selection chart; do
+            case "$demo" in
+              selection) title='Selection dialogs$' ;;
+              chart) title='Native charts$' ;;
+            esac
+            target/debug/swofty-launcher "--$demo-demo" > "$SWOFTY_DATA_DIR/launcher-$demo.log" 2>&1 &
+            app_pid=$!
+            demo_window=$(window "$title")
+            close_window "$demo_window"
+            wait_for_exit
+            printf '%s demo opened and exited normally.\n' "$demo"
+          done
+          SMOKE
