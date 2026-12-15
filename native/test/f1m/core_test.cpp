@@ -151,7 +151,7 @@ static void builds()
     expect(epic && epic->section_count == 2 && !std::strcmp(epic->sections[0].from, ".udata") &&
                !std::strcmp(epic->sections[0].to, ".srdata"),
            "its section names map onto the analysed ones");
-    expect(known_build_names() == "Epic 1.10.0, Steam 1.11.0", "the log names the known builds");
+    expect(known_build_names() == "Epic 1.10.0, Epic 1.11.0, Steam 1.11.0", "the log names the known builds");
 }
 
 static void build_rows()
