@@ -409,6 +409,7 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     .map_err(sql)?;
     drop_orphans(conn, "Seasons", "SeasonID")?;
     deadlines(conn, year, delta, yd)?;
+    testing_deadlines(conn, year, w1)?;
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
          INSERT INTO {MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER} WHERE Key <> 'created';"
@@ -787,6 +788,48 @@ fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
         insert
             .execute(rusqlite::params![year, kind, dates::shift_day(day, delta, yd)])
             .map_err(sql)?;
+    }
+    Ok(())
+}
+
+const TESTING_START: i64 = 11;
+const TESTING_END: i64 = 12;
+const SPONSOR_SELECTION: i64 = 15;
+
+fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
+    if !exists(conn, "main", "Seasons_PreSeasonTesting")? {
+        return Ok(());
+    }
+    let testing: Option<(i64, i64, i64)> = conn
+        .query_row(
+            "SELECT WeeksBeforeFirstRace, FirstDayOfWeek, Length FROM Seasons_PreSeasonTesting ORDER BY PeriodID LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok();
+    let first: Option<i64> = conn
+        .query_row(
+            &format!("SELECT MIN(Day) FROM Races WHERE SeasonID = {year}"),
+            [],
+            |r| r.get(0),
+        )
+        .map_err(sql)?;
+    let (Some((weeks, first_day, length)), Some(first)) = (testing, first) else {
+        return Ok(());
+    };
+    let race_week = first - (first - w1).rem_euclid(7);
+    let start = race_week - 7 * weeks + first_day;
+    let end = start + (length - 1).max(0);
+    for (kind, day) in [
+        (TESTING_START, start),
+        (TESTING_END, end),
+        (SPONSOR_SELECTION, end),
+    ] {
+        conn.execute(
+            "UPDATE Seasons_Deadlines SET Day = ?1 WHERE SeasonID = ?2 AND DeadlineType = ?3",
+            rusqlite::params![day, year, kind],
+        )
+        .map_err(sql)?;
     }
     Ok(())
 }
