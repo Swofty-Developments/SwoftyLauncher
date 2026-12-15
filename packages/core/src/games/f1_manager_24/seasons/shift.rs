@@ -395,6 +395,7 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
         }
     }
     previous_season(conn, year)?;
+    current_season_objectives(conn, year)?;
     let made = day_expr("DayCreated", delta, yd);
     let completed = day_expr("DayCompleted", delta, yd);
     conn.execute_batch(&format!(
@@ -740,6 +741,15 @@ pub(super) fn previous_season(conn: &Connection, year: i64) -> Result<()> {
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} \
          AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);"
+    ))
+    .map_err(sql)
+}
+
+pub(super) fn current_season_objectives(conn: &Connection, year: i64) -> Result<()> {
+    conn.execute_batch(&format!(
+        "UPDATE main.Board_SeasonObjectives SET SeasonID = {year} \
+         WHERE NOT EXISTS (SELECT 1 FROM main.Board_SeasonObjectives WHERE SeasonID = {year}) \
+         AND SeasonID = (SELECT MAX(SeasonID) FROM main.Board_SeasonObjectives)"
     ))
     .map_err(sql)
 }
