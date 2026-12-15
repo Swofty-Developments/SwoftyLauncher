@@ -130,6 +130,7 @@ impl Shell {
             sliders: HashMap::new(),
             requests: None,
             console: None,
+            console_opening: false,
             consent_check: false,
             reload_generation: 0,
             slow_logged: false,

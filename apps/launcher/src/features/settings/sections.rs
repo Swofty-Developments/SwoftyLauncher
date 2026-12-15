@@ -59,6 +59,7 @@ impl Shell {
             .on_click(cx.listener(|this, on: &bool, window, cx| this.set_launcher_saves(*on, window, cx)));
         let console = Switch::new("settings-console")
             .checked(self.console.is_some())
+            .disabled(self.console_opening)
             .on_click(cx.listener(|this, on: &bool, window, cx| this.set_console(*on, window, cx)));
         let home_video = Switch::new("settings-home-video")
             .checked(self.prefs.home_video)
