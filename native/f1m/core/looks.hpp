@@ -21,8 +21,13 @@
 // A look set is {"set": "<id>", "writes": [{"class", "property", "asset", "class_asset"?}]}: `class` is a class's name
 // ("CarActor", "BP_WheelFront_A_Right_C"), every class default object and archetype of it and of its subclasses gets
 // `property` set to `asset` (a path under /Game/Swofty/Seasons/): a soft path property gets the asset's name, an
-// object property gets the loaded object. `exact` limits it to objects of exactly that class (a parent class's subclasses keep their own values); `class_asset` is the class's own asset path, loaded first when the class is
-// not in memory yet.
+// object property gets the loaded object. `exact` limits it to objects of exactly that class (a parent class's subclasses
+// keep their own values); `class_asset` is the class's own asset path, loaded first when the class is not in memory yet.
+//
+// "follow": true keeps the set on (see FOLLOW_MS): live instances get the look too, soft paths always and object pointers
+// only with "live_hard": true, and only once an instance has been seen finished (loaded, initialised, not dying) on two
+// passes in a row. A following set restores itself when the career is unloaded (the game's event manager gone after it
+// was seen) and when the core is torn down; the main-menu restore command works as before.
 namespace f1m {
 
 namespace looks {
@@ -57,6 +62,8 @@ public:
     bool pending() const { return pending_; }
     // True while an applied set follows the game (needs a tick on every engine tick, not only while pending).
     bool following() const { return applied_ && follow_; }
+    ~Looks();
+    void on_career(std::function<bool()> f) { career_ = std::move(f); }
     void on_session(std::function<bool()> f) { session_ = std::move(f); }
     void on_log(std::function<void(const std::string &)> f) { log_ = std::move(f); }
     // Puts the stock values back (a no-op when nothing is applied). Always runs, also with live instances: a restore
@@ -109,6 +116,8 @@ private:
     static Status parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars);
     static Status select_targets(const swofty::json::Value &in, std::vector<Write> *writes);
     bool dying(uintptr_t obj, int32_t index) const;
+    bool unfinished(uintptr_t obj) const;
+    void career_gone();
     Census census(const std::vector<Write> &writes, bool gate_cars) const;
     std::string census_text(const Census &c) const;
     std::string cutscene_readback(const Census &c, const std::vector<Write> &writes) const;
@@ -156,7 +165,9 @@ private:
     int64_t follow_ms_ = looks::FOLLOW_MS, last_follow_ms_ = 0, last_follow_log_ms_ = 0, last_follow_us_ = 0;
     size_t follow_added_ = 0, follow_rewritten_ = 0, follow_skipped_ = 0, follow_logged_ = 0, follow_last_logged_ = 0;
     std::function<void(const std::string &)> log_;
-    std::function<bool()> session_;
+    std::function<bool()> session_, career_;
+    bool career_seen_ = false;
+    std::map<uintptr_t, int32_t> seen_;
 };
 
 } // namespace f1m

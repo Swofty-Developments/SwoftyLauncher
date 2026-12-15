@@ -24,6 +24,11 @@ inline constexpr uintptr_t OBJ_FLAGS = 0x8, OBJ_CLASS = 0x10, OBJ_NAME = 0x18, O
 // EObjectFlags: the class default object and the archetypes (blueprint component templates) are not live instances.
 inline constexpr uint32_t RF_CLASS_DEFAULT = 0x10, RF_ARCHETYPE = 0x20, RF_BEGIN_DESTROYED = 0x8000,
                           RF_FINISH_DESTROYED = 0x10000;
+// An object still being built or loaded: NeedInitialization, NeedLoad, NeedPostLoad(Subobjects), WillBeLoaded, and a loaded
+// object (WasLoaded) whose LoadCompleted is not set yet.
+inline constexpr uint32_t RF_NEED_INITIALIZATION = 0x200, RF_NEED_LOAD = 0x400, RF_NEED_POST_LOAD = 0x1000,
+                          RF_NEED_POST_LOAD_SUBOBJECTS = 0x2000, RF_WAS_LOADED = 0x80000, RF_LOAD_COMPLETED = 0x200000,
+                          RF_WILL_BE_LOADED = 0x8000000;
 // EInternalObjectFlags (UE 5.x ObjectMacros.h): Garbage, Unreachable and the legacy PendingKill a Destroy()ed object waits
 // in until the garbage collector frees it. ReachableInCluster is 1 << 23, which a live object can carry.
 inline constexpr uint32_t ITEM_GARBAGE = 1u << 21, ITEM_UNREACHABLE = 1u << 28, ITEM_PENDING_KILL = 1u << 29;

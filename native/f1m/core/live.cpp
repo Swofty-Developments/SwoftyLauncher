@@ -582,6 +582,7 @@ Looks *Live::looks()
         looks_ =
             std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
         looks_->on_session([this] { return session_running(); });
+        looks_->on_career([this] { return event_manager() != 0; });
         looks_->on_log([this](const std::string &line) {
             if (log_)
                 log_(line);

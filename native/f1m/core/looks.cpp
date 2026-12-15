@@ -199,6 +199,30 @@ bool Looks::dying(uintptr_t obj, int32_t index) const
            (r_.item_flags(index) & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE | ue::ITEM_PENDING_KILL));
 }
 
+bool Looks::unfinished(uintptr_t obj) const
+{
+    uint32_t f = r_.object_flags(obj);
+    return (f & (ue::RF_NEED_INITIALIZATION | ue::RF_NEED_LOAD | ue::RF_NEED_POST_LOAD | ue::RF_NEED_POST_LOAD_SUBOBJECTS |
+                 ue::RF_WILL_BE_LOADED)) ||
+           ((f & ue::RF_WAS_LOADED) && !(f & ue::RF_LOAD_COMPLETED));
+}
+
+Looks::~Looks()
+{
+    if (!applied_)
+        return;
+    std::string result;
+    restore(&result);
+}
+
+void Looks::career_gone()
+{
+    std::string result;
+    follow_ = false;
+    Status st = restore(&result);
+    note("follow: the career is unloaded: " + (st.ok() ? std::string("stock put back ") : text(st) + " ") + result);
+}
+
 Looks::Census Looks::census(const std::vector<Write> &writes, bool gate_cars) const
 {
     Census out;
@@ -429,7 +453,8 @@ void Looks::tick(int64_t now_ms)
     }
 }
 
-Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow, std::string *result)
+Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow,
+                        std::string *result)
 {
     conv_ = r_.find_function("KismetStringLibrary", "Conv_StringToName");
     conv_cdo_ = r_.find_object("KismetStringLibrary", "Default__KismetStringLibrary");
@@ -618,6 +643,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     gate_cars_ = gate_cars;
     follow_ = follow;
     live_hard_ = in["live_hard"].as_bool();
+    career_seen_ = career_ && career_();
+    seen_.clear();
     follow_added_ = follow_rewritten_ = follow_skipped_ = follow_logged_ = follow_last_logged_ = 0;
     last_follow_ms_ = last_follow_log_ms_ = 0;
     follow_ms_ = looks::FOLLOW_MS;
@@ -688,10 +715,14 @@ void Looks::follow_pass(int64_t now_ms)
         return;
     last_follow_ms_ = now_ms;
     const auto began = std::chrono::steady_clock::now();
-    conv_ = r_.find_function("KismetStringLibrary", "Conv_StringToName");
-    conv_cdo_ = r_.find_object("KismetStringLibrary", "Default__KismetStringLibrary");
-    load_ = r_.find_function("KismetSystemLibrary", "LoadAsset_Blocking");
-    load_cdo_ = r_.find_object("KismetSystemLibrary", "Default__KismetSystemLibrary");
+    if (career_) {
+        if (career_())
+            career_seen_ = true;
+        else if (career_seen_) {
+            career_gone();
+            return;
+        }
+    }
     std::vector<bool> ready(writes_.size(), false);
     for (size_t w = 0; w < writes_.size(); w++)
         ready[w] = follow_ready(w);
@@ -711,6 +742,7 @@ void Looks::follow_pass(int64_t now_ms)
     };
     std::map<uintptr_t, Match> classes;
     std::vector<Target> added;
+    std::map<uintptr_t, int32_t> seen_now;
     size_t live_new = 0, rewrote = 0, skipped = 0;
     std::string sample;
     int32_t n = r_.count();
@@ -740,8 +772,15 @@ void Looks::follow_pass(int64_t now_ms)
             continue;
         uint32_t flags = r_.object_flags(obj);
         bool def = flags & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE);
-        if (!def && (m.exempt || dying(obj, i)))
+        if (dying(obj, i) || unfinished(obj) || (!def && m.exempt))
             continue;
+        if (!def) {
+            int32_t serial = r_.item_serial(i);
+            seen_now[obj] = serial;
+            auto before = seen_.find(obj);
+            if (before == seen_.end() || before->second != serial)
+                continue;
+        }
         for (size_t w = 0; w < writes_.size(); w++) {
             if (!(m.mask & (uint64_t(1) << w)) || !ready[w] || !like[w])
                 continue;
@@ -769,6 +808,11 @@ void Looks::follow_pass(int64_t now_ms)
                 targets_[k->second].address = 0;
             }
             Target t = *like[w];
+            for (const auto &o : targets_)
+                if (o.write == w && o.cls == r_.class_name(obj)) {
+                    t = o;
+                    break;
+                }
             t.object = obj;
             t.address = at;
             t.index = i;
@@ -795,7 +839,8 @@ void Looks::follow_pass(int64_t now_ms)
                         t.stock_name = r_.object_name(value);
                         t.stock_class = r_.class_name(value);
                         t.stock_path = path_name(r_, value);
-                        if (t.stock_path.empty() || r_.object(t.stock_index) != value || r_.class_of(value) != r_.class_of(s.loaded)) {
+                        if (t.stock_path.empty() || r_.object(t.stock_index) != value ||
+                            r_.class_of(value) != r_.class_of(s.loaded)) {
                             skipped++;
                             continue;
                         }
@@ -803,7 +848,8 @@ void Looks::follow_pass(int64_t now_ms)
                     if (pointer_problem(obj, i, s.loaded, &why)) {
                         skipped++;
                         if (follow_skipped_++ < 8)
-                            note("follow: " + r_.object_name(obj) + " (" + t.cls + ") " + writes_[w].property + " not written: " + why);
+                            note("follow: " + r_.object_name(obj) + " (" + t.cls + ") " + writes_[w].property +
+                                 " not written: " + why);
                         continue;
                     }
                 }
@@ -820,6 +866,7 @@ void Looks::follow_pass(int64_t now_ms)
             added.push_back(std::move(t));
         }
     }
+    seen_ = std::move(seen_now);
     for (auto &t : added)
         targets_.push_back(std::move(t));
     targets_.erase(std::remove_if(targets_.begin(), targets_.end(),

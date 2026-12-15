@@ -903,23 +903,27 @@ void follow_set()
            "a following set applies at once even with a live race car: " + text(st) + " " + out);
     expect(s.soft(s.cdo_bp) == CAR && !s.w.touched_instance(), "the apply itself writes defaults only");
     l.tick(1000);
+    expect(s.soft(live_car) != CAR && s.w.get<uintptr_t>(live_ctrl + 0x100) == s.stock_mat,
+           "an instance seen for the first time is not written yet");
+    l.tick(1100);
     expect(s.soft(live_car) == CAR && s.w.get<uintptr_t>(live_ctrl + 0x100) == s.a_mat,
-           "the first pass writes the live race car and the live controller");
+           "an instance seen on two passes in a row gets the look, the live race car and the live controller");
     expect(s.soft(cut) != CAR, "a cutscene car is never written");
     expect(log.count("follow: wrote 2 new target(s) (2 live)") == 1, "the pass logs what it wrote");
     size_t before_logs = log.lines.size();
-    l.tick(1100);
+    l.tick(1200);
     expect(log.lines.size() == before_logs, "a pass with nothing to do is silent");
     uintptr_t later = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_2");
     s.w.set<uint32_t>(later + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
     s.w.set<uint32_t>(later + 0x108, s.w.name("DA_CarDataAsset"));
-    l.tick(1120);
-    expect(s.soft(later) != CAR, "a pass is not run before its interval");
-    l.tick(1200);
-    expect(s.soft(later) == CAR, "a car spawned later gets the look on the next pass");
+    l.tick(1220);
+    l.tick(1300);
+    expect(s.soft(later) != CAR, "a pass is not run before its interval, and a new car waits for a second sighting");
+    l.tick(1400);
+    expect(s.soft(later) == CAR, "a car spawned later gets the look once it was seen twice");
     s.w.set<uint32_t>(s.cdo_bp + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
     s.w.set<uint32_t>(s.cdo_bp + 0x108, s.w.name("DA_CarDataAsset"));
-    l.tick(1400);
+    l.tick(1500);
     expect(s.soft(s.cdo_bp) == CAR && has(l.status_json(), "\"follow_rewritten\":1"),
            "a class default the game set back is written again: " + l.status_json());
     uintptr_t reloaded = s.w.cdo(s.bp_car);
@@ -933,7 +937,77 @@ void follow_set()
                s.soft(s.cdo_ui) != CAR,
            "restore puts the stock value back on live instances too and stops following: " + out);
     l.tick(2000);
+    l.tick(2100);
     expect(s.soft(live_car) != CAR, "no pass after the restore");
+}
+
+void follow_waits_for_finished_objects()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uint32_t>(car + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(car + 0x108, s.w.name("DA_CarDataAsset"));
+    std::string j = gated_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set applies: " + out);
+    int64_t t = 1000;
+    for (uint32_t flag : {ue::RF_NEED_INITIALIZATION, ue::RF_NEED_LOAD, ue::RF_NEED_POST_LOAD, ue::RF_NEED_POST_LOAD_SUBOBJECTS,
+                          ue::RF_WILL_BE_LOADED, ue::RF_BEGIN_DESTROYED}) {
+        s.w.set<uint32_t>(car + ue::OBJ_FLAGS, flag);
+        for (int i = 0; i < 3; i++)
+            l.tick(t += 100);
+        expect(s.soft(car) != CAR, "an object with flag " + std::to_string(flag) + " is not written");
+    }
+    s.w.set<uint32_t>(car + ue::OBJ_FLAGS, ue::RF_WAS_LOADED);
+    for (int i = 0; i < 3; i++)
+        l.tick(t += 100);
+    expect(s.soft(car) != CAR, "a loaded object that is not load-completed is not written");
+    s.w.set<uint32_t>(car + ue::OBJ_FLAGS, ue::RF_WAS_LOADED | ue::RF_LOAD_COMPLETED);
+    for (int i = 0; i < 3; i++)
+        l.tick(t += 100);
+    expect(s.soft(car) == CAR, "a finished object is written");
+    uintptr_t dying_cdo = s.w.cdo(s.bp_car, ue::RF_CLASS_DEFAULT | ue::RF_BEGIN_DESTROYED);
+    for (int i = 0; i < 3; i++)
+        l.tick(t += 100);
+    expect(s.soft(dying_cdo) != CAR, "a class default that is being destroyed is not written either");
+}
+
+void follow_restores_with_the_career()
+{
+    GateScene g;
+    Scene &s = g.s;
+    bool career = false;
+    std::string out;
+    uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uint32_t>(car + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(car + 0x108, s.w.name("DA_CarDataAsset"));
+    {
+        Looks l = s.make();
+        l.on_career([&] { return career; });
+        std::string j = gated_json();
+        j.replace(1, 0, "\"follow\":true,");
+        expect(l.apply(j, &out).ok(), "a following set applies at the menu: " + out);
+        l.tick(1000);
+        expect(l.following(), "no career yet: it keeps following");
+        career = true;
+        l.tick(1100);
+        l.tick(1200);
+        expect(l.following() && s.soft(car) == CAR, "a career loaded: it follows and writes the live car");
+        career = false;
+        l.tick(1300);
+        expect(!l.following() && !l.applied() && s.stock() && s.soft(car) != CAR,
+               "the career unloaded: the stock values are back, on the live car too, and it stopped");
+        l.tick(1400);
+        expect(s.soft(car) != CAR, "nothing is written after");
+        career = true;
+        std::string j2 = gated_json();
+        j2.replace(1, 0, "\"follow\":true,");
+        expect(l.apply(j2, &out).ok() && l.following(), "a second set applies");
+    }
+    expect(s.stock(), "destroying the Looks puts the stock values back");
 }
 
 void follow_leaves_live_hard_pointers()
@@ -951,13 +1025,14 @@ void follow_leaves_live_hard_pointers()
     j.replace(1, 0, "\"follow\":true,");
     expect(l.apply(j, &out).ok(), "a following set without live_hard applies: " + out);
     l.tick(1000);
+    l.tick(1100);
     expect(s.soft(live_car) == CAR, "a live soft path is written");
     expect(s.w.get<uintptr_t>(live_ctrl + 0x100) == s.stock_mat,
            "a live object pointer is left alone unless live_hard is set; the class defaults are written");
     expect(s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat, "the controller's class default holds the look");
     uintptr_t reloaded = s.w.cdo(s.controller_bp);
     s.w.set<uintptr_t>(reloaded + 0x100, s.stock_mat);
-    l.tick(1100);
+    l.tick(1200);
     expect(s.w.get<uintptr_t>(reloaded + 0x100) == s.a_mat, "a reloaded controller class default is written on the next pass");
     l.restore(&out);
     expect(s.w.get<uintptr_t>(live_ctrl + 0x100) == s.stock_mat && s.soft(live_car) != CAR, "restore leaves stock");
@@ -1311,6 +1386,8 @@ int main()
     failed_apply_at_zero_is_failed();
     gate_only_cutscene_cars();
     follow_set();
+    follow_waits_for_finished_objects();
+    follow_restores_with_the_career();
     follow_leaves_live_hard_pointers();
     gate_refuses_other_cars();
     gate_dying_and_counts();
