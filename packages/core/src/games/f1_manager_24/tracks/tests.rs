@@ -2829,3 +2829,39 @@ fn a_steam_career_whose_tracks_an_addon_on_takes_is_left_alone_and_a_free_slot_i
     let found = careers::unloadable_with(&dir.0.join("data"), &saves, false, &schemas).unwrap();
     assert_eq!(found.tracks, ["PaulRicard (8)"]);
 }
+
+#[test]
+fn a_later_save_can_mirror_strategies_after_losing_the_stock_season() {
+    let dir = Dir::new("save-strategy-season");
+    let c = save(&dir);
+    c.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         CREATE TABLE Seasons (SeasonID INTEGER PRIMARY KEY, PrizePool INTEGER NOT NULL DEFAULT 500000000);
+         INSERT INTO Seasons VALUES (2025, 42);
+         ALTER TABLE Races_Strategies ADD COLUMN SeasonID INTEGER REFERENCES Seasons(SeasonID);
+         UPDATE Races_Strategies SET SeasonID = 2021 WHERE TrackID = 2;
+         PRAGMA foreign_keys = ON;",
+    )
+    .unwrap();
+    let track: Track = serde_json::from_value(
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Bahrain Reverse", "laps": 50 }),
+    )
+    .unwrap();
+    prepare_save(&c, &track).unwrap();
+    assert_eq!(
+        rows::<i64>(&c, "SELECT SeasonID FROM Races_Strategies WHERE TrackID = 43"),
+        vec![2021, 2021]
+    );
+    assert!(rows::<String>(&c, "PRAGMA foreign_key_check(Races_Strategies)").is_empty());
+    assert_eq!(
+        rows::<i64>(&c, "SELECT PrizePool FROM Seasons ORDER BY SeasonID"),
+        vec![500_000_000, 42]
+    );
+    c.execute_batch("UPDATE Seasons SET PrizePool = 17 WHERE SeasonID = 2021")
+        .unwrap();
+    prepare_save(&c, &track).unwrap();
+    assert_eq!(
+        rows::<i64>(&c, "SELECT PrizePool FROM Seasons ORDER BY SeasonID"),
+        vec![17, 42]
+    );
+}
