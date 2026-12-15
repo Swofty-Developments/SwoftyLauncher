@@ -1648,6 +1648,25 @@ fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinel
             ),
             0
         );
+        let w1 = dates::week_1_monday(year);
+        let (weeks, first_day, length) = (
+            q(c, "SELECT WeeksBeforeFirstRace FROM Seasons_PreSeasonTesting"),
+            q(c, "SELECT FirstDayOfWeek FROM Seasons_PreSeasonTesting"),
+            q(c, "SELECT Length FROM Seasons_PreSeasonTesting"),
+        );
+        let race_week = first - (first - w1).rem_euclid(7);
+        let start = race_week - 7 * weeks + first_day;
+        let deadline = |kind: i64| {
+            q(
+                c,
+                &format!(
+                    "SELECT Day FROM Seasons_Deadlines WHERE SeasonID = {year} AND DeadlineType = {kind}"
+                ),
+            )
+        };
+        assert_eq!(deadline(11), start);
+        assert_eq!(deadline(12), start + length - 1);
+        assert_eq!(deadline(15), start + length - 1);
     }
 }
 
