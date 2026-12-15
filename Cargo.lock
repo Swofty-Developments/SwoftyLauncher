@@ -3753,8 +3753,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-macros"
 version = "0.3.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75d0e322cf805ccb7863004917281eb636dbf56d5645a3367cf384dd4f494f7c"
 dependencies = [
  "heck 0.5.0",
  "proc-macro-crate 3.5.0",

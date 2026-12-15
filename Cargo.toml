@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["vendor/gpui-pre-macros"]
 members = ["addons/builtins", "apps/ads-helper", "apps/cli", "apps/launcher", "installer", "packages/addon-api", "packages/ads", "packages/core", "packages/formats", "packages/i18n", "packages/preview", "packages/sdk", "packages/shaders", "templates/launcher-addon", "templates/std/whatif/launcher"]
 default-members = ["addons/builtins", "apps/cli", "packages/addon-api", "packages/ads", "packages/core", "packages/formats", "packages/i18n", "packages/sdk", "packages/shaders", "templates/launcher-addon", "templates/std/whatif/launcher"]
 
@@ -49,6 +50,11 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+[patch.crates-io]
+# GPUI Kit 0.13 pins this snapshot. The pinned toolchain needs the stable
+# strip_prefix equivalent in the vendored macro.
+gpui-pre-macros = { path = "vendor/gpui-pre-macros" }
 
 [profile.release]
 lto = "thin"
