@@ -1316,7 +1316,9 @@ fn a_season_without_custom_objects_adds_nothing_and_one_with_them_carries_them_t
     assert_eq!(plain_objects.iter().filter(|o| !with.contains(o)).count(), 0);
 }
 
-fn tutorial_rows(c: &Connection) -> Vec<(i64, i64, Option<String>, Option<i64>, i64)> {
+type TutorialRow = (i64, i64, Option<String>, Option<i64>, i64);
+
+fn tutorial_rows(c: &Connection) -> Vec<TutorialRow> {
     c.prepare("SELECT SequenceID, State, CurrentStep, StaffID, UnlockDay FROM Onboarding_Tutorial_Enum_Sequences ORDER BY 1")
         .unwrap()
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
