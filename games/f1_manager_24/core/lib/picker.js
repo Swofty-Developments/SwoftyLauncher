@@ -394,7 +394,10 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         m.preact.render(h(overlay.Notice, null), noticeRoot);
     }
 
+    let noticeEpoch = 0;
+
     function setNotice(state) {
+        noticeEpoch++;
         if (!state && !noticeHost)
             return;
         ensureNotice();
@@ -405,17 +408,30 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         const stock = info.slot ? "the stock save " + info.slot : "the stock save the game just made";
         const act = (id, label, run) => ({ id, label, run });
         const busy = (message) => setNotice({ title: "Could not build your " + info.year + " season", message, busy: true });
+        const again = (why) => (e) => {
+            if (noticeEpoch !== why)
+                return;
+            startFailedNotice(Object.assign({}, info, { reason: info.reason + " " + String((e && e.message) || e) + "." }));
+        };
+        const dismiss = () => {
+            setNotice(null);
+            career.abandonStart().catch(() => null);
+        };
         setNotice({
             title: info.title || "Could not build your " + info.year + " season",
             message: (info.title ? "Your " + info.year + " season was not started. " : "You are on " + stock + ", not your " + info.year + " season. ") + info.reason + (info.title ? " Nothing was loaded." : ""),
             actions: [
-                act("retry", "Retry", () => { busy("Trying again."); career.retryStart().catch(() => null); }),
-                act("resume", "Resume the stage", () => { busy("Resuming from the saved stage."); career.resumeStage().catch(() => null); }),
+                act("retry", "Retry", () => { busy("Trying again."); const seen = noticeEpoch; career.retryStart().catch(again(seen)); }),
+                act("resume", "Resume the stage", () => { busy("Resuming from the saved stage."); const seen = noticeEpoch; career.resumeStage().catch(again(seen)); }),
                 act("discard", "Remove the stock save", () => {
                     busy("Backing up and removing " + stock + ".");
-                    career.discardStock().then((r) => setNotice({ title: "Stock save removed", message: "Removed " + (r.slot || "the stock save") + ". A backup of it is at " + r.backup + "." }),
-                        (e) => startFailedNotice(Object.assign({}, info, { reason: info.reason + " Removing " + stock + " failed, nothing was removed: " + String((e && e.message) || e) + "." })));
+                    career.discardStock().then((r) => setNotice({
+                        title: "Stock save removed",
+                        message: "Removed " + (r.slot || "the stock save") + ". A backup of it is at " + r.backup + ".",
+                        actions: [act("close", "Close", dismiss)],
+                    }), (e) => startFailedNotice(Object.assign({}, info, { reason: info.reason + " Removing " + stock + " failed, nothing was removed: " + String((e && e.message) || e) + "." })));
                 }),
+                act("dismiss", "Dismiss and keep playing", dismiss),
             ],
         });
     }
