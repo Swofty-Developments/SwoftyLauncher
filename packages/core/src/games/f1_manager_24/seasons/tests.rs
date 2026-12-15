@@ -1726,6 +1726,13 @@ fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinel
                 ),
             )
         };
+        assert_eq!(
+            q(c, "SELECT count(*) FROM Seasons_Deadlines"),
+            q(
+                &Db::open(&fresh.db).unwrap().conn,
+                "SELECT count(*) FROM Seasons_Deadlines"
+            )
+        );
         assert_eq!(deadline(11), start);
         assert_eq!(deadline(12), start + length - 1);
         assert_eq!(deadline(15), start + length - 1);
