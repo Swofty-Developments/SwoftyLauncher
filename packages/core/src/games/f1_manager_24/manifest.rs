@@ -453,7 +453,7 @@ mod tests {
             { "set": "Hot", "when": { "intensity": "spicy" } }
         ]));
         m.check().unwrap();
-        assert_eq!(m.warnings().len(), 2, "the edition values have no set of their own");
+        assert!(m.unmounted().is_empty(), "both values of intensity have sets");
     }
 
     #[test]
