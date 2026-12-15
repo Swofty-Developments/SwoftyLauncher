@@ -177,6 +177,14 @@ pub fn has_override(app: &HeroicApp) -> bool {
     with_override(&doc, &app.app_name).is_none()
 }
 
+/// The prefix explicitly selected for this game in Heroic's per-game settings.
+pub fn wine_prefix(app: &HeroicApp) -> Option<PathBuf> {
+    app.launch_uri(&[])?;
+    let doc = read(app)?;
+    let prefix = PathBuf::from(doc.get(&app.app_name)?.get("winePrefix")?.as_str()?);
+    prefix.is_absolute().then_some(prefix)
+}
+
 fn read(app: &HeroicApp) -> Option<Value> {
     serde_json::from_slice(&std::fs::read(app.config_path()?).ok()?).ok()
 }

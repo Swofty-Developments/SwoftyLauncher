@@ -212,6 +212,53 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
+    /// The newest career save of the copy in `game_dir` when it names tracks this copy can't load, which crashes the game at start; the F1 Manager page offers to move it aside.
+    fn career_unloadable(&self, _root: &Path, _game_dir: &Path) -> Option<UnloadableCareer> {
+        None
+    }
+
+    /// While the game runs: the name of the newest career's type when the look the game mounted at launch is not
+    /// its, so the game has to restart to show it.
+    fn stale_look(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
+    /// The installed addons whose tracks the copy in `game_dir` can't take, which need the Steam copy.
+    fn needs_steam_copy(&self, _root: &Path, _game_dir: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Whether the copy in `game_dir` can't take a track with an id of its own.
+    fn own_ids_unavailable(&self, _game_dir: &Path) -> bool {
+        false
+    }
+
+    /// A line for Settings when the launcher places no native files in the copy in `game_dir`, saying why.
+    fn native_note(&self, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
+    /// Moves the career save `save` into the launcher's backups and out of the saves folder, saying where it went.
+    fn move_career_aside(&self, _root: &Path, _save: &Path) -> crate::Result<AsideCareer> {
+        Err(crate::Error::Other("this game has no careers to move".into()))
+    }
+
+    /// The careers moved aside that can still be put back, newest first.
+    fn careers_aside(&self, _root: &Path) -> Vec<AsideCareer> {
+        Vec::new()
+    }
+
+    /// Puts a career moved aside back in the saves folder.
+    fn restore_career_aside(&self, _root: &Path, _aside: &AsideCareer) -> crate::Result<String> {
+        Err(crate::Error::Other("this game has no careers to move".into()))
+    }
+
+    /// Before Play starts the game: repairs the newest save if it is a season career stuck at its first tutorial
+    /// dialog, after a backup, and says what it did.
+    fn fix_stuck_career(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
     /// The careers with rounds in a free stock slot that an addon on now has at an id of its own.
     fn careers_to_migrate(&self, _root: &Path) -> Vec<CareerMigration> {
         Vec::new()
@@ -579,6 +626,25 @@ pub struct Installed {
     pub not_ready: Vec<NotReady>,
     /// The native capabilities it asks for (F1 Manager 2024's Swofty Std native), shown like a permission.
     pub native: Vec<String>,
+}
+
+/// A career save naming tracks the copy can't load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnloadableCareer {
+    pub save: PathBuf,
+    pub career: String,
+    /// The tracks, each as `Name (id)`.
+    pub tracks: Vec<String>,
+    /// The copy can't take tracks of an id of their own, so an addon's tracks need the Steam copy.
+    pub needs_steam: bool,
+}
+
+/// A career save moved into the launcher's backups, which can be put back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AsideCareer {
+    pub backup: PathBuf,
+    pub original: PathBuf,
+    pub career: String,
 }
 
 /// Why the Library shows an installed addon as not ready to play.

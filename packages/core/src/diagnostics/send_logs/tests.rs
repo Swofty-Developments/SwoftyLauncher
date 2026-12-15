@@ -9,7 +9,6 @@ use serde_json::json;
 
 use super::files::*;
 use super::overcooked_2::{BOX_SENT, PLAYER_LOG_CAP};
-use super::redact::*;
 use super::summary::*;
 use super::system::*;
 use super::upload::{SendError, Sent, Stage, multipart, payload};

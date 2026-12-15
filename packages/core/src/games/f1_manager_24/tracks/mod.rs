@@ -230,6 +230,29 @@ pub fn not_ready(dir: &Path) -> Vec<NotReady> {
     out.into_iter().map(|w| w.1).collect()
 }
 
+/// Whether the `track` records of the addon folder `dir` include one with an id of its own (`slot: "new"`), which the
+/// game can load only through Swofty Std native's `track.slots`.
+pub fn own_id_tracks(dir: &Path) -> bool {
+    let Ok(files) = std::fs::read_dir(dir.join("registry")) else {
+        return false;
+    };
+    files
+        .flatten()
+        .map(|f| f.path())
+        .filter(|f| f.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
+        .filter_map(|f| crate::read_json::<Value>(&f).ok())
+        .any(|doc| {
+            doc.get("records")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .any(|r| {
+                    r.get("registry").and_then(Value::as_str) == Some("track")
+                        && r.get("data").and_then(|d| d.get("slot")).and_then(Value::as_str) == Some("new")
+                })
+        })
+}
+
 /// The picture variants of `TrackUtil.getTrackImage`, in its `TrackImage` order: the record's field, the runtime's
 /// image key part, the stock file's suffix.
 pub const MINIMAPS: [(&str, &str, &str); 9] = [
@@ -1095,7 +1118,24 @@ fn slot_changes(
         };
         out.push(("races_tracks".to_owned(), Change::Sql(rows)));
         for t in tables {
-            out.push((t.name.clone(), Change::Sql(vec![t.mirror(id, from)])));
+            let mut sql = Vec::new();
+            // These stock tables keep their 2021 label even in later careers. A save
+            // can lose the season but retain the base rows. Restore their parent with
+            // the schema defaults before copying so the new rows have valid links.
+            if target == Target::Save
+                && matches!(t.name.as_str(), "Races_Strategies" | "Races_TeamPerformance")
+                && t.columns.iter().any(|c| c == "SeasonID")
+            {
+                sql.push(format!(
+                    "INSERT INTO Seasons (SeasonID) SELECT 2021 \
+                     WHERE NOT EXISTS (SELECT 1 FROM Seasons WHERE SeasonID = 2021) \
+                     AND (SELECT CurrentSeason FROM Player_State) > 2021 \
+                     AND EXISTS (SELECT 1 FROM {} WHERE TrackID = {from} AND SeasonID = 2021)",
+                    t.name
+                ));
+            }
+            sql.push(t.mirror(id, from));
+            out.push((t.name.clone(), Change::Sql(sql)));
         }
         // A new career reads the winner of each calendar track's last race, and a past race with no results (the
         // stock Sochi 2021 race) crashes it, so the slot's past races without results go.

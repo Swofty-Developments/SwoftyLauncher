@@ -901,6 +901,17 @@ pub fn waits_with(
         && !running().is_empty()
 }
 
+/// While F1 Manager 2024 runs: the name of the newest career's type when its look is not the one the build mounted
+/// at launch, so the game has to restart to load it.
+pub fn stale_look(root: &Path, game_dir: &Path) -> Option<String> {
+    if running_or_starting().is_empty() {
+        return None;
+    }
+    let mounted = super::build::saved(&super::build::build_dir(root))?.look?;
+    let newest = super::saves::career_type::newest_career(root, &super::saves::folder_for(Some(game_dir))?)?;
+    (newest.id != mounted).then_some(newest.name)
+}
+
 /// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;
 /// they go back in at the next Play or addon change.
 pub fn restore(root: &Path) -> Result<Vec<String>> {

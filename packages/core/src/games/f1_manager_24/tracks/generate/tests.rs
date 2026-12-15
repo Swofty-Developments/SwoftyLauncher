@@ -512,8 +512,8 @@ fn a_race_line_over_the_node_budget_is_refused() {
 fn an_ai_line_takes_its_hosts_line_offsets_and_kerbs_by_share_unless_it_has_its_own() {
     let mut host = oval();
     let t = host.track_nodes as usize;
-    for k in 0..t {
-        host.nodes[k].dynamic_line_offset = if (10..18).contains(&k) { 9.0 } else { -2.0 };
+    for (index, node) in host.nodes[..t].iter_mut().enumerate() {
+        node.dynamic_line_offset = if (10..18).contains(&index) { 9.0 } else { -2.0 };
     }
     host.nodes[14].high_risk_kerb = 1;
     host.nodes[30].high_risk_kerb = 1;
@@ -541,8 +541,8 @@ fn an_ai_line_takes_its_hosts_line_offsets_and_kerbs_by_share_unless_it_has_its_
 fn an_ai_line_from_its_own_shape_moves_towards_the_middle_in_bends_with_a_kerb_each_corner() {
     let mut host = oval();
     let t = host.track_nodes as usize;
-    for k in 0..t {
-        host.nodes[k].dynamic_line_offset = 2.5;
+    for node in &mut host.nodes[..t] {
+        node.dynamic_line_offset = 2.5;
     }
     host.nodes[3].high_risk_kerb = 1;
     let mut ai = dense_oval();
