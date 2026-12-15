@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::dates;
 use super::routes::{Career, Place};
-use super::shift::{DAYS, NEVER_DAY, delta_table, races, rewrite};
+use super::shift::{DAYS, NEVER_DAY, delta_table, drop_orphans, races, rewrite};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
 use crate::games::f1_manager_24::build::careers::stamp;

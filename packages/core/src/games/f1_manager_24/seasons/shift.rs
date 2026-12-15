@@ -423,7 +423,7 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     Ok(())
 }
 
-fn drop_orphans(conn: &Connection, parent: &str, key: &str) -> Result<()> {
+pub(super) fn drop_orphans(conn: &Connection, parent: &str, key: &str) -> Result<()> {
     let mut links: Vec<(String, String)> = Vec::new();
     for table in tables(conn, "main")? {
         let found: Vec<(String, String)> = conn
