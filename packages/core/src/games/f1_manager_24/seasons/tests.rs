@@ -8,6 +8,7 @@ use super::dates;
 use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with};
 use super::shift::{
     DAYS, NEVER_DAY, current_season_objectives, delta_table, drop_orphans, previous_season, races, rewrite,
+    validate,
 };
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
@@ -1917,4 +1918,113 @@ fn settling_with_no_build_says_why_and_leaves_nothing_to_settle_again() {
     );
     assert!(!d.0.join(PENDING_FILE).exists());
     assert!(settle_with(&routes).is_empty());
+}
+
+fn validate_fixture() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY);\
+         CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);\
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY AUTOINCREMENT, SeasonID INTEGER NOT NULL, Day INTEGER NOT NULL, TrackID INTEGER NOT NULL);\
+         CREATE TABLE Races_Results (RaceID INTEGER NOT NULL, Pos INTEGER NOT NULL, FOREIGN KEY (RaceID) REFERENCES Races (RaceID));\
+         CREATE TABLE Races_TeamStandings (SeasonID INTEGER NOT NULL, TeamID INTEGER, Points INTEGER);\
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER NOT NULL, DeadlineType INTEGER NOT NULL, Day INTEGER NOT NULL);\
+         INSERT INTO Races_Tracks VALUES (1), (2), (3), (4);\
+         INSERT INTO Teams VALUES (1), (2);",
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn a_season_that_is_sound_gets_no_repair_and_no_note() {
+    let c = validate_fixture();
+    c.execute_batch(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2026, 46000, 1), (2026, 46014, 2), (2026, 46028, 3);\
+         INSERT INTO Races_TeamStandings VALUES (2026, 1, 0), (2026, 2, 0);\
+         INSERT INTO Seasons_Deadlines VALUES (2026, 1, 45900), (2026, 14, 46000);",
+    )
+    .unwrap();
+    assert_eq!(validate(&c, 2026).unwrap(), Vec::<String>::new());
+    assert_eq!(q(&c, "SELECT count(*) FROM Races"), 3);
+}
+
+#[test]
+fn races_on_a_track_without_data_or_on_a_day_another_race_holds_are_dropped_with_their_results_and_named() {
+    let c = validate_fixture();
+    c.execute_batch(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2026, 46000, 1), (2026, 46014, 99), (2026, 46021, 2), (2026, 46021, 3), (2026, 46035, 4);\
+         INSERT INTO Races_Results VALUES (2, 1), (4, 1), (1, 1);",
+    )
+    .unwrap();
+    let out = validate(&c, 2026).unwrap();
+    assert!(
+        out.iter().any(|l| l.starts_with("repaired:") && l.contains("99")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("repaired:") && l.contains("46021")),
+        "{out:?}"
+    );
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE SeasonID = 2026"), 3);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE TrackID = 99"), 0);
+    assert_eq!(
+        q(&c, "SELECT RaceID FROM Races WHERE Day = 46021"),
+        3,
+        "the first of the doubled days stays"
+    );
+    assert_eq!(
+        q(&c, "SELECT count(*) FROM Races_Results"),
+        2,
+        "the results of the dropped races go"
+    );
+    assert_eq!(violations(&c), 0);
+}
+
+#[test]
+fn a_team_row_for_no_team_goes_and_a_long_gap_or_a_deadline_on_a_race_day_is_noted_only() {
+    let c = validate_fixture();
+    c.execute_batch(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2026, 46000, 1), (2026, 46001, 2), (2026, 46040, 3);\
+         INSERT INTO Races_TeamStandings VALUES (2026, 1, 5), (2026, 0, 5), (2026, NULL, 5), (2025, 0, 5);\
+         INSERT INTO Seasons_Deadlines VALUES (2026, 13, 46040), (2026, 14, 46040);",
+    )
+    .unwrap();
+    let out = validate(&c, 2026).unwrap();
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2026"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2025"
+        ),
+        1,
+        "other seasons are left"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("repaired:") && l.contains("Races_TeamStandings")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("note:") && l.contains("39 days pass")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("note:") && l.contains("1 day(s) apart")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l.contains("13@46040")) && !out.iter().any(|l| l.contains("14@46040")),
+        "{out:?}"
+    );
+    assert_eq!(q(&c, "SELECT count(*) FROM Races"), 3, "a note changes nothing");
 }

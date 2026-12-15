@@ -201,6 +201,9 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 err.slot = reply.json && typeof reply.json.slot === "string" ? reply.json.slot : null;
                 throw err;
             }
+            if (reply.json && Array.isArray(reply.json.repairs))
+                for (const line of reply.json.repairs)
+                    log.core.warn("career start: the launcher's check of the season: " + line);
             return reply.json;
         });
     }
