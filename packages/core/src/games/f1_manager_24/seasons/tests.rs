@@ -774,6 +774,103 @@ fn a_failed_start_writes_nothing_to_the_slot_and_discard_removes_a_stock_slot_af
     assert!(backup.starts_with(d.0.join(saves::BACKUPS)));
 }
 
+fn routes_with_a_build(d: &Dir, volta: Option<PathBuf>) -> Career {
+    use crate::games::f1_manager_24::build::{BUILD_DIR, Built, SAVED_FILE, careers::CareerDb};
+    let root = d.0.join("data");
+    let season = d.0.join("season.db");
+    std::fs::write(&season, b"not read").unwrap();
+    let built = Built {
+        careers: vec![CareerDb {
+            id: "a/2023".into(),
+            addon: "a".into(),
+            key: "2023".into(),
+            path: season,
+        }],
+        ..Built::default()
+    };
+    let dir = crate::games::f1_manager_24::addons::Store::new(&root)
+        .dir
+        .join(BUILD_DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(SAVED_FILE), serde_json::to_vec(&built).unwrap()).unwrap();
+    Career::at(
+        &root,
+        Place {
+            saves: Some(d.0.join("saves")),
+            volta,
+        },
+    )
+}
+
+#[test]
+fn a_start_older_than_its_since_is_refused_without_touching_the_file_and_the_error_names_the_picked_save() {
+    let Some(fx) = fixtures() else {
+        eprintln!(
+            "SKIPPED, NOT COVERED: seasons-fixtures/fresh.sav is missing, so the since refusal checks did not run"
+        );
+        return;
+    };
+    let d = Dir::new("start-since");
+    std::fs::create_dir_all(d.0.join("saves")).unwrap();
+    let slot = d.0.join("saves").join("save4.sav");
+    std::fs::copy(fx.join("fresh.sav"), &slot).unwrap();
+    let before = std::fs::read(&slot).unwrap();
+    let routes = routes_with_a_build(&d, None);
+    let future = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 3600;
+    let ask = format!(r#"{{"career":"a/2023","slot":null,"since":{future}}}"#);
+    let (status, body) = routes.handle("start", "POST", "", ask.as_bytes()).unwrap();
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["code"].as_str(), Some("slot_older_than_request"));
+    assert_eq!(
+        body["slot"].as_str(),
+        Some("save4"),
+        "the file it picked with a null slot is named: {body}"
+    );
+    assert!(body["mtime"].as_i64().is_some());
+    assert_eq!(
+        std::fs::read(&slot).unwrap(),
+        before,
+        "nothing is read, rewritten or changed"
+    );
+    assert!(
+        !d.0.join("saves").join("save4.sav.swofty-pre-start").exists(),
+        "and no backup copy is made either"
+    );
+    let ask = format!(r#"{{"career":"a/2023","slot":"save4","since":{future}}}"#);
+    assert_eq!(routes.handle("start", "POST", "", ask.as_bytes()).unwrap().0, 400);
+}
+
+#[test]
+fn a_start_with_a_null_slot_picks_the_newest_save_and_a_failure_names_it() {
+    let Some(fx) = fixtures() else {
+        eprintln!(
+            "SKIPPED, NOT COVERED: seasons-fixtures/fresh.sav is missing, so the null-slot pick checks did not run"
+        );
+        return;
+    };
+    let d = Dir::new("start-picked");
+    std::fs::create_dir_all(d.0.join("saves")).unwrap();
+    std::fs::copy(fx.join("fresh.sav"), d.0.join("saves").join("save4.sav")).unwrap();
+    let routes = routes_with_a_build(&d, None);
+    let (status, body) = routes
+        .handle("start", "POST", "", br#"{"career":"a/2023","slot":null}"#)
+        .unwrap();
+    assert_eq!(status, 500, "{body}");
+    assert_eq!(body["code"].as_str(), Some("start_failed"));
+    assert_eq!(body["slot"].as_str(), Some("save4"));
+    let (status, body) = routes
+        .handle("start", "POST", "", br#"{"career":"nope","slot":null}"#)
+        .unwrap();
+    assert_eq!(
+        (status, body["code"].as_str(), body["slot"].as_str()),
+        (500, Some("start_failed"), None)
+    );
+}
+
 #[test]
 fn the_career_routes_answer_of_and_pending() {
     let Some(fx) = fixtures() else { return };

@@ -406,8 +406,8 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         const act = (id, label, run) => ({ id, label, run });
         const busy = (message) => setNotice({ title: "Could not build your " + info.year + " season", message, busy: true });
         setNotice({
-            title: "Could not build your " + info.year + " season",
-            message: "You are on " + stock + ", not your " + info.year + " season. " + info.reason,
+            title: info.title || "Could not build your " + info.year + " season",
+            message: (info.title ? "Your " + info.year + " season was not started. " : "You are on " + stock + ", not your " + info.year + " season. ") + info.reason + (info.title ? " Nothing was loaded." : ""),
             actions: [
                 act("retry", "Retry", () => { busy("Trying again."); career.retryStart().catch(() => null); }),
                 act("resume", "Resume the stage", () => { busy("Resuming from the saved stage."); career.resumeStage().catch(() => null); }),
@@ -442,7 +442,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
             career.set(type.id, true);
             flowTeam = typeof p.team === "number" ? p.team : null;
             if (p.stage === "quit" || p.stage === "start")
-                return career.runStart(type, { team: flowTeam === null ? undefined : flowTeam, slot: typeof p.slot === "string" ? p.slot : null, from: 1 }).catch(() => null);
+                return career.runStart(type, { team: flowTeam === null ? undefined : flowTeam, slot: typeof p.slot === "string" ? p.slot : null, since: typeof p.since === "number" ? p.since : undefined, from: 1 }).catch(() => null);
             if (p.stage === "load") {
                 career.set(type.id, false);
                 return career.pendingPut(null);
