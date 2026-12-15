@@ -1,0 +1,84 @@
+name: Verify multiplayer access screens
+on:
+  push:
+    branches: [verify/mp-access-page47]
+permissions:
+  contents: read
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: test
+      - name: Install desktop and screenshot tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth openbox wmctrl xdotool mesa-vulkan-drivers imagemagick tesseract-ocr
+      - name: Build exact Launcher source
+        run: cargo build --locked -p swofty-launcher
+      - name: Check both locked multiplayer pages and the Donate link
+        env:
+          XDG_SESSION_TYPE: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SWOFTY_REGISTRY_URL: http://127.0.0.1:1
+        run: |
+          mkdir -p "$RUNNER_TEMP/access-screens"
+          xvfb-run -a -s '-screen 0 1920x1080x24' bash <<'SMOKE'
+          set -euo pipefail
+          openbox > "$RUNNER_TEMP/access-screens/openbox.log" 2>&1 &
+          wm=$!
+          launcher=
+          cleanup() {
+            if [ -n "$launcher" ]; then kill "$launcher" 2>/dev/null || true; fi
+            kill "$wm" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          timeout 15 bash -c 'until wmctrl -m >/dev/null 2>&1; do sleep 1; done'
+          for game in f1_25 f1_manager_24; do
+            export SWOFTY_DATA_DIR="$RUNNER_TEMP/access-$game"
+            mkdir -p "$SWOFTY_DATA_DIR/multiplayer"
+            printf '{"onboarding":2,"game":"%s","ui_scale":100}\n' "$game" > "$SWOFTY_DATA_DIR/config.json"
+            printf '%s\n' '{"token":"visual-test","name":"Visual test","id":"1","allowed":false,"coop":false,"allowed_games":{"f1_manager_24":false,"f1_25":false}}' > "$SWOFTY_DATA_DIR/multiplayer/session.json"
+            if [ "$game" = f1_25 ]; then export SWOFTY_LAUNCHER_OPEN_PAGE=coop; else export SWOFTY_LAUNCHER_OPEN_PAGE=multiplayer; fi
+            target/debug/swofty-launcher > "$RUNNER_TEMP/access-screens/$game.log" 2>&1 &
+            launcher=$!
+            wid=$(timeout 55 xdotool search --sync --onlyvisible --name '^Swofty Launcher$' | head -1)
+            wmctrl -i -r "$(printf '0x%x' "$wid")" -b remove,maximized_vert,maximized_horz
+            wmctrl -i -r "$(printf '0x%x' "$wid")" -e 0,60,50,1440,915
+            screenshot="$RUNNER_TEMP/access-screens/$game.png"
+            for i in $(seq 12); do
+              sleep 2
+              import -window "$wid" "$screenshot"
+              tesseract "$screenshot" stdout > "$screenshot.txt" 2>/dev/null
+              if grep -iq 'Plus One works' "$screenshot.txt"; then break; fi
+            done
+            cat "$screenshot.txt"
+            grep -iq 'You must be Supporter' "$screenshot.txt"
+            grep -iq 'Plus One works' "$screenshot.txt"
+            grep -iq 'Go to Donate' "$screenshot.txt"
+            if [ "$game" = f1_25 ]; then
+              tesseract "$screenshot" stdout tsv > "$screenshot.tsv" 2>/dev/null
+              read -r x y < <(awk -F '\t' '$12 == "Go" && $10 > 0 { print $7 + ($9 / 2), $8 + ($10 / 2); exit }' "$screenshot.tsv" | awk '{printf "%d %d\n",$1,$2}')
+              xdotool mousemove --window "$wid" "$x" "$y" click 1
+              sleep 4
+              donate="$RUNNER_TEMP/access-screens/donate.png"
+              import -window "$wid" "$donate"
+              tesseract "$donate" stdout > "$donate.txt" 2>/dev/null
+              cat "$donate.txt"
+              grep -Eiq 'One.time|One.off|Subscribe' "$donate.txt"
+            fi
+            kill "$launcher"
+            wait "$launcher" || true
+            launcher=
+            sleep 1
+          done
+          SMOKE
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: multiplayer-access-screens
+          path: ${{ runner.temp }}/access-screens
