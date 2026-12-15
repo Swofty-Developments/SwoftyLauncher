@@ -833,6 +833,12 @@ fn level(p: &Planned, cx: &Ctx, notes: &mut Vec<String>) -> Result<Option<Packag
             Some(levels) if !levels.add.is_empty() => cameras::Rule::Share,
             _ => cameras::Rule::Position,
         };
+        if rule == cameras::Rule::Share && p.track.cameras.is_none() {
+            notes.push(cameras::missing_note(&format!(
+                "{}: {}: track {}",
+                p.record.addon, p.record.file, p.record.key
+            )));
+        }
         bytes = cameras::place(&stock, &bytes, rule, file.as_ref())?;
     }
     if let Some(levels) = &p.track.levels {
