@@ -32,7 +32,7 @@ pub struct Report {
 pub fn of(game_dir: Option<&Path>) -> Option<Report> {
     let exe = native::exe(game_dir?);
     let support = build_support::check(&exe);
-    let installed = native::find_dist_for(None, Some(&exe)).is_some();
+    let installed = native::find_dist().is_some();
     let capabilities = LIVE
         .iter()
         .map(|name| {
