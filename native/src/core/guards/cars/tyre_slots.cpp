@@ -132,26 +132,28 @@ bool valid_model(uintptr_t tc, uintptr_t visual)
            mem::read(visual, compound) && mem::read(model_map + compound, model) && model < count;
 }
 
-bool repair(uintptr_t tc, const char *where, bool check_model = false)
+enum class Refit { ready, no_slot, no_model };
+
+Refit repair(uintptr_t tc, const char *where, bool check_model = false)
 {
     uint64_t count = 0;
     uintptr_t fitted = 0;
     uint32_t option = 0;
     if (!mem::object_like(tc) || !mem::read(tc + TC_COUNT, count) || !mem::read(tc + TC_FITTED, fitted) || !fitted ||
         !mem::read(fitted + FITTED_OPTION, option))
-        return !check_model;
+        return check_model ? Refit::no_slot : Refit::ready;
     ts::Slot slots[ts::CAPACITY] = {};
     uint64_t n = count <= ts::CAPACITY ? count : 0;
     for (uint64_t i = 0; i < n; i++) {
         uintptr_t s = tc + TC_SLOTS + i * SLOT_STRIDE;
         if (!mem::read(s, slots[i].option) || !mem::read(s + SLOT_PHYSICAL, slots[i].physical) ||
             !mem::read(s + SLOT_VISUAL, slots[i].visual))
-            return !check_model;
+            return check_model ? Refit::no_slot : Refit::ready;
     }
     auto p = ts::plan(slots, count, option);
     if (p.kind == ts::Kind::skip) {
         report(where, tc, option, slots, count, p);
-        return false;
+        return Refit::no_slot;
     }
     int visual_slot = p.kind == ts::Kind::keep ? p.index : p.donor;
     if (check_model && !valid_model(tc, slots[visual_slot].visual)) {
@@ -159,10 +161,10 @@ bool repair(uintptr_t tc, const char *where, bool check_model = false)
             swofty::log("[tyres] slot guard (pit compound change): vehicle %u's fitted option %u has no usable model; "
                         "visibility update skipped%s",
                         unsigned(vehicle_of(tc)), option, line.tail);
-        return false;
+        return Refit::no_model;
     }
     if (p.kind == ts::Kind::keep)
-        return true;
+        return Refit::ready;
     const ts::Slot &d = slots[p.donor];
     uintptr_t s = tc + TC_SLOTS + size_t(p.index) * SLOT_STRIDE;
     if (p.kind == ts::Kind::add)
@@ -174,18 +176,18 @@ bool repair(uintptr_t tc, const char *where, bool check_model = false)
         std::memcpy(reinterpret_cast<void *>(tc + TC_COUNT), &grown, sizeof grown);
     }
     report(where, tc, option, slots, count, p);
-    return true;
+    return Refit::ready;
 }
 
 void vis_lookup(SwoftyContext *c)
 {
-    if (!repair(c->r14, "set visibility"))
+    if (repair(c->r14, "set visibility") != Refit::ready)
         c->rip = vis_tail;
 }
 
 void wear_lookup(SwoftyContext *c)
 {
-    if (!repair(c->rsi, "wear factor"))
+    if (repair(c->rsi, "wear factor") != Refit::ready)
         c->rip = wear_return;
 }
 
@@ -200,9 +202,12 @@ bool current_class_table(uintptr_t tc)
 uint64_t pit_change(void *component, char pit_stop)
 {
     const auto tc = reinterpret_cast<uintptr_t>(component);
-    if (pit_stop || !current_class_table(tc) || repair(tc, "pit compound change", true))
+    if (pit_stop || !current_class_table(tc))
         return original_change(component, pit_stop);
-    if (runtime::core_mixins_active(MIXIN))
+    const auto refit = repair(tc, "pit compound change", true);
+    if (refit == Refit::ready)
+        return original_change(component, pit_stop);
+    if (refit == Refit::no_model && runtime::core_mixins_active(MIXIN))
         reinterpret_cast<WearFactor *>(pit_wear)(component, true, 0x101);
     return 0;
 }
