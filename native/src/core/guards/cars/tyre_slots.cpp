@@ -121,10 +121,9 @@ bool valid_model(uintptr_t tc, uintptr_t visual)
     uintptr_t compound_class = 0, model_map = 0;
     uint64_t count = 0;
     uint8_t compound = 0, model = 0;
-    return mem::read(tc + TC_MODEL_COUNT, count) && count <= MAX_MODELS &&
-           mem::read(tc + TC_CLASS, compound_class) && compound_class &&
-           mem::read(compound_class + CLASS_VISUAL_MODEL_MAP, model_map) && model_map && mem::read(visual, compound) &&
-           mem::read(model_map + compound, model) && model < count;
+    return mem::read(tc + TC_MODEL_COUNT, count) && count <= MAX_MODELS && mem::read(tc + TC_CLASS, compound_class) &&
+           compound_class && mem::read(compound_class + CLASS_VISUAL_MODEL_MAP, model_map) && model_map &&
+           mem::read(visual, compound) && mem::read(model_map + compound, model) && model < count;
 }
 
 bool repair(uintptr_t tc, const char *where, bool check_model = false)
@@ -152,7 +151,8 @@ bool repair(uintptr_t tc, const char *where, bool check_model = false)
     if (check_model && !valid_model(tc, slots[visual_slot].visual)) {
         if (auto line = logged.note())
             swofty::log("[tyres] slot guard (pit compound change): vehicle %u's fitted option %u has no usable model; "
-                        "visibility update skipped%s", unsigned(vehicle_of(tc)), option, line.tail);
+                        "visibility update skipped%s",
+                        unsigned(vehicle_of(tc)), option, line.tail);
         return false;
     }
     if (p.kind == ts::Kind::keep)
