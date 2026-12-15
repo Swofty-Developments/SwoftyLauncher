@@ -214,6 +214,10 @@ impl Launch for Play {
         play::tidy(root)
     }
 
+    fn fix_stuck_career(&self, root: &Path, game_dir: &Path) -> Option<String> {
+        seasons::start::release_newest(root, &saves::folder_for(Some(game_dir))?)
+    }
+
     fn careers_at_risk(&self, root: &Path) -> Vec<crate::games::CareerAtRisk> {
         play::careers_at_risk(root)
     }
