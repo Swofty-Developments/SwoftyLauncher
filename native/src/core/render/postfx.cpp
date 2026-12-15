@@ -413,8 +413,8 @@ void Pipeline::setup()
     if (GetEnvironmentVariableA("SWOFTY_POSTFX_ORDER", v, sizeof v) && v[0])
         placement.order_left = unsigned(std::strtoul(v, nullptr, 10));
     config.refresh_live();
-    const bool declared_spray = std::any_of(config.passes.begin(), config.passes.end(),
-                                            [](const auto &pass) { return pass.spray_exposure; });
+    const bool declared_spray =
+        std::any_of(config.passes.begin(), config.passes.end(), [](const auto &pass) { return pass.spray_exposure; });
     live_spray_readback::init(declared_spray);
     d3d12::on_setname(hook_setname);
     d3d12::on_barrier(hook_barrier);

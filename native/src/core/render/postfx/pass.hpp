@@ -19,8 +19,8 @@ namespace render::postfx {
 // t11 spray exposure, u0 its output (TABLE - 1).
 // DATA_MAX bytes of addon data at most a pass, DATA_ALIGN apart in a slot's upload buffer.
 inline constexpr UINT FRAMES = 8, MAX_PASSES = 64, CONSTANTS = CONSTANT_COUNT, BUDGET_FRAMES = 120, INPUTS = 8,
-                      DATA_AT = 2 + INPUTS, SPRAY_EXPOSURE_AT = DATA_AT + 1, TABLE = SPRAY_EXPOSURE_AT + 2,
-                      DATA_MAX = 64 * 1024, DATA_ALIGN = 256;
+                      DATA_AT = 2 + INPUTS, SPRAY_EXPOSURE_AT = DATA_AT + 1, TABLE = SPRAY_EXPOSURE_AT + 2, DATA_MAX = 64 * 1024,
+                      DATA_ALIGN = 256;
 inline constexpr UINT MIP_STEPS = 512;
 inline constexpr D3D12_RESOURCE_STATES HOME = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 inline constexpr D3D12_RESOURCE_STATES READ_STATES =

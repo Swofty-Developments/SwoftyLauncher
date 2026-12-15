@@ -436,8 +436,8 @@ bool PassRecorder::record(const Where &w, int k)
             }
             covered += spray != nullptr;
             if (++eligible == 120) {
-                swofty::log("[live-spray] release washout covered %u/%u frames (view %u serial %u)",
-                            covered, eligible, v.kind, v.serial);
+                swofty::log("[live-spray] release washout covered %u/%u frames (view %u serial %u)", covered, eligible, v.kind,
+                            v.serial);
                 eligible = covered = 0;
             }
         }
