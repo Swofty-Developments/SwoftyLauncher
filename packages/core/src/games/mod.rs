@@ -253,6 +253,12 @@ pub trait Launch: Sync {
         Err(crate::Error::Other("this game has no careers to move".into()))
     }
 
+    /// Before Play starts the game: repairs the newest save if it is a season career stuck at its first tutorial
+    /// dialog, after a backup, and says what it did.
+    fn fix_stuck_career(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
     /// The careers with rounds in a free stock slot that an addon on now has at an id of its own.
     fn careers_to_migrate(&self, _root: &Path) -> Vec<CareerMigration> {
         Vec::new()

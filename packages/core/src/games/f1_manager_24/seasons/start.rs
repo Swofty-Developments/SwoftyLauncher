@@ -180,7 +180,7 @@ pub fn release_backup(save: &Path) -> PathBuf {
     save.with_file_name(format!("{name}.swofty-pre-release"))
 }
 
-pub fn release(root: &Path, path: &Path) -> Result<Released> {
+pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
     let mut save = saves::read(path)?;
     let mut changed = false;
     let mut released = |bytes: &mut Vec<u8>| -> Result<()> {
@@ -188,7 +188,7 @@ pub fn release(root: &Path, path: &Path) -> Result<Released> {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::release_tutorial(&db.conn, false)? {
+        if shift::release_tutorial(&db.conn, fresh_only)? {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -216,7 +216,7 @@ pub fn release(root: &Path, path: &Path) -> Result<Released> {
     let check = || -> Result<()> {
         let back = saves::read(path)?;
         let db = Db::open(&back.db)?;
-        if shift::release_tutorial(&db.conn, false)? {
+        if shift::release_tutorial(&db.conn, fresh_only)? {
             return Err(Error::Other("the tutorial is still on after the repair".into()));
         }
         Ok(())
@@ -226,4 +226,19 @@ pub fn release(root: &Path, path: &Path) -> Result<Released> {
         changed: true,
         backup: Some(backup),
     })
+}
+
+pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
+    let newest = saves::list(saves_dir).into_iter().next()?;
+    let save = saves::read(&newest.path).ok()?;
+    if career_of(&save).ok()?.career == "stock" {
+        return None;
+    }
+    let released = release(root, &newest.path, true).ok()?;
+    let backup = released.backup?;
+    Some(format!(
+        "Turned off the first-time tutorial that was stuck in {}. The save before is {}.",
+        newest.name,
+        backup.display()
+    ))
 }
