@@ -394,6 +394,7 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
             .map_err(sql)?;
         }
     }
+    previous_season(conn, year)?;
     let made = day_expr("DayCreated", delta, yd);
     let completed = day_expr("DayCompleted", delta, yd);
     conn.execute_batch(&format!(
@@ -716,6 +717,31 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
     ))
     .map_err(sql)?;
     Ok(())
+}
+
+pub(super) fn previous_season(conn: &Connection, year: i64) -> Result<()> {
+    let before = year - 1;
+    conn.execute_batch(&format!(
+        "INSERT INTO main.Seasons (SeasonID) SELECT {before} \
+         WHERE NOT EXISTS (SELECT 1 FROM main.Seasons WHERE SeasonID = {before});\
+         INSERT INTO main.Parts_TeamHistory (SeasonID, TeamID, EngineManufacturer) \
+         SELECT {before}, TeamID, EngineManufacturer FROM main.Parts_TeamHistory c WHERE c.SeasonID = {year} \
+         AND NOT EXISTS (SELECT 1 FROM main.Parts_TeamHistory p WHERE p.SeasonID = {before} AND p.TeamID = c.TeamID);\
+         INSERT INTO main.Board_TeamRating (TeamID, SeasonID, PtsFromConstructorResults, PtsFromDriverResults, \
+         PtsFromSeasonsEntered, PtsFromChampionshipsWon, PtsFromNewTeamHype) \
+         SELECT TeamID, {before}, PtsFromConstructorResults, PtsFromDriverResults, PtsFromSeasonsEntered, \
+         PtsFromChampionshipsWon, PtsFromNewTeamHype FROM main.Board_TeamRating c WHERE c.SeasonID = {year} \
+         AND NOT EXISTS (SELECT 1 FROM main.Board_TeamRating p WHERE p.SeasonID = {before} AND p.TeamID = c.TeamID);\
+         INSERT INTO main.Board_Confidence (Season, Confidence) SELECT {before}, Confidence FROM main.Board_Confidence \
+         WHERE Season = {year} AND NOT EXISTS (SELECT 1 FROM main.Board_Confidence WHERE Season = {before});\
+         INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
+         SELECT {before}, TeamID, Points, Position, 0, 0, RaceFormula FROM main.Races_TeamStandings c WHERE c.SeasonID = {year} \
+         AND NOT EXISTS (SELECT 1 FROM main.Races_TeamStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);\
+         INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
+         SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} \
+         AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);"
+    ))
+    .map_err(sql)
 }
 
 const CALENDAR_DAYS: &str = "Staff_PitCrew_DevelopmentPlan";
