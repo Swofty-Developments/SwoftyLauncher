@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::dates;
 use super::routes::{Career, Place};
-use super::shift::{DAYS, NEVER_DAY, delta_table, drop_orphans, races, rewrite};
+use super::shift::{DAYS, NEVER_DAY, delta_table, drop_orphans, previous_season, races, rewrite};
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
 use crate::games::f1_manager_24::build::careers::stamp;
@@ -1164,6 +1164,30 @@ fn a_shift_to_2021_keeps_the_2020_race_and_its_results() {
     );
     assert_eq!(q(&c, "SELECT count(*) FROM Races_Results WHERE RaceID = 2"), 20);
     assert_eq!(q(&c, "SELECT count(*) FROM Races_QualifyingResults"), 2);
+}
+
+#[test]
+fn a_season_with_no_year_before_it_gets_the_rows_the_game_reads_for_the_previous_season() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Seasons (SeasonID INTEGER PRIMARY KEY NOT NULL, PrizePool INTEGER NOT NULL DEFAULT 5);\
+         CREATE TABLE Parts_TeamHistory (SeasonID INTEGER NOT NULL, TeamID INTEGER NOT NULL, EngineManufacturer INTEGER NOT NULL, PRIMARY KEY (SeasonID, TeamID));\
+         CREATE TABLE Board_TeamRating (TeamID INTEGER NOT NULL, SeasonID INTEGER NOT NULL, PtsFromConstructorResults INTEGER NOT NULL, \
+         PtsFromDriverResults INTEGER NOT NULL, PtsFromSeasonsEntered INTEGER NOT NULL, PtsFromChampionshipsWon INTEGER NOT NULL, \
+         PtsFromNewTeamHype INTEGER NOT NULL, PRIMARY KEY (TeamID, SeasonID));\
+         CREATE TABLE Board_Confidence (Season INTEGER PRIMARY KEY NOT NULL, Confidence INTEGER NOT NULL);\
+         INSERT INTO Seasons (SeasonID) VALUES (2020);\
+         INSERT INTO Parts_TeamHistory VALUES (2020, 1, 1), (2020, 2, 2);\
+         INSERT INTO Board_TeamRating VALUES (1, 2020, 654, 59, 25, 101, 0), (2, 2020, 598, 14, 19, 81, 0);\
+         INSERT INTO Board_Confidence VALUES (2020, 50);",
+    )
+    .unwrap();
+    previous_season(&c, 2020).unwrap();
+    previous_season(&c, 2020).unwrap();
+    assert_eq!(q(&c, "SELECT count(*) FROM Seasons WHERE SeasonID = 2019"), 1);
+    assert_eq!(q(&c, "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE SeasonID = 2019 AND TeamID = 2"), 2);
+    assert_eq!(q(&c, "SELECT count(*) FROM Board_TeamRating WHERE SeasonID = 2019"), 2);
+    assert_eq!(q(&c, "SELECT Confidence FROM Board_Confidence WHERE Season = 2019"), 50);
 }
 
 #[test]
