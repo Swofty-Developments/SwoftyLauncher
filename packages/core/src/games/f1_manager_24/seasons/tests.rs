@@ -1071,5 +1071,5 @@ fn the_never_sentinel_in_a_day_column_is_not_shifted() {
     assert_eq!(rows[2], 45354 - 1463);
     assert_ne!(rows[3], 45361);
     assert_eq!(rows[4], 0);
-    assert!(NEVER_DAY > 45657 + 365 * 100);
+    const { assert!(NEVER_DAY > 45657 + 365 * 100) };
 }
