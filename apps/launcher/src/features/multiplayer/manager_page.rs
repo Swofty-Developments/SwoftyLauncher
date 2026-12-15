@@ -196,10 +196,6 @@ impl Shell {
     fn manager_body(&mut self, room: Option<&Room>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let running = self.manager_running();
-        let running_note = match room.is_some() {
-            true => tr("F1 Manager 2024 is running. Keep it open: the room plays live in your game."),
-            false => tr("F1 Manager 2024 is running. Close it to create or join a room."),
-        };
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
         let content = self.layout.content_width - self.room_chat_column_width();
@@ -216,8 +212,13 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .gap(px(20.))
-            .when(running, |d| {
-                d.child(Callout::info(running_note).icon(IconName::Gamepad2))
+            .when(running && room.is_none(), |d| {
+                d.child(
+                    Callout::info(tr(
+                        "F1 Manager 2024 is running. Close it to create or join a room.",
+                    ))
+                    .icon(IconName::Gamepad2),
+                )
             })
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))

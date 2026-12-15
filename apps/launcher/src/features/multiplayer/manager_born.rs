@@ -203,6 +203,11 @@ impl Shell {
         {
             return;
         }
+        if let Some(why) = self.manager_live_refusal() {
+            self.manager.error = Some(why);
+            cx.notify();
+            return;
+        }
         let first = self.manager.first.read(cx).value().to_string();
         let last = self.manager.last.read(cx).value().to_string();
         let name = self.manager.room_name.read(cx).value().trim().to_owned();

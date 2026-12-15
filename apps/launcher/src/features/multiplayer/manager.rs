@@ -320,6 +320,11 @@ impl Shell {
             .map(|c| c.dir.clone())
     }
 
+    /// Why this computer's game can't manage a team in a live room, from its live-ready check.
+    pub(crate) fn manager_live_refusal(&self) -> Option<String> {
+        mp::report::of(self.manager_copy().as_deref()).and_then(|r| r.refusal())
+    }
+
     pub(crate) fn manager_access(&self) -> Access {
         let allowed = self.account.session.as_ref().and_then(|s| s.allowed_in(GAME));
         access(self.signed_in(), allowed)
@@ -726,6 +731,11 @@ impl Shell {
             (false, Some(team)) => Some(*team),
             (false, None) => return,
         };
+        if let Some(why) = team.and(self.manager_live_refusal()) {
+            self.manager.error = Some(why);
+            cx.notify();
+            return;
+        }
         let code = look.code.clone();
         let handle = window.window_handle();
         self.manager_run(
@@ -896,10 +906,10 @@ impl Shell {
         );
     }
 
-    /// Whether a start of F1 Manager 2024 is the room's: this launcher is in a room and its watcher runs.
+    /// Whether a start of F1 Manager 2024 is the room's: a new career waits for its game, or this launcher is in a
+    /// room.
     pub(crate) fn manager_starting(&self) -> bool {
-        self.manager.pending.is_some()
-            || (self.manager.watching.is_some() && self.manager.view.room.is_some())
+        self.manager.pending.is_some() || self.manager.view.room.is_some()
     }
 
     /// The game started for the room: the module keeps the session and the bridge until it closes.
@@ -956,6 +966,12 @@ pub(crate) fn before_start(
         for line in mp::play_room_set(root, &set, swofty_core::catalog::now_secs())? {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
+    }
+    if let (Some(c), Some(t)) = (client.as_ref(), token)
+        && c.room().is_some()
+    {
+        c.live_start(t, &Here::read(root, &saves_folder()?, Some(copy)))
+            .map_err(|e| sentence(&e))?;
     }
     if let (Some(c), Some(i)) = (client.as_ref(), intent) {
         let token = token.ok_or_else(|| tr("Sign in to play multiplayer.").to_owned())?;
