@@ -40,7 +40,7 @@ jobs:
           for game in f1_25 f1_manager_24; do
             export SWOFTY_DATA_DIR="$RUNNER_TEMP/access-$game"
             mkdir -p "$SWOFTY_DATA_DIR/multiplayer"
-            printf '{"onboarding":2,"game":"%s","ui_scale":100}\n' "$game" > "$SWOFTY_DATA_DIR/config.json"
+            printf '{"onboarding":2,"game":"%s","ui_scale":100,"tours_seen":["game-picker"]}\n' "$game" > "$SWOFTY_DATA_DIR/config.json"
             printf '%s\n' '{"token":"visual-test","name":"Visual test","id":"1","allowed":false,"coop":false,"allowed_games":{"f1_manager_24":false,"f1_25":false}}' > "$SWOFTY_DATA_DIR/multiplayer/session.json"
             if [ "$game" = f1_25 ]; then export SWOFTY_LAUNCHER_OPEN_PAGE=coop; else export SWOFTY_LAUNCHER_OPEN_PAGE=multiplayer; fi
             target/debug/swofty-launcher > "$RUNNER_TEMP/access-screens/$game.log" 2>&1 &
