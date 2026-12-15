@@ -1,6 +1,6 @@
 use crate::ui::scale::{Hit, fixed};
 use crate::ui::theme::Palette;
-use crate::ui::{logo, wordmark};
+use crate::ui::{logo, wordmark, wordmark_on_light};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -60,12 +60,7 @@ impl Shell {
             .child(logo(42.))
             .when(step.wordmark(), |d| {
                 d.child(if p.chrome.l > 0.5 {
-                    h_flex()
-                        .w(fixed(84.))
-                        .justify_center()
-                        .bg(Palette::dark().chrome)
-                        .rounded(fixed(5.))
-                        .child(wordmark(76.))
+                    wordmark_on_light(84.)
                 } else {
                     wordmark(84.)
                 })
