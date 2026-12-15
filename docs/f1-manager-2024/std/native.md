@@ -20,6 +20,7 @@ An addon lists the capabilities it uses in `swofty.json`:
 |---|---|
 | [`track.slots`](#track-slots) | Adds track ids past the game's own, for tracks with an id of their own |
 | `track.ai_base` | Has the game's AI read a base track's tables for a track with an id of its own. Armed whenever `track.slots` adds a track |
+| `track.guard` | Keeps the game from closing at startup when a track on the calendar has no data. Armed by Play on every modded copy, whether or not an addon asks for it |
 | [`career.looks`](/f1-manager-2024/registries/car-look) | Sets a car look on the game's objects |
 | `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team |
 
@@ -62,13 +63,17 @@ Swofty Std native writes `native.log` in the launcher's session folder for a sta
 
 | Build | Available |
 |---|---|
-| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard` |
-| Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard` |
-| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard` |
+| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
+| Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
+| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
 
 Steam 1.11.0 and Epic 1.11.0 have every capability, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
 
 <!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, the foreign version.dll line), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
+
+## track.guard
+
+The game builds a circuit page for every track on the calendar when a career loads, and reads the track's data entry without checking that it exists. A calendar track the game has no entry for (a track mod switched off while the save still races it, or an edited calendar) therefore closed the game right after the Frontier screen. `track.guard` catches that one failed read and lets the game carry on with a blank entry, so the career loads and the circuit page shows default tyre compounds. It patches nothing in the game and needs no running game, so Play arms it by itself for every copy it places files into. On an exe Swofty Std native doesn't know, the guard is not placed and Play warns.
 
 ## track.slots
 

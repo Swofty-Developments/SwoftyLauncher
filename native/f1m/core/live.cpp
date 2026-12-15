@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdio>
 #include <cstring>
 
 #include <swofty/json.hpp>
@@ -27,6 +28,8 @@ constexpr int64_t STATE_POLL_MS = 500;
 // race.pose at most 30 times a second.
 constexpr int64_t POSE_INTERVAL_MS = 33;
 constexpr int64_t SAVE_TIMEOUT_MS = 60000, LOAD_TIMEOUT_MS = 180000, SLOT_POLL_MS = 250;
+
+constexpr uint32_t TRACK_GUARD_LOGGED = 4;
 
 int64_t now_ms()
 {
@@ -59,6 +62,7 @@ const std::vector<Need> &needs()
         {Hook::ai_setup, "race.ai_setup", {"track.ai_base"}},
         {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
         {Hook::team_row_copy, "career.guard.team_row_copy", {"career.guard"}},
+        {Hook::track_guard, "track.guard.circuit_info", {"track.guard"}},
     };
     return list;
 }
@@ -100,6 +104,8 @@ const char *hook_name(Hook h)
         return "GetTeamData's team data build";
     case Hook::team_row_copy:
         return "the team row getter's copy";
+    case Hook::track_guard:
+        return "the circuit info builder's TrackDataMap load";
     }
     return "?";
 }
@@ -118,9 +124,9 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     for (const auto &n : needs()) {
         std::vector<std::string> caps;
         for (const auto &[name, s] : table.all())
-            if (n.caps.empty() ? !loader_applied(name) : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) {
-                                                             return name == c;
-                                                         }) != n.caps.end())
+            if (n.caps.empty() ? !standalone(name) : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) {
+                                                         return name == c;
+                                                     }) != n.caps.end())
                 caps.push_back(name);
         bool wanted = false;
         for (const auto &c : caps)
@@ -425,6 +431,18 @@ Status Live::gate_release(bool disarm, std::string_view why, Done done)
         o["held"] = gate_held_.load();
         done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     });
+}
+
+void Live::on_track_guard(uintptr_t site)
+{
+    uint32_t n = ++guard_repairs_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
+    log_("track.guard: the circuit info builder at " + std::string(at) +
+         " found no TrackDataMap entry for a track of the calendar; a default entry stands in" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
 void Live::set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases)
