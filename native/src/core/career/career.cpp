@@ -287,7 +287,7 @@ void on_flow(SwoftyContext *c)
     runtime::session_host_flow(hash, to);
     runtime::entitlements_flow(hash, to);
     runtime::testagent_flow(name, to);
-    frontend::view::flow(hash, to);
+    frontend::view::flow(hash, to, c->rcx);
     if (known) {
         runtime::era_session_trace(known, int(to));
         runtime::era_session_unloaded(known, int(to));
