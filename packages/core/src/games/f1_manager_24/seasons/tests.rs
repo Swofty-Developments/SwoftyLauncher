@@ -1185,9 +1185,21 @@ fn a_season_with_no_year_before_it_gets_the_rows_the_game_reads_for_the_previous
     previous_season(&c, 2020).unwrap();
     previous_season(&c, 2020).unwrap();
     assert_eq!(q(&c, "SELECT count(*) FROM Seasons WHERE SeasonID = 2019"), 1);
-    assert_eq!(q(&c, "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE SeasonID = 2019 AND TeamID = 2"), 2);
-    assert_eq!(q(&c, "SELECT count(*) FROM Board_TeamRating WHERE SeasonID = 2019"), 2);
-    assert_eq!(q(&c, "SELECT Confidence FROM Board_Confidence WHERE Season = 2019"), 50);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE SeasonID = 2019 AND TeamID = 2"
+        ),
+        2
+    );
+    assert_eq!(
+        q(&c, "SELECT count(*) FROM Board_TeamRating WHERE SeasonID = 2019"),
+        2
+    );
+    assert_eq!(
+        q(&c, "SELECT Confidence FROM Board_Confidence WHERE Season = 2019"),
+        50
+    );
 }
 
 #[test]
