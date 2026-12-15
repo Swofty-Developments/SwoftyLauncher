@@ -733,7 +733,13 @@ pub(super) fn previous_season(conn: &Connection, year: i64) -> Result<()> {
          PtsFromChampionshipsWon, PtsFromNewTeamHype FROM main.Board_TeamRating c WHERE c.SeasonID = {year} \
          AND NOT EXISTS (SELECT 1 FROM main.Board_TeamRating p WHERE p.SeasonID = {before} AND p.TeamID = c.TeamID);\
          INSERT INTO main.Board_Confidence (Season, Confidence) SELECT {before}, Confidence FROM main.Board_Confidence \
-         WHERE Season = {year} AND NOT EXISTS (SELECT 1 FROM main.Board_Confidence WHERE Season = {before});"
+         WHERE Season = {year} AND NOT EXISTS (SELECT 1 FROM main.Board_Confidence WHERE Season = {before});\
+         INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
+         SELECT {before}, TeamID, Points, Position, 0, 0, RaceFormula FROM main.Races_TeamStandings c WHERE c.SeasonID = {year} \
+         AND NOT EXISTS (SELECT 1 FROM main.Races_TeamStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);\
+         INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
+         SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} \
+         AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);"
     ))
     .map_err(sql)
 }

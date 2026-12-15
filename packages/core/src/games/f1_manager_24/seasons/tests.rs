@@ -1239,6 +1239,12 @@ fn a_season_with_no_year_before_it_gets_the_rows_the_game_reads_for_the_previous
          PtsFromDriverResults INTEGER NOT NULL, PtsFromSeasonsEntered INTEGER NOT NULL, PtsFromChampionshipsWon INTEGER NOT NULL, \
          PtsFromNewTeamHype INTEGER NOT NULL, PRIMARY KEY (TeamID, SeasonID));\
          CREATE TABLE Board_Confidence (Season INTEGER PRIMARY KEY NOT NULL, Confidence INTEGER NOT NULL);\
+         CREATE TABLE Races_TeamStandings (SeasonID INTEGER NOT NULL, TeamID INTEGER NOT NULL, Points INTEGER NOT NULL, Position INTEGER NOT NULL, \
+         LastPointsChange INTEGER NOT NULL, LastPositionChange INTEGER NOT NULL, RaceFormula INTEGER NOT NULL, PRIMARY KEY (SeasonID, TeamID, RaceFormula));\
+         CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER NOT NULL, Points INTEGER NOT NULL, Position INTEGER NOT NULL, \
+         LastPointsChange INTEGER NOT NULL, LastPositionChange INTEGER NOT NULL, RaceFormula INTEGER NOT NULL, PRIMARY KEY (SeasonID, DriverID, RaceFormula));\
+         INSERT INTO Races_TeamStandings VALUES (2020, 1, 0, 2, 0, 0, 1), (2020, 2, 0, 1, 0, 0, 1);\
+         INSERT INTO Races_DriverStandings VALUES (2020, 7, 0, 1, 0, 0, 1), (2020, 8, 0, 2, 0, 0, 1), (2020, 9, 0, 3, 0, 0, 2);\
          INSERT INTO Seasons (SeasonID) VALUES (2020);\
          INSERT INTO Parts_TeamHistory VALUES (2020, 1, 1), (2020, 2, 2);\
          INSERT INTO Board_TeamRating VALUES (1, 2020, 654, 59, 25, 101, 0), (2, 2020, 598, 14, 19, 81, 0);\
@@ -1262,6 +1268,27 @@ fn a_season_with_no_year_before_it_gets_the_rows_the_game_reads_for_the_previous
     assert_eq!(
         q(&c, "SELECT Confidence FROM Board_Confidence WHERE Season = 2019"),
         50
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT Position FROM Races_TeamStandings WHERE SeasonID = 2019 AND TeamID = 2"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_DriverStandings WHERE SeasonID = 2019"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2020"
+        ),
+        2
     );
 }
 
