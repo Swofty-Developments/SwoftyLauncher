@@ -18,7 +18,7 @@ pub const BUILDS: &[KnownBuild] = &[
         version: "1.11.0",
         size: 440031232,
         pe_timestamp: 1739472822,
-        capabilities: &["game", "career.humans", "career.looks", "track.slots", "track.ai_base"],
+        capabilities: &["game", "career.live", "career.humans", "career.looks", "career.flow", "race.read", "race.control", "race.puppet", "track.slots", "track.ai_base"],
     },
     KnownBuild {
         sha256: "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356",

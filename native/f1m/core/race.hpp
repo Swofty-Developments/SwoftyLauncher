@@ -19,7 +19,7 @@ namespace f1m {
 
 namespace sim {
 // URaceSimManager.
-inline constexpr uintptr_t OBJECT_SIZE = 0xa132f0;
+inline constexpr uintptr_t OBJECT_SIZE = 0xa132e0;
 inline constexpr uintptr_t SESSION = 0x1b0, FLAGS = 0x24c, DRIVER_COMMANDS = 0x770, CARS = 0x95bc00, PLAYER_TEAM = 0x99aca8,
                            SECOND = 0x99af1c, SESSION_TYPE = 0xa045c0;
 // The sim clock in seconds (float), which CarActor_UpdateCarData and the pit-request handler read.
