@@ -2866,3 +2866,19 @@ fn a_later_save_can_mirror_strategies_after_losing_the_stock_season() {
         vec![17, 42]
     );
 }
+
+#[test]
+fn every_own_track_id_a_career_database_has_in_any_table_is_referenced() {
+    let c = rusqlite::Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, TrackID INTEGER, State INTEGER);\
+         CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, Disabled INTEGER);\
+         CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY);\
+         CREATE TABLE Other (X INTEGER);\
+         INSERT INTO Races VALUES (1, 2, 2), (2, 36, 2), (3, 28, 0), (4, 44, 0), (5, 900, 0);\
+         INSERT INTO Races_Templates VALUES (2, 0), (39, 1);\
+         INSERT INTO Races_Tracks VALUES (2), (28), (35), (36);",
+    )
+    .unwrap();
+    assert_eq!(careers::referenced(&c).unwrap(), vec![35, 36, 39, 44]);
+}
