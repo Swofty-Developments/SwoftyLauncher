@@ -786,8 +786,8 @@ void watch()
 bool runtime::speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver)
 {
     namespace st = subtitles;
-    if (!armed.load() || !speech_changes_supported() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW", true) ||
-        text.empty() || !ms)
+    if (!armed.load() || !speech_changes_supported() || !st::env_on(st::show_on, "SWOFTY_SUBTITLE_SHOW", true) || text.empty() ||
+        !ms)
         return false;
     uintptr_t vm = st::model.load();
     st::Show show = st::original.load();
