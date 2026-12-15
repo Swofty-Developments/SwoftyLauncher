@@ -89,9 +89,7 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx))),
                 )
                 .into_any_element(),
-            Access::Denied => EmptyState::new(IconName::Lock, tr("No multiplayer access"))
-                .body(self.manager_denied())
-                .into_any_element(),
+            Access::Denied => return self.multiplayer_access_page(p, cx),
             Access::Open => self.manager_body(room.as_ref(), p, cx),
         };
         let chat = self.room_chat_rail(p, cx).map(|(panel, drawer)| match drawer {
