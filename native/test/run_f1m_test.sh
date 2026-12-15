@@ -30,3 +30,4 @@ python3 f1m/tools/test_builds.py
 "$OUT/f1m_live_test"
 "$OUT/f1m_looks_test"
 "$OUT/f1m_guard_test"
+"$OUT/f1m_crash_test"

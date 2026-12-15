@@ -5,11 +5,14 @@
 
 #include <swofty/json.hpp>
 
+#include "crash.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "paths.hpp"
 #include "queue.hpp"
 #include "ws.hpp"
+
+#include "../common/sha256.h"
 
 namespace f1m {
 
@@ -144,6 +147,28 @@ int Core::start(const Env &env)
             added += (added.empty() ? "" : ", ") + t.name + "=" + std::to_string(t.id);
         log().line("track.slots (the loader, before the game started): %s%s%s", env.track_slots->c_str(),
                    added.empty() ? "" : "; ERaceTrack gained ", added.c_str());
+    }
+
+    crash::reset();
+    auto &cc = crash::context();
+    crash::set_text(cc.build, sizeof cc.build, known ? known->name : "unknown");
+    crash::set_text(cc.exe_sha, sizeof cc.exe_sha, sha_.substr(0, 16).c_str());
+    std::string caps_text, slots_text;
+    for (const auto &c : arm_.capabilities)
+        caps_text += (caps_text.empty() ? "" : ",") + c;
+    for (const auto &t : env.track_slot_list)
+        slots_text += (slots_text.empty() ? "" : ",") + t.name + "=" + std::to_string(t.id);
+    crash::set_text(cc.caps, sizeof cc.caps, caps_text.c_str());
+    crash::set_text(cc.slots, sizeof cc.slots, slots_text.c_str());
+    {
+        SwoftySha256 h;
+        swofty_sha256_init(&h);
+        std::string armed = arm_text ? *arm_text : std::string();
+        swofty_sha256_update(&h, armed.data(), armed.size());
+        char hex[65];
+        swofty_sha256_hex(&h, hex);
+        hex[16] = 0;
+        crash::set_text(cc.arm_hash, sizeof cc.arm_hash, arm_text ? hex : "");
     }
 
     TableInputs in;

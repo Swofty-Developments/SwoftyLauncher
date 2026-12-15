@@ -16,6 +16,7 @@
 #include "../common/boot.h"
 #include "conflicts.hpp"
 #include "core.hpp"
+#include "crash.hpp"
 #include "guard.hpp"
 #include "live.hpp"
 #include "log.hpp"
@@ -23,26 +24,30 @@
 
 namespace {
 
+template <class F> bool guarded(F body)
+{
+    uint32_t thread = GetCurrentThreadId();
+    f1m::crash::guard_enter(thread);
+    bool ok = true;
+    __try {
+        body();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    f1m::crash::guard_exit(thread);
+    return ok;
+}
+
 bool guarded_copy(void *to, const void *from, size_t n)
 {
-    __try {
-        std::memcpy(to, from, n);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { std::memcpy(to, from, n); });
 }
 
 using GameFn = uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 
 bool guarded_call(GameFn fn, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a, b, c, d);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a, b, c, d); });
 }
 
 using GameFloatFn = uintptr_t (*)(uintptr_t, float);
@@ -51,41 +56,23 @@ using Game6Fn = uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintpt
 
 bool guarded_call_float3(GameFloat3Fn fn, uintptr_t a, uintptr_t b, float x, uintptr_t d, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a, b, x, d);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a, b, x, d); });
 }
 
 bool guarded_call6(Game6Fn fn, const uintptr_t *a, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a[0], a[1], a[2], a[3], a[4], a[5]);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a[0], a[1], a[2], a[3], a[4], a[5]); });
 }
 
 bool guarded_call_float(GameFloatFn fn, uintptr_t a, float x, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a, x);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a, x); });
 }
 
 bool guarded_try_lock(LPCRITICAL_SECTION cs)
 {
-    __try {
-        return TryEnterCriticalSection(cs) != 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    bool got = false;
+    return guarded([&] { got = TryEnterCriticalSection(cs) != 0; }) && got;
 }
 
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
@@ -96,6 +83,7 @@ uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_cop
 uintptr_t engine_tick(void *engine, float delta, bool idle)
 {
     auto r = g_engine_tick.call<uintptr_t>(engine, delta, idle);
+    f1m::crash::note_tick();
     f1m::live().on_engine_tick();
     return r;
 }
@@ -390,19 +378,27 @@ using PluginUnload = void (*)();
 
 int guarded_load(PluginLoad load, const SwoftyF1mHost *host, DWORD *fault)
 {
+    uint32_t thread = GetCurrentThreadId();
+    f1m::crash::guard_enter(thread);
+    int rc = -1;
     __try {
-        return load(host);
+        rc = load(host);
     } __except (*fault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
-        return -1;
+        rc = -1;
     }
+    f1m::crash::guard_exit(thread);
+    return rc;
 }
 
 void guarded_unload(PluginUnload unload, DWORD *fault)
 {
+    uint32_t thread = GetCurrentThreadId();
+    f1m::crash::guard_enter(thread);
     __try {
         unload();
     } __except (*fault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
     }
+    f1m::crash::guard_exit(thread);
 }
 
 } // namespace
@@ -435,7 +431,19 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     for (int32_t i = 0; boot->track_slot_list && i < boot->track_slot_count; i++)
         env.track_slot_list.push_back(
             {boot->track_slot_list[i].name ? boot->track_slot_list[i].name : "", boot->track_slot_list[i].id});
-    return f1m::core().start(env);
+    int started = f1m::core().start(env);
+    if (!env.saved_dir.empty()) {
+        auto dir = env.saved_dir / L"Swofty";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        auto file = (dir / L"crash-context.log").wstring();
+        auto previous = (dir / L"crash-context.1.log").wstring();
+        if (f1m::crash::install(file.c_str(), previous.c_str()))
+            f1m::log().line("crash context: on (%s)", f1m::utf8(dir / L"crash-context.log").c_str());
+        else
+            f1m::log().line("crash context: off (the file or the exception filter did not go in)");
+    }
+    return started;
 }
 
 SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)
