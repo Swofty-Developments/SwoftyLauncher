@@ -118,6 +118,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) error: Option<String>,
     pub(crate) dialog: Option<Dialog>,
     pub(crate) pending: Option<Pending>,
+    /// The window that starts the game again for the room once the game that made its career has closed.
+    pub(crate) relaunch: Option<AnyWindowHandle>,
     pub(crate) first: Entity<InputState>,
     pub(crate) last: Entity<InputState>,
     pub(crate) room_name: Entity<InputState>,
@@ -152,6 +154,7 @@ impl ManagerRooms {
             error: None,
             dialog: None,
             pending: None,
+            relaunch: None,
             first: cx.new(|cx| InputState::new(window, cx).placeholder(tr("First name"))),
             last: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Last name"))),
             room_name: cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name (optional)"))),
@@ -921,13 +924,25 @@ impl Shell {
     /// room's slot and is synced, and the player's own autosave comes back, off the UI thread.
     pub(crate) fn manager_game_closed(&mut self, cx: &mut Context<Self>) {
         self.manager_born_closed(cx);
+        let relaunch = self.manager.relaunch.take();
         if !std::mem::take(&mut self.manager.playing) {
             return;
         }
         let root = self.store.root.clone();
-        cx.background_executor()
-            .spawn(async move { session_over(&root) })
-            .detach();
+        let over = cx.background_executor().spawn(async move { session_over(&root) });
+        let Some(handle) = relaunch else {
+            over.detach();
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            over.await;
+            handle
+                .update(cx, |_, window, cx| {
+                    this.update(cx, |s, cx| s.manager_play_room(window, cx)).ok();
+                })
+                .ok();
+        })
+        .detach();
     }
 }
 

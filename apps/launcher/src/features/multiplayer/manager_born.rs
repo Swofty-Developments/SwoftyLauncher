@@ -138,6 +138,8 @@ pub(crate) struct Pending {
     pub(crate) listed: bool,
     pub(crate) began: Instant,
     pub(crate) polling: bool,
+    /// The window the create ran in, which starts the game again for the room once the career is made.
+    pub(crate) window: AnyWindowHandle,
 }
 
 /// The game's slot name (`save8`) as a file in the saves folder.
@@ -237,6 +239,7 @@ impl Shell {
             listed: c.public,
             began: Instant::now(),
             polling: false,
+            window: window.window_handle(),
         });
         self.manager.dialog = None;
         self.manager.error = None;
@@ -258,11 +261,11 @@ impl Shell {
             .games
             .side_of(swofty_core::game::GameId::F1Manager24)
             .is_some_and(|s| s.starting);
-        let Some((began, polling, name, listed)) = self
+        let Some((began, polling, name, listed, window)) = self
             .manager
             .pending
             .as_ref()
-            .map(|p| (p.began, p.polling, p.name.clone(), p.listed))
+            .map(|p| (p.began, p.polling, p.name.clone(), p.listed, p.window))
         else {
             return;
         };
@@ -330,8 +333,13 @@ impl Shell {
                     }
                     Ok(Some(Ok(room))) => {
                         this.manager.pending = None;
+                        this.manager.relaunch = Some(window);
+                        this.stop_side(cx);
                         post(
-                            Notification::success(trf!("Room {code} is open.", code = room.code)),
+                            Notification::success(trf!(
+                                "Room {code} is open. F1 Manager 2024 restarts to play the room live.",
+                                code = room.code
+                            )),
                             cx,
                         );
                     }

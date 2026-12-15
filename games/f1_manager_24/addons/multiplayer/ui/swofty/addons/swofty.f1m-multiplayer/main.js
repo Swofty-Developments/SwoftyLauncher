@@ -1150,7 +1150,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
 
     function liveBlock(h, c, room, live) {
         if (live.phase !== 2)
-            return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, "Starting the room's live game..."));
+            return h("div", { className: "f1m-mp-live" }, h("div", { className: "f1m-mp-status" }, notLiveLine(live)));
         var me = c.me();
         var paused = live.paused ? h("div", { className: "f1m-mp-banner f1m-mp-banner-wait" },
             h("div", { className: "f1m-mp-status" }, "Paused: " + (live.paused.name || nameOf(live, live.paused.member)) + "'s game lacks " +
@@ -1224,12 +1224,22 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return MultiplayerPage;
     }
 
+    function notLiveLine(live) {
+        var stuck = (live.notices || []).filter(function (n) { return n && n.kind === "stuck" && n.why; })[0];
+        var why = stuck ? " (" + stuck.why + ")" : "";
+        if (live.role === "host")
+            return "Your game isn't playing the room live yet" + why + ". Close the game and press Play on the room page.";
+        return "Waiting for the host's game to play the room live" + why + ". Continue waits until it does.";
+    }
+
     function stripText(c) {
         var live = c.live();
         if (!live)
             return null;
         if (live.host_left)
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
+        if (live.phase !== 2)
+            return { text: notLiveLine(live), kind: "host" };
         var fresh = c.fresh();
         if (fresh.length)
             return { text: fresh[0].text, kind: fresh[0].kind };
@@ -1504,6 +1514,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         chatPollMs: chatPollMs,
         chatEscapeGuard: chatEscapeGuard,
         isEscape: isEscape,
+        notLiveLine: notLiveLine,
         chatSend: chatSend,
         seasonsApi: seasonsApi,
         MultiplayerPage: function (props) {
