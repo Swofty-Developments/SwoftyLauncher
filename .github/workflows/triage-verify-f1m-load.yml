@@ -13,4 +13,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Compare failures against the same main revision
+        run: |
+          git fetch --depth=1 origin 419150adacfdb2396b42848d58776cf35c70644b
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          (cd "$RUNNER_TEMP/base" && node --test games/f1_manager_24/tests/*.test.cjs) || true
       - run: node --test games/f1_manager_24/tests/*.test.cjs
