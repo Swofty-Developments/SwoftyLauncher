@@ -408,9 +408,9 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
          INSERT INTO Staff_PerformanceStats_StartOfMonth (StaffID, StatID, Val) SELECT StaffID, StatID, Val FROM Staff_PerformanceStats;"
     ))
     .map_err(sql)?;
-    drop_orphans(conn, "Seasons", "SeasonID")?;
     deadlines(conn, year, delta, yd)?;
     testing_deadlines(conn, year, w1)?;
+    drop_orphans(conn, "Seasons", "SeasonID")?;
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
          INSERT INTO {MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER} WHERE Key <> 'created';"
