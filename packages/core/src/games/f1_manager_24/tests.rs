@@ -297,6 +297,32 @@ fn wanted(t: &Tree, name: &str, bytes: &[u8]) -> applied::Wanted {
 }
 
 #[test]
+fn a_rebuild_under_renamed_sets_takes_the_old_names_out() {
+    let t = Tree::new("rename");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let old = vec![
+        wanted(&t, "zzzz_swofty_2_x_P.pak", b"old"),
+        wanted(&t, "zzzz_swofty_3_y_1_P.pak", b"old y"),
+    ];
+    applied::apply(&store, &game, &mods, &old, "before").unwrap();
+    assert!(mods.join("zzzz_swofty_2_x_P.pak").is_file());
+    let new = vec![
+        wanted(&t, "zzzz_swofty_002_x_P.pak", b"old"),
+        wanted(&t, "zzzz_swofty_003_y_001_P.pak", b"old y"),
+    ];
+    applied::apply(&store, &game, &mods, &new, "after").unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(&mods)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["zzzz_swofty_002_x_P.pak", "zzzz_swofty_003_y_001_P.pak"]);
+}
+
+#[test]
 fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
     let t = Tree::new("apply");
     let store = addons::Store::new(&t.0.join("data"));
