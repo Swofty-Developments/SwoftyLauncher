@@ -21,14 +21,34 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Add-Type -TypeDefinition @'
           using System;
+          using System.Collections.Generic;
           using System.Runtime.InteropServices;
+          using System.Text;
           public static class SmokeWindow {
-              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-              public static extern IntPtr FindWindow(string className, string title);
+              private delegate bool Enumerator(IntPtr window, IntPtr state);
               [DllImport("user32.dll")]
-              public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+              private static extern bool EnumWindows(Enumerator callback, IntPtr state);
+              [DllImport("user32.dll")]
+              private static extern bool IsWindowVisible(IntPtr window);
+              [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+              private static extern int GetWindowText(IntPtr window, StringBuilder text, int capacity);
+              [DllImport("user32.dll")]
+              private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
               [DllImport("user32.dll")]
               public static extern bool PostMessageW(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
+              public static Dictionary<IntPtr, string> VisibleWindows(uint processId) {
+                  var found = new Dictionary<IntPtr, string>();
+                  EnumWindows((window, state) => {
+                      GetWindowThreadProcessId(window, out uint owner);
+                      if (owner == processId && IsWindowVisible(window)) {
+                          var title = new StringBuilder(256);
+                          GetWindowText(window, title, title.Capacity);
+                          found.Add(window, title.ToString());
+                      }
+                      return true;
+                  }, IntPtr.Zero);
+                  return found;
+              }
           }
           '@
           $env:SWOFTY_DATA_DIR = Join-Path $env:RUNNER_TEMP 'swofty-gpui-smoke'
@@ -40,15 +60,14 @@ jobs:
           function Find-LauncherWindow($appProcess, $title) {
               for ($i = 0; $i -lt 60; $i++) {
                   if ($appProcess.HasExited) { throw "Launcher exited before showing $title" }
-                  $window = [SmokeWindow]::FindWindow($null, $title)
-                  if ($window -ne [IntPtr]::Zero) {
-                      [uint32]$actualOwner = 0
-                      [void][SmokeWindow]::GetWindowThreadProcessId($window, [ref]$actualOwner)
-                      if ($actualOwner -eq $appProcess.Id) { return $window }
+                  $windows = [SmokeWindow]::VisibleWindows([uint32]$appProcess.Id)
+                  foreach ($entry in $windows.GetEnumerator()) {
+                      if ($entry.Value -eq $title) { return $entry.Key }
                   }
                   Start-Sleep -Seconds 1
               }
-              throw "No Launcher window named $title"
+              $listed = $windows.Values -join ', '
+              throw "No Launcher window named $title. Visible titles: $listed"
           }
           function Close-LauncherWindow($window) {
               if (-not [SmokeWindow]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
