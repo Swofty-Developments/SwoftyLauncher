@@ -133,7 +133,7 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
 void Live::on_engine_tick()
 {
     game_queue().drain();
-    if (looks_ && looks_->pending() && !advancing(event_manager()))
+    if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
         looks_->tick(now_ms());
     bool on;
     {

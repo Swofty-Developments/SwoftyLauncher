@@ -880,6 +880,62 @@ void gate_only_cutscene_cars()
            "the restore leaves state none and stock: " + status);
 }
 
+void follow_set()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    uintptr_t cut = s.w.object(g.cutscene, "CutsceneCar_0");
+    s.w.set<uint32_t>(cut + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(cut + 0x108, s.w.name("DA_CarDataAsset"));
+    uintptr_t live_car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uint32_t>(live_car + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(live_car + 0x108, s.w.name("DA_CarDataAsset"));
+    uintptr_t live_ctrl = s.w.object(s.controller_bp, "BP_CarMaterialController_C_4");
+    s.w.set<uintptr_t>(live_ctrl + 0x100, s.stock_mat);
+    std::string j = gated_json();
+    j.replace(1, 0, "\"follow\":true,");
+    Status st = l.apply(j, &out);
+    expect(st.ok() && l.applied() && !l.pending() && l.following() && has(out, "\"follow\":true"),
+           "a following set applies at once even with a live race car: " + text(st) + " " + out);
+    expect(s.soft(s.cdo_bp) == CAR && !s.w.touched_instance(), "the apply itself writes defaults only");
+    l.tick(1000);
+    expect(s.soft(live_car) == CAR && s.w.get<uintptr_t>(live_ctrl + 0x100) == s.a_mat,
+           "the first pass writes the live race car and the live controller");
+    expect(s.soft(cut) != CAR, "a cutscene car is never written");
+    expect(log.count("follow: wrote 2 new target(s) (2 live)") == 1, "the pass logs what it wrote");
+    size_t before_logs = log.lines.size();
+    l.tick(1100);
+    expect(log.lines.size() == before_logs, "a pass with nothing to do is silent");
+    uintptr_t later = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_2");
+    s.w.set<uint32_t>(later + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(later + 0x108, s.w.name("DA_CarDataAsset"));
+    l.tick(1120);
+    expect(s.soft(later) != CAR, "a pass is not run before its interval");
+    l.tick(1200);
+    expect(s.soft(later) == CAR, "a car spawned later gets the look on the next pass");
+    s.w.set<uint32_t>(s.cdo_bp + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(s.cdo_bp + 0x108, s.w.name("DA_CarDataAsset"));
+    l.tick(1400);
+    expect(s.soft(s.cdo_bp) == CAR && has(l.status_json(), "\"follow_rewritten\":1"),
+           "a class default the game set back is written again: " + l.status_json());
+    uintptr_t reloaded = s.w.cdo(s.bp_car);
+    s.w.set<uint32_t>(reloaded + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(reloaded + 0x108, s.w.name("DA_CarDataAsset"));
+    l.tick(1600);
+    expect(s.soft(reloaded) == CAR, "a class default created after the set (a reloaded blueprint class) gets the look");
+    st = l.restore(&out);
+    expect(st.ok() && !l.following() && s.soft(live_car) == "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset" &&
+               s.w.get<uintptr_t>(live_ctrl + 0x100) == s.stock_mat && s.soft(later) == s.soft(s.cdo_ui) &&
+               s.soft(s.cdo_ui) != CAR,
+           "restore puts the stock value back on live instances too and stops following: " + out);
+    l.tick(2000);
+    expect(s.soft(live_car) != CAR, "no pass after the restore");
+}
+
 void gate_refuses_other_cars()
 {
     {
@@ -1227,6 +1283,7 @@ int main()
     census_logs_pass_time();
     failed_apply_at_zero_is_failed();
     gate_only_cutscene_cars();
+    follow_set();
     gate_refuses_other_cars();
     gate_dying_and_counts();
     gate_default_unchanged_and_refusals();

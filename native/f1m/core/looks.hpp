@@ -32,6 +32,11 @@ inline constexpr size_t MAX_WRITES = 64;
 // weak pointer (8 bytes) before it.
 inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 48, SOFT_PTR_PATH = 16, NAMES_SIZE = 16, TARGET_MAX = 32;
 inline constexpr int64_t CHECK_MS = 100, SLOW_CHECK_MS = 500, SLOW_PASS_US = 2000, PENDING_TIMEOUT_MS = 120000;
+// A set with "follow": true stays on: every FOLLOW_MS (FOLLOW_SLOW_MS when a pass is slow) the object array is scanned and
+// every object of a written class that does not hold the look gets it, class defaults and archetypes always, live
+// instances except the gate's exempt class. Needed because the game reloads Blueprint classes and spawns its cars after a
+// write made at the menu.
+inline constexpr int64_t FOLLOW_MS = 50, FOLLOW_SLOW_MS = 250;
 // The "cars" gate of a set: only CarActor-derived objects block the write, except instances of exactly CAR_EXEMPT (the
 // menu's placed cutscene cars). Wheels and the material controller do not block; no gate means every live instance of a
 // written class blocks.
@@ -50,6 +55,8 @@ public:
     // first count of zero, expires after PENDING_TIMEOUT_MS. now_ms is any steady clock.
     void tick(int64_t now_ms);
     bool pending() const { return pending_; }
+    // True while an applied set follows the game (needs a tick on every engine tick, not only while pending).
+    bool following() const { return applied_ && follow_; }
     void on_session(std::function<bool()> f) { session_ = std::move(f); }
     void on_log(std::function<void(const std::string &)> f) { log_ = std::move(f); }
     // Puts the stock values back (a no-op when nothing is applied). Always runs, also with live instances: a restore
@@ -90,6 +97,15 @@ private:
         std::vector<std::pair<uintptr_t, int32_t>> exempt_objects;
     };
 
+    struct Shape {
+        bool hard = false, soft_ptr = false;
+        uint32_t size = 0;
+        uint8_t look[looks::TARGET_MAX] = {};
+        uintptr_t loaded = 0;
+        int32_t loaded_index = -1, loaded_serial = 0;
+        std::string loaded_name, loaded_class;
+    };
+
     static Status parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars);
     static Status select_targets(const swofty::json::Value &in, std::vector<Write> *writes);
     bool dying(uintptr_t obj, int32_t index) const;
@@ -100,7 +116,11 @@ private:
     // A hard pointer is only written when its value is a live object in a valid slot, not garbage, with a class, and neither
     // the holder nor the value sits in a garbage collection cluster.
     bool pointer_problem(uintptr_t holder, int32_t holder_index, uintptr_t value, std::string *why) const;
-    Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, std::string *result);
+    Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow, std::string *result);
+    // One scan of the object array of a following set: gives every object of a written class that lacks the look the look
+    // (a new target, with the stock value it held), writes again a target the game set back, logs what changed.
+    void follow_pass(int64_t now_ms);
+    bool follow_ready(size_t w);
     void drop(const std::string &why);
     void note(const std::string &line) const;
     bool call(uintptr_t object, uintptr_t function, std::vector<uint8_t> &params);
@@ -131,7 +151,10 @@ private:
     std::vector<Write> pending_writes_;
     int64_t check_ms_ = looks::CHECK_MS, last_pass_us_ = 0, pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
     size_t min_alive_ = 0;
-    bool gate_cars_ = false, pending_gate_ = false;
+    bool gate_cars_ = false, pending_gate_ = false, follow_ = false;
+    std::vector<Shape> shapes_;
+    int64_t follow_ms_ = looks::FOLLOW_MS, last_follow_ms_ = 0, last_follow_log_ms_ = 0, last_follow_us_ = 0;
+    size_t follow_added_ = 0, follow_rewritten_ = 0, follow_skipped_ = 0, follow_logged_ = 0, follow_last_logged_ = 0;
     std::function<void(const std::string &)> log_;
     std::function<bool()> session_;
 };
