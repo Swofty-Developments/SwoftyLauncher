@@ -461,9 +461,13 @@ bool PassRecorder::record(const Where &w, int k)
     if (pipeline.capture.armed())
         pipeline.capture.copy(l, w.back, 1);
     transition(l, w.back, D3D12_RESOURCE_STATE_COPY_SOURCE, w.back_state);
-    if (w.hudless && cur != wk.orig && pipeline.fg_on.load()) {
-        D3D12_RESOURCE_DESC hd = w.hudless->GetDesc();
-        if (hd.Width == d.Width && hd.Height == d.Height && view_format(hd.Format) == pipeline.frame.view) {
+    if (w.hudless && w.hudless != w.back && cur != wk.orig && pipeline.fg_on.load()) {
+        const D3D12_RESOURCE_DESC hd = w.hudless->GetDesc();
+        // The post-process output is a single-mip, single-sample 2D colour
+        // texture. CopyResource requires matching shape and compatible formats.
+        if (hd.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && hd.DepthOrArraySize == 1 && hd.MipLevels == 1 &&
+            hd.SampleDesc.Count == 1 && hd.SampleDesc.Quality == 0 && hd.Width == d.Width && hd.Height == d.Height &&
+            view_format(hd.Format) == pipeline.frame.view) {
             transition(l, w.hudless, w.hudless_state, D3D12_RESOURCE_STATE_COPY_DEST);
             l->CopyResource(w.hudless, cur);
             transition(l, w.hudless, D3D12_RESOURCE_STATE_COPY_DEST, w.hudless_state);
