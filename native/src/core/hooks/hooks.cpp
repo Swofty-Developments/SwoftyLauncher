@@ -10,6 +10,8 @@
 #include "core/hooks/hooks.hpp"
 #include "core/live/race_control.hpp"
 #include "core/live/tyre_damage.hpp"
+#include "core/audio/radio_logic.hpp"
+#include "core/audio/voice_logic.hpp"
 #include "core/audio/speech_logic.hpp"
 
 #include <mutex>
@@ -149,6 +151,8 @@ Table &the_table()
         t->declare_core();
         declare_game_points(*t);
         declare_session_points(*t);
+        declare_ui_hot_points(*t);
+        declare_ui_points(*t);
         declare_car_points(*t);
         return t;
     }();
@@ -180,6 +184,10 @@ int h_live(const char *point, uint32_t *version)
         !runtime::live_on())
         return SWOFTY_ASSET_UNAVAILABLE;
     if (r == SWOFTY_ASSET_OK && swofty_core::speech::fires(point) && !runtime::speech_live())
+        return SWOFTY_ASSET_UNAVAILABLE;
+    if (r == SWOFTY_ASSET_OK && swofty_core::radio::fires(point) && !runtime::radio_live())
+        return SWOFTY_ASSET_UNAVAILABLE;
+    if (r == SWOFTY_ASSET_OK && swofty_core::voice::fires(point) && !runtime::voice_live())
         return SWOFTY_ASSET_UNAVAILABLE;
     return r;
 }
@@ -329,8 +337,9 @@ void bridge_legacy(const char *event, int64_t a, int64_t b, const void *data)
     std::string id = e->id;
     if (id == "career.loaded") {
         auto *s = static_cast<const SwoftyCareerState *>(data);
+        bool online = runtime::online_career_now();
         update_facts([&](Facts &f) {
-            f.mode = mode_of(a);
+            f.mode = online ? "online_career" : mode_of(a);
             if (!f.career)
                 f.career.emplace();
             if (s)

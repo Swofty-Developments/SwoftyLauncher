@@ -1,14 +1,16 @@
 use super::drag::{Dragged, NESTED};
-use crate::services::library::{AddonItem, Source, Type};
+use super::model::Tab;
+use super::select::Ticks;
+use crate::features::browser::Browser;
+use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
-use crate::ui::facet::checkbox;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{addon_icon, badge, logo, track_badge};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
@@ -70,8 +72,8 @@ pub(super) fn pill(icon: IconName, text: impl Into<SharedString>, color: Hsla) -
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
-        .child(Icon::new(icon).size(px(11.)))
-        .child(text.into())
+        .child(Icon::new(icon).size(px(11.)).flex_shrink_0())
+        .child(div().min_w_0().truncate().child(text.into()))
 }
 
 impl Shell {
@@ -87,14 +89,14 @@ impl Shell {
         let man = &m.manifest;
         let id = man.id.clone();
         let selected = self.navigation.open_addon.as_ref() == Some(&id);
-        let draggable = self.movable(m);
+        let draggable = self.movable(m) && self.addons.sort == super::model::Sort::LoadOrder;
         let shader_only = man.is_shader_only();
         let off = !self.vanilla() && !self.addon_on(m) && !shader_only;
         let trailing = self.row_trailing(m, p, cx);
         let icon = match &m.icon {
-            _ if man.is_builtin() => logo(28.),
-            Some(icon) => addon_icon(icon, 28., p),
-            None => fallback_icon(m, 28., p),
+            _ if man.is_builtin() => logo(32.),
+            Some(icon) => addon_icon(icon, 32., p),
+            None => fallback_icon(m, 32., p),
         };
         let ticking = self.addons.ticking() && !self.vanilla();
         let ticked = self.addons.selection.contains(&id);
@@ -113,10 +115,16 @@ impl Shell {
                 d.child(
                     div()
                         .id(SharedString::from(format!("tick-{id}")))
-                        .child(checkbox(ticked, p))
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .child(super::list::tick_box(
+                            if ticked { Ticks::All } else { Ticks::None },
+                            p,
+                        ))
+                        .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                             cx.stop_propagation();
-                            this.addons.selection.toggle(&id);
+                            match ev.modifiers().shift {
+                                true => this.addons.extend_selection(&id),
+                                false => this.addons.selection.toggle(&id),
+                            }
                             cx.notify();
                         })),
                 )
@@ -124,7 +132,7 @@ impl Shell {
         let row = h_flex()
             .id(SharedString::from(format!("addon-{id}")))
             .relative()
-            .h(px(52.))
+            .h(px(56.))
             .pl(px(if nested { 6. + NESTED } else { 6. }))
             .pr(px(12.))
             .gap(px(10.))
@@ -142,7 +150,7 @@ impl Shell {
             .child(grip)
             .child(
                 div()
-                    .w(px(14.))
+                    .w(px(18.))
                     .flex_shrink_0()
                     .text_size(px(11.))
                     .text_color(p.text_placeholder)
@@ -158,6 +166,7 @@ impl Shell {
                     .child(self.row_tags(m, p)),
             )
             .child(self.row_pills(m, p))
+            .children(self.row_update(m, cx))
             .child(
                 div()
                     .w(px(84.))
@@ -169,15 +178,25 @@ impl Shell {
             .on_click(cx.listener({
                 let id = id.clone();
                 move |this, ev: &ClickEvent, window, cx| {
+                    if !this.vanilla() && ev.modifiers().shift {
+                        this.addons.extend_selection(&id);
+                        cx.notify();
+                        return;
+                    }
                     if !this.vanilla() && ev.modifiers().secondary(cx) {
                         this.addons.selection.toggle(&id);
                         cx.notify();
                         return;
                     }
+                    this.addons.selection.set_anchor(&id);
                     window.focus(&this.root_focus, cx);
                     let opening = this.navigation.open_addon.as_ref() != Some(&id);
                     this.addons.opened_from = (opening && this.navigation.open_addon.is_none())
                         .then(|| (id.clone(), this.addons.scroll.logical_scroll_top()));
+                    if opening {
+                        this.addons.tab = Tab::Settings;
+                    }
+                    this.addons.panel_hidden = false;
                     this.navigation.open_addon = opening.then(|| id.clone());
                     cx.notify();
                 }
@@ -268,46 +287,14 @@ impl Shell {
             None if m.source == Source::Builtin => None,
             None => Some(tr("Uncategorised")),
         };
-        let types = Type::list(m);
+        let line = byline(&man.author, category);
         h_flex()
             .gap(px(6.))
             .text_size(px(12.))
-            .children(category.map(|c| {
-                div()
-                    .flex_shrink_0()
-                    .text_color(if m.category().is_some() {
-                        p.text_muted
-                    } else {
-                        p.text_placeholder
-                    })
-                    .child(c)
-            }))
-            .when(!types.is_empty(), |d| {
-                d.when(category.is_some(), |d| {
-                    d.child(div().text_color(p.text_placeholder).child("·"))
-                })
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(p.text_placeholder)
-                        .child(types),
-                )
+            .children(line.map(|l| div().min_w_0().truncate().text_color(p.text_muted).child(l)))
+            .when(m.source != Source::Installed, |d| {
+                d.child(effect_tag(m.source.label(), p))
             })
-            .child(
-                div()
-                    .h(px(16.))
-                    .px(px(5.))
-                    .flex()
-                    .items_center()
-                    .flex_shrink_0()
-                    .rounded(px(3.))
-                    .border_1()
-                    .border_color(p.border)
-                    .text_size(px(10.5))
-                    .text_color(p.text_muted)
-                    .child(m.source.label()),
-            )
             .children(
                 swofty_core::diagnostics::overlay_guard::effects(man)
                     .into_iter()
@@ -337,15 +324,73 @@ impl Shell {
             })
     }
 
+    /// Update on a row whose addon the Addon Browser has a newer version of.
+    fn row_update(&self, m: &AddonItem, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let id = m.manifest.id.clone();
+        let update = self.catalog_update(&id)?;
+        if self.vanilla() || !self.browser.has(&id) {
+            return None;
+        }
+        let working = self.browser.installing(&id);
+        let waits = self.playing_in_place();
+        let tip = match (waits, self.update_skipped(&id)) {
+            (Some(game), _) => trf!(
+                "v{v} is available. Close {game} to update.",
+                v = update.to.version,
+                game = game
+            ),
+            (None, true) => trf!(
+                "v{v} is available. You skipped it in the play bar.",
+                v = update.to.version
+            ),
+            (None, false) => trf!("v{v} is available", v = update.to.version),
+        };
+        Some(
+            Button::new(SharedString::from(format!("row-update-{id}")))
+                .outline()
+                .tap_xs()
+                .icon(IconName::CircleArrowUp)
+                .label(tr("Update"))
+                .tooltip(tip)
+                .loading(working)
+                .disabled(working || waits.is_some() || self.launching())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    Browser::install(this, &id, cx);
+                }))
+                .into_any_element(),
+        )
+    }
+
     fn row_pills(&self, m: &AddonItem, p: Palette) -> Div {
         let id = m.manifest.id.clone();
         let pairs = self.live_pairs(m);
         let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count();
+        let warnings = match self.addon_on(m) {
+            true => self.side_warnings(&id),
+            false => Vec::new(),
+        };
         let kept = self.stock_removals(m);
+        let not_ready = self.side_not_ready(&id);
         h_flex()
             .flex_shrink_0()
             .gap(px(4.))
             .justify_end()
+            .when(!not_ready.is_empty(), |d| {
+                let why = not_ready.join("\n");
+                d.child(
+                    pill(IconName::TriangleAlert, tr("Not ready"), p.warning)
+                        .id(SharedString::from(format!("not-ready-{id}")))
+                        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
+                )
+            })
+            .when_some(self.withdrawn_note(m), |d, why| {
+                d.child(
+                    pill(IconName::TriangleAlert, tr("Withdrawn"), p.warning)
+                        .id(SharedString::from(format!("withdrawn-{id}")))
+                        .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
+                )
+            })
             .when_some(
                 self.addons.status.get(&id).filter(|l| !l.is_empty()),
                 |d, lines| {
@@ -360,7 +405,7 @@ impl Shell {
                     )
                 },
             )
-            .when(self.update_ready(m), |d| {
+            .when(self.update_ready(m) && self.catalog_update(&id).is_none(), |d| {
                 let to = self.catalog_update(&id).map(|u| format!("v{}", u.to.version));
                 let skipped = self.update_skipped(&id);
                 d.child(
@@ -410,6 +455,23 @@ impl Shell {
                     .tooltip(move |window, cx| Tooltip::new(stock_removals_text(kept)).build(window, cx)),
                 )
             })
+            .when_some(warnings.first().cloned(), |d, first| {
+                let tip = warnings.join("\n");
+                d.child(
+                    pill(IconName::TriangleAlert, first, p.warning)
+                        .id(SharedString::from(format!("side-warning-{id}")))
+                        .max_w(px(240.))
+                        .flex_shrink_1()
+                        .min_w_0()
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)),
+                )
+            })
+            .when_some(
+                self.games
+                    .side()
+                    .and_then(|_| crate::features::levels::used_text(self.levels_using(&id))),
+                |d, used| d.child(pill(IconName::Package, used, p.text_muted)),
+            )
             .when(overlaps > 0, |d| {
                 d.child(
                     pill(
@@ -427,6 +489,19 @@ impl Shell {
                     }),
                 )
             })
+    }
+}
+
+/// A row's second line: "author · category", either one alone, or nothing.
+pub(super) fn byline(author: &str, category: Option<&str>) -> Option<String> {
+    let author = match author.trim() {
+        "" | "Unknown" => None,
+        a => Some(a),
+    };
+    match (author, category) {
+        (Some(a), Some(c)) => Some(format!("{a} · {c}")),
+        (Some(one), None) | (None, Some(one)) => Some(one.to_owned()),
+        (None, None) => None,
     }
 }
 
@@ -456,4 +531,17 @@ fn row_title(m: &AddonItem, off: bool, flag: Option<AnyElement>, p: Palette) -> 
                 .text_color(p.text_placeholder)
                 .child(man.version.to_string()),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::byline;
+
+    #[test]
+    fn the_byline_joins_author_and_category_and_drops_what_is_missing() {
+        assert_eq!(byline("Kizi", Some("AI")).as_deref(), Some("Kizi · AI"));
+        assert_eq!(byline(" Unknown ", Some("AI")).as_deref(), Some("AI"));
+        assert_eq!(byline("Kizi", None).as_deref(), Some("Kizi"));
+        assert_eq!(byline("", None), None);
+    }
 }

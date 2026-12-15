@@ -5,11 +5,15 @@ use swofty_core::catalog::{Addon, Stage, Update, Version};
 
 use super::ACTIVITY_KEPT;
 use super::detail::shown_versions;
+use super::featured::{Strip, strip};
 use super::host;
 use super::jobs::{RetryAction, installed_version, requested_version_available, retry_action, riders};
 use super::model::{Activity, Batch, Job, Op, Progress, Verb};
 use super::state::Feed;
-use super::updates::{due_updates, held_failure, takes_updates, updated_addons};
+use super::updates::{
+    due_updates, game_due, held_failure, playing_in_place, registry_installed, takes_updates, updated_addons,
+    updates_game, updates_line,
+};
 use crate::services::library::{AddonItem, Source};
 use crate::services::test_library::TestLibrary;
 use crate::ui::format;
@@ -124,6 +128,13 @@ fn queued_version_must_remain_available_and_unchanged() {
     addon.versions[0] = requested.version.clone();
     addon.versions[0].launcher = Some(">=999.0.0".parse().unwrap());
     assert!(!requested_version_available(Some(&addon), &requested.version));
+    let mut signed = requested.version.clone();
+    signed.url = "https://x/d?expires=1&sig=a".into();
+    addon.versions[0] = signed.clone();
+    addon.versions[0].url = "https://x/d?expires=2&sig=b".into();
+    assert!(requested_version_available(Some(&addon), &signed));
+    addon.versions[0].url = "https://x/e?expires=2&sig=b".into();
+    assert!(!requested_version_available(Some(&addon), &signed));
 }
 
 #[test]
@@ -153,6 +164,30 @@ fn tallies_every_download_of_an_install() {
     job.track("root", Event::Stage(Stage::Installing));
     assert_eq!(job.item(), None);
     assert_eq!(job.progress().long(None), "Installing…");
+}
+
+#[test]
+fn tracks_delta_update_checking_and_reduced_size() {
+    let root = step("root", 5_000_000_000);
+    let job = Job::new(5_000_000_000);
+    job.track("root", Event::Addon(&root.addon, &root.version));
+    job.track("root", Event::Stage(Stage::Checking));
+    assert_eq!(job.progress(), Progress::Checking);
+    assert_eq!(job.progress().short(), "Checking changes…");
+
+    job.track(
+        "root",
+        Event::Stage(Stage::Delta {
+            download: 700_000,
+            full: 5_000_000_000,
+        }),
+    );
+    job.track("root", Event::Stage(Stage::Downloading(350_000)));
+    let Progress::Downloading { done, size, .. } = job.progress() else {
+        panic!("expected Downloading after Delta");
+    };
+    assert_eq!((done, size), (350_000, 700_000));
+    assert!((job.progress().fraction() - 0.5).abs() < 0.01);
 }
 
 #[test]
@@ -527,4 +562,331 @@ fn the_installed_version_comes_from_the_library() {
         Some(semver::Version::new(1, 4, 2))
     );
     assert_eq!(installed_version(&library, "t.other"), None);
+}
+
+#[test]
+fn the_room_addons_take_the_place_of_the_last_ones_and_leave_the_catalogs() {
+    use super::state::with_room_addons;
+    let listed = |id: &str, only: bool| -> Addon {
+        serde_json::from_value(serde_json::json!({ "id": id, "name": id, "coop_only": only })).unwrap()
+    };
+    let mut addons = vec![listed("a.public", false), listed("a.old-room", true)];
+    with_room_addons(
+        &mut addons,
+        vec![listed("a.editor", false), listed("a.public", true)],
+    );
+    let ids: Vec<(&str, bool)> = addons.iter().map(|a| (a.id.as_str(), a.coop_only)).collect();
+    assert_eq!(ids, [("a.public", false), ("a.editor", true)]);
+    with_room_addons(&mut addons, Vec::new());
+    assert_eq!(addons.len(), 1);
+}
+
+#[test]
+fn the_browser_leaves_out_the_addon_a_kind_of_career_brings() {
+    use swofty_core::online::multiplayer::client::RoomListing;
+    use swofty_core::online::multiplayer::types::F1_2026_ADDON;
+    let listed = |id: &str| -> Addon {
+        serde_json::from_value(serde_json::json!({ "id": id, "name": id, "coop_only": true })).unwrap()
+    };
+    let shown = super::sync::browsable(RoomListing {
+        addons: vec![listed(F1_2026_ADDON), listed("swofty.coop-career-editor")],
+        marked: ["swofty.swofty-seasons-2008".to_owned()].into(),
+    });
+    assert_eq!(shown.addons.len(), 1);
+    assert_eq!(shown.addons[0].id, "swofty.coop-career-editor");
+    assert!(shown.marked.contains("swofty.swofty-seasons-2008"));
+}
+
+fn listed(id: &str, month: u64, updated: &str, created: &str) -> Addon {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "name": id, "downloads_30d": month, "updated_at": updated, "created_at": created
+    }))
+    .unwrap()
+}
+
+fn names(addons: &[Addon], picked: &[usize]) -> Vec<String> {
+    picked.iter().map(|&i| addons[i].id.clone()).collect()
+}
+
+#[test]
+fn trending_puts_the_months_most_downloaded_first() {
+    let addons: Vec<Addon> = (0..20)
+        .map(|i| listed(&format!("a{i:02}"), if i == 19 { 0 } else { 100 + i }, "", ""))
+        .collect();
+    let shown: Vec<usize> = (0..addons.len()).filter(|&i| i != 18).collect();
+    let trending = names(&addons, &strip(&addons, &shown, Strip::Trending));
+    assert_eq!(trending.first().map(String::as_str), Some("a17"));
+    assert_eq!(trending.len(), 12);
+    assert!(
+        !trending.contains(&"a19".to_owned()),
+        "nothing downloaded this month"
+    );
+    assert!(!trending.contains(&"a18".to_owned()), "only what Discover lists");
+}
+
+#[test]
+fn the_landing_rows_put_the_latest_first() {
+    let addons = vec![
+        listed("old", 1, "2026-01-02T00:00:00Z", "2025-01-01T00:00:00Z"),
+        listed("fresh", 1, "2026-12-10T00:00:00Z", "2026-03-01T00:00:00Z"),
+        listed("newest", 1, "2026-06-01T00:00:00Z", "2026-12-01T00:00:00Z"),
+    ];
+    let shown = [0, 1, 2];
+    assert_eq!(
+        names(&addons, &strip(&addons, &shown, Strip::Updated)),
+        ["fresh", "newest", "old"]
+    );
+    assert_eq!(
+        names(&addons, &strip(&addons, &shown, Strip::New)),
+        ["newest", "fresh", "old"]
+    );
+}
+
+#[test]
+fn the_bell_counts_each_games_addon_updates() {
+    use swofty_core::game::GameId::{F1_25, F1Manager24};
+    assert_eq!(updates_line(&[], F1_25), None);
+    assert_eq!(
+        updates_line(&[(F1_25, 1)], F1_25).as_deref(),
+        Some("1 addon update available")
+    );
+    assert_eq!(
+        updates_line(&[(F1Manager24, 2)], F1Manager24).as_deref(),
+        Some("2 addon updates available"),
+        "only the game on screen: the usual sentence"
+    );
+    assert_eq!(
+        updates_line(&[(F1Manager24, 1)], F1_25).as_deref(),
+        Some("1 addon update: F1 Manager 2024 1")
+    );
+    assert_eq!(
+        updates_line(&[(F1_25, 2), (F1Manager24, 1)], F1_25).as_deref(),
+        Some("3 addon updates: F1 25 2, F1 Manager 2024 1")
+    );
+}
+
+#[test]
+fn the_bell_opens_the_game_on_screen_first_else_the_first_with_updates() {
+    use swofty_core::game::GameId::{F1_25, F1Manager24, Overcooked2};
+    let both = [(F1_25, 2), (F1Manager24, 1)];
+    assert_eq!(updates_game(&both, F1Manager24), Some(F1Manager24));
+    assert_eq!(updates_game(&both, F1_25), Some(F1_25));
+    assert_eq!(updates_game(&both, Overcooked2), Some(F1_25));
+    assert_eq!(updates_game(&[(F1Manager24, 1)], F1_25), Some(F1Manager24));
+    assert_eq!(updates_game(&[], F1_25), None);
+}
+
+#[test]
+fn only_registry_addons_are_checked_for_updates_elsewhere() {
+    let plain = r#"{"schema_version":1,"id":"t.plain","name":"Plain","version":"1.0.0","author":"t",
+        "compat":{"game":"f1_25"}}"#;
+    let shipped = AddonItem {
+        source: Source::Builtin,
+        ..installed(plain, true)
+    };
+    let imported = AddonItem {
+        source: Source::Importer,
+        ..installed(plain, true)
+    };
+    assert!(
+        registry_installed(&[shipped, imported]).is_empty(),
+        "nothing to check"
+    );
+    let ids: Vec<String> = registry_installed(&[installed(plain, false)])
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, ["t.plain"], "turned off still counts as installed");
+}
+
+fn update_all(game: swofty_core::game::GameId, vanilla: bool, off_too: bool) -> Vec<String> {
+    let mut library = crate::services::library::Library::of_game(game.id(), on_and_off().into());
+    if vanilla {
+        library.profile = swofty_core::profile::Profile::vanilla();
+    }
+    let updates = [
+        update("t.on", "1.1.0"),
+        update("t.off", "1.1.0"),
+        update("t.gone", "1.1.0"),
+    ];
+    game_due(
+        game,
+        &library,
+        &updates,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        off_too,
+    )
+    .iter()
+    .map(|u| u.id.clone())
+    .collect()
+}
+
+#[test]
+fn f1_25s_update_all_takes_what_its_play_bar_offers() {
+    use swofty_core::game::GameId::F1_25;
+    assert_eq!(update_all(F1_25, false, false), ["t.on"]);
+    assert_eq!(update_all(F1_25, false, true), ["t.on", "t.off"]);
+    assert!(update_all(F1_25, true, false).is_empty());
+}
+
+#[test]
+fn overcooked_2s_update_all_takes_every_row_that_offers_update() {
+    use swofty_core::game::GameId::Overcooked2;
+    assert_eq!(
+        update_all(Overcooked2, false, false),
+        ["t.on", "t.off"],
+        "a turned-off addon's row offers Update too; an addon it doesn't list has no row"
+    );
+    assert!(
+        update_all(Overcooked2, true, true).is_empty(),
+        "no rows offer Update in vanilla"
+    );
+}
+
+#[test]
+fn f1_manager_24s_update_all_takes_every_row_that_offers_update() {
+    use swofty_core::game::GameId::F1Manager24;
+    assert_eq!(update_all(F1Manager24, false, false), ["t.on", "t.off"]);
+    assert_eq!(update_all(F1Manager24, false, true), ["t.on", "t.off"]);
+    assert!(update_all(F1Manager24, true, false).is_empty());
+}
+
+#[test]
+fn f1_manager_launch_requires_enabled_addon_updates() {
+    use super::updates::manager_due;
+    let mut addons = on_and_off();
+    addons[0].track = true;
+    let mut library = crate::services::library::Library::of_game("f1_manager_24", addons.into());
+    let updates = [
+        update("t.on", "1.1.0"),
+        update("t.off", "1.1.0"),
+        update("t.gone", "1.1.0"),
+    ];
+    let due = manager_due(&library, &updates);
+    assert_eq!(due.iter().map(|u| u.id.as_str()).collect::<Vec<_>>(), ["t.on"]);
+
+    library.profile = swofty_core::profile::Profile::vanilla();
+    assert!(manager_due(&library, &updates).is_empty());
+}
+
+#[test]
+fn only_a_game_that_plays_its_addons_from_the_store_holds_their_updates_while_it_runs() {
+    use swofty_core::game::GameId::{F1Manager24, Overcooked2};
+    let in_place = |game| {
+        swofty_core::games::def(game)
+            .addons
+            .is_some_and(|a| a.loads_in_place())
+    };
+    assert!(
+        in_place(Overcooked2),
+        "Overcooked 2 loads the addon assemblies from the store"
+    );
+    assert!(
+        !in_place(F1Manager24),
+        "F1 Manager 2024 plays the copies Play put in its folder"
+    );
+    assert_eq!(
+        playing_in_place("Overcooked 2", in_place(Overcooked2), true),
+        Some("Overcooked 2")
+    );
+    assert_eq!(
+        playing_in_place("Overcooked 2", in_place(Overcooked2), false),
+        None
+    );
+    assert_eq!(
+        playing_in_place("F1 Manager 2024", in_place(F1Manager24), true),
+        None
+    );
+    assert_eq!(
+        super::close_to_update("Overcooked 2"),
+        "Close Overcooked 2 before updating addons."
+    );
+}
+
+fn in_category(id: &str, category: serde_json::Value) -> Addon {
+    serde_json::from_value(serde_json::json!({ "id": id, "name": id, "category": category })).unwrap()
+}
+
+fn tab_names(tabs: &[super::filters::Tab]) -> Vec<&'static str> {
+    tabs.iter().copied().map(super::filters::tab_label).collect()
+}
+
+#[test]
+fn f1_manager_discover_is_typed_with_its_own_categories_and_platforms() {
+    use super::filters::{Where, shelves};
+    use swofty_core::game::GameId::{F1_25, F1Manager24, Overcooked2};
+    let discover = |g| swofty_core::games::def(g).discover;
+    assert!(!discover(F1Manager24).categories.is_empty());
+    assert!(!discover(F1_25).categories.is_empty());
+    assert!(discover(Overcooked2).categories.is_empty());
+    assert_eq!(
+        tab_names(&shelves(F1Manager24, &[])),
+        [
+            "Seasons", "Tracks", "Cars", "Helmets", "Career", "Utility", "Other"
+        ]
+    );
+    assert!(Where::offered(F1Manager24).is_empty());
+    assert!(discover(F1Manager24).platforms.is_empty());
+    assert!(!discover(F1Manager24).code);
+}
+
+#[test]
+fn a_loaded_catalog_shows_only_the_categories_it_has_addons_in() {
+    use super::filters::shelves;
+    use swofty_core::game::GameId::F1Manager24;
+    let catalog = [
+        in_category("a", serde_json::json!("tracks")),
+        in_category("b", serde_json::json!("tracks")),
+        in_category("c", serde_json::json!("utility")),
+        in_category("d", serde_json::json!("gameplay")),
+    ];
+    assert_eq!(
+        tab_names(&shelves(F1Manager24, &catalog)),
+        ["Tracks", "Utility", "Other"]
+    );
+    let tracks = [in_category("a", serde_json::json!("tracks"))];
+    assert_eq!(tab_names(&shelves(F1Manager24, &tracks)), ["Tracks"]);
+}
+
+#[test]
+fn f1_25_discover_keeps_every_category_and_platform() {
+    use super::filters::{Where, shelves};
+    use swofty_core::game::GameId::F1_25;
+    let all = [
+        "Seasons",
+        "Tracks",
+        "Cars",
+        "Helmets",
+        "Shaders",
+        "Career",
+        "AI",
+        "Performance",
+        "Utility",
+        "Other",
+    ];
+    assert_eq!(tab_names(&shelves(F1_25, &[])), all);
+    let catalog: Vec<Addon> = swofty_core::manifest::Category::ALL
+        .iter()
+        .map(|c| in_category(c.label(), serde_json::json!(c.label().to_lowercase())))
+        .chain([in_category("none", serde_json::Value::Null)])
+        .collect();
+    assert_eq!(tab_names(&shelves(F1_25, &catalog)), all);
+    assert_eq!(Where::offered(F1_25), Where::ALL);
+    assert!(swofty_core::games::def(F1_25).discover.code);
+}
+
+#[test]
+fn switching_games_discards_old_replies_even_after_switching_back() {
+    let mut feed = Feed::default();
+    let first = feed.visit();
+    assert!(feed.begin_fetch());
+    assert!(feed.begin_sync());
+    assert!(feed.current(&first));
+    assert!(!Feed::default().current(&first));
+    feed.leave_game();
+    assert!(!feed.current(&first));
+    assert!(feed.begin_fetch());
+    assert!(feed.begin_sync());
+    assert!(feed.current(&feed.visit()));
 }

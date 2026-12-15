@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142e0b390",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142e0b390.c;xref:0x141c00d74,0x142e0b374",
-  "notes": "4976-byte copy of a scene spawn parameter set (RobinHoodMap_U64 lookups, HashedName_FromString). Callers 0x141c00d74 and Game_SceneSpawnParams_CopyConstruct (0x142e0b374). Hypothesis. vq0-verify partial/disagree"
+  "evidence": "decomp:re/decomp/142e0b390.c;xref:0x142e0b374,0x1592ed7e0",
+  "notes": "Bound name. Reads variant byte (this+0xe66/+0xe67 or +0x19.. fallback), remaps it through the param_2 pair list, looks up the Live entrants system in the game manager map and indexes its 16-byte table at +0x4e0 (this+0x5c30 = entry). Then fills inline 0x100-capacity descriptor arrays via func 0x142e09d40 and Game_SceneSpawn_ExpandAnimPackagePath using two XOR-decoded Gdb string rows, storing into this+0x5c58..0x6630. Body supports the name. Raised by engine-re with --force at user request (lane owner review requested)."
  },
  "signature": {
   "id": "game.scene_spawn_params_copy_142e0b390",

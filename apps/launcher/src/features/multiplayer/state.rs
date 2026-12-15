@@ -3,6 +3,7 @@ use std::convert::Infallible;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -10,16 +11,22 @@ use gpui_kit::*;
 use swofty_core::diagnostics::send_logs::RoomRun;
 use swofty_core::install::Game;
 use swofty_core::online::multiplayer::client::{self as diag, Local, Session};
-use swofty_core::online::multiplayer::matching::{self, Own, ROOM_PROFILE};
+use swofty_core::online::multiplayer::matching::{self, CAREER_PROFILE, Own, ROOM_PROFILE};
 use swofty_core::online::multiplayer::types::{
-    GameStatus, HostAddon, HostPrint, RoomSettings, RoomSummary, SessionState,
+    GameStatus, HostAddon, HostPrint, MemberState, RoomMode, RoomSettings, RoomSummary, SessionState,
 };
 use swofty_core::platform::process::GameProcess;
 use swofty_core::store::Store;
-use swofty_i18n::tr;
+use swofty_i18n::{tr, trf};
 
+use super::career::Careers;
+use super::career_edits::CareerEditor;
+use super::career_set::{NewCareer, SetChange};
 use super::fix::RoomFix;
-use super::model::{OwnPrint, RoomFocus, exit_notice, leaves_on_exit, room_focus};
+use super::model::{
+    Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, form_on, is_coop_room, kept_form,
+    leaves_on_exit, room_fit, room_focus, room_tiles,
+};
 use super::preview::{self, RoomPreview};
 use super::room_game::RoomGame;
 use super::steward::{self, Steward};
@@ -31,6 +38,9 @@ pub(super) const GAME_EVERY: Duration = Duration::from_secs(2);
 pub(super) const ROOMS_EVERY: Duration = Duration::from_secs(5);
 /// How long the room waits after its game exited for the game's session to write how it ended.
 pub(super) const EXIT_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the room-outro interstitial holds before the player can dismiss it.
+pub(super) const OUTRO: Duration = Duration::from_secs(5);
 pub(super) const MIN_PLAYERS: u8 = 2;
 pub(super) const MAX_PLAYERS: u8 = 24;
 pub(super) const AVATARS_DIR: &str = "avatars";
@@ -43,18 +53,18 @@ pub(super) fn room_sizes() -> RangeInclusive<u8> {
 pub(super) fn read_local(store: &Store, profile: &str, dir: &Path) -> Result<Local, String> {
     let game = Game::locate(&store.root, dir.to_path_buf()).map_err(|e| e.to_string())?;
     let profile = store.profile(profile).map_err(|e| e.to_string())?;
-    Local::read(store, &profile, &game.identity).map_err(|e| e.to_string())
+    Local::read(store, &profile, &game).map_err(|e| e.to_string())
 }
 
 /// This player's side for the room list: what the player has to match a host with, and the own profile's
 /// fingerprint when that profile reads. A profile that fails its own checks leaves only the digest out.
 pub(super) fn read_own(store: &Store, profile: &str, dir: &Path) -> Result<OwnPrint, String> {
     let game = Game::locate(&store.root, dir.to_path_buf()).map_err(|e| e.to_string())?;
-    let own = Own::read(store, Some(game.identity.exe_sha256.clone())).ok();
+    let own = Own::read(store, Some(&game)).ok();
     let local = store
         .profile(profile)
         .map_err(|e| e.to_string())
-        .and_then(|p| Local::read(store, &p, &game.identity).map_err(|e| e.to_string()))
+        .and_then(|p| Local::read(store, &p, &game).map_err(|e| e.to_string()))
         .inspect_err(|e| eprintln!("swofty-launcher: this profile's addons don't read as a whole: {e}"))
         .ok();
     Ok(OwnPrint::of(local.as_ref(), own))
@@ -92,86 +102,226 @@ pub(crate) struct RoomLaunch {
     pub(crate) direct_start: String,
 }
 
+/// The popup the Multiplayer page has open over the list of rooms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RoomDialog {
+    Create,
+    Code,
+    /// The open room with this code: its host, its addons and what joining it does.
+    Join(String),
+    /// The Co-op page's new career: its kind, then the addons it uses.
+    NewCareer,
+    /// The Co-op page's update of a saved career's addons ([`Multiplayer::set_change`]).
+    CareerAddons,
+    /// The Co-op page's editor of a saved career's calendar and seats ([`Multiplayer::editor`]).
+    CareerEdits,
+}
+
+/// Which profile the room's game plays, as the session reads its fingerprint again: the player's own, the room
+/// profile a joiner's match built, or the career profile built from a career's set.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Played(Arc<AtomicU8>);
+
+impl Played {
+    const ROOM: u8 = 1;
+    const CAREER: u8 = 2;
+
+    pub(crate) fn room(&self) {
+        self.0.store(Self::ROOM, Ordering::Relaxed);
+    }
+
+    pub(crate) fn career(&self) {
+        self.0.store(Self::CAREER, Ordering::Relaxed);
+    }
+
+    /// The profile played, with `own` the player's.
+    pub(crate) fn profile<'a>(&self, own: &'a str) -> &'a str {
+        self.built().unwrap_or(own)
+    }
+
+    /// The profile the room built for the game, or `None` for the player's own.
+    pub(crate) fn built(&self) -> Option<&'static str> {
+        match self.0.load(Ordering::Relaxed) {
+            Self::ROOM => Some(ROOM_PROFILE),
+            Self::CAREER => Some(CAREER_PROFILE),
+            _ => None,
+        }
+    }
+}
+
 pub(crate) struct Multiplayer {
     pub(super) visible: bool,
     pub(super) refused: Option<String>,
-    pub(super) form: bool,
+    pub(super) dialog: Option<RoomDialog>,
+    /// The room whose addons the list shows under its row.
+    pub(super) expanded: Option<String>,
     pub(super) name: Entity<InputState>,
     pub(super) code: Entity<InputState>,
     pub(super) public: bool,
     pub(super) max: u8,
     pub(super) starting: Option<String>,
     pub(super) session: Option<Session>,
+    pub(super) session_account: Option<String>,
     pub(super) state: Option<SessionState>,
     pub(super) leaving: bool,
-    pub(super) viewing: Option<String>,
     pub(super) away: bool,
     pub(super) notice: Option<String>,
     pub(super) error: Option<String>,
     pub(super) copied: Option<Instant>,
+    /// Set when leaving a room closed the game: the outro interstitial shows until the player dismisses it.
+    pub(super) outro: Option<Instant>,
     pub(crate) game: RoomGame,
     pub(super) fix: RoomFix,
-    /// The session plays the room profile: it started with that profile's fingerprint, or the match built it.
-    pub(super) roomed: Arc<std::sync::atomic::AtomicBool>,
+    /// The profile the session plays: the room profile it started with or the match built, or the career's.
+    pub(super) played: Played,
     /// The host's addons once the session has them, for a joiner.
     pub(super) host_print: Option<HostPrint>,
     pub(super) faces: HashMap<String, Arc<Image>>,
     pub(super) faces_asked: HashSet<String>,
     pub(super) _inputs: [Subscription; 2],
     pub(super) lobby: Lobby,
+    /// The player's saved careers, and the career room the Co-op page last asked for.
+    pub(super) careers: Careers,
+    /// The editor open on one of the careers the player started.
+    pub(super) editor: Option<CareerEditor>,
+    /// The room being opened was asked for on the Co-op page, which is where its page goes until the room
+    /// itself says what it is.
+    pub(super) from_coop: bool,
+    /// The Online page the room's page was last under.
+    pub(super) home: Option<Page>,
     pub(super) steward: Steward,
     pub(super) preview: Option<RoomPreview>,
     pub(super) steps_scroll: ScrollHandle,
+    pub(super) addons_scroll: ScrollHandle,
+    pub(super) dialog_scroll: ScrollHandle,
+    /// The addons on in this profile that aren't the Addon Browser's, which a public room can't have; None
+    /// while the create popup still reads them.
+    pub(super) unlisted: Option<Vec<String>>,
+    /// The room list is a debug build's preview: joining or opening a room previews its steps instead.
+    pub(super) demo: bool,
+    /// The marks the previewed room list gives its addons ([`preview::marks`]).
+    pub(super) demo_marks: HashMap<(String, String), Mark>,
+    /// The New career popup.
+    pub(super) new_career: NewCareer,
+    /// The Update addons popup's career and what the room server said of it.
+    pub(super) set_change: SetChange,
 }
 
 impl Multiplayer {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Room name")));
         let code = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Invite code")));
-        let changed = |cx: &mut Context<Shell>, input: &Entity<InputState>| {
-            cx.subscribe(input, |_, _, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-        };
-        let inputs = [changed(cx, &name), changed(cx, &code)];
+        let inputs = [
+            cx.subscribe_in(
+                &name,
+                window,
+                |this: &mut Shell, _, e: &InputEvent, window, cx| match e {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { .. } if this.rooms.dialog == Some(RoomDialog::Create) => {
+                        this.room_create(window, cx);
+                    }
+                    _ => {}
+                },
+            ),
+            cx.subscribe_in(
+                &code,
+                window,
+                |this: &mut Shell, _, e: &InputEvent, window, cx| match e {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { .. } => this.room_join_code(window, cx),
+                    _ => {}
+                },
+            ),
+        ];
         let debug = cfg!(debug_assertions);
         let (state, preview) = preview::room(debug, std::env::var_os(preview::ROOM_ENV).as_deref()).unzip();
         let mut lobby = Lobby::default();
+        let mut demo = false;
+        let demo_marks = preview::marks(debug, std::env::var_os(preview::ROOMS_ENV).as_deref());
         if let Some(rooms) = preview::rooms(debug, std::env::var_os(preview::ROOMS_ENV).as_deref()) {
-            lobby.rooms = rooms;
+            lobby.rooms = listed_rooms(rooms);
             lobby.rooms_loaded = true;
+            lobby.rooms_previewed = true;
+            demo = true;
+        }
+        let mut careers = Careers::default();
+        // A previewed list of careers, or the sentence a room server refuses the list with.
+        let listed = preview::careers(debug, std::env::var_os(preview::CAREERS_ENV).as_deref())
+            .map(Ok)
+            .or_else(|| preview::refusal(debug, std::env::var(preview::LIST_REFUSED_ENV).ok()).map(Err));
+        if let Some(listed) = listed {
+            careers.took(listed, Instant::now());
+            careers.refused = preview::refusal(debug, std::env::var(preview::REFUSED_ENV).ok());
+            demo = true;
+        }
+        if let Some(state) = &state {
+            careers.saw(state);
         }
         Self {
             visible: false,
             refused: None,
-            form: false,
+            dialog: None,
+            expanded: None,
             name,
             code,
             public: true,
             max: RoomSettings::default().max_members,
             starting: None,
             session: None,
+            session_account: None,
             state,
             leaving: false,
-            viewing: None,
             away: false,
             notice: None,
             error: None,
             copied: None,
+            outro: None,
             game: RoomGame::default(),
             fix: RoomFix::default(),
-            roomed: Arc::default(),
+            played: Played::default(),
             host_print: None,
             faces: HashMap::new(),
             faces_asked: HashSet::new(),
             _inputs: inputs,
             lobby,
+            careers,
+            editor: None,
+            from_coop: preview.as_ref().is_some_and(|p| p.coop),
+            home: None,
             steward: Steward::default(),
             preview,
             steps_scroll: ScrollHandle::new(),
+            addons_scroll: ScrollHandle::new(),
+            dialog_scroll: ScrollHandle::new(),
+            unlisted: None,
+            demo,
+            demo_marks,
+            new_career: NewCareer::default(),
+            set_change: SetChange::default(),
         }
+    }
+
+    pub(crate) fn tool_lobby(&self, account: &str) -> Option<swofty_core::tools::online::Lobby> {
+        if self.leaving || self.session_account.as_deref() != Some(account) {
+            return None;
+        }
+        let state = self.session.as_ref()?.state();
+        swofty_core::tools::online::Lobby::of(&state)
+    }
+
+    /// The interstitial covers native ad slots until the player closes it, even after the countdown.
+    pub(crate) fn outro_open(&self) -> bool {
+        self.outro.is_some()
+    }
+
+    /// The code of the room the page shows, once the room has one.
+    pub(crate) fn room_code(&self) -> Option<String> {
+        self.state.as_ref()?.room.as_ref().map(|r| r.code.clone())
+    }
+
+    /// The members of the room the page shows.
+    pub(crate) fn room_members(&self) -> &[MemberState] {
+        self.state.as_ref().map_or(&[], |s| s.members.as_slice())
     }
 
     /// Whether the page shows a room: one this launcher is in, or a previewed one.
@@ -179,8 +329,66 @@ impl Multiplayer {
         self.session.is_some() || self.preview.is_some()
     }
 
-    pub(crate) fn form_open(&self) -> bool {
-        self.form
+    /// Whether `page` shows the rooms popup and the reason a room didn't open: the page that asked for the
+    /// room, not the other rooms page.
+    pub(crate) fn form_on(&self, page: Page) -> bool {
+        let asked = self.starting.is_some() || self.error.is_some();
+        form_on(page, self.from_coop, asked)
+    }
+
+    pub(crate) fn form_open(&self, page: Page) -> bool {
+        self.dialog.is_some() && self.form_on(page)
+    }
+
+    /// The reason a room didn't open, under the cards of the page that asked for it while no popup says it.
+    pub(super) fn error_on(&self, page: Page) -> Option<String> {
+        self.error
+            .clone()
+            .filter(|_| self.dialog.is_none() && self.form_on(page))
+    }
+
+    /// Opens the career popup a `debug` build is asked to preview, once the first page is open: opening a page
+    /// closes a popup nothing was asked of.
+    pub(crate) fn preview_dialog(&mut self) {
+        let (dialog, new_career, set_change) =
+            preview::career_dialog(cfg!(debug_assertions), std::env::var(preview::DIALOG_ENV).ok());
+        if dialog.is_some() {
+            (self.dialog, self.new_career, self.set_change) = (dialog, new_career, set_change);
+        }
+        if let Some(editor) =
+            preview::career_edits(cfg!(debug_assertions), std::env::var(preview::EDITS_ENV).ok())
+        {
+            (self.dialog, self.editor) = (Some(RoomDialog::CareerEdits), Some(editor));
+        }
+    }
+
+    /// Reads the player's careers again at once, as they press Refresh.
+    pub(crate) fn refresh_careers(&mut self) {
+        self.careers.refresh();
+    }
+
+    /// Closes a popup nothing was asked of, as the player moves on from the page `left`. A room that is being
+    /// opened keeps its popup, and one that didn't open keeps its error, for the player to come back to. A
+    /// refusal the Co-op page hasn't shown yet waits for it.
+    pub(crate) fn leave_form(&mut self, left: Page) {
+        let (dialog, error) = kept_form(self.dialog.take(), self.error.take(), self.starting.is_some());
+        (self.dialog, self.error) = (dialog, error);
+        if left == Page::Coop {
+            self.careers.refused = None;
+            self.careers.focus = None;
+        }
+    }
+
+    /// Forgets the careers once the sign-in they were read for isn't the one signed in any more.
+    pub(crate) fn follow_account(&mut self, token: Option<&str>) {
+        self.careers.belongs_to(token);
+    }
+
+    /// Whether the room this launcher is in, or is opening, is a co-op room: what the room says once there is
+    /// one, and until then where the player asked for it.
+    pub(crate) fn coop_room(&self) -> bool {
+        let room = self.state.as_ref().and_then(|s| s.room.as_ref());
+        is_coop_room(room, self.from_coop)
     }
 
     /// Ends a step out of the room, so the Multiplayer page shows the room again.
@@ -188,8 +396,13 @@ impl Multiplayer {
         self.away = false;
     }
 
+    /// The room this launcher is in, once the room server has said what it is.
+    pub(crate) fn room_state(&self) -> Option<&SessionState> {
+        self.session.as_ref().and(self.state.as_ref())
+    }
+
     pub(crate) fn focus(&self) -> RoomFocus {
-        room_focus(self.in_room(), self.away, self.viewing.as_deref())
+        room_focus(self.in_room(), self.away)
     }
 
     /// League Stewarding's page, when the room page offers it.
@@ -209,21 +422,165 @@ impl Multiplayer {
         )
     }
 
+    /// The host's addons `room`'s strip shows, with the previewed list's marks where nothing else marks them.
+    pub(super) fn tiles(&self, room: &RoomSummary) -> Vec<Tile> {
+        let mut tiles = room_tiles(room, self.lobby.print.as_ref());
+        for tile in tiles.iter_mut().filter(|t| t.mark.is_none()) {
+            tile.mark = self
+                .demo_marks
+                .get(&(room.code.clone(), tile.id.clone()))
+                .copied();
+        }
+        tiles
+    }
+
+    /// What joining `room` takes, or what the previewed list's marks say it takes.
+    pub(super) fn fit(&self, room: &RoomSummary) -> Fit {
+        match room_fit(room, self.lobby.print.as_ref()) {
+            Fit::Unknown if self.demo => {
+                let tiles = self.tiles(room);
+                match tiles.iter().find(|t| t.mark == Some(Mark::Lacks)) {
+                    Some(t) => Fit::Blocked(trf!("{name} isn't on the Addon Browser", name = t.name)),
+                    None => Fit::Joins {
+                        installs: tiles.iter().filter(|t| t.mark == Some(Mark::Installs)).count(),
+                        replaces: Vec::new(),
+                    },
+                }
+            }
+            fit => fit,
+        }
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.starting.is_some() || self.session.is_some()
+    }
+
+    /// Whether the launcher is opening a room or in one, a previewed one too: the rooms pages offer no second
+    /// room then.
+    pub(super) fn occupied(&self) -> bool {
+        self.busy() || self.in_room()
+    }
+
+    /// A career room the room server turned away leaves no room page behind: the Co-op page shows again,
+    /// with the server's sentence over its careers. True when it did.
+    pub(super) fn back_to_careers(&mut self) -> bool {
+        let Some(why) = self.state.as_ref().and_then(|s| self.careers.turned_away(s)) else {
+            return false;
+        };
+        self.finish_leaving();
+        self.careers.refuse(why);
+        true
+    }
+
+    /// Whether `code` is the room this launcher is in.
+    pub(super) fn is_own_room(&self, code: &str) -> bool {
+        self.state
+            .as_ref()
+            .filter(|_| self.in_room())
+            .and_then(|s| s.room.as_ref())
+            .is_some_and(|r| r.code.eq_ignore_ascii_case(code))
+    }
+
+    /// A debug build's preview of the room list has no room server: a join or a create previews the room page
+    /// it would open, a listed room's in its own names.
+    pub(super) fn demo_start(&mut self, start: &Start) {
+        let listed = match start {
+            Start::Join(code) => self.lobby.rooms.iter().find(|r| r.code == *code).cloned(),
+            Start::Create(_) => None,
+        };
+        let fixture = match (start, &listed) {
+            (Start::Create(settings), _) if settings.mode == RoomMode::Career => match settings.career_id {
+                Some(_) => "career-continue",
+                None => "career-host",
+            },
+            (Start::Create(_), _) => "lobby-host",
+            (Start::Join(_), Some(_)) => "addons-installing",
+            (Start::Join(code), None) if self.from_coop || self.careers.in_room(code) => "career-partner",
+            (Start::Join(_), None) => "addons-missing",
+        };
+        let Some((mut state, preview)) = preview::room(true, Some(std::ffi::OsStr::new(fixture))) else {
+            return;
+        };
+        if let Some(room) = state.room.as_mut() {
+            match (start, &listed) {
+                (Start::Join(_), Some(r)) => {
+                    room.code = r.code.clone();
+                    room.name = r.name.clone();
+                }
+                (Start::Join(code), None) => room.code = code.clone(),
+                (Start::Create(settings), _) => {
+                    room.name = settings.name.clone().unwrap_or_default();
+                    room.public = settings.public;
+                    room.career_id.clone_from(&settings.career_id);
+                }
+            }
+        }
+        if let Some(r) = &listed {
+            if let Some(host) = state.members.iter_mut().find(|m| m.host) {
+                host.name = r.host.name.clone();
+            }
+            let installs: Vec<Tile> = self
+                .tiles(r)
+                .into_iter()
+                .filter(|t| t.mark == Some(Mark::Installs))
+                .collect();
+            if let (Some(first), Some(step)) = (
+                installs.first(),
+                state.steps.iter_mut().find(|s| s.id == "addons"),
+            ) {
+                step.detail = Some(super::fix::progress_line(
+                    &matching::Progress {
+                        name: first.name.clone(),
+                        version: first.version.clone().unwrap_or_default(),
+                        done: 0,
+                        total: installs.len(),
+                        bytes: 120 << 20,
+                        total_bytes: 450 << 20,
+                        ..Default::default()
+                    },
+                    false,
+                ));
+            }
+        }
+        self.careers.saw(&state);
+        self.state = Some(state);
+        self.preview = Some(preview);
+        self.dialog = None;
+        self.away = false;
+    }
+
+    /// Check again on a previewed room whose addons step waits for the Library: the preview moves on to the game.
+    pub(super) fn demo_retry(&mut self) {
+        let waits = self.state.as_ref().is_some_and(|s| {
+            s.steps.iter().any(|st| {
+                st.problem
+                    .as_ref()
+                    .is_some_and(|p| p.code == super::fix::ADDONS_MISSING)
+            })
+        });
+        if !waits {
+            return;
+        }
+        let Some((mut state, preview)) = preview::room(true, Some(std::ffi::OsStr::new("launching"))) else {
+            return;
+        };
+        state.room = self.state.as_ref().and_then(|s| s.room.clone());
+        self.state = Some(state);
+        self.preview = Some(preview);
     }
 
     pub(super) fn finish_leaving(&mut self) {
         self.session = None;
         self.game = RoomGame::default();
         self.fix = RoomFix::default();
-        self.roomed = Arc::default();
+        self.played = Played::default();
         self.host_print = None;
         self.state = None;
         self.leaving = false;
-        self.viewing = None;
+        self.dialog = None;
         self.away = false;
         self.lobby.refresh();
+        self.careers.left();
     }
 }
 
@@ -231,7 +588,14 @@ pub(super) fn due(at: Option<Instant>, every: Duration, now: Instant) -> bool {
     at.is_none_or(|at| now.duration_since(at) >= every)
 }
 
-/// What the page polls while no room is joined: the game, the room list and this profile's addons.
+/// Whether the room-outro interstitial can be dismissed yet, and the whole seconds still to wait.
+pub(super) fn outro_wait(elapsed: Duration) -> (bool, u64) {
+    let left = OUTRO.saturating_sub(elapsed);
+    let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+    (left.is_zero(), secs)
+}
+
+/// What the page polls: the room list always, and the game and this profile's addons while no room is joined.
 #[derive(Default)]
 pub(crate) struct Lobby {
     pub(super) game: Option<GameStatus>,
@@ -242,6 +606,8 @@ pub(crate) struct Lobby {
     pub(super) rooms_error: Option<String>,
     pub(super) rooms_at: Option<Instant>,
     pub(super) rooms_polling: bool,
+    /// The room list is a debug build's previewed one, which the room server's list never replaces.
+    pub(super) rooms_previewed: bool,
     pub(super) print: Option<OwnPrint>,
     pub(super) print_busy: bool,
 }
@@ -259,7 +625,7 @@ impl Lobby {
     }
 
     pub(super) fn rooms_due(&self, now: Instant) -> bool {
-        !self.rooms_polling && due(self.rooms_at, ROOMS_EVERY, now)
+        !self.rooms_polling && !self.rooms_previewed && due(self.rooms_at, ROOMS_EVERY, now)
     }
 
     pub(super) fn print_due(&self) -> bool {
@@ -287,7 +653,7 @@ impl Lobby {
         self.rooms_at = Some(now);
         match result {
             Ok(rooms) => {
-                self.rooms = rooms;
+                self.rooms = listed_rooms(rooms);
                 self.rooms_loaded = true;
                 self.rooms_error = None;
             }
@@ -302,6 +668,13 @@ impl Lobby {
             Err(e) => eprintln!("swofty-launcher: couldn't read this profile's addons: {e}"),
         }
     }
+}
+
+/// The rooms the list shows. A career room is private, so the room server lists none; one listed all the same
+/// is left out, as whoever joined it would become the career's partner.
+pub(super) fn listed_rooms(mut rooms: Vec<RoomSummary>) -> Vec<RoomSummary> {
+    rooms.retain(|r| r.mode != RoomMode::Career);
+    rooms
 }
 
 /// The web avatars in `urls` not asked for yet, each once.
@@ -333,6 +706,7 @@ impl Multiplayer {
         if self.preview.take().is_some() {
             self.state = None;
             self.away = false;
+            self.careers.left();
             return true;
         }
         let Some(session) = &self.session else {
@@ -416,6 +790,10 @@ pub(crate) struct OnlineNeeds<'a> {
     pub(crate) busy: bool,
     /// The online page is open and the account may use it.
     pub(crate) shown: bool,
+    /// The account may list and play in race rooms.
+    pub(crate) rooms: bool,
+    /// The account may list and play its co-op careers.
+    pub(crate) coop: bool,
     pub(crate) token: Option<&'a str>,
 }
 
@@ -437,8 +815,12 @@ impl Host<Multiplayer> for Shell {
                 busy: self.launching.launch.is_some()
                     || self.game.build.is_some()
                     || self.launching.restoring,
-                shown: matches!(self.navigation.page, Page::Online | Page::Multiplayer)
-                    && self.account.allowed(),
+                shown: matches!(
+                    self.navigation.page,
+                    Page::Online | Page::Multiplayer | Page::Coop
+                ) && (self.account.allowed() || self.account.coop()),
+                rooms: self.account.allowed(),
+                coop: self.account.coop(),
                 token: self.account.session.as_ref().map(|m| m.token.as_str()),
             },
         )

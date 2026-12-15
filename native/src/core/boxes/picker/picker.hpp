@@ -253,6 +253,7 @@ void apply_warmers(const RuleTarget &t, const char *list);
 void apply_rev_lights(void *mode, const char *list);
 void apply_fuel(const RuleTarget &t, const char *list);
 void clear_fuel();
+void apply_setup_locks(const RuleTarget &t, const char *list);
 void apply_weekend(const RuleTarget &t, void *mode, const char *list);
 void apply_box_options(const char *list);
 void apply_grid(const RuleTarget &t, const char *list);
@@ -261,14 +262,15 @@ void apply_points(const RuleTarget &t, const char *list);
 void apply_tyre_change(const RuleTarget &t, const char *list);
 void put_back_drs();
 
-// Career season rules (career_rules.cpp). career_session reads, at a session load, whether the session is a career's and
-// whether the rules applied at its last load still hold (the same career, season, box and setup mode); apply_career_rules
-// then puts the season's box rules into the career's setup mode. put_back_career_rules undoes them when the career
-// unloads; forget_career_rules drops them with the setup modes.
+// Career season rules (career_rules.cpp). career_session reads, at a session load, whether the session is a career's
+// (room_set: an online career in a room whose addon set is known is one) and whether the rules applied at its last load
+// still hold (the same career, season, box and setup mode); apply_career_rules then puts the season's box rules into the
+// career's setup mode. put_back_career_rules undoes them when the career unloads; forget_career_rules drops them with the
+// setup modes.
 struct CareerSession {
     bool career = false, kept = false;
 };
-CareerSession career_session(uintptr_t ctx);
+CareerSession career_session(uintptr_t ctx, bool room_set);
 std::string mode_label(uintptr_t ctx);
 void apply_career_rules();
 void put_back_career_rules(const char *why);
@@ -280,6 +282,7 @@ std::string pressed_list(const char *label);
 void restore_lists();
 void restore();
 void narrow(void *mode, const char *list);
+bool recompose(const char *list, const std::vector<std::string> &lists, std::string &why);
 logic::CutsPutBack put_back(bool cuts = false);
 
 void session_trace(const std::string &where, int64_t vehicles);

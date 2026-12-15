@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use swofty_core::online::multiplayer::client::Session;
-use swofty_core::online::multiplayer::types::LaunchAsk;
+use swofty_core::online::multiplayer::types::{GameStatus, LaunchAsk, Screen};
 
 use super::model::exit_leaves;
 use super::state::{EXIT_WAIT, RoomLaunch};
@@ -62,6 +62,8 @@ pub(crate) struct RoomGame {
     pub(super) held: Option<RoomLaunch>,
     /// When the room's game was first seen gone, while the room waits for the session to write how it ended.
     pub(super) exited_at: Option<Instant>,
+    /// Latched once the room's game joined the session, so a return to the main menu afterwards reads as a leave.
+    pub(super) entered: bool,
 }
 
 impl RoomGame {
@@ -70,6 +72,36 @@ impl RoomGame {
     pub(crate) fn due(&self, session: &impl RoomSession, busy: bool) -> Option<LaunchAsk> {
         let ask = session.launch_ask()?;
         (self.ask_seq != ask.seq && !busy).then_some(ask)
+    }
+
+    /// A retry keeps the original mailbox even if Play has switched copies.
+    pub(super) fn check_install(
+        &mut self,
+        session: &impl RoomSession,
+        ask: &LaunchAsk,
+        original: &Path,
+        selected: Option<&Path>,
+    ) -> bool {
+        if selected.is_some_and(|dir| swofty_core::platform::process::same_folder(original, dir)) {
+            return true;
+        }
+        self.ask_seq = ask.seq;
+        session.launch_failed("The F1 25 folder changed. Switch back and retry, or leave and rejoin the room with the new folder.");
+        false
+    }
+
+    /// With the room's game running, whether it has gone back to the main menu after joining the session (a
+    /// quit to the main menu, or the race ending): the room then closes it, so the player can't walk into
+    /// Career on the room's borrowed registry ids. Latches that the game entered the session, so the main
+    /// menu the game passes through on the way in is not mistaken for a leave.
+    pub(crate) fn left_to_menu(&mut self, status: Option<&GameStatus>) -> bool {
+        let Some(status) = status else {
+            return false;
+        };
+        if status.in_session {
+            self.entered = true;
+        }
+        self.entered && !status.in_session && matches!(status.screen, Screen::MainMenu)
     }
 
     /// Takes up `ask`: writes the host's row ids for the build and arms the room launch. None when the ids
@@ -142,14 +174,18 @@ impl RoomGame {
     }
 
     /// Drops the launch taken up while it waits on its Play checks or a prompt once the session no longer
-    /// asks for it: the session is gone, being left or over, or its ask went. The session is not told, as it
-    /// withdrew the ask itself. Says what the launch waited on, for the caller to stop.
+    /// asks for it: the session is gone, being left or over, its ask went, or it made a newer ask, which the
+    /// room launch then takes up in its place. The session is not told, as it withdrew the ask itself. Says what
+    /// the launch waited on, for the caller to stop.
     pub(crate) fn withdraw(
         &mut self,
         session: Option<&impl RoomSession>,
         leaving: bool,
     ) -> Option<Withdrawn> {
-        if !self.pending || (!leaving && session.is_some_and(|s| s.still_asks())) {
+        let kept = !leaving
+            && session
+                .is_some_and(|s| s.still_asks() && s.launch_ask().is_none_or(|a| a.seq == self.ask_seq));
+        if !self.pending || kept {
             return None;
         }
         self.pending = false;
@@ -204,11 +240,43 @@ mod tests {
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
 
-    use swofty_core::online::multiplayer::types::LaunchAsk;
+    use swofty_core::online::multiplayer::types::{GameStatus, LaunchAsk, Role, Screen};
     use swofty_core::row_ids::Overrides;
 
     use super::{RoomGame, RoomSession, Withdrawn};
     use crate::features::multiplayer::RoomLaunch;
+
+    fn game(screen: Screen, in_session: bool) -> GameStatus {
+        GameStatus {
+            screen,
+            in_session,
+            role: Role::None,
+            configured: false,
+            self_member: 0,
+            base: 0,
+            cover: None,
+            room_failed: None,
+            content: None,
+        }
+    }
+
+    #[test]
+    fn the_room_closes_the_game_once_it_returns_to_the_menu_from_the_session() {
+        let mut g = RoomGame::default();
+        assert!(!g.left_to_menu(None), "no read yet, nothing to do");
+        assert!(
+            !g.left_to_menu(Some(&game(Screen::MainMenu, false))),
+            "the main menu on the way in, before the game has joined, is not a leave"
+        );
+        assert!(
+            !g.left_to_menu(Some(&game(Screen::Other, true))),
+            "in the session is not a leave"
+        );
+        assert!(
+            g.left_to_menu(Some(&game(Screen::MainMenu, false))),
+            "back on the main menu, out of the session, is a quit to the menu"
+        );
+    }
 
     #[derive(Default)]
     struct Told {
@@ -228,6 +296,8 @@ mod tests {
                     restart: false,
                     why: String::new(),
                     direct_start: "lobby".into(),
+                    profile: None,
+                    local: None,
                 }),
                 ..Self::default()
             }
@@ -269,6 +339,21 @@ mod tests {
             profile: None,
             direct_start: "lobby".into(),
         }
+    }
+
+    #[test]
+    fn switching_copies_rejects_the_stale_request_once_and_allows_a_new_retry() {
+        let mut game = RoomGame::default();
+        let original = Path::new("first");
+        let session = Told::asking(3, None);
+        let ask = game.due(&session, false).unwrap();
+        assert!(!game.check_install(&session, &ask, original, Some(Path::new("second"))));
+        assert!(game.due(&session, false).is_none());
+        assert!(session.said()[0].contains("rejoin"));
+        let retry = Told::asking(4, None);
+        let ask = game.due(&retry, false).unwrap();
+        assert!(game.check_install(&retry, &ask, original, Some(original)));
+        assert!(retry.said().is_empty());
     }
 
     #[test]
@@ -413,6 +498,36 @@ mod tests {
         assert!(game.launching);
         assert_eq!(asking.said(), ["launched"]);
         assert!(gone.said().is_empty() && over.said().is_empty());
+    }
+
+    #[test]
+    fn a_launch_whose_ask_the_session_replaced_is_dropped_for_the_new_ask() {
+        let first = Told::asking(5, None);
+        let second = Told::asking(6, None);
+        let mut game = taken_up(&first);
+        assert_eq!(
+            game.withdraw(Some(&second), false),
+            Some(Withdrawn::Checks),
+            "the checks of the first ask stop"
+        );
+        assert!(!game.pending && !game.launching);
+        let ask = game.due(&second, false).expect("the new ask is taken up");
+        assert_eq!(ask.seq, 6);
+        assert!(game.begin(&second, ask, Path::new("unused")).is_some());
+        assert!(game.pending && game.launching);
+        assert_eq!(
+            game.withdraw(Some(&second), false),
+            None,
+            "the new ask still holds"
+        );
+        game.launch_result(Some(&second), true);
+        assert_eq!(
+            game.withdraw(Some(&Told::asking(7, None)), false),
+            None,
+            "a launch the session was told of is its own"
+        );
+        assert!(first.said().is_empty());
+        assert_eq!(second.said(), ["launched"]);
     }
 
     #[test]

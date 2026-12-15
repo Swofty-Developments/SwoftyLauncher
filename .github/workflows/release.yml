@@ -58,6 +58,14 @@ jobs:
       - name: Build
         run: native/build.sh
 
+      # Swofty Std native for F1 Manager 2024 (STD-native.md): the version.dll loader and swofty_std.dll, which the
+      # packaging jobs put in native/f1_manager_24/ beside bin/, where the launcher looks for them.
+      - name: Build F1 Manager 2024 native
+        run: native/f1m/build.sh
+
+      - name: Check F1 Manager 2024 native
+        run: python3 native/f1m/tools/check_dist.py native/dist-f1m
+
       - uses: actions/upload-artifact@v7
         with:
           name: native
@@ -66,8 +74,34 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
+          name: native-f1m
+          path: native/dist-f1m/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
           name: core-patches
           path: native/release/
+
+  overcooked-2:
+    name: Overcooked 2 core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: games/overcooked_2/build.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: overcooked-2
+          path: games/overcooked_2/dist/
 
   # The binaries come from main's CI run for the tagged commit (release-binaries.yml, called by ci.yml), which
   # the maintainer waits for before tagging: this job waits for that run while it is still going and takes its
@@ -110,11 +144,12 @@ jobs:
     with:
       ref: ${{ inputs.tag || github.ref_name }}
 
-  # The packaging job per system joins the native loader and that system's binaries.
+  # The packaging job per system joins the native loader, the Overcooked 2 core, the F1 Manager 2024 core and its
+  # native files, and that system's binaries.
   linux:
     name: Linux
-    needs: [native, ci-binaries, binaries]
-    if: ${{ !cancelled() && needs.native.result == 'success' && (needs.ci-binaries.outputs.run-id != '' || needs.binaries.result == 'success') }}
+    needs: [native, overcooked-2, ci-binaries, binaries]
+    if: ${{ !cancelled() && needs.native.result == 'success' && needs.overcooked-2.result == 'success' && (needs.ci-binaries.outputs.run-id != '' || needs.binaries.result == 'success') }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -135,6 +170,16 @@ jobs:
           name: native
           path: native/dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-f1m
+          path: native/dist-f1m
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: overcooked-2
+          path: games/overcooked_2/dist
+
       - name: Fetch dxc
         env:
           GH_TOKEN: ${{ github.token }}
@@ -143,9 +188,14 @@ jobs:
       - name: Package
         run: |
           out="swofty-launcher-$TAG-linux-x86_64"
-          mkdir -p "$out/bin" "$out/loader" "$out/share/applications" "$out/share/icons/hicolor/256x256/apps" "$out/share/icons/hicolor/512x512/apps" "$out/share/icons/hicolor/scalable/apps"
+          mkdir -p "$out/bin" "$out/loader" "$out/native/f1_manager_24" "$out/cores/overcooked_2" "$out/cores/f1_manager_24" "$out/share/applications" "$out/share/icons/hicolor/256x256/apps" "$out/share/icons/hicolor/512x512/apps" "$out/share/icons/hicolor/scalable/apps"
           cp target/release/swofty target/release/swofty-launcher target/release/swofty-ads dist/swofty-ui/swofty-ui "$out/bin/"
           cp -r native/dist/. "$out/loader/"
+          cp -r native/dist-f1m/. "$out/native/f1_manager_24/"
+          cp -r games/overcooked_2/dist/. "$out/cores/overcooked_2/"
+          f1m=games/f1_manager_24/std; [ -f "$f1m/core.js" ] || f1m=games/f1_manager_24/core
+          cp -r "$f1m/." "$out/cores/f1_manager_24/"
+          if [ "$f1m" != games/f1_manager_24/std ] && [ -d games/f1_manager_24/std/schemas ]; then cp -r games/f1_manager_24/std/schemas "$out/cores/f1_manager_24/"; fi
           if [ -d dxc ]; then cp -r dxc "$out/dxc"; fi
           cp apps/launcher/assets/net.swofty.ModLauncher.desktop tools/swofty-ui/res/net.swofty.SwoftyUI.desktop "$out/share/applications/"
           cp apps/launcher/assets/icon-256.png "$out/share/icons/hicolor/256x256/apps/net.swofty.ModLauncher.png"
@@ -156,6 +206,9 @@ jobs:
           cp LICENSE README.md THIRD_PARTY.md "$out/"
           tar czf "$out.tar.gz" "$out"
 
+      - name: Check F1 Manager 2024 native in the archive
+        run: python3 native/f1m/tools/check_dist.py --archive "swofty-launcher-$TAG-linux-x86_64.tar.gz"
+
       - uses: actions/upload-artifact@v7
         with:
           name: linux
@@ -163,8 +216,8 @@ jobs:
 
   windows:
     name: Windows
-    needs: [native, ci-binaries, binaries]
-    if: ${{ !cancelled() && needs.native.result == 'success' && (needs.ci-binaries.outputs.run-id != '' || needs.binaries.result == 'success') }}
+    needs: [native, overcooked-2, ci-binaries, binaries]
+    if: ${{ !cancelled() && needs.native.result == 'success' && needs.overcooked-2.result == 'success' && (needs.ci-binaries.outputs.run-id != '' || needs.binaries.result == 'success') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -182,6 +235,16 @@ jobs:
           name: native
           path: native/dist
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: native-f1m
+          path: native/dist-f1m
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: overcooked-2
+          path: games/overcooked_2/dist
+
       - name: Fetch dxc
         shell: bash
         env:
@@ -192,12 +255,21 @@ jobs:
         shell: pwsh
         run: |
           $out = "swofty-launcher-$env:TAG-windows-x86_64"
-          New-Item -ItemType Directory -Force "$out/bin", "$out/loader" | Out-Null
+          New-Item -ItemType Directory -Force "$out/bin", "$out/loader", "$out/native/f1_manager_24", "$out/cores/overcooked_2", "$out/cores/f1_manager_24" | Out-Null
           Copy-Item target/release/swofty.exe, target/release/swofty-launcher.exe, dist/swofty-ui/swofty-ui.exe "$out/bin/"
           Copy-Item -Recurse native/dist/* "$out/loader/"
+          Copy-Item -Recurse native/dist-f1m/* "$out/native/f1_manager_24/"
+          Copy-Item -Recurse games/overcooked_2/dist/* "$out/cores/overcooked_2/"
+          $f1m = "games/f1_manager_24/std"; if (-not (Test-Path "$f1m/core.js")) { $f1m = "games/f1_manager_24/core" }
+          Copy-Item -Recurse "$f1m/*" "$out/cores/f1_manager_24/"
+          if (($f1m -ne "games/f1_manager_24/std") -and (Test-Path games/f1_manager_24/std/schemas)) { Copy-Item -Recurse games/f1_manager_24/std/schemas "$out/cores/f1_manager_24/" }
           if (Test-Path dxc) { Copy-Item -Recurse dxc "$out/dxc" }
           Copy-Item LICENSE, README.md, THIRD_PARTY.md "$out/"
           Compress-Archive -Path $out -DestinationPath "$out.zip"
+
+      - name: Check F1 Manager 2024 native in the archive
+        shell: bash
+        run: python native/f1m/tools/check_dist.py --archive "swofty-launcher-$TAG-windows-x86_64.zip"
 
       - uses: actions/upload-artifact@v7
         with:

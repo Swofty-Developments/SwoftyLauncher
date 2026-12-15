@@ -7,7 +7,7 @@ use super::inputs::Inputs;
 use super::run::Run;
 use super::tracks::Tracks;
 use super::{GVDB, Pipeline};
-use crate::activation::db::{Registry, TrackHost, activate_with};
+use crate::activation::db::{Registry, TrackHost, activate_with_video};
 use crate::activation::grid::grid_size;
 use crate::activation::place::{
     AiTeam, STOCK_AI, ai_teams, difficulty_stand_ins, layer_worlds, own_ai_folders, slot_asset_group,
@@ -128,6 +128,7 @@ impl Pipeline<'_, '_> {
             self.add_tracks(&mut db.db, fitted, &ui_lists, &mut row_ids)
         })?;
         let tracked = db.added_keys();
+        let lengths = crate::activation::limits::track_lengths(&db.db);
         let track_changes = match fitted.is_empty() {
             true => Vec::new(),
             false => crate::tracks::changed_records(&db.db, &db.shipped_db),
@@ -153,7 +154,7 @@ impl Pipeline<'_, '_> {
             self.write_database(db, staged, &recorded.row_adders, inputs.room_asked)
         })?;
         crate::diagnostics::phases::time_part("build.database.place", || {
-            self.place_tracks(fitted, &worlds, &recorded.ai_teams, grid)
+            self.place_tracks(fitted, &worlds, &recorded.ai_teams, grid, &lengths)
         })?;
         Ok(edits)
     }
@@ -169,11 +170,22 @@ impl Pipeline<'_, '_> {
             crate::row_ids::Store::load(&store.root, Some(&run.game.dir), profile, last);
         built.warnings.extend(row_id_warnings);
         built.lines.extend(row_ids.recover(&store.sessions_dir()).lines);
-        if let Some(lent) = inputs.lent_ids.as_ref().filter(|l| !l.rows.is_empty()) {
+        if let Some(lent) = inputs.lent_ids.as_ref()
+            && (!lent.rows.is_empty() || !lent.registry.is_empty())
+        {
             let n = row_ids.lend(lent, run.order).map_err(Error::Resolve)?;
-            built.lines.push(format!(
-                "database: {n} added-row id(s) are the room host's, for this session only; row-ids.json keeps yours"
-            ));
+            if n != 0 {
+                built.lines.push(format!(
+                    "database: {n} added-row id(s) are the room host's, for this session only; row-ids.json keeps yours"
+                ));
+            }
+            if !row_ids.lent_moved().is_empty() {
+                built.lines.push(format!(
+                    "database: {} of your added-row id(s) give way to the host's for this session: {}",
+                    row_ids.lent_moved().len(),
+                    row_ids.lent_moved().join(", ")
+                ));
+            }
         }
         // A full track id pool lends the id of a track whose addon this build leaves out (Store::track_stat_id).
         row_ids.building(run.order.iter().cloned());
@@ -225,7 +237,8 @@ impl Pipeline<'_, '_> {
                 given = id.as_ref().ok().map(|(id, _)| *id);
                 id
             };
-            let report = activate_with(db, pkg, &reg, Some(&route), &lists, Some(&mut give))?;
+            let video = fitted.videos.iter().find(|v| v.code == pkg.track_code);
+            let report = activate_with_video(db, pkg, &reg, Some(&route), &lists, Some(&mut give), video)?;
             rows.udp
                 .push((origin.addon.clone(), pkg.track_code.clone(), given));
             if let Some(id) = given {
@@ -271,6 +284,7 @@ impl Pipeline<'_, '_> {
                 return Err(Error::Resolve(missed));
             }
             applied.id_aliases = ids.id_aliases();
+            applied.id_aliases.drop_live_ids(&db.db);
             built.lines.extend(ids.summary());
             if run.checking {
                 applied.row_ids_unsaved = ids.unsaved();
@@ -418,6 +432,9 @@ impl Pipeline<'_, '_> {
             c.quiet = c.addon == CORE_ID;
         }
         let row_adders = crate::stdlib::room::row_adders(copies.iter().map(|c| c.addon.as_str()), CORE_ID);
+        built
+            .warnings
+            .extend(season_limits(&db.db, &db.shipped_db, &copies, planner, run));
         built.row_ids = added_row_ids(&db.db, &copies);
         let ai_teams = ai_teams(
             &db.db,
@@ -533,6 +550,40 @@ impl Pipeline<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// The warnings of the engine limits all of the profile's addons' rows together break: entrant lists per setup
+/// mode, upgrade types per R&D table and track layers. A row's addon is the one whose `add-row` op added it, else
+/// the last to write its `_metadata_`.
+fn season_limits(
+    db: &Gvdb,
+    shipped: &Gvdb,
+    copies: &[crate::dbedit::deps::Copy],
+    planner: &crate::planner::Planner<'_>,
+    run: Run,
+) -> Vec<String> {
+    use crate::game_db::season_limits::{setup_mode_lists, track_layers, upgrade_types};
+    let added: HashMap<u64, &str> = copies
+        .iter()
+        .map(|c| {
+            (
+                swofty_formats::hash::fnv1a64(format!("{}._metadata_", c.row)),
+                c.addon.as_str(),
+            )
+        })
+        .collect();
+    let owner = |key: u64| {
+        added
+            .get(&key)
+            .copied()
+            .or_else(|| planner.record_writer(key))
+            .map(str::to_owned)
+    };
+    let name = |id: &str| run.name(id);
+    let mut out = setup_mode_lists(db, shipped, &owner, &name);
+    out.extend(upgrade_types(db, shipped, &owner, &name));
+    out.extend(track_layers(db, &owner, &name));
+    out
 }
 
 // Each addon's added rows of top-level tables with a stat id, as `<table>.<row>/<label>` to its id.

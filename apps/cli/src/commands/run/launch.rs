@@ -1,7 +1,7 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
-use std::process::{Command, ExitCode, Stdio};
-use std::time::{Duration, Instant};
+use std::process::ExitCode;
+use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Result, bail};
 use swofty_core::GAME_EXE;
@@ -11,7 +11,7 @@ use swofty_core::game_folder::recovery::{Recovered, Scope, SessionLock};
 use swofty_core::install::{Game, Source};
 use swofty_core::online::multiplayer::client::LAUNCH_ENV as NETPLAY_ENV;
 use swofty_core::platform::process::{game_processes, game_running_in, stop_game_in};
-use swofty_core::session::{LOADER_LOG, LaunchMode, LaunchRequest, LogMark, request_stop};
+use swofty_core::session::{LOADER_LOG, LaunchMode, LaunchRequest, LoaderLog, LogMark, request_stop};
 use swofty_core::store::Store;
 
 use super::RunArgs;
@@ -24,7 +24,19 @@ use crate::stores::steam::ensure_steamvr;
 use crate::time::now_secs;
 
 pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Result<ExitCode> {
+    use swofty_core::tools::content::LaunchLease;
+
     crate::commands::build::supported(g)?;
+    if args.tool_content.is_some() {
+        if profile == swofty_core::profile::VANILLA
+            || !store.profile_names()?.iter().any(|name| name == profile)
+        {
+            bail!("a Tool game launch needs an existing modded profile");
+        }
+        if let Some(version) = swofty_core::build_support::blocked(&g.dir.join(GAME_EXE)) {
+            bail!("F1 25 build {version} cannot load Tool content");
+        }
+    }
     let game = g.dir.clone();
     let running = game_processes();
     if let Some(first) = running.first() {
@@ -51,9 +63,20 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
             std::thread::sleep(Duration::from_millis(500));
         }
     }
+    let launch_slot = LaunchLease::reserve_launch(&store.root)?;
+    let _tool_lease = args
+        .tool_job
+        .as_deref()
+        .map(|job| LaunchLease::create(&store.root, job))
+        .transpose()?;
     {
         let lock = crate::session_lock::lock(store, &info)?;
-        crate::session_lock::stale(store, &lock, g, Scope::All, &info)?;
+        let scope = if args.apply && args.tool_content.is_none() && store.config().launch.keep_mods_applied {
+            Scope::BeforePlay
+        } else {
+            Scope::All
+        };
+        crate::session_lock::stale(store, &lock, g, scope, &info)?;
     }
     // Modded sessions run without EA AntiCheat: the terms are accepted once,
     // and declining means the game is not launched.
@@ -78,7 +101,10 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         }
     }
     crate::stores::client::ensure_client(store, source, &game, args.no_start_store)?;
-    let id = format!("{:x}{:x}", std::process::id(), (now_secs() * 1e6) as u64);
+    let id = args
+        .tool_job
+        .clone()
+        .unwrap_or_else(|| format!("{:x}{:x}", std::process::id(), (now_secs() * 1e6) as u64));
     let request = LaunchRequest {
         id: id.clone(),
         winedebug: Some(args.winedebug.clone()),
@@ -89,6 +115,7 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),
         steam_saves_once: args.steam_saves_once,
+        tool_content: args.tool_content.clone(),
     };
     swofty_core::write_json(&store.root.join("state/launch.json"), &request)?;
     let mode = if args.vr {
@@ -99,8 +126,13 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     if mode.is_vr() && !cfg!(windows) {
         ensure_steamvr();
     }
-    let loader = game.join(LOADER_LOG);
-    let before = LogMark::read(&loader);
+    let loader = LoaderLog::new(
+        &game,
+        LogMark::read(&game.join(LOADER_LOG)),
+        &store.root,
+        Some(id.clone()),
+        SystemTime::now(),
+    );
     let asked = now_secs();
     let _home_menu = swofty_core::ui::home_menu::publish(
         &store.root,
@@ -144,12 +176,13 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         }
         std::thread::sleep(Duration::from_millis(500));
     };
+    drop(launch_slot);
     say("info", &format!("wrapper started, logging to {}", dir.display()));
     let mut relay = wrapper
         .child
         .as_ref()
         .map(|_| Follower::from_end(wrapper.log.clone()));
-    let mut follow = Follow::new(&dir, Some((loader, before)), symbols(&game, args.exe.as_deref()));
+    let mut follow = Follow::new(&dir, Some(loader), symbols(&game, args.exe.as_deref()));
     install_ctrl_c();
     let mut quiet = false;
     let mut opened: Option<Instant> = None;
@@ -216,19 +249,8 @@ const SETTLE_TIMEOUT: Duration = Duration::from_secs(600);
 const OPEN_AGAIN: Duration = Duration::from_secs(3);
 
 fn open_in_browser(url: &str) {
-    let (opener, lead): (&str, &[&str]) = if cfg!(windows) {
-        ("rundll32.exe", &["url.dll,FileProtocolHandler"])
-    } else {
-        ("xdg-open", &[])
-    };
-    match Command::new(opener)
-        .args(lead)
-        .arg(url)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(_) => say("info", &format!("opened {url} in the browser")),
+    match swofty_core::home::open_in_browser(url) {
+        Ok(()) => say("info", &format!("opened {url} in the browser")),
         Err(e) => say("warning", &format!("could not open {url}: {e}")),
     }
 }
@@ -287,7 +309,9 @@ pub(crate) fn settle(
         }
         std::thread::sleep(Duration::from_millis(250));
     };
-    match swofty_core::game_folder::recovery::recover(&lock, &store.root, g, Scope::All) {
+    let keep = store.config().launch.keep_mods_applied;
+    let scope = if keep { Scope::BeforePlay } else { Scope::All };
+    match swofty_core::game_folder::recovery::recover(&lock, &store.root, g, scope) {
         Ok(r) => {
             if r.recovered() {
                 say("info", "the wrapper ended without rolling the session back");
@@ -295,7 +319,11 @@ pub(crate) fn settle(
             } else {
                 r.lines().iter().for_each(|l| info(l));
             }
-            if let Some(line) = settled(&r, ended) {
+            let retained = keep
+                && swofty_core::install::Installer::new(&store.root, g)
+                    .retained_session()
+                    .is_ok_and(|j| j.is_some());
+            if let Some(line) = settled(&r, ended && !retained) {
                 info(line);
             }
         }

@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14099b7f0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/14099b7f0.c;pat:log-message-method;xref:0x145662e68",
-  "notes": "Vt cell 0x145662e68; logs SUBTITLES m_displayText in a large body."
+  "notes": "Subtitle text key = format '%s%s' ('lng_subtitle_' at 0x145662c07 + current VO line name at [line+0x10]) at 0x14099c295 and 0x14099c70f, looked up through the lng table by vtable call +0x20; line 585 in decomp. Better name: Game_GameSubtitleSystem_Update (bound record keeps its name)."
  },
  "signature": {
   "id": "game.subtitles_m_display_text",

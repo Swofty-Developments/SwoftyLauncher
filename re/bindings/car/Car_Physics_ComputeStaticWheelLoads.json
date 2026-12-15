@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x1446b5f60",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1446b5f60.c;xref:0x142f34659,0x144632815",
-  "notes": "(susp, float *front, float *rear) Static axle load: mass (vehicle +0x558 +0x98 ^ +0xa0 obfuscated) * 9.81 split by CoG distance (+0x158, axle positions [+0x580]+0x90/+0x98 +0x1598) into per-wheel front/rear loads (x0.5); iterates the 4 wheels (+0x90 + i*8) setting preload / spring static deflection. Callers Sess_VehiclePlacement_PlaceOnSlot, Car_Physics_ComputeGroundedPose (2x)."
+  "evidence": "decomp:re/decomp/1446b5f60.c;xref:0x142f34659,0x144632815,0x144632ed2,0x15543e033",
+  "notes": "Body read. Per axle (2 iterations over param_1+0x90/+0x98): value = (body offset field +0x15bc - +0x1648) + static load share /(k1*f^2 + k2*f^2/2) with f from curve lookups 0x142e88290 at +0xd98/+0x1040 of a sub-object; falls back to bisection (0.0001 tolerance) when curves present. Writes result to *param_2 (side +0x1598>=0) or *param_3. Static weight split uses (m^2)*9.81 and +0x158 offsets."
  },
  "signature": {
   "id": "car.physics_compute_static_wheel_loads",

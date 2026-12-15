@@ -1,5 +1,6 @@
 #include "core/hud/overlay/input.hpp"
 
+#include "core/hud/overlay/joy.hpp"
 #include "core/hud/overlay/overlay.hpp"
 #include "core/hud/overlay/settings.hpp"
 #include "core/hud/text_entry.hpp"
@@ -48,33 +49,43 @@ void Input::poll_pads(ULONGLONG now)
     }
 }
 
+void Input::showroom_opened(const char *why)
+{
+    if (!key_log.open())
+        return;
+    swofty::log("[overlay] input: Showroom opened (%s); the next %d key, wheel and raw key messages the game window receives "
+                "are logged (window %s)",
+                why, hud::input::KEY_LOG_LINES, game_wnd.load() ? "subclassed" : "not subclassed, so none will show");
+}
+
 LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     Input &in = overlay.input;
     using hud::input::Ev;
     bool held = in.focus_held.load(std::memory_order_relaxed);
+    bool mouse = held || in.mouse_held(GetTickCount64());
     hud::input::Event e{};
     bool record = true, block = false;
     float x = float(GET_X_LPARAM(lp)), y = float(GET_Y_LPARAM(lp));
     switch (msg) {
     case WM_MOUSEMOVE:
         e = {Ev::move, 0, x, y};
-        block = held;
+        block = mouse;
         break;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
         e = {Ev::down, SWOFTY_MOUSE_LEFT, x, y};
-        block = held;
+        block = mouse;
         break;
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
         e = {Ev::down, SWOFTY_MOUSE_RIGHT, x, y};
-        block = held;
+        block = mouse;
         break;
     case WM_MBUTTONDOWN:
     case WM_MBUTTONDBLCLK:
         e = {Ev::down, SWOFTY_MOUSE_MIDDLE, x, y};
-        block = held;
+        block = mouse;
         break;
     case WM_LBUTTONUP:
         e = {Ev::up, SWOFTY_MOUSE_LEFT, x, y};
@@ -86,8 +97,11 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         e = {Ev::up, SWOFTY_MOUSE_MIDDLE, x, y};
         break;
     case WM_MOUSEWHEEL:
+        if (in.key_log.take())
+            swofty::log("[overlay] input: showroom log: WM_MOUSEWHEEL delta %d%s", int(GET_WHEEL_DELTA_WPARAM(wp)),
+                        held ? " (kept from the game: an addon holds input focus)" : "");
         e = {Ev::wheel, 0, float(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA, 0};
-        block = held;
+        block = mouse;
         break;
     case WM_CHAR:
         hud::text_entry::state.chr(GetTickCount64());
@@ -96,6 +110,9 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         block = held;
         break;
     case WM_KEYDOWN:
+        if (in.key_log.take())
+            swofty::log("[overlay] input: showroom log: WM_KEYDOWN vk 0x%02x%s", unsigned(wp & 0xff),
+                        held ? " (kept from the game: an addon holds input focus)" : "");
         hud::text_entry::state.key(uint32_t(wp) & 0xff, GetTickCount64());
         e = {Ev::key_down, uint32_t(wp) & 0xff, 0, 0};
         block = held;
@@ -122,6 +139,23 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         break;
     case WM_INPUT:
         record = false;
+        if (in.key_log.left.load(std::memory_order_relaxed) > 0) {
+            RAWINPUT ri{};
+            UINT size = sizeof ri;
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
+                ri.header.dwType == RIM_TYPEKEYBOARD && !(ri.data.keyboard.Flags & RI_KEY_BREAK) && in.key_log.take())
+                swofty::log("[overlay] input: showroom log: raw key vk 0x%02x%s", unsigned(ri.data.keyboard.VKey & 0xff),
+                            held ? " (kept from the game: an addon holds input focus)" : "");
+        }
+        if (!held && mouse) {
+            RAWINPUTHEADER head{};
+            UINT size = sizeof head;
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_HEADER, &head, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
+                head.dwType == RIM_TYPEMOUSE) {
+                in.blocked_raw.fetch_add(1, std::memory_order_relaxed);
+                return DefWindowProcW(w, msg, wp, lp);
+            }
+        }
         if (held) {
             in.blocked_raw.fetch_add(1, std::memory_order_relaxed);
             return DefWindowProcW(w, msg, wp, lp);
@@ -164,6 +198,7 @@ void Input::frame(const std::vector<hud::drawlist::Paintsub> &subs, float fb_w, 
 {
     uint32_t cs = client_size.load(std::memory_order_relaxed);
     float sx = 1, sy = 1, cw = float(cs & 0xffff), ch = float(cs >> 16);
+    frame_size.store(uint32_t(fb_w) & 0xffff | (uint32_t(fb_h) & 0xffff) << 16, std::memory_order_relaxed);
     if (cw > 0 && ch > 0) {
         sx = fb_w / cw;
         sy = fb_h / ch;
@@ -179,6 +214,7 @@ void Input::frame(const std::vector<hud::drawlist::Paintsub> &subs, float fb_w, 
             hud::input::fold_pads(snap, pads, 4, now);
         else
             snap.pad_pressed = 0;
+        hud::input::fold_joy(snap, joy::devices(), now);
         events.clear();
         for (const auto &s : subs)
             focus.painted(s.owner, now);
@@ -204,7 +240,7 @@ void Input::frame(const std::vector<hud::drawlist::Paintsub> &subs, float fb_w, 
 
 void Input::draw_cursor(hud::drawlist::Frame &f)
 {
-    if (!frame_focus.held() || frame_snap.x < 0)
+    if ((!frame_focus.held() && !mouse_held(GetTickCount64())) || frame_snap.x < 0)
         return;
     hud::drawlist::reset_state(f);
     float s = std::max(0.75f, hud::drawlist::ui_scale(f)), x = frame_snap.x, y = frame_snap.y;
@@ -218,9 +254,25 @@ void Input::draw_cursor(hud::drawlist::Frame &f)
     hud::drawlist::pop_transform(f);
 }
 
+void Input::inject(hud::input::Event e)
+{
+    uint32_t cs = client_size.load(std::memory_order_relaxed), fs = frame_size.load(std::memory_order_relaxed);
+    float cw = float(cs & 0xffff), ch = float(cs >> 16), fw = float(fs & 0xffff), fh = float(fs >> 16);
+    if (e.kind == hud::input::Ev::move || e.kind == hud::input::Ev::down || e.kind == hud::input::Ev::up) {
+        if (cw > 0 && ch > 0 && fw > 0 && fh > 0) {
+            e.x = e.x * cw / fw;
+            e.y = e.y * ch / fh;
+        }
+    }
+    std::lock_guard<std::mutex> g(lock);
+    if (events.size() < 1024)
+        events.push_back(e);
+}
+
 void Input::view(const std::string &owner, SwoftyInput &full)
 {
     read_ms.store(GetTickCount64(), std::memory_order_relaxed);
+    joy::want();
     hud::input::view(frame_snap, frame_focus, owner, full, runtime::typing(nullptr));
 }
 

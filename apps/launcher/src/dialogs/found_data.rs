@@ -21,9 +21,9 @@ use swofty_i18n::{tr, trf, trn};
 
 use crate::dialogs::data_move::install_folder;
 use crate::shell::Shell;
-use crate::ui::Overlay;
 use crate::ui::format::{ago_since, size};
 use crate::ui::theme::Palette;
+use crate::ui::theme::ScrollArea;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -39,6 +39,18 @@ pub(crate) struct FoundPrompt {
 
 pub(crate) fn scan_due(user_addons: usize, config: &Config) -> bool {
     user_addons == 0 && !config.no_find_prompt
+}
+
+fn folder_key(path: &std::path::Path) -> String {
+    path.display().to_string()
+}
+
+/// The folders still worth offering on start: the ones the player didn't put off with "Not now".
+fn not_put_off(found: Vec<Found>, config: &Config) -> Vec<Found> {
+    found
+        .into_iter()
+        .filter(|f| !config.dismissed_found.contains(&folder_key(&f.path)))
+        .collect()
 }
 
 fn epoch_secs(at: SystemTime) -> f64 {
@@ -112,6 +124,11 @@ impl Shell {
                 .await;
             this.update_in(cx, |s, window, cx| {
                 crate::app::app_log::note(&format!("find addons: {} candidate(s)", found.len()));
+                let found = if announce {
+                    found
+                } else {
+                    not_put_off(found, &s.store.config())
+                };
                 if found.is_empty() {
                     if announce {
                         window.notify(Notification::info(tr("Nothing found")), cx);
@@ -184,16 +201,22 @@ impl Shell {
     }
 
     fn dismiss_found_data(&mut self, forever: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.overlays.found_data = None;
+        let Some(prompt) = self.overlays.found_data.take() else {
+            return;
+        };
+        let mut config = self.store.config();
         if forever {
-            let mut config = self.store.config();
             config.no_find_prompt = true;
-            self.save_config_toast(&config, window, cx);
+        } else {
+            config
+                .dismissed_found
+                .extend(prompt.found.iter().map(|f| folder_key(&f.path)));
         }
+        self.save_config_toast(&config, window, cx);
         cx.notify();
     }
 
-    pub(crate) fn found_data_overlay(&self, p: Palette, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(crate) fn found_data_view(&self, p: Palette, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let prompt = self.overlays.found_data.as_ref()?;
         let body = match prompt.stage {
             Stage::Switching => v_flex()
@@ -211,18 +234,18 @@ impl Shell {
             Stage::Asking => self.found_data_card(prompt, p, cx).into_any_element(),
         };
         Some(
-            Overlay::new("found-data-modal")
-                .opaque(p.background)
-                .below_title_bar()
-                .scrolls()
+            crate::ui::takeover("found-data", p)
+                .child(crate::ui::title_bar(p))
                 .child(
-                    v_flex()
-                        .w(px(668.))
-                        .max_w_full()
-                        .px(px(24.))
-                        .py(px(32.))
-                        .items_center()
-                        .child(body),
+                    v_flex().flex_1().min_h_0().scroll_y("found-data-scroll").child(
+                        v_flex()
+                            .flex_shrink_0()
+                            .min_h_full()
+                            .items_center()
+                            .justify_center()
+                            .p(px(24.))
+                            .child(v_flex().w_full().max_w(px(620.)).items_center().child(body)),
+                    ),
                 ),
         )
     }
@@ -347,8 +370,45 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::scan_due;
+    use super::{folder_key, not_put_off, scan_due};
+    use std::path::PathBuf;
+    use std::time::SystemTime;
+    use swofty_core::data::relocate::find::{Found, Kind};
     use swofty_core::session::Config;
+
+    fn found(path: &str) -> Found {
+        Found {
+            path: PathBuf::from(path),
+            kind: Kind::Default,
+            addons: 3,
+            names: Vec::new(),
+            profiles: 0,
+            bytes: 0,
+            bytes_partial: false,
+            newest: SystemTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn not_now_puts_off_the_folders_it_was_shown_and_is_saved() {
+        let mut config = Config::default();
+        config
+            .dismissed_found
+            .insert(folder_key(&found("/old/SwoftyLauncher").path));
+        let left = not_put_off(
+            vec![found("/old/SwoftyLauncher"), found("/new/SwoftyLauncher")],
+            &config,
+        );
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].path, PathBuf::from("/new/SwoftyLauncher"));
+        let back: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert!(not_put_off(vec![found("/old/SwoftyLauncher")], &back).is_empty());
+        assert!(
+            !serde_json::to_string(&Config::default())
+                .unwrap()
+                .contains("dismissed_found")
+        );
+    }
 
     #[test]
     fn scan_runs_only_when_there_are_no_user_addons() {

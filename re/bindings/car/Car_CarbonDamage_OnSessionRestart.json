@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142f1b010",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-CARBON_DAMAGE",
-  "notes": "Log channel CARBON_DAMAGE: 'onSessionRestart active=%d isTimeTrial=%d'"
+  "evidence": "decomp:re/decomp/142f1b010.c;pat:log-channel-CARBON_DAMAGE;xref:0x1457f5a08",
+  "notes": "Slot 17 of the VehicleDamageSystem vtable 0x1457f5980 (cell 0x1457f5a08). Log tag CARBON_DAMAGE \"onSessionRestart active=%d isTimeTrial=%d\". Session object [[this+0x60]+0x88]+0x260: b = false if its type-record chain (vcall +0x28) contains 0x146129ca0, else b = (0x14534d918(obj[0x44],\"solo_testing\") != 0); stores this+0x20 = !b, logs (!b, b), then for each pointer of vector this+0x30..0x38 sets dword +0x3c = 0 and byte +0x38 = 1."
  },
  "signature": {
   "id": "car.carbon_damage_on_session_restart",

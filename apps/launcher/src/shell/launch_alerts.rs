@@ -121,8 +121,8 @@ pub(super) fn show_launch_failed(f: &launch::Failure, window: &mut Window, cx: &
     });
 }
 
-/// A Play whose session could not load the integrity module: the game still starts, but its Time Trial laps
-/// carry no seal and do not rank.
+/// A Play whose session could not load the integrity module: the game still starts, but Time Trial is blocked in
+/// game, as its laps would carry no seal and not rank.
 pub(super) fn show_integrity_missing(n: &integrity::Notice, window: &mut Window, cx: &mut App) {
     let cause = match n.kind {
         integrity::Kind::Unreachable => tr("The launcher couldn't reach Swofty's server in time."),
@@ -131,7 +131,7 @@ pub(super) fn show_integrity_missing(n: &integrity::Notice, window: &mut Window,
     };
     let text = [
         cause.to_owned(),
-        tr("Time Trial laps you drive this session won't be sealed, so they won't rank on the boards. Everything else works as usual. To try again, close the game and press Play.").to_owned(),
+        tr("The integrity module could not be loaded, so Time Trial is blocked in game this session. Start the game again with a working connection, or turn off Time Trial boards in Settings to play it without the boards.").to_owned(),
         trf!("Details: {why}", why = n.why),
     ]
     .join("\n\n");
@@ -153,6 +153,11 @@ pub(super) fn launch_headline(f: &launch::Failure) -> String {
 }
 
 pub(crate) fn offline_terms(p: Palette) -> impl IntoElement {
+    f1_25_terms(p).child(usage_note(p))
+}
+
+/// What modded F1 25 play means: no EA AntiCheat, and offline only.
+pub(crate) fn f1_25_terms(p: Palette) -> Div {
     v_flex()
         .gap(px(14.))
         .child(div().text_size(px(13.)).text_color(p.text_muted).child(tr(
@@ -169,9 +174,12 @@ pub(crate) fn offline_terms(p: Palette) -> impl IntoElement {
                          downloaded automatically and verified against pinned SHA-256 digests.",
                 ))),
         )
-        .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr(
-            "We may collect anonymised usage data from your use of the launcher.",
-        )))
+}
+
+pub(crate) fn usage_note(p: Palette) -> Div {
+    div().text_size(px(12.)).text_color(p.text_muted).child(tr(
+        "We may collect anonymised usage data from your use of the launcher.",
+    ))
 }
 
 pub(super) fn saves_alert(

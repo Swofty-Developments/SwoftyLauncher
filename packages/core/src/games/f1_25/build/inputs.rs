@@ -14,18 +14,40 @@ use super::tracks::{Tracks, record_ui_lists};
 use super::{Built, GVDB, Pipeline, picture, registry};
 use crate::activation::handling::{self, HandlingMap};
 use crate::activation::ui::{Lists, MapUi, stamp as ui_stamp};
-use crate::addons::builtin::loader_dir;
+use crate::addons::builtin::{CORE_ID, loader_dir};
 use crate::addons::registry::Registry;
-use crate::addons::settings::SessionMod;
+use crate::addons::settings::{SessionMod, SessionSettings};
 use crate::asset::{AssetOp, ItemOp};
 use crate::content::runtime_assets::Runtime;
 use crate::content::shaders::BuildFiles;
 use crate::game_folder::baseline::sha256_file;
+use crate::manifest::{HudMfdRow, MfdRowIcon, MfdRowPage};
 use crate::online::multiplayer::fingerprint;
 use crate::row_ids::Overrides;
 use crate::stdlib::deps::Std;
 use crate::ui::{ERPS as MENU_ERPS, READS as MENU_READS, ui_file};
 use crate::{Result, io_err};
+
+// Give the two season packs one shared row. Leave it to the standalone add-on if that is still enabled.
+fn classic_front_wing_row(session: &mut SessionSettings) {
+    let enabled = |id| session.addons.iter().any(|a| a.enabled && a.id == id);
+    if enabled("majorpayne8779.classic-front-wing")
+        || !(enabled("swofty.swofty-seasons-2009") || enabled("swofty.swofty-seasons-2010"))
+    {
+        return;
+    }
+    if let Some(core) = session.addons.iter_mut().find(|a| a.enabled && a.id == CORE_ID) {
+        core.mfd_rows.push(HudMfdRow {
+            id: "classic_front_wing".into(),
+            page: MfdRowPage::CarSettings,
+            label: "FRONT WING".into(),
+            values: vec!["NOT AVAILABLE".into()],
+            default: 0,
+            read_only: false,
+            icon: Some(MfdRowIcon::Downforce),
+        });
+    }
+}
 
 /// Everything a build reads besides its ops, which its build hash is the digest of along with them.
 pub(super) struct Inputs {
@@ -70,7 +92,7 @@ pub(super) fn stamp_resume_list(
     }
     let careers = crate::stdlib::careers::data_path(data);
     let stamp = match careers.is_file() {
-        true => sha256_file(&careers)?,
+        true => careers_stamp(&careers)?,
         false => "absent".to_owned(),
     };
     let ids = match crate::stdlib::reports::found(data, Some(&game.dir), crate::stdlib::reports::IDS) {
@@ -81,6 +103,31 @@ pub(super) fn stamp_resume_list(
     let saved = crate::stdlib::careers::list_save(data, &profile.name, launcher_saves, game);
     hash.update(format!("resume list|{stamp}|{ids}|{};", saved.state()));
     Ok(Some(saved))
+}
+
+/// Fields of a career in the careers file that the core rewrites at the end of every session, even when no
+/// career was played: they say when the list was last read, which no build output shows.
+const CAREER_LISTING_FIELDS: [&str; 2] = ["listed_at", "listed_session"];
+
+/// The SHA-256 of the careers file without [`CAREER_LISTING_FIELDS`], so a session that only listed the
+/// careers leaves the build hash as it was; the file's bytes when it isn't the JSON expected.
+fn careers_stamp(path: &std::path::Path) -> Result<String> {
+    use sha2::Digest;
+    let bytes = std::fs::read(path).map_err(crate::io_err(path))?;
+    let Ok(mut doc) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Ok(crate::game_folder::baseline::hex(&sha2::Sha256::digest(&bytes)));
+    };
+    if let Some(careers) = doc.get_mut("careers").and_then(serde_json::Value::as_array_mut) {
+        for career in careers.iter_mut().filter_map(serde_json::Value::as_object_mut) {
+            for field in CAREER_LISTING_FIELDS {
+                career.remove(field);
+            }
+        }
+    }
+    let canonical = serde_json::to_vec(&doc).expect("serialisable");
+    Ok(crate::game_folder::baseline::hex(&sha2::Sha256::digest(
+        &canonical,
+    )))
 }
 
 impl Inputs {
@@ -140,6 +187,8 @@ impl Inputs {
             }
         }
         let mut fitted = Tracks::fit(run, &mut planner, &mut built, std16)?;
+        // A track.add addon can request a broadcast without registering any records.
+        runtime.assets.early_stage |= setup.loader.is_some() && super::broadcast::requested(&fitted.videos);
         let mods: Vec<SessionMod> = planner
             .take_items()
             .into_iter()
@@ -161,7 +210,7 @@ impl Inputs {
             })
             .collect();
         fitted.take_slots(&planner, setup.exe_dir.as_deref(), setup.loader.is_some())?;
-        fitted.hash(&mut hash)?;
+        fitted.hash(&mut hash, &game.dir)?;
         let resolve = |rel: &str| run.original(rel);
         let addon_dir = |id: &str| run.addon_dir(id);
         let handling::Read {
@@ -182,6 +231,7 @@ impl Inputs {
             .extend(handling_notes.iter().map(|n| format!("handling: {n}")));
         if !handling_maps.is_empty() {
             let sources = handling::sources(&handling_maps, &resolve, &addon_dir);
+            hash.update("handling before archive composition v1");
             hash.update(handling::stamp(&handling_maps, &sources)?);
         }
         let ui_maps: Vec<MapUi> = fitted.ui_maps();
@@ -195,6 +245,9 @@ impl Inputs {
             true => store.session_settings_on(p, copy)?,
             false => store.session_settings_on(&store.profile(profile)?, copy)?,
         };
+        if copy == crate::install::Source::Steam && game.identity.build_id == "26566308" {
+            classic_front_wing_row(&mut session);
+        }
         session.set_maps(
             fitted
                 .kept
@@ -202,6 +255,14 @@ impl Inputs {
                 .map(|(_, pkg, origin)| (pkg, origin.addon.as_str())),
         );
         session.set_mods(mods.into_iter());
+        session.tile_images = crate::stdlib::tiles::image_places_in(
+            run.order
+                .iter()
+                .map(|id| addon_dir(id))
+                .collect::<Vec<_>>()
+                .iter()
+                .map(PathBuf::as_path),
+        );
         hash.json(&session);
         let menus = loader_dir().is_some();
         let mut resume_save = None;
@@ -223,12 +284,23 @@ impl Inputs {
         hash.update(sha256_file(&db_src)?);
         let order = run.manifests();
         hash.unread(store, game, &order, planner.erp_ops(), &resolve)?;
-        let std_index = loader_dir()
+        let mut std_index = loader_dir()
             .is_some()
-            .then(|| {
-                crate::stdlib::index::Index::plan(profile, run.order, run.addons, std16, &store.addons_dir())
-            })
+            .then(|| crate::stdlib::index::Index::plan(profile, run.order, run.addons, std16, addon_dir))
             .flatten();
+        if loader_dir().is_some() {
+            use crate::activation::ers;
+            for (_, pkg, origin) in &fitted.kept {
+                let Some(m) = addons.get(&origin.addon) else {
+                    continue;
+                };
+                if let Some(text) = ers::deploy_profiles(&origin.addon, &pkg.track_code, &pkg.ers)? {
+                    std_index
+                        .get_or_insert_with(|| crate::stdlib::index::Placed::empty(profile, run.order))
+                        .add_generated(m, &ers::deploy_profiles_file(&pkg.track_code), text);
+                }
+            }
+        }
         if let Some(placed) = &std_index {
             hash.update(crate::stdlib::index::Index::stamp(placed)?);
             for id in run.order {
@@ -329,4 +401,83 @@ pub(super) fn source_digests_path(store: &crate::store::Store, profile: &str) ->
         .join("profiles")
         .join(profile)
         .join("source-digests.json")
+}
+
+#[cfg(test)]
+mod careers_stamp_tests {
+    use super::careers_stamp;
+
+    fn stamp_of(text: &str) -> String {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "swofty-careers-stamp-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("index.json");
+        std::fs::write(&path, text).unwrap();
+        let stamp = careers_stamp(&path).unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+        stamp
+    }
+
+    #[test]
+    fn a_session_that_only_listed_the_careers_keeps_the_stamp() {
+        let before = r#"{"version":1,"careers":[{"career":"a","last_played":5,"listed_at":100,"listed_session":"90"}]}"#;
+        let after = r#"{"version":1,"careers":[{"career":"a","last_played":5,"listed_at":200,"listed_session":"190"}]}"#;
+        assert_eq!(stamp_of(before), stamp_of(after));
+    }
+
+    #[test]
+    fn a_career_played_again_changes_the_stamp() {
+        let before = r#"{"version":1,"careers":[{"career":"a","last_played":5,"listed_at":100}]}"#;
+        let after = r#"{"version":1,"careers":[{"career":"a","last_played":6,"listed_at":100}]}"#;
+        assert_ne!(stamp_of(before), stamp_of(after));
+    }
+
+    #[test]
+    fn a_file_that_isnt_json_is_stamped_by_its_bytes() {
+        assert_ne!(stamp_of("not json"), stamp_of("not json!"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manifest::AddonManifest;
+    use crate::profile::Profile;
+
+    #[test]
+    fn classic_front_wing_has_one_row_for_both_seasons_and_defers_to_the_standalone_addon() {
+        let shared = "majorpayne8779.classic-front-wing";
+        let years = ["swofty.swofty-seasons-2009", "swofty.swofty-seasons-2010"];
+        let mut installed = BTreeMap::from([(CORE_ID.to_owned(), crate::addons::builtin::core_manifest())]);
+        for id in years.into_iter().chain([shared]) {
+            let manifest = AddonManifest::parse(&format!(
+                r#"{{"schema_version":1,"id":"{id}","name":"Wing test","version":"1.0.0","author":"Swofty","compat":{{"game":"f1_25"}}}}"#
+            ))
+            .unwrap();
+            installed.insert(id.to_owned(), manifest);
+        }
+        let count = |profile: &Profile| {
+            let mut session = SessionSettings::build(profile, &installed, None).unwrap();
+            classic_front_wing_row(&mut session);
+            session
+                .addons
+                .iter()
+                .flat_map(|addon| &addon.mfd_rows)
+                .filter(|row| row.id == "classic_front_wing")
+                .count()
+        };
+        let mut profile = Profile::new("classic-wing");
+        assert_eq!(count(&profile), 0);
+        for id in years {
+            profile.set_enabled(id, true).unwrap();
+            assert_eq!(count(&profile), 1);
+        }
+        profile.set_enabled(shared, true).unwrap();
+        assert_eq!(count(&profile), 0);
+    }
 }

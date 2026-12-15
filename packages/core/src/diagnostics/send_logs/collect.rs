@@ -1,36 +1,48 @@
 //! Gathering a bundle's files: the data folder's settings and logs, the running game's logs and reports, the
-//! kept sessions and the crash reports, each read within the bundle's limits.
+//! kept sessions of F1 25, Overcooked 2 and F1 Manager 2024 and the crash reports, each read within the bundle's limits.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use super::crashes::{CrashFound, dumps_listing, is_crash_file};
+use super::f1_manager_24::F1Manager24;
 use super::files::{Cut, file_name, kept_head, read_cut, same_contents};
+use super::overcooked_2::Overcooked2;
 use super::redact::{redact_env, redact_json, redact_page_tokens};
 use super::summary::{loader_line, newest_perf};
 use super::system::os_description;
 use super::{
-    Bundle, CAREER_EDITOR, CRASHES_SENT, DUMP_CAP, Entry, LOADER_DIR, Limits, MIN_TAIL, NET_TRACE,
+    Bundle, CAREER_EDITOR, CRASHES_SENT, DUMP_CAP, Entry, GAP_NOTE, LOADER_DIR, Limits, MIN_TAIL, NET_TRACE,
     NET_TRACE_CAP, PRINTS_SENT, Report, SESSION_DEPTH, SESSIONS, file_safe, now_secs, size, utc_stamp,
 };
+use crate::games::Found;
 use crate::session::{LOADER_FALLBACK, LOADER_LOG, PERF_FALLBACK, PERF_LOG};
 use crate::store::Store;
 
-/// What a bundle is read from: the data folder, the game folder the report names, and the newest sessions
-/// the data folder kept.
+/// What a bundle is read from: the data folder, the game folder the report names, the newest F1 25 sessions
+/// the data folder kept, and what it keeps for Overcooked 2 and F1 Manager 2024.
 pub(super) struct Sources<'a> {
     pub(super) store: &'a Store,
     pub(super) game: Option<&'a Path>,
     pub(super) sessions: Vec<PathBuf>,
+    pub(super) overcooked_2: Overcooked2,
+    pub(super) f1_manager_24: F1Manager24,
 }
 
 impl<'a> Sources<'a> {
-    pub(super) fn new(store: &'a Store, game: Option<&'a Path>) -> Self {
+    pub(super) fn new(
+        store: &'a Store,
+        game: Option<&'a Path>,
+        overcooked_2: Option<&Found>,
+        f1_manager_24: Option<&Found>,
+    ) -> Self {
         Self {
             store,
             game,
             sessions: newest_sessions(store, SESSIONS),
+            overcooked_2: Overcooked2::new(&store.root, overcooked_2),
+            f1_manager_24: F1Manager24::new(&store.root, f1_manager_24),
         }
     }
 
@@ -99,19 +111,19 @@ impl<'a> Sources<'a> {
     }
 }
 
-struct Collector {
+pub(super) struct Collector {
     limits: Limits,
     used: u64,
     entries: Vec<Entry>,
-    skipped: Vec<String>,
+    pub(super) skipped: Vec<String>,
 }
 
 impl Collector {
-    fn budget(&self) -> u64 {
+    pub(super) fn budget(&self) -> u64 {
         self.limits.total.saturating_sub(self.used)
     }
 
-    fn push(&mut self, path: String, data: Vec<u8>, note: Option<String>) {
+    pub(super) fn push(&mut self, path: String, data: Vec<u8>, note: Option<String>) {
         self.used += data.len() as u64;
         self.entries.push(Entry { path, data, note });
     }
@@ -137,6 +149,14 @@ impl Collector {
         }
     }
 
+    /// A small file that goes in whatever the bundle budget has left (crash reports), still cut at
+    /// the per-file cap.
+    fn reserved_file(&mut self, path: String, from: &Path) {
+        let used = std::mem::take(&mut self.used);
+        self.file(path, from, None);
+        self.used += used;
+    }
+
     fn ea_diagnostics(&mut self) {
         if !cfg!(windows) {
             return;
@@ -160,11 +180,34 @@ impl Collector {
         }
     }
 
-    fn file(&mut self, path: String, from: &Path, redact: Option<fn(&str) -> String>) {
+    pub(super) fn file(&mut self, path: String, from: &Path, redact: Option<fn(&str) -> String>) {
         self.file_capped(path, from, redact, self.limits.file);
     }
 
-    fn file_capped(&mut self, path: String, from: &Path, redact: Option<fn(&str) -> String>, file_cap: u64) {
+    pub(super) fn file_capped(
+        &mut self,
+        path: String,
+        from: &Path,
+        redact: Option<fn(&str) -> String>,
+        file_cap: u64,
+    ) {
+        self.file_cut(path, from, redact, file_cap, None);
+    }
+
+    /// A log whose start matters as well as its end: one too big to send whole keeps up to `head` of its start
+    /// and the rest of `file_cap` from its end, with a line where the part left out was.
+    pub(super) fn file_with_head(&mut self, path: String, from: &Path, file_cap: u64, head: u64) {
+        self.file_cut(path, from, None, file_cap, Some(head));
+    }
+
+    fn file_cut(
+        &mut self,
+        path: String,
+        from: &Path,
+        redact: Option<fn(&str) -> String>,
+        file_cap: u64,
+        head: Option<u64>,
+    ) {
         let cap = file_cap.min(self.budget());
         let len = match std::fs::metadata(from) {
             Ok(m) => m.len(),
@@ -177,7 +220,11 @@ impl Collector {
                 size(self.limits.total)
             ));
         }
-        let head = kept_head(from, cap);
+        let head = match head {
+            Some(head) if cap >= GAP_NOTE * 4 => head.min(cap / 2),
+            Some(_) => 0,
+            None => kept_head(from, cap),
+        };
         match read_cut(from, cap, head) {
             Ok((data, cut)) => {
                 let redacted = redact
@@ -200,6 +247,13 @@ impl Collector {
                         size(tail),
                         size(len)
                     )),
+                    Cut::Window { head, window, tail } => Some(format!(
+                        "first {}, {} from the window stage and last {} of {}",
+                        size(head),
+                        size(window),
+                        size(tail),
+                        size(len)
+                    )),
                 };
                 let note = match (kept, changed) {
                     (Some(kept), true) => Some(format!("{kept}, secrets redacted")),
@@ -214,6 +268,9 @@ impl Collector {
         }
     }
 }
+
+pub(super) const DATA_MOVE_DIR: &str = "data-move";
+const DATA_MOVE_CAP: u64 = 256 << 10;
 
 pub(super) const STALLS_SENT: usize = 2;
 
@@ -232,7 +289,12 @@ pub(super) fn newest_stalls(dir: &Path, n: usize) -> Vec<PathBuf> {
 }
 
 pub fn newest_sessions(store: &Store, n: usize) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(store.sessions_dir())
+    newest_in(&store.sessions_dir(), n)
+}
+
+/// The newest `n` session folders in `dir`, each named after its start time, newest first.
+pub(super) fn newest_in(dir: &Path, n: usize) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
@@ -282,6 +344,32 @@ impl Bundle {
     }
 
     pub fn collect_with(store: &Store, report: &Report, limits: Limits, stamp: &str) -> Self {
+        Self::collect_in(
+            store,
+            report,
+            limits,
+            stamp,
+            &crate::data::paths::platform_data_dir(),
+        )
+    }
+
+    pub(super) fn collect_in(
+        store: &Store,
+        report: &Report,
+        limits: Limits,
+        stamp: &str,
+        default: &Path,
+    ) -> Self {
+        let detected;
+        let report = if report.game.dir.is_none() {
+            detected = Report {
+                game: super::GameInfo::detect(store),
+                ..report.clone()
+            };
+            &detected
+        } else {
+            report
+        };
         let mut c = Collector {
             limits,
             used: 0,
@@ -309,9 +397,46 @@ impl Bundle {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => c.skipped.push("config.json: none".into()),
             Err(e) => c.skipped.push(format!("config.json: {e}")),
         }
-        let from = Sources::new(store, report.game.dir.as_deref());
+        let from = Sources::new(
+            store,
+            report.game.dir.as_deref(),
+            report.overcooked_2.as_ref(),
+            report.f1_manager_24.as_ref(),
+        );
         let addons = serde_json::to_string_pretty(&from.addons_json()).unwrap_or_default();
         c.push("addons.json".into(), addons.into_bytes(), None);
+        // A player who last played F1 Manager 2024 sends its crash report and minidump before the F1 25 logs can
+        // use up the budget.
+        let f1_manager_24_first = from.f1_manager_24.played_last(&from.sessions);
+        if f1_manager_24_first {
+            c.f1_manager_24(&from.f1_manager_24);
+        }
+        let crashes = from.crashes(CRASHES_SENT);
+        let crash = crashes.first().cloned();
+        let mut crash_report = None;
+        let mut left_out = Vec::new();
+        let crash_from = c.entries.len();
+        for (i, c0) in crashes.iter().enumerate() {
+            let name = file_name(&c0.report);
+            let dir = if i == 0 { "crash" } else { "crash/earlier" };
+            let mut why = Vec::new();
+            let at = c.skipped.len();
+            c.reserved_file(format!("{dir}/{name}"), &c0.report);
+            why.extend(c.skipped[at..].iter().map(|s| format!("report left out: {s}")));
+            if i == 0 {
+                if let Some(dump) = &c0.dump {
+                    let at = c.skipped.len();
+                    c.binary(format!("crash/{}", file_name(dump)), dump, DUMP_CAP);
+                    why.extend(c.skipped[at..].iter().map(|s| format!("minidump left out: {s}")));
+                }
+                crash_report = std::fs::read_to_string(&c0.report).ok();
+            }
+            left_out.push(why.join("; "));
+        }
+        if let Some(listing) = dumps_listing(&crashes, &left_out) {
+            c.push("crash/dumps.txt".into(), listing.into_bytes(), None);
+        }
+        let crash_entries: Vec<Entry> = c.entries.drain(crash_from..).collect();
         let conflicts = crate::profile::conflicts::path(store, &store.active_profile());
         if conflicts.is_file() {
             c.file("conflicts.json".into(), &conflicts, None);
@@ -445,6 +570,16 @@ impl Bundle {
             );
         }
         c.ea_diagnostics();
+        for file in crate::data::relocate::sibling_files(default) {
+            if file.is_file() {
+                c.file_capped(
+                    format!("{DATA_MOVE_DIR}/{}", file_name(&file)),
+                    &file,
+                    None,
+                    DATA_MOVE_CAP,
+                );
+            }
+        }
         let not_stock = store.root.join("state/not-stock.json");
         if not_stock.is_file() {
             c.file("state/not-stock.json".into(), &not_stock, None);
@@ -452,6 +587,10 @@ impl Bundle {
         let blocked = store.root.join("state/blocked.json");
         if blocked.is_file() {
             c.file("state/blocked.json".into(), &blocked, None);
+        }
+        let overcooked_2_first = from.overcooked_2.played_last(sessions);
+        if overcooked_2_first {
+            c.overcooked_2(&from.overcooked_2);
         }
         for dir in sessions {
             let session = file_name(dir);
@@ -469,23 +608,13 @@ impl Bundle {
                 c.file(format!("sessions/{session}/{rel}"), &file, redact);
             }
         }
-        let crashes = from.crashes(CRASHES_SENT);
-        let crash = crashes.first().cloned();
-        let mut crash_report = None;
-        for (i, c0) in crashes.iter().enumerate() {
-            let name = file_name(&c0.report);
-            let dir = if i == 0 { "crash" } else { "crash/earlier" };
-            c.file(format!("{dir}/{name}"), &c0.report, None);
-            if i == 0 {
-                if let Some(dump) = &c0.dump {
-                    c.binary(format!("crash/{}", file_name(dump)), dump, DUMP_CAP);
-                }
-                crash_report = std::fs::read_to_string(&c0.report).ok();
-            }
+        if !overcooked_2_first {
+            c.overcooked_2(&from.overcooked_2);
         }
-        if let Some(listing) = dumps_listing(&crashes) {
-            c.push("crash/dumps.txt".into(), listing.into_bytes(), None);
+        if !f1_manager_24_first {
+            c.f1_manager_24(&from.f1_manager_24);
         }
+        c.entries.extend(crash_entries);
         let found = match (crash_report.as_deref(), crash.is_none()) {
             (Some(text), _) => CrashFound::Report(text),
             (None, true) => from.logged_report().map_or_else(

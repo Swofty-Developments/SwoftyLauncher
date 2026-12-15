@@ -11,7 +11,10 @@ use swofty_formats::erp::{ErpFile, Packer};
 use swofty_formats::pkg::Pkg;
 
 use super::conflict::{self, Conflict, Kind};
-use super::{Input, Layered, Output, Stock, TemplateBase, compose_with, dials, screen_build, screens};
+use super::{
+    Input, Layered, Output, ScreenBase, Stock, TemplateBase, compose_with, dials, screen_build, screen_nodes,
+    screens, walk,
+};
 use crate::erp::ErpBuild;
 use crate::store::Store;
 use crate::{Error, Result};
@@ -26,6 +29,9 @@ pub struct Context<'a> {
     pub baseline: &'a dyn Fn(&str) -> PathBuf,
     pub puts: &'a [String],
     pub name: &'a dyn Fn(&str) -> String,
+    /// Whether another addon on in the profile requires the addon, so turning it off only trades the
+    /// refusal for a missing requirement.
+    pub required: &'a dyn Fn(&str) -> bool,
     /// The build's packer, which reuses the compressed frames of earlier builds.
     pub packer: &'a Packer,
 }
@@ -35,6 +41,8 @@ pub struct Composed {
     pub ops: Vec<Op>,
     pub lines: Vec<String>,
     pub warnings: Vec<String>,
+    /// The warning that HUD customisation closes the game, also in `warnings`.
+    pub editor: Option<String>,
 }
 
 /// The archives screen records write beyond the dials' (`hud/screens.rs`).
@@ -45,11 +53,17 @@ pub const SCREEN_ERPS: [&str; 4] = [
     "2025_asset_groups/ui_package/flow_options.erp",
 ];
 
-/// The resources the composer writes that `op` changes; empty when it changes none of them.
-fn touched(op: &ErpOp, written: &BTreeSet<&str>, source: &dyn Fn() -> Option<PathBuf>) -> Vec<String> {
+/// The resources the composer writes that `op` changes; empty when it changes none of them. `also`
+/// holds the archives of the game screens yield records hide nodes of.
+fn touched(
+    op: &ErpOp,
+    written: &BTreeSet<&str>,
+    also: &BTreeSet<String>,
+    source: &dyn Fn() -> Option<PathBuf>,
+) -> Vec<String> {
     let ours = |erps: &[&str]| {
         erps.iter()
-            .any(|e| dials::SCENE_ERPS.contains(e) || SCREEN_ERPS.contains(e))
+            .any(|e| dials::SCENE_ERPS.contains(e) || SCREEN_ERPS.contains(e) || also.contains(*e))
     };
     let one = |erp: &str, name: &str| match ours(&[erp]) && written.contains(name) {
         true => vec![name.to_owned()],
@@ -107,6 +121,31 @@ fn or_list(names: &[String]) -> String {
     }
 }
 
+/// The warning for a standings board that races fit and HUD customisation's tree does not: every
+/// addon on the board, and the ones whose removal alone brings the tree inside the limit.
+pub fn editor_text(name: &dyn Fn(&str) -> String, e: &walk::EditorOver) -> String {
+    let ours: Vec<String> = e.addons.iter().map(|a| name(a)).collect();
+    let off: Vec<String> = e.off.iter().map(|a| name(a)).collect();
+    let what = match off.is_empty() {
+        true => format!("some of {}", and_list(&ours)),
+        false => or_list(&off),
+    };
+    format!(
+        "{} {} {} too big for HUD customisation (OSD Customization in the pause menu): about {} of the {} slots one screen can hold, and the game closes when it opens. Races show the list as before. Turn {what} off in this profile before you open HUD customisation (it holds the board {} times, {} host scenes of {} walk slots each time)",
+        and_list(&ours),
+        match ours.len() > 1 {
+            true => "together make",
+            false => "makes",
+        },
+        screens::board_of("standings"),
+        e.board.editor(),
+        walk::SLOT_LIMIT,
+        walk::EDITOR_BOARDS,
+        e.board.instances(),
+        e.board.slots()
+    )
+}
+
 /// One archive change of another addon that the composer builds on.
 struct Change<'a> {
     resource: String,
@@ -155,6 +194,16 @@ fn theirs(cx: &Context, c: &Conflict, changes: &[Change], ours: &[String]) -> Ve
     conflict::addons_of(pick.iter().map(|ch| ch.who.as_str()))
 }
 
+/// The addons of `ids` to suggest turning off: the ones no other addon on requires, or all of them
+/// when every one is required.
+fn turn_off(cx: &Context, ids: &[String]) -> Vec<String> {
+    let free: Vec<String> = ids.iter().filter(|a| !(cx.required)(a)).cloned().collect();
+    match free.is_empty() {
+        true => ids.to_vec(),
+        false => free,
+    }
+}
+
 /// The refusal of a [`Conflict`], naming the addons whose records claim the part and the addons whose
 /// archive changes put the other claim there.
 fn conflict_text(cx: &Context, c: &Conflict, changes: &[Change]) -> String {
@@ -163,8 +212,38 @@ fn conflict_text(cx: &Context, c: &Conflict, changes: &[Change]) -> String {
         true => vec!["the composed HUD".to_owned()],
         false => ours,
     };
+    if let Kind::Package { parts, off, .. } = &c.kind {
+        let sized: Vec<String> = parts
+            .iter()
+            .map(|(a, bytes)| format!("{} ({bytes} bytes)", (cx.name)(a)))
+            .collect();
+        let free: Vec<String> = turn_off(cx, off).iter().map(|a| (cx.name)(a)).collect();
+        let advice = match off.is_empty() {
+            true => {
+                let loose: Vec<String> = parts
+                    .iter()
+                    .filter(|(a, _)| !(cx.required)(a))
+                    .map(|(a, _)| (cx.name)(a))
+                    .collect();
+                let several = match loose.is_empty() {
+                    true => ours.clone(),
+                    false => loose,
+                };
+                format!(
+                    "no single addon brings it under the limit, so turn several of {} off in this profile",
+                    and_list(&several)
+                )
+            }
+            false => format!("turn {} off in this profile", or_list(&free)),
+        };
+        return format!(
+            "the HUD elements do not compose: {}; {advice} ({})",
+            c.text(&and_list(&sized), ""),
+            c.detail("")
+        );
+    }
     if let Kind::Walk { off, .. } = &c.kind {
-        let off: Vec<String> = off.iter().map(|a| (cx.name)(a)).collect();
+        let off: Vec<String> = turn_off(cx, off).iter().map(|a| (cx.name)(a)).collect();
         let what = match off.is_empty() {
             true => format!("some of {}", and_list(&ours)),
             false => or_list(&off),
@@ -193,46 +272,54 @@ fn conflict_text(cx: &Context, c: &Conflict, changes: &[Change]) -> String {
     )
 }
 
-/// Composes `inputs` for a build: the archive changes in `erp_ops` that touch what the composer writes
-/// are applied first to a scratch build, and the composer reads its resources from that. `template`
-/// edits the template the composer starts from.
-pub fn compose_in_build(
-    cx: &Context,
-    erp_ops: &[Op],
-    inputs: &[Input],
-    template: Option<TemplateBase>,
-) -> Result<Composed> {
-    let shared = screen_build::shared_scenes(cx.stock, inputs)?;
-    let mut written: BTreeSet<&str> = dials::written().into_iter().collect();
-    written.extend(inputs.iter().filter_map(|i| i.record.scene.as_deref()));
-    written.extend(
-        inputs
-            .iter()
-            .flat_map(|i| i.record.stock_nodes.iter())
-            .filter(|s| !s.wrap.is_empty())
-            .filter_map(|s| s.scene.as_deref()),
-    );
-    written.extend(shared.iter().map(String::as_str));
-    if inputs.iter().any(|i| i.record.screen.is_some()) {
-        written.extend(screen_build::written());
+/// The refusal of a composed file past the size the game addresses, with every addon that changes it
+/// and the bytes it brings, largest first, and the ones whose removal alone lets the file fit.
+fn on_file(
+    mut c: Box<Conflict>,
+    mut parts: Vec<(String, usize)>,
+    fits: &dyn Fn(&str) -> bool,
+) -> Box<Conflict> {
+    parts.sort_by_key(|p| std::cmp::Reverse(p.1));
+    let off: Vec<String> = parts
+        .iter()
+        .filter(|(a, _)| fits(a))
+        .map(|(a, _)| a.clone())
+        .collect();
+    c.addons = parts.iter().map(|(a, _)| a.clone()).collect();
+    if let Kind::Package { parts: p, off: o, .. } = &mut c.kind {
+        *p = parts;
+        *o = off;
     }
+    c
+}
+
+struct Layer<'a> {
+    scratch: ErpBuild<'a>,
+    changes: Vec<Change<'a>>,
+    lines: Vec<String>,
+    warnings: Vec<String>,
+}
+
+/// The scratch build the composer reads its resources from: the archives other addons replace whole
+/// and their changes to what the composer writes, leaving out the changes of `skip`.
+fn layer<'a>(
+    cx: &Context<'a>,
+    erp_ops: &'a [Op],
+    written: &BTreeSet<&str>,
+    screen_erps: &BTreeSet<String>,
+    huds: &[String],
+    skip: Option<&str>,
+) -> Result<Layer<'a>> {
     let mut scratch = ErpBuild::new(cx.base)
         .with_baseline(cx.baseline)
         .with_packer(cx.packer.clone());
     let mut lines = Vec::new();
     let mut warnings = Vec::new();
-    let huds: Vec<String> = {
-        let mut v: Vec<String> = inputs.iter().map(|i| (cx.name)(&i.addon)).collect();
-        v.dedup();
-        v.sort();
-        v.dedup();
-        v
-    };
-    for rel in cx
-        .puts
-        .iter()
-        .filter(|r| dials::SCENE_ERPS.contains(&r.as_str()) || SCREEN_ERPS.contains(&r.as_str()))
-    {
+    for rel in cx.puts.iter().filter(|r| {
+        dials::SCENE_ERPS.contains(&r.as_str())
+            || SCREEN_ERPS.contains(&r.as_str())
+            || screen_erps.contains(*r)
+    }) {
         scratch.load(rel)?;
         lines.push(format!(
             "{rel} is replaced whole by an addon; the composed overlay starts from that archive's resources"
@@ -241,6 +328,9 @@ pub fn compose_in_build(
     let mut changes: Vec<Change> = Vec::new();
     for op in erp_ops {
         let AssetOp::Erp(e) = &op.op else { continue };
+        if skip == Some(op.origin.addon.as_str()) {
+            continue;
+        }
         let origin = op.origin.to_string();
         let resolve = |s: &swofty_addon::asset::Source| {
             Ok(s.resolve(&crate::build::source_dir(cx.store, &op.origin.addon, s.root))?)
@@ -249,7 +339,7 @@ pub fn compose_in_build(
             ErpOp::Overlay { source, .. } => resolve(source).ok(),
             _ => None,
         };
-        let names = touched(e, &written, &path);
+        let names = touched(e, written, screen_erps, &path);
         if names.is_empty() {
             continue;
         }
@@ -275,11 +365,113 @@ pub fn compose_in_build(
             )),
         }
     }
+    Ok(Layer {
+        scratch,
+        changes,
+        lines,
+        warnings,
+    })
+}
+
+/// Composes `inputs` for a build: the archive changes in `erp_ops` that touch what the composer writes
+/// are applied first to a scratch build, and the composer reads its resources from that. `template`
+/// edits the template the composer starts from, and `screens` the game screens yield records hide
+/// nodes of.
+pub fn compose_in_build(
+    cx: &Context,
+    erp_ops: &[Op],
+    inputs: &[Input],
+    template: Option<TemplateBase>,
+    screens: Option<ScreenBase>,
+) -> Result<Composed> {
+    let shared = screen_build::shared_scenes(cx.stock, inputs)?;
+    let mut written: BTreeSet<&str> = dials::written().into_iter().collect();
+    written.extend(inputs.iter().filter_map(|i| i.record.scene.as_deref()));
+    written.extend(
+        inputs
+            .iter()
+            .flat_map(|i| i.record.stock_nodes.iter())
+            .filter(|s| !s.wrap.is_empty())
+            .filter_map(|s| s.scene.as_deref()),
+    );
+    written.extend(shared.iter().map(String::as_str));
+    written.extend(super::yields::written(inputs));
+    let screen_written = screen_nodes::written(inputs);
+    written.extend(screen_written.iter().map(String::as_str));
+    let names: Vec<&str> = screen_written.iter().map(String::as_str).collect();
+    let screen_erps: BTreeSet<String> = cx.stock.carriers(&names)?.into_values().flatten().collect();
+    if inputs.iter().any(|i| i.record.screen.is_some()) {
+        written.extend(screen_build::written());
+    }
+    let huds: Vec<String> = {
+        let mut v: Vec<String> = inputs.iter().map(|i| (cx.name)(&i.addon)).collect();
+        v.dedup();
+        v.sort();
+        v.dedup();
+        v
+    };
+    let Layer {
+        scratch,
+        changes,
+        mut lines,
+        mut warnings,
+    } = layer(cx, erp_ops, &written, &screen_erps, &huds, None)?;
     let layered = Layered {
         inner: cx.stock,
         build: &scratch,
     };
-    let output = compose_with(&layered, inputs, template, cx.packer).map_err(|e| match e {
+    let output = compose_with(&layered, inputs, template, screens, cx.packer).map_err(|e| match e {
+        Error::HudConflict(c) if matches!(c.kind, Kind::Package { .. }) => {
+            let Kind::Package { bytes, .. } = c.kind else {
+                unreachable!()
+            };
+            let mut touching = conflict::addons_of(
+                inputs.iter().map(|i| i.addon.as_str()).chain(
+                    changes
+                        .iter()
+                        .filter(|ch| ch.resource == c.resource)
+                        .map(|ch| ch.addon),
+                ),
+            );
+            touching.retain(|a| !a.is_empty());
+            let without = |addon: &str| -> Option<usize> {
+                let l = layer(cx, erp_ops, &written, &screen_erps, &huds, Some(addon)).ok()?;
+                let layered = Layered {
+                    inner: cx.stock,
+                    build: &l.scratch,
+                };
+                let rest: Vec<Input> = inputs.iter().filter(|i| i.addon != addon).cloned().collect();
+                match compose_with(&layered, &rest, template, screens, cx.packer) {
+                    Ok(_) if rest.is_empty() => layered
+                        .read(dials::STOCK_ERP, &c.resource)
+                        .ok()
+                        .and_then(|f| f.first().map(Vec::len)),
+                    Ok(o) => Some(o.template_bytes),
+                    Err(Error::HudConflict(c)) => match c.kind {
+                        Kind::Package { bytes, .. } => Some(bytes),
+                        _ => None,
+                    },
+                    Err(_) => None,
+                }
+            };
+            let sizes: Vec<(String, Option<usize>)> = touching
+                .into_iter()
+                .map(|a| {
+                    let w = without(&a);
+                    (a, w)
+                })
+                .collect();
+            let parts = sizes
+                .iter()
+                .map(|(a, w)| (a.clone(), w.map_or(0, |w| bytes.saturating_sub(w))))
+                .collect();
+            let c = on_file(c, parts, &|a| {
+                sizes
+                    .iter()
+                    .any(|(id, w)| id.as_str() == a && w.is_some_and(|w| w <= walk::PKG_LIMIT))
+            });
+            Error::Other(conflict_text(cx, &c, &changes))
+        }
         Error::HudConflict(c) => Error::Other(conflict_text(cx, &c, &changes)),
         e => Error::Other(format!("the HUD elements do not compose: {e}")),
     })?;
@@ -321,30 +513,39 @@ pub fn compose_in_build(
         })
         .collect();
     lines.extend(output.lines.iter().cloned());
+    let editor = output.editor.as_ref().map(|e| {
+        let e = walk::EditorOver {
+            off: turn_off(cx, &e.off),
+            ..e.clone()
+        };
+        editor_text(cx.name, &e)
+    });
+    warnings.extend(editor.clone());
     Ok(Composed {
         output,
         ops,
         lines,
         warnings,
+        editor,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use swofty_addon::asset::{Root, Source};
-    use swofty_formats::pkg::{Node, Obj, Val};
 
     use super::*;
     use crate::hud::GameStock;
     use crate::hud::conflict::{Kind, Setting};
-    use crate::ui::node;
 
     const HALO: &str = "nick.f1-2026-halo";
     const PLANKED: &str = "d.planked";
     const TOWER: &str = "pablo.tv-timing-tower";
     const S10: &str = "swofty.swofty-seasons-2010";
     const S11: &str = "swofty.swofty-seasons-2011";
-    const PARENT: &str = "hud_track_position.osd_visibility_option.track_position";
+    const S09: &str = "swofty.swofty-seasons-2009";
+    const S90: &str = "swofty.f1-1990";
+    const REQUIRED: [&str; 4] = [S09, S10, S11, S90];
 
     fn name(id: &str) -> String {
         match id {
@@ -353,30 +554,10 @@ mod tests {
             TOWER => "TV Timing Tower".into(),
             S10 => "SWOFTY 2010".into(),
             S11 => "SWOFTY 2011".into(),
+            S09 => "SWOFTY 2009".into(),
+            S90 => "F1 1990".into(),
             other => other.into(),
         }
-    }
-
-    fn template(extra: Vec<Node>) -> Vec<u8> {
-        let t = node::group_node(
-            "hud_track_position",
-            vec![],
-            &[],
-            vec![node::group_node(
-                "osd_visibility_option",
-                vec![],
-                &[],
-                vec![node::group_node("track_position", vec![], &[], extra)],
-            )],
-        );
-        Pkg {
-            name: *b"UIDF",
-            root: Node::Obj(Obj::new(vec![(Val::str("Templates"), node::arr(vec![t]))])),
-            vca: vec![],
-            layout: None,
-        }
-        .to_bytes()
-        .unwrap()
     }
 
     fn replace(path: &str) -> ErpOp {
@@ -403,6 +584,7 @@ mod tests {
             baseline: &base,
             puts: &[],
             name: &name,
+            required: &|id| REQUIRED.contains(&id),
         };
         conflict_text(&cx, c, changes)
     }
@@ -440,59 +622,6 @@ mod tests {
     }
 
     #[test]
-    fn a_board_conflict_names_the_addon_whose_copy_holds_the_node() {
-        let s = store("board");
-        let halo = s.addons_dir().join(HALO).join("t.ui");
-        let planked = s.addons_dir().join(PLANKED).join("t.ui");
-        for (p, extra) in [
-            (
-                &halo,
-                vec![node::group_node(
-                    "tt_ctl",
-                    vec![],
-                    &[],
-                    vec![node::hidden("tt_mask", &["mask"])],
-                )],
-            ),
-            (&planked, vec![]),
-        ] {
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, template(extra)).unwrap();
-        }
-        let op = replace("t.ui");
-        let changes = [
-            Change {
-                resource: dials::TEMPLATE.into(),
-                who: name(PLANKED),
-                op: &op,
-                addon: PLANKED,
-            },
-            Change {
-                resource: dials::TEMPLATE.into(),
-                who: name(HALO),
-                op: &op,
-                addon: HALO,
-            },
-        ];
-        let c = Conflict {
-            resource: dials::TEMPLATE.into(),
-            addons: vec![TOWER.into()],
-            kind: Kind::Board {
-                screen: "standings".into(),
-                element: "mask".into(),
-                node: format!("{PARENT}.tt_ctl.tt_mask"),
-            },
-        };
-        assert_eq!(
-            text(&s, &c, &changes),
-            format!(
-                "the HUD elements do not compose: Project Halo and TV Timing Tower both replace the Track Position list, and only one of them can switch the game's own list off; turn Project Halo or TV Timing Tower off in this profile (Project Halo's template node {PARENT}.tt_ctl.tt_mask already shows and hides mask)"
-            )
-        );
-        std::fs::remove_dir_all(&s.root).ok();
-    }
-
-    #[test]
     fn a_conflict_with_no_known_other_side_asks_for_logs() {
         let s = store("unknown");
         let c = Conflict {
@@ -514,20 +643,26 @@ mod tests {
     fn a_board_too_big_for_the_ui_tree_names_every_addon_on_it_and_which_to_turn_off() {
         let s = store("walk");
         let walk = |off: Vec<String>| Conflict {
-            resource: screens::CAP.into(),
+            resource: screens::STACKED.into(),
             addons: vec![S10.into(), S11.into(), TOWER.into()],
             kind: Kind::Walk {
                 screen: "standings".into(),
-                host: 14_101,
-                instances: 4,
-                slots: 73_904,
+                board: 57_116,
+                instances: 7,
+                slots: 74_616,
                 off,
             },
         };
         let all = walk(vec![S10.into(), S11.into(), TOWER.into()]);
         assert_eq!(
             text(&s, &all, &[]),
-            "the HUD elements do not compose: SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for the game: about 73904 of the 65536 slots one screen can hold, and the game can close as soon as it shows it; turn SWOFTY 2010, SWOFTY 2011 or TV Timing Tower off in this profile (the board holds the 14101-slot host scene 4 times)"
+            "the HUD elements do not compose: SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for the game: about 74616 of the 65536 slots one screen can hold, and the game can close as soon as it shows it; turn TV Timing Tower off in this profile (the board holds 7 host scenes, 57116 walk slots in all)"
+        );
+        let needed = walk(vec![S10.into(), S11.into()]);
+        assert!(
+            text(&s, &needed, &[]).contains("; turn SWOFTY 2010 or SWOFTY 2011 off in this profile ("),
+            "{}",
+            text(&s, &needed, &[])
         );
         let none = walk(vec![]);
         assert!(
@@ -535,6 +670,152 @@ mod tests {
                 .contains("; turn some of SWOFTY 2010, SWOFTY 2011 and TV Timing Tower off in this profile"),
             "{}",
             text(&s, &none, &[])
+        );
+    }
+
+    fn file(parts: Vec<(&str, usize)>, bytes: usize, fits: &[&str]) -> Box<Conflict> {
+        let c = Box::new(Conflict {
+            resource: dials::TEMPLATE.into(),
+            addons: Vec::new(),
+            kind: Kind::Package {
+                bytes,
+                parts: Vec::new(),
+                off: Vec::new(),
+            },
+        });
+        let parts = parts.into_iter().map(|(a, n)| (a.to_owned(), n)).collect();
+        on_file(c, parts, &|a| fits.contains(&a))
+    }
+
+    #[test]
+    fn a_ui_file_past_what_the_game_addresses_names_every_addon_with_its_bytes_largest_first_and_offers_the_free_one()
+     {
+        let s = store("package");
+        let stuck = file(
+            vec![
+                (S09, 1_078_280),
+                (TOWER, 4_069_780),
+                (S10, 810_000),
+                (S11, 810_000),
+            ],
+            8_760_000,
+            &[TOWER, S09, S10, S11],
+        );
+        assert_eq!(stuck.addons, [TOWER, S09, S10, S11]);
+        assert_eq!(
+            text(&s, &stuck, &[]),
+            "the HUD elements do not compose: TV Timing Tower (4069780 bytes), SWOFTY 2009 (1078280 bytes), SWOFTY 2010 (810000 bytes) and SWOFTY 2011 (810000 bytes) together make the HUD's template file too big for the game: 8760000 bytes, and the game can address only 8388608 bytes of one UI file, so it stays on the health warning screen at start and never reaches the menu; turn TV Timing Tower off in this profile (hud_dynamic_templates.ui is made of every HUD add-on's templates)"
+        );
+    }
+
+    #[test]
+    fn an_addon_that_edits_the_template_is_named_and_offered() {
+        let s = store("package-edit");
+        let c = file(
+            vec![
+                (S09, 1_078_280),
+                (HALO, 3_964_544),
+                (S10, 810_000),
+                (S11, 810_000),
+            ],
+            8_653_708,
+            &[HALO, S09, S10, S11],
+        );
+        let t = text(&s, &c, &[]);
+        assert!(
+            t.contains("Project Halo (3964544 bytes), SWOFTY 2009 (1078280 bytes)"),
+            "{t}"
+        );
+        assert!(t.contains("; turn Project Halo off in this profile ("), "{t}");
+    }
+
+    #[test]
+    fn an_addon_another_addon_requires_is_named_but_not_offered() {
+        let s = store("package-required");
+        let c = file(
+            vec![
+                (S09, 1_078_280),
+                (HALO, 3_964_544),
+                (S10, 810_000),
+                (S11, 810_000),
+            ],
+            8_653_708,
+            &[S09, S10, S11, HALO],
+        );
+        let t = text(&s, &c, &[]);
+        assert!(t.contains("SWOFTY 2009 (1078280 bytes)"), "{t}");
+        assert!(t.contains("; turn Project Halo off in this profile ("), "{t}");
+        assert!(!t.contains("turn SWOFTY"), "{t}");
+        assert!(!t.contains("or SWOFTY"), "{t}");
+    }
+
+    #[test]
+    fn when_no_single_removal_fits_the_refusal_says_so() {
+        let s = store("package-none");
+        let c = file(
+            vec![(S09, 1_078_280), (HALO, 3_964_544), (TOWER, 4_069_780)],
+            10_900_000,
+            &[],
+        );
+        let t = text(&s, &c, &[]);
+        assert!(
+            t.contains("; no single addon brings it under the limit, so turn several of TV Timing Tower and Project Halo off in this profile ("),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn a_walk_refusal_leaves_out_the_addons_another_enabled_addon_requires() {
+        let s = store("walk-required");
+        let c = Conflict {
+            resource: screens::STACKED.into(),
+            addons: vec![S10.into(), S11.into(), TOWER.into()],
+            kind: Kind::Walk {
+                screen: "standings".into(),
+                board: 57_116,
+                instances: 7,
+                slots: 74_616,
+                off: vec![S10.into(), S11.into(), TOWER.into()],
+            },
+        };
+        let t = text(&s, &c, &[]);
+        assert!(
+            t.contains("SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make"),
+            "{t}"
+        );
+        assert!(t.contains("; turn TV Timing Tower off in this profile ("), "{t}");
+    }
+
+    #[test]
+    fn a_board_too_big_for_hud_customisation_warns_with_every_addon_on_it_and_which_to_turn_off() {
+        let editor = |addons: Vec<&str>, off: Vec<&str>, hosts, records| walk::EditorOver {
+            addons: addons.into_iter().map(String::from).collect(),
+            off: off.into_iter().map(String::from).collect(),
+            board: walk::Board {
+                cap: 8,
+                hosts,
+                records,
+            },
+        };
+        let five = editor(vec![S10, S11, TOWER], vec![S10, S11, TOWER], 29_000, 5);
+        assert_eq!(
+            editor_text(&name, &five),
+            "SWOFTY 2010, SWOFTY 2011 and TV Timing Tower together make the Track Position list too big for HUD customisation (OSD Customization in the pause menu): about 87840 of the 65536 slots one screen can hold, and the game closes when it opens. Races show the list as before. Turn SWOFTY 2010, SWOFTY 2011 or TV Timing Tower off in this profile before you open HUD customisation (it holds the board 3 times, 6 host scenes of 29008 walk slots each time)"
+        );
+        let one = editor(vec![TOWER], vec![TOWER], 21_900, 1);
+        assert!(
+            editor_text(&name, &one).starts_with(
+                "TV Timing Tower makes the Track Position list too big for HUD customisation (OSD Customization in the pause menu): about 66540 of"
+            ),
+            "{}",
+            editor_text(&name, &one)
+        );
+        let none = editor(vec![S10, TOWER], vec![], 30_000, 2);
+        assert!(
+            editor_text(&name, &none)
+                .contains("Turn some of SWOFTY 2010 and TV Timing Tower off in this profile"),
+            "{}",
+            editor_text(&name, &none)
         );
     }
 

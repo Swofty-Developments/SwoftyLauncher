@@ -4,15 +4,17 @@
 pub enum GameId {
     F1_25,
     Overcooked2,
+    F1Manager24,
 }
 
 impl GameId {
-    pub const ALL: [GameId; 2] = [GameId::F1_25, GameId::Overcooked2];
+    pub const ALL: [GameId; 3] = [GameId::F1_25, GameId::Overcooked2, GameId::F1Manager24];
 
     pub const fn info(self) -> &'static GameInfo {
         match self {
             GameId::F1_25 => &F1_25,
             GameId::Overcooked2 => &OVERCOOKED_2,
+            GameId::F1Manager24 => &F1_MANAGER_24,
         }
     }
 
@@ -115,14 +117,28 @@ pub const OVERCOOKED_2: GameInfo = GameInfo {
     game: GameId::Overcooked2,
     id: "overcooked_2",
     name: "Overcooked 2",
-    exes: &["Overcooked2.exe"],
+    exes: &["Overcooked2.x86_64", "Overcooked2.exe"],
     stores: &[
         StoreId::Steam { app_id: 728_880 },
         StoreId::Epic {
             exe: "Overcooked2.exe",
         },
     ],
-    support: Support::NotYet,
+    support: Support::Full,
+};
+
+pub const F1_MANAGER_24: GameInfo = GameInfo {
+    game: GameId::F1Manager24,
+    id: "f1_manager_24",
+    name: "F1 Manager 2024",
+    exes: &["F1Manager24.exe"],
+    stores: &[
+        StoreId::Steam { app_id: 2_591_280 },
+        StoreId::Epic {
+            exe: "F1Manager24.exe",
+        },
+    ],
+    support: Support::Full,
 };
 
 #[cfg(test)]
@@ -149,11 +165,25 @@ mod tests {
     }
 
     #[test]
-    fn overcooked_2_is_a_steam_and_epic_game_not_supported_yet() {
+    fn overcooked_2_is_a_supported_steam_and_epic_game_with_a_linux_and_a_windows_build() {
         assert_eq!(OVERCOOKED_2.id, "overcooked_2");
-        assert_eq!(OVERCOOKED_2.exe(), "Overcooked2.exe");
+        assert_eq!(OVERCOOKED_2.exes, ["Overcooked2.x86_64", "Overcooked2.exe"]);
         assert_eq!(OVERCOOKED_2.steam_app_id(), Some(728_880));
-        assert_eq!(OVERCOOKED_2.support, Support::NotYet);
-        assert_eq!(OVERCOOKED_2.support.id(), "not_yet");
+        assert_eq!(OVERCOOKED_2.support, Support::Full);
+        assert_eq!(OVERCOOKED_2.support.id(), "full");
+        assert_eq!(Support::NotYet.id(), "not_yet");
+    }
+
+    #[test]
+    fn f1_manager_24_is_a_supported_steam_and_epic_game_started_by_its_root_exe() {
+        assert_eq!(F1_MANAGER_24.id, "f1_manager_24");
+        assert_eq!(F1_MANAGER_24.name, "F1 Manager 2024");
+        assert_eq!(F1_MANAGER_24.exe(), "F1Manager24.exe");
+        assert_eq!(F1_MANAGER_24.steam_app_id(), Some(2_591_280));
+        assert!(F1_MANAGER_24.stores.contains(&StoreId::Epic {
+            exe: "F1Manager24.exe"
+        }));
+        assert_eq!(F1_MANAGER_24.support, Support::Full);
+        assert_eq!(GameId::parse("f1_manager_24"), Some(GameId::F1Manager24));
     }
 }

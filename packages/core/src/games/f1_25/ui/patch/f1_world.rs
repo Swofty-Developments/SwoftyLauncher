@@ -1,9 +1,9 @@
 //! The routes and flow entries that take the main menu to F1 World's pickers and Customisation, and back home
 //! without the F1 World hub.
 
-use swofty_formats::pkg::Node;
+use swofty_formats::pkg::{Node, Pkg};
 
-use super::routes::{group_route, home_route, id_of};
+use super::routes::{group_route, home_route, id_of, route_cmd};
 use super::setup::cmd_type;
 use crate::Result;
 use crate::ui::node::*;
@@ -155,27 +155,64 @@ pub(super) fn container_home_route(stock: &Node) -> Result<Node> {
     Ok(r)
 }
 
-/// The main menu's Showroom route: a copy of the F1 World hub's own `showroom` (routes_f1_world.uir) with the hub
-/// swapped for the home screen. It closes only the home screen, so `slice_bg_content_underlay` and the player card
-/// stay up for the series picks that close them, runs fe_showroom's view model callback before input, and closes the
-/// theming overlay itself.
-pub(super) fn showroom_route(f1_world: &[Node]) -> Result<Node> {
-    let mut r = group_route(f1_world, F1_WORLD_HUB, "showroom")?;
-    set_str(r.o_mut()?, "Id", SHOWROOM_ROUTE)?;
-    replace_strings(&mut r, &|v| (v == F1_WORLD_HUB).then(|| "fe_home".to_owned()));
-    let cmds = r.o()?.at("Commands")?.a()?;
-    let has = |kind: &str, target: &str| {
-        cmds.iter()
-            .any(|c| cmd_type(c) == Some(kind) && attr_value(c, "Target").as_deref() == Some(target))
+/// The main menu's Showroom route: fe_home's own `f1_world` route (the wipe, fe_home's `close` to the hub, the hub's
+/// `open_no_input` with its scene switch and slices) followed by the hub's own `showroom` route, fired as a sub-route
+/// once the hub is open: the sequence the game's way in through F1 World runs, so the hub screen's open and close
+/// commands run as in Vanilla. It takes the hub's `showroom` destination so the router knows where it ends.
+pub(super) fn showroom_route(home: &[Node], f1_world: &[Node]) -> Result<Node> {
+    let hub = group_route(f1_world, F1_WORLD_HUB, "showroom")?;
+    let hub_cmds = hub.o()?.at("Commands")?.a()?;
+    let has = |kind: &str| {
+        hub_cmds
+            .iter()
+            .any(|c| cmd_type(c) == Some(kind) && attr_value(c, "Target").as_deref() == Some(SHOWROOM_SCREEN))
     };
-    if !has("CloseScreen", "fe_home")
-        || !has("OpenScreen", SHOWROOM_SCREEN)
-        || !has("ViewModelCallback", SHOWROOM_SCREEN)
-    {
+    if !has("OpenScreen") || !has("ViewModelCallback") {
         return Err(err(format!(
-            "{F1_WORLD_HUB}'s showroom route does not close the hub and open {SHOWROOM_SCREEN} with its view model callback"
+            "{F1_WORLD_HUB}'s showroom route does not open {SHOWROOM_SCREEN} with its view model callback"
         )));
     }
+    let mut r = group_route(home, "fe_home", "f1_world")?;
+    let cmds = r.o()?.at("Commands")?.a()?;
+    let opens = cmds.iter().find(|c| {
+        cmd_type(c) == Some("TriggerSubRoute")
+            && attr_value(c, "SubRoute").as_deref() == Some("open_no_input")
+            && attr_value(c, "Target").as_deref() == Some(F1_WORLD_HUB)
+    });
+    let opens = opens.and_then(cmd_id).ok_or_else(|| {
+        err(format!(
+            "fe_home's f1_world route does not open {F1_WORLD_HUB} with open_no_input"
+        ))
+    })?;
+    let last = cmds
+        .iter()
+        .filter_map(|c| cmd_id(c)?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let deps = r.o()?.str_at("Dependencies")?.to_owned();
+    let deps = deps
+        .split(',')
+        .map(|d| {
+            if d == opens {
+                last.to_string()
+            } else {
+                d.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    set_str(r.o_mut()?, "Id", SHOWROOM_ROUTE)?;
+    set_str(r.o_mut()?, "Dependencies", &deps)?;
+    if let Some(attrs) = hub.o()?.get("Attributes") {
+        r.o_mut()?.set("Attributes", attrs.clone());
+    }
+    r.o_mut()?.at_mut("Commands")?.a_mut()?.push(route_cmd(
+        "TriggerSubRoute",
+        last,
+        &[("SubRoute", "showroom"), ("Target", F1_WORLD_HUB)],
+        Some(&opens),
+    ));
     Ok(r)
 }
 
@@ -320,4 +357,14 @@ pub fn frontend_transition(data: &[u8]) -> Result<Vec<u8>> {
         }
         set_str(entry, "value", RETURN_ENTRY)
     })
+}
+
+pub fn hands_over_to_return(data: &[u8]) -> Result<bool> {
+    let mut p = Pkg::parse(data)?;
+    let screen = first_screen(&mut p)?;
+    let Some(n) = named_mut(screen, TRANSITION_ENTRY_NODE) else {
+        return Ok(false);
+    };
+    let entry = n.props_mut()?.at_mut("migrate_entry")?.o_mut()?;
+    Ok(entry.str_at("value")? == RETURN_ENTRY)
 }

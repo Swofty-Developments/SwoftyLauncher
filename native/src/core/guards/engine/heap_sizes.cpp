@@ -1,4 +1,5 @@
 #include "core/guards/engine/heap_sizes_logic.hpp"
+#include "core/apply/moments.hpp"
 #include "core/guards/guard.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -35,15 +36,15 @@ hs::Config read_config(const uint8_t *config)
 uint64_t apply(SwoftyContext *c, hs::Factory factory, uint64_t size)
 {
     hs::Config config = read_config(reinterpret_cast<const uint8_t *>(c->rdi));
-    const hs::Spec *spec = hs::find(factory, size, config);
+    char frame[hs::kNameLen + 1] = {};
+    if (factory == hs::Factory::plain)
+        hs::frame_name(reinterpret_cast<const uint8_t *>(c->rsp), frame);
+    const hs::Spec *spec = hs::find(factory, size, config, factory == hs::Factory::plain ? frame : nullptr);
     if (!spec)
         return size;
     size_t i = spec - hs::kHeaps;
     if (!armed[i] || applied[i].exchange(true))
         return size;
-    char frame[hs::kNameLen + 1] = {};
-    if (factory == hs::Factory::plain)
-        hs::frame_name(reinterpret_cast<const uint8_t *>(c->rsp), frame);
     swofty::log("%s", hs::apply_line(*spec, config, frame, size, choices[i]).c_str());
     return choices[i].bytes;
 }
@@ -65,6 +66,7 @@ private:
         mem.dwLength = sizeof mem;
         uint64_t physical = GlobalMemoryStatusEx(&mem) ? mem.ullTotalPhys : 0;
         bool early = runtime::load_stage() == "early";
+        bool room = early && swofty_core::apply::moments::room_boot();
         bool plain = false, internal = false;
         bool resolved[2] = {};
         bool checked[2] = {};
@@ -73,7 +75,7 @@ private:
             char v[16] = {};
             DWORD n = GetEnvironmentVariableA(s.env, v, sizeof v);
             const char *env = n && n < sizeof v ? v : nullptr;
-            choices[i] = hs::choose(s, env, physical);
+            choices[i] = hs::choose(s, env, physical, room);
             if (n >= sizeof v || choices[i].bad_env)
                 swofty::log("%s", hs::bad_env_line(s).c_str());
             if (!choices[i].raised(s)) {

@@ -17,6 +17,7 @@
 
 #include "core/career/save_splice_logic.hpp"
 #include "core/runtime/durable_file.hpp"
+#include "core/runtime/os_error_logic.hpp"
 #include "core/runtime/json.hpp"
 
 // Pure logic of the plain save store (plain_saves.cpp): the launcher's own copy of every root container of the
@@ -40,6 +41,33 @@ constexpr const char *INJECT = "inject.json";
 constexpr const char *INJECTED = "injected.json";
 constexpr const char *INJECT_APPLYING = "inject.applying.json";
 constexpr size_t MAX_SCAN = 4096;
+
+// A career save stuck in the "session already ran" load loop passes StateLoadSession again and again, and every pass makes the
+// save change. `note` counts consecutive passes, a normal load `reset`s the count; from the THRESHOLD-th on, `paused` holds and no new generation is
+// written, so the restore points from before the loop survive the launcher's pruning.
+struct LoadLoop {
+    static constexpr int THRESHOLD = 3;
+    int passes = 0;
+
+    bool paused() const { return passes >= THRESHOLD; }
+
+    bool first_pass() const { return passes == 1; }
+
+    // Count one pass; true only for the pass that pauses the writes.
+    bool note()
+    {
+        passes++;
+        return passes == THRESHOLD;
+    }
+
+    // A load that moved on: the count restarts. True when this lifts a pause.
+    bool reset()
+    {
+        bool was = paused();
+        passes = 0;
+        return was;
+    }
+};
 
 inline std::string hex16(uint64_t v)
 {
@@ -374,20 +402,25 @@ public:
         std::error_code ec;
         fs::create_directories(dir / CONTAINERS, ec);
         if (ec)
-            return why = "could not create " + dir.string() + ": " + ec.message(), 0;
+            return why = "could not create " + dir.string() + runtime::os_error::suffix(runtime::os_error::text(ec)), 0;
         for (const Body &b : bodies) {
             if (!b.bytes)
                 return why = "container " + b.name + " has no bytes", 0;
             if (!runtime::durable::write_file(dir / CONTAINERS / container_file(b.name), b.bytes->data(), b.bytes->size()))
-                return why = "could not write container " + b.name, 0;
+                return why = "could not write container " + b.name + runtime::os_error::suffix(runtime::os_error::last_write()),
+                       0;
         }
         runtime::durable::sync_dir(dir / CONTAINERS);
         if (!runtime::durable::write_file(dir / MANIFEST, manifest_json(n, h, bodies)))
-            return why = "could not write the manifest of generation " + std::to_string(n), 0;
+            return why = "could not write the manifest of generation " + std::to_string(n) +
+                         runtime::os_error::suffix(runtime::os_error::last_write()),
+                   0;
         runtime::durable::sync_dir(dir);
         runtime::durable::sync_dir(root_ / GENERATIONS);
         if (!runtime::durable::write_file(root_ / CURRENT, std::to_string(n) + "\n"))
-            return why = "could not move CURRENT to generation " + std::to_string(n), 0;
+            return why = "could not move CURRENT to generation " + std::to_string(n) +
+                         runtime::os_error::suffix(runtime::os_error::last_write()),
+                   0;
         return n;
     }
 
@@ -570,6 +603,8 @@ struct Request {
     // The sha-256 of the container the request was made from, as the launcher's source generation holds it. A request with
     // one replaces only a loaded container that hashes the same.
     std::string base_sha256;
+    // Drop the kept container instead of putting anything back; the launcher has backed it up. generation names that backup.
+    bool remove = false;
 };
 
 inline std::vector<Request> parse_requests(const std::string &text)
@@ -586,6 +621,7 @@ inline std::vector<Request> parse_requests(const std::string &text)
         q.generation = uint64_t(r["generation"].num(0));
         q.replace = r["replace"].type == json::Value::Bool && r["replace"].b;
         q.base_sha256 = r["base_sha256"].str();
+        q.remove = r["remove"].type == json::Value::Bool && r["remove"].b;
         out.push_back(std::move(q));
     }
     return out;
@@ -611,7 +647,7 @@ struct Result {
 // What the tree holds under a name at the end of the load.
 enum class Held { none, kept, registered };
 
-enum class Action { none, add, replace };
+enum class Action { none, add, replace, remove };
 
 struct Decision {
     Action action = Action::none;
@@ -626,6 +662,19 @@ inline Decision decide(const Request &q, Held held, bool source_ok)
     d.result.id = q.id;
     if (!sp::name_ok(q.container)) {
         d.result.detail = "the container name is not valid";
+        return d;
+    }
+    if (q.remove) {
+        if (held == Held::kept) {
+            d.action = Action::remove;
+            d.result.ok = true;
+            d.result.detail = "removed the kept " + q.container + "; the next profile save does not write it back";
+        } else if (held == Held::registered) {
+            d.result.detail = q.container + " is a loaded game mode's container; only a kept container is removed";
+        } else {
+            d.result.ok = true;
+            d.result.detail = q.container + " is not in the loaded save; nothing to remove";
+        }
         return d;
     }
     if (!source_ok) {

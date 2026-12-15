@@ -1,4 +1,5 @@
 #include "core/runtime/loader/hook_install.hpp"
+#include "core/career/my_team/my_team.hpp"
 #include "core/career/resume_list.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
@@ -13,6 +14,7 @@
 
 #include "core/career/career_start.hpp"
 #include "core/diagnostics/perf.hpp"
+#include "core/hooks/ui_points.hpp"
 
 // Career start gate (Vm_Run_Route, sig vm.run_route). Every native route fire (Vm_Fire_Route,
 // which the front-end tile handlers call) runs its steps through Vm_Run_Route(ui_system, node,
@@ -41,6 +43,7 @@ std::mutex lock;
 cs::Blocks blocks;
 uint64_t last_popup[3];
 bool live, diag;
+thread_local uint64_t runs = 0;
 std::atomic<uint32_t> picked{0};
 
 const char *mode_name(uint32_t m)
@@ -78,6 +81,8 @@ bool gate(const cs::Route &r)
     perf::mark("career", std::string("starting ") + mode_name(r.mode) + (blocked ? " blocked" : ""));
     swofty::log("[career] career.starting: %s (%s, route '%s')%s%s", mode_name(r.mode), kind_name(r.kind), r.name,
                 blocked ? "; blocked by " : "", blocked ? by.c_str() : "");
+    if (!blocked)
+        runtime::watchdog_load("career.starting");
     runtime::events_fire(SWOFTY_EVENT_CAREER_STARTING, r.mode, r.kind, &s);
     if (!blocked)
         return false;
@@ -99,6 +104,7 @@ bool gate(const cs::Route &r)
 void run_route_hook(void *ui, void *node, void *name, void *group, int32_t flags, int64_t a6, int64_t a7)
 {
     static const uint32_t probe = perf::probe("core", "career start gate");
+    runs++;
     std::string text;
     const cs::Route *r = nullptr;
     {
@@ -106,6 +112,10 @@ void run_route_hook(void *ui, void *node, void *name, void *group, int32_t flags
         if (route_name(name, text)) {
             if (runtime::wizard_route_running(text, name))
                 route_name(name, text);
+            if (swofty_core::hooks::ui_points::route_open(text.c_str()))
+                return;
+            if (career::my_team::editor_route(text))
+                return;
             career::resume_list::route_ran(text);
             r = cs::classify(text);
             runtime::testagent_route_ran(text);
@@ -136,6 +146,8 @@ std::string who(const void *from)
 }
 
 namespace runtime {
+
+uint64_t route_runs() { return runs; }
 
 int career_block(const void *from, uint32_t mode, const char *title, const char *body)
 {

@@ -170,7 +170,7 @@ aero.slipstream_front_wing             0 .. 1, the same for the front wing
 aero.slipstream_rear_wing              0 .. 1, the same for the rear wing
 aero.slipstream_lift                   0 .. 1, the same for the body lift
 aero.slipstream_car_width              0.1 .. 10, the width of the wake the car leaves
-engine.power_scale                     0 .. 4, the engine drive torque, written to no game data
+engine.power_scale                     0 .. 4, the engine drive torque and fuel flow, written to no game data
 engine.limiter_offset_rpm              negative: the torque is cut that many rpm under the limiter
 ai.grip_scale                          0 .. 4, the AI's table grip input, dry weather only
 ai.blocking.fraction_of_follow_speed   0 .. 4, per car, layers only: the blocking evaluator's fraction once the race start is over (stock 0.975)
@@ -185,9 +185,46 @@ brakes.bias                            0 .. 1, rewritten when a setup is applied
 brakes.pressure                        0 .. 4
 suspension.front.camber  .toe  .anti_roll  .ride_height_offset
 suspension.rear.camber   .toe  .anti_roll  .ride_height_offset
+
+ers.max_deploy_power                   W, 0 .. 2e6 (2025 126.3 kW, 2026 350 kW); every mode's deploy power scales with it
+ers.<mode>.gear_<1..8>                 -1 .. 2, the deploy fraction of one gear in one mode (none, medium, overtake, hotlap)
+ers.deploy_limit                       J deployed per lap, 0 .. 1e8 (2025 4 MJ, 2026 13 MJ)
+ers.harvest_limit                      J the MGU-K may harvest per lap, the limit in force (2025 2 MJ)
+ers.harvest_efficiency_mguk            0 .. 4, the MGU-K's brake harvest efficiency (0.95)
+ers.harvest_efficiency_mguh            0 .. 4, the MGU-H's exhaust harvest efficiency (0.95; 0 on 2026 cars)
+ers.max_brake_torque_mguk              Nm, the MGU-K's harvest torque limit under braking
+ers.exhaust_power_coefficient          the MGU-H's exhaust power factor
+ers.wear_rate_es  .wear_rate_mguk      the energy store's and the MGU-K's wear per second of use
+engine.wear_ice_rate  .wear_tc_rate  .wear_mguh_rate  .wear_ce_rate   the engine's ICE, turbo, MGU-H and control electronics wear rates
+
+ers.deploy_scale.<mode>                group, 0 .. 4: multiplies the eight gear cells of one mode
+ers.deploy_scale.gear_<1..8>           group: multiplies that gear's cell in every mode
+ers.harvest_scale                      group: multiplies both harvest efficiencies
+engine.pu_wear_scale                   group: multiplies the six power unit wear rates
 ```
 
-`engine.power_scale`, `engine.limiter_offset_rpm` and `ai.grip_scale` are the core's own handlers: nothing is written to the car, and a car with no layer on them runs the game's code unchanged. The suspension fields are copied into the solver every frame, so a write reaches the car on the next frame.
+The game deploys `max_deploy_power x gear cell x the track's deploy factor` in the car's current ERS mode, the product clamped to -1 .. 1, so a cell scaled past the track's ceiling deploys no more: raise `ers.max_deploy_power` for more power than the stock map's best gear. It reads every ERS field on every physics step, so a write reaches the car on the next one. `ers.harvest_limit` is the limit the game copied from the handling file at the car's ERS reset; a layer on it outlives that reset like any other.
+
+A group field has no storage of its own. It takes `scale` layers only (`set` and `add` layers answer `Result::invalid`, and `set` answers `Result::unavailable`), and each of its layers joins the layers of every field it names, in priority order with them, so one ERS map is a handful of group layers:
+
+```cpp
+using namespace swofty;
+using cars::live::Cars;
+using cars::live::Layer;
+
+// ATTACK: 15 % more deploy in 5th to 8th gear in every mode, and 10 % more harvest.
+static Layer attack[] = {
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_5", 1.15f),
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_6", 1.15f),
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_7", 1.15f),
+    Layer::scale(Cars::player(), "ers.deploy_scale.gear_8", 1.15f),
+    Layer::scale(Cars::player(), "ers.harvest_scale", 1.10f),
+};
+```
+
+`get` on a group answers the product of that group's own layers on the car.
+
+`engine.power_scale`, `engine.limiter_offset_rpm` and `ai.grip_scale` are the core's own handlers: nothing is written to the car, and a car with no layer on them runs the game's code unchanged. `engine.power_scale` scales the fuel flow too, and the limiter cut with it. The suspension fields are copied into the solver every frame, so a write reaches the car on the next frame.
 
 The `ai.<group>.<key>` fields are the per-car AI driver config slots: `blocking`, `alongside`, `divebomb_defense`, `offset_variation`, `overtake` and `space_seeking`, 59 in all, listed with their kind and range in [AI](./ai#racecraft-per-car-live). They are per car and take layers only (`set` answers `Result::unavailable`). The core never writes the game's database cell: it points the car's slot in its AI record at an own cell holding the composed value, and puts the game's pointer back when the car's last layer on the field goes. The base of a layer is the game's value for that car. `get` returns the value the AI reads. The fields answer `Result::unavailable` until the AI system is built and has stopped growing, and a layer made earlier applies then. A session change forgets every swap and leaves the old session's records alone; the owned cells are not freed. The `_at_race_start` pair is read while the race start state machine is before its last state, the plain pair after it.
 
@@ -427,7 +464,7 @@ A data-only addon that gives the Mercedes works team 3% more engine torque in SW
 }
 ```
 
-`power_scale` multiplies the engine's drive torque. To reach the works team in every SWOFTY season, drop `within` and the `requires` entry. To reach one driver's car only, add `"driver": ["game/lewis_hamilton"]` to `cars`. Before 1.10.14 the core skipped a profile whose `cars` named a team; from 1.10.14 it applies it to that team's cars.
+`power_scale` multiplies the engine's drive torque and its fuel flow, so consumption and engine heat follow the power. To reach the works team in every SWOFTY season, drop `within` and the `requires` entry. To reach one driver's car only, add `"driver": ["game/lewis_hamilton"]` to `cars`. Before 1.10.14 the core skipped a profile whose `cars` named a team; from 1.10.14 it applies it to that team's cars.
 
 ## Events
 
@@ -462,7 +499,7 @@ events::on<sessions::events::PitStopTyres>().after([](const sessions::events::Pi
 - `car.built` fires once for every car the game builds: at session load and when a restart builds the cars again.
 - `car.reset` fires when the game re-reads a car's parts without building it again: during loading (twice for every car) and when it hands a car to the AI or back (T120).
 - `car.upgrades.replayed` fires after the game replays an R&D upgrade block onto a car. The replay resets `aero.lift_scale`, `aero.drag_scale` and the fuel mode.
-- `car.setup.applied` fires after a setup is written to the car: the differential, suspension, brakes and centre of mass.
+- `car.setup.applied` fires after a setup is written to the car: the differential, suspension, brakes and centre of mass. From payload version 2 it carries the 42 slider steps of the setup the game applied (see [Setup steps](#setup-steps)).
 - `car.parts.register` fires after the game has registered the front wing's own 11 pieces, once per car (not on a reset or an upgrade replay). `add` registers one more piece on that wing: `node` is the model node, `detach_at` the multiplier `k` the piece comes off at (it comes off when `k` times the wing's full detach scale is at most the left and right damage together), and a node the car's model doesn't have adds nothing. `debris` is stored, not applied.
 - `car.damage` fires after the front wing takes a hit that adds damage: `part` is `front_wing_left` or `front_wing_right` and `amount` the damage the hit added to that side. It fires on the next frame, like the events above.
 - `session.pit` fires when a car's pit status changes, with the status it had and the one the game stored. `session.pit_stop` fires on the change where the game adds one to the car's stop count. `session.pit_stop.tyres` fires when the crew has fitted the car's tyres (`Game_PitLane_ApplyPitstopTyres`, after the game's change), on the KB build, Steam 1.0.145 and EA 1.0.145; `kept` is 1 when the box rule `race_tyre_change` false kept the fitted set. A stop's stationary time is off: it needs a row for the PitStopInstance's car.
@@ -539,6 +576,49 @@ cars::handling.layer(f1, [](cars::Handling &h) {
 });
 ```
 
+### Setup steps
+
+`car.setup.applied` carries the steps of the setup the game just applied, one int per slider in the order of the game's `car_setup.sliders` table (`cars::events::SetupSlider`). A step is the number the setup screen stores for the slider, 0 up to the slider's step count; the screen shows `min + (max - min) * step / steps` from the same table. The steps are the block `Car_Setup_ApplyTuning` applies (the parc ferme copy when the game selects it), so an AI car carries its preset's steps and the player's car the player's.
+
+```cpp
+using namespace swofty;
+
+events::on<cars::events::SetupApplied>().after([](const cars::events::SetupApplied &e, const events::Context &) {
+    if (auto step = e.step(cars::events::SetupSlider::brake_cooling_front))
+        log("car %u front brake cooling step %d", e.car.index(), *step);
+});
+```
+
+`step()` answers `std::nullopt` on a handler built against payload version 1 headers, and when `steps_valid` is 0: the core could not read the block (the `Car_Setup_ApplyTuning` entry hook is not installed on this build). Mapped from the game's code; not tested in game yet.
+
+### A car's setup and tyre pressures at a stop
+
+`cars::live::setup_slider(car, slider)` (car ops version 5) reads one slider of a car outside the event: the step the setup it last applied holds, and the setup screen's step count and range (`car_setup.sliders`), so `value()` is the number the screen shows: psi for the tyre pressures `tyre_pressure_0` to `_3` (front right, front left, rear right, rear left). `std::nullopt` until the car has applied a setup.
+
+`cars::live::queue_setup_step(car, slider, step)` changes a tyre pressure at the car's next stop. When the crew has fitted the tyres (`session.pit_stop.tyres`), the core writes the queued steps into the setup the car last applied and calls `Car_Setup_ApplyTuning` with every other slider's skip bit set, so only the pressures change: the fitted tyres get the new pressure and `car.setup.applied` fires with the new steps. The call ends as every apply does: the suspension is recomputed from the car's values, which only the pressures have changed, and the game posts its setup-applied message, whose one listener is the career objective that counts the setups a driver has lapped in, so a stop pressure change counts there as a garage change would. The fuel load is skipped, so the tank is not refilled. A step of -1 withdraws the request; the request is used by one stop. `Result::invalid` for another slider or a step above its count, `Result::unavailable` on a core without the setup apply call on this build.
+
+```cpp
+using namespace swofty;
+using cars::events::SetupSlider;
+
+if (auto fl = cars::live::setup_slider(car, SetupSlider::tyre_pressure_1))
+    for (SetupSlider s : {SetupSlider::tyre_pressure_0, SetupSlider::tyre_pressure_1})
+        cars::live::queue_setup_step(car, s, std::max(0, fl->step - 1));   // one click down on the front pair
+```
+
+The game applies a slider's step as a fraction of the screen's step count across the car's own `F1Tuning` range (the pressure psi comes from `FrontTyrePressureMin/Max` and `RearTyrePressureMin/Max`), so the screen's range and the physics range agree only where the car's handling matches the screen's table.
+
+### Locked sliders per box
+
+A box can lock setup sliders its era did not have: `rules.setup_locked` in its `content.package` (1.8) lists `car_setup.sliders` labels. With `SWOFTY_BOX_SETUP=1` the core adds their bits to the game's own setup lock mask, the one parc ferme sets, after every setup apply while that box is pressed or one of its career seasons loads. The game's setters then refuse those sliders, as they refuse the parc ferme ones. A stock box press or leaving the boxes stops adding the bits.
+
+```json
+{ "content.package": { "f5_1950": { "entrant_list": "f5_1950", "season": 1950,
+  "rules": { "setup_locked": ["front_wing", "rear_wing", "differential", "brake_bias", "brake_migration", "ballast", "engine_braking_fraction"] } } } }
+```
+
+`differential` (on and off throttle, mid corner, high speed, preload, ramp), `brake_migration`, `tyre_pressures`, `tyre_pressures_inter_wet` and `brake_cooling` name groups; the other labels name one slider. A locked slider keeps the step its preset gives and still drives the car: give the box's cars a handling file whose `F1Tuning` minimum equals the maximum for that slider, so the step changes nothing. The sliders stay on the screen: no hide flag is known, and their ranges (`car_setup.sliders` min, max, steps) are global game data. Mapped from the game's code; not tested in game yet.
+
 ## AI cars
 
 AI cars use the same handling file, the same physics and the same R&D upgrades as the player. The difficulty setting changes how the AI drives, not its car: there's no hidden grip, power or drag boost. The AI-only values are in the handling file, so you can change them like any other:
@@ -558,6 +638,7 @@ These fields are on; each rests on a verified row:
 
 ```text
 engine.power_scale, engine.limiter_offset_rpm, ai.grip_scale
+ers.* (CarErs rows), ers.deploy_scale.*, ers.harvest_scale
 aero.lift_scale, aero.drag_scale, aero.slipstream_*
 brakes.bias, brakes.pressure
 suspension.front/rear.camber, toe, anti_roll, ride_height_offset
@@ -612,7 +693,7 @@ SWOFTY_ON_LOAD
 
 A change the game makes cannot be told from the player's: the core has no mix-changed event, so the addon records the mix it wants (here `chosen`, taken from `fuel_mix(car)` while the player drives) and re-applies it.
 
-`unlock_fuel_mixes` clears the availability entries of the mixes in the mask for every car, every frame, until the mask is 0 again. `fuel_mix(car)` reads a car's current mix. The availability table (`g_EngineModeAvail`, KB notes in car.md) has no independent verify row; the core reads it through checked memory and answers `Result::unavailable` on a build without checked car layouts.
+`unlock_fuel_mixes` clears the availability entries of the mixes in the mask for every car, every frame, until the mask is 0 again. While any owner's mask holds Max the core also lifts the game's race rule for the Max row (`Game_Mfd_FuelMix_BuildOptions` skips it in race sessions 15 to 17, `site_Game_Mfd_FuelMixMaxRaceGate`), so the MFD offers Max in a Grand Prix race and the driver can step into it and stay on it; the two bytes are put back when the last Max unlock clears, and without an unlock the game's code is untouched. The core logs `[cars] fuel mix: an add-on unlocked Max` once when it lifts the rule. `fuel_mix(car)` reads a car's current mix. The availability table (`g_EngineModeAvail`, KB notes in car.md) has no independent verify row; the core reads it through checked memory and answers `Result::unavailable` on a build without checked car layouts.
 
 ## Handling records
 
@@ -699,6 +780,13 @@ An addon that ships no base, such as a livery pack for a season, uses the base o
 ```text
 handling swofty.swofty-seasons-2013/sw_2013_vehicle_package equal performance -> fom_car.vtf: 31 change(s)
 handling mclaren-carmodel.layer: CarPhysics2/baseVtfAsset: eaid://sw_2013_vehicle_package/teams/fom_car/handling/fom_car.vtf, so equal performance drives the season's base car
+```
+
+In a Grand Prix with Equal Performance on, every car also drives the AI pace of one car. The game picks each AI car's pace record by the hash of its vehicle's asset name, and a SWOFTY season box names one record per team, so the cars kept their own pace under the option. The core gives every slot the record of slot 0's car, in every session but Time Trial, which stays as it is. With the option off, or in a stock box whose cars already share one record, nothing changes.
+
+```text
+[equal-perf] Equal Performance is on (session type 7): every slot takes slot 0's AI record (499b9c332cfee50f)
+[equal-perf] vehicle slot 1 (AI hash 42110ba0ce4badb1) takes the AI record of slot 0's car (499b9c332cfee50f): Equal Performance is on (session type 7)
 ```
 
 ### Rev lights

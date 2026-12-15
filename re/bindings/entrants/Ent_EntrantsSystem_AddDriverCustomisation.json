@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142470620",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "entrants",
   "proto": "-",
-  "evidence": "pat:log-channel-ENTRANTS_SYSTEM",
-  "notes": "named from its log messages (channel ENTRANTS_SYSTEM): 'Driver customisation added with stat id %s | Couldn't find array to add driver customisation with type %s | Failed to add driver customisation with stat id %s'"
+  "evidence": "decomp:re/decomp/142470620.c;pat:log-channel-ENTRANTS_SYSTEM;xref:0x142047341,0x140fe91d4,0x141020421,0x1416e5571,0x1416e6415",
+  "notes": "(sys, new look record, out status). Appends to the domain-1 vector at sys+0x2a8; new packed id = (count of used slots)<<16 | 1; returns look object (id at +0xc540)."
  },
  "signature": {
   "id": "entrants.entrants_system_add_driver_customisation",

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::*;
-use crate::online::multiplayer::types::RoomAddon;
+use crate::online::multiplayer::types::{CareerKind, MY_TEAM_EXISTING_ADDON, PROGRESSIVE_ADDON, RoomAddon};
 
 fn sha(c: char) -> String {
     c.to_string().repeat(64)
@@ -22,6 +22,7 @@ fn version(v: &str, sha256: &str, size: u64) -> catalog::Version {
         changelog: String::new(),
         native: false,
         yanked: false,
+        coop: false,
         platforms: Vec::new(),
         requires: Some(Vec::new()),
     }
@@ -43,7 +44,10 @@ fn listed(id: &str, name: &str, versions: Vec<catalog::Version>) -> Addon {
         publishers: Vec::new(),
         downloads: 0,
         downloads_30d: 0,
+        comments: 0,
+        coop_only: false,
         stars: 0,
+        level_content: false,
         trend: None,
         created_at: String::new(),
         updated_at: String::new(),
@@ -71,10 +75,18 @@ fn have(v: &str, from: Option<&str>) -> Have {
     }
 }
 
+fn exe(sha: &str) -> HostGame<'_> {
+    HostGame {
+        exe_sha256: Some(sha),
+        version: None,
+    }
+}
+
 fn own(have: &[(&str, Have)], catalog: Vec<Addon>) -> Own {
     Own {
         launcher: "1.10.14".into(),
         exe_sha256: Some(sha('e')),
+        game_version: None,
         dlc: None,
         have: have.iter().map(|(id, h)| ((*id).to_owned(), h.clone())).collect(),
         catalog,
@@ -110,7 +122,7 @@ fn an_addon_installed_at_the_hosts_version_needs_nothing() {
     let plan = plan(
         &[host("x.a", "A", "1.0.0", Some(&sha('a')), Some(0))],
         Some("1.10.14"),
-        Some(&sha('e')),
+        exe(&sha('e')),
         None,
         &own(&[("x.a", have("1.0.0", Some(&sha('a'))))], Vec::new()),
     );
@@ -123,7 +135,7 @@ fn a_missing_addon_installs_from_the_addon_browser_when_it_lists_the_hosts_copy(
     let plan = plan(
         &[host("x.s", "SWOFTY 2012", "1.2.0", Some(&sha('b')), Some(1))],
         None,
-        None,
+        HostGame::default(),
         None,
         &own(&[], vec![season]),
     );
@@ -144,7 +156,7 @@ fn another_version_installs_the_hosts_and_replaces_the_players_copy() {
     let plan = plan(
         &[host("x.dm", "Driver Manager", "0.1.3", Some(&sha('c')), None)],
         None,
-        None,
+        HostGame::default(),
         None,
         &own(&[("x.dm", have("0.1.4", Some(&sha('d'))))], vec![dm]),
     );
@@ -158,9 +170,9 @@ fn the_same_version_from_another_download_is_reinstalled_only_when_the_hosts_is_
     let a = listed("x.a", "A", vec![version("1.0.0", &sha('a'), 1)]);
     let mine = [("x.a", have("1.0.0", Some(&sha('z'))))];
     let wanted = [host("x.a", "A", "1.0.0", Some(&sha('a')), None)];
-    let listed_plan = plan(&wanted, None, None, None, &own(&mine, vec![a]));
+    let listed_plan = plan(&wanted, None, HostGame::default(), None, &own(&mine, vec![a]));
     assert_eq!(listed_plan.installs.len(), 1);
-    let unlisted = plan(&wanted, None, None, None, &own(&mine, Vec::new()));
+    let unlisted = plan(&wanted, None, HostGame::default(), None, &own(&mine, Vec::new()));
     assert_eq!(
         unlisted,
         Plan::default(),
@@ -179,7 +191,7 @@ fn an_addon_the_addon_browser_does_not_list_at_the_hosts_version_blocks_the_matc
             host("x.file", "From a file", "1.0.0", None, None),
         ],
         None,
-        None,
+        HostGame::default(),
         None,
         &own(&[], vec![a, other]),
     );
@@ -203,9 +215,35 @@ fn an_addon_the_addon_browser_does_not_list_at_the_hosts_version_blocks_the_matc
 }
 
 #[test]
+fn the_ea_and_steam_copies_of_one_game_version_match() {
+    let (steam, ea) = (sha('e'), sha('f'));
+    let mut me = own(&[], Vec::new());
+    me.game_version = Some("1.0.145.2472".into());
+    let ea_host = HostGame {
+        exe_sha256: Some(&ea),
+        version: Some("1.0.145.2472"),
+    };
+    assert!(plan(&[], None, ea_host, None, &me).blockers.is_empty());
+    let host = HostPrint {
+        exe_sha256: ea.clone(),
+        game_version: Some("1.0.145.2472".into()),
+        ..HostPrint::default()
+    };
+    assert!(plan_for(&host, &me).blockers.is_empty());
+    let older = HostGame {
+        exe_sha256: Some(&steam),
+        version: Some("1.0.141.7865"),
+    };
+    assert_eq!(plan(&[], None, older, None, &me).blockers, [Blocker::Game]);
+    assert_eq!(plan(&[], None, exe(&ea), None, &me).blockers, [Blocker::Game]);
+    me.game_version = None;
+    assert_eq!(plan(&[], None, ea_host, None, &me).blockers, [Blocker::Game]);
+}
+
+#[test]
 fn another_launcher_or_game_build_blocks_the_match() {
     let me = own(&[], Vec::new());
-    let other = plan(&[], Some("1.10.12"), Some(&sha('f')), None, &me);
+    let other = plan(&[], Some("1.10.12"), exe(&sha('f')), None, &me);
     assert_eq!(
         other.blockers,
         [
@@ -216,13 +254,13 @@ fn another_launcher_or_game_build_blocks_the_match() {
         ]
     );
     assert!(
-        plan(&[], Some("1.10.14"), Some(&sha('E')), None, &me)
+        plan(&[], Some("1.10.14"), exe(&sha('E')), None, &me)
             .blockers
             .is_empty()
     );
     let mut core = host(CORE_ID, "Core", "9.0.0", None, Some(0));
     core.builtin = true;
-    let builtin = plan(&[core], None, None, None, &me);
+    let builtin = plan(&[core], None, HostGame::default(), None, &me);
     assert!(matches!(builtin.blockers[..], [Blocker::Builtin { .. }]));
 }
 
@@ -262,7 +300,7 @@ fn two_installs() -> (Plan, Vec<Addon>) {
             host("x.b", "B", "2.0.0", Some(&sha('b')), Some(1)),
         ],
         None,
-        None,
+        HostGame::default(),
         None,
         &own(&[], vec![a.clone(), b.clone()]),
     );
@@ -381,6 +419,78 @@ fn the_room_profile_is_hidden_and_a_player_cannot_name_one_like_it() {
     assert!(!is_room_profile("room"));
     assert!(crate::profile::valid_name(ROOM_PROFILE));
     assert!(!crate::profile::valid_new_name(ROOM_PROFILE));
+    assert!(is_room_profile(CAREER_PROFILE));
+    assert!(crate::profile::valid_name(CAREER_PROFILE));
+    assert!(!crate::profile::valid_new_name(CAREER_PROFILE));
+}
+
+#[test]
+fn the_career_profile_plays_the_set_and_keeps_left_out_addons_off_even_cosmetic_ones() {
+    let all = installed(&[
+        manifest(CORE_ID, "1.0.0", &[], false),
+        manifest("x.season", "1.2.0", &[], false),
+        manifest("x.career", "1.0.0", &["x.season"], false),
+        manifest("x.hud", "1.0.0", &[], true),
+        manifest("x.hacked", "1.0.0", &[], true),
+        manifest("x.cheat", "1.0.0", &[], false),
+    ]);
+    let mut core = host(CORE_ID, "Core", "0.9.0", None, None);
+    core.builtin = true;
+    let set = CareerProfile {
+        rev: 2,
+        addons: vec![
+            core,
+            host("x.career", "Career", "1.0.0", None, Some(2)),
+            host("x.season", "Season", "1.2.0", None, Some(1)),
+        ],
+        options: BTreeMap::from([(
+            "x.career".to_owned(),
+            BTreeMap::from([("laps".to_owned(), json!(5))]),
+        )]),
+    };
+    let own = ["x.hud".into(), "x.hacked".into(), "x.cheat".into()];
+    let p = career_profile(&set, &["x.hacked".into(), "x.cheat".into()], &own, &all, None);
+    assert_eq!(p.name, CAREER_PROFILE);
+    let on: Vec<&str> = p.enabled().collect();
+    assert_eq!(
+        on,
+        [CORE_ID, "x.season", "x.career", "x.hud"],
+        "the set in its order, then the player's own cosmetic addons the set didn't leave out"
+    );
+    assert!(p.has("x.hacked") && p.has("x.cheat"), "listed, off");
+    assert_eq!(p.options["x.career"]["laps"], json!(5));
+    assert!(
+        p.launcher_saves,
+        "a career plays on the career profile's own saves"
+    );
+}
+
+#[test]
+fn a_career_set_needs_its_addons_but_never_the_launchers_own() {
+    let season = listed("x.s", "Season", vec![version("1.2.0", &sha('b'), 10)]);
+    let mut core = host(CORE_ID, "Core", "0.1.0", None, None);
+    core.builtin = true;
+    let set = CareerProfile {
+        rev: 1,
+        addons: vec![
+            core,
+            host("x.s", "Season", "1.2.0", Some(&sha('b')), Some(0)),
+            host("x.gone", "Gone", "1.0.0", Some(&sha('c')), Some(1)),
+        ],
+        options: BTreeMap::new(),
+    };
+    let plan = career_plan(&set, &own(&[(CORE_ID, have("0.2.0", None))], vec![season]));
+    assert_eq!(plan.installs.len(), 1);
+    assert_eq!(plan.installs[0].addon.id, "x.s");
+    assert_eq!(
+        plan.blockers,
+        [Blocker::Addon {
+            name: "Gone".into(),
+            version: semver::Version::new(1, 0, 0),
+            why: Unlisted::NotListed,
+        }],
+        "a built-in core of another version is no blocker"
+    );
 }
 
 #[test]
@@ -404,4 +514,283 @@ fn each_host_addon_gets_its_need_in_the_hosts_order() {
             ..
         })
     ));
+}
+
+#[test]
+fn only_the_addon_browsers_listed_download_of_the_installed_version_counts_as_listed() {
+    let catalog = vec![listed(
+        "t.hud",
+        "Timing HUD",
+        vec![version("1.2.0", &sha('a'), 10)],
+    )];
+    let m = manifest("t.hud", "1.2.0", &[], false);
+    assert!(is_listed(&catalog, &m, Some(&sha('a'))));
+    assert!(is_listed(&catalog, &m, Some(&sha('A'))), "case doesn't matter");
+    assert!(!is_listed(&catalog, &m, None), "installed from a file");
+    assert!(!is_listed(&catalog, &m, Some(&sha('b'))), "another download");
+    let older = manifest("t.hud", "1.1.0", &[], false);
+    assert!(
+        !is_listed(&catalog, &older, Some(&sha('a'))),
+        "a version the Addon Browser doesn't list"
+    );
+    let other = manifest("league.steward", "1.0.0", &[], false);
+    assert!(
+        !is_listed(&catalog, &other, Some(&sha('a'))),
+        "an addon the Addon Browser doesn't list"
+    );
+}
+
+#[test]
+fn a_progressive_careers_setup_becomes_its_addons_options_on_both_games() {
+    assert_eq!(
+        CareerKind::Progressive.addons(),
+        [PROGRESSIVE_ADDON, MY_TEAM_EXISTING_ADDON],
+        "the set carries the addon Progressive requires"
+    );
+    let setup = json!({"start_year": 2012, "single_season": false, "rnd_mode": "hybrid"});
+    let wanted = BTreeMap::from([
+        ("career_type".to_owned(), json!("progressive")),
+        ("rnd_mode".to_owned(), json!("hybrid")),
+        ("start_season".to_owned(), json!("2012")),
+    ]);
+    assert_eq!(CareerKind::Progressive.setup_options(Some(&setup)), wanted);
+    assert_eq!(
+        CareerKind::Progressive.setup_options(Some(&json!({"start_year": 2014, "single_season": true}))),
+        BTreeMap::from([
+            ("career_type".to_owned(), json!("single")),
+            ("start_season".to_owned(), json!("2014")),
+        ])
+    );
+    assert!(CareerKind::Standard.setup_options(Some(&setup)).is_empty());
+    assert!(CareerKind::Progressive.setup_options(None).is_empty());
+
+    let bare = CareerProfile {
+        rev: 1,
+        addons: vec![host(
+            PROGRESSIVE_ADDON,
+            "Progressive Career",
+            "0.12.0",
+            None,
+            None,
+        )],
+        options: BTreeMap::new(),
+    };
+    let played = with_setup(bare.clone(), CareerKind::Progressive, Some(&setup));
+    assert_eq!(
+        played.options[PROGRESSIVE_ADDON], wanted,
+        "a set without the addon's options"
+    );
+    let mut theirs = bare;
+    theirs.options.insert(
+        PROGRESSIVE_ADDON.to_owned(),
+        BTreeMap::from([
+            ("start_season".to_owned(), json!("2025")),
+            ("season_visuals".to_owned(), json!(true)),
+        ]),
+    );
+    let played = with_setup(theirs, CareerKind::Progressive, Some(&setup));
+    assert_eq!(played.options[PROGRESSIVE_ADDON]["start_season"], json!("2012"));
+    assert_eq!(played.options[PROGRESSIVE_ADDON]["season_visuals"], json!(true));
+    assert_eq!(
+        with_setup(played.clone(), CareerKind::Standard, Some(&setup)),
+        played
+    );
+}
+
+#[test]
+fn a_progressive_careers_seasons_follow_the_season_it_plays() {
+    use crate::online::multiplayer::types::{load_rank, progressive_season, season_addons};
+    let whole = json!({"start_year": 2008, "single_season": false});
+    let seasons = |now: Option<u16>| CareerKind::Progressive.seasons_at(Some(&whole), now);
+    assert_eq!(
+        seasons(None),
+        [2008, 2009],
+        "a new career starts in its starting season"
+    );
+    assert_eq!(
+        seasons(Some(2013)),
+        [2013, 2014],
+        "the season it plays and the next"
+    );
+    assert_eq!(seasons(Some(2024)), [2024], "2025 needs no season addon");
+    assert_eq!(seasons(Some(2003)), [2008, 2009], "never before its start");
+    let single = json!({"start_year": 2012, "single_season": true});
+    assert_eq!(
+        CareerKind::Progressive.seasons_at(Some(&single), Some(2013)),
+        [2012],
+        "a single season stays on its season"
+    );
+    assert!(CareerKind::F12026.seasons_at(Some(&whole), Some(2013)).is_empty());
+    assert_eq!(
+        CareerKind::Progressive.set_addons_at(Some(&whole), Some(2013))[..4],
+        season_addons(&[2013, 2014])
+    );
+
+    let shared =
+        |entry: serde_json::Value| json!({PROGRESSIVE_ADDON: {"version": 1, "data": {"entry": entry}}});
+    assert_eq!(
+        progressive_season(&shared(json!({"start": 2008, "applied_year": 2011, "season": 3}))),
+        Some(2011)
+    );
+    assert_eq!(
+        progressive_season(&shared(json!({"start": 2008, "applied_year": 0}))),
+        Some(2008),
+        "before Progressive applied a season, the career is in its first"
+    );
+    assert_eq!(
+        progressive_season(&json!({"other.addon": {"version": 1, "data": {}}})),
+        None
+    );
+    assert_eq!(progressive_season(&json!([])), None);
+
+    let mut ids: Vec<String> = [
+        "swofty.coop-career-editor",
+        "swofty.swofty-seasons-2009-real",
+        PROGRESSIVE_ADDON,
+        "swofty.swofty-seasons-2010",
+        "swofty.swofty-seasons-2009",
+        "x.extra",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    ids.sort_by_key(|id| load_rank(id));
+    assert_eq!(
+        ids,
+        [
+            "swofty.swofty-seasons-2009",
+            "swofty.swofty-seasons-2009-real",
+            "swofty.swofty-seasons-2010",
+            "swofty.coop-career-editor",
+            PROGRESSIVE_ADDON,
+            "x.extra",
+        ]
+    );
+}
+
+#[test]
+fn a_careers_set_is_made_from_the_career_and_its_seasons_alone() {
+    use crate::online::multiplayer::types::{
+        COOP_EDITOR_ADDON, F1_2026_ADDON, companion_addon, season_addon, season_of,
+    };
+    let ids = |kind: CareerKind, setup: serde_json::Value| kind.set_addons(Some(&setup));
+    assert_eq!(
+        ids(
+            CareerKind::Progressive,
+            json!({"start_year": 2008, "single_season": false})
+        ),
+        [
+            season_addon(2008),
+            companion_addon(2008),
+            season_addon(2009),
+            companion_addon(2009),
+            PROGRESSIVE_ADDON.to_owned(),
+            MY_TEAM_EXISTING_ADDON.to_owned(),
+            COOP_EDITOR_ADDON.to_owned(),
+        ]
+    );
+    assert_eq!(
+        CareerKind::Progressive.seasons(Some(&json!({"start_year": 2012, "single_season": true}))),
+        [2012],
+        "a single season plays its starting season every year"
+    );
+    assert_eq!(
+        CareerKind::Progressive.seasons(Some(&json!({"start_year": 2024}))),
+        [2024],
+        "2025 needs no season addon"
+    );
+    assert!(
+        CareerKind::Progressive
+            .seasons(Some(&json!({"start_year": 2025})))
+            .is_empty()
+    );
+    assert_eq!(
+        ids(CareerKind::F12026, json!({"start_year": 2008})),
+        [F1_2026_ADDON, COOP_EDITOR_ADDON]
+    );
+    assert_eq!(CareerKind::Standard.set_addons(None), [COOP_EDITOR_ADDON]);
+    assert_eq!(season_of("swofty.swofty-seasons-2008"), Some((2008, false)));
+    assert_eq!(season_of("swofty.swofty-seasons-2008-real"), Some((2008, true)));
+    assert_eq!(season_of("swofty.swofty-seasons-progressive"), None);
+
+    let launcher = semver::Version::new(1, 10, 130);
+    let offered = |id: &str, c: char| listed(id, id, vec![version("1.0.0", &sha(c), 1)]);
+    let catalog = vec![
+        offered(&season_addon(2008), 'a'),
+        offered(&companion_addon(2008), 'b'),
+        offered(&season_addon(2009), 'c'),
+        offered(PROGRESSIVE_ADDON, 'd'),
+        offered(MY_TEAM_EXISTING_ADDON, 'e'),
+        offered(COOP_EDITOR_ADDON, 'f'),
+    ];
+    let setup = json!({"start_year": 2008, "single_season": false});
+    let none = own(&[], Vec::new());
+    let (none, launcher) = (&none, &launcher);
+    let offer = |catalog: &[Addon]| {
+        let catalog = catalog.to_vec();
+        move |id: &str| needed_candidate(id, none, &catalog, launcher)
+    };
+    let set = career_candidates(&ids(CareerKind::Progressive, setup.clone()), offer(&catalog)).unwrap();
+    assert_eq!(
+        set.iter().map(|c| (c.id.as_str(), c.order)).collect::<Vec<_>>(),
+        [
+            (season_addon(2008).as_str(), Some(0)),
+            (companion_addon(2008).as_str(), Some(1)),
+            (season_addon(2009).as_str(), Some(2)),
+            (PROGRESSIVE_ADDON, Some(3)),
+            (MY_TEAM_EXISTING_ADDON, Some(4)),
+            (COOP_EDITOR_ADDON, Some(5)),
+        ],
+        "a Real Liveries companion the Addon Browser doesn't offer is left out"
+    );
+    assert!(
+        set.iter().all(|c| c.options.is_none() && !c.cosmetic),
+        "no option values from anyone's profile"
+    );
+    let without = &catalog[1..];
+    assert_eq!(
+        career_candidates(&ids(CareerKind::Progressive, setup), offer(without)),
+        Err(vec![season_addon(2008)]),
+        "a career isn't made without its starting season"
+    );
+}
+
+#[test]
+fn a_kinds_addon_is_a_candidate_from_the_installed_copy_or_the_newest_listed_one() {
+    let catalog = vec![listed(
+        "x.k",
+        "Kind",
+        vec![version("1.1.0", &sha('b'), 1), version("1.0.0", &sha('a'), 1)],
+    )];
+    let launcher = semver::Version::new(1, 10, 128);
+    let none = own(&[], Vec::new());
+    let newest = needed_candidate("x.k", &none, &catalog, &launcher).unwrap();
+    assert_eq!(
+        (newest.version.as_str(), newest.registry.clone()),
+        ("1.1.0", Some(sha('b')))
+    );
+    assert!(!newest.builtin && !newest.cosmetic && newest.order.is_none());
+    let mine = own(&[("x.k", have("1.0.0", Some(&sha('a'))))], Vec::new());
+    assert_eq!(
+        needed_candidate("x.k", &mine, &catalog, &launcher)
+            .unwrap()
+            .version,
+        "1.0.0"
+    );
+    let hand = own(&[("x.k", have("1.0.0", None))], Vec::new());
+    assert_eq!(
+        needed_candidate("x.k", &hand, &catalog, &launcher)
+            .unwrap()
+            .version,
+        "1.1.0",
+        "a copy that isn't the Addon Browser's isn't the one the set names"
+    );
+    assert_eq!(needed_candidate("x.gone", &none, &catalog, &launcher), None);
+    let merged = with_room_addons(
+        catalog.clone(),
+        vec![listed("x.room", "Room", Vec::new()), catalog[0].clone()],
+    );
+    assert_eq!(
+        merged.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+        ["x.k", "x.room"]
+    );
 }

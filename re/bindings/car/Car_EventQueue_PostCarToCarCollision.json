@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x144776220",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/144776220.c;xref:0x14467c5f3,0x157f419f7",
-  "notes": "Same queue pattern with a 0x60-byte payload. Caller: Car_Collision_CarToCar. Addon: car-to-car contact event. (2 xref site(s), fb.py callers.)"
+  "evidence": "decomp:re/decomp/144776220.c;xref:0x14467c5f3",
+  "notes": "Thread-safe enqueue: if this+0x68 == 0 sets error 0x58; else under critical section this+0x98 allocates 0x60 bytes (allocator this+0x70 vtable+0x18), sets vtable 0x145c05350, copies 0x58 bytes of param_2, links at tail (this+0x58/+0x60), SetEvent(this+0x90); failures recorded in error ring at 0x146107830. Only caller builds it from a pair of contact objects when exactly one side has a car owner. Better name: Car_EventQueue_PostCollisionMessage (bound record keeps its name)."
  },
  "signature": {
   "id": "car.event_queue_post_car_to_car_collision",

@@ -8,7 +8,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -250,12 +252,95 @@ struct Env {
     std::function<uint64_t()> clock;
 };
 
+using Parts = std::map<std::string, std::string>;
+
 struct Keyed {
     uint64_t key = 0;
     Stamps stamps;
+    Parts parts;
     size_t hashed = 0;
     uint64_t hashed_bytes = 0;
 };
+
+inline constexpr const char *PARTS = "keyparts.idx";
+inline constexpr const char *PARTS_FORMAT = "#format\t1";
+inline constexpr const char *LOGOS_PART = "#logos";
+
+inline std::string parts_text(const Parts &parts)
+{
+    std::string out = std::string(PARTS_FORMAT) + "\n";
+    for (auto &[name, value] : parts)
+        out += name + "\t" + value + "\n";
+    return out;
+}
+
+inline bool parts_parse(const std::string &text, Parts &parts)
+{
+    parts.clear();
+    size_t at = text.find('\n');
+    if (at == std::string::npos || text.compare(0, at, PARTS_FORMAT))
+        return false;
+    for (++at; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos)
+            end = text.size();
+        size_t tab = text.find('\t', at);
+        if (tab != std::string::npos && tab < end)
+            parts[text.substr(at, tab - at)] = text.substr(tab + 1, end - tab - 1);
+        at = end + 1;
+    }
+    return !parts.empty();
+}
+
+inline std::string part_change(const std::string &name, const std::string &was, const std::string &now)
+{
+    if (name == LOGOS_PART)
+        return "the logo set or a logo image changed";
+    if (!was.empty() && !now.empty() && was[0] == 's' && now[0] == 's')
+        return name + " size " + was.substr(1) + " -> " + now.substr(1);
+    return name + " content changed";
+}
+
+inline std::string miss_reason(const Parts &before, const Parts &now, size_t show = 3)
+{
+    std::vector<std::string> out;
+    for (auto &[name, value] : now) {
+        auto it = before.find(name);
+        if (it == before.end())
+            out.push_back(name + " is new");
+        else if (it->second != value)
+            out.push_back(part_change(name, it->second, value));
+    }
+    for (auto &[name, value] : before)
+        if (!now.count(name))
+            out.push_back(name + " is gone");
+    std::string text;
+    for (size_t i = 0; i < out.size() && i < show; i++)
+        text += (text.empty() ? "" : "; ") + out[i];
+    if (out.size() > show)
+        text += "; and " + std::to_string(out.size() - show) + " more";
+    return text;
+}
+
+template <class Changes> inline uint64_t changes_hash(const Changes &changes)
+{
+    uint64_t h = runtime::FNV64_BASIS;
+    for (auto &[array, slices] : changes) {
+        h = runtime::fnv64_field(h, array);
+        for (auto &slice : slices)
+            h = slice ? runtime::fnv64_field(runtime::fnv64_field(h, "1"), *slice) : runtime::fnv64_field(h, "0");
+    }
+    return h;
+}
+
+inline uint64_t archive_key(const std::string &rel, const std::string &state, uint64_t changes)
+{
+    uint64_t key = runtime::fnv64_field(runtime::FNV64_BASIS, std::string(CACHE_FORMAT) + "|archive");
+    key = runtime::fnv64_field(key, rel + "|" + state);
+    char hex[17];
+    std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(changes));
+    return runtime::fnv64_field(key, hex);
+}
 
 inline std::set<std::string> inputs_of(const Stamps &stamps)
 {
@@ -275,8 +360,10 @@ inline Keyed key_archives(uint64_t key, const std::vector<std::string> &files, c
     for (auto &rel : ordered) {
         if (!inputs.count(rel)) {
             uint64_t size = 0;
-            if (env.size(rel, size))
+            if (env.size(rel, size)) {
                 key = runtime::fnv64_field(key, rel + "|" + std::to_string(size) + "|s");
+                out.parts[rel] = "s" + std::to_string(size);
+            }
             continue;
         }
         Seen now;
@@ -298,12 +385,81 @@ inline Keyed key_archives(uint64_t key, const std::vector<std::string> &files, c
         }
         char hex[17];
         std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(now.hash));
-        key = runtime::fnv64_field(
-            key, rel + "|" + (now.hashed ? std::string("h") + hex : std::to_string(now.size) + "|t" + std::to_string(now.time)));
+        std::string part = now.hashed ? std::string("h") + hex : std::to_string(now.size) + "|t" + std::to_string(now.time);
+        key = runtime::fnv64_field(key, rel + "|" + part);
+        out.parts[rel] = now.hashed ? part : "t" + part;
         out.stamps[rel] = kept;
     }
     out.key = key;
     return out;
 }
+
+inline constexpr const char *CARRIERS = "carriers.idx";
+inline constexpr const char *CARRIERS_FORMAT = "#format\tcarriers-1";
+
+struct Listed {
+    uint64_t size = 0, time = 0;
+};
+
+using Listing = std::map<std::string, Listed>;
+
+class Empties {
+public:
+    bool known(const std::string &rel, const Listed &now) const
+    {
+        auto it = by_.find(rel);
+        return it != by_.end() && it->second.size == now.size && it->second.time == now.time;
+    }
+
+    void learn(const std::string &rel, const Listed &now) { by_[rel] = now; }
+
+    void keep_only(const Listing &listing)
+    {
+        for (auto it = by_.begin(); it != by_.end();)
+            it = listing.count(it->first) ? std::next(it) : by_.erase(it);
+    }
+
+    size_t size() const { return by_.size(); }
+
+    bool operator==(const Empties &o) const
+    {
+        return by_.size() == o.by_.size() && std::equal(by_.begin(), by_.end(), o.by_.begin(), [](const auto &a, const auto &b) {
+                   return a.first == b.first && a.second.size == b.second.size && a.second.time == b.second.time;
+               });
+    }
+
+    std::string text() const
+    {
+        std::string out = std::string(CARRIERS_FORMAT) + "\n";
+        for (auto &[rel, l] : by_)
+            out += rel + "\t" + std::to_string(l.size) + "\t" + std::to_string(l.time) + "\n";
+        return out;
+    }
+
+    static Empties parse(const std::string &text)
+    {
+        Empties out;
+        size_t at = text.find('\n');
+        if (at == std::string::npos || text.compare(0, at, CARRIERS_FORMAT))
+            return out;
+        for (at++; at < text.size();) {
+            size_t end = text.find('\n', at);
+            if (end == std::string::npos)
+                end = text.size();
+            std::string line = text.substr(at, end - at);
+            at = end + 1;
+            size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1);
+            Listed l;
+            if (!a || b == std::string::npos || line.find('\t', b + 1) != std::string::npos ||
+                !number(line.substr(a + 1, b - a - 1), l.size) || !number(line.substr(b + 1), l.time))
+                continue;
+            out.by_[line.substr(0, a)] = l;
+        }
+        return out;
+    }
+
+private:
+    std::map<std::string, Listed> by_;
+};
 
 }

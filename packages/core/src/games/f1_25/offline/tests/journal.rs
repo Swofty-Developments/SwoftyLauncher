@@ -310,3 +310,23 @@ fn restore_follows_non_ascii_paths() {
     assert!(!parked.exists());
     std::fs::remove_dir_all(&d).ok();
 }
+
+#[test]
+fn any_leftover_kill_marker_is_always_cleared() {
+    let d = temp("kill-marker-always-cleared");
+    let game = d.join("game");
+    let marker = game.join("swofty/offline/state");
+    std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+
+    // Absent marker: nothing to do.
+    let note = clear_stale_kill_marker(&game).unwrap();
+    assert!(note.is_none(), "{note:?}");
+
+    // Present marker: always removed, regardless of any prior build state.
+    std::fs::write(&marker, "{\"stop\":1}\n").unwrap();
+    let note = clear_stale_kill_marker(&game).unwrap();
+    assert!(!marker.exists(), "a leftover state file must always be removed");
+    assert!(note.is_some(), "{note:?}");
+
+    std::fs::remove_dir_all(&d).ok();
+}

@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142e88840",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142e88840.c;xref:0x142dfec08,0x142e92fa8",
-  "notes": "(tyreState, vehicle) For the tyre model of vehicle [+0x580]+0x70: compares the wanted punctured flag (tyreState+0x14 + idx*0xc) with the live state (+0x20 bits 1/2) and calls Car_Puncture_Add or Car_Puncture_Remove (target [[+0x10]+0xd8]+0x3f70); repeated for each wheel. Callers Sess_RedFlagStrategyCalc_Update, Game_Tyres_Deserialise, Car_Tyre_SetWearFactor."
+  "evidence": "decomp:re/decomp/142e88840.c;xref:0x142dfec09,0x142e92fa9,0x142ea2a14,0x142f73b8e,0x14f402a7a",
+  "notes": "Params (src,car). For each of 4 slot objects (car+0x580 +0x70/+0x78/+0x80/+0x88) picks index from +0x2b4/+0x2b8, copies floats src+0xc/+0x10 (stride 0xc) into slot +0x88/+0x94, toggles bit1 of byte +0x20 from src byte +0x14, then shared recompute block (floats at +0x1c/+0x20/+0x58 of slot data). Fully read."
  },
  "signature": {
   "id": "car.tyre_sync_puncture_state",

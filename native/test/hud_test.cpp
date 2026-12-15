@@ -471,17 +471,80 @@ static void test_input()
     s.chars = {'q'};
     s.wheel = 1;
     s.buttons = SWOFTY_MOUSE_LEFT;
+    s.pressed = SWOFTY_MOUSE_LEFT;
+    s.released = SWOFTY_MOUSE_RIGHT;
+    s.joy_connected = 1;
+    s.joy_buttons = s.joy_pressed = 1u << 3;
     SwoftyInput in{};
     in.size = sizeof in;
     view(s, f, "a", in);
-    CHECK(!in.focused && in.x == 110 && in.buttons == 0 && in.char_count == 0 && in.wheel == 0 && in.size == sizeof in,
-          "without focus an addon sees the cursor and keys only");
+    CHECK(!in.focused && in.x == 110 && in.char_count == 0 && in.wheel == 0 && in.size == sizeof in,
+          "without focus an addon sees no wheel and no text");
+    CHECK(in.buttons == SWOFTY_MOUSE_LEFT && in.pressed == SWOFTY_MOUSE_LEFT && in.released == SWOFTY_MOUSE_RIGHT,
+          "without focus every addon sees the mouse buttons");
+    CHECK(in.joy_connected == 1 && in.joy_buttons == 1u << 3 && in.joy_pressed == 1u << 3 && in.pad_connected == 2,
+          "without focus every addon sees the pads and game controllers");
+    SwoftyInput other{};
+    other.size = sizeof other;
+    view(s, f, "b", other);
+    CHECK(other.pressed == SWOFTY_MOUSE_LEFT && other.joy_pressed == 1u << 3, "and so does a second addon in the same frame");
     f.take("a", true, 0);
     view(s, f, "a", in);
-    CHECK(in.focused && in.buttons == SWOFTY_MOUSE_LEFT && in.char_count == 1 && in.chars[0] == 'q' && in.wheel == 1,
-          "the focus holder sees buttons, wheel and text");
+    CHECK(in.focused && in.buttons == SWOFTY_MOUSE_LEFT && in.char_count == 1 && in.chars[0] == 'q' && in.wheel == 1 &&
+              in.joy_pressed == 1u << 3,
+          "the focus holder sees buttons, wheel, text and game controllers");
     view(s, f, "b", in);
-    CHECK(!in.focused && in.x == -1 && in.keys_down[0x77 >> 3] == 0, "other addons see nothing while one holds focus");
+    CHECK(!in.focused && in.x == -1 && in.keys_down[0x77 >> 3] == 0 && in.buttons == 0 && in.pressed == 0 &&
+              in.joy_pressed == 0 && in.joy_connected == 0 && in.pad_pressed == 0,
+          "other addons see nothing while one holds focus");
+}
+
+static void test_joy()
+{
+    using namespace hud::input;
+    uint8_t state2[DIJOYSTATE2_SIZE] = {}, state1[DIJOYSTATE_SIZE] = {};
+    state2[0] = 0x80;
+    state2[DIJOY_BUTTONS_AT + 0] = 0x80;
+    state2[DIJOY_BUTTONS_AT + 5] = 0x81;
+    state2[DIJOY_BUTTONS_AT + 6] = 0x7f;
+    state2[DIJOY_BUTTONS_AT + 31] = 0x80;
+    state2[DIJOY_BUTTONS_AT + 32] = 0x80;
+    uint32_t mask = 7;
+    CHECK(joy_mask(state2, sizeof state2, mask) && mask == (1u | 1u << 5 | 1u << 31),
+          "a DIJOYSTATE2 gives its first 32 buttons by the 0x80 bit, not its axes or later buttons");
+    state1[DIJOY_BUTTONS_AT + 2] = 0x80;
+    CHECK(joy_mask(state1, sizeof state1, mask) && mask == 1u << 2, "a DIJOYSTATE gives its 32 buttons");
+    mask = 7;
+    CHECK(!joy_mask(state2, 256, mask) && !joy_mask(state2, 16, mask) && !joy_mask(nullptr, DIJOYSTATE2_SIZE, mask) && mask == 7,
+          "keyboard and mouse states are not joystick states");
+
+    JoyDevices d;
+    Snapshot s;
+    JoyRead r = d.read(0x1000, 1u << 4, 100);
+    CHECK(r.fresh && r.slot == 0 && r.went_down == 0, "a device's first read is not a press, even with a button held");
+    fold_joy(s, d, 110);
+    CHECK(s.joy_connected == 1 && s.joy_buttons == 1u << 4 && s.joy_pressed == 0, "a read device is connected and holds");
+    r = d.read(0x1000, 1u << 4 | 1u << 1, 120);
+    CHECK(!r.fresh && r.went_down == 1u << 1, "a button that goes down is a press");
+    r = d.read(0x1000, 1u << 4, 130);
+    CHECK(r.went_down == 0, "a release is not a press");
+    fold_joy(s, d, 140);
+    CHECK(s.joy_pressed == 1u << 1 && s.joy_buttons == 1u << 4, "a press released before the frame still shows once");
+    fold_joy(s, d, 150);
+    CHECK(s.joy_pressed == 0, "and only in one frame");
+    r = d.read(0x2000, 0, 160);
+    d.read(0x2000, 1u << 9, 170);
+    fold_joy(s, d, 180);
+    CHECK(r.slot == 1 && s.joy_connected == 3 && s.joy_pressed == 1u << 9 && s.joy_buttons == (1u << 4 | 1u << 9),
+          "two devices take two slots and their buttons are ORed");
+    d.read(0x2000, 0, 3000);
+    fold_joy(s, d, 3000);
+    CHECK(s.joy_connected == 2 && s.joy_buttons == 0, "a device not read for 2 s is no longer connected");
+    r = d.read(0x3000, 1u << 2, 6000);
+    CHECK(r.fresh && r.slot == 0, "a new device takes the slot of one unread for 5 s");
+    for (uintptr_t dev = 0x4000; dev < 0x4000 + JOY_SLOTS * 0x100; dev += 0x100)
+        r = d.read(dev, 0, 6100);
+    CHECK(r.slot == -1, "a device past the last slot is not recorded");
 }
 
 static void test_registry()
@@ -538,6 +601,16 @@ static void test_image_registry()
           "set_image keeps the slot and bumps the generation");
     reg.set_image("logo", 2, 1, std::vector<uint8_t>(8, 0));
     CHECK(reg.image(0)->generation == 2, "reloading an id bumps it again so the renderer uploads it");
+
+    constexpr auto capacity = hud::drawlist::TEXTURE_SLOTS - 1;
+    for (uint32_t i = 2; i < capacity; ++i)
+        CHECK(reg.set_image("badge" + std::to_string(i), 1, 1, std::vector<uint8_t>(4, 255)) == int(i),
+              "the renderer and registry accept the same image slots");
+    CHECK(reg.set_image("overflow", 1, 1, std::vector<uint8_t>(4, 255)) < 0 && reg.image_count() == capacity,
+          "an image past the cap leaves no registry entry");
+    CHECK(reg.add_page("font overflow", 1, 1) < 0 && reg.image_count() == capacity, "font pages also respect the shared cap");
+    CHECK(reg.set_image("logo", 1, 1, std::vector<uint8_t>(4, 255)) == first && reg.image(0)->generation == 3,
+          "reloading an existing image still works at capacity");
 }
 
 static void test_image_decode()
@@ -1139,6 +1212,14 @@ static void test_fg_gate()
               "the fidelityfx loader with frame generation on is gated");
         CHECK(gate("amd_fidelityfx_framegeneration_dx12.dll", false, true) == Gate::FrameGenNamed,
               "a fidelityfx frame generation provider stays a named module");
+        CHECK(hud::arm_policy::arm_on_fg_swapchain("amd_fidelityfx_framegeneration_dx12.dll", -1) &&
+                  hud::arm_policy::arm_on_fg_swapchain("libxess_fg.dll", -1) &&
+                  hud::arm_policy::arm_on_fg_swapchain("a non-direct present queue", 1),
+              "named FG swapchains arm device hooks on creation even when hardware settings had frame_gen=0");
+        CHECK(!hud::arm_policy::arm_on_fg_swapchain("amd_fidelityfx_framegeneration_dx12.dll", 0) &&
+                  !hud::arm_policy::arm_on_fg_swapchain("amd_fidelityfx_dx12.dll", -1) &&
+                  !hud::arm_policy::arm_on_fg_swapchain("", -1),
+              "explicit overlay_fg=0, the passthrough FFX loader, and plain swapchains do not arm on creation");
     }
     CHECK(hud::arm_policy::draws_at_present(Gate::Direct) && !hud::arm_policy::draws_at_present(Gate::FrameGenNamed) &&
               !hud::arm_policy::draws_at_present(Gate::FrameGenStreamline),
@@ -1293,6 +1374,19 @@ static void test_text_entry()
     CHECK(bit(out.keys_pressed, 'B'), "addons see keys when no text box has focus");
 }
 
+static void test_key_log()
+{
+    hud::input::KeyLog log;
+    CHECK(!log.take(), "the Showroom key log is off until the Showroom opens");
+    CHECK(log.open() && !log.open(), "opening arms it once; routes fired while it is open do not re-arm it");
+    int taken = 0;
+    for (int i = 0; i < 100; i++)
+        taken += log.take();
+    CHECK(taken == hud::input::KEY_LOG_LINES, "at most 20 messages are logged per open");
+    log.opened = false;
+    CHECK(log.open() && log.take(), "a later open logs again");
+}
+
 int main(int argc, char **argv)
 {
     test_font();
@@ -1308,6 +1402,7 @@ int main(int argc, char **argv)
     test_cap();
     test_text_cache();
     test_input();
+    test_joy();
     test_text_entry();
     test_registry();
     test_build_dispatch();
@@ -1319,6 +1414,7 @@ int main(int argc, char **argv)
     test_fg_gate();
     test_fg_barriers();
     test_exec_plan();
+    test_key_log();
     test_png(argc > 1 ? argv[1] : nullptr);
     test_scene(argc > 2 ? argv[2] : nullptr);
     if (failures)

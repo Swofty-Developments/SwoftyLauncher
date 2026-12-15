@@ -1,0 +1,390 @@
+{
+ "schema": 1,
+ "build": {
+  "exe": "F1Manager24.exe",
+  "sha256": "e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7",
+  "size": 440031232,
+  "pe_timestamp": 1739472822,
+  "image_base": "0x140000000",
+  "distribution": "Epic",
+  "version": "1.11.0",
+  "packed": true,
+  "file_version": "1.11.0.498643"
+ },
+ "sections": {
+  ".udata": ".rsrc",
+  ".xtext": ".didata"
+ },
+ "overrides": {
+  "track.slots.enum_params": {
+   "target": "0x14752a0c8",
+   "expect": "80 92 F0 41 01 00 00 00 00 00 00 00 00 00 00 00"
+  }
+ },
+ "hints": {
+  "ue.find_function_checked": {
+   "match": "0x1426acf40",
+   "target": "0x1426acf40"
+  },
+  "ue.process_event": {
+   "match": "0x1426ae310",
+   "target": "0x1426ae310"
+  },
+  "ue.game_engine_tick": {
+   "match": "0x144256a60",
+   "target": "0x144256a60"
+  },
+  "ue.guobjectarray": {
+   "match": "0x1426bc91b",
+   "target": "0x1478872d0"
+  },
+  "ue.name_pool": {
+   "match": "0x14252395d",
+   "target": "0x1477e7c00"
+  },
+  "career.import": {
+   "match": "0x1421a84d0",
+   "target": "0x1421a84d0"
+  },
+  "career.import_step1": {
+   "match": "0x1421a85f9",
+   "target": "0x141f4e810"
+  },
+  "career.import_step2": {
+   "match": "0x1421a860e",
+   "target": "0x141f40ae0"
+  },
+  "career.import_restore": {
+   "match": "0x1421a8625",
+   "target": "0x141f40db0"
+  },
+  "career.import_step3": {
+   "match": "0x1421a8637",
+   "target": "0x141f41fc0"
+  },
+  "race.ai_setup": {
+   "match": "0x14237a760",
+   "target": "0x14237a760"
+  },
+  "race.car_array_guard": {
+   "match": "0x1422ca49f",
+   "target": "0x1422ca49f"
+  },
+  "race.cmd.clear_air": {
+   "match": "0x14228baa0",
+   "target": "0x14228baa0"
+  },
+  "race.cmd.kerbs": {
+   "match": "0x14228bb20",
+   "target": "0x14228bb20"
+  },
+  "race.cmd.defend": {
+   "match": "0x14228bc00",
+   "target": "0x14228bc00"
+  },
+  "race.cmd.attack": {
+   "match": "0x14228bfa0",
+   "target": "0x14228bfa0"
+  },
+  "race.cmd.ers_overtake": {
+   "match": "0x14228bcc0",
+   "target": "0x14228bcc0"
+  },
+  "race.cmd.team_orders": {
+   "match": "0x14228ba20",
+   "target": "0x14228ba20"
+  },
+  "race.cmd.delegation": {
+   "match": "0x14228bcb0",
+   "target": "0x14228bcb0"
+  },
+  "race.cmd.retire": {
+   "match": "0x14228b780",
+   "target": "0x14228b780"
+  },
+  "race.cmd.delay_pit": {
+   "match": "0x14228bc90",
+   "target": "0x14228bc90"
+  },
+  "race.cmd.delay_pit_if_infront": {
+   "match": "0x14228bca0",
+   "target": "0x14228bca0"
+  },
+  "race.cmd.pit_on_sc": {
+   "match": "0x14228c020",
+   "target": "0x14228c020"
+  },
+  "race.cmd.strategy_set_active": {
+   "match": "0x14228b9d0",
+   "target": "0x14228b9d0"
+  },
+  "race.cmd.setup_update": {
+   "match": "0x14228cf80",
+   "target": "0x14228cf80"
+  },
+  "race.cmd.fuel_load": {
+   "match": "0x14228c8d0",
+   "target": "0x14228c8d0"
+  },
+  "race.cmd.quali_replace_part": {
+   "match": "0x14228c3a0",
+   "target": "0x14228c3a0"
+  },
+  "race.cmd.set_playback_rate": {
+   "match": "0x14228c030",
+   "target": "0x14228c030"
+  },
+  "race.cmd.sim_pause": {
+   "match": "0x14228c5a0",
+   "target": "0x14228c5a0"
+  },
+  "race.time_scale_push": {
+   "match": "0x1422e6fe0",
+   "target": "0x1422e6fe0"
+  },
+  "race.cmd_registrar": {
+   "match": "0x14226fff0",
+   "target": "0x14226fff0"
+  },
+  "race.sim.pit_call_in": {
+   "match": "0x14228abd9",
+   "target": "0x1422e5bd0"
+  },
+  "race.sim.delegation": {
+   "match": "0x14228bcb4",
+   "target": "0x1422e5a60"
+  },
+  "race.sim.retire": {
+   "match": "0x14228b77c",
+   "target": "0x1422e5d80"
+  },
+  "race.sim.delay_pit": {
+   "match": "0x14228bc84",
+   "target": "0x1422e5a20"
+  },
+  "race.sim.delay_pit_if_infront": {
+   "match": "0x14228bc94",
+   "target": "0x1422e5a40"
+  },
+  "race.sim.pit_on_sc": {
+   "match": "0x14228c016",
+   "target": "0x1422e5bf0"
+  },
+  "race.sim.pit_release": {
+   "match": "0x15070ce13",
+   "target": "0x1422e5c60"
+  },
+  "race.read.driver_commands": {
+   "match": "0x14228bac1",
+   "target": "0x1422d4e70"
+  },
+  "race.read.car_init": {
+   "match": "0x1422b4cc0",
+   "target": "0x1422b4cc0"
+  },
+  "race.control.controller_for": {
+   "match": "0x1422db3d8",
+   "target": "0x1423859b0"
+  },
+  "race.read.sim_car_setup": {
+   "match": "0x1422db300",
+   "target": "0x1422db300"
+  },
+  "race.read.car_count_guard": {
+   "match": "0x1422db54d",
+   "target": "0x1422db54d"
+  },
+  "race.control.carai_init": {
+   "match": "0x1422bc530",
+   "target": "0x1422bc530"
+  },
+  "career.humans.ai_team_daily_pass": {
+   "match": "0x1423ac1a0",
+   "target": "0x1423ac1a0"
+  },
+  "career.humans.ai_team_process": {
+   "match": "0x1423acaa0",
+   "target": "0x1423acaa0"
+  },
+  "career.humans.ai_parts_pass": {
+   "match": "0x1423c5210",
+   "target": "0x1423c5210"
+  },
+  "career.humans.build_ai_team_list": {
+   "match": "0x141f39ae0",
+   "target": "0x141f39ae0"
+  },
+  "career.humans.ai_team_filter_site": {
+   "match": "0x141f39b39",
+   "target": "0x141f347d0"
+  },
+  "career.humans.ai_team_filter": {
+   "match": "0x141f347d0",
+   "target": "0x141f347d0"
+  },
+  "career.humans.player_team_id": {
+   "match": "0x141ffb810",
+   "target": "0x141ffb810"
+  },
+  "career.humans.ai_manages_player_flag": {
+   "match": "0x141ffd8c0",
+   "target": "0x141ffd8c0"
+  },
+  "career.flow.advance_handler": {
+   "match": "0x1423cadf0",
+   "target": "0x1423cadf0"
+  },
+  "career.flow.advance_or_stop": {
+   "match": "0x1423d1220",
+   "target": "0x1423d1220"
+  },
+  "career.flow.is_advancing": {
+   "match": "0x141ffd6f0",
+   "target": "0x141ffd6f0"
+  },
+  "career.flow.request_stop": {
+   "match": "0x141ff5810",
+   "target": "0x141ff5810"
+  },
+  "career.flow.can_advance_day": {
+   "match": "0x141f6f9f0",
+   "target": "0x141f6f9f0"
+  },
+  "career.flow.day_tick": {
+   "match": "0x1420067d0",
+   "target": "0x1420067d0"
+  },
+  "career.flow.mail_read": {
+   "match": "0x1423cd6d0",
+   "target": "0x1423cd6d0"
+  },
+  "career.flow.mail_mark_all_read": {
+   "match": "0x1423cd840",
+   "target": "0x1423cd840"
+  },
+  "race.cmd.comms_response": {
+   "match": "0x14230c6b0",
+   "target": "0x14230c6b0"
+  },
+  "career.new.custom_team_setup": {
+   "match": "0x141f71230",
+   "target": "0x141f71230"
+  },
+  "career.new.custom_team_loadout": {
+   "match": "0x141f71f20",
+   "target": "0x141f71f20"
+  },
+  "career.humans.part_to_install": {
+   "match": "0x141f74d40",
+   "target": "0x141f74d40"
+  },
+  "career.humans.staff_contract_offer": {
+   "match": "0x141fb9b40",
+   "target": "0x141fb9b40"
+  },
+  "career.humans.ai_select_actions": {
+   "match": "0x1423aedc0",
+   "target": "0x1423aedc0"
+  },
+  "career.humans.ai_set_team_actions": {
+   "match": "0x1423ace50",
+   "target": "0x1423ace50"
+  },
+  "career.humans.part_to_install_player_cmp": {
+   "match": "0x141f755f9",
+   "target": "0x141f755f9"
+  },
+  "career.humans.staff_offer_player_cmp": {
+   "match": "0x141fb9f5c",
+   "target": "0x141fb9f5c"
+  },
+  "career.engine.choice_continue": {
+   "match": "0x1423ce510",
+   "target": "0x1423ce510"
+  },
+  "career.flow.fanfares_registrar": {
+   "match": "0x1423c2110",
+   "target": "0x1423c2110"
+  },
+  "ue.fmemory_free": {
+   "match": "0x142438000",
+   "target": "0x142438000"
+  },
+  "ue.gmalloc": {
+   "match": "0x142438003",
+   "target": "0x1477aecd8"
+  },
+  "ue.fmemory_malloc": {
+   "match": "0x142442970",
+   "target": "0x142442970"
+  },
+  "ue.gengine": {
+   "match": "0x140b336e2",
+   "target": "0x1479f1c30"
+  },
+  "race.sim.session_end": {
+   "match": "0x1422d8540",
+   "target": "0x1422d8540"
+  }
+ },
+ "unresolvable": {
+  "career.export": "no match in .rsrc",
+  "race.cmd.pit_release": "no match in .rsrc",
+  "race.cmd.pit_request": "no match in .rsrc",
+  "race.cmd.pit_call_in": "no match in .rsrc",
+  "race.cmd.pace": "no match in .rsrc",
+  "race.cmd.ers": "no match in .rsrc",
+  "race.cmd.lift_coast": "no match in .rsrc",
+  "race.cmd.setup_submit": "no match in .rsrc",
+  "race.cmd.tyre_select": "no match in .rsrc",
+  "race.time_scale_pop": "no match in .rsrc",
+  "career.humans.ai_teams_dayend": "no match in .rsrc",
+  "career.flow.advance_days": "no match in .rsrc",
+  "career.flow.close_fanfare": "no match in .rsrc",
+  "career.engine.set_choice_for_season": "no match in .rsrc",
+  "career.db.current_season": "no match in .rsrc",
+  "career.gui.fanfares_class": "no match in .rsrc",
+  "career.gui.mail_class": "no match in .rsrc",
+  "career.flow.mail_registrar": "no match in .rsrc",
+  "race.cmd.comms_registrar": "no match in .rsrc",
+  "race.manager_tick": "race offsets are not verified on this build",
+  "race.sim_step": "race offsets are not verified on this build",
+  "game.db.get_day": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.db.owner_thread": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.player.cache": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.player.row": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.weekend.stage_getter": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.weekend.stages": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.sim.session_state": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "game.save.lock": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.read.get_car_data": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.read.car_actor_array": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.read.car_actor_update": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.read.car_actor_tick": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.save_event": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.get_game_instance": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.handler_class": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.get_subsystem": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.save": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.save_body": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.load_event": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.load_event_race": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.load_params": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.start_game": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.name_autosave": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "career.slots.name_save_prefix": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
+  "race.gate.stage_proceed": "not ported to this Epic build: the row came with the multiplayer capabilities after its port"
+ },
+ "capabilities": {
+  "game": true,
+  "career.live": false,
+  "career.humans": true,
+  "career.looks": true,
+  "career.flow": false,
+  "race.read": false,
+  "race.control": false,
+  "race.puppet": false,
+  "track.slots": true,
+  "track.ai_base": true
+ }
+}

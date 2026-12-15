@@ -33,7 +33,6 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         ));
     }
     let lock = crate::session_lock::lock(store, &info)?;
-    crate::session_lock::stale(store, &lock, g, Scope::All, &info)?;
     crate::commands::offline::gate(store, false)?;
     swofty_core::game_folder::entitlement::check_store_start(&g.dir, args.via_ea)?;
     crate::commands::build::check_entitled(store, g)?;
@@ -87,6 +86,21 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     }
     let profile = request.profile.clone().unwrap_or_else(|| profile.to_owned());
     let build_blocked = swofty_core::build_support::blocked(&g.dir.join(GAME_EXE));
+    let scoped = if let Some(revision) = &request.tool_content
+        && swofty_core::tools::content::LaunchLease::active(&store.root, &request.id)
+    {
+        if build_blocked.is_some()
+            || profile == swofty_core::profile::VANILLA
+            || request.netplay.is_some()
+            || request.row_ids.is_some()
+        {
+            bail!("this F1 25 launch cannot load the Tool export");
+        }
+        Some(store.clone().with_tool_content(revision)?)
+    } else {
+        None
+    };
+    let store = scoped.as_ref().unwrap_or(store);
     let stock = build_blocked.is_some();
     let (profile, request) = gate_unsupported_build(build_blocked.clone(), profile, request);
     if let (Ok(p), Ok(installed)) = (store.profile(&profile), store.addons()) {
@@ -106,25 +120,55 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
                 ),
             );
         }
+        if !p.is_vanilla() {
+            for w in swofty_core::catalog::withdrawn::enabled(store, p.enabled()) {
+                say(
+                    "warning",
+                    &format!(
+                        "{} ({}) {} was withdrawn from the Addon Browser; turn it off",
+                        w.name, w.id, w.version
+                    ),
+                );
+            }
+        }
     }
     if let Some(cpus) = config.launch.cpu_affinity.as_deref().and_then(parse_cpu_list) {
         set_affinity(&cpus);
     }
     let game = g.dir.clone();
     let apply = (request.apply || args.apply) && !stock;
+    let reuse = config.launch.keep_mods_applied
+        && !store.has_tool_content()
+        && apply
+        && request.netplay.is_none()
+        && request.row_ids.is_none()
+        && !store.profile(&profile)?.is_vanilla();
+    let scope = if reuse { Scope::BeforePlay } else { Scope::All };
+    crate::session_lock::stale(store, &lock, g, scope, &info)?;
     quarantine::Report::clear(&store.root).ok();
     launch::Failure::clear(&store.root).ok();
-    let session = Session {
+    crate::commands::laps::note_integrity(store, None, false, &info);
+    let mut session = Session {
         store,
         game: g,
         request_id: request.id.clone(),
         _lock: lock,
+        retain: None,
     };
     crate::commands::build::with_session_env(request.netplay.is_some());
-    if apply {
+    let retained = if apply {
         say("info", &format!("installing profile {profile}"));
-        crate::commands::build::install(store, &profile, g, true, &info)?;
-    }
+        let hash = crate::commands::build::install_session(store, &profile, g, true, reuse, &info)?;
+        if reuse && !hash.is_empty() {
+            Installer::new(&store.root, g)
+                .current_session()?
+                .map(|j| (j.id, hash))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let installed = apply.then(Instant::now);
     let _home_menu = swofty_core::ui::home_menu::publish(
         &store.root,
@@ -152,6 +196,20 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
         request.steam_saves_once,
     );
     let result = run_loop(store, args, &config, &request, &profile, g, installed);
+    if let Some(retained) = retained
+        && matches!(&result, Ok(code) if *code == ExitCode::SUCCESS)
+        && !ending()
+        && games_in(&g.dir).is_empty()
+        && store.latest_session().is_some_and(|dir| {
+            let record = swofty_core::session::SessionRecord::read(&dir);
+            record.request_id.as_deref() == Some(request.id.as_str())
+                && record
+                    .end
+                    .is_some_and(|end| end.end == swofty_core::session::Ending::Quit)
+        })
+    {
+        session.retain = Some(retained);
+    }
     let out = finish(session, result);
     crate::commands::saves::withdraw_unanswered_restores(store);
     crate::commands::saves::after_session(before);
@@ -216,10 +274,15 @@ fn stage_offline(store: &Store, game: &Path) -> Result<()> {
     for note in staged? {
         say("info", &format!("offline play: {note}"));
     }
-    say(
-        "info",
-        "staged offline play: EA AntiCheat is not started this session; multiplayer is unavailable",
-    );
+    // Only a run that actually staged leaves a journal; stage() already named a
+    // stand-down in its notes, so the EA-not-started line is said only when the
+    // session really is offline, never on a stand-down that starts unmodded.
+    if journal.exists() {
+        say(
+            "info",
+            "staged offline play: EA AntiCheat is not started this session; multiplayer is unavailable",
+        );
+    }
     Ok(())
 }
 
@@ -269,6 +332,7 @@ pub(crate) struct Session<'a> {
     pub(crate) game: &'a Game,
     pub(crate) request_id: String,
     pub(crate) _lock: SessionLock,
+    pub(crate) retain: Option<(String, String)>,
 }
 
 /// What the wrapper says once the profile's files are back, which is not the
@@ -301,6 +365,17 @@ impl Drop for Session<'_> {
             }
         };
         let inst = Installer::new(&self.store.root, self.game);
+        if !offline_left && let Some((id, hash)) = &self.retain {
+            match inst.retain_install(id, hash) {
+                Ok(true) => {
+                    info("Mods remain applied for the next Play");
+                    crate::commands::build::print_phases();
+                    return;
+                }
+                Ok(false) => {}
+                Err(e) => info(&format!("could not retain the installed profile: {e:#}")),
+            }
+        }
         let rolled_back = swofty_core::diagnostics::phases::time("rollback.total", || inst.roll_back(false));
         crate::commands::build::print_phases();
         match rolled_back {
@@ -430,12 +505,17 @@ pub(crate) fn age_out(request: &mut LaunchRequest, fresh: bool) {
     }
 }
 
+/// Whether `path` was written less than `max` ago. A time up to `max` ahead of the clock counts as just
+/// written: a FAT or network drive can round a file's time up or keep its own clock, and the wrapper reads the
+/// launch request a moment after the run command wrote it.
 pub(crate) fn written_within(path: &Path, max: Duration) -> bool {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age <= max)
+        .is_some_and(|t| match t.elapsed() {
+            Ok(age) => age <= max,
+            Err(ahead) => ahead.duration() <= max,
+        })
 }
 
 pub(crate) struct Round<'a> {
@@ -483,6 +563,15 @@ mod tests {
         assert!(written_within(&path, NETPLAY_REQUEST_LIFE));
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(3600))
+            .unwrap();
+        assert!(!written_within(&path, NETPLAY_REQUEST_LIFE));
+        file.set_modified(SystemTime::now() + Duration::from_secs(2))
+            .unwrap();
+        assert!(
+            written_within(&path, NETPLAY_REQUEST_LIFE),
+            "a drive that rounds the time up or runs ahead"
+        );
+        file.set_modified(SystemTime::now() + Duration::from_secs(3600))
             .unwrap();
         assert!(!written_within(&path, NETPLAY_REQUEST_LIFE));
         assert!(!written_within(

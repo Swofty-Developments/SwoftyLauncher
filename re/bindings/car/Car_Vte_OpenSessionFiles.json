@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14473a1c0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/14473a1c0.c",
-  "notes": "VTESystem session start: creates the output folder, opens telemetry_data.csv and timing_data.csv ('Timestamp,Car no.,Timing loop,Position,Lap'); gate byte +0x120 (folder ready), path +0x122."
+  "evidence": "decomp:re/decomp/14473a1c0.c;xref:0x145c035a0",
+  "notes": "Vtable cell. this=rcx, byte idx=dl. Zeroes this+0x20..0x37; if idx!=0xff and entity table [this+0x18]+0x28 has it, resolves component via Ne_Entity_FindComponent (+0x10) and stores it at this[6], its +0x58 at this[4]. Sets +0x10/+0x11, vslot 0x88 first time. If byte this+0x120: opens 'telemetry_data.csv' (this[0x1cc8]) and 'timing_data.csv' (this[0x1cca]) under path at this+0x122 via swprintf+file-open 'w' when handles null, writes header 'Timestamp,Car no.,Timing loop,Position,Lap' (0x2b bytes) after the timing file; fills 96 bytes at this+0xd484 with 0xFF."
  },
  "signature": {
   "id": "car.vte_open_session_files",

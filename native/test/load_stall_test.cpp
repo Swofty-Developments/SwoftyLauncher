@@ -74,8 +74,89 @@ static void stall_start(ls::Watch &w, uint64_t t)
     w.flow(0x455cf081, ls::Exiting, "#455cf081", t + 30);
 }
 
+static void frontend_stall()
+{
+    ls::FrontendStall f;
+    f.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 1000);
+    CHECK(!f.due(1000 + ls::kFrontendMs - 1, ls::kFrontendMs));
+    CHECK(f.due(1000 + ls::kFrontendMs, ls::kFrontendMs));
+    CHECK(!f.due(1000 + ls::kFrontendMs * 5, ls::kFrontendMs));
+    f.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 500000);
+    CHECK(!f.due(900000, ls::kFrontendMs));
+
+    ls::FrontendStall h;
+    h.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    h.flow(ls::kStateIntro, ls::Entering, "#a4d3a4b2", 2200);
+    CHECK(!h.due(500000, ls::kFrontendMs));
+
+    ls::FrontendStall ftue;
+    ftue.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    ftue.flow(ls::kStateFtue, ls::Entering, "#04fc8ffa", 3000);
+    CHECK(!ftue.due(500000, ls::kFrontendMs));
+
+    ls::FrontendStall direct;
+    direct.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    direct.flow(0x77, ls::Entering, "StateLoadSession", 3000);
+    CHECK(!direct.due(500000, ls::kFrontendMs));
+
+    ls::FrontendStall other;
+    other.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    other.flow(0xe4ef00ba, ls::Entering, "#e4ef00ba", 5);
+    other.flow(ls::kStateIntro, ls::Updating, "#a4d3a4b2", 6);
+    CHECK(other.due(ls::kFrontendMs, ls::kFrontendMs));
+
+    ls::FrontendStall hq;
+    hq.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    hq.flow(ls::kStateIntro, ls::Entering, "#a4d3a4b2", 2200);
+    hq.flow(ls::kStateFrontendWorld, ls::Exiting, "#290b11ae", 90000);
+    hq.flow(0x77, ls::Entering, "StateLoadSession", 90001);
+    hq.flow(0x78, ls::Entering, "StateUnloadSession", 900000);
+    hq.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 905000);
+    CHECK(!hq.due(905000 + ls::kFrontendMs * 5, ls::kFrontendMs));
+
+    ls::FrontendStall direct_back;
+    direct_back.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    direct_back.flow(0x77, ls::Entering, "StateLoadSession", 3000);
+    direct_back.flow(ls::kStateFrontendWorld, ls::Exiting, "#290b11ae", 4000);
+    direct_back.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 600000);
+    CHECK(!direct_back.due(600000 + ls::kFrontendMs * 5, ls::kFrontendMs));
+
+    ls::FrontendStall reentered;
+    reentered.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 0);
+    reentered.flow(ls::kStateFrontendWorld, ls::Exiting, "#290b11ae", 10);
+    reentered.flow(ls::kStateFrontendWorld, ls::Entering, "#290b11ae", 20);
+    CHECK(reentered.due(20 + ls::kFrontendMs, ls::kFrontendMs));
+}
+
 int main()
 {
+    frontend_stall();
+    {
+        ls::Watch w;
+        CHECK(ls::kUnloadMs == 60000 && ls::kUnloadMs < ls::kSessionLoadMs);
+        w.flow(0x3, ls::Entering, "StateUnloadSession", 0);
+        w.flow(0x3, ls::Updating, "StateUnloadSession", 5);
+        CHECK(w.threshold() == ls::kUnloadMs);
+        CHECK(!w.poll(5 + ls::kUnloadMs - 1).report);
+        ls::Due d = w.poll(5 + ls::kUnloadMs);
+        CHECK(d.report && d.index == 1 && d.threshold_ms == ls::kUnloadMs && d.trigger == ls::Threshold);
+        CHECK(!w.poll(5 + ls::kUnloadMs * 3 - 1).report);
+        CHECK(w.poll(5 + ls::kUnloadMs * 3).report);
+        char text[2048];
+        w.describe(text, sizeof text, 5 + ls::kUnloadMs);
+        CHECK(std::strstr(text, "session load flow: \"StateUnloadSession\" in Updating for 60.0 s"));
+    }
+    {
+        ls::Watch w;
+        w.flow(0x1, ls::Updating, "StateLoadSession", 0);
+        CHECK(w.threshold() == ls::kSessionLoadMs);
+        CHECK(!w.poll(ls::kUnloadMs * 2).report);
+        w.flow(0x1, ls::None, "StateLoadSession", ls::kUnloadMs * 2 + 1);
+        w.flow(0x3, ls::Updating, "StateUnloadSession", ls::kUnloadMs * 2 + 2);
+        CHECK(w.threshold() == ls::kUnloadMs);
+        w.flow(0x3, ls::None, "StateUnloadSession", ls::kUnloadMs * 2 + 5);
+        CHECK(w.threshold() == 0);
+    }
     {
         ls::Watch w;
         CHECK(!w.poll(0).report);

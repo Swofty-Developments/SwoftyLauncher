@@ -710,6 +710,8 @@ int main(int argc, char **argv)
     room_hole_tests();
     livery_tests();
     garage_tests();
+    sponsors_tests();
+    box_assets_tests();
     package_team_row_tests();
     points_tests();
     if (argc > 1)
@@ -729,15 +731,25 @@ int main(int argc, char **argv)
     if (argc > 1)
         drs_tests(argv[1]);
     race_fuel_tests();
+    setup_locks_tests();
+    box_videos_tests();
     career_rules_tests();
     if (argc > 1)
         career_registry_tests(argv[1]);
+    if (argc > 1)
+        online_mode_tests(argv[1]);
     if (argc > 1)
         shared_switch_tests(argv[1]);
     if (argc > 1)
         id_clash_tests(argv[1]);
     if (argc > 1)
         virtual_list_tests(argv[1]);
+    if (argc > 1)
+        composed_pin_tests(argv[1]);
+    if (argc > 1)
+        composed_list_tests(argv[1]);
+    if (argc > 1)
+        marked_piece_tests(argv[1]);
     if (argc > 1)
         setup_mode_cap_tests(argv[1]);
     if (argc > 1)

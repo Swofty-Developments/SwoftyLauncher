@@ -16,6 +16,20 @@ use super::{Install, now_secs};
 
 pub const DIRECT_START_FILE: &str = "swofty/direct_start.json";
 
+fn room_environment(command: &mut Command, netplay: Option<&str>, row_ids: Option<&Path>) {
+    use swofty_core::online::multiplayer::client::LAUNCH_ENV;
+    use swofty_core::row_ids::ENV;
+
+    // A launcher restarted from a room must not pass that room's settings to the next game.
+    command.env_remove(LAUNCH_ENV).env_remove(ENV);
+    if let Some(armed) = netplay {
+        command.env(LAUNCH_ENV, armed);
+        if let Some(file) = row_ids {
+            command.env(ENV, file);
+        }
+    }
+}
+
 pub struct Launch {
     child: Child,
     status: Option<ExitStatus>,
@@ -25,6 +39,9 @@ pub struct Launch {
     pub log: PathBuf,
     pub saw_game: bool,
     pub stage: Option<String>,
+    pub profile: String,
+    /// The build's HUD customisation warning was shown, or looked for once the game showed up.
+    pub hud_checked: bool,
 }
 
 impl Launch {
@@ -55,12 +72,7 @@ impl Launch {
             mode,
             steam_saves_once,
         ));
-        if let Some(armed) = netplay {
-            c.env(swofty_core::online::multiplayer::client::LAUNCH_ENV, armed);
-        }
-        if let Some(file) = row_ids {
-            c.env(swofty_core::row_ids::ENV, file);
-        }
+        room_environment(&mut c, netplay, row_ids);
         let request_file = install.dir.join(DIRECT_START_FILE);
         std::fs::remove_file(&request_file).ok();
         let direct_start = match direct_start {
@@ -89,6 +101,8 @@ impl Launch {
             log,
             saw_game: false,
             stage: None,
+            profile: profile.to_owned(),
+            hud_checked: false,
         })
     }
 
@@ -155,8 +169,17 @@ pub(super) fn not_started(store: &Store, log: &Path, cli: &Path, e: &std::io::Er
 }
 
 /// Why the CLI exited before the game started, from its log, or else its exit
-/// status.
+/// status. A CLI that crashed without writing its error says it crashed.
 pub(super) fn launch_failure(log: &str, status: Option<ExitStatus>) -> String {
+    if let Some(status) = status.filter(crashed)
+        && error_line(log).is_none()
+    {
+        return trf!(
+            "the swofty command crashed ({status}) before the game started. Reinstall Swofty Launcher with the \
+             installer from launcher.swofty.net; your addons and settings are kept",
+            status = status
+        );
+    }
     failure_line(log).unwrap_or_else(|| match status {
         Some(status) => trf!(
             "the swofty command exited ({status}) before the game started, without saying why",
@@ -170,6 +193,16 @@ pub(super) fn launch_failure(log: &str, status: Option<ExitStatus>) -> String {
 /// wrote. An error over several lines gives its first, which says what failed.
 /// A command line the CLI refused gives clap's `error: ` line.
 pub(super) fn failure_line(log: &str) -> Option<String> {
+    error_line(log).or_else(|| {
+        log.lines()
+            .rfind(|l| !l.trim().is_empty())
+            .map(|l| l.trim_end_matches(':').to_owned())
+    })
+}
+
+/// The error the CLI wrote: clap's refusal of its command line, or its last
+/// `swofty: ` line.
+fn error_line(log: &str) -> Option<String> {
     let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
     if let Some(error) = usage_error(&lines) {
         return Some(trf!(
@@ -181,8 +214,24 @@ pub(super) fn failure_line(log: &str) -> Option<String> {
         .iter()
         .rev()
         .find_map(|l| l.strip_prefix("swofty: "))
-        .or_else(|| lines.last().copied())
         .map(|l| l.trim_end_matches(':').to_owned())
+}
+
+fn crashed(status: &ExitStatus) -> bool {
+    #[cfg(unix)]
+    let signal = std::os::unix::process::ExitStatusExt::signal(status);
+    #[cfg(not(unix))]
+    let signal = None;
+    crash(status.code(), signal)
+}
+
+/// An exit that is a crash: an NTSTATUS error code, such as an access
+/// violation (0xc0000005), other than the one for a console's Ctrl-C, or
+/// SIGILL, SIGABRT, SIGBUS, SIGFPE or SIGSEGV.
+pub(super) fn crash(code: Option<i32>, signal: Option<i32>) -> bool {
+    const CONTROL_C_EXIT: u32 = 0xC000_013A;
+    let ntstatus = code.is_some_and(|c| (c as u32) >> 30 == 0b11 && c as u32 != CONTROL_C_EXIT);
+    ntstatus || signal.is_some_and(|s| matches!(s, 4 | 6 | 7 | 8 | 11))
 }
 
 /// clap's report of arguments it could not parse: an `error: ` line, then
@@ -213,23 +262,31 @@ pub fn cause_first(failure: &str) -> String {
     }
 }
 
-pub(super) const CLI: &str = if cfg!(windows) { "swofty.exe" } else { "swofty" };
-
-pub(super) fn beside_launcher() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|e| Some(e.parent()?.join(CLI)))
-}
-
 pub(crate) fn cli_path(store: &Store) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    beside_launcher()
-        .into_iter()
-        .chain([store.bin_dir().join(CLI)])
-        .chain(std::env::split_paths(&path).map(|d| d.join(CLI)))
-        .find(|p| p.is_file())
+    swofty_core::platform::cli::find(&store.root)
 }
 
 pub(super) fn expected_cli(store: &Store) -> PathBuf {
-    beside_launcher().unwrap_or_else(|| store.bin_dir().join(CLI))
+    swofty_core::platform::cli::expected(&store.root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+    use swofty_core::online::multiplayer::client::LAUNCH_ENV;
+    use swofty_core::row_ids::ENV;
+
+    #[test]
+    fn only_room_launches_pass_multiplayer_settings_to_the_game() {
+        let mut cmd = Command::new("swofty");
+        let file = Path::new("room.json");
+        for (armed, rows) in [(Some("join"), Some(file)), (None, None), (Some("host"), None)] {
+            cmd.env(LAUNCH_ENV, "stale").env(ENV, "old.json");
+            room_environment(&mut cmd, armed, rows);
+            let value = |name: &str| cmd.get_envs().find(|(key, _)| *key == name).unwrap().1;
+            assert_eq!(value(LAUNCH_ENV), armed.map(OsStr::new));
+            assert_eq!(value(ENV), rows.map(Path::as_os_str));
+        }
+    }
 }

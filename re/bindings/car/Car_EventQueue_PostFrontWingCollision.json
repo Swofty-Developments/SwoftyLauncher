@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14476efa0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
   "evidence": "decomp:re/decomp/14476efa0.c;xref:0x14466034f",
-  "notes": "Thread-safe event queue post: when started (+0x68) allocates a 0x18 node, copies payload, links into list +0x58/+0x60 under critical section +0x98 and SetEvent(+0x90). Caller: Car_FrontWing_OnCollision. Addon: front-wing hit event. (1 xref site(s), fb.py callers.)"
+  "notes": "Read in full. Same queue-post pattern as Ne_Bus_PostQueued_* siblings: queue byte +0x68==0 -> TLS errno 0x58 + trace ring, return 0x58. Else under CRITICAL_SECTION [+0x98] allocs 0x18-byte node, vtable 0x145c051a0, copies msg+8/+0x10, appends to list (+0x58/+0x60), SetEvent([+0x90]); GetLastError 6->3. Sole caller is Car_FrontWing_OnCollision; message name unproven, so named by address. Better name: Ne_Bus_PostQueued_Msg145c051a0 (bound record keeps its name)."
  },
  "signature": {
   "id": "car.event_queue_post_front_wing_collision",

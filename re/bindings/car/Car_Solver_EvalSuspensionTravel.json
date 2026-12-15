@@ -7,9 +7,9 @@
   "addr": "0x1446b9650",
   "level": "L1",
   "subsystem": "car",
-  "proto": "-",
+  "proto": "float f(void *wheelObj, float dt)",
   "evidence": "decomp:re/decomp/1446b9650.c;xref:0x1446dbdaf,0x1446e5075",
-  "notes": "Clamps travel +0x168 into curve range ([+0x140]+0x15b8..+0x15bc +-0.005) and evaluates curve +0xaf0 (0x142e88290) with finite difference. Hypothesis: bump-stop / spring curve. Callers: Car_Solver_PrepareWheel. (2 xref site(s), fb.py callers.)"
+  "notes": "Whole body read. spline [obj+0x140]+0xaf0 (Car_Spline_EvalObfuscated 0x142e88290); x=obj+0x168 clamped to [lo+0.005,hi-0.005] (+0x15b8/+0x15bc of [obj+0x140]); slope=(f(x+0.005)-f(x-0.005))/0.01; m=min(|M*v/dt|, obj+0x108 xor obj+0x110), M=[[obj+8]+0x14], v=obj+0x188-obj+0x3c*obj+0x3c4*dt/M; returns slope*m, sign flipped when v<0. Callers 0x1446dbc50, 0x1446e4e80."
  },
  "signature": {
   "id": "car.solver_eval_suspension_travel",

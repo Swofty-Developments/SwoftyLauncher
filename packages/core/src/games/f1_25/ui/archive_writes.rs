@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use swofty_formats::pkg::Node;
 
 use super::addon_screens::{Resume, Routing, Targets};
-use super::archives::{ArchiveWriter, read_frag, write_archive, write_erp};
+use super::archives::{ArchiveWriter, read_frag, write_archive, write_archive_copying, write_erp};
 use super::menu_rows::{career_row, customisation_built, main_menu_rows};
 use super::pages::{ADJUST_TOOLTIP, Screens};
 use super::{
-    ANCHOR, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS, FRONTEND_TRANSITION,
-    GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow, OPTIONS_FLOW, OVERRIDES,
-    PERSISTENT_UI, Patch, PitRow, REGIONS, ROUTES, TOOLTIPS, UI_DATA, WIZARD_ROUTES, Writer, car_category,
-    career_row, career_select, check, era, home_rows, icons, mfd, mfd_page_rows, mfd_templates, patch, rows,
-    ui_file,
+    ANCHOR, CAREER_CUSTOMISATION_ROUTES, CUSTOMISATION_ROUTES, ERPS, F1_WORLD_ROUTES, FE_HOME, FLOW, FLOWS,
+    FRONTEND_TRANSITION, GAME_ROUTES, HUD_MESSAGES, LEADERBOARD_UI, MESSAGES, MenuBuild, MfdRow,
+    OPTIONS_FLOW, OVERRIDES, PERSISTENT_UI, PageRow, Patch, REGIONS, ROUTES, TOOLTIPS, UI_DATA,
+    WIZARD_ROUTES, Writer, car_category, career_row, career_select, check, era, home_rows, icons, mfd,
+    mfd_page_rows, mfd_templates, patch, pit_info, rows, stock_rows, tile_image, track_select,
+    track_select_gp, ui_file,
 };
 use crate::addons::settings::{SessionScreen, UI_DIR, screen_file};
 use crate::{Error, Result, io_err};
@@ -28,6 +29,7 @@ pub(super) struct Persistent {
     pub(super) routes: Vec<u8>,
     pub(super) game_routes: Vec<u8>,
     pub(super) wizard_routes: Vec<u8>,
+    pub(super) picker_routes: Vec<u8>,
     pub(super) flows: Vec<u8>,
     pub(super) customisation: Vec<u8>,
     pub(super) customisation_error: Option<String>,
@@ -35,8 +37,8 @@ pub(super) struct Persistent {
 }
 
 /// Writes persistent.erp from `at.0` to `at.1`: the routes, flows and regions that reach every screen,
-/// the career setup routes, the customisation routes, the MFD page's metadata, and the addon tiles'
-/// icons and row layout, so they are loaded wherever ADDON SETTINGS shows.
+/// the career setup routes, the customisation routes, the MFD page's metadata, the pit graphics' info
+/// block, and the addon tiles' icons and row layout, so they are loaded wherever ADDON SETTINGS shows.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn write_persistent(
     at: &(PathBuf, PathBuf),
@@ -45,13 +47,15 @@ pub(super) fn write_persistent(
     targets: &Targets,
     setups: &[patch::SetupRoutes],
     resume: Option<&Resume>,
-    mfd: bool,
+    mfd: &[(&'static str, &'static str)],
+    pit: bool,
     archives: &ArchiveWriter,
 ) -> Result<Persistent> {
     let (src_p, dst_p) = at;
     let routes_out = std::cell::RefCell::new(Vec::new());
     let game_routes_out = std::cell::RefCell::new(Vec::new());
     let wizard_routes_out = std::cell::RefCell::new(Vec::new());
+    let picker_routes_out = std::cell::RefCell::new(Vec::new());
     let flows_out = std::cell::RefCell::new(Vec::new());
     let customisation_out = std::cell::RefCell::new(Vec::new());
     let customisation_error = std::cell::RefCell::new(None);
@@ -69,6 +73,7 @@ pub(super) fn write_persistent(
                     patch::screen_route_groups(&routing.addon_groups),
                     &f1_world,
                 )?;
+                let b = patch::clone_route_groups(&b, &routing.clones, &routing.listed)?;
                 let b = patch::setup_routes(&b, setups, &mut placed.borrow_mut())?;
                 let b = match resume {
                     Some(r) => patch::resume_routes(&b, &r.routes, &mut placed.borrow_mut().routes)?,
@@ -114,18 +119,30 @@ pub(super) fn write_persistent(
             Ok(b)
         }),
     ));
-    if !setups.is_empty() {
-        persistent.push((
-            WIZARD_ROUTES,
-            Box::new(|d| {
-                let b = patch::setup_routes(d, setups, &mut placed.borrow_mut())?;
-                *wizard_routes_out.borrow_mut() = b.clone();
-                Ok(b)
-            }),
-        ));
+    persistent.push((
+        WIZARD_ROUTES,
+        Box::new(|d| {
+            let b = patch::setup_routes(d, setups, &mut placed.borrow_mut())?;
+            let b = patch::team_picker_wizard_routes(&b, &mut placed.borrow_mut())?;
+            *wizard_routes_out.borrow_mut() = b.clone();
+            Ok(b)
+        }),
+    ));
+    persistent.push((
+        CAREER_CUSTOMISATION_ROUTES,
+        Box::new(|d| {
+            let b = patch::team_picker_select_routes(d, &mut placed.borrow_mut())?;
+            *picker_routes_out.borrow_mut() = b.clone();
+            Ok(b)
+        }),
+    ));
+    if !mfd.is_empty() {
+        persistent.push((mfd::METADATA, Box::new(|d| mfd::metadata_panels(d, mfd))));
     }
-    if mfd {
-        persistent.push((mfd::METADATA, Box::new(mfd::metadata)));
+    if pit {
+        for g in &pit_info::GRAPHICS {
+            persistent.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
+        }
     }
     let [view, surface] = icons::resources(
         &read_frag(flow_options, icons::STOCK, 0)?,
@@ -157,6 +174,7 @@ pub(super) fn write_persistent(
         routes: routes_out.into_inner(),
         game_routes: game_routes_out.into_inner(),
         wizard_routes: wizard_routes_out.into_inner(),
+        picker_routes: picker_routes_out.into_inner(),
         flows: flows_out.into_inner(),
         customisation: customisation_out.into_inner(),
         customisation_error: customisation_error.into_inner(),
@@ -229,10 +247,18 @@ pub(super) fn route_problems(
     if !p.wizard_routes.is_empty() {
         route_files.push(&p.wizard_routes);
     }
+    if !p.picker_routes.is_empty() {
+        route_files.push(&p.picker_routes);
+    }
     check::route_files(
         &route_files,
         &p.flows,
-        &targets.groups(),
+        &targets
+            .groups()
+            .into_iter()
+            .chain(routing.clones.iter().map(|c| c.id.as_str()))
+            .chain(p.placed.picker.iter().map(String::as_str))
+            .collect::<Vec<_>>(),
         &registered,
         &stock_screens,
     )
@@ -293,6 +319,9 @@ pub(super) struct Frontend {
     pub(super) lines: Vec<String>,
     pub(super) warnings: Vec<String>,
     pub(super) rows_built: bool,
+    pub(super) tile_images_built: bool,
+    pub(super) track_select: bool,
+    pub(super) grand_prix: bool,
 }
 
 /// Writes flow_frontend.erp: the home screen with its offline panel, shown or hidden, the transition,
@@ -300,8 +329,10 @@ pub(super) struct Frontend {
 /// rows.
 pub(super) fn write_frontend(
     at: &(PathBuf, PathBuf),
+    input: &dyn Fn(&str) -> PathBuf,
     writer: &Writer,
     show_panel: bool,
+    tile_images: &[String],
     archives: &ArchiveWriter,
 ) -> Result<Frontend> {
     let (src_h, dst_h) = at;
@@ -317,6 +348,34 @@ pub(super) fn write_frontend(
     )];
     frontend.push((FRONTEND_TRANSITION, 0, Box::new(patch::frontend_transition)));
     frontend.push((LEADERBOARD_UI, 0, Box::new(patch::leaderboard_glyphs)));
+    let tracks = track_select::edit(
+        input,
+        writer,
+        track_select::ARCHIVES[0],
+        &mut career_lines,
+        &mut career_warnings,
+    )?;
+    let track_select = tracks.is_some();
+    let mut added = Vec::new();
+    if let Some(mut e) = tracks {
+        added = std::mem::take(&mut e.rows);
+        frontend.extend(e.patches());
+    }
+    let grand_prix = track_select_gp::edit(
+        input,
+        writer,
+        track_select_gp::ARCHIVES[0],
+        &mut career_lines,
+        &mut career_warnings,
+    )?;
+    let grand_prix = match grand_prix {
+        Some(e) => {
+            added.extend(e.added);
+            frontend.push(track_select_gp::Edit::patch(e.ui));
+            true
+        }
+        None => false,
+    };
     let mut home_lines = Vec::new();
     let mut home_warnings = Vec::new();
     let rows = match std::env::var_os("SWOFTY_HOME_ROWS") {
@@ -334,6 +393,36 @@ pub(super) fn write_frontend(
         templates = Some(with_rows);
         frontend.push((home_rows::SCENE, 0, Box::new(move |_| Ok(scene))));
     }
+    let mut copied = Vec::new();
+    let mut tile_images_built = false;
+    if tile_image::wanted(tile_images) {
+        let built = tile_image::plan_for(input, src_h, writer).and_then(|plan| {
+            let base = match &templates {
+                Some(t) => t.clone(),
+                None => read_frag(src_h, career_select::TEMPLATES, career_select::TEMPLATES_FRAGMENT)
+                    .map_err(|e| e.to_string())?,
+            };
+            let out = tile_image::build_templates(&base, &plan.era_ui).map_err(|e| e.to_string())?;
+            Ok((out, plan.add))
+        });
+        match built {
+            Ok((out, add)) => {
+                career_lines.push(format!(
+                    "ui: tile images: the image templates {} and {} copy {} resource(s) of the era tile's component \
+                     into flow_frontend.erp",
+                    tile_image::HOME_TEMPLATE,
+                    tile_image::ROW_TEMPLATE,
+                    add.len()
+                ));
+                templates = Some(out);
+                copied = add;
+                tile_images_built = true;
+            }
+            Err(why) => career_warnings.push(format!(
+                "ui: tile images: ui.tile records name images but the image templates are left out ({why})"
+            )),
+        }
+    }
     if let Some((ui, type_ui, scene, _)) = career {
         frontend.push((career_select::UI, 0, Box::new(move |_| Ok(ui))));
         frontend.push((career_select::TYPE_UI, 0, Box::new(move |_| Ok(type_ui))));
@@ -346,13 +435,27 @@ pub(super) fn write_frontend(
             Box::new(move |_| Ok(templates)),
         ));
     }
-    write_archive(src_h, dst_h, frontend, Vec::new(), archives)?;
+    write_archive_copying(src_h, dst_h, frontend, added, copied, archives)?;
+    if tile_images_built {
+        let name = ui_file("flow_frontend.erp");
+        let report = check::archive_files(&[(name.as_str(), src_h.as_path(), dst_h.as_path())])?;
+        if !report.hard.is_empty() {
+            let found: Vec<String> = report.hard.iter().map(ToString::to_string).collect();
+            return Err(Error::Other(format!(
+                "the tile image templates break the game's UI loader rules: {}",
+                found.join("; ")
+            )));
+        }
+    }
     career_lines.extend(home_lines);
     career_warnings.extend(home_warnings);
     Ok(Frontend {
         lines: career_lines,
         warnings: career_warnings,
         rows_built,
+        tile_images_built,
+        track_select,
+        grand_prix,
     })
 }
 
@@ -387,7 +490,13 @@ pub(super) fn write_playercard(at: &(PathBuf, PathBuf), archives: &ArchiveWriter
 
 /// Writes the flag files that tell the core the main menu, its navigation, the Customisation card and
 /// the main menu rows are in this build, and logs whether the Customisation card is.
-pub(super) fn write_flags(out: &Path, build: &mut MenuBuild, p: Persistent, rows_built: bool) -> Result<()> {
+pub(super) fn write_flags(
+    out: &Path,
+    build: &mut MenuBuild,
+    p: Persistent,
+    rows_built: bool,
+    tile_images_built: bool,
+) -> Result<()> {
     let menu_flag = format!("{UI_DIR}/{}", home_rows::MENU_FLAG);
     let menu_path = out.join(&menu_flag);
     std::fs::create_dir_all(menu_path.parent().expect("has parent")).map_err(io_err(&menu_path))?;
@@ -420,29 +529,51 @@ pub(super) fn write_flags(out: &Path, build: &mut MenuBuild, p: Persistent, rows
         std::fs::write(&path, b"1").map_err(io_err(&path))?;
         build.screens.insert(rel, path);
     }
+    if tile_images_built {
+        let rel = format!("{UI_DIR}/{}", tile_image::FLAG);
+        let path = out.join(&rel);
+        let dir = path.parent().expect("has parent");
+        std::fs::create_dir_all(dir).map_err(io_err(dir))?;
+        std::fs::write(&path, b"1").map_err(io_err(&path))?;
+        build.screens.insert(rel, path);
+    }
     Ok(())
 }
 
-/// Writes the ADDONS MFD page's rows and the pit page's addon rows into each archive that holds their
-/// templates, and logs which addons show rows there.
+/// Writes the ADDONS MFD page's rows and the addon rows of the game's own pages into each archive that
+/// holds their templates, and logs which addons show rows there.
 pub(super) fn write_mfd_templates(
     input: &dyn Fn(&str) -> PathBuf,
     out: &Path,
     mfd_rows: &[MfdRow],
-    pit_rows: &[PitRow],
+    page_rows: &[PageRow],
+    pit: bool,
     build: &mut MenuBuild,
     archives: &ArchiveWriter,
 ) -> Result<()> {
     let rows = mfd_page_rows(mfd_rows);
     for rel in mfd::TEMPLATE_ERPS {
         let (src, dst) = (input(&ui_file(rel)), out.join(ui_file(rel)));
-        write_erp(
-            &src,
-            &dst,
-            vec![(mfd::TEMPLATES, Box::new(|d| mfd_templates(d, &rows, pit_rows)))],
-            archives,
-        )?;
+        let mut patches: Vec<(&str, Patch)> = vec![(
+            mfd::TEMPLATES,
+            Box::new(|d| mfd_templates(d, &rows, page_rows, pit)),
+        )];
+        if pit {
+            for g in &pit_info::GRAPHICS {
+                patches.push((g.scene, Box::new(move |d| pit_info::scene(d, g))));
+            }
+        }
+        if !page_rows.is_empty() {
+            patches.push((stock_rows::ROW_SCENE, Box::new(stock_rows::row_scene)));
+        }
+        write_erp(&src, &dst, patches, archives)?;
         build.erps.insert(ui_file(rel), dst);
+    }
+    if pit {
+        build.lines.push(format!(
+            "pit graphics: an info line on {}",
+            pit_info::GRAPHICS.map(|g| g.template).join(", ")
+        ));
     }
     if !mfd_rows.is_empty() {
         build.lines.push(format!(
@@ -457,11 +588,15 @@ pub(super) fn write_mfd_templates(
                 .join(", ")
         ));
     }
-    build.lines.extend(
-        pit_rows
-            .iter()
-            .map(|r| format!("MFD pit page: {} is row {} of {}", r.name, r.id, r.addon)),
-    );
+    build.lines.extend(page_rows.iter().map(|r| {
+        format!(
+            "MFD {} page: {} is row {} of {}",
+            r.page.name(),
+            r.name(),
+            r.id,
+            r.addon
+        )
+    }));
     Ok(())
 }
 

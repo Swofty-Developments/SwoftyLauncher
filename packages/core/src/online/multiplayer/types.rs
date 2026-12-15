@@ -84,6 +84,34 @@ pub struct User {
     pub avatar: Option<String>,
 }
 
+/// What a room is for: races, or one 2-player career.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomMode {
+    #[default]
+    Race,
+    Career,
+}
+
+impl RoomMode {
+    pub fn is_race(&self) -> bool {
+        *self == Self::Race
+    }
+}
+
+impl<'de> Deserialize<'de> for RoomMode {
+    /// A mode this launcher doesn't know reads as a race room, as does a module or a server that names none.
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(match Value::deserialize(d)?.as_str() {
+            Some("career") => Self::Career,
+            _ => Self::Race,
+        })
+    }
+}
+
+/// How many players a career room holds.
+pub const CAREER_PLAYERS: u8 = 2;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,6 +119,21 @@ pub struct RoomSettings {
     pub public: bool,
     pub max_members: u8,
     pub category: Category,
+    /// A race room leaves it out, so a module from before career rooms takes its settings.
+    #[serde(default, skip_serializing_if = "RoomMode::is_race")]
+    pub mode: RoomMode,
+    /// The career a career room continues; `None` starts a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub career_id: Option<String>,
+    /// A new career's kind ([`CareerKind`]); a continued career keeps its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// A new career's setup, kept by the room server as sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Value>,
+    /// The addons a new career's set is made from ([`SetCandidate`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidates: Option<Vec<SetCandidate>>,
 }
 
 impl Default for RoomSettings {
@@ -98,10 +141,464 @@ impl Default for RoomSettings {
         Self {
             name: None,
             public: true,
-            max_members: 20,
+            max_members: 10,
             category: Category::F12026,
+            mode: RoomMode::Race,
+            career_id: None,
+            kind: None,
+            setup: None,
+            candidates: None,
         }
     }
+}
+
+impl RoomSettings {
+    /// A career room's settings: two players, continuing `career_id` or starting a new career. It is never
+    /// listed: whoever joined a listed one would become the career's partner for good.
+    pub fn career(name: Option<String>, career_id: Option<String>) -> Self {
+        Self {
+            name,
+            public: false,
+            max_members: CAREER_PLAYERS,
+            mode: RoomMode::Career,
+            career_id,
+            ..Self::default()
+        }
+    }
+
+    /// A new career's room with its `kind`, `setup` and the `candidates` its addon set is made from.
+    pub fn new_career(
+        name: Option<String>,
+        kind: CareerKind,
+        setup: Option<Value>,
+        candidates: Vec<SetCandidate>,
+    ) -> Self {
+        Self {
+            kind: Some(kind.as_str().to_owned()),
+            setup,
+            candidates: Some(candidates),
+            ..Self::career(name, None)
+        }
+    }
+}
+
+/// What a career played in a room is: the game's own season, the F1 2026 season, or a career that moves
+/// through the seasons.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CareerKind {
+    #[default]
+    Standard,
+    F12026,
+    Progressive,
+}
+
+impl CareerKind {
+    pub const ALL: [CareerKind; 3] = [Self::Standard, Self::F12026, Self::Progressive];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard_2025",
+            Self::F12026 => "f1_2026",
+            Self::Progressive => "progressive",
+        }
+    }
+
+    /// The kind the room server names; a career it names none for is a standard one.
+    pub fn of(name: Option<&str>) -> Option<Self> {
+        match name.map(str::trim) {
+            None | Some("" | "standard_2025") => Some(Self::Standard),
+            Some("f1_2026") => Some(Self::F12026),
+            Some("progressive") => Some(Self::Progressive),
+            Some(_) => None,
+        }
+    }
+
+    /// The addons a career of this kind can't be played without, whether or not the player has them on: its own
+    /// addon first, then the ones that addon requires.
+    pub fn addons(self) -> &'static [&'static str] {
+        match self {
+            Self::Standard => &[],
+            Self::F12026 => &[F1_2026_ADDON],
+            Self::Progressive => &[PROGRESSIVE_ADDON, MY_TEAM_EXISTING_ADDON],
+        }
+    }
+
+    /// The options a career of this kind sets on its own addon from the career's `setup`: Progressive's
+    /// starting season, career type and R&D mode. Empty for a kind with no such options or a setup without them.
+    pub fn setup_options(self, setup: Option<&Value>) -> BTreeMap<String, Value> {
+        let mut out = BTreeMap::new();
+        let Some(setup) = setup.filter(|_| self == Self::Progressive) else {
+            return out;
+        };
+        if let Some(year) = setup.get("start_year").and_then(Value::as_u64) {
+            out.insert("start_season".to_owned(), Value::String(year.to_string()));
+        }
+        if let Some(single) = setup.get("single_season").and_then(Value::as_bool) {
+            let kind = if single { "single" } else { "progressive" };
+            out.insert("career_type".to_owned(), Value::String(kind.to_owned()));
+        }
+        if let Some(rnd) = setup
+            .get("rnd_mode")
+            .and_then(Value::as_str)
+            .filter(|r| !r.is_empty())
+        {
+            out.insert("rnd_mode".to_owned(), Value::String(rnd.to_owned()));
+        }
+        out
+    }
+
+    /// Whether `id` is an addon some kind of career brings along by itself.
+    pub fn brought(id: &str) -> bool {
+        Self::ALL.iter().any(|k| k.addons().contains(&id))
+    }
+
+    /// The seasons a new career of this kind with `setup` plays on SWOFTY season addons: [`Self::seasons_at`]
+    /// its starting season.
+    pub fn seasons(self, setup: Option<&Value>) -> Vec<u16> {
+        self.seasons_at(setup, None)
+    }
+
+    /// The seasons a Progressive career with `setup` needs SWOFTY season addons for while it plays `now`
+    /// (its starting season when `None`): that season, and the one after it unless it plays a single season.
+    /// Seasons from [`PACKLESS_FROM`] on need no season addon.
+    pub fn seasons_at(self, setup: Option<&Value>, now: Option<u16>) -> Vec<u16> {
+        let Some(setup) = setup.filter(|_| self == Self::Progressive) else {
+            return Vec::new();
+        };
+        let Some(start) = setup
+            .get("start_year")
+            .and_then(Value::as_u64)
+            .and_then(|y| u16::try_from(y).ok())
+        else {
+            return Vec::new();
+        };
+        let single = setup.get("single_season").and_then(Value::as_bool) == Some(true);
+        let from = if single {
+            start
+        } else {
+            now.map_or(start, |now| now.max(start))
+        };
+        let last = if single { from } else { from.saturating_add(1) };
+        (from..=last).filter(|y| *y < PACKLESS_FROM).collect()
+    }
+
+    /// The addons a new career of this kind with `setup` plays: [`Self::set_addons_at`] its starting season.
+    pub fn set_addons(self, setup: Option<&Value>) -> Vec<String> {
+        self.set_addons_at(setup, None)
+    }
+
+    /// The addons a career of this kind with `setup` plays while in season `now`, made from the career and
+    /// never from a player's profile, in load order: each season's SWOFTY addon with its Real Liveries
+    /// companion ([`Self::seasons_at`]), the kind's own addons, then the Co-op Career Editor. A companion the
+    /// Addon Browser doesn't offer is left out ([`is_companion`]); the rest are needed.
+    pub fn set_addons_at(self, setup: Option<&Value>, now: Option<u16>) -> Vec<String> {
+        let mut out = season_addons(&self.seasons_at(setup, now));
+        out.extend(self.addons().iter().map(|id| (*id).to_owned()));
+        out.push(COOP_EDITOR_ADDON.to_owned());
+        out
+    }
+
+    /// The content every player of a career of this kind must own.
+    pub fn needs(self) -> Option<&'static str> {
+        (self == Self::F12026).then_some(F1_2026)
+    }
+}
+
+/// The addon that plays an F1 2026 career in a room.
+pub const F1_2026_ADDON: &str = "swofty.coop-f1-2026";
+/// The addon that plays a career through the seasons.
+pub const PROGRESSIVE_ADDON: &str = "swofty.swofty-seasons-progressive";
+/// The addon Progressive requires, so a Progressive career's set carries it too.
+pub const MY_TEAM_EXISTING_ADDON: &str = "swofty.my-team-existing";
+/// The editor every Co-op career's set carries.
+pub const COOP_EDITOR_ADDON: &str = "swofty.coop-career-editor";
+/// The first season Progressive plays without a SWOFTY season addon.
+pub const PACKLESS_FROM: u16 = 2025;
+const SEASON_ADDON: &str = "swofty.swofty-seasons-";
+const COMPANION_SUFFIX: &str = "-real";
+
+/// The SWOFTY addon of `year`'s season.
+pub fn season_addon(year: u16) -> String {
+    format!("{SEASON_ADDON}{year}")
+}
+
+/// The Real Liveries companion of `year`'s SWOFTY addon.
+pub fn companion_addon(year: u16) -> String {
+    format!("{SEASON_ADDON}{year}{COMPANION_SUFFIX}")
+}
+
+/// The season of a SWOFTY season addon, and whether it is the Real Liveries companion.
+pub fn season_of(id: &str) -> Option<(u16, bool)> {
+    let rest = id.strip_prefix(SEASON_ADDON)?;
+    let (year, companion) = match rest.strip_suffix(COMPANION_SUFFIX) {
+        Some(year) => (year, true),
+        None => (rest, false),
+    };
+    (year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| year.parse().ok())
+        .flatten()
+        .map(|y| (y, companion))
+}
+
+/// Whether a career plays on without `id` when the Addon Browser doesn't offer it: a Real Liveries companion.
+pub fn is_companion(id: &str) -> bool {
+    season_of(id).is_some_and(|(_, companion)| companion)
+}
+
+/// Each of `years`' SWOFTY season addon followed by its Real Liveries companion.
+pub fn season_addons(years: &[u16]) -> Vec<String> {
+    years
+        .iter()
+        .flat_map(|year| [season_addon(*year), companion_addon(*year)])
+        .collect()
+}
+
+/// Where `id` sorts in a career's load order: the season addons first, by season with each companion after its
+/// season, then the rest, which a stable sort keeps as they were.
+pub fn load_rank(id: &str) -> (bool, u16, bool) {
+    season_of(id).map_or((true, 0, false), |(year, companion)| (false, year, companion))
+}
+
+/// The season a Progressive career plays, from its addons' shared state (`{addon: {version, data}}`, the
+/// career's newest copy on the room server): the season Progressive last applied, else the one it started in.
+pub fn progressive_season(shared: &Value) -> Option<u16> {
+    let entry = shared.get(PROGRESSIVE_ADDON)?.get("data")?.get("entry")?;
+    let year = |key: &str| {
+        entry
+            .get(key)
+            .and_then(Value::as_u64)
+            .filter(|y| *y > 0)
+            .and_then(|y| u16::try_from(y).ok())
+    };
+    year("applied_year").or_else(|| year("start"))
+}
+
+/// One addon a career's set is made from, as the room server takes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetCandidate {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// The SHA-256 of the Addon Browser download, in lowercase.
+    pub registry: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builtin: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cosmetic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<BTreeMap<String, Value>>,
+}
+
+/// An addon of a career's set, or one left out of it with `why` and what it `needs`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetEntry {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builtin: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// The names of `needs`, in its order, as the room server names them: an addon that is off or not installed
+    /// is in neither of a verdict's lists.
+    #[serde(default, deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
+    pub needs_names: Vec<String>,
+}
+
+impl SetEntry {
+    /// The name to show: the addon's, else its id.
+    pub fn label(&self) -> &str {
+        if self.name.trim().is_empty() {
+            &self.id
+        } else {
+            &self.name
+        }
+    }
+}
+
+/// The room server's answer on a set made from candidates: the addons it uses, the ones it leaves out and
+/// why, and the ones each player keeps as their own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetVerdict {
+    #[serde(default)]
+    pub policy: String,
+    #[serde(default, deserialize_with = "lenient")]
+    pub uses: Vec<SetEntry>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub left_out: Vec<SetEntry>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub cosmetic: Vec<SetEntry>,
+}
+
+/// The answer to updating a saved career's set: the new set's revision and verdict, and the addons it
+/// drops, with the ones that hold shared career data.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetUpdate {
+    #[serde(default, deserialize_with = "id_text")]
+    pub career_id: Option<String>,
+    #[serde(default)]
+    pub rev: u64,
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(flatten)]
+    pub verdict: SetVerdict,
+    #[serde(default, deserialize_with = "lenient")]
+    pub dropped: Vec<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub dropped_with_data: Vec<String>,
+}
+
+/// A saved career's set as the careers list sums it up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetSummary {
+    #[serde(default)]
+    pub rev: u64,
+    #[serde(default)]
+    pub digest: Option<String>,
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub left_out: u32,
+}
+
+/// A room's career set as the room server keeps it: the addons, the ones left out, and the ones the Addon
+/// Browser no longer has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CareerSet {
+    #[serde(default)]
+    pub rev: u64,
+    #[serde(default)]
+    pub digest: Option<String>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub set: Vec<SetEntry>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub left_out: Vec<SetEntry>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub unavailable: Vec<SetEntry>,
+}
+
+/// A career's set as a game is built from it, in the shape of [`HostPrint`]'s addons and options.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CareerProfile {
+    #[serde(default)]
+    pub rev: u64,
+    #[serde(default, deserialize_with = "lenient")]
+    pub addons: Vec<HostAddon>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub options: BTreeMap<String, BTreeMap<String, Value>>,
+}
+
+/// One member's problem with a career room's terms, in the room server's words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TermsProblem {
+    #[serde(default)]
+    pub member: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub me: bool,
+    #[serde(default)]
+    pub lack: String,
+    pub text: String,
+}
+
+/// What a career room plays, from a module and a room server that keep it: the career's kind and setup, its
+/// set and the profile both games are built from, and what each member lacks of it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CareerTerms {
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub setup: Option<Value>,
+    #[serde(default)]
+    pub needs: Option<String>,
+    #[serde(default)]
+    pub plan: bool,
+    #[serde(default, deserialize_with = "lenient")]
+    pub addons: Option<CareerSet>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub profile: Option<CareerProfile>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub cosmetic: Vec<SetEntry>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub problems: Vec<TermsProblem>,
+    #[serde(default, deserialize_with = "lenient")]
+    pub refused: Vec<SetEntry>,
+}
+
+impl CareerTerms {
+    /// The ids the career's set leaves out, which stay off in its profile whatever this launcher makes of them.
+    pub fn left_out(&self) -> Vec<String> {
+        self.addons
+            .iter()
+            .flat_map(|s| &s.left_out)
+            .map(|e| e.id.clone())
+            .collect()
+    }
+}
+
+/// A career's id as text, from a module that sends it as text or as the game's number.
+fn id_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(id) => Some(id).filter(|id| !id.is_empty()),
+        Value::Number(id) => Some(id.to_string()),
+        _ => None,
+    })
+}
+
+/// A member of a [`Career`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CareerMember {
+    pub user_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+}
+
+/// One of the player's 2-player careers, as the room server lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Career {
+    pub career_id: String,
+    /// When it was created and last saved, in Unix seconds.
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub updated_at: u64,
+    /// One higher with each save.
+    #[serde(default)]
+    pub version: u64,
+    /// The kind of career ([`CareerKind`]), from a server that names it.
+    #[serde(default, alias = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The career's setup, as its host made it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Value>,
+    /// The career's addon set, from a server that keeps one; `None` for a career from before sets.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub addons: Option<SetSummary>,
+    /// The user id of the member who started it, who alone can delete it.
+    #[serde(default)]
+    pub owner: String,
+    /// Whether the signed-in player is that member. A server that doesn't say leaves it false.
+    #[serde(default)]
+    pub owned: bool,
+    #[serde(default)]
+    pub members: Vec<CareerMember>,
+    /// The code of the open room that plays it now.
+    #[serde(default)]
+    pub room: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,11 +610,31 @@ pub struct RoomSummary {
     pub max_members: u32,
     pub category: String,
     #[serde(default)]
+    pub mode: RoomMode,
+    #[serde(default)]
     pub digest: Option<String>,
     #[serde(default)]
     pub addons: Option<RoomAddons>,
     #[serde(default)]
     pub created_at: u64,
+    /// Who is in the room, the host first, from a server that lists them; `members` stays the count.
+    #[serde(default)]
+    pub players: Vec<RoomPlayer>,
+}
+
+/// Someone in an open room, as the room list shows them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomPlayer {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    #[serde(default)]
+    pub host: bool,
+    /// Only the caller's friends carry it.
+    #[serde(default)]
+    pub friend: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +650,9 @@ pub struct RoomAddons {
     /// The SHA-256 of the host's game executable, from a server that lists it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
+    /// The host's F1 25 FileVersion, from a server that lists it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dlc: Option<bool>,
 }
@@ -162,6 +682,9 @@ pub struct HostPrint {
     pub launcher: String,
     #[serde(default)]
     pub exe_sha256: String,
+    /// The host's F1 25 FileVersion, from a module and a host launcher that know it.
+    #[serde(default)]
+    pub game_version: Option<String>,
     #[serde(default)]
     pub dlc: Option<bool>,
     #[serde(default)]
@@ -320,6 +843,17 @@ pub struct RoomInfo {
     pub max_members: u32,
     pub started: bool,
     pub host: String,
+    #[serde(default)]
+    pub mode: RoomMode,
+    /// A career room's career: `None` until the game creates it, unless the room continues one.
+    #[serde(default, deserialize_with = "id_text")]
+    pub career_id: Option<String>,
+}
+
+impl RoomInfo {
+    pub fn is_career(&self) -> bool {
+        self.mode == RoomMode::Career
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -394,6 +928,18 @@ pub struct LaunchAsk {
     /// The direct start request the game reads at boot.
     #[serde(default)]
     pub direct_start: String,
+    /// In a career room whose career has an addon set: the set the game is built from, for the host and the
+    /// partner alike.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub profile: Option<CareerProfile>,
+    /// The digest of this player's fingerprint the module worked `row_ids` out from; `None` from a module that
+    /// doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +972,13 @@ pub struct SessionState {
     pub last_error: Option<String>,
     pub launch: Option<LaunchAsk>,
     pub content: RoomContent,
+    /// A career room's terms, from a module that reads them.
+    #[serde(
+        default,
+        deserialize_with = "lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub career: Option<CareerTerms>,
     /// The step and the problem the module derives from this state; not part of the state's JSON.
     #[serde(skip)]
     pub progress: Option<Progress>,
@@ -453,6 +1006,7 @@ impl SessionState {
             last_error: None,
             launch: None,
             content: RoomContent::default(),
+            career: None,
             steps: Vec::new(),
             progress: None,
             problem: None,

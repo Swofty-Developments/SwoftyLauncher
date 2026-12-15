@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Install Swofty Launcher for F1 25 with the installer or by hand, and find the install folder and the data folder.
+description: Install Swofty Launcher with the installer or by hand, and find the install folder and the data folder.
 ---
 
 # Installation
@@ -32,7 +32,7 @@ Install the launcher with the installer or by hand, then follow the setup steps 
 
 When your addons and saves are on another drive than the launcher, the installer asks one question: **Leave them where they are** (selected) or **Move them to D: too**. Leave is safe: nothing is copied. **Advanced** holds the folder for your addons and saves, **Keep a second copy of the launcher** and the `SWOFTY_DATA_DIR` note; you never have to open it.
 
-The installer downloads the latest release, checks it against the release's `SHA256SUMS` and extracts it into that folder. It adds **Swofty Launcher** to the Start menu on Windows, or **Swofty Launcher for F1 25** to the app menu on Linux, adds the desktop shortcut if you ticked it, then opens the launcher.
+The installer downloads the latest release, checks it against the release's `SHA256SUMS` and extracts it into that folder. It adds **Swofty Launcher** to the Start menu on Windows, or **Swofty Launcher** to the app menu on Linux, adds the desktop shortcut if you ticked it, then opens the launcher.
 
 On Windows the installer runs without administrator rights. When you run it as administrator anyway, it still opens the launcher as you, without administrator rights.
 
@@ -90,6 +90,7 @@ Either way, the install folder holds:
 | `bin/swofty` | The command line |
 | `bin/swofty-ui` | [Swofty UI](/reference/ui/swofty-ui) |
 | `loader/` | The in-game loader; keep it next to `bin/` |
+| `cores/overcooked_2/` | [Swofty Core for Overcooked 2](/overcooked-2/core); keep it next to `bin/` |
 
 On Windows, the files in `bin/` end in `.exe`. The setup guides call this folder the install folder.
 
@@ -121,7 +122,7 @@ The installer does the same: run it, open **Advanced**, choose an empty or new f
 - On Linux and Steam Deck, the installer leaves a symbolic link at the folder in the table above.
 - On the same drive, the installer and the launcher rename the folder. On another drive, it copies the folder, checks the copy against the original, then deletes the original. When the other drive has too little free space, it moves nothing.
 - Choosing another folder later moves the data again and points the junction or link there. Choosing the folder in the table above moves the data back and removes the junction or link.
-- Play keeps a copy of your mods in `swofty-cache/overlay` in the game folder and links the game's files to it, which takes the size of those files on F1 25's drive. With the data folder on another drive, that is every file Play places; on F1 25's own drive, the loose addon files. The first Play copies every file; later Plays copy only what changed. See [The game drive copy](/using/settings#the-game-drive-copy).
+- Play keeps a copy of your mods in `swofty-cache/overlay` in the game folder and links the game's files to it, which takes the size of those files on F1 25's drive. With the data folder on another drive, that is every file Play places; on F1 25's own drive, only the loose addon files; what the launcher builds links straight from its cache. The first Play copies every file; later Plays copy only what changed. See [The game drive copy](/using/settings#the-game-drive-copy).
 - While Swofty Launcher, Swofty UI, the `swofty` command line or F1 25 is open, the installer doesn't move the data and names what to close; close it, then select **Try again**.
 - When a step fails, the installer names the step and doesn't update the launcher. Your data stays in the old folder, or in the new one when only deleting the old copy failed.
 

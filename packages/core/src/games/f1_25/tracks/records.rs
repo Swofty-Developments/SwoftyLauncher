@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use swofty_addon::asset::Origin;
 
+use super::video::VideoSet;
 use crate::content::track_package::{TrackPackage, Unusable};
 use crate::stdlib::deps::Std;
 use crate::store::Store;
@@ -19,6 +20,42 @@ pub struct RecordTrack {
     pub base: Option<String>,
     pub slot: Option<String>,
     pub files: Option<String>,
+    /// Ask for the pre-race coverage even in a series for which the addon has no map.
+    pub broadcast_intro: bool,
+    /// The record's `video`, one F1 map or a map per series, or why it can't be read.
+    pub video: Option<Result<VideoSet, String>>,
+    /// The record's `time_trial_video`, one file or the two F1 keys, for the track select background.
+    pub time_trial_video: Option<Result<VideoSet, String>>,
+}
+
+impl RecordTrack {
+    // Both track records and track.add manifests use the same video fields.
+    pub(super) fn from_fields<'a>(
+        addon: &str,
+        key: &str,
+        code: String,
+        field: impl Fn(&str) -> Option<&'a serde_json::Value>,
+    ) -> Self {
+        let text = |name| field(name).and_then(|v| v.as_str()).map(str::to_owned);
+        let video = |name| {
+            field(name)
+                .filter(|v| !v.is_null())
+                .map(|v| VideoSet::parse(name, v))
+        };
+        Self {
+            id: format!("{addon}/{key}"),
+            code,
+            name: text("name"),
+            base: text("base"),
+            slot: text("slot"),
+            files: text("files"),
+            broadcast_intro: field("broadcast_intro")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            video: video("video"),
+            time_trial_video: video("time_trial_video"),
+        }
+    }
 }
 
 /// The `track` records the addon's data files (`data_files`, relative to `dir`) add, in file
@@ -43,18 +80,12 @@ pub fn record_tracks(dir: &Path, addon: &str, data_files: &[String]) -> Vec<Reco
             if key.contains('/') || key.starts_with('$') {
                 continue;
             }
-            let s = |field: &str| value.get(field).and_then(|v| v.as_str()).map(str::to_owned);
-            let Some(code) = s("code") else {
+            let Some(code) = value.get("code").and_then(|v| v.as_str()) else {
                 continue;
             };
-            out.push(RecordTrack {
-                id: format!("{addon}/{key}"),
-                code,
-                name: s("name"),
-                base: s("base"),
-                slot: s("slot"),
-                files: s("files"),
-            });
+            out.push(RecordTrack::from_fields(addon, key, code.to_owned(), |f| {
+                value.get(f)
+            }));
         }
     }
     out
@@ -128,6 +159,7 @@ pub fn record_package(
             ..Default::default()
         },
         ers: Default::default(),
+        names: Default::default(),
         copy_directories: match mips {
             true => vec![crate::content::track_package::CopyDirectory {
                 source: "mipmaps/".into(),
@@ -136,6 +168,7 @@ pub fn record_package(
             false => Vec::new(),
         },
         ui: None,
+        career_only: false,
         extra: Default::default(),
     };
     pkg.validate().map_err(|e| unusable(e.to_string()))?;

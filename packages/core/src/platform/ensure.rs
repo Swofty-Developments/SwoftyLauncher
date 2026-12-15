@@ -2,7 +2,7 @@
 //! EA app running for an EA app copy. The lines are the ones `swofty run` logs under the store's name.
 
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
 
 use crate::platform::ea_app;
@@ -115,7 +115,7 @@ impl<'a> SteamClient<'a> {
             }
             log(
                 note,
-                "starting Steam is turned off (launch.start_store or --no-start-store); open Steam if F1 25 \
+                "starting Steam is turned off (launch.start_store or --no-start-store); open Steam if the game \
                  doesn't start"
                     .into(),
             );
@@ -173,6 +173,22 @@ impl<'a> SteamClient<'a> {
 }
 
 impl steam::Steam {
+    /// Brings Steam up and signed in for a Steam game in `game` that Steam starts, as Play does for F1 25: left
+    /// as it is inside a session Steam runs, and started only when `allowed` ([`ClientStart::allowed`]).
+    pub fn bring_up_for(
+        &self,
+        game: &Path,
+        allowed: bool,
+        note: &mut dyn FnMut(ClientNote),
+    ) -> Result<ClientReady, String> {
+        let mut detect = client::status;
+        SteamClient {
+            steam_session: client::steam_session(),
+            ..SteamClient::starting(Some(game), &mut detect)
+        }
+        .ensure(allowed, note)
+    }
+
     /// Brings Steam up and signed in whatever folder the game is in, as `swofty steam start` does.
     pub fn start_client(
         &self,
@@ -256,7 +272,7 @@ impl EaClient<'_> {
                 };
                 note(ClientNote::Log("detected: closed; starting the EA app".into()));
                 note(ClientNote::Stage("Starting the EA app…"));
-                let mut child = detach(&mut open).map_err(|e| {
+                let mut child = crate::platform::process::detach(&mut open).map_err(|e| {
                     if crate::platform::run_as_admin::needs_elevation(&e) {
                         note(ClientNote::RunAsAdmin(std::path::PathBuf::from(
                             open.get_program(),
@@ -323,15 +339,6 @@ fn wait_for_app(
         }
         std::thread::sleep(poll);
     }
-}
-
-fn detach(c: &mut Command) -> std::io::Result<Child> {
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(c, 0);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(c, 0x0000_0008 | 0x0000_0200);
-    c.spawn()
 }
 
 #[cfg(test)]

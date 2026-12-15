@@ -205,11 +205,14 @@ pub(super) fn view(p: Palette) -> Div {
         .text_color(p.text)
         .child(PRODUCT);
     let tagline = div()
-        .max_w(px(460.))
+        .w_full()
+        .max_w(px(600.))
         .text_center()
         .text_size(px(15.))
         .text_color(p.text_muted)
-        .child(tr("Addons, mods and tracks for F1 25, in one place."));
+        .child(tr(
+            "Addons and mods for F1 25, Overcooked 2 and F1 Manager 2024, in one place.",
+        ));
     v_flex()
         .items_center()
         .gap(px(6.))

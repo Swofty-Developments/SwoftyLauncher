@@ -248,7 +248,9 @@ impl Job {
             session: folder_name(&self.session),
             room: Some(self.room),
         };
-        let report = Report::automatic(sender(&self.store), self.game, self.snapshot, automatic);
+        let mut report = Report::automatic(sender(&self.store), self.game, self.snapshot, automatic);
+        report.overcooked_2 = send_logs::overcooked_2_copy(&self.store);
+        report.f1_manager_24 = send_logs::f1_manager_24_copy(&self.store);
         let progress = |s: Stage| {
             if let Ok(mut slot) = self.stage.lock() {
                 *slot = s;

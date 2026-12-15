@@ -197,14 +197,14 @@ The core runs the group count that covers the output. A pass that is not raw run
 ```
 
 ```text
-views  cockpit  tcam  tcam_offset  chase_near  chase_far  other  trackside  reverse_pod
+views  cockpit  tcam  tcam_offset  chase_near  chase_far  other  trackside  reverse_pod  nose  nose_alt  wing
 skip   paused  replay  photo  menu  cutscene  spectating
 ```
 
 - `menu` is every state without a player-driven session view: the frontend, the garage and the hub.
 - A pass without `when` runs in every view.
 - The view is reported only where the core recognises the game's state, and `swofty/loader.log` logs each change as `[view] kind=… flags=… valid=…`. While `valid` is 0, a pass with `views` does not run and `skip` does not apply. On builds without a verified camera hook, the driving camera stays unknown and `views` passes stay off.
-- On Steam 1.0.145 (26566308), recognized driving and replay views report `cockpit`, `tcam` or `tcam_offset` for the active forward onboard camera. A camera from the current stock circuit’s replay layers reports `trackside`. The centered and offset rear pod definitions (`pod_reverse` and `podoff_reverse`) report `reverse_pod`. Other observed cameras report `other`. On entry to driving, the view stays unknown until the core has seen a camera assignment for the current session or replay transition.
+- On Steam 1.0.145 (26566308), recognized driving and replay views report `cockpit`, `tcam`, `tcam_offset`, `nose` (primary nose camera), `nose_alt` (alternate nose camera) or `wing` (low front-wing camera) for the active forward onboard camera. A camera from the current stock circuit’s replay layers reports `trackside`. The centered and offset rear pod definitions (`pod_reverse` and `podoff_reverse`) report `reverse_pod`. The near and far chase cameras report `chase_near` and `chase_far` in driving and replay. Unclassified cameras report `other`. When driving starts or resumes, a camera assignment supplies the view. If the view is still unknown when the driving state finishes entering, the core can recover the current primary viewport using the same camera classifications as a regular assignment.
 - A shader reads the same state with `view_kind()` and `view_is(SWOFTY_VIEW_PAUSED)`, to change what it draws rather than whether it runs. The `paused` flag follows the game's pause flow state; native code reads the game's pause reasons with [`swofty::view::paused()`](/reference/std/events#pause-and-resume).
 
 ## Live options and enabled
@@ -292,7 +292,7 @@ uint   swofty_pass;                // the pass's place in this frame's chain, fr
 float  random(uint2 pixel, uint salt); // a hash of pixel, frame and salt, from 0 to 1, for grain and dithering
 
 // the view
-uint   view_kind();                // SWOFTY_VIEW_COCKPIT, _TCAM, _TCAM_OFFSET, _CHASE_NEAR, _CHASE_FAR, _OTHER, _TRACKSIDE, _REVERSE_POD or _UNKNOWN
+uint   view_kind();                // SWOFTY_VIEW_COCKPIT, _TCAM, _TCAM_OFFSET, _CHASE_NEAR, _CHASE_FAR, _OTHER, _TRACKSIDE, _REVERSE_POD, _NOSE, _NOSE_ALT, _WING or _UNKNOWN
 bool   view_is(uint flag);         // SWOFTY_VIEW_PAUSED, _REPLAY, _PHOTO, _MENU, _CUTSCENE or _SPECTATING
 
 // colour
@@ -309,6 +309,12 @@ float3 srgb_to_linear(float3 c), linear_to_srgb(float3 c), pq_to_linear(float3 c
 - The header runs the pass's function from an 8×8 `main` compute shader, once per pixel of `swofty_size`.
 - Where the function returns NaN or infinity, the header writes the pixel it was given instead: the picture's pixel in a pass that writes the picture, black in an addon texture.
 - The depth buffer is the game's own where the passes run inside its list. In the HUD's list, which never touches depth (on track and while paused), the passes read a copy the core makes each time the game stops writing depth, so `has_depth()` holds there too: `[postfx] the core copies the game's depth buffer (1920x1080, format 19) where the game stops writing it, for passes that run where it isn't readable`. Without a 3D picture this frame, as in a 2D menu, `has_depth()` is false.
+
+### Scene depth projection
+
+Set `"depth_projection": true` on a manifest pass that needs to compare its own geometry with `scene_depth(uv)`. Use `scene_depth_projection(out float4 coefficients)` to read the depth texture's projection for the current pass. The four coefficients are `zz`, `zw`, `wz` and `ww`. For a signed view-space depth `z`, the projected depth is `(z * zz + wz) / (z * zw + ww)`.
+
+Check the helper's return value before using the coefficients. It returns false when the scene depth or its projection cannot be resolved, including in the launcher preview and on unsupported game builds. The initial implementation supports F1 25 Steam depot 26566308. A valid depth texture can still have unavailable coefficients. The projection request defaults to false, and the bytes returned by `data_size()` and `data_uint()` still describe the addon's own payload.
 
 ## Data from the addon's code
 
@@ -440,11 +446,11 @@ A key from `postfx_toggle` logs and shows a toast:
 [postfx] PolyphoniX Native's passes are off (its key F8)
 ```
 
-A pass is turned off when its pipeline cannot be made, or when its average GPU time over 120 frames stays above `budget_ms` three times in a row. The core measures each pass's GPU time.
+The core measures each pass over 120 frames. If the average GPU time exceeds `budget_ms` for three consecutive samples, or a pipeline cannot be created, the core disables the entire effect instance. This keeps later passes from reading a frozen frame. Other instances keep running. A standalone legacy pass switches off individually.
 
 ```text
 [postfx] Vignette Pass's pass vignette is off: its pipeline could not be made (0x80070057)
-[postfx] Vignette Pass's pass vignette is off: it took 2.410 ms of GPU time a frame, over its 1.50 ms budget
+[postfx] Vignette Pass's pass vignette exceeded its 1.50 ms budget at 2.410 ms per frame, disabling the pass
 ```
 
 Switches:
@@ -481,3 +487,43 @@ SWOFTY_POSTFX_BURST_DUMP=C:\frames
 ```text
 [postfx] SWOFTY_POSTFX=0; every pass is off
 ```
+
+### Skipping a pass without native data
+
+Set `"requires_data": true` on a pass that only draws when it has bytes from its addon's
+native code. The core skips the pass until `set_data` supplies a non-empty payload.
+The next frame after `clear_data` skips it again. Camera filters, options and the GPU
+budget still apply. Passes without this option still run with an empty payload.
+
+A skipped pass does not update its output texture. Gate any consumer that needs fresh
+output from that pass, or handle the skipped output explicitly.
+
+### Replacing stock lens droplets
+
+A native addon can call `swofty::postfx::replace_stock_lens(addon_id, pass, true)` before entering a
+track. Use an owned final picture pass with an explicit `views` filter. Each enabled request
+suppresses the stock screen-waterdrop draw in the pass's eligible views. Suppression stays active
+when the replacement pass skips a frame or has no data. Addons should release their request with
+`replace_stock_lens(addon_id, pass, false)` when they want the stock effect back. Stock resumes
+when the last eligible request is released or its pass or addon is disabled. The core also
+releases requests if the loader rejects their native module. After a module is rejected,
+new requests need to come from an initialized module in that addon or its synchronous initializer.
+During initialization, a module can withdraw only its own pending requests.
+
+The initial recognizer covers the verified Steam 1.0.145 stock lens pipeline and the forward onboard
+views: cockpit, T-cam, offset T-cam, wing and both nose views. Unknown pipelines, unrecognized views,
+menus, photo mode, cutscenes and spectating keep the stock droplets. The game continues updating the
+stock particles while their draw is suppressed.
+
+### Replacing stock dry screen splats
+
+Use `swofty::postfx::replace_stock_effect(addon_id, pass, StockEffect::dry_screen_splats, true)`
+with the same owned final pass, explicit view filter and request lifetime. The target
+covers the stock dry foliage and dust screen splats. It is independent of waterdrop suppression.
+For example, a pass with `when.views: ["cockpit"]` takes over only in cockpit, while a pass with
+`when.views: ["tcam_offset"]` can take over only in offset T-cam.
+
+One eligible request for the target is enough. Release a request by calling with `false`. A view
+without an eligible request or an unrecognized draw leaves the stock effect active. The game
+continues simulating the particles.
+The recognizer covers the verified Steam 1.0.145 pipeline.

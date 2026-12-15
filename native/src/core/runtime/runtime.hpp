@@ -13,9 +13,11 @@
 #include <functional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/boxes/era/box.hpp"
+#include "core/career/online_career_logic.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/files.hpp"
 #include "core/runtime/hashing.hpp"
@@ -99,6 +101,20 @@ void assets_setup();
 void resources_setup();
 void gamedb_setup();
 void dbread_setup();
+// One cell of a game database row written in place after the database loaded: an integer record keeps its class, a text
+// record takes the new text.
+struct GamedbCell {
+    std::string field;
+    bool is_int = false;
+    int64_t i = 0;
+    std::string text;
+};
+bool gamedb_write_row(const std::string &table, const std::string &label, const std::vector<GamedbCell> &cells, std::string &why);
+// A data career's calendar (career/calendar.cpp): writes the content's calendar into the shared setup mode's track list.
+// apply is idempotent per data group; pressed rewrites it when the tile is pressed.
+bool career_calendar_apply(const std::string &data_group, const char *why);
+void career_calendar_pressed(const std::string &data_group);
+bool gamedb_read_row(const std::string &table, const std::string &label, const std::string &field, GamedbCell &out);
 void overlay_setup();
 void events_setup();
 bool events_flow_armed();
@@ -125,6 +141,10 @@ void tile_route_want();
 TileRoute tile_route_state();
 void wizard_tile_routed(const std::string &group, void *out);
 bool wizard_route_running(const std::string &route, void *name);
+// Routes Vm_Run_Route has run on this thread (career_start.cpp; 0 while its hook is off). A route whose first step
+// closes or opens a screen runs that sub-route inside the same call, so a fire that leaves the count exactly one
+// higher found no route of that name.
+uint64_t route_runs();
 void career_setup();
 void career_tick();
 int career_block(const void *from, uint32_t mode, const char *title, const char *body);
@@ -132,6 +152,8 @@ int career_unblock(const void *from, uint32_t mode);
 void career_start_setup();
 void career_start_drop_module(void *module);
 bool career_start_live();
+bool era_picker_live();
+bool ui_screen_site_live();
 bool in_session_now();
 bool main_menu_account(std::string &name);
 uint32_t career_start_picked();
@@ -149,11 +171,29 @@ inline bool game_in_front()
 }
 void mfd_setup();
 void mfd_tick();
+void mfd_rows_setup();
+void osd_editor_setup();
+void osd_editor_start();
+void mfd_rows_tick();
 int popup_show(const std::string &title, const std::string &body, const std::string &by);
 int popup_confirm(const std::string &title, const std::string &body, void *fn, void *ctx, void (*failed)(void *),
                   const std::string &by);
 int hud_toast(const std::string &text, const std::string &detail, float seconds, const std::string &by,
               const std::string &icon = {});
+// A game UI message (one of the game's own ids) opened through the core's message system and held in a fixed slot
+// until hud_message_close: a token, 0 when no slot or no message system. hud_message_live answers whether the game
+// still has the message (it zeroes the held handle when it destroys it). hud_message_close closes a live message
+// (Game_UiMessage_Close_Thunk) and unregisters the slot; true when it closed one. Flow thread.
+uint32_t hud_message_open(const char *id);
+bool hud_message_live(uint32_t token);
+bool hud_message_close(uint32_t token);
+// Whether the core refuses the game's construction of this UI message id (session_flags.cpp: the zone yellow messages
+// while a red flag shown by the core is held), and whether it keeps a registered copy (Ne_ListenerHandle_Assign) of
+// each one the game builds, so hud_message_close_watched can close the ones still open. Any thread.
+bool hud_message_refused(const char *id);
+bool hud_message_watched(const char *id);
+// Closes and releases every watched message still open; the count closed. Flow thread.
+int hud_message_close_watched();
 const SwoftyCareerContent *career_content_table();
 void career_content_tick();
 void entitlements_tick();
@@ -162,6 +202,9 @@ void hub_tick();
 const SwoftyEra *era_table();
 // The era boxes the addons registered, in picker order.
 std::vector<era::Box> era_boxes();
+// Whether the registry holds an era.box record. Its applier registers the box after the window stage's mixin commit,
+// so the picker's hooks are offered on the record, not on the registered box.
+bool era_registry_boxes();
 const SwoftyRegistry *registry_table();
 int registry_write_reports();
 swofty_core::registry::Store &older_store();
@@ -172,12 +215,21 @@ void era_press(const char *entrant_list);
 void era_session_load();
 // Whether the Time Trial session being loaded holds a list no box names (its name in `list`): its laps get no board.
 bool era_session_unlisted(std::string &list);
+// The running session's points system (boxes/picker/sessions.cpp): era_points_capture reads it from the session's game
+// setup mode when StateSession starts, era_points_clear drops it with the session, era_points_system serves it
+// (SwoftyStandings::points_system).
+void era_points_capture();
+void era_points_clear();
+int era_points_system(SwoftyPointsSystem *out);
 void era_session_trace(const char *state, int to);
 void era_session_unloaded(const char *state, int to);
 // Puts the career season's box rules back into the career's setup mode (boxes/picker/career_rules.cpp).
 void era_career_unloaded();
 // Career saves (career_saves.cpp): the career index and per-career addon data.
 void career_saves_start();
+// The loaded career becomes saves::current() before the first career.loaded handler runs (career.cpp's run_load); the
+// core's own career.loaded handler writes its index record.
+void career_saves_loaded(const std::string &id);
 void career_saves_saving();
 void career_saves_saved();
 void career_saves_listed(const std::vector<career::saves::SlotRead> &slots, bool complete, bool at_load);
@@ -186,7 +238,11 @@ bool save_sandbox_test_mode();
 bool save_sandbox_launcher_mode();
 bool save_sandbox_armed();
 std::string save_sandbox_source();
+// The save file the last profile load read, or what read it when the core did not see the read.
 std::string save_sandbox_file();
+void career_saves_renamed(const std::string &from, const std::string &to);
+// The index knows the career before its addon data is restored (online_career.cpp).
+void career_saves_known(const std::string &career);
 std::string career_saves_id_for_slot(const std::string &key);
 std::string career_saves_content_for_slot(const std::string &key);
 std::string career_saves_slot_key(uint64_t slot_id, bool my_team);
@@ -211,24 +267,64 @@ bool test_run_live();
 void snapshots_start(bool splice_live);
 // career::report_season from caller (an addon id): SWOFTY_ASSET_OK, _LATE, _INVALID or SWOFTY_REFUSED.
 int snapshots_report_season(const std::string &caller, int year, int season_index);
+// The loaded career's id as the career snapshots know it (empty with none loaded); safe from any thread.
+std::string snapshots_career_now();
+// A data-only career's season start: sets the drivers' ratings from the career.driver_ratings records of the season of
+// data_group and year (career/ops/career_ops.cpp). SWOFTY_ASSET_OK, _LATE off the flow thread, _INVALID when a driver was refused.
+int career_apply_data_ratings(const std::string &data_group, int year);
 
 // Dropped scores (standings_drop.cpp): while the loaded career is filed under data_group, the drivers' championship counts
 // each driver's best N results; 0 counts every result.
 int standings_drop_set(const std::string &data_group, uint32_t best);
 // The addon that registered the career content of data_group (and its save container name), or empty.
 std::string career_content_owner(const std::string &data_group, std::string *save_name = nullptr);
+struct MyTeamContent {
+    std::string id, data_group, mode, owner;
+};
+std::vector<MyTeamContent> career_content_my_team();
 // The save slot a career load selects (site_Game_SaveSlot_Selected), the career id committed when the
 // career tracker sees the career loaded (<mode>:<slot guid>, else the tracker's key), and that id for a
 // tracker key.
 void snapshots_slot_selected(uintptr_t manager, uint64_t slot_id, uint64_t slot_guid);
-std::string snapshots_career_loaded(const char *key, unsigned mode);
+// room: the room's online career (online_career_logic.hpp), keyed by its shared id in place of its save slot, or by a
+// provisional online id while shared is empty; snapshots_career_rekey moves that one, or an online career loaded under
+// its save slot id before the game was in the room, to the shared id.
+std::string snapshots_career_loaded(const char *key, unsigned mode, bool room = false, const std::string &shared = {});
+void snapshots_career_rekey(const std::string &shared);
+// The next career.loaded is a career new to this game (a room's new career): career.created follows it.
+void snapshots_career_new();
 std::string snapshots_career_id(const char *key);
+// A tracker key a career went by before the tracker settled on its current one: what the career's snapshots, clock and
+// save index hold under it moves to the current id.
+void snapshots_career_alias(const std::string &from, const std::string &to);
+// Online careers (career/online_career.cpp, online_career_logic.hpp). online_career_name is where a room career's
+// shared id comes in, from the session plugin (which also opens and leaves a room with it) or from online_career_slot,
+// which the game's online career manager calls in a career room when it moves its career to the save slot of
+// career_id. load, hub and take decide a career.loaded edge, a held load's Team HQ and a held load that became due;
+// unloaded is true when the unloaded career's load was held. online_career_terms takes the room's code and addon set
+// (online_career_logic.hpp Terms); online_career_room_set copies that set while this game is in a room that has one.
+void online_career_setup();
+bool online_career_name(const std::string &shared, int role, const char *source, std::string &why);
+void online_career_slot(uint64_t career_id);
+career::online::Load online_career_load();
+career::online::Load online_career_hub();
+career::online::Load online_career_take();
+bool online_career_held();
+bool online_career_unloaded();
+bool online_career_now();
+void online_career_restore(const std::string &career, const std::string &shared);
+bool online_career_may_write(const std::string &career, const char *addon);
+bool online_career_terms(const std::string &json, std::string &why);
+bool online_career_in_room();
+bool online_career_room_set(std::set<std::string> &out);
 void myteam_vehicle_heal_entrants(const myteam_heal::Load &load);
 bool myteam_keep_forced(const std::string &label);
 bool myteam_keep_substitute(SwoftyContext *c, uint32_t stat, const std::string &label);
 void watchdog_flow(uint32_t hash, uint32_t to, const char *name);
+void watchdog_load(const char *why);
 void hub_calendar_flow(uint32_t hash, uint32_t to);
 void hub_calendar_team_hq();
+void hub_calendar_load_loop();
 void hub_calendar_added(void *calendar, const void *activity, uint32_t day);
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name);
 void session_job_probe_flow(uint32_t to, const char *name);
@@ -236,12 +332,38 @@ void load_stall_screen(const char *name);
 void load_stall_signal(uint32_t trigger, uint64_t detail_ms);
 void load_stall_game_line(const char *line);
 void load_stall_setup();
+// The session loader entry probes behind the load-stall report's session loader section (session_loader.cpp).
+void session_loader_setup();
+// Logs the session loader's world tasks, one line each, at every StateUnloadSession Entering (session_loader.cpp).
+void session_loader_flow(uint32_t to, const char *name);
+// Hooks the render model part pool's allocator and logs how full the pool is at session load and 5 s after the session
+// is ready (part_pool.cpp).
+void part_pool_setup();
+// The pit probe diagnostics switch, SWOFTY_PIT_PROBE (diagnostics/pit_probe.cpp).
+void pit_probe_setup();
+void field_census_setup();
+void capacity_setup();
+// Places the hooks the pit lane capacity plans need, ahead of the plans (capacity/pit_lane.cpp).
+void pit_lane_capacity_setup();
+// SWOFTY_PIT_STREAM_TRACE=1: trace-only hooks on the pit lane replay recordable pair (capacity/pit_stream_trace.cpp).
+void pit_stream_trace_setup();
+void part_pool_flow(uint32_t to, const char *name);
+// Forgets the session's parsed barrier components as a session unloads or loads, and the material pair overrides as
+// it unloads; logs the parsed barrier components as a session starts and its barrier activity as it ends
+// (hooks/physics_ops.cpp).
+void physics_ops_flow(uint32_t to, const char *name);
+// Logs the barrier components woken since the last tick, the first few of a session (hooks/physics_ops.cpp).
+void physics_ops_tick();
+// Finds the route record behind the load-stall report's front end boot route section (boot_route.cpp).
+void boot_route_setup();
 void tyre_models_tick();
 void tyre_models_drop();
 void garage_placement_reset();
 bool garage_placement_listening();
 bool save_heap_raised(uint64_t &bytes);
 std::string track_select_time_trial();
+// The track code of the track record the game last looked up (the track select's selected track), or empty.
+std::string track_select_looked_up();
 uint8_t *team_record_of(uint16_t stat);
 void team_record_inserted(std::function<void(uint16_t, uint8_t *)> fn);
 void quali_tyres_box(uint8_t mask, const std::string &line);
@@ -269,6 +391,27 @@ void live_tick(double now);
 // Speech events (core/audio/speech.cpp): whether the core fires speech.line and its follow-ups, and the flow tick.
 bool speech_live();
 void speech_tick();
+// Whether the game's own team radio (the player's engineer or driver reply) has a line on the air (speech.cpp), and the
+// radio module (audio/radio.cpp): whether it fires radio.line and its follow-ups, and the flow tick.
+bool speech_radio_active();
+// Std radio through the game's own engineer (speech.cpp): asks the speech queue for a carrier line and hands Wwise the
+// samples in place of its file, with the text as its subtitle; false when the game's pipeline cannot take it. Stop marks
+// the radio line's carrier stopped, and ends hands over the radio lines whose carrier ended (true) or never played.
+bool speech_carry(uint32_t radio, const int16_t *samples, size_t count, uint32_t rate, uint16_t channels,
+                  const std::string &text);
+void speech_carry_stop(uint32_t radio);
+void speech_carry_ends(std::vector<std::pair<uint32_t, bool>> &out);
+// A std radio line's text in the game's subtitle box (SWOFTY_SUBTITLE_SHOW=1): shown for ms as the engineer's or the
+// driver's, hidden by speech_subtitle_end. False when the subtitles view model is not found.
+bool speech_subtitle(uint32_t radio, const std::string &text, uint32_t ms, bool driver);
+void speech_subtitle_end(uint32_t radio);
+bool radio_live();
+void radio_tick();
+// Voice commands (core/audio/voice.cpp): whether the core fires voice.listen and voice.command, and the flow tick.
+bool voice_live();
+void voice_tick();
+// The full path of a file of the addon `id`'s own folder (a relative path), and its size; empty when there is none.
+std::wstring storage_file(const std::string &id, const std::string &path, uint64_t *size);
 bool live_memory_verified();
 bool live_collision_needs_udp();
 bool live_events_from_memory();
@@ -277,6 +420,8 @@ uint32_t live_fill_feed(SwoftyTelemetryFeed &f);
 bool live_verify();
 const SwoftyTelemetryFeed &live_memory_view();
 std::vector<LiveEvent> live_take_events();
+// The live state's UDP source (core/live/live_udp.hpp): one packet from the sendto hook, any thread.
+void live_udp(const uint8_t *buf, size_t len);
 void placed_record_setup();
 void placed_record_crash_text(char *out, size_t cap);
 // The session host (services/session_host.cpp): the core's reports to the session plugin's listeners. Each does
@@ -291,6 +436,8 @@ bool session_host_message(const char *id, void *reply, void *ctx);
 void session_host_home(void *vm);
 void session_host_exit();
 int session_host_cover_signal();
+// The session plugin's restore of an online career's addon data before its career.loaded; false with no listener.
+bool session_host_career_restore(const char *career, const char *shared_id);
 void net_trace_setup();
 void udp_ids_setup();
 // Notes an added track's statId for the Swofty Track telemetry packet (udp_ids.cpp).
@@ -342,13 +489,22 @@ bool frame_capture_request(const std::wstring &path);
 int frame_capture_poll(std::string *why);
 int group_add(const json::Value &entry);
 int group_extend(const std::string &group, const std::string &erp);
+// A stock group that lists `erp` (size bytes) first only while `box` is the session's box (content.box_assets kind scene).
+int group_extend_box(const std::string &group, const std::string &erp, uint64_t size, const std::string &box);
+// Switches the groups of group_extend_box to the box's ERP lists, or to their stock lists for any other box ("" = none).
+void box_groups_select(const std::string &box);
+// Video redirects per box (content.package videos, boxes/box_grid.cpp): the session's box ("" = none) whose redirects
+// Ne_VideoPlayer_OpenFile applies.
+void box_videos_select(const std::string &box);
 void own_item(uint32_t key, const std::string &addon, const std::string &what);
 int db_add(const json::Value &entry);
 void db_older_edits(const std::function<void(uint64_t key, int tag, const std::string &text)> &fn);
 int lang_add(const json::Value &entry);
 int file_add(const json::Value &entry);
 std::string file_route_prefix();
-bool file_route(const std::string &game_path, const std::string *target, const std::string &source, std::string &why);
+// A fallback must yield to existing routes, addon overlays and files already opened by the game.
+bool file_route(const std::string &game_path, const std::string *target, const std::string &source, std::string &why,
+                bool only_if_free = false);
 bool file_route_target(const std::string &game_path, std::string &target);
 
 }

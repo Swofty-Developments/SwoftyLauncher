@@ -11,6 +11,8 @@ namespace runtime::heap_sizes {
 
 constexpr uint64_t kMiB = 1048576;
 constexpr uint64_t kSmallRam = 12ull * 1024 * kMiB;
+// A 16 GiB machine may report less usable RAM after hardware reservations.
+constexpr uint64_t kRoomHeadroomRam = 15ull * 1024 * kMiB;
 
 constexpr size_t kConfigVirtual = 0x4;
 constexpr size_t kConfigExpand = 0x8;
@@ -36,15 +38,21 @@ struct Spec {
     const char *env;
     const char *tag;
     const char *label;
+    const char *frame;
+    uint32_t room_mb = 0;
 };
 
 constexpr Spec kHeaps[] = {
     {"AUDIO_BUNDLE", Factory::plain, 43 * kMiB, Virtual::off, 2 * (uint32_t)kMiB, false, 96, 64, 512, 2 * kMiB,
-     "SWOFTY_AUDIO_BUNDLE_MB", "[audio] ", "AUDIO_BUNDLE heap"},
+     "SWOFTY_AUDIO_BUNDLE_MB", "[audio] ", "AUDIO_BUNDLE heap", nullptr},
     {"SAVE_TEMP_ALLOC", Factory::internal, 75 * kMiB, Virtual::on, 0, true, 512, 320, 1024, 1, "SWOFTY_SAVE_TEMP_MB",
-     "[saves] temp pool: ", "SAVE_TEMP_ALLOC"},
-    {"GAME_DEFAULT", Factory::plain, 390 * kMiB, Virtual::on, 0, false, 1024, 640, 2600, 1, "SWOFTY_GAME_HEAP_MB", "[heap] ",
-     "GAME_DEFAULT heap"},
+     "[saves] temp pool: ", "SAVE_TEMP_ALLOC", nullptr},
+    {"GAME_DEFAULT", Factory::plain, 390 * kMiB, Virtual::on, 0, false, 1024, 1024, 2600, 1, "SWOFTY_GAME_HEAP_MB", "[heap] ",
+     "GAME_DEFAULT heap", nullptr},
+    {"PARAMETER_STUDIO", Factory::plain, 52 * kMiB, Virtual::on, 0, false, 256, 128, 1024, 1, "SWOFTY_PARAMETER_STUDIO_MB",
+     "[heap] ", "PARAMETER_STUDIO heap", "PARAMETER_ST", 384},
+    {"RACE", Factory::plain, 20 * kMiB, Virtual::on, 0, false, 64, 64, 512, 1, "SWOFTY_RACE_HEAP_MB", "[heap] ", "RACE heap",
+     "RACE"},
 };
 constexpr size_t kHeapCount = sizeof kHeaps / sizeof kHeaps[0];
 
@@ -52,7 +60,7 @@ struct Config {
     uint32_t virt = 0, expand = 0, pagesize = 0;
 };
 
-enum class Source : uint8_t { off, ram, small_ram, env };
+enum class Source : uint8_t { off, ram, small_ram, room, env };
 
 struct Choice {
     uint64_t bytes = 0;
@@ -61,9 +69,11 @@ struct Choice {
     bool raised(const Spec &s) const { return source != Source::off && bytes > s.stock; }
 };
 
-inline bool matches(const Spec &s, Factory f, uint64_t size, const Config &c)
+inline bool matches(const Spec &s, Factory f, uint64_t size, const Config &c, const char *frame = nullptr)
 {
     if (s.factory != f || size != s.stock)
+        return false;
+    if (s.frame && (!frame || std::strncmp(frame, s.frame, kNameLen) != 0))
         return false;
     if (s.virt == Virtual::off && c.virt != 0)
         return false;
@@ -76,17 +86,17 @@ inline bool matches(const Spec &s, Factory f, uint64_t size, const Config &c)
     return true;
 }
 
-inline const Spec *find(Factory f, uint64_t size, const Config &c)
+inline const Spec *find(Factory f, uint64_t size, const Config &c, const char *frame = nullptr)
 {
     for (const Spec &s : kHeaps)
-        if (matches(s, f, size, c))
+        if (matches(s, f, size, c, frame))
             return &s;
     return nullptr;
 }
 
 inline uint64_t round_up(uint64_t bytes, uint64_t page) { return (bytes + page - 1) / page * page; }
 
-inline Choice choose(const Spec &s, const char *env, uint64_t physical_bytes)
+inline Choice choose(const Spec &s, const char *env, uint64_t physical_bytes, bool room = false)
 {
     Choice c;
     c.bytes = s.stock;
@@ -106,6 +116,12 @@ inline Choice choose(const Spec &s, const char *env, uint64_t physical_bytes)
         }
         c.bad_env = true;
     }
+    // Repeated multiplayer reports filled the entire 256 MiB effects heap before a race allocation failed.
+    if (room && s.room_mb && physical_bytes >= kRoomHeadroomRam) {
+        c.bytes = round_up(s.room_mb * kMiB, s.page);
+        c.source = Source::room;
+        return c;
+    }
     bool small = physical_bytes != 0 && physical_bytes < kSmallRam && s.small_mb != s.default_mb;
     c.bytes = round_up((small ? s.small_mb : s.default_mb) * kMiB, s.page);
     c.source = small ? Source::small_ram : Source::ram;
@@ -121,15 +137,23 @@ inline std::string source_text(const Spec &s, Source src)
         return "default";
     case Source::small_ram:
         return "default for a machine under 12 GiB";
+    case Source::room:
+        return "multiplayer room default";
     case Source::env:
         return s.env;
     }
     return "";
 }
 
+// The factory copies the name into the slots byte by byte and writes a 0 into the slot after its last char; the slots after
+// that keep what the frame held before. A shorter name ends at that 0, so 'RACE' does not read as 'RACE' plus leftovers.
 inline void frame_name(const uint8_t *rsp, char (&out)[kNameLen + 1])
 {
     for (size_t k = 0; k < kNameLen; k++) {
+        if (rsp[kNameSlots[k]] == 0) {
+            out[k] = '\0';
+            return;
+        }
         char ch = static_cast<char>(rsp[kNameSlots[k]]);
         out[k] = ch >= 0x20 && ch < 0x7f ? ch : '?';
     }

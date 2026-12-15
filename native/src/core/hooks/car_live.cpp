@@ -1,5 +1,8 @@
+#include "core/runtime/flow_thread.hpp"
 #include "core/runtime/loader/core_sets.hpp"
 #include "core/runtime/runtime.hpp"
+
+#include <windows.h>
 
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
@@ -15,6 +18,8 @@
 
 #include "core/apply/content/appliers.hpp"
 #include "core/apply/content/race_fuel.hpp"
+#include "core/apply/content/setup_locks.hpp"
+#include "core/apply/content/setup_steps.hpp"
 #include "core/career/ops/tables.hpp"
 #include "core/diagnostics/perf.hpp"
 #include "core/registry/table.hpp"
@@ -27,6 +32,7 @@
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/pit_hold.hpp"
 #include "core/hooks/player_facts.hpp"
+#include "core/hooks/setup_layout_hooks.hpp"
 #include "core/hooks/race_fuel_rules.hpp"
 #include "core/frontend/view_state.hpp"
 #include "core/hooks/session_points.hpp"
@@ -50,16 +56,10 @@ namespace mem = swofty::mem;
 struct CoreTag {};
 using Ops = car_live::Ops<CoreTag>;
 
-std::atomic<uint32_t> g_flow_tid{0};
-
-bool on_flow_thread()
-{
-    uint32_t t = g_flow_tid.load();
-    return !t || t == GetCurrentThreadId();
-}
+bool on_flow_thread() { return runtime::on_flow_thread(); }
 
 std::unique_ptr<session_points::MidPoint> g_built, g_setup;
-std::unique_ptr<GamePoint> g_reset, g_replay, g_wing, g_hit, g_pit, g_pit_tyres;
+std::unique_ptr<GamePoint> g_reset, g_replay, g_wing, g_hit, g_pit, g_pit_tyres, g_apply;
 
 // Set to 0 by the pit stop tyres detour around the game's change; race_tyres_keep sets it to 1 when it keeps the set.
 thread_local int t_tyres_kept = -1;
@@ -81,7 +81,9 @@ struct Row {
 
 constexpr Row ROWS[] = {
     {"site_Car_EngineDriveTorque", true},
+    {"site_Car_FuelFlowStore", true},
     {"Car_Upgrades_ApplyToVehicle", true},
+    {"Car_Setup_ApplyTuning", true},
     {"site_Car_SetupTuningApplied", true},
     {"site_Ai_TableGripInput", true},
     {"CarF1Aero.lift_scale", true},
@@ -169,6 +171,20 @@ constexpr Row ROWS[] = {
     {"AiDriverConfig.blocking_blocking_variable_offset_fraction", true},
     {"AiDriverConfig.blocking_avoidance_decrease_rate", true},
     {"AiDriverConfig.blocking_merge_back_to_racing_line", false},
+    {"CarErs.max_deploy_power", true},
+    {"CarErs.deploy_limit_mguk", true},
+    {"CarErs.lap_harvest_limit", true},
+    {"CarErs.energy_harvest_efficiency_mguk", true},
+    {"CarErs.energy_harvest_efficiency_mguh", true},
+    {"CarErs.max_brake_torque_mguk", true},
+    {"CarErs.exhaust_power_coefficient", true},
+    {"CarErs.base_wear_rate_es", true},
+    {"CarErs.base_wear_rate_mguk", true},
+    {"CarErs.modes", true},
+    {"CarEngine.wear_ice_rate", true},
+    {"CarEngine.wear_tc_rate", true},
+    {"CarEngine.wear_mguh_rate", true},
+    {"CarEngine.wear_ce_rate", true},
 };
 
 bool row_ready(const char *name)
@@ -180,7 +196,71 @@ bool row_ready(const char *name)
 }
 
 void m_built(safetyhook::Context &ctx) { Ops::built(ctx.rdi); }
-void m_setup(safetyhook::Context &ctx) { Ops::setup_applied(ctx.rdi); }
+// Box setup locks (apply/content/setup_locks.hpp, SWOFTY_BOX_SETUP=1): the pressed box's slider bits go into the lock mask
+// of the setup entry (rsi, the entry Car_Setup_ApplyTuning was called with; mask at +8) after every setup apply, so the
+// setters refuse those sliders the way they do in parc ferme. The game's own bits stay; a box without locks adds none.
+std::atomic<uint64_t> g_setup_locks{0};
+std::atomic<uint32_t> g_setup_lock_lines{0};
+
+void lock_setup_entry(uintptr_t entry)
+{
+    uint64_t box = g_setup_locks.load(std::memory_order_relaxed);
+    if (!box || !entry)
+        return;
+    auto *mask = reinterpret_cast<uint64_t *>(entry + 8);
+    if (!mem::readable(mask, sizeof *mask))
+        return;
+    uint64_t added = 0;
+    *mask = apply::content::setup_locks_merge(*mask, box, &added);
+    if (added && g_setup_lock_lines.fetch_add(1, std::memory_order_relaxed) < 8)
+        swofty::log("[setup] setup entry %p: lock bits 0x%llx added (mask now 0x%llx)", reinterpret_cast<void *>(entry),
+                    static_cast<unsigned long long>(added), static_cast<unsigned long long>(*mask));
+}
+
+// Car_Setup_ApplyTuning's third argument is the block of steps it applies; the end site (m_setup) runs inside the call,
+// so the entry hook keeps the block for it (setup_steps.hpp).
+thread_local uintptr_t t_apply_block = 0;
+
+void d_apply_tuning(void *entry, void *mask, void *block)
+{
+    setup_layout_hooks::refresh();
+    uintptr_t before = t_apply_block;
+    t_apply_block = reinterpret_cast<uintptr_t>(block);
+    g_apply->original<void>(entry, mask, block);
+    t_apply_block = before;
+}
+
+std::atomic<uint32_t> g_setup_paths{0};
+
+void m_setup(safetyhook::Context &ctx)
+{
+    lock_setup_entry(ctx.rsi);
+    apply::content::SetupSteps steps{};
+    auto read = [](uintptr_t a, void *out, size_t n) {
+        if (!mem::readable(a, n))
+            return false;
+        std::memcpy(out, reinterpret_cast<const void *>(a), n);
+        return true;
+    };
+    bool hooked = t_apply_block != 0;
+    uintptr_t block = hooked ? t_apply_block : 0;
+    bool got = hooked && apply::content::read_setup_steps(block, read, steps);
+    uint32_t path = got ? 0 : 1;
+    if (!got && ctx.rsi) {
+        block = apply::content::setup_entry_block(ctx.rsi, read);
+        got = apply::content::read_setup_steps(block, read, steps);
+        if (got)
+            path = 2;
+    }
+    uint32_t bit = 1u << (path + (hooked ? 0 : 3));
+    if (!(g_setup_paths.fetch_or(bit, std::memory_order_relaxed) & bit))
+        swofty::log("[setup] setup applied (thread %lu, ApplyTuning entry hook %s): steps %s", GetCurrentThreadId(),
+                    hooked ? "ran" : "did not run",
+                    path == 0   ? "from the hook's block"
+                    : path == 2 ? "from the setup entry's active block"
+                                : "not read");
+    Ops::setup_applied(ctx.rdi, got ? steps.data() : nullptr, ctx.rsi, got ? block : 0);
+}
 
 void d_reset(void *loader, uint32_t arg)
 {
@@ -242,12 +322,19 @@ void d_wing_init(void *wing, char reset)
                                [wing](const char *node, float at, bool debris) { return add_part(wing, node, at, debris); });
 }
 
+std::atomic<WingAround> g_wing_around{nullptr};
+
+void wing_game(void *wing, void *contact) { g_hit->original<void>(wing, contact); }
+
 void d_wing_hit(void *wing, void *contact)
 {
     float left = 0, right = 0, left_after = 0, right_after = 0;
     uintptr_t w = reinterpret_cast<uintptr_t>(wing);
     bool ok = mem::read(w + WING_LEFT, left) && mem::read(w + WING_RIGHT, right);
-    g_hit->original<void>(wing, contact);
+    if (WingAround around = g_wing_around.load(std::memory_order_acquire))
+        around(wing, contact, &wing_game);
+    else
+        wing_game(wing, contact);
     if (ok && mem::read(w + WING_LEFT, left_after) && mem::read(w + WING_RIGHT, right_after)) {
         Ops::damaged(w, swofty::cars::events::Damage::front_wing_left, left_after - left);
         Ops::damaged(w, swofty::cars::events::Damage::front_wing_right, right_after - right);
@@ -279,6 +366,9 @@ void d_pit_tyres(void *mgr, uint8_t vehicle)
     g_pit_tyres->original<void>(mgr, vehicle);
     bool kept = t_tyres_kept > 0;
     t_tyres_kept = -1;
+    if (uint32_t applied = Ops::stop_tyres_fitted(vehicle))
+        swofty::log("[cars] car %u: queued tyre pressure steps applied at the stop (sliders 0x%x from 21)", unsigned(vehicle),
+                    applied);
     events::session_pit_stop_tyres(vehicle, kept);
 }
 
@@ -332,7 +422,8 @@ const car_profile::OwnerContent &owned(const std::string &owner)
             for (const std::string &id : store.list(registry, owner + "/")) {
                 auto rec = store.get(registry, id);
                 const swofty::json::Value &group = rec.value["data_group"];
-                if (rec.status == swofty_core::registry::Status::ok && group.is_string() && !group.as_string().empty())
+                if (rec.status == swofty_core::registry::Status::ok && group.is_string() && !group.as_string().empty() &&
+                    rec.value["kind"].as_string() != "online_career")
                     o.groups.emplace_back(group.as_string());
             }
     }
@@ -608,7 +699,22 @@ void sync_players()
     auto facts = core().current();
     if (!facts)
         return;
-    auto change = player_facts::sync<Ops>(g_players, *facts, session_control_mode);
+    // The vehicle of each participant (and so of the player): the registry record of the car when one names its
+    // vehicle row, else game/<row>. Addons read it from the event context and SwoftyLapHost.player_label(1).
+    auto identify = [](uint32_t car, Entrant &out) {
+        void *handle = nullptr;
+        if (Ops::op_car(car, &handle, nullptr) != SWOFTY_ASSET_OK)
+            return true;
+        const car_identity::Refs *refs = identity_of(car, reinterpret_cast<uintptr_t>(handle));
+        if (!refs)
+            return false;
+        out.vehicle.clear();
+        for (const auto &id : refs->vehicle)
+            if (out.vehicle.empty() || out.vehicle.starts_with("game/"))
+                out.vehicle = id;
+        return true;
+    };
+    auto change = player_facts::sync<Ops>(g_players, *facts, session_control_mode, identify);
     if (!change)
         return;
     const bool seen = facts->epoch == g_epoch;
@@ -642,7 +748,7 @@ void fuel_tick()
             return;
         rules = g_fuel_rules;
     }
-    const SwoftyLive *live = SwoftyCoreLive();
+    const SwoftyLive *live = SwoftyCoreLive()->wide();
     SwoftyLiveSession ses{};
     if (!live || live->session(&ses) != SWOFTY_ASSET_OK || !(ses.have & SWOFTY_LIVE_SHAVE_TYPE)) {
         g_session_type.store(0, std::memory_order_relaxed);
@@ -684,7 +790,6 @@ void frame(double, void *)
     static const uint32_t unlock_probe = perf::probe("core", "car_live unlock_tick");
     static const uint32_t apply_probe = perf::probe("core", "car_live apply_car");
     static const uint32_t flush_probe = perf::probe("core", "car_live flush");
-    g_flow_tid = GetCurrentThreadId();
     sync_players();
     auto facts = core().current();
     bool changed = facts && facts->epoch != g_epoch;
@@ -702,7 +807,13 @@ void frame(double, void *)
     {
         mem::Trust trust(runtime::HEAP_TRUST_MS);
         perf::Scope scope(unlock_probe);
-        Ops::unlock_tick();
+        const int gate = Ops::unlock_tick();
+        if (gate > 0) {
+            static std::atomic<bool> told{false};
+            if (!told.exchange(true))
+                swofty::log("[cars] fuel mix: an add-on unlocked Max, so the MFD offers it in race sessions too "
+                            "(site_Game_Mfd_FuelMixMaxRaceGate patched); the rule is put back when the unlock clears");
+        }
         Ops::racecraft_tick();
     }
     const frontend::view::State view_now = frontend::view::current();
@@ -744,7 +855,7 @@ void frame(double, void *)
             events::car_upgrades_replayed(car, p.progress);
             break;
         case Ops::What::setup:
-            events::car_setup_applied(car);
+            events::car_setup_applied(car, p.has_steps ? p.steps : nullptr);
             break;
         case Ops::What::damage:
             events::car_damage(car, p.part, p.progress);
@@ -818,12 +929,44 @@ void setup()
         swofty::log("[session] session.pit_stop stationary time and tyre change off: needs PitStopInstance.car");
         swofty::log("[cars] refit_tyres off: needs Car_Tyre_SetWearFactor, CarChassis.tyre_physics_group and the car to tyre "
                     "component path");
+        if (!row_ready("Car_Setup_ApplyTuning"))
+            swofty::log("[cars] queue_setup_step off: needs Car_Setup_ApplyTuning");
+        else if (uintptr_t fn = swofty::api->resolve("Car_Setup_ApplyTuning"))
+            e.apply_tuning = [fn](uintptr_t entry, uint64_t *skip, uintptr_t block) {
+                reinterpret_cast<void (*)(void *, uint64_t *, void *)>(fn)(reinterpret_cast<void *>(entry), skip,
+                                                                           reinterpret_cast<void *>(block));
+            };
+        else
+            swofty::log("[cars] queue_setup_step off: Car_Setup_ApplyTuning does not resolve");
+        e.slider_cells = setup_layout_hooks::slider_cells;
         if (uintptr_t fn = swofty::api->resolve("Car_FuelEcu_SetMode_Thunk"))
             e.fuel_set_mode = [fn](uintptr_t ecu, int mode) {
                 reinterpret_cast<void (*)(void *, int)>(fn)(reinterpret_cast<void *>(ecu), mode);
             };
         else
             swofty::log("[cars] fuel_ecu fields off: Car_FuelEcu_SetMode_Thunk does not resolve");
+        e.race_max_gate = [](bool lifted) {
+            static const uintptr_t at = swofty::api->resolve("site_Game_Mfd_FuelMixMaxRaceGate");
+            if (!at)
+                return false;
+            static const uint16_t stock = 0x2172, lifted_bytes = 0x9090;
+            uint16_t now = 0;
+            if (!mem::read(at, now))
+                return false;
+            const uint16_t want = lifted ? lifted_bytes : stock, from = lifted ? stock : lifted_bytes;
+            if (now == want)
+                return true;
+            if (now != from)
+                return false;
+            DWORD old = 0, back = 0;
+            auto p = reinterpret_cast<void *>(at);
+            if (!VirtualProtect(p, sizeof want, PAGE_EXECUTE_READWRITE, &old))
+                return false;
+            std::memcpy(p, &want, sizeof want);
+            VirtualProtect(p, sizeof want, old, &back);
+            FlushInstructionCache(GetCurrentProcess(), p, sizeof want);
+            return true;
+        };
         e.mode_avail = [rva = runtime::car_layout::mode_avail_rva(build)] {
             uintptr_t at = swofty::api->module_base() + rva, ptr = 0;
             return mem::read(at, ptr) && mem::object_like(ptr) ? ptr : uintptr_t(0);
@@ -850,6 +993,17 @@ void race_fuel_rules(const apply::content::FuelRules &rules)
     g_tyres_kept.store(rules.tyres_kept(), std::memory_order_relaxed);
     if (rules.any() || !rules.line.empty())
         swofty::log("[fuel] %s", rules.line.empty() ? "the game's own fuel" : rules.line.c_str());
+}
+
+void box_setup_locks(uint64_t mask, const std::string &line)
+{
+    if (g_setup_locks.exchange(mask, std::memory_order_relaxed) == mask)
+        return;
+    g_setup_lock_lines.store(0, std::memory_order_relaxed);
+    std::string where = mask && !row_ready("site_Car_SetupTuningApplied")
+                            ? "; not applied (site_Car_SetupTuningApplied is not a ready binding row)"
+                            : std::string();
+    swofty::log("[setup] %s%s", line.empty() ? "the game's own setup locks" : line.c_str(), where.c_str());
 }
 
 // The pit stop tyre change wrap (pit_box.cpp) asks whether to skip the change for this tyre component and call flag.
@@ -904,9 +1058,21 @@ void declare_car_points(Table &t)
                                               reinterpret_cast<void *>(&d_pit_tyres), game_ops());
     t.declare_game("session.pit_stop.tyres", SWOFTY_POINT_NOTIFY, swofty::sessions::events::PitStopTyres::version,
                    g_pit_tyres.get());
+    g_apply = std::make_unique<GamePoint>("car.setup.apply_entry", "Car_Setup_ApplyTuning",
+                                          reinterpret_cast<void *>(&d_apply_tuning), game_ops());
     g_setup =
         std::make_unique<session_points::MidPoint>("car.setup.applied", "site_Car_SetupTuningApplied", &m_setup, game_ops());
     t.declare_game("car.setup.applied", SWOFTY_POINT_NOTIFY, swofty::cars::events::SetupApplied::version, g_setup.get());
+}
+
+bool keep_front_wing_hits(WingAround around)
+{
+    core();
+    if (!g_hit || !runtime::holds(car_proofs::POINTS))
+        return false;
+    g_wing_around.store(around, std::memory_order_release);
+    g_hit->keep(true);
+    return g_hit->install(false, "the core");
 }
 
 void arm_car_points()
@@ -929,10 +1095,15 @@ void arm_car_points()
         g_pit_tyres->keep(true);
         g_pit_tyres->install(false, "the core");
     }
+    if (row_ready("Car_Setup_ApplyTuning")) {
+        g_apply->keep(true);
+        g_apply->install(false, "the core");
+    }
     if (row_ready("site_Car_SetupTuningApplied")) {
         g_setup->keep(true);
         g_setup->install(false, "the core");
     }
+    setup_layout_hooks::arm();
 }
 
 }
@@ -952,6 +1123,8 @@ void engine_torque(SwoftyContext *c)
     });
 }
 
+void fuel_flow_store(SwoftyContext *c) { c->xmm0.f32[0] = swofty_core::hooks::Ops::fuel_flow(c->rbx, c->xmm0.f32[0]); }
+
 void ai_system_built(SwoftyContext *c) { swofty_core::hooks::Ops::racecraft_pushed(c->rbx); }
 
 void ai_grip(SwoftyContext *c)
@@ -970,10 +1143,16 @@ static std::vector<CoreMixins> car_levers_mixins()
         return out;
     g_levers_offered = true;
     std::vector<SwoftyMixin> mixins;
-    if (swofty_core::hooks::row_ready("site_Car_EngineDriveTorque") && swofty::api->resolve("site_Car_EngineDriveTorque"))
+    bool torque_armed = false;
+    if (swofty_core::hooks::row_ready("site_Car_EngineDriveTorque") && swofty::api->resolve("site_Car_EngineDriveTorque")) {
         mixins.push_back({"site_Car_EngineDriveTorque", SWOFTY_MIXIN_SITE, 100, (void *)&engine_torque, nullptr});
-    else
+        torque_armed = true;
+    } else
         swofty::log("[cars] engine.power_scale and engine.limiter_offset_rpm off: needs site_Car_EngineDriveTorque");
+    if (torque_armed && swofty_core::hooks::row_ready("site_Car_FuelFlowStore") && swofty::api->resolve("site_Car_FuelFlowStore"))
+        mixins.push_back({"site_Car_FuelFlowStore", SWOFTY_MIXIN_SITE, 100, (void *)&fuel_flow_store, nullptr});
+    else if (torque_armed)
+        swofty::log("[cars] engine.power_scale fuel cut off: needs site_Car_FuelFlowStore");
     if (swofty_core::hooks::row_ready("site_Ai_TableGripInput") && swofty::api->resolve("site_Ai_TableGripInput"))
         mixins.push_back({"site_Ai_TableGripInput", SWOFTY_MIXIN_SITE, 100, (void *)&ai_grip, nullptr});
     else

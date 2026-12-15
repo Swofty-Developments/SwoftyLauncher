@@ -10,6 +10,7 @@
 #include <swofty/systems/sounds.hpp>
 #include <swofty/systems/teams.hpp>
 #include <swofty/systems/tracks.hpp>
+#include <swofty/systems/ui.hpp>
 #include <swofty/systems/wearables.hpp>
 
 #include <cstddef>
@@ -31,6 +32,7 @@ template <class Declare> std::size_t declare_system_registries(Declare &&declare
     one(teams::logos);
     one(teams::pit_times);
     one(teams::garages);
+    one(teams::vehicle_overrides);
     one(wearables::helmets);
     one(wearables::suits);
     one(wearables::gloves);
@@ -45,9 +47,12 @@ template <class Declare> std::size_t declare_system_registries(Declare &&declare
     one(cars::packages);
     one(cars::handling);
     one(cars::profiles);
+    one(cars::setup_layouts);
     one(sounds::engine_sounds);
     one(content::packages);
     one(content::era_boxes);
+    one(content::package_ui);
+    one(content::box_assets);
     one(power::drs_rules);
     one(swofty::career::modes);
     one(swofty::career::seasons);
@@ -58,8 +63,15 @@ template <class Declare> std::size_t declare_system_registries(Declare &&declare
     one(tracks::tracks);
     one(tracks::venues);
     one(tracks::data);
+    one(tracks::sponsors);
     one(tracks::per_package);
     one(sessions::points);
+    one(ui::texture_slices);
+    one(ui::tiles);
+    one(ui::screens);
+    one(ui::routes);
+    one(ui::options);
+    one(ui::hud_widgets);
     return count;
 }
 

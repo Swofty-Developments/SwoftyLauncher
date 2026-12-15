@@ -7,12 +7,17 @@ pub mod data;
 pub mod diagnostics;
 pub mod game_folder;
 pub mod games;
+pub mod home;
 pub mod install;
 pub mod online;
 pub mod platform;
 pub mod profile;
 pub mod session;
+pub mod social;
 pub mod store;
+pub mod time;
+pub mod tls;
+pub mod tools;
 pub mod updates;
 
 pub use games::f1_25::{
@@ -48,6 +53,9 @@ pub enum Error {
     Map(String),
     #[error("{0}")]
     Resolve(String),
+    /// Two addons on in a profile where one declares a conflict with the other, by their names.
+    #[error("{addon} conflicts with {other}. Turn one of them off on the Addons page")]
+    AddonConflict { addon: String, other: String },
     #[error("{erp}: {resource}: not found")]
     ResourceMissing { erp: String, resource: String },
     #[error("{}", leftovers(.0))]

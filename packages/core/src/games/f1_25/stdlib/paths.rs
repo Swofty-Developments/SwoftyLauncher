@@ -49,7 +49,7 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "career.mode",
-        include_str!("../../../../../sdk/std/registries/career.mode/1.0.json"),
+        include_str!("../../../../../sdk/std/registries/career.mode/1.1.json"),
     ),
     (
         "career.rnd.tree",
@@ -61,11 +61,15 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "career.wizard",
-        include_str!("../../../../../sdk/std/registries/career.wizard/1.0.json"),
+        include_str!("../../../../../sdk/std/registries/career.wizard/1.1.json"),
+    ),
+    (
+        "content.box_assets",
+        include_str!("../../../../../sdk/std/registries/content.box_assets/1.2.json"),
     ),
     (
         "content.package",
-        include_str!("../../../../../sdk/std/registries/content.package/1.6.json"),
+        include_str!("../../../../../sdk/std/registries/content.package/1.11.json"),
     ),
     (
         "driver.head",
@@ -105,7 +109,15 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "hud.element",
-        include_str!("../../../../../sdk/std/registries/hud.element/1.4.json"),
+        include_str!("../../../../../sdk/std/registries/hud.element/1.7.json"),
+    ),
+    (
+        "hud.slot",
+        include_str!("../../../../../sdk/std/registries/hud.slot/1.1.json"),
+    ),
+    (
+        "hud.widget",
+        include_str!("../../../../../sdk/std/registries/hud.widget/1.0.json"),
     ),
     (
         "hub.tab",
@@ -126,6 +138,10 @@ const SCHEMAS: &[(&str, &str)] = &[
     (
         "session.points",
         include_str!("../../../../../sdk/std/registries/session.points/1.0.json"),
+    ),
+    (
+        "setup.layout",
+        include_str!("../../../../../sdk/std/registries/setup.layout/1.1.json"),
     ),
     (
         "suit",
@@ -152,8 +168,12 @@ const SCHEMAS: &[(&str, &str)] = &[
         include_str!("../../../../../sdk/std/registries/team.pit_times/1.0.json"),
     ),
     (
+        "team.vehicle_override",
+        include_str!("../../../../../sdk/std/registries/team.vehicle_override/1.0.json"),
+    ),
+    (
         "track",
-        include_str!("../../../../../sdk/std/registries/track/1.1.json"),
+        include_str!("../../../../../sdk/std/registries/track/1.5.json"),
     ),
     (
         "track.data",
@@ -161,11 +181,39 @@ const SCHEMAS: &[(&str, &str)] = &[
     ),
     (
         "track.per_package",
-        include_str!("../../../../../sdk/std/registries/track.per_package/1.0.json"),
+        include_str!("../../../../../sdk/std/registries/track.per_package/1.1.json"),
+    ),
+    (
+        "track.sponsors",
+        include_str!("../../../../../sdk/std/registries/track.sponsors/1.0.json"),
     ),
     (
         "track.venue",
         include_str!("../../../../../sdk/std/registries/track.venue/1.0.json"),
+    ),
+    (
+        "ui.option",
+        include_str!("../../../../../sdk/std/registries/ui.option/1.0.json"),
+    ),
+    (
+        "ui.per_package",
+        include_str!("../../../../../sdk/std/registries/ui.per_package/1.0.json"),
+    ),
+    (
+        "ui.route",
+        include_str!("../../../../../sdk/std/registries/ui.route/1.0.json"),
+    ),
+    (
+        "ui.screen",
+        include_str!("../../../../../sdk/std/registries/ui.screen/1.0.json"),
+    ),
+    (
+        "ui.texture_slice",
+        include_str!("../../../../../sdk/std/registries/ui.texture_slice/1.0.json"),
+    ),
+    (
+        "ui.tile",
+        include_str!("../../../../../sdk/std/registries/ui.tile/1.1.json"),
     ),
     (
         "vehicle",
@@ -413,6 +461,13 @@ mod tests {
               "helmet": { "hamilton_2017": { "archive": "helmets/hamilton_2017.erp", "colours": null } },
               "driver.head": { "senna": { "archive": "heads/senna/", "rig_from": "game/male_ls222" } },
               "team.garage": { "renault_2020": { "package": "swofty.classic-seasons-2020/f1_2020", "entry": "lotus", "textures": "garage/renault_2020" } },
+              "track.sponsors": { "boards_1950": { "package": "mod.s/f1_1950", "textures": "sponsors/f1_1950" } },
+              "ui.per_package": { "f1_1950_ui": { "package": "mod.s/f1_1950", "textures": { "erp": "ui/f1_1950.erp", "resources": ["eaid://x"] },
+                                                  "archives": ["2025_asset_groups/ui_package/flow_race.erp"] } },
+              "content.box_assets": {
+                "marshals_1950": { "package": "mod.s/f1_1950", "kind": "marshals", "textures": "box_assets/marshals_1950" },
+                "crowd_1950": { "package": "mod.s/f1_1950", "archive": "box_assets/crowd_1950.erp", "resources": ["eaid://x/"] }
+              },
               "someone.own": { "x": { "file": "not/a/schema/path.bin" } },
               "career.season": { "y": { "name": "sounds/v10_screamer.bdl" } }
             }"#,
@@ -422,13 +477,17 @@ mod tests {
         assert_eq!(
             named,
             [
+                "box_assets/crowd_1950.erp",
+                "box_assets/marshals_1950",
                 "cars/ferrari.erp",
                 "cars/ferrari/",
                 "garage/renault_2020",
                 "heads/senna/",
                 "helmets/hamilton_2017.erp",
                 "logos/williams_hud.png",
-                "sounds/v10_screamer.bdl"
+                "sounds/v10_screamer.bdl",
+                "sponsors/f1_1950",
+                "ui/f1_1950.erp"
             ]
         );
     }
@@ -483,7 +542,15 @@ mod tests {
                 .map(|f| f.file_name().to_string_lossy().into_owned())
                 .filter(|f| f.ends_with(".json") && f.chars().next().is_some_and(|c| c.is_ascii_digit()))
                 .collect();
-            versions.sort();
+            // By number: as text, 1.10.json sorts before 1.9.json.
+            versions.sort_by_key(|f| {
+                let v = f.trim_end_matches(".json");
+                let (major, minor) = v.split_once('.').unwrap_or((v, "0"));
+                (
+                    major.parse::<u32>().unwrap_or(0),
+                    minor.parse::<u32>().unwrap_or(0),
+                )
+            });
             let newest = std::fs::read_to_string(e.path().join(versions.last().unwrap())).unwrap();
             assert_eq!(*text, newest, "{name}");
             assert!(schema(&name).is_some(), "{name}");

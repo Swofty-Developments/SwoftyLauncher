@@ -8,17 +8,19 @@ mod warnings;
 #[cfg(test)]
 pub(super) use self::merges::kept_menus_line;
 pub(super) use self::merges::{carries_handling, merged_later, slice_merges};
+#[cfg(test)]
+pub(super) use self::warnings::stock_holders;
 pub(super) use self::warnings::{
-    missing_archives, stock_holders, stray_asset_group_line, stray_asset_groups,
+    missing_archives, stock_holders_cached, stray_asset_group_line, stray_asset_groups,
 };
 
 use self::merges::{contested_in, keep_menus, record_merge, ui_merge_notes};
 use self::puts::{ArchivePut, after_puts, archive_puts};
 use self::warnings::{duplicate_entry, missing_resource};
 use super::inputs::Inputs;
-use super::run::Run;
 use super::{Built, Pipeline, source_dir};
 use crate::activation::ers::{self, ErsMap};
+use crate::activation::handling;
 use crate::activation::ui::Kept;
 use crate::asset::Kind;
 use crate::asset::{AssetOp, Op, Source};
@@ -41,21 +43,28 @@ pub(super) struct Archives {
 
 type Puts = BTreeMap<String, ArchivePut>;
 
+fn edits_archive(ops: &[Op], rel: &str) -> bool {
+    ops.iter()
+        .any(|op| matches!(&op.op, AssetOp::Erp(e) if writes(e).contains(&rel)))
+}
+
 /// Where the archive build reads each archive from: the copy an earlier stage staged, else the one an
-/// addon puts whole, else the game's own.
-struct Bases<'s> {
-    staged: BTreeMap<String, PathBuf>,
-    puts: &'s Puts,
-    run: Run<'s>,
+/// addon puts whole, else the one an added track places, else the game's own.
+pub(in crate::games::f1_25::build) struct Bases<'s> {
+    pub staged: BTreeMap<String, PathBuf>,
+    pub puts: &'s Puts,
+    pub added: BTreeMap<String, PathBuf>,
+    pub original: &'s dyn Fn(&str) -> PathBuf,
 }
 
 impl Bases<'_> {
-    fn path(&self, rel: &str) -> PathBuf {
+    pub(in crate::games::f1_25::build) fn path(&self, rel: &str) -> PathBuf {
         self.staged
             .get(rel)
             .or_else(|| self.puts.get(rel).map(|p| &p.path))
+            .or_else(|| self.added.get(rel))
             .cloned()
-            .unwrap_or_else(|| self.run.original(rel))
+            .unwrap_or_else(|| (self.original)(rel))
     }
 }
 
@@ -77,16 +86,34 @@ impl Pipeline<'_, '_> {
         menu_kept: &Kept,
     ) -> Result<Archives> {
         let run = self.run;
-        let (file_ops, mut erp_ops, puts) = self.archive_ops()?;
+        let (file_ops, mut erp_ops, mut puts) = self.archive_ops()?;
+        // A later resource edit makes the composed ERP the final file. The file stage then skips
+        // the original put, so start composition from the season's handling, including its base car.
+        if !inputs.handling_maps.is_empty() && !puts.is_empty() {
+            let targets = handling::AddonTargets::new(&inputs.handling_maps, &|id| run.store.addon_dir(id));
+            let packer = run.eager_packer();
+            for (rel, put) in &mut puts {
+                let group = targets.for_source(&put.path);
+                if group.is_empty() || !relative_inside(rel) || !edits_archive(&erp_ops, rel) {
+                    continue;
+                }
+                let out = self.built.overlay.join("handling-base").join(rel);
+                if handling::edit_archive(&put.path, &group, &out, &mut self.built.lines, &packer)? > 0 {
+                    put.path = out;
+                }
+            }
+        }
         for (id, folder, n) in stray_asset_groups(&run.game.dir, &file_ops) {
             self.built
                 .warnings
                 .push(stray_asset_group_line(&run.origin_name(&id), &folder, n));
         }
+        let original = |rel: &str| run.original(rel);
         let bases = Bases {
             staged: self.built.plan.data.clone(),
             puts: &puts,
-            run,
+            added: self.built.plan.added.clone(),
+            original: &original,
         };
         if !inputs.hud_slots.is_empty() {
             let base = |rel: &str| bases.path(rel);
@@ -136,7 +163,13 @@ impl Pipeline<'_, '_> {
         })?;
         self.built.warnings.extend(crate::diagnostics::phases::time_part(
             "build.apply.stock_holders",
-            || stock_holders(&run.game.dir, &resized),
+            || {
+                stock_holders_cached(
+                    &run.game.dir,
+                    &resized,
+                    &run.store.root.join("cache").join(crate::cache::STOCK_HOLDERS_DIR),
+                )
+            },
         ));
         archives.built_over = self.built_over(&puts, &bases.staged);
         Ok(archives)
@@ -174,12 +207,24 @@ impl Pipeline<'_, '_> {
         let base = |rel: &str| bases.path(rel);
         let resolve = |rel: &str| run.original(rel);
         let name = |origin: &str| run.origin_name(origin);
-        let (mfd_rows, pit_rows) = match inputs.menus {
-            true => (crate::ui::mfd_rows(session), crate::ui::pit_rows(session)),
+        let required = |id: &str| {
+            run.order
+                .iter()
+                .filter_map(|o| run.addons.get(o))
+                .any(|m| m.id != id && m.requires.iter().any(|r| r.id == id))
+        };
+        let (mfd_rows, page_rows) = match inputs.menus {
+            true => (crate::ui::mfd_rows(session), crate::ui::page_rows(session)),
             false => (Vec::new(), Vec::new()),
         };
+        let pit = inputs.menus && crate::ui::pit_info_on(session);
         let page = crate::ui::mfd_page_rows(&mfd_rows);
-        let mfd_edit = |data: &[u8]| crate::ui::mfd_templates(data, &page, &pit_rows);
+        let mfd_edit = |data: &[u8]| crate::ui::mfd_templates(data, &page, &page_rows, pit);
+        let gate = |data: &[u8]| crate::ui::patch::persistent_gate(data);
+        let menus = inputs.menus;
+        let screen_edit = |res: &str| {
+            (menus && res == crate::ui::PERSISTENT_UI).then_some(&gate as crate::hud::TemplateBase)
+        };
         let put_names: Vec<String> = bases.puts.keys().cloned().collect();
         let composed = crate::hud::integrate::compose_in_build(
             &crate::hud::integrate::Context {
@@ -189,11 +234,14 @@ impl Pipeline<'_, '_> {
                 baseline: &resolve,
                 puts: &put_names,
                 name: &name,
+                required: &required,
                 packer: &packer,
             },
             erp_ops,
             hud_inputs,
-            (!page.is_empty() || !pit_rows.is_empty()).then_some(&mfd_edit as crate::hud::TemplateBase),
+            (!page.is_empty() || !page_rows.is_empty() || pit)
+                .then_some(&mfd_edit as crate::hud::TemplateBase),
+            Some(&screen_edit),
         )?;
         let owner = hud_inputs[0].addon.clone();
         composed
@@ -203,10 +251,12 @@ impl Pipeline<'_, '_> {
             .lines
             .extend(composed.lines.iter().map(|l| format!("hud: {l}")));
         built.warnings.extend(composed.warnings);
+        built.report.hud_editor = composed.editor;
         Ok(composed.ops)
     }
 
-    /// Drops the ERP ops that read an archive the game folder lacks, with a warning for each addon.
+    /// Drops the ERP ops that read an archive neither the game folder, an addon's put nor an added track has,
+    /// with a warning for each addon.
     fn drop_unreadable(&mut self, erp_ops: &mut Vec<Op>, bases: &Bases) {
         let run = self.run;
         let mut absent: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
@@ -236,10 +286,7 @@ impl Pipeline<'_, '_> {
 
     fn note_built_over_puts(&mut self, erp_ops: &[Op], puts: &Puts) {
         for (rel, put) in puts {
-            if erp_ops
-                .iter()
-                .any(|op| matches!(&op.op, AssetOp::Erp(e) if writes(e).contains(&rel.as_str())))
-            {
+            if edits_archive(erp_ops, rel) {
                 self.built.lines.push(format!(
                     "erp: {rel}: later changes apply to the whole archive {} puts",
                     put.origin
@@ -574,9 +621,19 @@ fn by_origin(list: &[(String, String)]) -> Vec<(String, Vec<String>)> {
     out
 }
 
-fn stage_erps(built: &mut Built, staged: &BTreeMap<String, PathBuf>, rels: Vec<String>) -> Result<()> {
+/// Puts the written archives in the plan: over the archive an added track places, else as the game file
+/// they replace.
+pub(in crate::games::f1_25::build) fn stage_erps(
+    built: &mut Built,
+    staged: &BTreeMap<String, PathBuf>,
+    rels: Vec<String>,
+) -> Result<()> {
     for rel in rels {
         let src = built.overlay.join(&rel);
+        if let Some(placed) = built.plan.added.get_mut(&rel) {
+            *placed = src;
+            continue;
+        }
         if built.plan.data.insert(rel.clone(), src).is_some() && !staged.contains_key(&rel) {
             return Err(Error::Other(format!("{rel} is replaced twice")));
         }

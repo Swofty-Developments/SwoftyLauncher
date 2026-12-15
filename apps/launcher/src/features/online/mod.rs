@@ -13,16 +13,17 @@ mod tracks;
 mod widgets;
 
 use crate::shell::Shell;
-use crate::shell::host::{Host, Hosted, reports_nothing};
+use crate::shell::host::{Host, Hosted};
 use crate::shell::tabs::OnlineTab;
 use api::{BoardsApi, HttpBoards};
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use images::{Images, Job};
+pub(crate) use model::Driver;
 use model::*;
+pub(crate) use profile::TtLaps;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -53,8 +54,14 @@ pub(crate) struct Seen {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
     Season(String, String),
-    Board(Box<TrackCard>, String),
+    Board(BoardKey, String),
     Profile(Driver),
+}
+
+/// What the Time Trial page asks of the rest of the launcher.
+pub(crate) enum OnlineChange {
+    /// A driver was picked on a board or a ranking: their profile opens.
+    Driver(Driver),
 }
 
 pub(crate) struct Online {
@@ -62,8 +69,11 @@ pub(crate) struct Online {
     watch_notice: Option<(bool, String)>,
     watch_lap: Option<String>,
     trail: Trail,
-    overview: Load<Overview>,
-    seasons: HashMap<String, Load<SeasonPage>>,
+    overview: Load<Arc<Overview>>,
+    overview_pending: bool,
+    overview_category: Category,
+    overview_error: Option<OnlineError>,
+    seasons: HashMap<String, Load<Arc<SeasonPage>>>,
     profiles: HashMap<String, Load<Profile>>,
     board: Option<(BoardKey, Load<BoardPage>)>,
     category: Category,
@@ -99,6 +109,9 @@ impl Online {
             watch_lap: None,
             trail: Trail::new(),
             overview: Load::Idle,
+            overview_pending: false,
+            overview_category: Category::default(),
+            overview_error: None,
             seasons: HashMap::new(),
             profiles: HashMap::new(),
             board: None,
@@ -146,7 +159,7 @@ pub(crate) struct OnlineNeeds<'a> {
 
 impl Hosted for Online {
     type Needs<'a> = OnlineNeeds<'a>;
-    type Change = Infallible;
+    type Change = OnlineChange;
 }
 
 impl Host<Online> for Shell {
@@ -161,7 +174,11 @@ impl Host<Online> for Shell {
         )
     }
 
-    reports_nothing!();
+    fn changed(&mut self, change: OnlineChange, cx: &mut Context<Self>) {
+        match change {
+            OnlineChange::Driver(driver) => self.open_driver(driver, cx),
+        }
+    }
 }
 
 impl Online {
@@ -173,13 +190,34 @@ impl Online {
 
     pub(crate) fn reload<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (o, needs) = host.split();
+        o.api.set_token(needs.token.map(str::to_owned));
         o.epoch += 1;
         let epoch = o.epoch;
-        o.overview = Load::Loading;
+        o.overview_pending = true;
+        o.overview_error = None;
+        if !matches!(o.overview, Load::Ready(_)) {
+            o.overview = Load::Loading;
+        }
         o.seasons.clear();
         o.profiles.clear();
-        o.feeds.clear();
-        o.api.set_token(needs.token.map(str::to_owned));
+        if o.overview_category == o.category
+            && let Screen::Landing = o.trail.current()
+            && let Some(feed) = o.feeds.remove("all")
+        {
+            o.feeds.clear();
+            o.feeds.insert(
+                "all".to_owned(),
+                Feed {
+                    loading: false,
+                    next: None,
+                    ..feed
+                },
+            );
+            Self::rank_load(host, "all", 0, cx);
+        } else {
+            o.feeds.clear();
+        }
+        let o = host.split().0;
         let me_api = o.api.clone();
         cx.spawn(async move |this, cx| {
             let me = cx.background_executor().spawn(async move { me_api.me() }).await;
@@ -187,6 +225,9 @@ impl Online {
                 let me = me.ok().flatten();
                 let id = me.as_ref().map(|m| m.driver.id.clone());
                 let (o, needs) = host.split();
+                if o.epoch != epoch {
+                    return;
+                }
                 o.me = me;
                 if let Some(id) = id
                     && needs.me.is_some()
@@ -209,6 +250,7 @@ impl Online {
                 if host.split().0.epoch != epoch {
                     return;
                 }
+                host.split().0.overview_pending = false;
                 if let Ok(o) = &overview {
                     let urls = art_urls(
                         o.global
@@ -226,11 +268,14 @@ impl Online {
                     Self::load_profile(host, &id, cx);
                 }
                 if let (true, Ok(o)) = (cfg!(debug_assertions), &overview)
+                    && epoch == 1
                     && let Ok(start) = std::env::var("SWOFTY_ONLINE_START")
                     && let Some(first) = o.seasons.first()
                 {
                     let (id, name) = (first.id.clone(), first.name.clone());
-                    host.split().0.overview = Load::from(overview.clone());
+                    let online = host.split().0;
+                    online.overview_category = cat;
+                    online.overview = Load::Ready(Arc::new(o.clone()));
                     Self::go(host, Target::Season(id.clone(), name), cx);
                     let board = match start.as_str() {
                         "board" => Some(TrackCard::bare(
@@ -246,11 +291,19 @@ impl Online {
                     };
                     if let Some(card) = board {
                         let name = card.name.clone();
-                        Self::go(host, Target::Board(Box::new(card), name), cx);
+                        Self::go(host, Target::Board(card.key, name), cx);
                     }
                     return;
                 }
-                host.split().0.overview = Load::from(overview);
+                let o = host.split().0;
+                match overview {
+                    Ok(results) => {
+                        o.overview_category = cat;
+                        o.overview = Load::Ready(Arc::new(results));
+                    }
+                    Err(error) if matches!(o.overview, Load::Ready(_)) => o.overview_error = Some(error),
+                    Err(error) => o.overview = Load::Failed(error),
+                }
                 cx.notify();
             })
             .ok();
@@ -260,7 +313,6 @@ impl Online {
             Screen::Landing => {}
             Screen::Season(id) => Self::load_season(host, &id, cx),
             Screen::Board(key) => Self::load_board(host, key, 0, cx),
-            Screen::Profile(id) => Self::load_profile(host, &id, cx),
         }
         cx.notify();
     }
@@ -404,7 +456,7 @@ impl Online {
                     );
                     Self::prefetch(host, urls, cx);
                 }
-                host.split().0.seasons.insert(key, Load::from(page));
+                host.split().0.seasons.insert(key, Load::from(page.map(Arc::new)));
                 cx.notify();
             })
             .ok();
@@ -509,17 +561,12 @@ impl Online {
                 o.trail.push(Screen::Season(id.clone()), name);
                 Self::load_season(host, &id, cx);
             }
-            Target::Board(card, label) => {
-                let key = card.key.clone();
+            Target::Board(key, label) => {
                 o.trail.push(Screen::Board(key.clone()), label);
                 o.board_category = None;
                 Self::load_board(host, key, 0, cx);
             }
-            Target::Profile(driver) => {
-                o.trail
-                    .push(Screen::Profile(driver.id.clone()), driver.name.clone());
-                Self::load_profile(host, &driver.id, cx);
-            }
+            Target::Profile(driver) => host.changed(OnlineChange::Driver(driver), cx),
         }
         cx.notify();
     }
@@ -547,7 +594,7 @@ impl Online {
     ) {
         Self::open_recent(host, id, name, cx);
         let label = card.name.clone();
-        Self::go(host, Target::Board(Box::new(card), label), cx);
+        Self::go(host, Target::Board(card.key, label), cx);
     }
 
     pub(crate) fn back<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
@@ -571,7 +618,6 @@ impl Online {
                 Self::load_board(host, key, 0, cx);
             }
             Screen::Season(id) => Self::load_season(host, &id, cx),
-            Screen::Profile(id) => Self::load_profile(host, &id, cx),
             _ => {}
         }
         cx.notify();
@@ -586,7 +632,6 @@ impl Online {
         cat.save(&o.data);
         o.board_category = None;
         o.board = None;
-        o.overview = Load::Idle;
         Self::reload(host, cx);
     }
 
@@ -711,8 +756,16 @@ impl Shell {
             .shell
             .get_or_insert_with(|| cx.entity().downgrade());
         if self.online.search.is_none() {
-            self.online.search =
-                Some(cx.new(|cx| InputState::new(window, cx).placeholder(swofty_i18n::tr("Search tracks"))));
+            let search =
+                cx.new(|cx| InputState::new(window, cx).placeholder(swofty_i18n::tr("Search tracks")));
+            cx.subscribe(&search, |shell, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    shell.online.cursor = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.online.search = Some(search);
         }
     }
 
@@ -726,16 +779,43 @@ impl Shell {
         self.online_prepare(window, cx);
         let crumbs = self.crumb_bar(OnlineTab::TimeTrial, None, p, cx);
         let banner = self.sign_in_banner(p, cx);
-        let body = match self.online.trail.current().clone() {
+        let screen = self.online.trail.current().clone();
+        let category = matches!(screen, Screen::Landing).then(|| {
+            use crate::ui::scale::px;
+            let updating = self.online.overview_pending && matches!(self.online.overview, Load::Ready(_));
+            v_flex()
+                .px(px(28.))
+                .pb(px(12.))
+                .gap(px(6.))
+                .child(self.tt_category_bar(self.online.category, false, p, cx))
+                .children(updating.then(|| {
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.text_muted)
+                        .child(swofty_i18n::tr(
+                            "Showing previous results while Time Trial refreshes.",
+                        ))
+                }))
+                .children(self.online.overview_error.as_ref().map(|error| {
+                    div()
+                        .text_size(px(12.))
+                        .text_color(p.warning)
+                        .child(swofty_i18n::trf!(
+                            "Showing previous results. Refresh failed: {error}",
+                            error = error.message
+                        ))
+                }))
+        });
+        let body = match screen {
             Screen::Landing => self.online_landing(p, cx),
             Screen::Season(id) => self.online_season(&id, p, cx),
             Screen::Board(_) => self.online_board(p, cx),
-            Screen::Profile(id) => self.online_profile(&id, p, cx),
         };
         v_flex()
             .size_full()
             .child(crumbs)
             .children(banner)
+            .children(category)
             .child(v_flex().flex_1().min_h_0().child(body))
             .into_any_element()
     }

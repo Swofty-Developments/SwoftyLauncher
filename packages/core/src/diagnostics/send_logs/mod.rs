@@ -10,7 +10,9 @@ mod addons;
 pub mod automatic;
 mod collect;
 mod crashes;
+mod f1_manager_24;
 mod files;
+mod overcooked_2;
 pub mod perf;
 mod redact;
 mod summary;
@@ -20,7 +22,9 @@ pub mod upload;
 pub use automatic::{Automatic, Outcome, RoomRun};
 pub use collect::newest_sessions;
 pub use crashes::{Crash, newest_crash, recent_crashes, summarise_crash};
+pub use f1_manager_24::f1_manager_24_copy;
 use files::{file_name, modified};
+pub use overcooked_2::overcooked_2_copy;
 pub use redact::{redact_env, redact_json, redact_page_tokens, secret_name};
 pub use system::os_description;
 pub use upload::{KIND_HEADER, LogServer, SendError, Sent, Stage};
@@ -43,7 +47,9 @@ pub const KEPT_DIR: &str = "logs";
 pub const KEPT: usize = 10;
 pub const LAUNCH_LOGS: [&str; 2] = ["state/launcher-run.log", "state/wrapper-run.log"];
 pub const NET_TRACE: &str = "swofty/net-trace.log";
-pub const NET_TRACE_CAP: u64 = 16 << 20;
+/// The relay extractor rejects an entire report above 12 MiB per entry.
+/// The on-disk multiplayer trace may reach 16 MiB, so reserve space for the truncation notice.
+pub const NET_TRACE_CAP: u64 = RELAY_ENTRY_CAP - GAP_NOTE;
 /// How many saved fingerprint comparisons a bundle carries, newest first.
 const PRINTS_SENT: usize = 3;
 
@@ -53,9 +59,17 @@ const MIN_TAIL: u64 = 64 << 10;
 /// A cut loader.log keeps this much of its start, the boot header: versions, loaded modules,
 /// hardware settings, bindings and the addon list. The rest of the file's cap goes to its end.
 const LOADER_KEEP: u64 = 2560 << 10;
+/// A cut loader.log whose window stage falls in the part the cut leaves out keeps this much from the
+/// stage's first line: the core's window-stage hooks and every addon's hook installs.
+const WINDOW_KEEP: u64 = 512 << 10;
+/// The most a cut loader.log keeps, in all its left-out parts together, of the lines the known-problem checks match
+/// on ([`crate::diagnostics::known_problems::log_needles`]), so a notice's evidence line is in the bundle.
+const EVIDENCE_KEEP: u64 = 64 << 10;
 const GAP_NOTE: u64 = 128;
 const PERF_READ: u64 = 1 << 20;
-const DUMP_CAP: u64 = 24 << 20;
+// The relay checks uncompressed bytes, even for a dump that compresses to a tiny ZIP.
+const RELAY_ENTRY_CAP: u64 = 12 << 20;
+const DUMP_CAP: u64 = RELAY_ENTRY_CAP;
 /// How many crash reports a bundle carries, newest first; only the newest keeps its minidump, the others
 /// are listed in `crash/dumps.txt`.
 pub const CRASHES_SENT: usize = 5;
@@ -130,10 +144,13 @@ pub fn check_message(raw: &str) -> std::result::Result<String, String> {
     }
 }
 
-/// Whether the data folder holds a launch log or a game session, the logs
-/// that show what happened when the game ran.
+/// Whether the data folder holds a launch log or a game session of F1 25, Overcooked 2 or F1 Manager 2024, the
+/// logs that show what happened when the game ran.
 pub fn has_session(store: &Store) -> bool {
-    LAUNCH_LOGS.iter().any(|l| store.root.join(l).is_file()) || !newest_sessions(store, 1).is_empty()
+    LAUNCH_LOGS.iter().any(|l| store.root.join(l).is_file())
+        || !newest_sessions(store, 1).is_empty()
+        || !overcooked_2::newest_sessions(&store.root, 1).is_empty()
+        || !f1_manager_24::newest_sessions(&store.root, 1).is_empty()
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -180,6 +197,10 @@ pub struct Report {
     pub room: Option<Value>,
     /// Set when the launcher sends the bundle by itself, without asking the player.
     pub automatic: Option<Automatic>,
+    /// The Overcooked 2 copy Play uses, from [`overcooked_2_copy`].
+    pub overcooked_2: Option<crate::games::Found>,
+    /// The F1 Manager 2024 copy Play uses, from [`f1_manager_24_copy`].
+    pub f1_manager_24: Option<crate::games::Found>,
 }
 
 impl Report {
@@ -191,6 +212,8 @@ impl Report {
             game,
             room,
             automatic: Some(automatic),
+            overcooked_2: None,
+            f1_manager_24: None,
         }
     }
 }
@@ -354,11 +377,7 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
+use crate::time::now_secs;
 
 /// `YYYYMMDD-HHMMSS` in UTC.
 pub fn utc_stamp(secs: i64) -> String {

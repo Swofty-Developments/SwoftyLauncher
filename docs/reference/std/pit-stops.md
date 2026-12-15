@@ -1,6 +1,6 @@
 ---
 title: Pit stops
-description: Time penalties, extra box holds and the addon rows on the MFD pit page, from swofty/systems/sessions.hpp and swofty/systems/pit_rows.hpp.
+description: Time penalties, extra box holds and the addon rows on the MFD pit page, from swofty/systems/sessions.hpp and swofty/mfd.hpp.
 ---
 
 # Pit stops
@@ -8,30 +8,39 @@ description: Time penalties, extra box holds and the addon rows on the MFD pit p
 The pit stop calls read and change a car's time penalty, hold a car in its pit box for extra seconds at its next stop, and drive the NO / YES rows an addon adds to the race MFD's pit page. Together they let an addon serve a time penalty in the pits.
 
 ```cpp [native/src/serve_penalty.cpp]
+#include <algorithm>
 #include <swofty/events.hpp>
-#include <swofty/systems/cars.hpp>
-#include <swofty/systems/pit_rows.hpp>
+#include <swofty/live.hpp>
+#include <swofty/mfd.hpp>
 #include <swofty/systems/sessions.hpp>
 
 using namespace swofty;
 
-std::optional<hud::PitRow> g_row;
 uint32_t g_serves = 0;
 
 void frame(double, void *)
 {
-    if (!g_row && !(g_row = hud::PitRow::find("serve_penalty")))
+    auto player = live::player();
+    auto selected = hud::mfd::value("serve_penalty");
+    if (!player || !selected)
         return;
-    cars::live::Car me(0);
-    double penalty = sessions::time_penalty(me).value_or(0.0);
-    g_row->lock(penalty < 0.05);
-    sessions::set_pit_hold(me, g_row->yes() ? float(penalty) : 0.0f);
+
+    cars::live::Car me(player->vehicle);
+    auto penalty = sessions::time_penalty(me);
     auto hold = sessions::pit_hold(me);
-    if (hold && hold->serves > g_serves) {
+    if (!penalty || !hold)
+        return;
+
+    if (hold->serves < g_serves)
+        g_serves = 0;
+    if (hold->serves > g_serves) {
+        sessions::set_time_penalty(me, std::max(0.0, *penalty - hold->served));
         g_serves = hold->serves;
-        sessions::set_time_penalty(me, std::max(0.0, penalty - hold->served));
-        g_row->set(false);
+        hud::mfd::set_value("serve_penalty", 0);
+        return;
     }
+
+    sessions::set_pit_hold(me, *selected == 1 ? float(*penalty) : 0.0f);
 }
 
 SWOFTY_REGISTER
@@ -40,11 +49,13 @@ SWOFTY_REGISTER
 }
 ```
 
-The manifest declares the row:
+The addon declares its row in the manifest.
 
 ```json
 "hud": {
-  "pit_rows": [{ "id": "serve_penalty", "label": "Serve Penalty" }]
+  "mfd_rows": [
+    { "id": "serve_penalty", "page": "pit_settings", "label": "Serve Penalty", "values": ["NO", "YES"] }
+  ]
 }
 ```
 
@@ -94,22 +105,8 @@ The core config's `pit_hold_crew` (`stretch`, `freeze` or `none`) or `SWOFTY_PIT
 
 ## Pit page rows
 
-```cpp
-namespace swofty::hud {
-
-class PitRow {
-public:
-    static std::optional<PitRow> find(const char *id);   // the row by its hud.pit_rows id
-    bool yes() const;              // the player's pick
-    bool set(bool yes) const;      // changes the pick
-    bool lock(bool locked) const;  // greys the row out and holds it on NO
-};
-
-}
-```
-
-Each row of `hud.pit_rows` sits under Front Wing Repair on the MFD pit page and shows NO or YES, starting on NO. `find` names only the calling addon's rows and is empty until the page's rows are built in game, or when the row was left out (more than 2 addon rows in the session). A locked row is greyed out the way the game greys its own rows in the pit lane, and reads NO. The player changes an unlocked row with the MFD's left and right inputs. `SWOFTY_PIT_ROWS=0` leaves the rows out.
+The [MFD SDK](/reference/std/mfd) reads and sets the calling addon's row by ID. The example clears the row after each served hold. The configured label and choices appear on the pit settings page.
 
 ## Builds
 
-Steam 1.0.141 and 1.0.145. On a build where a call's hooks don't install, `set_pit_hold`, `pit_hold` and `PitRow::find` answer `unavailable` or empty and the core log names the missing binding under `[pit hold]` or `[pit rows]`.
+The pit hold bindings cover Steam 1.0.141 and 1.0.145. When the running build has no matching bindings, `set_pit_hold` and `pit_hold` report that the hold is unavailable. The core log names missing bindings under `[pit hold]`.

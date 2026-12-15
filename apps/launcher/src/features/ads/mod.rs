@@ -26,15 +26,15 @@ pub(crate) const RELEASE_AFTER: Duration = Duration::from_secs(30);
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-use linux::{Backend, Opener, View};
+use linux::{Backend, Closing, Opener, View};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-use windows::{Backend, Opener, View};
+use windows::{Backend, Closing, Opener, View};
 #[cfg(not(any(windows, target_os = "linux")))]
 mod none;
 #[cfg(not(any(windows, target_os = "linux")))]
-use none::{Backend, Opener, View};
+use none::{Backend, Closing, Opener, View};
 mod stand_in;
 mod ui;
 
@@ -48,7 +48,7 @@ pub(crate) enum Unit {
     Addon,
     Online,
     Video,
-    /// RevIQ's consent form, which onboarding shows full size.
+    /// RevIQ's consent form, which onboarding shows full size, or as much of it as is in view.
     Consent,
 }
 
@@ -68,8 +68,7 @@ impl Unit {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Home => "right-rail-1",
-            Self::Addon => "left-rail-1",
-            Self::Discover | Self::Online => "leaderboard-1",
+            Self::Discover | Self::Addon | Self::Online => "leaderboard-1",
             Self::Video => "video",
             Self::Consent => "consent",
         }
@@ -78,13 +77,25 @@ impl Unit {
     /// In CSS pixels, which match the window's logical pixels whatever the UI scale.
     pub(crate) fn size(self) -> Size<Pixels> {
         match self {
-            Self::Home | Self::Addon => size(px(300.), px(250.)),
-            Self::Discover | Self::Online => size(px(728.), px(90.)),
+            Self::Home => size(px(300.), px(250.)),
+            Self::Discover | Self::Addon | Self::Online => size(px(728.), px(90.)),
             Self::Video => size(px(400.), px(225.)),
             Self::Consent => size(px(680.), px(420.)),
         }
     }
+
+    /// Whether the slot may show over just the part of its box that is in view. The consent page lays its form out
+    /// in whatever size it gets, while an ad has a fixed size and hides when cut off.
+    fn fits_view(self) -> bool {
+        self == Self::Consent
+    }
 }
+
+/// The least of the consent form worth showing: room for RevIQ's banner. Less than that hides it, as a cut-off ad does.
+const SMALLEST_PART: Size<Pixels> = Size {
+    width: px(280.),
+    height: px(160.),
+};
 
 /// Why a backend shows no slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,7 +174,8 @@ impl Host {
     /// Shows `unit` over `bounds`. A slot that isn't open yet comes back as an
     /// [`Opener`] to run once this borrow is over: WebView2 pumps the window's
     /// messages while it starts, and the window may paint in between.
-    /// A slot cut off by its container hides, since the webview can't be clipped.
+    /// A slot cut off by its container hides, since the webview can't be clipped, unless it
+    /// [fits the view](Unit::fits_view).
     fn place(
         &mut self,
         unit: Unit,
@@ -172,9 +184,10 @@ impl Host {
         clip: Bounds<Pixels>,
         scale: f32,
     ) -> Option<Opener> {
-        let area = Area::of(bounds, scale);
+        let part = (!self.covered).then(|| shown_part(unit, bounds, clip)).flatten();
+        let area = Area::of(part.unwrap_or(bounds), scale);
         let frame = self.frame;
-        let covered = self.covered || !inside(bounds, clip);
+        let covered = part.is_none();
         let slot = self.slots.entry(unit).or_insert_with(|| Placed {
             url: String::new(),
             area,
@@ -211,6 +224,13 @@ impl Host {
     }
 
     fn opened(&mut self, unit: Unit, view: Option<View>) {
+        if unit == Unit::Consent {
+            crate::app::app_log::note(if view.is_some() {
+                "the ad consent page opened"
+            } else {
+                "the ad consent page didn't open"
+            });
+        }
         self.backend.adopt(unit, view);
         match self.slots.get(&unit) {
             Some(slot) if slot.shown && !self.covered => {
@@ -218,21 +238,41 @@ impl Host {
                 let _ = self.backend.show(unit, &url, area, scale);
             }
             Some(_) => self.backend.hide(unit),
-            None => self.backend.close(unit),
+            None => {
+                if let Some(closing) = self.backend.close(unit) {
+                    closing.finish();
+                }
+            }
         }
     }
 
     fn close(&mut self, unit: Unit) {
-        if self.slots.remove(&unit).is_some() {
-            self.backend.close(unit);
+        if self.slots.remove(&unit).is_some()
+            && let Some(closing) = self.backend.close(unit)
+        {
+            closing.finish();
         }
     }
 
-    fn release(&mut self) {
-        for unit in self.slots.keys() {
-            self.backend.close(*unit);
-        }
+    fn release(&mut self) -> Vec<Closing> {
+        let closing = self
+            .slots
+            .keys()
+            .filter_map(|unit| self.backend.close(*unit))
+            .collect();
         self.slots.clear();
+        closing
+    }
+}
+
+#[must_use]
+pub(crate) struct Released(Vec<Closing>);
+
+impl Released {
+    pub(crate) fn finish(self) {
+        for closing in self.0 {
+            closing.finish();
+        }
     }
 }
 
@@ -308,17 +348,20 @@ impl Ads {
     }
 
     /// Closes every slot's webview, freeing its memory, once the game has run
-    /// for [`RELEASE_AFTER`]. Returns whether it did.
-    pub(crate) fn release_for_game(&self) -> bool {
-        let Some(host) = &self.host else { return false };
+    /// for [`RELEASE_AFTER`]. Returns what it took out, or `None` when it
+    /// didn't. Destroying a slot's window runs the launcher's own window
+    /// procedure, which needs the app, so the caller finishes the [`Released`]
+    /// once it is out of any app update.
+    pub(crate) fn release_for_game(&self) -> Option<Released> {
+        let host = self.host.as_ref()?;
         let host = &mut *host.borrow_mut();
         let long = host.game_since.is_some_and(|t| t.elapsed() >= RELEASE_AFTER);
         if !long || host.paused {
-            return false;
+            return None;
         }
-        host.release();
+        let closing = host.release();
         host.paused = true;
-        true
+        Some(Released(closing))
     }
 
     /// At the start of the shell's render: whether an overlay could be over a slot.
@@ -348,6 +391,7 @@ impl Ads {
         let mut changed = false;
         for event in host.backend.events() {
             if event.slot == Unit::Consent.key() && host.consent != Some(event.consent) {
+                crate::app::app_log::note(&format!("the ad consent page reported {:?}", event.consent));
                 host.consent = Some(event.consent);
                 changed = true;
             }
@@ -496,6 +540,17 @@ fn writable(dir: &Path) -> std::io::Result<()> {
     std::fs::remove_file(&probe)
 }
 
+/// Where a slot shows inside `clip`: all of `bounds`, the part in view for a slot that [fits the view](Unit::fits_view),
+/// or nowhere.
+fn shown_part(unit: Unit, bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+    if inside(bounds, clip) {
+        return Some(bounds);
+    }
+    let part = bounds.intersect(&clip);
+    (unit.fits_view() && part.size.width >= SMALLEST_PART.width && part.size.height >= SMALLEST_PART.height)
+        .then_some(part)
+}
+
 fn inside(bounds: Bounds<Pixels>, clip: Bounds<Pixels>) -> bool {
     let slack = px(0.5);
     bounds.left() + slack >= clip.left()
@@ -512,7 +567,7 @@ fn rgb_of(colour: Hsla) -> [u8; 3] {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ads, Area, Skip, inside, notice, rgb_of, writable};
+    use super::{Ads, Area, Skip, Unit, inside, notice, rgb_of, shown_part, writable};
     use crate::shell::notices::Kind;
     use gpui_kit::{Bounds, Rgba, point, px, size};
 
@@ -537,6 +592,23 @@ mod tests {
         assert!(inside(slot(350.), clip));
         assert!(!inside(slot(351.), clip));
         assert!(!inside(slot(-10.), clip));
+    }
+
+    #[test]
+    fn the_consent_form_shows_over_the_part_in_view_and_an_ad_hides() {
+        let clip = Bounds::new(point(px(0.), px(34.)), size(px(960.), px(426.)));
+        let form = Bounds::new(point(px(140.), px(210.)), size(px(680.), px(420.)));
+        let part = shown_part(Unit::Consent, form, clip);
+        assert_eq!(
+            part,
+            Some(Bounds::new(point(px(140.), px(210.)), size(px(680.), px(250.))))
+        );
+        assert_eq!(shown_part(Unit::Home, form, clip), None);
+        let whole = Bounds::new(point(px(140.), px(40.)), size(px(680.), px(400.)));
+        assert_eq!(shown_part(Unit::Consent, whole, clip), Some(whole));
+        assert_eq!(shown_part(Unit::Home, whole, clip), Some(whole));
+        let sliver = Bounds::new(point(px(140.), px(400.)), size(px(680.), px(420.)));
+        assert_eq!(shown_part(Unit::Consent, sliver, clip), None);
     }
 
     #[test]

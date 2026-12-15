@@ -33,12 +33,16 @@ inline constexpr address<"Vm_FinanceHistoryGraph_UpdateCostCapLabelPosition"> Vm
 inline constexpr address<"Vm_FinancePeriod_Bind"> Vm_FinancePeriod_Bind{}; // L2 experimental
 inline constexpr address<"Vm_FinanceTransactionEntry_Bind"> Vm_FinanceTransactionEntry_Bind{}; // L2 experimental
 inline constexpr address<"Vm_FinanceTransactionRow_SetIcon"> Vm_FinanceTransactionRow_SetIcon{}; // L2 experimental
+inline constexpr address<"Vm_Fire_Route"> Vm_Fire_Route{}; // L2 experimental
 inline constexpr address<"Vm_Format_LoyaltyRewardIncomeText"> Vm_Format_LoyaltyRewardIncomeText{}; // L2 experimental
 using Vm_GetOrCreate_ListChild_t = void **(void *registry, void *parent, const uint32_t *hash);
 inline constexpr fn<"Vm_GetOrCreate_ListChild", Vm_GetOrCreate_ListChild_t> Vm_GetOrCreate_ListChild{}; // L2 experimental
 inline constexpr address<"Vm_Get_VirtualHelpPromptVisible"> Vm_Get_VirtualHelpPromptVisible{}; // L2 experimental
+inline constexpr address<"Vm_Holder_SetCStr"> Vm_Holder_SetCStr{}; // L2 experimental
 using Vm_Init_UpgradeLoadoutSlot_t = void *(void *self);
 inline constexpr fn<"Vm_Init_UpgradeLoadoutSlot", Vm_Init_UpgradeLoadoutSlot_t> Vm_Init_UpgradeLoadoutSlot{}; // L2 experimental
+using Vm_Invoke_IndexedVfunc1B8_UntilZero_t = void(void *obj);
+inline constexpr fn<"Vm_Invoke_IndexedVfunc1B8_UntilZero", Vm_Invoke_IndexedVfunc1B8_UntilZero_t> Vm_Invoke_IndexedVfunc1B8_UntilZero{}; // L2 experimental
 using Vm_List_AppendChild_t = void **(void *list);
 inline constexpr fn<"Vm_List_AppendChild", Vm_List_AppendChild_t> Vm_List_AppendChild{}; // L2 experimental
 inline constexpr address<"Vm_MyTeamCorporateDriverCard_ReleaseNodes"> Vm_MyTeamCorporateDriverCard_ReleaseNodes{}; // L2 experimental
@@ -49,9 +53,36 @@ inline constexpr address<"Vm_MyTeamUpgradeScreenCards_ReleaseNodes"> Vm_MyTeamUp
 inline constexpr address<"Vm_MyTeamUpgradeScreen_Bind"> Vm_MyTeamUpgradeScreen_Bind{}; // L2 experimental
 inline constexpr address<"Vm_MyTeamWeekendSummary_Bind"> Vm_MyTeamWeekendSummary_Bind{}; // L2 experimental
 inline constexpr address<"Vm_MyTeamWorkforce_Bind"> Vm_MyTeamWorkforce_Bind{}; // L2 experimental
+inline constexpr address<"Vm_NodeSet_Bool"> Vm_NodeSet_Bool{}; // L2 experimental
+using Vm_Node_Clear_t = bool(void *unused, void *node);
+inline constexpr fn<"Vm_Node_Clear", Vm_Node_Clear_t> Vm_Node_Clear{}; // L2 experimental
+using Vm_Node_RemoveAllChildren_t = bool(void *node);
+inline constexpr fn<"Vm_Node_RemoveAllChildren", Vm_Node_RemoveAllChildren_t> Vm_Node_RemoveAllChildren{}; // L2 experimental
 using Vm_NotificationButton_BuildNameCommand_t = void *(void *out, void *src, void *a3, void *a4);
 inline constexpr fn<"Vm_NotificationButton_BuildNameCommand", Vm_NotificationButton_BuildNameCommand_t> Vm_NotificationButton_BuildNameCommand{}; // L2 experimental
+using Vm_Raise_NodeEvent_WithArgPairs_t = void(void *el, uint32_t *eventId, void *key1, void *val1, void *key2, void *val2);
+inline constexpr fn<"Vm_Raise_NodeEvent_WithArgPairs", Vm_Raise_NodeEvent_WithArgPairs_t> Vm_Raise_NodeEvent_WithArgPairs{}; // L2 experimental
 inline constexpr address<"Vm_Register_CustomisationAndMenuViewModelTypes"> Vm_Register_CustomisationAndMenuViewModelTypes{}; // L2 experimental
+using Vm_Register_TypeHandler_14437db80_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437db80", Vm_Register_TypeHandler_14437db80_t> Vm_Register_TypeHandler_14437db80{}; // L2 experimental
+using Vm_Register_TypeHandler_14437e700_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437e700", Vm_Register_TypeHandler_14437e700_t> Vm_Register_TypeHandler_14437e700{}; // L2 experimental
+using Vm_Register_TypeHandler_14437eb20_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437eb20", Vm_Register_TypeHandler_14437eb20_t> Vm_Register_TypeHandler_14437eb20{}; // L2 experimental
+using Vm_Register_TypeHandler_14437ef40_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437ef40", Vm_Register_TypeHandler_14437ef40_t> Vm_Register_TypeHandler_14437ef40{}; // L2 experimental
+using Vm_Register_TypeHandler_14437f220_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437f220", Vm_Register_TypeHandler_14437f220_t> Vm_Register_TypeHandler_14437f220{}; // L2 experimental
+using Vm_Register_TypeHandler_14437f500_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437f500", Vm_Register_TypeHandler_14437f500_t> Vm_Register_TypeHandler_14437f500{}; // L2 experimental
+using Vm_Register_TypeHandler_14437fb30_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437fb30", Vm_Register_TypeHandler_14437fb30_t> Vm_Register_TypeHandler_14437fb30{}; // L2 experimental
+using Vm_Register_TypeHandler_14437fe10_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_14437fe10", Vm_Register_TypeHandler_14437fe10_t> Vm_Register_TypeHandler_14437fe10{}; // L2 experimental
+using Vm_Register_TypeHandler_1443800f0_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_1443800f0", Vm_Register_TypeHandler_1443800f0_t> Vm_Register_TypeHandler_1443800f0{}; // L2 experimental
+using Vm_Register_TypeHandler_1443803d0_t = uint64_t(void *registry, void *context);
+inline constexpr fn<"Vm_Register_TypeHandler_1443803d0", Vm_Register_TypeHandler_1443803d0_t> Vm_Register_TypeHandler_1443803d0{}; // L2 experimental
 using Vm_Release_FinanceTabNodes_t = void(void *self);
 inline constexpr fn<"Vm_Release_FinanceTabNodes", Vm_Release_FinanceTabNodes_t> Vm_Release_FinanceTabNodes{}; // L2 experimental
 using Vm_Release_Node_t = void(void *registry, void *node);
@@ -65,6 +96,7 @@ inline constexpr address<"Vm_RenownIncreasedPopup_SetLevelNodes"> Vm_RenownIncre
 inline constexpr address<"Vm_Resolve_PrefixedNodeByIndex"> Vm_Resolve_PrefixedNodeByIndex{}; // L2 experimental
 using Vm_Resolve_RegistryNode_t = void *(void *registry, const char *path, const void *base, void *create);
 inline constexpr fn<"Vm_Resolve_RegistryNode", Vm_Resolve_RegistryNode_t> Vm_Resolve_RegistryNode{}; // L2 experimental
+inline constexpr address<"Vm_Run_Route"> Vm_Run_Route{}; // L2 experimental
 using Vm_Set_Bool_t = void *(void *registry, void *parent, const char *name, uint8_t *value, int overwrite);
 inline constexpr fn<"Vm_Set_Bool", Vm_Set_Bool_t> Vm_Set_Bool{}; // L2 experimental
 using Vm_Set_NodeRef_t = void **(void *registry, void *parent, const char *name, void *value, int overwrite);
@@ -129,9 +161,12 @@ inline constexpr address<"Vm_TeamHq_BuildTabs"> Vm_TeamHq_BuildTabs{}; // L2 exp
 inline constexpr address<"Vm_TitleSponsorsItem_SetIcon"> Vm_TitleSponsorsItem_SetIcon{}; // L2 experimental
 using Vm_TitleSponsorsLoyalty_RefreshFlags_t = void(void *vm);
 inline constexpr fn<"Vm_TitleSponsorsLoyalty_RefreshFlags", Vm_TitleSponsorsLoyalty_RefreshFlags_t> Vm_TitleSponsorsLoyalty_RefreshFlags{}; // L2 experimental
+using Vm_Unk_141a22240_t = void(void *vm, const void *item);
+inline constexpr fn<"Vm_Unk_141a22240", Vm_Unk_141a22240_t> Vm_Unk_141a22240{}; // L2 experimental
 using Vm_WizardTitleSlice_DestroyRange_t = void(void *begin, void *end);
 inline constexpr fn<"Vm_WizardTitleSlice_DestroyRange", Vm_WizardTitleSlice_DestroyRange_t> Vm_WizardTitleSlice_DestroyRange{}; // L2 experimental
 inline constexpr data<"g_Vm_Registry", void *> g_Vm_Registry{}; // L3 stable
 inline constexpr data<"k_Vm_EmptyNodeHandle", void *> k_Vm_EmptyNodeHandle{}; // L2 experimental
+inline constexpr site<"site_Vm_SharedTabModelVtable"> site_Vm_SharedTabModelVtable{}; // L2 experimental
 
 }

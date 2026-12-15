@@ -44,6 +44,9 @@ struct Package {                                   // a GP/TT season build: an e
     std::string setup_mode = "swofty_f1";          // shared by every box; your own only for a different shape at boot
     std::string leaderboard = "box";               // since 1.2: the list's Time Trial leaderboard (see Leaderboards)
     bool virtual_list = false;                     // since 1.3: the list takes no stat id and no setup mode slot (see Virtual lists)
+    std::vector<std::string> from_lists;           // since 1.10: the virtual lists read into this one on a press (see Composed lists)
+    bool drivers_by_seat = false;                  // since 1.11: composed seats keep this list's own drivers (see Composed lists)
+    bool piece = false;                            // since 1.11: a virtual list a composed box reads, never a box (see Composed lists)
     StatId stat_id = StatId::automatic;            // the entrant list's id
 };
 
@@ -75,7 +78,7 @@ inline Registry<EraBox> era_boxes{"era.box", { .applies = Applies::read }};   //
 
 Classic Seasons 2017 registers its season as records, and the core applies them at boot.
 
-- **The era box** is what the player picks. It points at a package.
+- **The era box** is what the player picks. It points at a package, and a package has one box: an `era.box` on a package that has a box already is refused (see [Era box limits](/std/systems/ui#era-box-limits)).
 - **The package** is the season build: the entrant list, the teams, their cars and drivers.
 - **The vehicle** is one car, with its sound and livery ([Cars](/std/systems/cars)).
 - **The engine sound** is a bundle, plus where its mixing settings and tuning come from ([Sounds](/std/systems/sounds)).
@@ -563,6 +566,46 @@ The game loads every entrant list below the table's count, keeps its stat id in 
 - The database op is [`virtual-list`](/reference/ops/database#virtual-list).
 - **Older cores.** A core before 1.9.10 ignores `virtual_list` and loads the list as usual. Declare `content.package` 1.3 when the box depends on it.
 - **Past 32 lists.** Once a setup mode names 32 lists (31 in `swofty_f1` while a virtual package needs `swofty_virtual_list` there), the core leaves out each further `content.package` that would add one, in load order. Its box stays hidden, and the launcher lists `entrant list <list> left out` under the addon. Lists that database ops added past 32 are cut to the first 32 at boot, and the launcher lists them under the core.
+
+### Composed lists
+
+A virtual list can be made, at each press of its box, of the entrants of other virtual lists: `from_lists` (`content.package` 1.10) names them in order. The core reads the record when the box is pressed, so a layer that changes `from_lists` while the game runs (an option-bound one, say) changes the next press's grid without a restart.
+
+```cpp
+// One virtual list per team, lowered at boot; none takes a stat id or a setup mode slot.
+for (auto &[key, team] : catalog)
+    content::packages.add("pick_" + key, {.entrant_list = "pick_" + key, .season = 2026, .teams = {team}, .virtual_list = true});
+// The box's list: the picked teams' lists, in garage order, read at the press.
+auto mix = content::packages.add("mix", {.title = Text::literal("Mix"), .entrant_list = "mix", .season = 2026,
+                                         .teams = default_teams, .virtual_list = true});
+content::packages.layer(mix, [](content::Package &p) { p.from_lists = picked_lists(); });
+```
+
+- The core runs the game's entrant list parser (`Sess_Parse_EntrantList`) once per named list on one list, so the entrants come out exactly as the game reads any list. It checks after each list that the entrants grew and none were dropped; otherwise it reads the box's own row instead and logs why.
+- A named list that is not a virtual list is left out (logged). With none left, or `from_lists` empty, the box reads its own row as before.
+- Each composed set is read once and kept for the session, like a virtual list's own row.
+- Keep the box's own `teams` matching the composed grid (the same layer can set both): the seat count, garages and the box's rules still come from the box's record.
+- **Older cores** ignore `from_lists` and read the box's own row.
+
+#### A list the game loads, composed (1.11)
+
+Since 1.11 a list the game loads can name `from_lists` too. On a press its entrants are swapped for the named lists' in place, so the box keeps its own stat id, season, world and Time Trial leaderboard, and its own entrants come back on the next press, or when a named list can't be read. Use it when the composed box needs what a virtual list doesn't take: its own season and world (`world`), or a scenario of its own.
+
+```cpp
+// The pieces: one team each, no box opens them.
+for (auto &[key, team] : catalog)
+    content::packages.add("piece_" + key, {.entrant_list = "piece_" + key, .season = 2026, .teams = {team}, .virtual_list = true});
+// The box: a loaded list with the default field and the 60 drivers, in seat order.
+auto field = content::packages.add("field", {.title = Text::literal("Field"), .entrant_list = "field", .season = 2026,
+                                             .teams = default_field, .drivers_by_seat = true});
+content::packages.layer(field, [](content::Package &p) { p.from_lists = picked_pieces(); });
+```
+
+- **Pieces.** A virtual list that a loaded list's `from_lists` names, that no `era.box` opens (as its package's list or its Time Trial list) and that no virtual list's `from_lists` names is a piece: it takes no scenario, category value or leaderboard, only its rows above the count. A list a virtual box composes keeps them, as in 1.10.
+- **`piece`.** A virtual list whose record says `"piece": true` is a piece whether or not a `from_lists` names it yet, unless an `era.box` opens it. Mark every list a pick can bring into the grid, so the ones outside today's field take no box rows either and their cars are registered at boot.
+- **A pick from outside the field.** The core's `era_picker::recompose(list, lists, why)` composes the pressed box again from `lists` in place of its record's `from_lists`: the same parse and seating as the press, into the list the press filled. `logic::swap_in_piece(lists, picked, same_group, at)` gives those lists for a picked piece: one the field holds stays put, else it takes the place of the field's first piece in its group (the same make), else of the last; `at` is the player's composed team. The record is left as it is, so the next press reads its own field again. It logs `[era] <list> picked: from_lists <rows> read into <list> (<n> cars)`.
+- **Cars.** The game registers only available vehicles, and makes available only the cars of the lists it loads. At boot the core sets `available` on each car an addon added that only pieces name (and on its package, when an addon added that), so every piece's car exists when the box is pressed.
+- **`drivers_by_seat`.** Each composed entrant takes its driver from the box's own entrant in the same seat: the driver, the driver look, the badge and the car number. The pieces give the team, the car, the livery and the team position. Seats past the box's own entrants keep their pieces' drivers. So the pieces can all name the same stand-in drivers, the box's list holds the real roster once, and each seat's driver stays put when a layer changes which pieces make the grid. It works for a virtual box made of other lists too.
 
 ## Career seasons race in boxes
 

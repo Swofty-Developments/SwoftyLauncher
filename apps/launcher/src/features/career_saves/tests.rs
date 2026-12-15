@@ -217,6 +217,8 @@ fn row(id: &str, status: Status, at: i64) -> Row {
         status,
         found_at: None,
         dismissed: false,
+        slot: None,
+        was: Vec::new(),
     }
 }
 
@@ -451,7 +453,7 @@ fn the_page_groups_careers_by_mode_and_restores_both_halves_from_one_generation(
         Some("s1"),
         &halves(&[("0x0a", "Jacob"), ("0x0b", "Ada")]),
     );
-    let view = super::plain::build_plain(&d, "launcher-p").unwrap();
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
     assert_eq!(view.generation, 2);
     assert_eq!(view.careers.len(), 3);
     let modes: Vec<&str> = view.modes.iter().map(|m| m.mode.as_str()).collect();
@@ -471,7 +473,7 @@ fn the_page_groups_careers_by_mode_and_restores_both_halves_from_one_generation(
         .unwrap();
     assert_eq!(asked.len(), 2);
     assert!(asked.iter().all(|r| r.generation == 1));
-    let view = super::plain::build_plain(&d, "launcher-p").unwrap();
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
     assert!(view.modes[0].waiting && !view.modes[1].waiting);
     assert!(view.waiting_line().is_some());
     std::fs::write(
@@ -480,12 +482,59 @@ fn the_page_groups_careers_by_mode_and_restores_both_halves_from_one_generation(
     )
     .unwrap();
     assert!(
-        super::plain::build_plain(&d, "launcher-p")
+        super::plain::build_plain(&d, "launcher-p", &[])
             .unwrap()
             .answer_line()
             .unwrap()
             .contains("1 career(s)")
     );
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn a_kept_mode_no_addon_gives_can_be_removed_and_the_page_shows_the_removal_waiting() {
+    let d = std::env::temp_dir().join(format!("swofty-launcher-saves-remove-{}", std::process::id()));
+    std::fs::remove_dir_all(&d).ok();
+    let root = d.join("saves").join("p").join("plain");
+    let halves: Vec<(&'static str, &'static str, Slots<'static>)> = vec![
+        ("gm_driver_career_progressive", "kept", &[("0x0a", "Old")]),
+        ("driver_career_progressive_SaveSlotGameModeComponent", "kept", &[]),
+        ("gm_driver_career", "game", &[("0x01", "Stock")]),
+        ("driver_career_SaveSlotGameModeComponent", "game", &[]),
+    ];
+    write_generation(&root, 1, "save", Some("s1"), &halves);
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
+    let old = view
+        .modes
+        .iter()
+        .find(|m| m.mode == "driver_career_progressive")
+        .unwrap();
+    let stock = view.modes.iter().find(|m| m.mode == "driver_career").unwrap();
+    assert!(
+        old.unowned && !old.removing,
+        "nothing gives the old Progressive mode"
+    );
+    assert!(!stock.unowned, "a mode the game claims is never removable");
+    let given = ["progressive".to_owned()];
+    let view = super::plain::build_plain(&d, "launcher-p", &given).unwrap();
+    assert!(
+        !view.modes.iter().any(|m| m.unowned),
+        "an installed addon that gives the mode keeps it"
+    );
+
+    let plain = swofty_core::saves::plain::Plain::of_source(&d, "launcher-p");
+    assert!(plain.remove_mode(1, "driver_career", 5).is_err());
+    let asked = plain.remove_mode(1, "driver_career_progressive", 6).unwrap();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|r| r.remove));
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
+    let old = view
+        .modes
+        .iter()
+        .find(|m| m.mode == "driver_career_progressive")
+        .unwrap();
+    assert!(old.removing && !old.waiting);
+    assert!(view.removing_line().is_some() && view.waiting_line().is_none());
     std::fs::remove_dir_all(&d).ok();
 }
 
@@ -521,6 +570,87 @@ fn the_banner_names_the_missing_careers_and_the_version_to_restore() {
     }
     Vault::open(&d, "steam-1").unwrap().dismiss_drop().unwrap();
     assert!(banner_from(&d, "steam-1".into(), "vanilla".into()).is_none());
+}
+
+#[test]
+fn no_restore_banner_for_a_career_whose_save_slot_is_in_the_save_under_another_id() {
+    let d = data("renamed");
+    let listed = "driver_career:667c9aad208c7d9c";
+    let table = vault::careers::Careers {
+        version: 1,
+        careers: vec![
+            Row {
+                label: String::new(),
+                ..row(listed, Status::MissingSince("later".into()), 20)
+            },
+            row("driver_career_progressive:667c9aad208c7d9c", Status::Present, 30),
+        ],
+    };
+    table.write(&d.join("career-vault/steam-1")).unwrap();
+    let index = swofty_core::stdlib::careers::data_path(&d);
+    std::fs::create_dir_all(index.parent().unwrap()).unwrap();
+    let write = |status: &str| {
+        let rec = serde_json::json!({
+            "career": "driver_career_progressive:667c9aad208c7d9c", "slot": "667c9aad208c7d9c",
+            "profile": "vanilla", "status": status, "renamed_from": [listed]
+        });
+        std::fs::write(&index, serde_json::json!({ "careers": [rec] }).to_string()).unwrap();
+    };
+    write("present");
+    assert!(banner_from(&d, "steam-1".into(), "vanilla".into()).is_none());
+    write("missing");
+    match banner_from(&d, "steam-1".into(), "vanilla".into()) {
+        Some(Banner::Dropped(Missing { names, snapshot, .. })) => {
+            assert_eq!(names, [format!("{listed}, season 2016, round 7")]);
+            assert_eq!(snapshot, "snap-20");
+        }
+        _ => panic!("a career whose save slot is gone still raises the banner"),
+    }
+}
+
+#[test]
+fn a_version_a_restore_pins_without_retaking_it_keeps_its_own_label() {
+    use super::labels::version_label;
+    use swofty_core::saves::vault::restore::{Running, restore};
+    let d = std::env::temp_dir().join(format!("swofty-launcher-saves-labels-{}", std::process::id()));
+    std::fs::remove_dir_all(&d).ok();
+    let loc = steam_source(&d);
+    let v = Vault::of(&d, &loc).unwrap();
+    let save = loc.dir.join("savegame@profile#NXDSMWW.BWW");
+    let take = |byte: u8, at: i64| {
+        std::fs::write(&save, vec![byte; 4000]).unwrap();
+        let t = v
+            .snapshot(&loc, vault::Meta::new(vault::Reason::AfterSession), at)
+            .unwrap();
+        t.snapshot().unwrap().id.clone()
+    };
+    let old = take(2, 1_000);
+    let good = take(3, 2_000);
+    let first = restore(&v, &old, &loc, Running::default(), 3_000).unwrap();
+    assert_eq!(first.before.as_deref(), Some(good.as_str()));
+    std::fs::write(&save, vec![4u8; 4000]).unwrap();
+    let second = restore(&v, &good, &loc, Running::default(), 4_000).unwrap();
+    let fresh = second.before.unwrap();
+    assert_ne!(fresh, good);
+    let label = |id: &str| version_label(&v.find(id).unwrap());
+    assert!(
+        v.find(&good)
+            .unwrap()
+            .pinned
+            .iter()
+            .any(|p| p == "before-restore")
+    );
+    assert_eq!(label(&good), "After Play");
+    assert_eq!(label(&fresh), "Before restore");
+    let restored = v.list().unwrap();
+    assert_eq!(
+        restored
+            .iter()
+            .filter(|s| version_label(s) == "Before restore")
+            .count(),
+        1
+    );
+    std::fs::remove_dir_all(&d).ok();
 }
 
 #[test]
@@ -840,5 +970,42 @@ fn a_save_stuck_in_a_started_weekend_offers_the_version_before_it() {
     assert!(shown.restorable);
     stuck::dismiss(&d, &loc.source, &sha).unwrap();
     assert!(banner_from(&d, loc.source.clone(), "p".into()).is_none());
+    std::fs::remove_dir_all(&d).ok();
+}
+
+#[test]
+fn restore_lists_distinct_copies_beyond_six_and_identifies_same_second_saves() {
+    let d = std::env::temp_dir().join(format!("swofty-restore-history-{}", std::process::id()));
+    std::fs::remove_dir_all(&d).ok();
+    let root = d.join("saves").join("p").join("plain");
+    for n in 1..=10 {
+        let name = n.min(9).to_string();
+        write_generation(
+            &root,
+            n,
+            "save",
+            Some("s1"),
+            &[
+                ("gm_driver_career", "game", &[("0x01", name.as_str())]),
+                ("driver_career_SaveSlotGameModeComponent", "game", &[]),
+            ],
+        );
+    }
+    let view = super::plain::build_plain(&d, "launcher-p", &[]).unwrap();
+    let copies = &view.modes[0].older;
+    assert_eq!(
+        copies.iter().map(|o| o.generation).collect::<Vec<_>>(),
+        [8, 7, 6, 5, 4, 3, 2, 1]
+    );
+    let a = super::plain::Older {
+        generation: 731,
+        at: 1_700_000_014,
+    };
+    let b = super::plain::Older {
+        generation: 732,
+        ..a.clone()
+    };
+    assert!(a.stamp().ends_with(":34 · #731"));
+    assert_ne!(a.stamp(), b.stamp());
     std::fs::remove_dir_all(&d).ok();
 }

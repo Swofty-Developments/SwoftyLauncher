@@ -77,6 +77,8 @@ void Swapchains::created(const char *how, IUnknown *device, void *sc, UINT w, UI
                 sc, how, static_cast<void *>(q), int(qd.Type), w, h, int(fmt), buffers, by.c_str(),
                 c.fg.empty() ? (c.streamline ? "; through Streamline's frame generation hook" : "") : "; frame generation: ",
                 c.fg.c_str());
+    for (int i = 0, k = subscribers.swapchains_created.n.load(); i < k; i++)
+        subscribers.swapchains_created.fns[i](c);
 }
 
 bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg, Swapchain &out)
@@ -207,6 +209,12 @@ void Swapchains::per_buffer_queues(IDXGISwapChain3 *sc)
             swofty::log("[d3d12] swapchain %p now presents through per-buffer queues; features leave it alone",
                         static_cast<void *>(sc));
         }
+}
+
+size_t Swapchains::known()
+{
+    std::lock_guard<std::mutex> g(lock);
+    return chains.size();
 }
 
 void Swapchains::set_color_space(IDXGISwapChain3 *sc, DXGI_COLOR_SPACE_TYPE cs, HRESULT hr)

@@ -10,6 +10,11 @@ use super::{
     require_launcher, set_aside, start_error,
 };
 
+/// Leftover kill-marker file that earlier offline-play builds (0.4.2 / 0.4.3)
+/// wrote under the game folder. We no longer cache stop state on disk; removing
+/// any leftover file before staging heals installs that were stranded by it.
+const STALE_KILL_MARKER: &str = "swofty/offline/state";
+
 /// Stage the session: park the anti-cheat launcher, drop the stub, and place
 /// the hook where the loader picks it up. Everything goes in the journal.
 /// Repairs leftovers from interrupted sessions first; returns what it did.
@@ -19,6 +24,9 @@ pub fn stage(game: &Path, a: &Artifacts, journal: &Path) -> Result<Vec<String>> 
         std::fs::create_dir_all(parent).map_err(|e| io_err(parent.to_path_buf())(e))?;
     }
     let mut notes = heal_stale_backup(game, journal)?;
+    if let Some(note) = clear_stale_kill_marker(game)? {
+        notes.push(note);
+    }
     require_launcher(game)?;
     let hook_dest = game.join("swofty/mods/core/f1op_hook.dll");
     let out = command(&a.prelaunch)?
@@ -42,8 +50,35 @@ pub fn stage(game: &Path, a: &Artifacts, journal: &Path) -> Result<Vec<String>> 
             loader_hint(&a.prelaunch, out.status)
         )));
     }
-    notes.push("staged offline play for this session".into());
+    // The native stage returns success whether it staged or stood down; only a
+    // run that actually staged writes a journal. Say "staged" only then;
+    // otherwise name the stand-down plainly, so the log is not read as a
+    // modded launch that then failed.
+    if journal.exists() {
+        notes.push("staged offline play for this session".into());
+    } else {
+        notes.push("not staged: offline play stood down this session; the game starts unmodded".into());
+    }
     Ok(notes)
+}
+
+/// Remove any leftover `<game>/swofty/offline/state` file before staging.
+///
+/// Earlier offline-play builds cached a server kill in this file and made
+/// prelaunch stand down while it existed, which deadlocked installs whenever
+/// the marker persisted (stage stood down, the hook never loaded, and nothing
+/// could ever re-check the server and clear it). Stop state is no longer cached
+/// on disk; always remove any leftover marker before staging so affected
+/// installs heal immediately.
+pub(super) fn clear_stale_kill_marker(game: &Path) -> Result<Option<String>> {
+    let marker = game.join(STALE_KILL_MARKER);
+    if !marker.is_file() {
+        return Ok(None);
+    }
+    with_retry(&marker, || std::fs::remove_file(&marker))?;
+    Ok(Some(format!(
+        "cleared a leftover offline-play state file ({STALE_KILL_MARKER})"
+    )))
 }
 
 #[derive(Debug, Deserialize)]

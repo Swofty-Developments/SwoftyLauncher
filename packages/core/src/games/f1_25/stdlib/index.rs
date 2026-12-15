@@ -63,6 +63,59 @@ pub struct Index {
 pub struct Placed {
     pub index: Index,
     pub files: BTreeMap<String, PathBuf>,
+    /// The data files the build writes itself (a track's deploy limit profiles): game path to the file's text.
+    pub generated: BTreeMap<String, String>,
+}
+
+impl Placed {
+    /// An index with no addon yet, for a profile whose only data files are the build's own.
+    pub fn empty(profile: &str, order: &[String]) -> Self {
+        Self {
+            index: Index {
+                profile: profile.to_owned(),
+                order: order.to_vec(),
+                addons: Vec::new(),
+            },
+            files: BTreeMap::new(),
+            generated: BTreeMap::new(),
+        }
+    }
+
+    /// Lists the data file `rel` (a path in the addon's folder that the addon does not ship) under the addon `m`,
+    /// with the text the build writes for it. The addon gets an entry in load order when it has none.
+    pub fn add_generated(&mut self, m: &AddonManifest, rel: &str, text: String) {
+        let id = &m.id;
+        let at = match self.index.addons.iter().position(|e| &e.id == id) {
+            Some(at) => at,
+            None => {
+                let place = |x: &str| self.index.order.iter().position(|o| o == x).unwrap_or(usize::MAX);
+                let mine = place(id);
+                let at = self
+                    .index
+                    .addons
+                    .iter()
+                    .position(|e| place(&e.id) > mine)
+                    .unwrap_or(self.index.addons.len());
+                self.index.addons.insert(
+                    at,
+                    Entry {
+                        id: id.clone(),
+                        name: m.name.clone(),
+                        version: m.version.to_string(),
+                        code: !m.operations.native.is_empty(),
+                        data: Vec::new(),
+                        registry: None,
+                    },
+                );
+                at
+            }
+        };
+        let path = under_loader(id, rel);
+        if !self.index.addons[at].data.contains(&path) {
+            self.index.addons[at].data.push(path.clone());
+        }
+        self.generated.insert(format!("{LOADER_DIR}/{path}"), text);
+    }
 }
 
 fn under_loader(id: &str, rel: &str) -> String {
@@ -77,7 +130,7 @@ impl Index {
         order: &[String],
         manifests: &BTreeMap<String, AddonManifest>,
         std: &BTreeMap<String, Std>,
-        addons_dir: &std::path::Path,
+        addon_dir: impl Fn(&str) -> PathBuf,
     ) -> Option<Placed> {
         let mut index = Index {
             profile: profile.to_owned(),
@@ -93,7 +146,7 @@ impl Index {
             if s.data_files.is_empty() && !has_registry && s.files.files.is_empty() {
                 continue;
             }
-            let dir = addons_dir.join(id);
+            let dir = addon_dir(id);
             let data: Vec<String> = s.data_files.iter().map(|rel| under_loader(id, rel)).collect();
             for rel in s.data_files.iter().chain(&s.files.files) {
                 files.insert(format!("{LOADER_DIR}/{}", under_loader(id, rel)), dir.join(rel));
@@ -111,21 +164,51 @@ impl Index {
                 registry,
             });
         }
-        (!index.addons.is_empty()).then_some(Placed { index, files })
+        (!index.addons.is_empty()).then_some(Placed {
+            index,
+            files,
+            generated: BTreeMap::new(),
+        })
     }
 
     /// What the build hash counts for the index: the index itself, each data file and
-    /// `registry.json` whole, and each other placed file by its size and modification time.
+    /// `registry.json` whole, and each other placed file as [`Self::stamp_file`] has it.
     pub fn stamp(placed: &Placed) -> crate::Result<Vec<u8>> {
         let mut out = placed.index.to_json().into_bytes();
         for (rel, src) in &placed.files {
-            out.extend(format!("std {rel};").bytes());
-            if rel.ends_with(".json") {
-                out.extend(std::fs::read(src).map_err(crate::io_err(src))?);
-            } else {
-                let meta = std::fs::metadata(src).map_err(crate::io_err(src))?;
-                out.extend(format!("{}|{:?};", meta.len(), meta.modified().ok()).bytes());
-            }
+            out.extend(Self::stamp_file(rel, src)?);
+        }
+        out.extend(Self::stamp_generated(placed));
+        Ok(out)
+    }
+
+    /// The share of [`Self::stamp`] of the data files the build writes itself: each one's path and text.
+    pub fn stamp_generated(placed: &Placed) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (rel, text) in &placed.generated {
+            out.extend(format!("std {rel};{text}").bytes());
+        }
+        out
+    }
+
+    /// One placed file's share of [`Self::stamp`]: a data file whole, another file of at most
+    /// [`CONTENT_STAMP_MAX`] bytes by its SHA-256 and a larger one by its size and modified time. A build
+    /// hook that writes the same logos on every build moves their modified times, which gave every build a
+    /// new hash, so no build was ever reused.
+    pub fn stamp_file(rel: &str, src: &std::path::Path) -> crate::Result<Vec<u8>> {
+        use sha2::Digest;
+        let mut out = format!("std {rel};").into_bytes();
+        if rel.ends_with(".json") {
+            out.extend(std::fs::read(src).map_err(crate::io_err(src))?);
+            return Ok(out);
+        }
+        let meta = std::fs::metadata(src).map_err(crate::io_err(src))?;
+        if meta.is_file() && meta.len() <= CONTENT_STAMP_MAX {
+            let data = std::fs::read(src).map_err(crate::io_err(src))?;
+            let sha = crate::game_folder::baseline::hex(&sha2::Sha256::digest(&data));
+            out.extend(format!("{}|sha256 {sha};", meta.len()).bytes());
+        } else {
+            out.extend(format!("{}|{:?};", meta.len(), meta.modified().ok()).bytes());
         }
         Ok(out)
     }
@@ -136,6 +219,9 @@ impl Index {
         text
     }
 }
+
+/// The largest placed file [`Index::stamp_file`] keys by its bytes.
+const CONTENT_STAMP_MAX: u64 = 4 << 20;
 
 struct Ordered<'a, F>(&'a [Entry], F);
 
@@ -214,6 +300,77 @@ mod tests {
     }
 
     #[test]
+    fn a_data_file_the_build_writes_is_listed_under_its_addon_in_load_order() {
+        let order: Vec<String> = ["a.data", "t.track", "z.late"].map(String::from).to_vec();
+        let ms: BTreeMap<String, AddonManifest> = ["a.data", "t.track", "z.late"]
+            .into_iter()
+            .map(|id| (id.to_owned(), manifest(id, false)))
+            .collect();
+        let std: BTreeMap<String, Std> = [
+            ("a.data", std_of(&ms["a.data"], &["registry/layers.json"], false)),
+            ("t.track", std_of(&ms["t.track"], &[], false)),
+            ("z.late", std_of(&ms["z.late"], &["registry/sounds.json"], false)),
+        ]
+        .into_iter()
+        .map(|(id, s)| (id.to_owned(), s))
+        .collect();
+        let mut placed = Index::plan("P", &order, &ms, &std, |id| {
+            PathBuf::from("/store/addons").join(id)
+        })
+        .unwrap();
+        let before = Index::stamp_generated(&placed);
+        placed.add_generated(
+            &ms["t.track"],
+            "registry/swofty-track-ers-ring.json",
+            "{}\n".to_owned(),
+        );
+        placed.add_generated(
+            &ms["a.data"],
+            "registry/swofty-track-ers-oval.json",
+            "{}\n".to_owned(),
+        );
+        placed.add_generated(
+            &ms["a.data"],
+            "registry/swofty-track-ers-oval.json",
+            "{ }\n".to_owned(),
+        );
+        let ids: Vec<&str> = placed.index.addons.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["a.data", "t.track", "z.late"]);
+        assert_eq!(
+            placed.index.addons[0].data,
+            [
+                "addons/a.data/registry/layers.json",
+                "addons/a.data/registry/swofty-track-ers-oval.json"
+            ]
+        );
+        assert_eq!(
+            placed.index.addons[1].data,
+            ["addons/t.track/registry/swofty-track-ers-ring.json"]
+        );
+        assert_eq!(placed.index.addons[1].name, "Name t.track");
+        assert_eq!(
+            placed.generated["swofty/addons/a.data/registry/swofty-track-ers-oval.json"],
+            "{ }\n"
+        );
+        assert_eq!(placed.generated.len(), 2);
+        assert_ne!(Index::stamp_generated(&placed), before);
+
+        let mut alone = Placed::empty("P", &order);
+        alone.add_generated(
+            &ms["t.track"],
+            "registry/swofty-track-ers-ring.json",
+            "{}\n".to_owned(),
+        );
+        assert_eq!(alone.index.addons.len(), 1);
+        assert!(
+            alone
+                .index
+                .to_json()
+                .contains("addons/t.track/registry/swofty-track-ers-ring.json")
+        );
+    }
+
+    #[test]
     fn lists_data_files_and_registry_files_in_load_order() {
         let order: Vec<String> = ["swofty.core", "z.code", "a.data", "m.old"]
             .map(String::from)
@@ -243,13 +400,9 @@ mod tests {
         .into_iter()
         .map(|(id, s)| (id.to_owned(), s))
         .collect();
-        let placed = Index::plan(
-            "Tails what-if",
-            &order,
-            &ms,
-            &std,
-            std::path::Path::new("/store/addons"),
-        )
+        let placed = Index::plan("Tails what-if", &order, &ms, &std, |id| {
+            std::path::Path::new("/store/addons").join(id)
+        })
         .unwrap();
         assert_eq!(
             placed.index.to_json(),
@@ -332,7 +485,7 @@ mod tests {
             .collect();
         assert_eq!(std["t.code"].files.missing, ["../x"]);
         let order: Vec<String> = ["mod.esp", "t.code", "m.old"].map(String::from).to_vec();
-        let placed = Index::plan("p", &order, &ms, &std, &root).unwrap();
+        let placed = Index::plan("p", &order, &ms, &std, |id| root.join(id)).unwrap();
         assert_eq!(
             placed.files.keys().collect::<Vec<_>>(),
             [
@@ -353,6 +506,17 @@ mod tests {
         assert!(!placed.index.to_json().contains("v10_screamer.bdl"));
         let before = Index::stamp(&placed).unwrap();
         assert_eq!(before, Index::stamp(&placed).unwrap());
+        // A build hook that writes the same bytes again leaves the stamp as it was.
+        let bundle = root.join("mod.esp/sounds/v10_screamer.bdl");
+        let bytes = std::fs::read(&bundle).unwrap();
+        std::fs::remove_file(&bundle).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&bundle, &bytes).unwrap();
+        assert_eq!(before, Index::stamp(&placed).unwrap());
+        let mut flipped = bytes.clone();
+        flipped[0] ^= 1;
+        std::fs::write(&bundle, &flipped).unwrap();
+        assert_ne!(before, Index::stamp(&placed).unwrap());
         put("mod.esp/sounds/v10_screamer.bdl", "a longer second bundle");
         assert_ne!(before, Index::stamp(&placed).unwrap());
         std::fs::remove_dir_all(&root).ok();
@@ -366,7 +530,11 @@ mod tests {
             .into_iter()
             .collect();
         let std: BTreeMap<String, Std> = ms.iter().map(|(id, m)| (id.clone(), Std::bare(m))).collect();
-        assert!(Index::plan("default", &order, &ms, &std, std::path::Path::new("/s")).is_none());
+        assert!(
+            Index::plan("default", &order, &ms, &std, |id| std::path::Path::new("/s")
+                .join(id))
+            .is_none()
+        );
     }
 
     #[test]

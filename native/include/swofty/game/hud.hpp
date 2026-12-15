@@ -3,19 +3,19 @@
 
 namespace swofty::game {
 
+using Hud_Factory_CreateElement_Size2e8_t = void(void *factory, void *a2, void **name, void **a4, void *a5, void **a6);
+inline constexpr fn<"Hud_Factory_CreateElement_Size2e8", Hud_Factory_CreateElement_Size2e8_t> Hud_Factory_CreateElement_Size2e8{}; // L2 experimental
+using Hud_Factory_CreateElement_Size338_t = void(void *factory, void *a2, void **name, void **a4, void **a5, void *a6);
+inline constexpr fn<"Hud_Factory_CreateElement_Size338", Hud_Factory_CreateElement_Size338_t> Hud_Factory_CreateElement_Size338{}; // L2 experimental
+using Hud_Factory_CreateElement_Size350_t = void(void *factory, void *a2, void **name, void **a4, void *a5, void **a6, void *a7);
+inline constexpr fn<"Hud_Factory_CreateElement_Size350", Hud_Factory_CreateElement_Size350_t> Hud_Factory_CreateElement_Size350{}; // L2 experimental
+using Hud_Factory_CreateElement_Size3e8_t = void(void *factory, void *a2, void **name, void **a4, void *a5, void **a6, void *a7);
+inline constexpr fn<"Hud_Factory_CreateElement_Size3e8", Hud_Factory_CreateElement_Size3e8_t> Hud_Factory_CreateElement_Size3e8{}; // L2 experimental
+using Hud_Factory_CreateElement_Sizef58_t = void *(void *factory, void *a2, void *a3, void *a4, void **a5, void *a6, void **a7);
+inline constexpr fn<"Hud_Factory_CreateElement_Sizef58", Hud_Factory_CreateElement_Sizef58_t> Hud_Factory_CreateElement_Sizef58{}; // L2 experimental
 inline constexpr address<"Hud_HideReasons_Add"> Hud_HideReasons_Add{}; // L2 experimental
-using Hud_MfdRow_AddOption_t = void(void *list_handle, const char *id, const char *lng, uint32_t value);
-inline constexpr fn<"Hud_MfdRow_AddOption", Hud_MfdRow_AddOption_t> Hud_MfdRow_AddOption{}; // L2 experimental
-using Hud_MfdRow_BaseInit_t = void(void *row, void *list_handle, uint8_t vehicle, const char *name);
-inline constexpr fn<"Hud_MfdRow_BaseInit", Hud_MfdRow_BaseInit_t> Hud_MfdRow_BaseInit{}; // L2 experimental
-using Hud_PitRepairRow_Init_t = void(void *row, void *list_handle, uint8_t vehicle, const char *name);
-inline constexpr fn<"Hud_PitRepairRow_Init", Hud_PitRepairRow_Init_t> Hud_PitRepairRow_Init{}; // L2 experimental
-using Hud_PitRepairRow_Sync_t = void(void *row);
-inline constexpr fn<"Hud_PitRepairRow_Sync", Hud_PitRepairRow_Sync_t> Hud_PitRepairRow_Sync{}; // L2 experimental
-using Hud_PitRepairRow_UpdateEnabled_t = void(void *row, bool force);
-inline constexpr fn<"Hud_PitRepairRow_UpdateEnabled", Hud_PitRepairRow_UpdateEnabled_t> Hud_PitRepairRow_UpdateEnabled{}; // L2 experimental
-using Hud_PitSettingsVm_Destroy_t = void(void *vm);
-inline constexpr fn<"Hud_PitSettingsVm_Destroy", Hud_PitSettingsVm_Destroy_t> Hud_PitSettingsVm_Destroy{}; // L2 experimental
+using Hud_MfdVm_RefreshPanelAvailability_t = void(void *vm);
+inline constexpr fn<"Hud_MfdVm_RefreshPanelAvailability", Hud_MfdVm_RefreshPanelAvailability_t> Hud_MfdVm_RefreshPanelAvailability{}; // L2 experimental
 inline constexpr address<"Hud_PitStartClutchPrompt_Update"> Hud_PitStartClutchPrompt_Update{}; // L2 experimental
 inline constexpr address<"Hud_PushProIncidentPointsMessage"> Hud_PushProIncidentPointsMessage{}; // L2 experimental
 inline constexpr address<"Hud_RaceStartClutchPrompt_Update"> Hud_RaceStartClutchPrompt_Update{}; // L2 experimental

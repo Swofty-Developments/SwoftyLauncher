@@ -127,6 +127,10 @@ static content::Desc desc1990()
 
 int main()
 {
+    expect(content::record_room(0) == content::MAX_CONTENTS && content::record_room(3) == content::MAX_CONTENTS - 3,
+           "record tiles take the row slots the contents leave");
+    expect(content::record_room(content::MAX_CONTENTS) == 0 && content::record_room(content::MAX_CONTENTS + 2) == 0,
+           "a row full of contents leaves no room for record tiles");
     auto none = [](const char *, const std::string &) { return false; };
     {
         content::Desc d = desc1990();
@@ -165,6 +169,12 @@ int main()
                "career: a Driver Career pick is Driver Career");
         expect(content::career_of(SWOFTY_CAREER_MY_TEAM) == content::CAREER_MY_TEAM, "career: a My Team pick is My Team");
         expect(content::career_of(0) == content::CAREER_DRIVER, "career: no pick yet is Driver Career");
+        expect(std::string(content::tile_kind(content::CAREER_MY_TEAM, content::CAREER_MY_TEAM)) == "my_team_career",
+               "tile kind: a My Team content on the My Team select routes as my_team_career");
+        expect(std::string(content::tile_kind(content::CAREER_MY_TEAM, content::CAREER_ALL)) == "driver_career",
+               "tile kind: a content for both careers keeps driver_career on the My Team select");
+        expect(std::string(content::tile_kind(content::CAREER_DRIVER, content::CAREER_DRIVER)) == "driver_career",
+               "tile kind: a Driver Career content routes as driver_career");
         expect(content::stock_command(content::ADDON_SELECT_PRESSED) == content::SELECT_PRESSED,
                "command: addon_select_pressed runs as select_pressed");
         expect(content::stock_command(content::ADDON_FOCUS_CHANGED) == content::FOCUS_CHANGED,

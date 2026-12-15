@@ -29,6 +29,10 @@ struct Entrant {
 struct Facts {
     std::string mode;
     std::string content, content_registry, content_owner;
+    // The entrant list the session loads: the pressed box's list in Grand Prix and Time Trial (f1_1990_gp), the career's own in careers.
+    std::string entrant_list;
+    // The setup mode the game's session settings name (f1, f1_26, swofty_f1, classic, f2), read when a session loads.
+    std::string game_setup_mode;
     std::vector<std::string> chain, owners;
     struct Career {
         std::string id, data_group;
@@ -42,14 +46,27 @@ struct Facts {
         std::string type, session, track, setup_mode;
         int group = 0, weather = 0, laps = 0;
     };
+    // This game's place in a room: its role (host or joiner), the shared id of the room's career and the room's code.
+    struct Room {
+        std::string role, career, code;
+    };
     std::optional<Career> career;
     std::optional<Weekend> weekend;
     std::optional<Session> session;
     std::optional<Entrant> player;
+    std::optional<Room> room;
     std::vector<Entrant> participants;
     std::vector<std::string> vehicle_packages;
     uint64_t epoch = 0;
 };
+
+// The session's setup mode: the active content package's (an addon may name its own), else the game's.
+inline const std::string &setup_mode_of(const Facts &f)
+{
+    if (f.session && !f.session->setup_mode.empty())
+        return f.session->setup_mode;
+    return f.game_setup_mode;
+}
 
 using RecordFn = std::function<std::string(const Facts &, std::string_view registry)>;
 
@@ -108,10 +125,16 @@ inline std::string part_json(const Facts &f, std::string_view part, const Record
                                                  {"track", ref(s.track)},
                                                  {"weather", Value(s.weather)},
                                                  {"laps", Value(s.laps)},
-                                                 {"setup_mode", Value(s.setup_mode)}}));
+                                                 {"setup_mode", Value(setup_mode_of(f))}}));
     }
     if (part == "player")
         return f.player ? swofty::json::dump(entrant_json(*f.player)) : std::string("null");
+    if (part == "room") {
+        if (!f.room)
+            return "null";
+        return swofty::json::dump(
+            Value::object({{"role", Value(f.room->role)}, {"career", Value(f.room->career)}, {"code", Value(f.room->code)}}));
+    }
     if (part == "participants") {
         Value a = Value::array();
         for (auto &e : f.participants)
@@ -132,6 +155,10 @@ inline std::string summary(const Facts &f)
         s += ", " + f.content;
     if (f.career && f.career->year)
         s += ", " + std::to_string(f.career->year);
+    if (!f.entrant_list.empty())
+        s += ", list " + f.entrant_list;
+    if (!setup_mode_of(f).empty())
+        s += ", setup mode " + setup_mode_of(f);
     return s;
 }
 
@@ -150,6 +177,7 @@ public:
         year,
         setup_mode,
         vehicle_package,
+        entrant_list,
         any,
         not_,
         all
@@ -233,7 +261,8 @@ private:
                                                                 {"session_type", Op::session_type},
                                                                 {"track", Op::track},
                                                                 {"setup_mode", Op::setup_mode},
-                                                                {"vehicle_package", Op::vehicle_package}};
+                                                                {"vehicle_package", Op::vehicle_package},
+                                                                {"entrant_list", Op::entrant_list}};
             bool known = false;
             for (auto &[name, op] : named)
                 if (key == name) {
@@ -341,7 +370,9 @@ private:
         case Op::year:
             return f.career && f.career->year >= n.from && f.career->year <= n.to;
         case Op::setup_mode:
-            return f.session && any_of(n.values, f.session->setup_mode);
+            return !setup_mode_of(f).empty() && any_of(n.values, setup_mode_of(f));
+        case Op::entrant_list:
+            return !f.entrant_list.empty() && any_of(n.values, f.entrant_list);
         case Op::vehicle_package:
             for (auto &w : n.values)
                 if (has(f.vehicle_packages, w))

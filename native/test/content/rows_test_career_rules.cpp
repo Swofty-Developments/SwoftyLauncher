@@ -49,6 +49,13 @@ void pick_tests()
     check(b.runs == std::vector<std::string>{"drs"} && b.left_out == std::vector<std::string>{"weekend_mode", "safety_car"} &&
               has(b.line, "rules drs; left out in a career: weekend_mode, safety_car"),
           "it runs the box's DRS rule and leaves the weekend helper and the race settings to the career");
+    f.safety_car = true;
+    b = content::career_box_pick(f, seasons, lookup);
+    std::printf("      %s\n", b.line.c_str());
+    check(b.runs == std::vector<std::string>{"drs", "safety_car"} && b.left_out == std::vector<std::string>{"weekend_mode"} &&
+              has(b.line, "rules drs, safety_car; left out in a career: weekend_mode"),
+          "SWOFTY_CAREER_SAFETY_CAR=1: the season runs the box's safety car rule too; the weekend helper stays left out");
+    f.safety_car = false;
     f.year = 2011;
     b = content::career_box_pick(f, seasons, lookup);
     std::printf("      %s\n", b.line.c_str());
@@ -142,6 +149,48 @@ void store_tests()
           "a stock career never takes Progressive's seasons");
 }
 
+void room_tests()
+{
+    check(content::season_rules_run("driver_career", false) && content::season_rules_run("my_team", false) &&
+              content::season_rules_run("driver_career", true) && content::season_rules_run("my_team", true),
+          "a Driver Career and My Team run their season's rules, in a room or not");
+    check(content::season_rules_run("online_career", true),
+          "an online career in a room whose addon set is known runs its season's rules, as a Driver Career");
+    check(!content::season_rules_run("online_career", false),
+          "outside a room with a known addon set an online career runs none, unchanged");
+    for (const char *m : {"grand_prix", "time_trial", "split_screen", "story", "f1_world", "unknown", ""})
+        check(!content::season_rules_run(m, true) && !content::season_rules_run(m, false),
+              std::string("a session of ") + (*m ? m : "no mode") + " runs no season rules, in a room or not");
+
+    Store st;
+    st.set_log([](const std::string &) {});
+    for (const char *name : {"career.season", "content.package"})
+        st.declare(name, parse(R"({"type":"object","x-version":"1.0"})"), true);
+    st.add("swofty.progressive", "career.season", "2010",
+           parse(R"({"data_group":"f1_career_progressive","year":2010,"box":"swofty.swofty-seasons-2010/sw_2010|game/f1_2025"})"),
+           nullptr);
+    st.add("swofty.swofty-seasons-2010", "content.package", "sw_2010",
+           parse(R"({"entrant_list":"sw_f1_2010","rules":{"drs":"swofty.swofty-seasons-2010/sw10_no_drs"}})"), nullptr);
+    Context ctx = st.context();
+    ctx.career = "f1_career_progressive.online:4058973787346496";
+    ctx.mode = "online_career";
+    ctx.data_group = "f1_career_progressive";
+    ctx.year = 2010;
+    ctx.has_year = true;
+    content::CareerBox online = content::career_box(st, ctx);
+    std::printf("      %s\n", online.line.c_str());
+    ctx.mode = "driver_career";
+    content::CareerBox driver = content::career_box(st, ctx);
+    check(online.package == "swofty.swofty-seasons-2010/sw_2010" && online.entrant_list == "sw_f1_2010" &&
+              online.runs == std::vector<std::string>{"drs"} && online.line == driver.line,
+          "a room's online career in 2010 races its season's box and rules, the same as a Driver Career");
+    check(has(online.line, "career f1_career_progressive.online:4058973787346496 season 2010"),
+          "keyed by the room's shared career id, the same on both games, not by a save slot of one game");
+    ctx.year = 0;
+    ctx.has_year = false;
+    check(content::career_box(st, ctx).package.empty(), "before the year is known: the game's rules, as offline");
+}
+
 }
 
 void career_rules_tests()
@@ -149,4 +198,5 @@ void career_rules_tests()
     pick_tests();
     host_label_tests();
     store_tests();
+    room_tests();
 }

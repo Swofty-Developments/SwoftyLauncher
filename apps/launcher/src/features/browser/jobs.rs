@@ -15,6 +15,11 @@ use crate::services::library::Library;
 use crate::shell::host::Host;
 use crate::ui::format;
 
+/// Why an installed addon of `game` isn't updated now: the game plays it from the store while it runs.
+pub(crate) fn close_to_update(game: &str) -> String {
+    trf!("Close {game} before updating addons.", game = game)
+}
+
 pub(super) fn install_failure_toast(name: &str, verb: Verb, refused: bool, error: String) -> Notification {
     Notification::error(error).title(verb.failure_title(name, refused))
 }
@@ -27,6 +32,13 @@ struct Finished<'a> {
     in_batch: bool,
 }
 
+/// A download link without its query, which holds a signed link's expiry and signature.
+pub(super) fn link_path(url: &str) -> &str {
+    url.split_once('?').map_or(url, |(path, _)| path)
+}
+
+/// Whether the catalog still lists `requested` as it was asked for. A signed link that was signed again since
+/// counts as the same.
 pub(super) fn requested_version_available(addon: Option<&Addon>, requested: &catalog::Version) -> bool {
     addon.is_some_and(|addon| {
         addon.listed().iter().any(|version| {
@@ -34,7 +46,7 @@ pub(super) fn requested_version_available(addon: Option<&Addon>, requested: &cat
                 && version.accepts(&current_version())
                 && version.sha256 == requested.sha256
                 && version.size == requested.size
-                && version.url == requested.url
+                && link_path(&version.url) == link_path(&requested.url)
         })
     })
 }
@@ -83,7 +95,7 @@ impl Browser {
     }
 
     /// True when a job was queued or an existing pending job will handle it.
-    pub(super) fn enqueue<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) -> bool {
+    pub(crate) fn enqueue<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) -> bool {
         let (b, needs) = host.split();
         if needs.locked {
             return false;
@@ -97,6 +109,12 @@ impl Browser {
         if needs.building.is_some_and(|busy| busy.holds(id)) {
             b.toasts
                 .push(Notification::warning(crate::features::update::BUILDING));
+            return false;
+        }
+        if let Some(game) = needs.playing_in_place
+            && installed_version(needs.library, id).is_some()
+        {
+            b.toasts.push(Notification::warning(close_to_update(game)));
             return false;
         }
         if let Some(existing) = b.queue.jobs().iter().find(|job| {
@@ -206,13 +224,14 @@ impl Browser {
                 addon.id,
                 version.version,
                 format::size(version.size),
-                version.url
+                link_path(&version.url)
             ),
         );
         let pending =
             catalog::pending::Pending::begin(needs.store, &addon.id, &version.version, from.as_ref());
         let store = needs.store.clone();
         let catalog_now = b.addons.clone();
+        let shelf = swofty_core::games::def(b.game).addons;
         let started = Instant::now();
         let tracked = job.clone();
         cx.spawn(async move |this, cx| {
@@ -220,9 +239,18 @@ impl Browser {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    catalog::requires::install_in_profile(&store, &catalog_now, &target, &v, &profile, &|e| {
-                        job.track(&target.id, e)
-                    })
+                    let track = |e: catalog::requires::Event<'_>| job.track(&target.id, e);
+                    match shelf {
+                        Some(shelf) => shelf.install_listed(&store.root, &target, &v, &track),
+                        None => catalog::requires::install_in_profile(
+                            &store,
+                            &catalog_now,
+                            &target,
+                            &v,
+                            &profile,
+                            &track,
+                        ),
+                    }
                 })
                 .await;
             this.update(cx, |host, cx| {

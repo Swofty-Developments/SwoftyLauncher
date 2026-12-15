@@ -5,92 +5,18 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable, Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::online::multiplayer::types::{
-    MemberState, Phase, Problem, RoomContent, RoomSummary, SessionState,
-};
+use swofty_core::online::multiplayer::types::{MemberState, Phase, Problem, RoomContent, SessionState};
 use swofty_i18n::{tr, trf};
 
+use super::career::{career_member_word, is_career};
 use super::model::*;
-use crate::shell::Shell;
+use crate::features::social::people::Person;
+use crate::shell::{Page, Shell};
 use crate::ui::tag;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 
 impl Shell {
-    pub(super) fn room_view(&mut self, room: &RoomSummary, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.room_enabled_addons();
-        let view = view_addons(room, &on, self.rooms.lobby.print.as_ref());
-        let subtitle = room_meta(room);
-        let actions = h_flex().gap(px(8.)).items_center().child(
-            Button::new("mp-view-back")
-                .outline()
-                .icon(IconName::ArrowLeft)
-                .label(tr("Back to rooms"))
-                .on_click(cx.listener(|this, _, _, cx| this.room_close_view(cx))),
-        );
-        let summary = view.summary;
-        let rows: Vec<AnyElement> = view
-            .rows
-            .into_iter()
-            .enumerate()
-            .map(|(i, row)| {
-                let (icon, tone) = match row.mark {
-                    Mark::Have => (IconName::Check, p.success),
-                    Mark::Installs => (IconName::Download, p.text_muted),
-                    Mark::Lacks => (IconName::X, p.error),
-                };
-                h_flex()
-                    .px(px(16.))
-                    .py(px(10.))
-                    .gap(px(12.))
-                    .items_center()
-                    .when(i > 0, |d| d.border_t_1().border_color(p.border_variant))
-                    .child(Icon::new(icon).size(px(16.)).text_color(tone))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(14.))
-                            .child(row.name),
-                    )
-                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(row.note))
-                    .into_any_element()
-            })
-            .collect();
-        let ad = self.page_ad(false, self.layout.content_width - 2. * GUTTER, p);
-        v_flex()
-            .size_full()
-            .child(self.header(room.name.clone(), subtitle, actions, p))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .scroll_y("mp-room-view")
-                    .px(px(GUTTER))
-                    .pt(px(4.))
-                    .pb(px(24.))
-                    .gap(px(16.))
-                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(summary))
-                    .child(div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
-                        "Press Play {host}'s Lobby in the bar below to start F1 25 in this room.",
-                        host = room.host.name
-                    )))
-                    .when(!rows.is_empty(), |d| {
-                        d.child(
-                            v_flex()
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(p.border)
-                                .overflow_hidden()
-                                .children(rows),
-                        )
-                    })
-                    .children(ad),
-            )
-            .into_any_element()
-    }
-
     pub(super) fn status_card(
         &self,
         st: &Status,
@@ -261,12 +187,14 @@ impl Shell {
         }
     }
 
-    /// The host's button that hides the room from the list while they race, and shows it again after.
+    /// The host's button that hides the room from the list while they race, and shows it again after. A career
+    /// room has no races to mark.
     pub(super) fn race_button(&self, state: &SessionState, cx: &mut Context<Self>) -> Option<Button> {
         let over = state.phase.is_over();
         let shown = state.host
             && !over
             && !self.rooms.leaving
+            && !is_career(state)
             && matches!(state.phase, Phase::InLobby | Phase::Racing);
         shown.then(|| {
             let started = state.room.as_ref().is_some_and(|r| r.started);
@@ -299,22 +227,30 @@ impl Shell {
         let closed = super::tracker::shows_closed(state, StepCard::of(state, m.leaving).as_ref());
         let listed = super::tracker::shows_players(state);
         let room = state.room.clone();
+        let home = self.room_home().unwrap_or(Page::Multiplayer);
         let title = room
             .as_ref()
-            .map_or_else(|| "Multiplayer".to_owned(), |r| r.name.clone());
+            .map_or_else(|| home.sub_label().to_owned(), |r| r.name.clone());
         let subtitle = match room.as_ref() {
             _ if closed => closed_subtitle(room.is_some(), state.host).to_owned(),
             None => tr("Setting up the room\u{2026}").to_owned(),
             Some(r) => {
-                let mut parts = vec![
-                    trf!("{count} in the lobby", count = joined(state)),
-                    trf!(
-                        "{joined}/{max} players",
-                        joined = state.members.len(),
-                        max = r.max_members
-                    ),
-                    if r.public { tr("Listed") } else { tr("Private") }.to_owned(),
-                ];
+                let mut parts = Vec::new();
+                if r.is_career() {
+                    parts.push(tr("Two Player Career").to_owned());
+                }
+                // Nobody is in a career that the host hasn't created yet.
+                match (r.is_career(), r.career_id.is_some()) {
+                    (true, true) => parts.push(trf!("{count} in the career", count = joined(state))),
+                    (true, false) => {}
+                    (false, _) => parts.push(trf!("{count} in the lobby", count = joined(state))),
+                }
+                parts.push(trf!(
+                    "{joined}/{max} players",
+                    joined = state.members.len(),
+                    max = r.max_members
+                ));
+                parts.push(if r.public { tr("Listed") } else { tr("Private") }.to_owned());
                 if state.host {
                     parts.push(tr("You're the host").into());
                 }
@@ -322,9 +258,17 @@ impl Shell {
             }
         };
         let code = room.as_ref().filter(|_| !over).map(|r| r.code.clone());
+        let wide = crate::features::social::room_chat::fits_column(self.layout.content_width);
+        let in_room: Vec<&str> = state.members.iter().map(|m| m.id.as_str()).collect();
+        let invite = code
+            .clone()
+            .filter(|_| self.account.session.is_some() || crate::features::social::mock())
+            .map(|code| self.invite_button(code, &in_room, p, cx));
         let actions = h_flex()
             .gap(px(8.))
             .items_center()
+            .children(invite)
+            .children(self.room_chat_toggle(cx))
             .when_some(code, |d, code| {
                 let copy = code.clone();
                 d.child(
@@ -361,7 +305,7 @@ impl Shell {
                     .label(if m.leaving {
                         tr("Leaving…")
                     } else if over {
-                        tr("Back to rooms")
+                        back_word(home)
                     } else {
                         tr("Leave")
                     })
@@ -370,11 +314,17 @@ impl Shell {
             );
         let st = room_status(state);
         let status = self.status_card(&st, state, &subtitle, p, cx);
+        let career = self.room_career_card(state, p);
+        // A career room, and whether it has its career yet.
+        let career_room = room
+            .as_ref()
+            .filter(|r| r.is_career())
+            .map(|r| r.career_id.is_some());
         let players: Vec<AnyElement> = state
             .members
             .iter()
             .enumerate()
-            .map(|(i, member)| self.member_row(member, &state.content, i == 0, p))
+            .map(|(i, member)| self.member_row(member, &state.content, career_room, i == 0, p, cx))
             .collect();
         let cars = content_check(state).filter(|_| listed).map(|(owns, text)| {
             v_flex()
@@ -413,47 +363,71 @@ impl Shell {
                         .child(div().text_size(px(13.)).text_color(p.text_muted).child(text)),
                 )
         });
-        let ad = self.page_ad(false, self.layout.content_width - 2. * GUTTER, p);
+        let chat_w = self.room_chat_column_width();
+        let ad = self.page_ad(false, self.layout.content_width - 2. * GUTTER - chat_w, p);
+        let chat = self.room_chat_rail(p, cx).map(|(panel, _)| panel);
+        let drawer = !wide;
+        let main =
+            v_flex()
+                .flex_1()
+                .min_h_0()
+                .scroll_y("mp-room")
+                .px(px(GUTTER))
+                .pt(px(4.))
+                .pb(px(24.))
+                .gap(px(24.))
+                .children(status)
+                .children(career)
+                .children(cars)
+                .when(listed, |d| {
+                    d.child(
+                        v_flex()
+                            .gap(px(8.))
+                            .child(self.section_head(
+                                trf!("PLAYERS \u{00b7} {count}", count = state.members.len()),
+                                p,
+                            ))
+                            .child(if players.is_empty() {
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(p.text_muted)
+                                    .child(tr("Nobody is here yet."))
+                                    .into_any_element()
+                            } else {
+                                v_flex()
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .overflow_hidden()
+                                    .children(players)
+                                    .into_any_element()
+                            }),
+                    )
+                })
+                .children(ad);
         v_flex()
             .size_full()
             .child(self.header(title, subtitle, actions, p))
             .child(
-                v_flex()
+                h_flex()
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .scroll_y("mp-room")
-                    .px(px(GUTTER))
-                    .pt(px(4.))
-                    .pb(px(24.))
-                    .gap(px(24.))
-                    .children(status)
-                    .children(cars)
-                    .when(listed, |d| {
-                        d.child(
-                            v_flex()
-                                .gap(px(8.))
-                                .child(self.section_head(
-                                    trf!("PLAYERS \u{00b7} {count}", count = state.members.len()),
-                                    p,
-                                ))
-                                .child(if players.is_empty() {
-                                    div()
-                                        .text_size(px(13.))
-                                        .text_color(p.text_muted)
-                                        .child(tr("Nobody is here yet."))
-                                        .into_any_element()
-                                } else {
-                                    v_flex()
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(p.border)
-                                        .overflow_hidden()
-                                        .children(players)
-                                        .into_any_element()
-                                }),
-                        )
-                    })
-                    .children(ad),
+                    .items_start()
+                    .child(main.h_full())
+                    .children(chat.map(|chat| {
+                        match drawer {
+                            false => chat.into_any_element(),
+                            true => div()
+                                .absolute()
+                                .top_0()
+                                .right_0()
+                                .bottom_0()
+                                .shadow_lg()
+                                .child(chat)
+                                .into_any_element(),
+                        }
+                    })),
             )
             .into_any_element()
     }
@@ -462,31 +436,74 @@ impl Shell {
         &self,
         m: &MemberState,
         content: &RoomContent,
+        career: Option<bool>,
         first: bool,
         p: Palette,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (word, tone) = content_word(content, m).unwrap_or_else(|| member_word(m));
+        let (word, tone) = content_word(content, m).unwrap_or_else(|| {
+            let (word, tone) = member_word(m);
+            let career = career.and_then(|created| career_member_word(m, created));
+            (career.unwrap_or(word), tone)
+        });
+        let who = Person::from(m);
+        let open = (!m.me).then(|| m.id.clone());
+        let add = (!m.me && !self.person_friend(&who)).then(|| {
+            let user = m.id.clone();
+            let requested = self.social.invites.requested(&m.id);
+            div()
+                .when(!requested, |d| {
+                    d.invisible().group_hover("room-member", |s| s.visible())
+                })
+                .child(
+                    Button::new(SharedString::from(format!("mp-member-add-{}", m.id)))
+                        .outline()
+                        .xsmall()
+                        .icon(if requested {
+                            IconName::Check
+                        } else {
+                            IconName::UserPlus
+                        })
+                        .label(if requested {
+                            tr("Requested")
+                        } else {
+                            tr("Add friend")
+                        })
+                        .disabled(requested)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.person_act(
+                                user.clone(),
+                                crate::features::social::profile::PersonAction::Add,
+                                cx,
+                            );
+                        })),
+                )
+        });
         h_flex()
+            .id(SharedString::from(format!("mp-member-{}", m.id)))
+            .group("room-member")
             .px(px(16.))
             .py(px(12.))
             .gap(px(12.))
+            .cursor_pointer()
+            .hover(|s| s.bg(p.hover))
+            .on_click(cx.listener(move |this, _, _, cx| this.open_profile(open.clone(), cx)))
             .when(!first, |d| d.border_t_1().border_color(p.border_variant))
-            .child(self.face(&m.name, m.avatar.as_deref(), 32., p))
+            .child(self.person_avatar("mp-member", &who, 32., p, cx))
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
                     .gap(px(8.))
                     .child(
-                        div()
-                            .text_size(px(14.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate()
-                            .child(m.name.clone()),
+                        self.person_name("mp-member", &who, (14., p.text), p, cx)
+                            .font_weight(FontWeight::MEDIUM),
                     )
                     .when(m.host, |d| d.child(tag("Host", p)))
                     .when(m.me, |d| d.child(tag("You", p))),
             )
+            .children(add)
             .children(round_trip_ms(m).map(|ms| {
                 div()
                     .text_size(px(13.))

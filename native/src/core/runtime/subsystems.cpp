@@ -4,6 +4,7 @@
 #include "core/diagnostics/crash/crash.hpp"
 #include "core/diagnostics/perf.hpp"
 #include "core/frontend/view_state.hpp"
+#include "core/render/d3d12_hooks.hpp"
 #include "core/runtime/lifecycle.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/runtime/settings.hpp"
@@ -21,9 +22,14 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"settings", Start::attach, attach_settings},
     {"perf", Start::attach, perf::attach},
     {"team logo slices ahead of the database load", Start::attach, swofty_core::apply::content::encode_logos_ahead},
+    {"capacity: pit lane hooks", Start::code_first, pit_lane_capacity_setup},
+    {"capacity relocations", Start::code_first, capacity_setup},
     {"crash: Ne_ReportMemoryError hook", Start::attach_code, crash_game_hooks},
+    {"capacity: pit stream trace", Start::commit_code, pit_stream_trace_setup},
     {"popup: message system hook", Start::commit_code, popup_setup},
     {"mfd: development switch", Start::commit_code, mfd_setup},
+    {"mfd: addon rows", Start::commit_code, mfd_rows_setup},
+    {"osd editor: view model hooks", Start::commit_code, osd_editor_setup},
     {"view state hooks", Start::commit_code, frontend::view::setup},
     {"assets", Start::ready, assets_setup},
     {"resources", Start::ready, resources_setup},
@@ -34,7 +40,9 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"events", Start::ready, events_setup},
     {"hud", Start::ready, hud_setup},
     {"focus", Start::ready, focus_setup},
+    {"osd editor", Start::ready, osd_editor_start},
     {"hud arm", Start::ready, hud_arm, Probe::open},
+    {"D3D12 list observer", Start::ready, render::d3d12::list_observer_setup},
     {"postfx", Start::ready, postfx_setup},
     {"grade", Start::ready, grade_setup},
     {"srv clamp", Start::ready, srv_clamp_setup},
@@ -48,6 +56,11 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"session host", Start::ready, session_host_ready},
     {"test agent", Start::ready, testagent_setup},
     {"direct start", Start::ready, direct_start_setup},
+    {"session loader probe", Start::ready, session_loader_setup},
+    {"part pool log", Start::ready, part_pool_setup},
+    {"pit probe", Start::ready, pit_probe_setup},
+    {"field census", Start::ready, field_census_setup},
+    {"boot route", Start::ready, boot_route_setup},
     {"load stall", Start::ready, load_stall_setup},
     {"perf sampler", Start::ready, perf::start},
 };

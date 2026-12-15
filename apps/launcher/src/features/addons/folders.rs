@@ -1,22 +1,25 @@
 use super::drag::{Dragged, Dragging};
+use super::select::{Bulk, Ticks};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Prompt, Shell};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::manifest::Category;
 use swofty_core::profile::folders::{Entry, Key};
 use swofty_i18n::{tr, trf, trn};
 
 impl Shell {
-    pub(super) fn toggle_folder(&mut self, key: &Key, window: &mut Window, cx: &mut Context<Self>) {
-        let mut f = self.library.folders.clone();
+    pub(crate) fn toggle_folder(&mut self, key: &Key, window: &mut Window, cx: &mut Context<Self>) {
+        let mut f = self.lib().folders.clone();
         f.set_collapsed(key, !f.is_collapsed(key));
-        match self.store.save_folders(&f) {
-            Ok(()) => self.library.folders = f,
+        match self.game_store().save_folders(&f) {
+            Ok(()) => self.lib_mut().folders = f,
             Err(e) => {
                 crate::app::app_log::action("save folders").failed(&e);
                 window.notify(Notification::error(e.to_string()), cx)
@@ -26,6 +29,7 @@ impl Shell {
     }
 
     pub(super) fn new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let target = self.game_store();
         let prompt = Prompt {
             title: tr("New folder"),
             description: "Drag addons onto the folder to put them in it. Its addons load together, \
@@ -35,11 +39,11 @@ impl Shell {
             placeholder: tr("Folder name"),
             ok: tr("Make folder"),
             browse: None,
-            action: std::rc::Rc::new(|store, name| {
-                let mut f = store.folders();
+            action: std::rc::Rc::new(move |_, name| {
+                let mut f = target.folders();
                 f.check_name(name, None)?;
                 f.create(name);
-                store.save_folders(&f).map_err(|e| e.to_string())?;
+                target.save_folders(&f).map_err(|e| e.to_string())?;
                 Ok(trf!("Made the folder {name}", name = name))
             }),
         };
@@ -48,12 +52,13 @@ impl Shell {
 
     pub(super) fn rename_folder(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let initial = self
-            .library
+            .lib()
             .folders
             .folder(id)
             .map(|f| f.name.clone())
             .unwrap_or_default();
         let id = id.to_owned();
+        let target = self.game_store();
         let prompt = Prompt {
             title: tr("Rename folder"),
             description: tr("Its addons stay where they are.").to_owned(),
@@ -61,11 +66,11 @@ impl Shell {
             placeholder: tr("Folder name"),
             ok: tr("Rename"),
             browse: None,
-            action: std::rc::Rc::new(move |store, name| {
-                let mut f = store.folders();
+            action: std::rc::Rc::new(move |_, name| {
+                let mut f = target.folders();
                 f.check_name(name, Some(&id))?;
                 f.rename(&id, name);
-                store.save_folders(&f).map_err(|e| e.to_string())?;
+                target.save_folders(&f).map_err(|e| e.to_string())?;
                 Ok(trf!("Renamed the folder to {name}", name = name))
             }),
         };
@@ -74,30 +79,33 @@ impl Shell {
 
     /// Removes a folder of the player's own; its addons go back to their own folders.
     pub(super) fn remove_folder(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let mut f = self.library.folders.clone();
+        let mut f = self.lib().folders.clone();
         f.remove(id);
-        if let Err(e) = self.store.save_folders(&f) {
+        if let Err(e) = self.game_store().save_folders(&f) {
             crate::app::app_log::action("save folders").failed(&e);
             window.notify(Notification::error(e.to_string()), cx);
             return;
         }
-        self.reload(cx);
+        self.reload_lib(cx);
     }
 
-    /// A folder's row: click to open or close it, drag it to move its addons.
+    /// A folder's row: click to open or close it, drag it to move its addons. While rows show
+    /// tick boxes, its own box ticks the folder's addons that the search and filters show.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn folder_row(
         &self,
         key: &Key,
         count: usize,
         on: usize,
         open: bool,
+        members: &[String],
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let name = self.library.folders.name(key);
+        let name = self.lib().folders.name(key);
         let vanilla = self.vanilla();
         let filled = self
-            .library
+            .lib()
             .entries
             .iter()
             .any(|e| matches!(e, Entry::Folder(k, m) if k == key && !m.is_empty()));
@@ -116,8 +124,22 @@ impl Shell {
             ),
         };
         let tag = key.text();
-        let actions = own.map(|id| self.folder_actions(id, &tag, cx));
         let toggle = key.clone();
+        let tickable = !vanilla && !members.is_empty();
+        let menu = self.folder_menu(key, own, filled, &tag, cx);
+        let ticking = tickable && self.addons.ticking();
+        let tick = ticking.then(|| {
+            let ids = members.to_vec();
+            div()
+                .id(SharedString::from(format!("folder-tick-{tag}")))
+                .child(super::list::tick_box(self.addons.selection.ticks(members), p))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.addons.selection.toggle_all(&ids);
+                    cx.notify();
+                }))
+        });
+        let ids = tickable.then(|| members.to_vec());
         let row = h_flex()
             .id(SharedString::from(format!("folder-{tag}")))
             .h(px(40.))
@@ -129,13 +151,19 @@ impl Shell {
             .border_color(p.border_variant)
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
-            .child(div().w(px(14.)).flex_shrink_0().when(draggable, |d| {
-                d.child(
-                    Icon::new(IconName::GripVertical)
-                        .size(px(14.))
-                        .text_color(p.text_placeholder),
-                )
-            }))
+            .child(
+                div()
+                    .w(px(14.))
+                    .flex_shrink_0()
+                    .when(draggable && !ticking, |d| {
+                        d.child(
+                            Icon::new(IconName::GripVertical)
+                                .size(px(14.))
+                                .text_color(p.text_placeholder),
+                        )
+                    })
+                    .children(tick),
+            )
             .child(
                 Icon::new(if open {
                     IconName::ChevronDown
@@ -145,19 +173,7 @@ impl Shell {
                 .size(px(14.))
                 .text_color(p.text_placeholder),
             )
-            .child(
-                Icon::new(if open {
-                    IconName::FolderOpen
-                } else {
-                    IconName::Folder
-                })
-                .size(px(16.))
-                .text_color(if *key == Key::BuiltIn {
-                    p.accent
-                } else {
-                    p.text_muted
-                }),
-            )
+            .child(self.folder_mark(key, p))
             .child(
                 h_flex()
                     .flex_1()
@@ -180,8 +196,15 @@ impl Shell {
                             .child(summary),
                     ),
             )
-            .children(actions)
-            .on_click(cx.listener(move |this, _, window, cx| this.toggle_folder(&toggle, window, cx)));
+            .children(menu)
+            .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                if let Some(ids) = ids.as_ref().filter(|_| ev.modifiers().secondary(cx)) {
+                    this.addons.selection.toggle_all(ids);
+                    cx.notify();
+                    return;
+                }
+                this.toggle_folder(&toggle, window, cx)
+            }));
         match draggable {
             true => {
                 let dragged = Dragged {
@@ -197,31 +220,202 @@ impl Shell {
 }
 
 impl Shell {
-    fn folder_actions(&self, id: String, tag: &str, cx: &mut Context<Self>) -> Div {
-        let (rename, remove) = (id.clone(), id);
-        h_flex()
-            .gap(px(2.))
-            .child(
-                Button::new(SharedString::from(format!("folder-rename-{tag}")))
-                    .ghost()
-                    .tap_xs()
-                    .icon(IconName::Pencil)
-                    .tooltip(tr("Rename folder"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.rename_folder(&rename, window, cx)
-                    })),
-            )
-            .child(
-                Button::new(SharedString::from(format!("folder-remove-{tag}")))
-                    .ghost()
-                    .tap_xs()
-                    .icon(IconName::Trash)
-                    .tooltip(tr("Remove folder. Its addons go back to their own folders."))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.remove_folder(&remove, window, cx)
-                    })),
-            )
+    /// A folder's colour dot, or a modpack's icon when it has one.
+    fn folder_mark(&self, key: &Key, p: Palette) -> AnyElement {
+        let icon = match key {
+            Key::Pack(id) => self
+                .lib()
+                .folders
+                .pack(id)
+                .and_then(|pack| self.pack_icon(pack.icon.as_deref())),
+            _ => None,
+        };
+        if let Some(image) = icon {
+            return div()
+                .size(px(18.))
+                .flex_shrink_0()
+                .rounded(px(4.))
+                .overflow_hidden()
+                .child(img(image).size_full())
+                .into_any_element();
+        }
+        let color = key_color(key, p);
+        div()
+            .size(px(18.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(div().size(px(10.)).rounded_full().bg(color))
+            .into_any_element()
+    }
+
+    /// The folder's menu: rename and remove for the player's own folders, remove for a modpack's,
+    /// then the actions on the addons in it.
+    fn folder_menu(
+        &self,
+        key: &Key,
+        own: Option<String>,
+        filled: bool,
+        tag: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let pack = match key {
+            Key::Pack(id) if !self.vanilla() => Some(id.clone()),
+            _ => None,
+        };
+        let bulk = !self.vanilla() && filled;
+        if own.is_none() && pack.is_none() && !bulk {
+            return None;
+        }
+        let key = key.clone();
+        let profile = self.lib().profile.name.clone();
+        let shell = cx.entity().downgrade();
+        Some(
+            Button::new(SharedString::from(format!("folder-menu-{tag}")))
+                .ghost()
+                .tap_sm()
+                .icon(IconName::Ellipsis)
+                .tooltip(tr("Folder actions"))
+                .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                    if let Some(id) = own.clone() {
+                        let (rename, remove) = (shell.clone(), shell.clone());
+                        let other = id.clone();
+                        menu = menu
+                            .item(
+                                PopupMenuItem::new(tr("Rename folder…"))
+                                    .icon(IconName::Pencil)
+                                    .on_click(move |_, window, cx| {
+                                        rename.update(cx, |s, cx| s.rename_folder(&id, window, cx)).ok();
+                                    }),
+                            )
+                            .item(
+                                PopupMenuItem::new(tr("Remove folder"))
+                                    .icon(IconName::FolderMinus)
+                                    .on_click(move |_, window, cx| {
+                                        remove
+                                            .update(cx, |s, cx| s.remove_folder(&other, window, cx))
+                                            .ok();
+                                    }),
+                            );
+                    }
+                    if let Some(id) = pack.clone() {
+                        let remove = shell.clone();
+                        menu = menu.item(
+                            PopupMenuItem::new(tr("Remove modpack folder"))
+                                .icon(IconName::FolderMinus)
+                                .on_click(move |_, _, cx| {
+                                    remove.update(cx, |s, cx| s.remove_modpack(&id, cx)).ok();
+                                }),
+                        );
+                    }
+                    if !bulk {
+                        return menu;
+                    }
+                    if own.is_some() || pack.is_some() {
+                        menu = menu.separator();
+                    }
+                    for (label, action) in [
+                        (tr("Select all addons in folder"), None),
+                        (tr("Turn on all addons in folder"), Some(Bulk::On)),
+                        (tr("Turn off all addons in folder"), Some(Bulk::Off)),
+                        (tr("Uninstall addons in folder…"), Some(Bulk::Uninstall)),
+                    ] {
+                        let (shell, key, profile) = (shell.clone(), key.clone(), profile.clone());
+                        menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                            shell
+                                .update(cx, |this, cx| {
+                                    this.folder_bulk(&key, &profile, action, window, cx)
+                                })
+                                .ok();
+                        }));
+                    }
+                    menu
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn folder_bulk(
+        &mut self,
+        key: &Key,
+        profile: &str,
+        action: Option<Bulk>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lib().profile.name != profile {
+            return;
+        }
+        let Some(ids) = self.lib().entries.iter().find_map(|entry| match entry {
+            Entry::Folder(folder, ids) if folder == key => Some(ids.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        match action {
+            Some(action) => self.bulk_apply_to(action, &ids, window, cx),
+            None => {
+                if self.addons.selection.ticks(&ids) != Ticks::All {
+                    self.addons.selection.toggle_all(&ids);
+                }
+                cx.notify();
+            }
+        }
+    }
+}
+
+/// The colours folders are told apart by; Built In takes the accent.
+const SWATCHES: [u32; 7] = [
+    0x5fb3f9, 0x6bcf86, 0xf2c94c, 0xf27b6b, 0xe58fd0, 0x4fd1c5, 0xf2994a,
+];
+
+/// The colour of a folder's dot, which a category's chip takes too.
+pub(super) fn key_color(key: &Key, p: Palette) -> Hsla {
+    swatch(key).map_or(p.accent, |i| rgb(SWATCHES[i]).into())
+}
+
+/// Which of [`SWATCHES`] a folder takes: categories in their order, the player's folders and
+/// modpacks by their id, and none for Built In.
+pub(super) fn swatch(key: &Key) -> Option<usize> {
+    let n = SWATCHES.len();
+    match key {
+        Key::BuiltIn => None,
+        Key::Category(c) => Some(Category::ALL.iter().position(|x| x == c).unwrap_or(0) % n),
+        Key::Own(id) | Key::Pack(id) => {
+            let hash = id.bytes().fold(0x811c_9dc5_u32, |h, b| {
+                (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+            });
+            Some(hash as usize % n)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SWATCHES, swatch};
+    use swofty_core::manifest::Category;
+    use swofty_core::profile::folders::Key;
+
+    #[test]
+    fn built_in_takes_the_accent_and_categories_their_own_colours() {
+        assert_eq!(swatch(&Key::BuiltIn), None);
+        let first: Vec<_> = Category::ALL
+            .iter()
+            .take(SWATCHES.len())
+            .map(|c| swatch(&Key::Category(*c)))
+            .collect();
+        let mut unique = first.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), first.len());
+    }
+
+    #[test]
+    fn a_folder_keeps_its_colour() {
+        let a = swatch(&Key::Own("road-trip".into()));
+        assert_eq!(a, swatch(&Key::Own("road-trip".into())));
+        assert!(a.is_some_and(|i| i < SWATCHES.len()));
+        assert_eq!(swatch(&Key::Pack("road-trip".into())), a);
     }
 }

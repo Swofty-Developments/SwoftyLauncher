@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstddef>
+#include <vector>
 
 static int failures;
 #define CHECK(c)                                                                                                                 \
@@ -15,11 +16,32 @@ static int failures;
 namespace live = swofty::live;
 
 static int image_getter_calls;
-static const SwoftyLiveImages test_images = {1, nullptr, nullptr, nullptr, nullptr};
+static const SwoftyLiveImages test_images = {1, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 static const SwoftyLiveImages *image_getter()
 {
     ++image_getter_calls;
     return &test_images;
+}
+
+static int weather_getter(SwoftyLiveWeather *out)
+{
+    *out = {SWOFTY_LIVE_WEATHER_HAVE_TRACK_WETNESS, 0, 0.56f};
+    return SWOFTY_ASSET_OK;
+}
+
+static void weather_table_versions()
+{
+    SwoftyLive table{};
+    table.weather = weather_getter;
+    table.version = 7;
+    live::detail::set_table(&table);
+    CHECK(!live::weather());
+    table.version = 8;
+    auto weather = live::weather();
+    CHECK(weather && weather->have == SWOFTY_LIVE_WEATHER_HAVE_TRACK_WETNESS && weather->track_wetness == 0.56f);
+    table.weather = nullptr;
+    CHECK(!live::weather());
+    live::detail::set_table(nullptr);
 }
 
 static void image_table_versions()
@@ -117,8 +139,65 @@ static SwoftyLiveTurn turn(int number, float apex)
     return t;
 }
 
+static void portraits()
+{
+    static_assert(offsetof(SwoftyLive, driver_portrait) == offsetof(SwoftyLive, car_detail) + sizeof(void *));
+    static_assert(offsetof(SwoftyLiveImages, start_portraits) == offsetof(SwoftyLiveImages, clear) + sizeof(void *));
+    static_assert(offsetof(SwoftyLiveImages, image_full) == offsetof(SwoftyLiveImages, start_portraits) + sizeof(void *));
+    CHECK(!live::start_portraits() && !live::driver_portrait(3) && !live::portrait_image("eaid://game_rtt_tex_0012"));
+    swofty::fake::Live fake;
+    fake.add_car(3, 1);
+    fake.add_car(4, 2);
+    fake.set_driver_portrait(3, "eaid://game_rtt_tex_0012");
+    std::vector<uint8_t> pixels(600 * 800 * 4, 7);
+    pixels[5] = 9;
+    fake.set_image("eaid://game_rtt_tex_0012", 600, 800, pixels);
+    fake.install();
+    CHECK(live::start_portraits() && fake.portraits_started());
+    CHECK(live::driver_portrait(3) == std::string("eaid://game_rtt_tex_0012"));
+    CHECK(!live::driver_portrait(4) && !live::driver_portrait(5) && !live::driver_portrait(99));
+    auto image = live::driver_portrait_image(3);
+    CHECK(image && image->width == 600 && image->height == 800 && image->rgba == pixels && image->revision);
+    CHECK(!live::driver_portrait_image(4) && !live::portrait_image("eaid://game_rtt_tex_0013"));
+    uint8_t small[16384];
+    uint32_t w = 0, h = 0;
+    uint64_t r = 0;
+    CHECK(live::images()->image_full("eaid://game_rtt_tex_0012", small, sizeof small, &w, &h, &r) == SWOFTY_ASSET_INVALID &&
+          w == 600 && h == 800);
+    fake.set_table_version(6);
+    CHECK(!live::driver_portrait(3) && live::portrait_image("eaid://game_rtt_tex_0012"));
+    fake.set_table_version(SWOFTY_LIVE_VERSION);
+    fake.set_images_version(1);
+    CHECK(!live::start_portraits() && !live::portrait_image("eaid://game_rtt_tex_0012") && live::driver_portrait(3));
+}
+
+static void wide_grid()
+{
+    swofty::fake::Live fake;
+    std::vector<uint32_t> ids;
+    for (uint32_t v = 0; v < 40; v++) {
+        fake.add_car(v);
+        ids.push_back(39 - v);
+    }
+    fake.set_order(ids);
+    fake.set_player(35);
+    fake.install();
+    CHECK(live::max_cars == SWOFTY_LIVE_CARS);
+    CHECK(live::car(39) && live::car(39)->position == 1);
+    auto o = live::order();
+    CHECK(o.ids.size() == 40 && o.ids.front() == 39 && o.ids.back() == 0 && o.player_rank == 4);
+    CHECK(fake.session().classified == SWOFTY_LIVE_MAX_CARS);
+    fake.set_table_version(9);
+    o = live::order();
+    CHECK(o.ids.size() == SWOFTY_LIVE_MAX_CARS && o.ids.front() == 39 && o.ids.back() == 8);
+    fake.uninstall();
+}
+
 int main()
 {
+    wide_grid();
+    portraits();
+    weather_table_versions();
     image_table_versions();
     tyre_table_versions();
     car_detail_versions();
@@ -141,6 +220,7 @@ int main()
         fake.set_turns({turn(1, 500.f), turn(2, 1200.f)});
         fake.set_badge(1, "ferrari_2026");
         fake.set_driver_name(1, "Charles Leclerc");
+        fake.set_name_code(1, "LEC");
         fake.install();
         (void)b;
 
@@ -158,6 +238,11 @@ int main()
         CHECK(live::track_turns().size() == 2);
         CHECK(live::team_badge(1) == std::string("ferrari_2026") && !live::team_badge(0));
         CHECK(live::driver_name(1) == std::string("Charles Leclerc") && !live::driver_name(0));
+        static_assert(offsetof(SwoftyLive, driver_name_code) == offsetof(SwoftyLive, weather) + sizeof(void *));
+        CHECK(live::name_code(1) == std::string("LEC") && !live::name_code(0) && !live::name_code(40));
+        fake.set_table_version(8);
+        CHECK(!live::name_code(1) && live::driver_name(1));
+        fake.set_table_version(SWOFTY_LIVE_VERSION);
         CHECK(live::team_badge_texture(1) == std::string("#overrides.osd.timing_tower.team_badges_hud.ferrari_2026"));
         fake.set_badge_texture(2, "eaid://ui_package/art/textures/render_badge_ePreLoaded 7");
         CHECK(live::team_badge_texture(2) == std::string("eaid://ui_package/art/textures/render_badge_ePreLoaded 7"));

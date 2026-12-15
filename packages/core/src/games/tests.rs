@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use swofty_addon::game::{F1_25, GameId, OVERCOOKED_2, StoreId, Support};
+use swofty_addon::game::{F1_25, F1_MANAGER_24, GameId, OVERCOOKED_2, StoreId, Support};
 use swofty_addon::manifest::Kind;
 
 use super::detect::{ByStores, Detect, Found, Probe, epic_installs};
@@ -99,6 +99,7 @@ fn probe<'a>(config: &'a Config, steam_roots: &[PathBuf], epic: &[PathBuf]) -> P
         config,
         steam_roots: steam_roots.to_vec(),
         epic_manifests: epic.to_vec(),
+        legendary_installs: Vec::new(),
     }
 }
 
@@ -138,6 +139,7 @@ fn every_game_id_has_one_def_and_round_trips() {
     assert!(by_id("F1 25").is_none());
     assert_eq!(def(GameId::F1_25).info.id, F1_25.id);
     assert_eq!(def(GameId::Overcooked2).info.id, OVERCOOKED_2.id);
+    assert_eq!(def(GameId::F1Manager24).info.id, F1_MANAGER_24.id);
 }
 
 #[test]
@@ -152,6 +154,7 @@ fn f1_25_has_every_capability_it_had() {
             online: true,
             time_trial: true,
             addons: true,
+            levels: false,
         }
     );
     for kind in KINDS {
@@ -160,23 +163,72 @@ fn f1_25_has_every_capability_it_had() {
 }
 
 #[test]
-fn overcooked_2_has_no_capabilities() {
+fn overcooked_2_plays_with_its_own_addon_store_and_core() {
     let d = def(GameId::Overcooked2);
-    assert_eq!(d.info.support, Support::NotYet);
+    assert_eq!(d.info.support, Support::Full);
     assert_eq!(
         d.caps(),
         Capabilities {
-            play: false,
+            play: true,
             build: false,
-            native_core: false,
+            native_core: true,
             online: false,
             time_trial: false,
-            addons: false,
+            addons: true,
+            levels: true,
         }
     );
+    assert!(d.addons.is_some());
+    assert!(def(GameId::F1_25).addons.is_none());
     for kind in KINDS {
         assert!(!d.accepts_kind(kind), "{kind:?}");
     }
+}
+
+#[test]
+fn overcooked_2_is_found_by_its_linux_build() {
+    let t = Tree::new("oc2-linux");
+    let root = t.steam_root(&[]);
+    let dir = t.app(
+        "steam",
+        728_880,
+        "Overcooked! 2",
+        "20236421",
+        &["Overcooked2.x86_64"],
+    );
+    let config = Config::default();
+    assert_eq!(
+        def(GameId::Overcooked2).find(&probe(&config, &[root], &[])),
+        vec![Found {
+            game: GameId::Overcooked2,
+            dir,
+            store: Some(STEAM_OC2),
+            build_id: Some(20_236_421),
+        }]
+    );
+}
+
+#[test]
+fn an_addon_names_its_game_and_is_refused_for_the_other() {
+    let t = Tree::new("addon-game");
+    let manifest = |game: &str| {
+        serde_json::json!({ "id": "a.b", "name": "Hello Kitchen", "compat": { "game": game } }).to_string()
+    };
+    t.file("oc2/swofty.json", &manifest("overcooked_2"));
+    t.file("f1/swofty.json", &manifest("f1_25"));
+    t.file("other/swofty.json", &manifest("some_game"));
+    assert_eq!(addon_game(&t.0.join("oc2")), Some(GameId::Overcooked2));
+    assert_eq!(addon_game(&t.0.join("f1")), Some(GameId::F1_25));
+    assert_eq!(addon_game(&t.0.join("other")), None);
+    assert_eq!(addon_game(&t.0.join("missing")), None);
+    let why = other_game_refusal(&t.0.join("oc2"), GameId::F1_25).unwrap();
+    assert!(
+        why.starts_with("Hello Kitchen is an addon for Overcooked 2, not F1 25"),
+        "{why}"
+    );
+    assert!(other_game_refusal(&t.0.join("oc2"), GameId::Overcooked2).is_none());
+    assert!(other_game_refusal(&t.0.join("f1"), GameId::Overcooked2).is_some());
+    assert!(other_game_refusal(&t.0.join("other"), GameId::F1_25).is_none());
 }
 
 #[test]
@@ -348,7 +400,7 @@ fn epic_items_find_overcooked_2_by_its_exe() {
 }
 
 #[test]
-fn the_stub_writes_nothing() {
+fn detection_writes_nothing() {
     let t = Tree::new("writes");
     let lib = t.0.join("lib2");
     let root = t.steam_root(&[&lib]);
@@ -364,11 +416,8 @@ fn the_stub_writes_nothing() {
 }
 
 #[test]
-fn the_stub_starts_no_process_and_opens_no_connection() {
-    let sources = [
-        ("detect.rs", include_str!("detect.rs")),
-        ("overcooked_2.rs", include_str!("overcooked_2.rs")),
-    ];
+fn detection_starts_no_process_and_opens_no_connection() {
+    let sources = [("detect.rs", include_str!("detect.rs"))];
     let banned = [
         "Command",
         "process::",
@@ -391,4 +440,40 @@ fn the_stub_starts_no_process_and_opens_no_connection() {
             assert!(!text.contains(word), "{file} uses {word}");
         }
     }
+}
+
+#[test]
+fn an_exit_gives_the_session_end_usage_reports() {
+    use crate::session::Ending;
+    let ends = |exit: Exit, stopped: bool| {
+        let end = exit.session_end("Overcooked 2", stopped);
+        (end.end, end.exit_code, end.crash_code)
+    };
+    assert_eq!(ends(Exit::Code(0), false), (Ending::Quit, Some(0), None));
+    assert_eq!(
+        ends(Exit::Code(0xc000_0005), false),
+        (Ending::Crash, Some(0xc000_0005u32 as i32), Some(0xc000_0005))
+    );
+    assert_eq!(ends(Exit::Code(1), false), (Ending::Unknown, Some(1), None));
+    assert_eq!(ends(Exit::Gone, false), (Ending::Unknown, None, None));
+    assert_eq!(ends(Exit::Code(1), true), (Ending::Stopped, Some(1), None));
+    assert_eq!(ends(Exit::Gone, true), (Ending::Stopped, None, None));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_game_that_dies_of_a_crash_signal_crashed_and_one_killed_ended_unknown() {
+    use std::os::unix::process::ExitStatusExt;
+
+    use crate::session::Ending;
+    let signalled = |signal: i32| Exit::Status(std::process::ExitStatus::from_raw(signal));
+    let end = signalled(libc::SIGSEGV).session_end("Overcooked 2", false);
+    assert_eq!(
+        (end.end, end.exit_code, end.crash_code),
+        (Ending::Crash, None, None)
+    );
+    let end = signalled(libc::SIGKILL).session_end("Overcooked 2", false);
+    assert_eq!((end.end, end.exit_code), (Ending::Unknown, None));
+    let end = Exit::Status(std::process::ExitStatus::from_raw(0)).session_end("Overcooked 2", false);
+    assert_eq!((end.end, end.exit_code), (Ending::Quit, Some(0)));
 }

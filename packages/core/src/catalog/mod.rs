@@ -2,13 +2,16 @@
 //! Swofty registry, fetched and saved so the last catalog shows offline, and
 //! downloads checked against the size and SHA-256 the registry lists.
 
+pub(crate) mod delta;
 pub mod media;
+pub mod modpacks;
 pub mod pending;
 pub mod publishers;
 pub mod requires;
 pub mod search;
 pub mod source;
 pub mod stars;
+pub mod withdrawn;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -80,6 +83,16 @@ pub struct Addon {
     pub downloads_30d: u64,
     #[serde(default)]
     pub stars: u64,
+    /// The comments people left on it, replies included. A server that doesn't count them, or a count the
+    /// launcher can't read, reads as none.
+    #[serde(default, deserialize_with = "listed_count", skip_serializing_if = "is_zero")]
+    pub comments: u32,
+    /// An Overcooked 2 addon whose content custom levels use.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub level_content: bool,
+    /// An addon the registry lists only to the accounts that play career rooms, in the room server's list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coop_only: bool,
     #[serde(default)]
     pub trend: Option<Trend>,
     #[serde(default)]
@@ -141,6 +154,9 @@ pub struct Version {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub platforms: Vec<Platform>,
+    /// The version's `swofty.json` says it works in career rooms.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub coop: bool,
 }
 
 /// The platforms the launcher knows; a value it doesn't know, or a list it can't read, is left out.
@@ -153,6 +169,17 @@ fn listed_platforms<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+fn listed_count<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<u32, D::Error> {
+    let raw = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(raw
+        .and_then(|v| v.as_u64())
+        .map_or(0, |n| u32::try_from(n).unwrap_or(u32::MAX)))
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A `requires` list the launcher can't read counts as unlisted, so the
@@ -209,6 +236,13 @@ impl Addon {
         self.offered(launcher)
             .or_else(|| self.newest())
             .is_some_and(|v| v.native)
+    }
+
+    /// Whether the version `launcher` would install, else the newest, says it works in career rooms.
+    pub fn coop(&self, launcher: &semver::Version) -> bool {
+        self.offered(launcher)
+            .or_else(|| self.newest())
+            .is_some_and(|v| v.coop)
     }
 
     /// The category it lists, read as the launcher reads a manifest's: unknown
@@ -309,7 +343,9 @@ pub fn updates<'a>(
 pub fn store_updates(store: &Store, catalog: &[Addon], launcher: &semver::Version) -> Result<Vec<Update>> {
     let addons = store.addons()?;
     let installed = addons.values().filter(|m| {
-        !store.is_builtin(&m.id) && !crate::updates::managed::is_managed(&m.id) && source::takes_updates(m)
+        !store.is_builtin(&m.id)
+            && !crate::updates::managed::is_managed(&m.id)
+            && source::takes_updates(store, m)
     });
     Ok(updates(installed, catalog, launcher))
 }
@@ -354,17 +390,82 @@ struct Catalog {
     addons: Vec<serde_json::Value>,
 }
 
-/// The addons of a catalog. An entry this launcher can't read is left out, so one
-/// malformed addon doesn't hide the others.
+/// The addons of a catalog. An entry or a version this launcher can't read is
+/// left out, so one malformed addon or version doesn't hide the others.
 pub fn parse(text: &str) -> Option<Vec<Addon>> {
+    parse_noting(text, &mut |_| {})
+}
+
+/// [`parse`], naming each entry and version it leaves out to `note`.
+fn parse_noting(text: &str, note: &mut dyn FnMut(&str)) -> Option<Vec<Addon>> {
     let catalog = serde_json::from_str::<Catalog>(text).ok()?;
     Some(
         catalog
             .addons
             .into_iter()
-            .filter_map(|a| serde_json::from_value(a).ok())
+            .filter_map(|entry| {
+                let id = entry
+                    .get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("?")
+                    .to_owned();
+                read_addon(entry, note)
+                    .map_err(|e| note(&format!("left out {id} from the catalog: {e}")))
+                    .ok()
+            })
             .collect(),
     )
+}
+
+/// One addon entry with the versions this launcher can read. Each version it
+/// can't read is left out and named to `note`; the entry fails when the addon
+/// itself can't be read, or when it lists versions and none can be read.
+fn read_addon(
+    mut entry: serde_json::Value,
+    note: &mut dyn FnMut(&str),
+) -> std::result::Result<Addon, String> {
+    let (versions, latest) = match entry.as_object_mut() {
+        Some(fields) => (fields.remove("versions"), fields.remove("latest")),
+        None => (None, None),
+    };
+    let mut addon: Addon = serde_json::from_value(entry).map_err(|e| e.to_string())?;
+    let versions: Vec<serde_json::Value> = match versions {
+        Some(v) => serde_json::from_value(v).map_err(|e| format!("versions: {e}"))?,
+        None => Vec::new(),
+    };
+    let mut left_out = Vec::new();
+    addon.versions = versions
+        .into_iter()
+        .filter_map(|v| read_version(v, &mut left_out))
+        .collect();
+    addon.latest = latest
+        .filter(|v| !v.is_null())
+        .and_then(|v| read_version(v, &mut left_out));
+    for (version, e) in &left_out {
+        note(&format!("left out {} {version} from the catalog: {e}", addon.id));
+    }
+    if !left_out.is_empty() && addon.versions.is_empty() && addon.latest.is_none() {
+        return Err("no version this launcher can read".into());
+    }
+    Ok(addon)
+}
+
+fn read_version(raw: serde_json::Value, left_out: &mut Vec<(String, String)>) -> Option<Version> {
+    let label = raw
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("?")
+        .to_owned();
+    match serde_json::from_value(raw) {
+        Ok(v) => Some(v),
+        Err(e) => {
+            let skipped = (label, e.to_string());
+            if !left_out.contains(&skipped) {
+                left_out.push(skipped);
+            }
+            None
+        }
+    }
 }
 
 pub fn cache_path(root: &Path) -> PathBuf {
@@ -373,15 +474,44 @@ pub fn cache_path(root: &Path) -> PathBuf {
 
 /// When the saved catalog was last fetched.
 pub fn cached_at(root: &Path) -> Option<SystemTime> {
-    std::fs::metadata(cache_path(root))
-        .and_then(|m| m.modified())
-        .ok()
+    Feed::f1_25(root).cached_at()
 }
 
 pub fn cached(root: &Path) -> Option<Vec<Addon>> {
-    std::fs::read_to_string(cache_path(root))
-        .ok()
-        .and_then(|t| parse(&t))
+    Feed::f1_25(root).cached()
+}
+
+/// Where one game's catalog is listed and where the launcher saves it for the next start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Feed {
+    pub url: String,
+    pub cache: PathBuf,
+}
+
+impl Feed {
+    /// F1 25's: every addon `/v1/addons` lists, saved under [`CACHE_DIR`].
+    pub fn f1_25(root: &Path) -> Self {
+        Self {
+            url: catalog_url(),
+            cache: cache_path(root),
+        }
+    }
+
+    /// The addons the registry lists for the game `game`, saved at `cache`.
+    pub fn game(game: &str, cache: PathBuf) -> Self {
+        Self {
+            url: format!("{}?game={game}", catalog_url()),
+            cache,
+        }
+    }
+
+    pub fn cached(&self) -> Option<Vec<Addon>> {
+        std::fs::read_to_string(&self.cache).ok().and_then(|t| parse(&t))
+    }
+
+    pub fn cached_at(&self) -> Option<SystemTime> {
+        std::fs::metadata(&self.cache).and_then(|m| m.modified()).ok()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -403,14 +533,45 @@ pub(crate) fn agent_name() -> &'static str {
 }
 
 fn get(url: &str, timeout: Duration) -> std::result::Result<ureq::Body, Trouble> {
-    let request = ureq::get(url)
-        .header("User-Agent", agent_name())
+    get_as(url, timeout, None)
+}
+
+/// [`get`] with the signed-in `token`, sent only where a token may go
+/// ([`crate::online::server::http::bearer_allowed`]).
+fn get_as(url: &str, timeout: Duration, token: Option<&str>) -> std::result::Result<ureq::Body, Trouble> {
+    answer(url, catalog_request(url, timeout, token))
+}
+
+fn catalog_request(
+    url: &str,
+    timeout: Duration,
+    token: Option<&str>,
+) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
+    let mut request = ureq::get(url).header("User-Agent", agent_name());
+    if let Some(token) = token.filter(|_| crate::online::server::http::bearer_allowed(url)) {
+        request = request.header("Authorization", &format!("Bearer {token}"));
+    }
+    request
         .config()
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(15)))
         .http_status_as_error(false)
-        .build();
-    answer(url, request)
+        .build()
+}
+
+// A room can need an addon just as the registry restarts. Retry only the
+// read of its metadata, leaving downloads and permanent failures alone.
+fn addon_details(url: &str, token: Option<&str>) -> std::result::Result<ureq::Body, Trouble> {
+    let request = || catalog_request(url, TIMEOUT, token);
+    let response = request()
+        .call()
+        .map_err(|e| Trouble::Offline(format!("{url}: {e}")))?;
+    if matches!(response.status().as_u16(), 502..=504) {
+        drop(response);
+        std::thread::sleep(Duration::from_secs(1));
+        return answer(url, request());
+    }
+    checked_body(url, response)
 }
 
 fn answer(
@@ -420,6 +581,13 @@ fn answer(
     let response = request
         .call()
         .map_err(|e| Trouble::Offline(format!("{url}: {e}")))?;
+    checked_body(url, response)
+}
+
+fn checked_body(
+    url: &str,
+    response: ureq::http::Response<ureq::Body>,
+) -> std::result::Result<ureq::Body, Trouble> {
     let status = response.status().as_u16();
     if status >= 400 {
         return Err(Trouble::Failed(format!("{url}: HTTP {status}")));
@@ -436,8 +604,13 @@ struct Waits {
 }
 
 impl Waits {
+    #[cfg(test)]
     fn catalog(root: &Path) -> Self {
-        let saved = std::fs::metadata(cache_path(root)).map_or(0, |m| m.len());
+        Self::saved_at(&cache_path(root))
+    }
+
+    fn saved_at(cache: &Path) -> Self {
+        let saved = std::fs::metadata(cache).map_or(0, |m| m.len());
         Self {
             connect: Duration::from_secs(15),
             response: Duration::from_secs(30),
@@ -476,20 +649,30 @@ fn read_catalog(url: &str, waits: Waits) -> std::result::Result<String, Trouble>
 /// The catalog from the registry, saved for the next start. A fetch that
 /// can't reach the registry is tried once more.
 pub fn fetch(root: &Path) -> std::result::Result<Vec<Addon>, Trouble> {
-    fetch_from(root, &catalog_url(), Waits::catalog(root))
+    fetch_feed(root, &Feed::f1_25(root))
 }
 
+/// [`fetch`] for one game's [`Feed`], with the registry log under `root`.
+pub fn fetch_feed(root: &Path, feed: &Feed) -> std::result::Result<Vec<Addon>, Trouble> {
+    fetch_into(root, &feed.url, &feed.cache, Waits::saved_at(&feed.cache))
+}
+
+#[cfg(test)]
 fn fetch_from(root: &Path, url: &str, waits: Waits) -> std::result::Result<Vec<Addon>, Trouble> {
+    fetch_into(root, url, &cache_path(root), waits)
+}
+
+fn fetch_into(root: &Path, url: &str, path: &Path, waits: Waits) -> std::result::Result<Vec<Addon>, Trouble> {
     let text = match read_catalog(url, waits) {
         Err(Trouble::Offline(_)) => read_catalog(url, waits)?,
         read => read?,
     };
-    let addons = parse(&text).ok_or_else(|| Trouble::Failed(format!("{url}: not an addon catalog")))?;
-    let path = cache_path(root);
+    let addons = parse_noting(&text, &mut |line| log(root, line))
+        .ok_or_else(|| Trouble::Failed(format!("{url}: not an addon catalog")))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    if let Err(e) = std::fs::write(&path, text) {
+    if let Err(e) = std::fs::write(path, text) {
         eprintln!("swofty-core: could not save the addon catalog: {e}");
     }
     Ok(addons)
@@ -498,27 +681,46 @@ fn fetch_from(root: &Path, url: &str, waits: Waits) -> std::result::Result<Vec<A
 /// How far an install has got.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
+    /// Checking which files changed before an incremental update.
+    Checking,
+    /// An incremental update will download `download` bytes instead of `full` bytes.
+    Delta {
+        download: u64,
+        full: u64,
+    },
     Downloading(u64),
     Verifying,
     Installing,
 }
 
-/// One addon with every version and its 30-day trend.
-pub fn fetch_one(id: &str) -> std::result::Result<Addon, Trouble> {
+/// One addon with every version it can read and its 30-day trend.
+pub fn fetch_one(root: &Path, id: &str) -> std::result::Result<Addon, Trouble> {
+    fetch_one_as(root, id, None)
+}
+
+/// [`fetch_one`] asked as the signed-in `token`, for an addon the registry shows only to some accounts.
+pub fn fetch_one_as(root: &Path, id: &str, token: Option<&str>) -> std::result::Result<Addon, Trouble> {
     let url = format!("{}/v1/addons/{id}", base_url());
-    let text = get(&url, TIMEOUT)?
+    let text = addon_details(&url, token)?
         .with_config()
         .limit(CATALOG_LIMIT)
         .read_to_string()
         .map_err(|e| Trouble::Failed(format!("{url}: {e}")))?;
-    serde_json::from_str(&text).map_err(|e| Trouble::Failed(format!("{url}: {e}")))
+    let entry = serde_json::from_str(&text).map_err(|e| Trouble::Failed(format!("{url}: {e}")))?;
+    read_addon(entry, &mut |line| log(root, line)).map_err(|e| Trouble::Failed(format!("{url}: {e}")))
 }
 
-pub fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+/// The bytes at `url`, at most `limit` of them, asked as the signed-in `token`: an addon's icon the registry
+/// shows only to some accounts.
+pub fn fetch_bytes_as(url: &str, token: Option<&str>, limit: u64) -> std::result::Result<Vec<u8>, Trouble> {
+    get_as(url, TIMEOUT, token)?
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(|e| Trouble::Failed(format!("{url}: {e}")))
 }
+
+pub use crate::time::now_secs;
 
 /// `secs` since the Unix epoch as `2026-10-23T01:02:03Z`.
 pub fn iso(secs: i64) -> String {
@@ -591,16 +793,20 @@ pub fn log(root: &Path, line: &str) {
 }
 
 pub fn verify(v: &Version, len: u64, sha256: &str) -> Result<()> {
-    if len != v.size {
+    verify_listed("the registry", v.size, &v.sha256, len, sha256)
+}
+
+/// Checks a download of `len` bytes with the SHA-256 `sha256` against the `size` and `listed` SHA-256 that
+/// `lister` lists for it.
+pub fn verify_listed(lister: &str, size: u64, listed: &str, len: u64, sha256: &str) -> Result<()> {
+    if len != size {
         return Err(Error::Other(format!(
-            "downloaded {len} bytes, the registry lists {}",
-            v.size
+            "downloaded {len} bytes, {lister} lists {size}"
         )));
     }
-    if !sha256.eq_ignore_ascii_case(v.sha256.trim()) {
+    if !sha256.eq_ignore_ascii_case(listed.trim()) {
         return Err(Error::Other(format!(
-            "the download's SHA-256 is {sha256}, the registry lists {}",
-            v.sha256
+            "the download's SHA-256 is {sha256}, {lister} lists {listed}"
         )));
     }
     Ok(())
@@ -658,14 +864,57 @@ pub fn body_timeout(size: u64) -> Duration {
 /// file, and checks its size and SHA-256. The body streams to disk, and a
 /// download the connection breaks off resumes from the bytes it has.
 pub fn download(v: &Version, to: &Path, progress: &dyn Fn(Stage)) -> Result<()> {
+    let (len, digest) = fetch_version(v, to, None, progress)?;
+    progress(Stage::Verifying);
+    verify(v, len, &digest)
+}
+
+/// [`download`] that keeps a partial file at `to` when it breaks off and
+/// carries on from it the next time, with the transfer's lines in the
+/// registry log under `root`. A file that fails its check is deleted, and one
+/// that was resumed is downloaded again from the start.
+pub(crate) fn download_resumable(
+    v: &Version,
+    to: &Path,
+    root: &Path,
+    progress: &dyn Fn(Stage),
+) -> Result<()> {
+    let resumed = to.exists();
+    let (len, digest) = fetch_version(v, to, Some(root), progress)?;
+    progress(Stage::Verifying);
+    let Err(e) = verify(v, len, &digest) else {
+        return Ok(());
+    };
+    transfer::discard(to);
+    if !resumed {
+        return Err(e);
+    }
+    log(
+        root,
+        &format!("download: the resumed file failed its check ({e}); starting over"),
+    );
+    let (len, digest) = fetch_version(v, to, Some(root), progress)?;
+    progress(Stage::Verifying);
+    verify(v, len, &digest).inspect_err(|_| transfer::discard(to))
+}
+
+fn fetch_version(
+    v: &Version,
+    to: &Path,
+    root: Option<&Path>,
+    progress: &dyn Fn(Stage),
+) -> Result<(u64, String)> {
     within_limit(v)?;
     let url = &v.url;
     let too_long = || format!("larger than the {} bytes the registry lists", v.size);
+    let log_to = root.map(|r| move |line: &str| log(r, line));
     let fetch = transfer::Fetch {
         url,
         size: v.size,
         lister: "the registry",
         too_long: &too_long,
+        resume: root.map(|_| v.sha256.as_str()),
+        log: log_to.as_ref().map(|l| l as &dyn Fn(&str)),
     };
     let mut open = |from: u64| {
         let request = || {
@@ -689,6 +938,9 @@ pub fn download(v: &Version, to: &Path, progress: &dyn Fn(Stage)) -> Result<()> 
         let (result, attempts) = transfer::send(request);
         let response = result.map_err(transfer::Opening::Call)?;
         let status = response.status().as_u16();
+        if status == 416 && from > 0 {
+            return Err(transfer::Opening::Unsatisfiable);
+        }
         if status >= 400 {
             return Err(transfer::Opening::Refused(Error::Other(format!(
                 "{url}: HTTP {status}{}",
@@ -697,9 +949,7 @@ pub fn download(v: &Version, to: &Path, progress: &dyn Fn(Stage)) -> Result<()> 
         }
         Ok(response)
     };
-    let (len, digest) = transfer::fetch(&fetch, to, &mut open, &|n| progress(Stage::Downloading(n)))?;
-    progress(Stage::Verifying);
-    verify(v, len, &digest)
+    transfer::fetch(&fetch, to, &mut open, &|n| progress(Stage::Downloading(n)))
 }
 
 fn downloads_dir(store: &Store) -> Result<PathBuf> {
@@ -748,7 +998,7 @@ fn ensure_dir(root: &Path, dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
-fn file_name(addon: &Addon, v: &Version) -> String {
+pub(crate) fn file_name(addon: &Addon, v: &Version) -> String {
     let safe: String = addon
         .id
         .chars()
@@ -784,6 +1034,124 @@ mod tests {
         let ids: Vec<String> = parse(&text).unwrap().into_iter().map(|a| a.id).collect();
         assert_eq!(ids, ["a.good"]);
         assert!(parse("{\"not\": 1}").is_none());
+    }
+
+    fn listed_version(v: &str, launcher: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "version": v, "launcher": launcher, "game": "f1_25", "size": 1, "sha256": "00",
+            "url": format!("http://x/{v}.zip"), "published_at": "2026-11-22T00:00:00Z",
+            "changelog": "", "native": false, "yanked": false, "status": "approved"
+        })
+    }
+
+    fn listed_addon(
+        id: &str,
+        latest: serde_json::Value,
+        versions: Vec<serde_json::Value>,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "id": id, "name": id, "author": "a", "summary": "", "description": "",
+            "downloads": 4045, "latest": latest, "versions": versions
+        })
+    }
+
+    fn parse_with_notes(text: &str) -> (Vec<Addon>, Vec<String>) {
+        let mut notes = Vec::new();
+        let addons = parse_noting(text, &mut |line| notes.push(line.to_owned())).unwrap();
+        (addons, notes)
+    }
+
+    #[test]
+    fn a_version_this_launcher_cannot_read_leaves_the_rest_of_the_addon() {
+        let good = listed_version("1.0.7", serde_json::json!(">=1.10.0"));
+        let text = serde_json::json!({ "addons": [
+            listed_addon("tom.bmw-2026-testing", good.clone(), vec![
+                good,
+                listed_version("1.0.6", serde_json::json!("Any version")),
+            ]),
+            listed_addon("a.other", listed_version("2.0.0", serde_json::Value::Null), vec![
+                listed_version("2.0.0", serde_json::Value::Null),
+            ]),
+        ] })
+        .to_string();
+        let (addons, notes) = parse_with_notes(&text);
+        let ids: Vec<&str> = addons.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["tom.bmw-2026-testing", "a.other"]);
+        let tom = &addons[0];
+        let versions: Vec<String> = tom.versions.iter().map(|v| v.version.to_string()).collect();
+        assert_eq!(versions, ["1.0.7"]);
+        assert_eq!(tom.latest.as_ref().unwrap().version, launcher("1.0.7"));
+        assert_eq!(
+            tom.offered(&launcher("1.10.26")).unwrap().version,
+            launcher("1.0.7")
+        );
+        assert_eq!(tom.downloads, 4045);
+        assert_eq!(
+            notes,
+            ["left out tom.bmw-2026-testing 1.0.6 from the catalog: \
+              unexpected character 'A' while parsing major version number"]
+        );
+        assert_eq!(parse(&text).unwrap(), addons);
+    }
+
+    #[test]
+    fn an_unreadable_latest_leaves_the_older_versions() {
+        let bad = listed_version("2.0.0", serde_json::json!("latest"));
+        let text = serde_json::json!({ "addons": [listed_addon("a.b", bad.clone(), vec![
+            bad,
+            listed_version("1.0.0", serde_json::json!(">=1.0.0")),
+        ])] })
+        .to_string();
+        let (addons, notes) = parse_with_notes(&text);
+        assert!(addons[0].latest.is_none());
+        assert_eq!(
+            addons[0].offered(&launcher("1.10.26")).unwrap().version,
+            launcher("1.0.0")
+        );
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(
+            notes[0].starts_with("left out a.b 2.0.0 from the catalog: "),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn an_addon_with_no_version_this_launcher_can_read_is_left_out() {
+        let bad = listed_version("1.0.0", serde_json::json!("Any version"));
+        let text = serde_json::json!({ "addons": [
+            listed_addon("a.none", bad.clone(), vec![bad]),
+            serde_json::json!({ "id": "a.empty", "name": "E" }),
+        ] })
+        .to_string();
+        let (addons, notes) = parse_with_notes(&text);
+        let ids: Vec<&str> = addons.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["a.empty"]);
+        assert_eq!(
+            notes.last().map(String::as_str),
+            Some("left out a.none from the catalog: no version this launcher can read")
+        );
+    }
+
+    #[test]
+    fn the_registry_log_names_a_version_left_out_of_the_fetched_catalog() {
+        let good = listed_version("1.0.7", serde_json::json!(">=1.10.0"));
+        let body = serde_json::json!({ "addons": [listed_addon("tom.bmw-2026-testing", good.clone(), vec![
+            good,
+            listed_version("1.0.6", serde_json::json!("Any version")),
+        ])] })
+        .to_string();
+        let registry = serve(vec![ok(body.as_bytes(), true)]);
+        let dir = scratch("left-out");
+        let url = format!("{}/v1/addons", registry.url);
+        let addons = fetch_from(&dir, &url, waits(5_000, 5_000)).unwrap();
+        assert_eq!(addons[0].versions.len(), 1);
+        let log = std::fs::read_to_string(dir.join(LOG_FILE)).unwrap();
+        assert!(
+            log.contains("left out tom.bmw-2026-testing 1.0.6 from the catalog"),
+            "{log}"
+        );
+        assert_eq!(cached(&dir).unwrap(), addons);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -834,6 +1202,7 @@ mod tests {
             yanked: false,
             requires: None,
             platforms: Vec::new(),
+            coop: false,
         }
     }
 
@@ -854,6 +1223,9 @@ mod tests {
             downloads: 0,
             downloads_30d: 0,
             stars: 0,
+            comments: 0,
+            level_content: false,
+            coop_only: false,
             trend: None,
             created_at: String::new(),
             updated_at: String::new(),
@@ -1292,6 +1664,32 @@ mod tests {
     }
 
     #[test]
+    fn addon_details_retry_one_gateway_failure_only() {
+        let gateway = b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec();
+        let registry = serve(vec![gateway.clone(), ok(b"recovered", true)]);
+        assert_eq!(
+            addon_details(&registry.url, None)
+                .unwrap()
+                .read_to_string()
+                .unwrap(),
+            "recovered"
+        );
+        assert_eq!(registry.requests.lock().unwrap().len(), 2);
+
+        let down = serve(vec![gateway.clone(), gateway]);
+        assert!(matches!(addon_details(&down.url, None), Err(Trouble::Failed(t)) if t.ends_with("HTTP 502")));
+        assert_eq!(down.requests.lock().unwrap().len(), 2);
+
+        let missing = serve(vec![
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+        ]);
+        assert!(
+            matches!(addon_details(&missing.url, None), Err(Trouble::Failed(t)) if t.ends_with("HTTP 404"))
+        );
+        assert_eq!(missing.requests.lock().unwrap().len(), 1);
+    }
+
+    #[test]
     fn tries_the_catalog_once_more_when_the_registry_is_unreachable() {
         let body = catalog_json(0);
         let registry = serve_slowly(vec![
@@ -1350,6 +1748,20 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_count_reads_leniently() {
+        let count = |field: &str| {
+            let text = format!(r#"{{"addons":[{{"id":"a","name":"A"{field}}}]}}"#);
+            parse(&text).unwrap()[0].comments
+        };
+        assert_eq!(count(r#","comments":31"#), 31);
+        assert_eq!(count(""), 0);
+        assert_eq!(count(r#","comments":null"#), 0);
+        assert_eq!(count(r#","comments":"7""#), 0);
+        assert_eq!(count(r#","comments":-2"#), 0);
+        assert_eq!(count(r#","comments":99999999999"#), u32::MAX);
+    }
+
+    #[test]
     fn platforms_are_the_listed_ones_and_absent_means_none() {
         let version =
             |platforms: &str| format!(r#"{{"version":"1.0.0","size":1,"sha256":"","url":"u"{platforms}}}"#);
@@ -1368,6 +1780,30 @@ mod tests {
             [Platform::Steam, Platform::Ea]
         );
         assert!(listed(r#","platforms":"steam""#).platforms().is_empty());
+    }
+
+    #[test]
+    fn reads_which_addons_work_in_career_rooms() {
+        let version = |v: &str, coop: &str| {
+            format!(r#"{{"version":"{v}","launcher":">=1.0.0","size":1,"sha256":"","url":"u"{coop}}}"#)
+        };
+        let text = format!(
+            r#"{{"addons":[{{"id":"a.room","name":"R","coop_only":true,"latest":{}}},
+            {{"id":"a.said","name":"S","latest":{},"versions":[{},{}]}},
+            {{"id":"a.plain","name":"P","latest":{}}}]}}"#,
+            version("1.0.0", r#","coop":true"#),
+            version("2.0.0", r#","coop":true"#),
+            version("2.0.0", r#","coop":true"#),
+            version("1.0.0", ""),
+            version("1.0.0", ""),
+        );
+        let addons = parse(&text).unwrap();
+        assert!(addons[0].coop_only && addons[0].coop(&launcher("1.0.0")));
+        assert!(!addons[1].coop_only && addons[1].coop(&launcher("1.0.0")));
+        assert!(!addons[1].versions[1].coop);
+        assert!(!addons[2].coop_only && !addons[2].coop(&launcher("1.0.0")));
+        let saved = serde_json::to_value(&addons[2]).unwrap();
+        assert!(saved.get("coop_only").is_none() && saved["latest"].get("coop").is_none());
     }
 
     #[test]

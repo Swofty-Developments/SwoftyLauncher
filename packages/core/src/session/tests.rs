@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::record::*;
 use super::*;
@@ -25,6 +26,18 @@ fn wine_loads_a_native_version_dll_unless_the_player_set_one() {
         with_version_override(Some("versions=n")).as_deref(),
         Some("versions=n;version=n,b")
     );
+}
+
+#[test]
+fn wine_loads_a_native_winhttp_dll_for_doorstop_unless_the_player_set_one() {
+    assert_eq!(with_dll_override(None, "winhttp").as_deref(), Some("winhttp=n,b"));
+    assert_eq!(
+        with_dll_override(Some("version=n,b"), "winhttp").as_deref(),
+        Some("version=n,b;winhttp=n,b")
+    );
+    for set in ["winhttp=b", "WinHttp.dll=n", "dxgi,winhttp=n,b"] {
+        assert_eq!(with_dll_override(Some(set), "winhttp"), None, "{set}");
+    }
 }
 
 #[test]
@@ -247,6 +260,25 @@ fn old_session_logs_are_kept_unless_clearing_is_turned_on() {
 }
 
 #[test]
+fn discord_rich_presence_is_opt_in_and_remembered() {
+    let mut config: Config = serde_json::from_str(r#"{ "discord_username": "player" }"#).unwrap();
+    assert!(!config.discord_rich_presence);
+    assert!(
+        serde_json::to_value(&config)
+            .unwrap()
+            .get("discord_rich_presence")
+            .is_none()
+    );
+    config.discord_rich_presence = true;
+    let json = serde_json::to_string(&config).unwrap();
+    assert!(
+        serde_json::from_str::<Config>(&json)
+            .unwrap()
+            .discord_rich_presence
+    );
+}
+
+#[test]
 fn starting_the_store_is_on_unless_turned_off() {
     assert!(Config::default().launch.start_store);
     let old: Config = serde_json::from_str(r#"{ "launch": { "winedebug": "-all" } }"#).unwrap();
@@ -316,6 +348,18 @@ fn config_remembers_dismissed_cards() {
     config.dismissed_cards.insert("discord-banner".into());
     let back: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
     assert!(back.dismissed_cards.contains("discord-banner"));
+}
+
+#[test]
+fn a_config_from_before_tours_has_seen_none_and_keeps_the_ones_finished() {
+    let old: Config = serde_json::from_str(r#"{"onboarding": 2, "game": "overcooked_2"}"#).unwrap();
+    assert!(old.tours_seen.is_empty());
+    assert!(!old.needs_onboarding());
+    assert!(!serde_json::to_string(&old).unwrap().contains("tours_seen"));
+    let mut config = old;
+    config.tours_seen.insert("game-picker".into());
+    let back: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+    assert!(back.tours_seen.contains("game-picker"));
 }
 
 fn strings(args: &[&str]) -> Vec<String> {
@@ -597,4 +641,35 @@ fn old_update_settings_still_load() {
         saved.get("updates").is_none() && saved.get("managed").is_none(),
         "{saved}"
     );
+}
+
+#[test]
+fn takes_the_fallback_loader_log_only_for_this_session() {
+    let dir = std::env::temp_dir().join(format!("swofty-loader-log-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let (game, data) = (dir.join("game"), dir.join("data"));
+    std::fs::create_dir_all(game.join("swofty")).unwrap();
+    std::fs::create_dir_all(data.join("state")).unwrap();
+    let fallback = data.join(LOADER_FALLBACK);
+    let launched = SystemTime::now();
+    let log = |request: &str| LoaderLog::new(&game, None, &data, Some(request.into()), launched);
+    assert_eq!(log("abc").current(), None);
+
+    std::fs::write(&fallback, "attached\nsession env: (launch request abc); ok\n").unwrap();
+    assert_eq!(log("abc").current(), Some(fallback.clone()));
+    assert_eq!(log("ab").current(), None);
+    assert_eq!(log("abcd").current(), None);
+
+    std::fs::File::options()
+        .write(true)
+        .open(&fallback)
+        .unwrap()
+        .set_modified(launched - Duration::from_secs(600))
+        .unwrap();
+    assert_eq!(log("abc").current(), None);
+
+    let live = game.join(LOADER_LOG);
+    std::fs::write(&live, "attached in the game folder\n").unwrap();
+    assert_eq!(log("abc").current(), Some(live));
+    std::fs::remove_dir_all(&dir).ok();
 }

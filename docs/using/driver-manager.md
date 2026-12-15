@@ -5,7 +5,7 @@ description: Create new F1 25 drivers in the launcher and sign them as free agen
 
 # Driver Manager
 
-The Driver Manager addon adds a **Driver Manager** page to the launcher. It creates new drivers, each with its own id and its own rows in the game database. New drivers are free agents in careers started after they are added. It needs Swofty Launcher for F1 25 1.0.12 or later.
+The Driver Manager addon adds a **Driver Manager** page to the launcher. It creates new drivers, each with its own id and its own rows in the game database. New drivers are free agents in careers started after they are added. It needs Swofty Launcher 1.0.12 or later.
 
 ## Install
 
@@ -42,6 +42,8 @@ The next launch adds the drivers to the game. Start a new career to find them am
 ## Game drivers
 
 **Game drivers** lists the drivers the game already has. **Edit** on one sets its head and helmet from the same lists, including heads and helmets addons install. The helmet goes on every look the driver has, one per season and series. **Use the stock head and helmet** undoes the change. The changes apply the next time you play with Driver Manager on, in every profile with Driver Manager on. A head or helmet that isn't installed when you play leaves the driver's stock one in place.
+
+Driver Manager builds after every other addon. A head or helmet set here replaces the one another addon sets for the same driver, such as a DB Editor addon's **Head model** on **Drivers**. Saving a DB Editor addon with such a change asks first; see [Heads and helmets Driver Manager sets](/using/db-editor#heads-and-helmets-driver-manager-sets). To keep the other addon's value, press **Use the stock head and helmet** on the driver.
 
 ## In the DB Editor
 

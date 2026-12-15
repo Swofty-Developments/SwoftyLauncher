@@ -18,6 +18,7 @@ use crate::commands::cli::{Cli, Command, data_dir_arg};
 use crate::commands::{Execute, Invocation, doctor, registry};
 
 fn main() -> ExitCode {
+    swofty_core::tls::install();
     let args: Vec<OsString> = std::env::args_os().collect();
     let store = data_dir_arg(&args)
         .map(Store::new)
@@ -85,8 +86,50 @@ fn dispatch(store: &Store, cli: Cli) -> Result<ExitCode> {
         store: store.clone(),
         profile: cli.profile.clone().unwrap_or_else(|| store.active_profile()),
         named_profile: cli.profile,
+        game: swofty_core::games::def(cli.game),
     };
+    if invocation.game.info.game != swofty_core::game::GameId::F1_25
+        && !cli.command.for_every_game()
+        && !cli.command.for_game(invocation.game)
+    {
+        let commands = match invocation.game.build {
+            Some(_) => "addons, play, build, restore, career or games",
+            None => "addons, levels, play, games or run (its Steam launch option)",
+        };
+        anyhow::bail!(
+            "this command is for F1 25; for {} use {commands}",
+            invocation.game.info.name
+        );
+    }
     cli.command.execute(&invocation)
+}
+
+impl Command {
+    /// Whether the command works for every game; the rest are F1 25's.
+    fn for_every_game(&self) -> bool {
+        matches!(
+            self,
+            Command::Addons(_)
+                | Command::Tools(_)
+                | Command::Levels(_)
+                | Command::Play(_)
+                | Command::Games(_)
+                | Command::Run(_)
+                | Command::UsageSession(_)
+        )
+    }
+}
+
+impl Command {
+    /// Whether the command works for `game`, a game other than F1 25: `build` and `restore` for a game that builds
+    /// its addons into its own folder, and `career` for F1 Manager 2024.
+    fn for_game(&self, game: &swofty_core::games::GameDef) -> bool {
+        match self {
+            Command::Build(_) | Command::Restore(_) => game.build.is_some(),
+            Command::Career(_) => game.info.game == swofty_core::game::GameId::F1Manager24,
+            _ => false,
+        }
+    }
 }
 
 impl Execute for Command {
@@ -99,6 +142,7 @@ impl Execute for Command {
             Command::Verify(args) => args.execute(invocation),
             Command::Restore(args) => args.execute(invocation),
             Command::Addons(cmd) => cmd.execute(invocation),
+            Command::Tools(cmd) => cmd.execute(invocation),
             Command::Offline(cmd) => cmd.execute(invocation),
             Command::Setup(cmd) => cmd.execute(invocation),
             Command::Settings(cmd) => cmd.execute(invocation),
@@ -108,6 +152,9 @@ impl Execute for Command {
             Command::Doctor => doctor::doctor(&invocation.store),
             Command::Game(cmd) => cmd.execute(invocation),
             Command::Games(args) => args.execute(invocation),
+            Command::Play(args) => args.execute(invocation),
+            Command::Levels(cmd) => cmd.execute(invocation),
+            Command::Career(cmd) => cmd.execute(invocation),
             Command::Saves(cmd) => cmd.execute(invocation),
             Command::Laps(cmd) => cmd.execute(invocation),
             Command::Steam(args) => args.execute(invocation),
@@ -118,6 +165,7 @@ impl Execute for Command {
             Command::Update(args) => args.execute(invocation),
             Command::Registry(cmd) => cmd.execute(invocation),
             Command::Hud(cmd) => cmd.execute(invocation),
+            Command::UsageSession(args) => args.execute(invocation),
             Command::Careers => {
                 registry::careers(&invocation.store, &invocation.profile).map(|()| ExitCode::SUCCESS)
             }

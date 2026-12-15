@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142e8deb0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-TYRES/V",
-  "notes": "named from its log messages (channel TYRES/V): '- | %s: tyre allocation choice: %d, compoound list size: %d | %s: after reading m_tyreSetToStartRaceOn, ok: %d, read position: %d'"
+  "evidence": "decomp:re/decomp/142e8deb0.c;pat:log-channel-TYRES/V;xref:0x140bd196d,0x140bd218b,0x140bd2292,0x1432d47f1",
+  "notes": "Bit-stream reader: reads an allocation choice into self+4 via FUN_143925a50/143925660, then loops over count self+0xd8 of 0x28-byte compound records (FUN_142e8c270) and reads m_tyreSetToStartRaceOn (FUN_142e884f0); logs tyre allocation choice. Reader callees unread."
  },
  "signature": {
   "id": "car.tyre_sets_deserialise",

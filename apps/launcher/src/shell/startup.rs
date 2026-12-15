@@ -6,6 +6,7 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use swofty_core::game::GameId;
 use swofty_core::store::Store;
 
 use super::account::Account;
@@ -64,10 +65,16 @@ pub(crate) struct Background {
     _live: Task<()>,
     _updates: Task<()>,
     _catalog: Task<()>,
+    _games: Task<()>,
 }
 
 impl Shell {
-    pub fn new(prepared: Prepared, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        prepared: Prepared,
+        discord_presence: crate::services::discord_presence::Presence,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let Prepared {
             store,
             library,
@@ -76,6 +83,15 @@ impl Shell {
             seen,
         } = prepared;
         swofty_i18n::set_language(config.language.as_deref());
+        super::prefs::apply_motion(config.reduce_motion, cx);
+        crate::ui::theme::follow(config.appearance, window.appearance(), cx);
+        cx.observe_window_appearance(window, |shell, window, cx| {
+            let appearance = shell.store.config().appearance;
+            if appearance == swofty_core::session::Appearance::System {
+                crate::ui::theme::follow(appearance, window.appearance(), cx);
+            }
+        })
+        .detach();
         let scaling = crate::shell::ui_mode::Scaling::new(&config, window, cx);
         let prefs = crate::shell::prefs::Prefs::from_config(&config);
         Self::guard_close(window, cx);
@@ -88,7 +104,9 @@ impl Shell {
         let console_closed = cx.on_window_closed(move |cx, id| {
             shell.update(cx, |s, cx| s.console_closed(id, cx)).ok();
         });
-        let browser = Browser::new(&store.root, window, cx);
+        let games = crate::shell::games::Games::new(&store.root, &config);
+        let browser = Browser::new(&store.root, games.active, window, cx);
+        let games_watch = Self::watch_games(cx);
         let shaders = cx.new(|cx| crate::features::shaders::ShadersView::new(store.clone(), window, cx));
         let shaders_events = cx.subscribe(&shaders, Self::shaders_event);
         let catalog = Browser::watch(cx);
@@ -107,11 +125,12 @@ impl Shell {
             root_focus: cx.focus_handle(),
             online: crate::features::online::Online::new(&root),
             rooms: crate::features::multiplayer::Multiplayer::new(window, cx),
+            manager: crate::features::multiplayer::ManagerRooms::new(window, cx),
             seen,
             sliders: HashMap::new(),
             requests: None,
             console: None,
-            developer: Default::default(),
+            console_opening: false,
             consent_check: false,
             reload_generation: 0,
             slow_logged: false,
@@ -127,9 +146,12 @@ impl Shell {
             news,
             news_scroll: Default::default(),
             browser,
+            levels: crate::features::levels::Levels::new(window, cx),
+            save_editor: crate::features::save_editor::SaveEditor::new(window, cx),
+            modpacks: crate::features::modpacks::Modpacks::started(&root),
             shaders,
-            tools: Default::default(),
-            settings: Default::default(),
+            tools: crate::features::tools::ToolsPage::new(&root),
+            settings: crate::features::settings::Settings::new(window, cx),
             ads,
             game: crate::shell::probe::GameWatch::new(),
             launching: crate::shell::play::Launching::default(),
@@ -140,8 +162,11 @@ impl Shell {
                 toasts: Vec::new(),
                 avatar: crate::services::avatar::load(&root),
                 avatar_link: None,
+                picture_busy: false,
+                nudge_hidden: false,
             },
             prefs,
+            discord_presence,
             addon_views: crate::features::sections::AddonViews::default(),
             scaling,
             crashes: crate::dialogs::crash::Crashes::default(),
@@ -158,30 +183,68 @@ impl Shell {
                 _live: live,
                 _updates: updates,
                 _catalog: catalog,
+                _games: games_watch,
             },
             overlays: super::overlays::Overlays::default(),
+            games,
+            tours: crate::features::tour::Tours::new(&config, cx),
+            picker: Default::default(),
+            social: crate::features::social::Social::new(window, cx),
             navigation: crate::shell::nav::Navigation {
                 page: Page::News,
                 cursor: None,
                 popover: None,
-                profiles_open: true,
+                profiles_open: false,
                 open_addon: None,
                 highlight: None,
+                transition: 0,
+                profile_from: Page::News,
+                profile_outside: false,
+                frost: false,
+                frost_seq: 0,
+                notice_tab: Default::default(),
+                notch: Default::default(),
             },
         };
         crate::features::sections::AddonViews::refresh(&mut shell, cx);
         shell.follow_online_access(cx);
+        shell.social_follow_account(cx);
+        shell.update_discord_presence();
+        shell.rediscover_games(cx);
         match std::env::var("SWOFTY_LAUNCHER_OPEN_PAGE").as_deref() {
             Ok("saves") => shell.open_page(Page::Careers, cx),
             Ok("shaders") => shell.open_page(Page::Shaders, cx),
             Ok("addons") => shell.open_page(Page::Addons, cx),
-            Ok("online") => shell.open_page(Page::Online, cx),
+            Ok("online") => {
+                let page = shell.tab_home(crate::shell::tabs::Tab::Multiplayer);
+                shell.open_page(page, cx);
+            }
+            Ok("friends") => shell.open_page(Page::Friends, cx),
+            Ok("login") => shell.open_login_sheet(cx),
             Ok("multiplayer") => shell.open_page(Page::Multiplayer, cx),
+            Ok("coop") => shell.open_page(Page::Coop, cx),
             Ok("time-trial" | "timetrial") => shell.open_page(Page::Online, cx),
             Ok("browser") => shell.open_page(Page::Browser, cx),
-            Ok("settings") => shell.open_page(Page::Settings, cx),
+            Ok("modpacks") => shell.open_page(Page::Modpacks, cx),
+            Ok("levels") => shell.open_page(Page::Levels, cx),
+            Ok("db-editor") => shell.open_page(Page::SaveEditor, cx),
+            Ok(link) if link == "account" || link.starts_with("settings") => {
+                crate::features::settings::open_link(&mut shell, link, cx)
+            }
             Ok("donate" | "store" | "support") => shell.open_page(Page::Store, cx),
             Ok("moderation") => shell.open_page(Page::Moderation, cx),
+            Ok("reports") => {
+                shell.open_page(Page::Moderation, cx);
+                shell.tt.view = crate::features::time_trial::View::Reports;
+            }
+            Ok("profile") => shell.open_profile_outside(None, cx),
+            Ok(page) if page.starts_with("join:") => {
+                shell.join_link(page.trim_start_matches("join:").to_owned(), window, cx);
+            }
+            Ok(page) if page.starts_with("profile:") => {
+                shell.open_profile_outside(Some(page.trim_start_matches("profile:").to_owned()), cx);
+            }
+            Ok(page) if page.starts_with("addon:") => shell.open_addon_link(&page["addon:".len()..], cx),
             Ok(page) if page.starts_with("section:") => {
                 let section = page.trim_start_matches("section:");
                 if let Some(i) = shell
@@ -195,6 +258,7 @@ impl Shell {
             }
             _ => {}
         }
+        shell.rooms.preview_dialog();
         if cfg!(debug_assertions) && std::env::var_os("SWOFTY_FAKE_NOTICES").is_some() {
             cx.update_global(|n: &mut crate::shell::notices::Notices, _| {
                 let now = std::time::Instant::now();
@@ -215,6 +279,48 @@ impl Shell {
                 );
             });
         }
+        if cfg!(debug_assertions) && std::env::var_os("SWOFTY_FAKE_TOASTS").is_some() {
+            use crate::shell::notices::{Toast, ToastKind, post_toast};
+            use swofty_i18n::tr;
+            let shown = std::time::Duration::from_secs(120);
+            for toast in [
+                Toast::new(ToastKind::FriendOnline, "Leo", tr("Is online")),
+                Toast::new(
+                    ToastKind::Comment,
+                    "Kenji",
+                    tr("Replied to your comment on F1 1990"),
+                ),
+                Toast::new(
+                    ToastKind::FriendAccepted,
+                    "Sam",
+                    tr("Accepted your friend request"),
+                ),
+                Toast::new(
+                    ToastKind::Message,
+                    "Jordi",
+                    "see you on track, bring the 1990 car",
+                )
+                .action(tr("Reply"), |_, _| {}),
+                Toast::new(ToastKind::FriendRequest, "Mia", tr("Sent you a friend request"))
+                    .action(tr("Accept"), |_, _| {})
+                    .action(tr("Decline"), |_, _| {}),
+                Toast::new(
+                    ToastKind::RoomInvite,
+                    "Ashton",
+                    tr("Invited you to a race room \u{b7} 6/10"),
+                )
+                .action(tr("Join"), |_, _| {})
+                .action(tr("Decline"), |_, _| {}),
+            ] {
+                post_toast(
+                    Toast {
+                        timeout: shown,
+                        ..toast
+                    },
+                    cx,
+                );
+            }
+        }
         crate::features::news::News::fetch(&mut shell, cx);
         shell.browser.sync_updates(&shell.library);
         Browser::fetch_catalog(&mut shell, cx);
@@ -226,8 +332,36 @@ impl Shell {
     fn guard_close(window: &mut Window, cx: &mut Context<Self>) {
         let shell = cx.entity().downgrade();
         let confirming = Rc::new(std::cell::Cell::new(false));
+        let writing = Rc::new(std::cell::Cell::new(false));
         window.on_window_should_close(cx, move |window, cx| {
             if shell.update(cx, |s, _| s.data_move_locked()).unwrap_or(false) {
+                return false;
+            }
+            if shell.update(cx, |s, _| s.career_pending()).unwrap_or(false) {
+                if !writing.replace(true) {
+                    let handle = window.window_handle();
+                    let writing = writing.clone();
+                    let weak = shell.clone();
+                    shell.update(cx, |s, cx| s.career_save(cx)).ok();
+                    cx.spawn(async move |cx| {
+                        let started = Instant::now();
+                        while started.elapsed() < crate::features::save_editor::PATIENCE
+                            && weak
+                                .update(cx, |s, _| s.career_pending() && s.career_can_write())
+                                .unwrap_or(false)
+                        {
+                            cx.background_executor()
+                                .timer(crate::features::save_editor::POLL)
+                                .await;
+                        }
+                        let downloads = weak.update(cx, |s, _| s.download_pending()).unwrap_or(0);
+                        if downloads == 0 {
+                            handle.update(cx, |_, window, _| window.remove_window()).ok();
+                        }
+                        writing.set(false);
+                    })
+                    .detach();
+                }
                 return false;
             }
             let pending = shell.update(cx, |s, _| s.download_pending()).unwrap_or(0);
@@ -278,7 +412,7 @@ impl Shell {
     fn poll_game(window: &mut Window, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                let Ok((store, rediscover, seen, profile, banner_due, saves_open)) =
+                let Ok((store, rediscover, seen, profile, banner_due, saves_open, manager)) =
                     this.update(cx, |s, _| {
                         let r = s.game.take_rediscover();
                         let profile = s.library.profile.name.clone();
@@ -290,17 +424,20 @@ impl Shell {
                             profile,
                             due,
                             s.navigation.page == Page::Careers,
+                            s.games.active == GameId::F1Manager24 || s.save_editor.open.is_some(),
                         )
                     })
                 else {
                     break;
                 };
-                let probe =
-                    cx.background_executor()
-                        .spawn(async move {
-                            game::probe(&store, rediscover, seen, &profile, banner_due, saves_open)
-                        })
-                        .await;
+                let probe = cx
+                    .background_executor()
+                    .spawn(async move {
+                        game::probe(
+                            &store, rediscover, seen, &profile, banner_due, saves_open, manager,
+                        )
+                    })
+                    .await;
                 if this
                     .update_in(cx, |s, window, cx| s.apply(probe, window, cx))
                     .is_err()
@@ -347,9 +484,10 @@ impl Shell {
         let mp = swofty_core::online::server::sign_in::load(&store.root);
         if let Some(current) = mp.clone() {
             let dir = store.root.clone();
-            if current.allowed {
+            if current.allowed || current.coop {
                 swofty_core::online::multiplayer::client::load_in_background(&dir, &current.token);
             }
+            let token = current.token.clone();
             cx.spawn(async move |this, cx| {
                 let refreshed = cx
                     .background_executor()
@@ -358,8 +496,9 @@ impl Shell {
                     )
                     .await;
                 this.update(cx, |s, cx| {
-                    let allowed = s.account.session.as_ref().is_some_and(|m| m.allowed);
-                    Account::apply_check(s, refreshed, allowed, cx);
+                    if let Some(current) = s.account.session.as_ref().filter(|s| s.token == token) {
+                        Account::apply_check(s, refreshed, current.allowed, cx);
+                    }
                 })
                 .ok();
                 let data = this

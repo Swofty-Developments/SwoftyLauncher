@@ -17,7 +17,7 @@ use crate::activation::place::{
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
 use crate::addons::builtin::loader_dir;
 use crate::addons::settings::OnAddons;
-use crate::asset::{AssetOp, GroupOp, Op, Origin, TrackOp};
+use crate::asset::{AssetOp, GroupOp, LangOp, Op, Origin, TrackOp};
 use crate::asset::{FileKind, Kind};
 use crate::content::track_package::{TrackPackage, Unusable};
 use crate::game_folder::baseline::{Baseline, sha256_opt};
@@ -103,9 +103,10 @@ pub(super) fn fit_tracks(
     if !crate::tracks::may_fill_track_lists(fitted.tracks.len()) {
         return Ok(fitted);
     }
-    let listed = listed_tracks(&original(&store.root, game, GVDB))?;
+    let (listed, stock) = shipped_tracks(&original(&store.root, game, GVDB))?;
+    let season = crate::tracks::season_tracks(store, order, addons, &stock);
     let tracks = std::mem::take(&mut fitted.tracks);
-    let (kept, full) = crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded);
+    let (kept, full) = crate::tracks::fit_track_lists(&listed, tracks, &fitted.recorded, &season);
     fitted.tracks = kept;
     let names: Vec<String> = full
         .iter()
@@ -142,14 +143,15 @@ pub(super) fn fit_tracks(
     Ok(fitted)
 }
 
-/// The tracks the game database at `path` puts in the game's track lists, kept while the file's size and time
-/// stay the same: the shipped database is the same for every build and check until the game updates.
-fn listed_tracks(path: &Path) -> Result<crate::tracks::ListedTracks> {
+/// The tracks the game database at `path` puts in the game's track lists and its shipped schedule, kept while the
+/// file's size and time stay the same: the shipped database is the same for every build and check until the game
+/// updates.
+fn shipped_tracks(path: &Path) -> Result<(crate::tracks::ListedTracks, crate::tracks::Schedule)> {
     type Cached = (
         PathBuf,
         u64,
         Option<std::time::SystemTime>,
-        crate::tracks::ListedTracks,
+        (crate::tracks::ListedTracks, crate::tracks::Schedule),
     );
     static CACHE: std::sync::Mutex<Option<Cached>> = std::sync::Mutex::new(None);
     let meta = std::fs::metadata(path).map_err(io_err(path))?;
@@ -164,7 +166,10 @@ fn listed_tracks(path: &Path) -> Result<crate::tracks::ListedTracks> {
         return Ok(listed.clone());
     }
     let shipped = Gvdb::parse(&std::fs::read(path).map_err(io_err(path))?)?;
-    let listed = crate::tracks::ListedTracks::of(&shipped);
+    let listed = (
+        crate::tracks::ListedTracks::of(&shipped),
+        crate::tracks::Schedule::of(&shipped),
+    );
     *cache = Some((path.to_owned(), len, modified, listed.clone()));
     Ok(listed)
 }
@@ -185,7 +190,7 @@ pub(super) fn track_ops(
         let Some(m) = addons.get(id) else {
             continue;
         };
-        let dir = store.addons_dir().join(id);
+        let dir = store.addon_dir(id);
         for rel in &m.operations.assets {
             if replaced.get(id.as_str()).is_some_and(|r| r.replaces(rel)) {
                 continue;
@@ -209,6 +214,7 @@ pub(super) fn track_ops(
 }
 
 /// The tracks a build adds.
+#[cfg_attr(test, derive(Default))]
 pub(super) struct Tracks {
     /// Each track package kept, with its folder and the origin of the op that adds it, in load order.
     pub kept: Vec<(PathBuf, TrackPackage, Origin)>,
@@ -216,6 +222,8 @@ pub(super) struct Tracks {
     pub slots: Vec<Option<&'static str>>,
     /// The addons whose track records add their rows in game.
     pub recorded: BTreeSet<String>,
+    /// Circuit intros, opening shots and Time Trial backgrounds of kept tracks.
+    pub videos: Vec<crate::tracks::TrackVideo>,
     /// The codes of the tracks left out that no kept track stands for.
     left_codes: Vec<String>,
 }
@@ -231,7 +239,7 @@ impl Tracks {
     ) -> Result<Self> {
         let store = run.store;
         let FittedTracks {
-            tracks,
+            mut tracks,
             left_out,
             recorded,
             dropped,
@@ -264,10 +272,54 @@ impl Tracks {
             .filter(|c| !tracks.iter().any(|(_, p, _)| p.track_code == *c))
             .map(str::to_owned)
             .collect();
+        let kept_codes = tracks
+            .iter()
+            .filter(|(_, _, o)| recorded.contains(&o.addon))
+            .map(|(_, p, o)| (o.addon.clone(), p.track_code.clone()))
+            .collect();
+        let (mut videos, notes) =
+            crate::tracks::track_videos(&store.addons_dir(), run.order, std16, &kept_codes);
+        built.warnings.extend(notes);
+        // A manifest's own names: defaults, so an addon's lang.set for the same key still wins. Without the
+        // in-game loader the strings can't reach the game, so the track keeps its base track's names.
+        let lang = planner.route(Kind::Lang) == Route::Runtime;
+        for (dir, pkg, origin) in tracks.iter_mut().filter(|(_, _, o)| !recorded.contains(&o.addon)) {
+            videos.extend(crate::tracks::package_video(
+                dir,
+                &origin.addon,
+                pkg,
+                &mut built.warnings,
+            ));
+            let strings = pkg.name_strings();
+            if strings.is_empty() {
+                continue;
+            }
+            if !lang {
+                built.warnings.push(format!(
+                    "{}: its manifest's names need the in-game loader; until then it shows its base track's names",
+                    pkg.track_code
+                ));
+                pkg.names.clear();
+                continue;
+            }
+            built.lines.push(format!(
+                "{}: {} own name(s) from its manifest in {} language string(s)",
+                pkg.track_code,
+                pkg.name_overrides().len(),
+                strings.len()
+            ));
+            for (language, key, value) in strings {
+                planner.push(Op {
+                    op: AssetOp::Lang(LangOp::Default { language, key, value }),
+                    origin: origin.clone(),
+                });
+            }
+        }
         Ok(Self {
             kept: tracks,
             slots: Vec::new(),
             recorded,
+            videos,
             left_codes,
         })
     }
@@ -298,13 +350,30 @@ impl Tracks {
         self.kept.is_empty()
     }
 
-    pub fn hash(&self, hash: &mut BuildHash) -> Result<()> {
+    pub fn hash(&self, hash: &mut BuildHash, game: &std::path::Path) -> Result<()> {
         hash.update(crate::activation::db::REGISTRY_JSON);
         for (dir, pkg, _) in &self.kept {
             hash.json(pkg);
             let erp = dir.join(&pkg.erp);
             let meta = std::fs::metadata(&erp).map_err(io_err(&erp))?;
             hash.update(format!("{}|{:?}", meta.len(), meta.modified().ok()));
+        }
+        if super::broadcast::requested(&self.videos) {
+            hash.stamp("race broadcasts", &game.join("game.dat"));
+        }
+        for v in &self.videos {
+            hash.update(format!("broadcast {} {} {};", v.id, v.code, v.broadcast_intro));
+        }
+        for p in self.videos.iter().flat_map(|v| &v.placed) {
+            let meta = std::fs::metadata(&p.source).map_err(io_err(&p.source))?;
+            hash.update(format!(
+                "video {}|{}|{}|{:?}|{:?}",
+                p.game_path,
+                p.source.display(),
+                meta.len(),
+                meta.modified().ok(),
+                p.seconds
+            ));
         }
         Ok(())
     }
@@ -336,11 +405,15 @@ impl Pipeline<'_, '_> {
         worlds: &[LayerWorld],
         ai_teams: &[AiTeam],
         grid: u32,
+        lengths: &BTreeMap<String, f32>,
     ) -> Result<()> {
         let (run, planner, built, caches) = (self.run, &mut self.planner, &mut self.built, &mut self.caches);
         let (store, game) = (run.store, run.game);
         let packer = &run.eager_packer();
+        let core = loader_dir().is_some();
+        let mut height_tiles = None;
         for ((dir, pkg, origin), slot) in tracks.kept.iter().zip(&tracks.slots) {
+            height_tiles = height_tiles.max(track_height_tiles(dir, pkg, core, built)?);
             let slot_original = slot.map(|s| run.original(&slot_file(s)));
             let track_worlds = missing_worlds(worlds, &pkg.track_code, |group| {
                 planner.last_writer(&[Target::Group(group.to_owned())]).is_some()
@@ -433,6 +506,13 @@ impl Pipeline<'_, '_> {
             built
                 .warnings
                 .extend(placement.notes.iter().map(|n| format!("{}: {n}", pkg.track_code)));
+            if let Some(lap) = placement.lap_metres {
+                built.warnings.extend(
+                    crate::activation::limits::manifest_hints(pkg, lap, lengths)
+                        .into_iter()
+                        .map(|n| format!("{}: {n}", pkg.track_code)),
+                );
+            }
             let (left, replaced): (Vec<_>, Vec<_>) = placement
                 .replaced
                 .into_iter()
@@ -446,8 +526,80 @@ impl Pipeline<'_, '_> {
                 }
             }
         }
+        if core {
+            self.runtime.assets.trackinfo_tiles = height_tiles;
+        }
+        for v in &tracks.videos {
+            for p in &v.placed {
+                if built
+                    .plan
+                    .added
+                    .insert(p.game_path.clone(), p.source.clone())
+                    .is_some()
+                {
+                    return Err(Error::Map(format!("{} is placed by two tracks", p.game_path)));
+                }
+                built.lines.push(format!(
+                    "{}: {} {} ({}) goes in {}",
+                    v.code,
+                    p.slot.label(),
+                    p.source.display(),
+                    p.named_by,
+                    p.game_path
+                ));
+            }
+            if let Some(value) = &v.value {
+                built
+                    .lines
+                    .push(format!("{}: its TrackVideo row will hold {value}", v.code));
+            }
+        }
         Ok(())
     }
+}
+
+/// The TrackInformationSystem height-tile block a track needs ([`crate::activation::trackinfo`]), with a build line
+/// saying why. Without the in-game core nothing can make room, so a track past the game's block gets a warning instead.
+fn track_height_tiles(dir: &Path, pkg: &TrackPackage, core: bool, built: &mut Built) -> Result<Option<u32>> {
+    use crate::activation::trackinfo::{self, MANIFEST_KEY, MAX_TILES, STOCK_TILES};
+    let code = &pkg.track_code;
+    let asked = trackinfo::asked(code, pkg.extra.get(MANIFEST_KEY))?;
+    let file = match trackinfo::archive_tiles(&dir.join(&pkg.erp)) {
+        Ok(n) => n,
+        Err(e) => {
+            built.warnings.push(format!(
+                "{code}: its trackinfobin could not be read ({e}); its height tiles keep the game's block"
+            ));
+            None
+        }
+    };
+    let over = file.filter(|n| *n > STOCK_TILES);
+    if !core {
+        if let Some(n) = over {
+            built.warnings.push(format!(
+                "{code}: its trackinfobin holds {n} height tiles, more than the game's {STOCK_TILES}; without the in-game core \
+                 the game ends a session there with 'Ne heap error 0x16 in heap TRACK_INFO'"
+            ));
+        }
+        return Ok(None);
+    }
+    let Some(block) = trackinfo::needed(file, asked) else {
+        return Ok(None);
+    };
+    built.lines.push(match over {
+        Some(n) => format!(
+            "{code}: its trackinfobin holds {n} height tiles, more than the game's {STOCK_TILES}; the core makes the \
+             height-tile block {block} tiles"
+        ),
+        None => format!("{code}: {MANIFEST_KEY} asks for {block} height tiles; the core makes the height-tile block that size"),
+    });
+    if let Some(n) = over.filter(|n| *n > MAX_TILES) {
+        built.warnings.push(format!(
+            "{code}: its trackinfobin holds {n} height tiles and the core's block holds at most {MAX_TILES}; the tiles past \
+             {MAX_TILES} are left out and their cells read wrong heights"
+        ));
+    }
+    Ok(Some(block))
 }
 
 /// The menu UI lists the build makes a track record's pictures for: its rows come from the core
@@ -532,6 +684,11 @@ pub(super) fn track_files(
                     .unwrap_or_default(),
                 false => Vec::new(),
             },
+            video: tracks
+                .videos
+                .iter()
+                .find(|v| v.code == pkg.track_code)
+                .and_then(|v| v.value.clone()),
         })
         .collect();
     let scan = crate::activation::facts::Scan {

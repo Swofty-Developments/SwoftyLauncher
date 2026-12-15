@@ -9,7 +9,7 @@
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/140213e10.c;xref:0x1402136bd",
-  "notes": "Decomp failed (timeout); 0x1240a-byte body with 115 static guards registering game::CutsceneManager names (podium, grid, garage, results, marshals, ferris_wheel, helicopter, career hub)."
+  "notes": "Registers cutscene names (podium, grid, garage, results, terminal_damage); matches animation.scripts row names. Decomp timed out; strings and name/pair table read only."
  },
  "signature": {
   "id": "game.register_cutscenes",

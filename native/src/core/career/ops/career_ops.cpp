@@ -3,21 +3,28 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "core/career/ops/seat_plan.hpp"
+#include "core/career/ops/teams_plan.hpp"
 #include "core/career/standings_read.hpp"
+#include "core/career/standings_snapshot.hpp"
 #include "core/runtime/build.hpp"
 #include "core/career/ops/stats.hpp"
+#include "core/career/ops/data_ratings_logic.hpp"
 #include "core/apply/content/teams.hpp"
+#include "core/hooks/hooks.hpp"
 #include "core/registry/table.hpp"
 #include "core/career/ops/track_fuel.hpp"
 #include "core/career/ops/entrants.hpp"
 #include "core/career/ops/lineup.hpp"
 #include "core/career/ops/ops_api.hpp"
+#include "core/career/ops/report_queue.hpp"
 #include "core/career/ops/tables.hpp"
 #include "core/runtime/loader/core_rank.hpp"
 
@@ -35,7 +42,6 @@
 namespace career::ops::live {
 
 Bindings bindings;
-constinit std::atomic<uint32_t> flow_tid{0};
 Tables tables;
 
 }
@@ -65,6 +71,14 @@ int api_set_slots(const char *group, const uint32_t *teams, size_t count)
 {
     if (!group || !*group || (count && !teams) || count > 64)
         return SWOFTY_ASSET_INVALID;
+    if (count >= static_cast<size_t>(career::ops::teams::kMaxSlots) && []() {
+            const SwoftyCareer *c = runtime::career_table();
+            SwoftyCareerState st{};
+            return c && c->state && c->state(&st) == SWOFTY_ASSET_OK && st.mode == SWOFTY_CAREER_MY_TEAM;
+        }()) {
+        swofty::log("[career-ops] set_slots %s: refused: %zu slots leave no room for the player's team in My Team", group, count);
+        return SWOFTY_REFUSED;
+    }
     std::vector<uint32_t> v(teams, teams + count);
     std::string list;
     for (size_t i = 0; i < count; ++i) {
@@ -140,9 +154,10 @@ int api_apply_lineup(SwoftyText request, char *out, size_t cap, size_t *len)
                 l.moves.push_back({m.driver, m.team, m.seat, -1, -1, -1});
             l.releases = p.releases;
             rep.refusals = p.refusals;
-            rep.refused = p.refusals.size();
             Report run;
             r = execute(l, run, summary);
+            rep.refusals.insert(rep.refusals.end(), run.refusals.begin(), run.refusals.end());
+            rep.refused = rep.refusals.size();
             rep.result = run.result;
             rep.written = run.written;
             rep.released = run.released;
@@ -182,6 +197,71 @@ int api_set_driver_ratings(uint32_t driver, const uint16_t *ids, const float *va
     int r = career::ops::stats::set(driver, ids, values, count, text);
     swofty::log("[career-ops] set_driver_ratings %s: %s", driver_name(driver).c_str(), text.c_str());
     return r;
+}
+
+std::string data_ratings_line(const std::string &data_group, int year, const std::string &text)
+{
+    return "[career-ops] data ratings " + data_group + " " + std::to_string(year) + ": " + text;
+}
+
+int apply_data_ratings(const std::string &data_group, int year)
+{
+    namespace dr = career::ops::data_ratings;
+    namespace reg = swofty_core::registry;
+    reg::Store &st = reg::store();
+    reg::Context ctx = st.context();
+    ctx.data_group = data_group;
+    std::set<std::string> seasons;
+    for (auto &id : st.list("career.season", "")) {
+        reg::Record r = st.get_live("career.season", id, ctx);
+        if (r.status == reg::Status::ok && r.value["data_group"].as_string() == data_group && r.value["year"].is_int() &&
+            r.value["year"].as_int() == year)
+            seasons.insert(id);
+    }
+    std::vector<dr::Record> all;
+    for (auto &id : st.list("career.driver_ratings", "")) {
+        reg::Record r = st.get_live("career.driver_ratings", id, ctx);
+        if (r.status != reg::Status::ok)
+            continue;
+        dr::Record d;
+        d.id = id;
+        d.season = r.value["season"].as_string();
+        d.driver = r.value["driver"].as_string();
+        d.experience = float(r.value["experience"].as_double());
+        d.racecraft = float(r.value["racecraft"].as_double());
+        d.awareness = float(r.value["awareness"].as_double());
+        d.pace = float(r.value["pace"].as_double());
+        all.push_back(std::move(d));
+    }
+    dr::Plan p = dr::plan(all, seasons);
+    if (p.use.empty()) {
+        swofty::log("%s", data_ratings_line(data_group, year,
+                                            "no career.driver_ratings record names a season of " + std::to_string(year) +
+                                                " in this data group; nothing set")
+                              .c_str());
+        return SWOFTY_ASSET_OK;
+    }
+    if (!on_flow_thread()) {
+        swofty::log("%s", data_ratings_line(data_group, year, "late: not on the flow thread").c_str());
+        return SWOFTY_ASSET_LATE;
+    }
+    labels();
+    size_t set = 0, refused = 0;
+    for (auto &d : p.use) {
+        int driver = resolve_driver(d.driver);
+        float v[4];
+        dr::values(d, v);
+        std::string text;
+        if (driver < 0 || driver >= 0x3fff ||
+            career::ops::stats::set(uint32_t(driver), dr::STAT_IDS, v, 4, text) != SWOFTY_ASSET_OK) {
+            refused++;
+            swofty::log("[career-ops]   refused: %s: %s", d.id.c_str(), driver < 0 ? "no such driver" : text.c_str());
+        } else {
+            set++;
+        }
+    }
+    swofty::log("%s", data_ratings_line(data_group, year, dr::summary(set, refused, p.use.size())).c_str());
+    return refused ? SWOFTY_ASSET_INVALID : SWOFTY_ASSET_OK;
 }
 
 int api_swap_drivers(uint32_t a, uint32_t b)
@@ -237,17 +317,46 @@ int api_swap_drivers(uint32_t a, uint32_t b)
     return r;
 }
 
+career::ops::reports::Queue season_reports;
+
+const char *result_name(int r)
+{
+    return r == SWOFTY_ASSET_OK            ? "ok"
+           : r == SWOFTY_ASSET_LATE        ? "late"
+           : r == SWOFTY_ASSET_UNAVAILABLE ? "unavailable"
+           : r == SWOFTY_REFUSED           ? "refused"
+                                           : "invalid";
+}
+
 int api_report_season(int32_t year, int32_t season_index)
 {
     std::string dll, who = settings_addon(__builtin_return_address(0), dll);
     if (who.empty())
         who = dll.empty() ? std::string("an unknown module") : dll;
     if (!on_flow_thread()) {
-        swofty::log("[career-ops] report_season(%d, %d) from %s: late: called off the flow thread", year, season_index,
-                    who.c_str());
+        namespace rq = career::ops::reports;
+        rq::Queued q{who, runtime::snapshots_career_now(), year, season_index, GetCurrentThreadId()};
+        swofty::log("%s", (season_reports.put(q) ? rq::queued_line(q) : rq::full_line(q)).c_str());
         return SWOFTY_ASSET_LATE;
     }
     return runtime::snapshots_report_season(who, year, season_index);
+}
+
+void run_queued_reports()
+{
+    if (!season_reports.pending())
+        return;
+    namespace rq = career::ops::reports;
+    for (auto &r : rq::drain(season_reports, runtime::snapshots_career_now(), runtime::snapshots_report_season))
+        swofty::log("%s", rq::ran_line(r, result_name(r.result)).c_str());
+}
+
+void refresh_standings();
+
+void flow_frame(double, void *)
+{
+    run_queued_reports();
+    refresh_standings();
 }
 
 std::string caller(const void *from)
@@ -374,7 +483,11 @@ int api_set_logo(const char *team_id, const char *logo_id)
                     !stock && st.get("team.identity", team_id).status != reg::Status::ok ? "team.identity" : "team.logo");
         return SWOFTY_REFUSED;
     }
-    swofty_core::apply::content::live().logo_override[team_id] = logo_id;
+    {
+        std::lock_guard<std::recursive_mutex> g(swofty_core::apply::content::live_mutex());
+        swofty_core::apply::content::live().logo_override[team_id] = logo_id;
+    }
+    swofty_core::hooks::keep_logo_point();
     swofty::log("[career-ops] set_logo %s -> %s: the team's logo for this session", team_id, logo_id);
     return SWOFTY_ASSET_OK;
 }
@@ -543,6 +656,231 @@ int api_set_dropped_scores(const char *data_group, uint32_t best)
     return runtime::standings_drop_set(data_group, best);
 }
 
+// The championship standings snapshot (SwoftyCoreStandings). The constructors' side and the weekends' line-up copies
+// are read by instructions equal on each build (re/tools/sigport.py --witness at the KB RVA): the season loop 0xae9550
+// (+0x3b8, 59 of 59), the season-start order builder 0xae2d80 (the constructors' table +0x3f8, +0x400; 341 of 341),
+// the constructors' recompute body 0x95e2c60 (+0x20, +0x28, +0x40, +0x48 aligned, 128 of 131), the start-order fill
+// 0x13cf8a0 (+0xd0, +0xd8, +0xe0 aligned) and Career_Weekend_SetEntrantNumber 0xaf6800 (the weekend's rows +0x20,
+// +0x28; 47 of 47), on Steam 1.0.145 (26566308) and on the EA 1.0.145 dump.
+constexpr bp::Proof CONSTRUCTORS_READ{"the constructors' standings (Season +0x3b8: points +0x20, table +0x40, start order "
+                                      "+0xd8) and the weekends' line-up copies (+0x20)",
+                                      bp::bit(bp::Build::kb) | bp::bit(bp::Build::steam_1_0_145) |
+                                          bp::bit(bp::Build::ea_1_0_145)};
+constexpr bp::Gate CONSTRUCTORS{"the championship standings", &CONSTRUCTORS_READ};
+constexpr uint64_t STANDINGS_EVERY_MS = 1000;
+constexpr uintptr_t WEEKEND_ROWS = 0x20, SESSION_ID_AT = 0x8;
+
+struct StandingsStore {
+    std::mutex lock;
+    cs::Snapshot snap;
+    int status = SWOFTY_ASSET_LATE;
+    uint64_t seq = 0;
+    uint64_t next_ms = 0;
+    int32_t logged_raced = -1, logged_season = -1;
+};
+
+StandingsStore &standings_store()
+{
+    static StandingsStore s;
+    return s;
+}
+
+uint32_t stat_or_none(uint32_t key) { return none(key) ? cs::NONE : stat_of(key); }
+
+std::vector<cs::Seat> seats_at(uintptr_t begin_field)
+{
+    std::vector<cs::Seat> out;
+    uintptr_t b = rdv<uintptr_t>(begin_field), e = rdv<uintptr_t>(begin_field + 8);
+    if (!b || e <= b || (e - b) % sizeof(EntrantRecord) || (e - b) / sizeof(EntrantRecord) > kMaxEntrants ||
+        !mem::readable(b, e - b))
+        return out;
+    for (uintptr_t p = b; p < e; p += sizeof(EntrantRecord)) {
+        EntrantRecord r{};
+        if (mem::read(p, r) && has_car(r))
+            out.push_back({stat_of(driver_of(r)), teamless(r) ? cs::NONE : stat_of(r.team_stat_id),
+                           r.car_number == kNoNumber ? uint8_t(0) : r.car_number});
+    }
+    return out;
+}
+
+std::vector<uint32_t> weekend_sessions(uintptr_t weekend)
+{
+    std::vector<uint32_t> ids;
+    g::Weekend wk{};
+    if (!mem::read(weekend, wk))
+        return ids;
+    auto b = reinterpret_cast<uintptr_t>(wk.sessions_begin), e = reinterpret_cast<uintptr_t>(wk.sessions_end);
+    if (!b || e <= b || (e - b) % sizeof(g::Session) || (e - b) / sizeof(g::Session) > 16)
+        return ids;
+    for (uintptr_t s = b; s < e; s += sizeof(g::Session)) {
+        uint32_t id = 0;
+        if (mem::read(s + SESSION_ID_AT, id))
+            ids.push_back(id);
+    }
+    return ids;
+}
+
+cs::Lineups read_lineups(uintptr_t e, uintptr_t season)
+{
+    cs::Lineups l;
+    std::vector<Row> rows;
+    if (entrant_rows(e, rows))
+        for (const Row &r : rows)
+            if (has_car(r.rec))
+                l.now.push_back({stat_of(driver_of(r.rec)), teamless(r.rec) ? cs::NONE : stat_of(r.rec.team_stat_id),
+                                 r.rec.car_number == kNoNumber ? uint8_t(0) : r.rec.car_number});
+    g::Season s{};
+    if (!mem::read(season, s))
+        return l;
+    auto wb = reinterpret_cast<uintptr_t>(s.weekends_begin), we = reinterpret_cast<uintptr_t>(s.weekends_end);
+    if (!wb || we <= wb || (we - wb) % sizeof(void *) || (we - wb) / sizeof(void *) > 64)
+        return l;
+    for (uintptr_t at = wb; at < we; at += sizeof(void *)) {
+        uintptr_t w = rdv<uintptr_t>(at);
+        l.rounds.push_back(w ? seats_at(w + WEEKEND_ROWS) : std::vector<cs::Seat>{});
+        l.races.push_back(w ? cs::main_race(weekend_sessions(w)) : 0);
+    }
+    return l;
+}
+
+cs::Where read_where(const SwoftyCareerState &state, uint32_t index)
+{
+    cs::Where w;
+    w.mode = state.mode;
+    w.season_index = static_cast<int32_t>(index);
+    int32_t si = 0;
+    if (api_current_round(&si, &w.round, &w.rounds) != SWOFTY_ASSET_OK)
+        w.round = w.rounds = 0;
+    if (auto facts = swofty_core::hooks::core().current(); facts && facts->career)
+        w.year = facts->career->year;
+    if (state.has_player) {
+        w.player_driver = stat_or_none(state.player_driver);
+        w.player_team = stat_or_none(state.player_team);
+    }
+    return w;
+}
+
+std::string rows_text(const std::vector<SwoftyStandingsRow> &rows, bool drivers)
+{
+    std::string out;
+    for (const SwoftyStandingsRow &r : rows) {
+        char one[96];
+        if (drivers)
+            std::snprintf(one, sizeof one, "%sP%d d%u t%d #%u %d (%dw %dp)", out.empty() ? "" : ", ", r.position, r.driver,
+                          r.team == cs::NONE ? -1 : int(r.team), r.race_number, r.points, r.wins, r.podiums);
+        else
+            std::snprintf(one, sizeof one, "%sP%d t%u %d (%dw %dp)", out.empty() ? "" : ", ", r.position, r.team, r.points,
+                          r.wins, r.podiums);
+        out += one;
+    }
+    return out.empty() ? "none" : out;
+}
+
+void log_standings(StandingsStore &st, const cs::Lineups &l)
+{
+    const SwoftyStandingsSeason &s = st.snap.season;
+    if (s.raced == st.logged_raced && s.season_index == st.logged_season)
+        return;
+    st.logged_raced = s.raced;
+    st.logged_season = s.season_index;
+    std::string races;
+    for (uint32_t id : l.races)
+        races += (races.empty() ? "" : ",") + std::to_string(id);
+    swofty::log("[standings] season %d (year %d) round %d of %d: %d round(s) scored, %d raced%s; main races %s", s.season_index,
+                s.year, s.round, s.rounds, s.scored, s.raced, s.flags & SWOFTY_STANDINGS_COMPLETE ? ", complete" : "",
+                races.empty() ? "unread" : races.c_str());
+    swofty::log("[standings] drivers: %s", rows_text(st.snap.drivers, true).c_str());
+    swofty::log("[standings] constructors: %s", rows_text(st.snap.constructors, false).c_str());
+}
+
+void clear_standings(int status)
+{
+    StandingsStore &st = standings_store();
+    std::lock_guard<std::mutex> g(st.lock);
+    st.status = status;
+    st.snap = {};
+    st.logged_raced = st.logged_season = -1;
+}
+
+// A read that fails while the career stays loaded (it is busy, or between seasons) keeps the last snapshot.
+void standings_late()
+{
+    StandingsStore &st = standings_store();
+    std::lock_guard<std::mutex> g(st.lock);
+    if (st.status != SWOFTY_ASSET_OK)
+        st.status = SWOFTY_ASSET_LATE;
+}
+
+void publish_standings(const cs::Snapshot &snap, const cs::Lineups &l)
+{
+    StandingsStore &st = standings_store();
+    std::lock_guard<std::mutex> g(st.lock);
+    st.status = SWOFTY_ASSET_OK;
+    if (cs::same(st.snap, snap))
+        return;
+    st.snap = snap;
+    st.snap.season.seq = ++st.seq;
+    log_standings(st, l);
+}
+
+void refresh_standings()
+{
+    StandingsStore &st = standings_store();
+    uint64_t now = GetTickCount64();
+    if (now < st.next_ms)
+        return;
+    st.next_ms = now + STANDINGS_EVERY_MS;
+    const SwoftyCareer *c = runtime::career_table();
+    SwoftyCareerState state{};
+    if (!runtime::enabled("career", nullptr) || !c || !c->state || c->state(&state) != SWOFTY_ASSET_OK || !state.loaded ||
+        (state.mode != SWOFTY_CAREER_DRIVER && state.mode != SWOFTY_CAREER_MY_TEAM))
+        return clear_standings(SWOFTY_ASSET_LATE);
+    if (!runtime::holds(STANDINGS) || !runtime::holds(CONSTRUCTORS))
+        return clear_standings(SWOFTY_ASSET_UNAVAILABLE);
+    uintptr_t season = 0;
+    uint32_t index = 0;
+    cs::Standings drivers;
+    cs::Constructors teams;
+    if (current_season(season, index) != SWOFTY_ASSET_OK ||
+        !cs::read(season + cs::sd::SEASON_STANDINGS, read_game, nullptr, drivers) ||
+        !cs::read_constructors(season + cs::SEASON_CONSTRUCTORS, read_game, nullptr, teams))
+        return standings_late();
+    cs::Lineups l = read_lineups(entity(), season);
+    publish_standings(cs::snapshot(drivers, teams, l, read_where(state, index)), l);
+}
+
+int st_available() { return runtime::proven(STANDINGS) && runtime::proven(CONSTRUCTORS) ? 1 : 0; }
+
+int st_season(SwoftyStandingsSeason *out)
+{
+    if (!out)
+        return SWOFTY_ASSET_INVALID;
+    StandingsStore &st = standings_store();
+    std::lock_guard<std::mutex> g(st.lock);
+    if (st.status != SWOFTY_ASSET_OK)
+        return st.status;
+    *out = st.snap.season;
+    return SWOFTY_ASSET_OK;
+}
+
+int st_rows(bool drivers, SwoftyStandingsRow *out, uint32_t cap, uint32_t *count)
+{
+    StandingsStore &st = standings_store();
+    std::lock_guard<std::mutex> g(st.lock);
+    if (st.status != SWOFTY_ASSET_OK)
+        return st.status;
+    return cs::copy_rows(drivers ? st.snap.drivers : st.snap.constructors, out, cap, count);
+}
+
+int st_drivers(SwoftyStandingsRow *out, uint32_t cap, uint32_t *count) { return st_rows(true, out, cap, count); }
+
+int st_constructors(SwoftyStandingsRow *out, uint32_t cap, uint32_t *count) { return st_rows(false, out, cap, count); }
+
+int st_points_system(SwoftyPointsSystem *out) { return runtime::era_points_system(out); }
+
+const SwoftyStandings g_standings = {SWOFTY_STANDINGS_VERSION, st_available,    st_season, st_drivers,
+                                     st_constructors,          st_points_system};
+
 const SwoftyCareerOps g_table = {
     SWOFTY_CAREER_OPS_VERSION,
     api_available,
@@ -570,14 +908,22 @@ void setup()
     uint32_t token = 0;
     if (ev && ev->on_frame) {
         runtime::frame_probe_name("career_ops");
-        ev->on_frame(frame, nullptr, &token);
+        ev->on_frame(flow_frame, nullptr, &token);
     }
     career::ops::track_fuel_setup();
 }
 
 }
 
+namespace runtime {
+
+int career_apply_data_ratings(const std::string &data_group, int year) { return apply_data_ratings(data_group, year); }
+
+}
+
 extern "C" __declspec(dllexport) const SwoftyCareerOps *SwoftyCoreCareerOps(void) { return &g_table; }
+
+extern "C" __declspec(dllexport) const SwoftyStandings *SwoftyCoreStandings(void) { return &g_standings; }
 
 SWOFTY_CORE_RANK(career_ops)
 

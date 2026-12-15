@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14466d250",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-VEHICLE_ASSETS",
-  "notes": "named from its log messages (channel VEHICLE_ASSETS): 'Spline \"%s\" NOT found. | %s is being adjusted to make even | Old: | New:'"
+  "evidence": "decomp:re/decomp/14466d250.c;xref:0x14464cfc4,0x144675313,0x144675327,0x144675340",
+  "notes": "Spline loader (this,name,out): looks up child node of tree param_1 by name param_2 (vcall +0x20), reads count attr via 0x1439a9dd0 and per child an int (0x1439aa0f0) and float; fills out spline param_3 (vertex array +8..+0x10, xor-obfuscated float pairs, min/max +0x20..+0x58, scale/offset +0x60..+0x88), re-evens uneven knot spacing with log Old:/New:. Returns 0 ok, 5 fail (logs not found with name). 82 call sites. [raised by engine-re with --force 2026-12-08 at user request (lane owner review requested)]"
  },
  "signature": {
   "id": "car.assets_find_spline",
@@ -45,6 +45,16 @@
    "verdict": "agree",
    "evidence": "decomp:re/decomp/14466d250.c;xref:0x14464cfc4",
    "notes": "V6737 name and log/strings match; body checked, no broader behaviour"
+  },
+  {
+   "date": "2026-12-08",
+   "verifier": "engine-re-blind",
+   "kind": "func",
+   "item": "0x14466d250",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:re/decomp/14466d250.c;xref:0x14464cfc5,0x144675314,0x1446754fb",
+   "notes": "V16731 Looks up spline by name in VEHICLE_ASSETS XML (SplineElement, numVertices, x/y); logs 'Spline NOT found'; also fills spline out struct (param_3) - Find+load."
   }
  ],
  "proofs": []

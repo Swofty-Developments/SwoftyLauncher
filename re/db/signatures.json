@@ -1673,6 +1673,1603 @@
     }
    ],
    "used_by": []
+  },
+  {
+   "id": "game.update_weather_timeline_scalar",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 48 C5 F8 29 74 24 30 48 89 CE 48 8B 81 D0 02 00 00",
+   "match": "0x14479c3f0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14479c3f0",
+   "kind": "func_start",
+   "names": [
+    "Game_Update_WeatherTimelineScalar"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "addons/wet-track"
+   ]
+  },
+  {
+   "id": "render.model_component_apply_render_props",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 38 48 83 B9 80 00 00 00 00 0F 84 ?? ?? ?? ?? 48 89 CE 48 8B 91 B0 00 00 00",
+   "match": "0x14446ea70",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14446ea70",
+   "kind": "func_start",
+   "names": [
+    "Render_ModelComponent_ApplyRenderProps"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "addons/wet-track"
+   ]
+  },
+  {
+   "id": "render.model_component_on_transform",
+   "section": ".xtls",
+   "pattern": "56 48 83 EC 30 48 8B 71 68 48 85 F6",
+   "match": "0x144470870",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x144470870",
+   "kind": "func_start",
+   "names": [
+    "Render_ModelComponent_OnTransform"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "addons/wet-track"
+   ]
+  },
+  {
+   "id": "game.pit_lane_vehicle_wants_to_leave_garage_thunk",
+   "section": ".xtls",
+   "pattern": "E9 ?? ?? ?? ?? E9 ?? ?? ?? ?? D3 AD A8 FF E9 07",
+   "match": "0x1434d1350",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434d1350",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_VehicleWantsToLeaveGarage_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.scene_find_by_name",
+   "section": ".xtls",
+   "pattern": "56 57 55 53 48 83 EC 28 44 89 C7 48 85 D2",
+   "match": "0x1401a4810",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1401a4810",
+   "kind": "func_start",
+   "names": [
+    "Game_Scene_FindByName"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.cutscene_placements",
+   "section": ".xtls",
+   "pattern": "C5 F8 29 74 24 70 48 8B 05 ?? ?? ?? ?? 48 85 C0",
+   "match": "0x140241366",
+   "anchor": "0x9",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0x6",
+    "len": 7
+   },
+   "target": "0x14607c1d8",
+   "kind": "data",
+   "names": [
+    "g_Game_CutscenePlacements"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.race_ruleset_set_total_laps",
+   "section": ".xtls",
+   "pattern": "56 57 53 48 83 EC 20 89 91 58 03 00 00 48 8B B9 68 03 00 00 48 85 FF 74 68 48 3B 3D ?? ?? ?? ?? 74 5F F6 47 26 01 75 59 48 89 CE 48 8B 07 48 89 F9 FF 50 20 84 C0 74 49 48 8B 4F 58 48 8B 01 FF 50 08 48 8B 10 48 89 C1 FF 52 10 89 C3 48 8B 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? FF 50 10 39 C3 75 1F 48 81 C6 58 03 00 00 48 89 F9 48 89 F2 45 31 C0 45 31 C9 48 83 C4 20 5B 5F 5E E9 ?? ?? ?? ?? 90 48 83 C4 20 5B 5F 5E C3 CC CC CC CC CC CC E9",
+   "match": "0x142d38c30",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142d38c30",
+   "kind": "func_start",
+   "names": [
+    "Sess_RaceRuleset_SetTotalLaps"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.red_flag_strategy_calc_update",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 28 48 89 D6 48 89 CF 8B 05 ?? ?? ?? ?? 89 81 90 0C 00 00 48 8B 81 B0 0C 00 00",
+   "match": "0x142dfd530",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142dfd530",
+   "kind": "func_start",
+   "names": [
+    "Sess_RedFlagStrategyCalc_Update"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.strategy_red_flag_recompute_all",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 78 48 8B 81 D0 00 00 00",
+   "match": "0x1436abf80",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1436abf80",
+   "kind": "func_start",
+   "names": [
+    "Sess_Strategy_RedFlagRecomputeAll"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-11-21",
+     "by": "vogtmarcel07-cloud",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.pu_panel_build_components",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC B8 0C 00 00 C5 F8 29 B4 24 A0 0C 00 00 48 89 CE 48 83 B9 50 06 00 00 00",
+   "match": "0x141f50910",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x141f50910",
+   "kind": "func_start",
+   "names": [
+    "Sess_PuPanel_BuildComponents"
+   ],
+   "verified": [
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-11-26",
+     "by": "UnorthodoxStoneND",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "made_on": "46009bd31f49d93a",
+   "made_on_match": "0x141f52510",
+   "made_on_target": "0x141f52510",
+   "twin": "made on steam-26566308; the target 0x141f52510 is KB 0x141f50910: Ui_Init_TeamHqMyTeamTabData (0x1f50420) and site_Sess_PuPanel_SlotHolder (0x1f52acc) on either side both sit 0x1c00 above their KB addresses"
+  },
+  {
+   "id": "game.vehicle_management_vm_handle_command",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 28 01 00 00 48 83 B9 50 06 00 00 00",
+   "match": "0x141f57b30",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x141f57b30",
+   "kind": "func_start",
+   "names": [
+    "Game_VehicleManagementVM_HandleCommand"
+   ],
+   "verified": [
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-11-26",
+     "by": "UnorthodoxStoneND",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "made_on": "46009bd31f49d93a",
+   "made_on_match": "0x141f59730",
+   "made_on_target": "0x141f59730",
+   "twin": "made on steam-26566308; the target 0x141f59730 is KB 0x141f57b30: Sess_PuPanel_FillComponent (0x1f54eb0) and Game_ScoreBreakdownVM_OnActivate (0x1f62710) on either side both sit 0x1c00 above their KB addresses"
+  },
+  {
+   "id": "game.car_setup_vm_initialise",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 48 01 00 00 48 89 CE 48 C7 81 38 7E 00 00 2A 00 00 00",
+   "match": "0x140c1b1a0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x140c1b1a0",
+   "kind": "func_start",
+   "names": [
+    "Game_CarSetupVm_Initialise"
+   ],
+   "verified": [
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-11-26",
+     "by": "UnorthodoxStoneND",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "made_on": "46009bd31f49d93a",
+   "made_on_match": "0x140c1bc60",
+   "made_on_target": "0x140c1bc60",
+   "twin": "made on steam-26566308; target 0x140c1bc60 is KB 0x140c1b1a0: Game_CarSetupVm_SelectCategory (0xc17d10) and Game_CarSetupVm_ShowParcFerme (0xc1c9c0) on either side both sit 0xac0 above their KB addresses; match 0x140c1bc60 is KB 0x140c1b1a0: Game_CarSetupVm_SelectCategory (0xc17d10) and Game_CarSetupVm_ShowParcFerme (0xc1c9c0) on either side both sit 0xac0 above their KB addresses"
+  },
+  {
+   "id": "ui.car_setup_vm_command_140c1c360",
+   "section": ".xtls",
+   "pattern": "56 57 53 48 81 EC F0 00 00 00 48 8B 02 48 85 C0 0F 84 ?? ?? ?? ?? 48 89 CE 8B 00 3D 8C 64 20 02",
+   "match": "0x140c1c360",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x140c1c360",
+   "kind": "func_start",
+   "names": [
+    "Ui_Unk_140c1c360"
+   ],
+   "verified": [
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-11-26",
+     "by": "UnorthodoxStoneND",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "made_on": "46009bd31f49d93a",
+   "made_on_match": "0x140c1ce20",
+   "made_on_target": "0x140c1ce20",
+   "twin": "made on steam-26566308; target 0x140c1ce20 is KB 0x140c1c360: Game_CarSetupVm_ShowParcFerme (0xc1c9c0) and Game_CarSetupVm_UpdateFuelRange (0xc1d9f0) on either side both sit 0xac0 above their KB addresses; match 0x140c1ce20 is KB 0x140c1c360: Game_CarSetupVm_ShowParcFerme (0xc1c9c0) and Game_CarSetupVm_UpdateFuelRange (0xc1d9f0) on either side both sit 0xac0 above their KB addresses"
+  },
+  {
+   "id": "session.red_flag_status_changed_message",
+   "section": ".xtls",
+   "pattern": "C6 46 40 01 48 8B 05 ?? ?? ?? ?? 48 C7 44 24 28 00 00 00 00 48 8D 0D",
+   "match": "0x143583bf7",
+   "anchor": "0x17",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0x14",
+    "len": 7
+   },
+   "target": "0x14584ec98",
+   "kind": "data",
+   "names": [
+    "vt_Sess_RedFlagStatusChangedMessage"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.red_flag_waved_message",
+   "section": ".xtls",
+   "pattern": "0F B6 89 08 01 00 00 48 C7 44 24 38 00 00 00 00 48 8D 15",
+   "match": "0x14364747a",
+   "anchor": "0x13",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0x10",
+    "len": 7
+   },
+   "target": "0x145857e28",
+   "kind": "data",
+   "names": [
+    "vt_Sess_RedFlagWavedMessage"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.session_time_system_add_pause_reason",
+   "section": ".xtls",
+   "pattern": "E8 ?? ?? ?? ?? 49 8B 8C 24 88 00 00 00 B8 0E 00 00 00",
+   "match": "0x14080e24f",
+   "anchor": "0x1",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 0
+   },
+   "target": "0x142ceb070",
+   "kind": "func_start",
+   "names": [
+    "Sess_SessionTimeSystem_AddPauseReason"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.session_time_system_remove_pause_reason",
+   "section": ".xtls",
+   "pattern": "E8 ?? ?? ?? ?? 49 8B 8C 24 88 00 00 00 B8 0D 00 00 00",
+   "match": "0x14080e29b",
+   "anchor": "0x1",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 0
+   },
+   "target": "0x142ceb310",
+   "kind": "func_start",
+   "names": [
+    "Sess_SessionTimeSystem_RemovePauseReason"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.garage_system_return_vehicle_to_garage_thunk",
+   "section": ".xtls",
+   "pattern": "E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 48 83 C4 40",
+   "match": "0x141322cdf",
+   "anchor": "0x1",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 0
+   },
+   "target": "0x142a3f330",
+   "kind": "func_start",
+   "names": [
+    "Game_GarageSystem_ReturnVehicleToGarage_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.garage_cockpit_view_model_on_command_raised",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 54 56 57 55 53 48 81 EC 50 02 00 00 C5 F8 29 B4 24 40 02 00 00",
+   "match": "0x141bc5130",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x141bc5130",
+   "kind": "func_start",
+   "names": [
+    "Game_GarageCockpitViewModel_OnCommandRaised"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r2",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "session.pit_decision_next_garage_release_time",
+   "section": ".xtls",
+   "pattern": "72 4B C5 F8 2E 35 ?? ?? ?? ?? 72 41",
+   "match": "0x1436926ca",
+   "anchor": "0x6",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0x2",
+    "len": 8
+   },
+   "target": "0x146101358",
+   "kind": "data",
+   "names": [
+    "g_Sess_PitDecision_NextGarageReleaseTime"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r2",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "live.garage_system_key",
+   "section": ".xtls",
+   "pattern": "49 89 47 48 48 85 C0 0F 84 ?? ?? ?? ?? 48 8D 05",
+   "match": "0x142a3e487",
+   "anchor": "0x10",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0xd",
+    "len": 7
+   },
+   "target": "0x146079b08",
+   "kind": "data",
+   "names": [
+    "k_Live_GarageSystemKey"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-b1",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/hooks/session_flags.cpp"
+   ]
+  },
+  {
+   "id": "game.ui_message_close_thunk",
+   "section": ".xtls",
+   "pattern": "E8 ?? ?? ?? ?? 31 DB 4C 8B 35 ?? ?? ?? ?? 4C 8B 3D",
+   "match": "0x14079c6e9",
+   "anchor": "0x1",
+   "resolve": {
+    "kind": "rel32",
+    "insn": "0x0",
+    "len": 5
+   },
+   "target": "0x1442aad70",
+   "kind": "func_start",
+   "names": [
+    "Game_UiMessage_Close_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "note": "call-site rel32: the protector thunk filler after the jmp differs per build, so the old func_start pattern matched only the KB build"
+  },
+  {
+   "id": "game.hud_messages_display_thunk",
+   "section": ".xtls",
+   "pattern": "4C 8D 44 24 28 48 89 FA 45 31 C9 E8 ?? ?? ?? ?? 48 89 F9",
+   "match": "0x142517c96",
+   "anchor": "0xc",
+   "resolve": {
+    "kind": "rel32",
+    "insn": "0xb",
+    "len": 5
+   },
+   "target": "0x142a4bdb0",
+   "kind": "func_start",
+   "names": [
+    "Game_HudMessages_Display_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    },
+    {
+     "build": "46009bd31f49d93a",
+     "date": "2026-12-05",
+     "by": "rf-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "note": "call-site rel32: the protector thunk filler after the jmp differs per build, so the old func_start pattern matched only the KB build"
+  },
+  {
+   "id": "game.marshal_post_set_flag_colour_thunk",
+   "section": ".xtls",
+   "pattern": "E9 ?? ?? ?? ?? A9 3E E9 77 5E CC FB",
+   "match": "0x1403c2f50",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1403c2f50",
+   "kind": "func_start",
+   "names": [
+    "Game_MarshalPost_SetFlagColour_Thunk"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-05",
+     "by": "rf-r3",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_chain_joint_create",
+   "section": ".xtls",
+   "pattern": "48 8B 4C 24 28 48 8D 94 24 80 00 00 00 E8 ?? ?? ?? ?? 48 85 C0",
+   "match": "0x14458c2c8",
+   "anchor": "0xd",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14458c2d5",
+   "kind": "mid",
+   "expect": "E8",
+   "names": [
+    "site_Game_Breakable_ChainJointCreate"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-r1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_rope_joint_create_a",
+   "section": ".xtls",
+   "pattern": "48 89 DA E8 ?? ?? ?? ?? 48 81 C6 90 00 00 00",
+   "match": "0x14458e3ab",
+   "anchor": "0x3",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14458e3ae",
+   "kind": "mid",
+   "expect": "E8",
+   "names": [
+    "site_Game_Breakable_RopeJointCreate_A"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-r1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_rope_joint_create_b",
+   "section": ".xtls",
+   "pattern": "48 89 F2 E8 ?? ?? ?? ?? 49 83 C6 30",
+   "match": "0x14458e63c",
+   "anchor": "0x3",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14458e63f",
+   "kind": "mid",
+   "expect": "E8",
+   "names": [
+    "site_Game_Breakable_RopeJointCreate_B"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-r1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "core.phys_material_combine_pair",
+   "section": ".xtls",
+   "pattern": "56 57 53 48 83 EC 20 48 89 CF 48 39 D1",
+   "match": "0x1440e7350",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1440e7350",
+   "kind": "func_start",
+   "names": [
+    "Ne_PhysMaterial_CombinePair"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-lead",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "car.contact_modify_vehicle",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 81 EC D8 00 00 00 C5 78 29 B4 24 C0 00 00 00 C5 78 29 AC 24 B0 00 00 00 C5 78 29 A4 24 A0 00 00 00 C5 78 29 9C 24 90 00 00 00 C5 78 29 94 24 80 00 00 00 C5 78 29 4C 24 70 C5 78 29 44 24 60 C5 F8 29 7C 24 50 C5 F8 29 74 24 40 48 39 0D",
+   "match": "0x142f04040",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142f04040",
+   "kind": "func_start",
+   "names": [
+    "Car_Contact_ModifyVehicle"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-lead",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_parse_activation",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 83 EC 38 C5 F8 29 74 24 20 49 89 D6",
+   "match": "0x144588c90",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x144588c90",
+   "kind": "func_start",
+   "names": [
+    "Game_Breakable_ParseActivation"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-lead",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_on_contact",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 28 4C 89 CE 48 89 CF 48 8B 01 48 8B 49 08",
+   "match": "0x14458bb90",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14458bb90",
+   "kind": "func_start",
+   "names": [
+    "Game_Breakable_OnContact"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-lead",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "car.collision_vfx_on_contact",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 28 01 00 00 C5 78 29 9C 24 10 01 00 00",
+   "match": "0x144705380",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x144705380",
+   "kind": "func_start",
+   "names": [
+    "Car_CollisionVfx_OnContact"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-lead",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "car.contact_last_record",
+   "section": ".xtls",
+   "pattern": "C5 F8 29 74 24 40 48 39 0D ?? ?? ?? ?? 0F 84",
+   "match": "0x142f0408b",
+   "anchor": "0x9",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0x6",
+    "len": 7
+   },
+   "target": "0x146081098",
+   "kind": "data",
+   "names": [
+    "g_Car_Contact_LastRecord"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_activate_core",
+   "section": ".xtls",
+   "pattern": "E8 ?? ?? ?? ?? 4C 39 6C 24 48 75 D9",
+   "match": "0x14458be8b",
+   "anchor": "0x1",
+   "resolve": {
+    "kind": "rel32",
+    "insn": "0x0"
+   },
+   "target": "0x14458c420",
+   "kind": "call",
+   "names": [
+    "Game_Breakable_ActivateCore"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "car.body_damage_on_collision",
+   "section": ".xtls",
+   "pattern": "48 8B 49 08 48 8D 3D ?? ?? ?? ?? 48 89 7C 24 40",
+   "match": "0x144650b45",
+   "anchor": "0x7",
+   "resolve": {
+    "kind": "riprel",
+    "insn": "0x4",
+    "len": 7
+   },
+   "target": "0x1446512c0",
+   "kind": "call",
+   "names": [
+    "Car_BodyDamage_OnCollision"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.breakable_activate",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC D8 02 00 00 C5 78 29 BC 24 C0 02 00 00 C5 78 29 B4 24 B0 02 00 00 C5 78 29 AC 24 A0 02 00 00 C5 78 29 A4 24 90 02 00 00 C5 78 29 9C 24 80 02 00 00 C5 78 29 94 24 70 02 00 00 C5 78 29 8C 24 60 02 00 00 C5 78 29 84 24 50 02 00 00 C5 F8 29 BC 24 40 02 00 00 C5 F8 29 B4 24 30 02 00 00 44 89 C6",
+   "match": "0x14458bc70",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14458bc70",
+   "kind": "func_start",
+   "names": [
+    "Game_Breakable_Activate"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-07",
+     "by": "rp-v1",
+     "how": "static"
+    }
+   ],
+   "used_by": []
+  },
+  {
+   "id": "game.pit_lane_build_box_exit_spline",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 81 EC E8 00 00 00 C5 78 29 84 24 D0 00 00 00",
+   "match": "0x1434bf2d0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434bf2d0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_BuildBoxExitSpline"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_ctor",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 53 48 83 EC 50 48 89 D7 48 89 CE 48 8D 05",
+   "match": "0x1434c72f0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434c72f0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_Ctor"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_deserialize_state_from_stream",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 56 57 55 53 48 83 EC 48 48 89 D6 48 89 CF 48 8B 42 08",
+   "match": "0x1434ce470",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434ce470",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_Deserialize_StateFromStream"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_enter_vehicle_and_refresh_entry",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 83 EC 28 80 B9 00 03 00 00 00",
+   "match": "0x1434d0210",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434d0210",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_EnterVehicleAndRefreshEntry"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_init_for_session",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 56 57 55 53 48 81 EC 08 07 00 00 C5 F8 29 BC 24 F0 06 00 00",
+   "match": "0x1434ca550",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434ca550",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_InitForSession"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_get_vehicle_speed_cap_from_table",
+   "section": ".xtls",
+   "pattern": "56 57 53 48 81 EC B0 00 00 00 C5 F8 29 B4 24 A0 00 00 00 4C 8B 81 08 0B 00 00",
+   "match": "0x1434be750",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434be750",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_GetVehicleSpeedCapFromTable"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_is_arrival_window_conflict_at_spline",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 88 00 00 00 C5 78 29 4C 24 70 C5 78 29 44 24 60 C5 F8 29 7C 24 50 C5 F8 29 74 24 40 48 89 CE 4C 8B 89 08 0B 00 00 BD 01 00 00 00 89 D1 D3 E5 45 8B 91 98 00 00 00 0F B6 FA",
+   "match": "0x1434c50a0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434c50a0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_IsArrivalWindowConflictAtSpline"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_is_arrival_window_conflict_between_splines",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 88 00 00 00 C5 78 29 4C 24 70 C5 78 29 44 24 60 C5 F8 29 7C 24 50 C5 F8 29 74 24 40 48 89 CE 4C 8B 89 08 0B 00 00 BD 01 00 00 00 89 D1 D3 E5 45 8B 91 98 00 00 00 0F B6 DA",
+   "match": "0x1434c5820",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434c5820",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_IsArrivalWindowConflictBetweenSplines"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_is_other_car_past_box_point",
+   "section": ".xtls",
+   "pattern": "56 57 53 48 83 EC 50 C5 78 29 44 24 40 C5 F8 29 7C 24 30 C5 F8 29 74 24 20 0F B6 C2",
+   "match": "0x1434c5600",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434c5600",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_IsOtherCarPastBoxPoint"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_is_vehicle_entry_blocked",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 53 48 83 EC 50 C5 F8 29 7C 24 40 C5 F8 29 74 24 30 80 FA 1A",
+   "match": "0x1434bfc00",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434bfc00",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_IsVehicleEntryBlocked"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_lerp_slot_placement_transform",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 81 EC E8 00 00 00 C5 78 29 BC 24 D0 00 00 00 C5 78 29 B4 24 C0 00 00 00 C5 78 29 AC 24 B0 00 00 00 C5 78 29 A4 24 A0 00 00 00 C5 78 29 9C 24 90 00 00 00 C5 78 29 94 24 80 00 00 00 C5 78 29 4C 24 70 C5 78 29 44 24 60 C5 F8 29 7C 24 50 C5 F8 29 74 24 40 44 89 CB",
+   "match": "0x1434c6e00",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434c6e00",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_LerpSlotPlacementTransform"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_on_pit_lim_on_update",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 28 48 89 CE 48 8B 89 A8 02 00 00 48 8B 41 28 48 8B 49 30 40 B7 FF 48 39 C8",
+   "match": "0x1434cb8d0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434cb8d0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_OnPitLimOnUpdate"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_on_plr_pit_trgr_update",
+   "section": ".xtls",
+   "pattern": "56 57 48 83 EC 28 48 89 CE 48 8B 89 A8 02 00 00 48 8B 41 28 48 8B 49 30 48 39 C8 74 51",
+   "match": "0x1434cb760",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434cb760",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_OnPlrPitTrgrUpdate"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_set_initial_statuses",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 83 EC 28 48 89 CE 48 8B 81 68 02 00 00 48 8B B8 A8 01 00 00",
+   "match": "0x1434cb300",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434cb300",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_SetInitialStatuses"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_try_start_vehicle_on_path",
+   "section": ".xtls",
+   "pattern": "56 57 53 48 81 EC E0 00 00 00 C5 78 29 84 24 D0 00 00 00 C5 F8 29 BC 24 C0 00 00 00 C5 F8 29 B4 24 B0 00 00 00 0F B6 C2",
+   "match": "0x1434be460",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434be460",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_TryStartVehicleOnPath"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_update_speed_limiter_state",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 54 56 57 55 53 48 83 EC 20 89 D5",
+   "match": "0x1434bd0b0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434bd0b0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_UpdateSpeedLimiterState"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_update_vehicle_follow_limit",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 54 56 57 55 53 48 83 EC 20 C5 F8 29 7C 24 10",
+   "match": "0x1434bd4b0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434bd4b0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_UpdateVehicleFollowLimit"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_update_limit_zones",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 28 01 00 00 C5 78 29 BC 24 10 01 00 00 C5 78 29 B4 24 00 01 00 00 C5 78 29 AC 24 F0 00 00 00 C5 78 29 A4 24 E0 00 00 00 C5 78 29 9C 24 D0 00 00 00 C5 78 29 94 24 C0 00 00 00 C5 78 29 8C 24 B0 00 00 00 C5 78 29 84 24 A0 00 00 00 C5 F8 29 BC 24 90 00 00 00 C5 F8 29 B4 24 80 00 00 00 C5 FB 10 42 08",
+   "match": "0x1434cc6b0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434cc6b0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_UpdateLimitZones"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_system_release",
+   "section": ".xtls",
+   "pattern": "41 56 56 57 53 48 83 EC 28 48 89 CE 48 8D 05 ?? ?? ?? ?? 48 89 01 48 8D 05 ?? ?? ?? ?? 48 89 41 20 48 8D 05",
+   "match": "0x1434e6ad0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434e6ad0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLaneSystem_Release"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/pit_lane.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_unsubscribe_and_free_crew_data",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 48 C5 F8 29 74 24 30 48 89 CE 48 8B 05 ?? ?? ?? ?? 48 8B 48 08 80 79 68 00 0F 84 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 44 24 20 48 89 74 24 28 48 8D 15 ?? ?? ?? ?? 4C 8D 44 24 20 E8 ?? ?? ?? ?? 48 8B 05",
+   "match": "0x1434b47f0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434b47f0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitLane_UnsubscribeAndFreeCrewData"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/pit_lane.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_lane_serialize_state_to_stream",
+   "section": ".xtls",
+   "pattern": "48 8B 42 08 44 8B 81 ?? ?? ?? ?? 44 89 00 48 8B 42 08 4C 8D 40 04 4C 89 42 08 44 8B 81 ?? ?? ?? ?? 44 89 40 04 48 8B 42 08 4C 8D 40 04 4C 89 42 08 44 8B 81 ?? ?? ?? ?? 44 89 40 04 48 8B 42 08 4C 8D 40 04 4C 89 42 08 44 8B 81 ?? ?? ?? ?? 44 89 40 04 48 8B 42 08 4C 8D 40 04 4C 89 42 08 44 8B 81 ?? ?? ?? ?? 44 89 40 04 48 8B 42 08",
+   "match": "0x1434ce100",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1434ce100",
+   "kind": "mid",
+   "expect": "48 8B 42 08 44 8B 81",
+   "names": [
+    "site_Game_PitLane_SerializeStateToStream"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit.cpp"
+   ],
+   "func_start": "0x1434ce100"
+  },
+  {
+   "id": "game.pit_stops_cache_car_disc_locators",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 68 C5 78 29 44 24 50 C5 F8 29 7C 24 40 C5 F8 29 74 24 30 48 89 CE 48 8B 89 C0 03 00 00",
+   "match": "0x1403b3ba0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1403b3ba0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitStops_CacheCarDiscLocators"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit_crew.cpp"
+   ]
+  },
+  {
+   "id": "car.tyres_update_tyre_visibility_from_state",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 83 EC 38 80 B9 81 00 00 00 00",
+   "match": "0x1403acc10",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1403acc10",
+   "kind": "func_start",
+   "names": [
+    "Car_Tyres_UpdateTyreVisibilityFromState"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit_crew.cpp"
+   ]
+  },
+  {
+   "id": "game.pitstop_system_vslot8",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC B8 01 00 00 C5 78 29 BC 24 A0 01 00 00 C5 78 29 B4 24 90 01 00 00 C5 78 29 AC 24 80 01 00 00 C5 78 29 A4 24 70 01 00 00 C5 78 29 9C 24 60 01 00 00 C5 78 29 94 24 50 01 00 00 C5 78 29 8C 24 40 01 00 00 C5 78 29 84 24 30 01 00 00 C5 F8 29 BC 24 20 01 00 00 C5 F8 29 B4 24 10 01 00 00 48 89 CF",
+   "match": "0x1403c69e0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1403c69e0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitstopSystem_VSlot8"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit_crew.cpp"
+   ]
+  },
+  {
+   "id": "game.pit_stops_update_crew_equipment_transforms",
+   "section": ".xtls",
+   "pattern": "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 28 02 00 00 C5 78 29 BC 24 10 02 00 00 C5 78 29 B4 24 00 02 00 00 C5 78 29 AC 24 F0 01 00 00 C5 78 29 A4 24 E0 01 00 00 C5 78 29 9C 24 D0 01 00 00 C5 78 29 94 24 C0 01 00 00 C5 78 29 8C 24 B0 01 00 00 C5 78 29 84 24 A0 01 00 00 C5 F8 29 BC 24 90 01 00 00 C5 F8 29 B4 24 80 01 00 00 48 83 B9 E0 01 00 00 00",
+   "match": "0x1403b41a0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1403b41a0",
+   "kind": "func_start",
+   "names": [
+    "Game_PitStops_UpdateCrewEquipmentTransforms"
+   ],
+   "verified": [
+    {
+     "build": "d873a1c8d2044cef",
+     "date": "2026-12-10",
+     "by": "pit",
+     "how": "static"
+    }
+   ],
+   "used_by": [
+    "native/src/core/capacity/plans_pit_crew.cpp"
+   ]
   }
  ]
 }

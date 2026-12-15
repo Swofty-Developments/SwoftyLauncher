@@ -26,13 +26,21 @@ pub(super) enum InstallFrom<'a> {
 }
 
 pub(super) fn copy_dir(src: &Path, dest: &Path) -> Result<()> {
+    copy_dir_inner(src, dest, false)
+}
+
+fn link_or_copy_dir(src: &Path, dest: &Path) -> Result<()> {
+    copy_dir_inner(src, dest, true)
+}
+
+fn copy_dir_inner(src: &Path, dest: &Path, prefer_hardlink: bool) -> Result<()> {
     std::fs::create_dir_all(dest).map_err(io_err(dest))?;
     for entry in std::fs::read_dir(src).map_err(io_err(src))? {
         let entry = entry.map_err(io_err(src))?;
         let to = dest.join(entry.file_name());
         if entry.path().is_dir() {
-            copy_dir(&entry.path(), &to)?;
-        } else {
+            copy_dir_inner(&entry.path(), &to, prefer_hardlink)?;
+        } else if !prefer_hardlink || std::fs::hard_link(entry.path(), &to).is_err() {
             std::fs::copy(entry.path(), &to).map_err(io_err(&to))?;
         }
     }
@@ -132,6 +140,9 @@ impl Store {
                 });
         }
         let src = &crate::addons::import::addon_root(src).unwrap_or_else(|| src.to_path_buf());
+        if let Some(why) = crate::games::other_game_refusal(src, crate::game::GameId::F1_25) {
+            return Err(Error::Other(why));
+        }
         if src.join(crate::dbedit::package::MARKER).is_file() {
             return crate::dbedit::package::install(self, src).map(|(p, _)| {
                 std::fs::remove_file(self.registry_install_path(&p.manifest.id)).ok();
@@ -189,6 +200,9 @@ impl Store {
         if let Some(why) = crate::profile::resolver::launcher_refusal(&m, launcher) {
             return Err(Error::Other(why));
         }
+        if let Some(why) = crate::addons::other_game::install_refusal(src, &m) {
+            return Err(Error::Other(why));
+        }
         crate::game_folder::busy::refuse_change(&self.root, &id, &m.name)?;
         let dest = self.addons_dir().join(&id);
         let fresh = !dest.exists();
@@ -200,9 +214,16 @@ impl Store {
             std::fs::remove_dir_all(&staging).map_err(io_err(&staging))?;
         }
         let moved = self.in_scratch(src) && std::fs::rename(src, &staging).is_ok();
-        if !moved && let Err(e) = copy_dir(src, &staging) {
-            std::fs::remove_dir_all(&staging).ok();
-            return Err(e);
+        if !moved {
+            let copied = if self.in_cache(src) {
+                link_or_copy_dir(src, &staging)
+            } else {
+                copy_dir(src, &staging)
+            };
+            if let Err(e) = copied {
+                std::fs::remove_dir_all(&staging).ok();
+                return Err(e);
+            }
         }
         if id != m.id {
             match crate::addons::imported::rename(&staging, &id) {
@@ -218,6 +239,9 @@ impl Store {
             let verb = if fresh { "install" } else { "update" };
             return Err(Error::Other(format!("Couldn't {verb} {}: {e}", m.name)));
         }
+        // Another helper can hold files in this addon. Keep all helpers stopped
+        // through replacement, including any restarted while staging the update.
+        let _pause = (!fresh).then(|| self.helpers.pause());
         swap_in_held(
             &staging,
             &dest,
@@ -270,6 +294,10 @@ impl Store {
             .ok()
             .and_then(|rest| rest.components().next())
             .is_some_and(|c| c.as_os_str().to_string_lossy().starts_with(SCRATCH_PREFIX))
+    }
+
+    pub(super) fn in_cache(&self, path: &Path) -> bool {
+        path.starts_with(self.root.join(crate::catalog::CACHE_DIR))
     }
 
     pub(super) fn unpacked_addons(&self, archive: &Path, scratch: &Path) -> Result<Vec<PathBuf>> {

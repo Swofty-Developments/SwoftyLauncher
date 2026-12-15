@@ -18,6 +18,7 @@ use swofty_core::updates::release::{self as update, Install, Release};
 use swofty_core::updates::updater::{self, Catalog, Gate, Part, Phase, Plan, Ran, Track};
 
 use crate::features::sections::{Reporter, Shared};
+use crate::shell::games::SideState;
 use crate::shell::host::{Host, Hosted};
 use crate::shell::play_bar::link;
 use crate::shell::{PlayState, Shell};
@@ -29,7 +30,7 @@ const RESTART_DELAY: Duration = Duration::from_millis(1500);
 pub(crate) const BUILDING: &str =
     "Swofty is still building your mods. Update when it finishes, or cancel the build.";
 pub const BUTTON_WIDTH: f32 = 204.;
-const MOVE_DOCS: &str = "https://f1.swofty.net/guide/installation#moving-your-addons-and-saves";
+const MOVE_DOCS: &str = "https://launcher.swofty.net/guide/installation#moving-your-addons-and-saves";
 
 pub struct Updates {
     pub copy: Result<Install, String>,
@@ -90,6 +91,10 @@ impl Updates {
         u
     }
 
+    pub(crate) fn available_launcher(&self, current: &Version) -> Option<Version> {
+        self.launcher.version().filter(|version| version > current)
+    }
+
     fn launcher_offer(&self) -> Option<&Release> {
         self.copy
             .is_ok()
@@ -130,16 +135,10 @@ impl Updates {
         ))
     }
 
-    fn blocked_notice(&self) -> Option<(Version, String, &str)> {
+    pub(crate) fn blocked_notice(&self) -> Option<(Version, String, &str)> {
         let reason = self.copy.as_ref().err()?;
-        let version = self.launcher.version()?;
-        (version > update::current_version()).then(|| {
-            (
-                version,
-                self.launcher.tag.clone().unwrap_or_default(),
-                reason.as_str(),
-            )
-        })
+        let version = self.available_launcher(&update::current_version())?;
+        Some((version, self.launcher.tag.clone()?, reason.as_str()))
     }
 
     pub(crate) fn gate(&self, busy: bool) -> Gate {
@@ -213,10 +212,16 @@ pub(crate) const NOT_RELEASE_FOLDER: &str = "does not run from a release folder"
 
 impl Shell {
     pub(crate) fn update_gate(&self, state: &PlayState) -> Gate {
-        self.updates.gate(holds_updates(state))
+        self.updates.gate(self.updates_held(state))
     }
 
-    fn start_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether F1 25, another game or the addon queue holds updates back.
+    fn updates_held(&self, state: &PlayState) -> bool {
+        update_held(state, self.updating_addons())
+            || self.games.sides.iter().any(|s| side_holds_updates(s.state()))
+    }
+
+    pub(crate) fn start_updates(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.play_state(), PlayState::Building) {
             window.notify(Notification::error(BUILDING), cx);
             return;
@@ -530,6 +535,19 @@ fn holds_updates(state: &PlayState) -> bool {
     )
 }
 
+/// The states of another game an update waits for.
+fn side_holds_updates(state: SideState) -> bool {
+    matches!(
+        state,
+        SideState::Starting | SideState::Running | SideState::Stopping
+    )
+}
+
+/// The play states and the addon queue an update waits for.
+fn update_held(state: &PlayState, addons_updating: bool) -> bool {
+    addons_updating || holds_updates(state)
+}
+
 pub(crate) struct UpdatesNeeds<'a> {
     pub(crate) store: &'a Store,
     /// The data folder is moving; nothing checks until it is done.
@@ -551,7 +569,7 @@ impl Hosted for Updates {
 impl Host<Updates> for Shell {
     fn split(&mut self) -> (&mut Updates, UpdatesNeeds<'_>) {
         let locked = self.data_move_locked();
-        let busy = holds_updates(&self.play_state());
+        let busy = self.updates_held(&self.play_state());
         (
             &mut self.updates,
             UpdatesNeeds {
@@ -573,7 +591,7 @@ impl Updates {
     pub(crate) fn watch<H: Host<Self>>(cx: &mut Context<H>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             loop {
-                if this.update(cx, |host, cx| Self::tick(host, cx)).is_err() {
+                if this.update(cx, |host, cx| Self::tick(host, false, cx)).is_err() {
                     break;
                 }
                 cx.background_executor().timer(TICK).await;
@@ -581,12 +599,12 @@ impl Updates {
         })
     }
 
-    fn tick<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+    pub(crate) fn tick<H: Host<Self>>(host: &mut H, manual: bool, cx: &mut Context<H>) {
         let (u, needs) = host.split();
         let now = update::now_secs();
         let check_launcher = needs.store.config().updates.check;
-        let addon_due = u.addon.probe_due(now);
-        let launcher_due = check_launcher && u.launcher.probe_due(now);
+        let addon_due = !manual && u.addon.probe_due(now);
+        let launcher_due = manual || (check_launcher && u.launcher.probe_due(now));
         if u.checking
             || matches!(u.phase, Phase::Installing | Phase::Restarting)
             || !(addon_due || launcher_due)
@@ -595,6 +613,7 @@ impl Updates {
             return;
         }
         u.checking = true;
+        cx.notify();
         let (mut addon, mut launcher) = (u.addon.clone(), u.launcher.clone());
         let can_install = u.copy.is_ok();
         let store = needs.store.clone();
@@ -841,10 +860,36 @@ mod tests {
     }
 
     #[test]
+    fn about_detects_a_release_even_without_an_install_plan() {
+        let u = blocked();
+        assert!(u.plan().is_empty());
+        assert_eq!(
+            u.available_launcher(&Version::new(1, 12, 0)),
+            Some(Version::new(999, 0, 0))
+        );
+        assert!(u.available_launcher(&Version::new(999, 0, 0)).is_none());
+    }
+
+    #[test]
     fn no_notice_when_the_launcher_is_current() {
         let mut u = blocked();
         u.launcher.tag = Some("v0.0.1".into());
         assert!(u.blocked_notice().is_none());
+    }
+
+    #[test]
+    fn an_update_waits_while_another_game_starts_runs_or_stops() {
+        for busy in [SideState::Starting, SideState::Running, SideState::Stopping] {
+            assert!(side_holds_updates(busy));
+        }
+        for idle in [
+            SideState::Ready,
+            SideState::Detecting,
+            SideState::NotFound,
+            SideState::NoCore,
+        ] {
+            assert!(!side_holds_updates(idle));
+        }
     }
 
     #[test]
@@ -860,6 +905,20 @@ mod tests {
         for free in [PlayState::Ready, PlayState::NotInstalled] {
             assert!(!holds_updates(&free));
         }
+    }
+
+    #[test]
+    fn a_launcher_update_waits_for_the_addon_queue_and_installs_once_it_is_empty() {
+        let mut u = Updates::new();
+        u.launcher.tag = Some("v999.0.0".into());
+        u.launcher.release = Some(Release::default());
+        let held = update_held(&PlayState::Ready, true);
+        assert!(held);
+        assert_eq!(updater::gate(&u.phase, true, held), Gate::Play);
+        assert!(u.follow_up(held).is_none());
+        let held = update_held(&PlayState::Ready, false);
+        assert!(!held);
+        assert_eq!(updater::gate(&u.phase, true, held), Gate::Update);
     }
 
     #[test]

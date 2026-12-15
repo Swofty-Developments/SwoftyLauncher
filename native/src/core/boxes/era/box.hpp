@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/apply/facts.hpp"
+#include "core/boxes/node_handle.hpp"
 
 namespace runtime::era {
 
@@ -21,9 +22,6 @@ constexpr size_t MAX_BOXES = 255;
 constexpr uint32_t ONLY_ANY = 0, ONLY_GRAND_PRIX = 1, ONLY_TIME_TRIAL = 2;
 constexpr size_t LIST_NAME_MAX = 63;
 constexpr size_t TEXT_MAX = 255;
-constexpr size_t NODE_REFS = 0x24;
-constexpr size_t NODE_HOLDERS = 0x28;
-constexpr size_t HOLDER_PREV = 0x10;
 
 constexpr uint32_t djb2(const char *s)
 {
@@ -96,9 +94,13 @@ struct FrontEndLeave {
     bool restore = false, clear_selected = false, forget_pick = false;
 };
 
-inline FrontEndLeave leaving_front_end(std::string_view mode_label, bool selected_is_box)
+// What a session load leaving the front end puts back: a career's (an online career in a room whose addon set is known,
+// room_set, among them: facts::box_mode), a story's or an F1 World session's loads its own list, so a box's narrowed
+// lists, its selected list and the last pick go.
+inline FrontEndLeave leaving_front_end(std::string_view mode_label, bool selected_is_box, bool room_set = false)
 {
-    std::string mode = swofty_core::apply::facts::mode_of(mode_label);
+    namespace facts = swofty_core::apply::facts;
+    std::string mode = facts::box_mode(facts::mode_of(mode_label), room_set);
     if (mode != "driver_career" && mode != "my_team" && mode != "story" && mode != "f1_world")
         return {};
     return {true, selected_is_box, true};
@@ -109,26 +111,23 @@ inline const std::string &list_for(const Box &box, bool time_trial)
     return time_trial && !box.time_trial.empty() ? box.time_trial : box.entrant_list;
 }
 
+// The content a Time Trial on an addon's own box files its laps under when no content package names the box's lists:
+// the box's addon and the list the session loads (swofty.f1-1990/f1_1990_tt). Empty when no box names the list.
+inline std::string box_content(const std::vector<Box> &boxes, std::string_view list)
+{
+    if (list.empty())
+        return {};
+    for (const auto &b : boxes)
+        if (!b.owner.empty() && (b.entrant_list == list || b.time_trial == list))
+            return b.owner + "/" + std::string(list);
+    return {};
+}
+
 inline std::vector<Box> ordered(std::vector<Box> boxes)
 {
     std::stable_sort(boxes.begin(), boxes.end(),
                      [](const Box &a, const Box &b) { return a.order != b.order ? a.order < b.order : a.seq < b.seq; });
     return boxes;
-}
-
-struct Handle {
-    uint8_t *node;
-    void *next, *prev;
-};
-static_assert(offsetof(Handle, prev) == HOLDER_PREV);
-
-inline void link(Handle &h, uint8_t *node)
-{
-    h = {node, *reinterpret_cast<void **>(node + NODE_HOLDERS), nullptr};
-    if (h.next)
-        *reinterpret_cast<void **>(static_cast<uint8_t *>(h.next) + HOLDER_PREV) = &h;
-    *reinterpret_cast<void **>(node + NODE_HOLDERS) = &h;
-    __atomic_fetch_add(reinterpret_cast<int16_t *>(node + NODE_REFS), int16_t(1), __ATOMIC_SEQ_CST);
 }
 
 // clear (FeTile_Clear_EraTileSet_Thunk in game) unlinks and releases both handles from the nodes they still
@@ -151,6 +150,47 @@ inline std::string press_refusal(bool same_view_model, bool nodes, size_t vector
         return "the tile vector holds " + std::to_string(vector_tiles) + " tiles, fewer than the " + std::to_string(stock) +
                " stock and " + std::to_string(boxes) + " addon tiles of the last build";
     return {};
+}
+
+// The rows a box press reads (content.package from_lists): the row of each named list that is a virtual list, in
+// order (row_of gives it, empty for any other list, which goes to left_out), else own. own is a virtual list's own
+// row; a list the game loaded passes none, and no rows leave it its own entrants.
+template <class RowOf>
+std::vector<std::string> press_rows(const std::vector<std::string> &named, RowOf row_of, const std::string &own,
+                                    std::vector<std::string> &left_out)
+{
+    std::vector<std::string> rows;
+    for (auto &name : named) {
+        std::string row = row_of(name);
+        if (row.empty())
+            left_out.push_back(name);
+        else
+            rows.push_back(row);
+    }
+    if (rows.empty() && !own.empty())
+        rows.push_back(own);
+    return rows;
+}
+
+// The from_lists of a composed box after the player picks the one-team piece `picked` (content.package "piece": true)
+// at its team select: a piece the lists already name stays where it is; otherwise it takes the place of the first
+// named piece in its group (same_group(named, picked), e.g. the same make), else of the last. at is the picked piece's
+// place in the result, the composed team the player joins; npos with no lists or no pick, which come back as they are.
+template <class SameGroup>
+std::vector<std::string> swap_in_piece(std::vector<std::string> lists, const std::string &picked, SameGroup same_group,
+                                       size_t &at)
+{
+    at = std::string::npos;
+    if (lists.empty() || picked.empty())
+        return lists;
+    if (auto named = std::find(lists.begin(), lists.end(), picked); named != lists.end()) {
+        at = size_t(named - lists.begin());
+        return lists;
+    }
+    auto group = std::find_if(lists.begin(), lists.end(), [&](const std::string &named) { return same_group(named, picked); });
+    at = group != lists.end() ? size_t(group - lists.begin()) : lists.size() - 1;
+    lists[at] = picked;
+    return lists;
 }
 
 }

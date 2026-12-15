@@ -5,6 +5,7 @@
 //! GPUI layer supplies the browser-open (`cx.open_url`) and runs [`sign_in`] off
 //! the UI thread; everything here is plain blocking I/O.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
 use std::path::{Path, PathBuf};
@@ -29,12 +30,46 @@ pub struct Ban {
     pub by: Option<String>,
     #[serde(default)]
     pub at: Option<u64>,
+    #[serde(default)]
+    pub until: Ends,
+}
+
+/// When a ban or a mute ends, as the server said: at a time, never, or not said at all by an older server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ends {
+    #[default]
+    Unsaid,
+    Never,
+    /// Unix seconds.
+    At(i64),
+}
+
+impl Ends {
+    /// Reads the `until` of a sign-in redirect: a number is the end, anything else sent means never.
+    fn from_query(value: Option<String>) -> Self {
+        match value {
+            None => Self::Unsaid,
+            Some(v) => v.parse::<f64>().map_or(Self::Never, |at| Self::At(at as i64)),
+        }
+    }
+
+    /// Whether the end has come by `now` (unix seconds).
+    pub fn passed(self, now: i64) -> bool {
+        matches!(self, Self::At(at) if at <= now)
+    }
+}
+
+impl<'de> Deserialize<'de> for Ends {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Option::<f64>::deserialize(d)?.map_or(Self::Never, |at| Self::At(at as i64)))
+    }
 }
 
 /// Why a sign-in did not give a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignInError {
     Banned(Ban),
+    RateLimited { message: String, retry_after: u64 },
     Failed(String),
 }
 
@@ -42,6 +77,13 @@ impl std::fmt::Display for SignInError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Banned(b) => write!(f, "this account is banned: {}", b.reason),
+            Self::RateLimited { message, retry_after } => {
+                if message.is_empty() {
+                    write!(f, "too many attempts; try again in {retry_after}s")
+                } else {
+                    f.write_str(message)
+                }
+            }
             Self::Failed(e) => f.write_str(e),
         }
     }
@@ -68,22 +110,48 @@ pub enum Refreshed {
 }
 
 /// A persisted sign-in. `allowed` is whether the server cleared this user for
-/// multiplayer (beta-tester role); it is re-checked on each launch via [`refresh`].
+/// multiplayer (beta-tester role), and `coop` whether it cleared them for co-op
+/// rooms; both are re-checked on each launch via [`refresh`].
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Session {
     pub token: String,
+    /// Account id from the server (Discord user id for Discord sign-ins, or server id for email accounts).
+    #[serde(default)]
+    pub id: Option<String>,
     pub name: String,
     pub allowed: bool,
+    /// False from a server that doesn't say, and in a sign-in saved before it did.
+    #[serde(default)]
+    pub coop: bool,
     #[serde(default)]
     pub avatar: Option<String>,
     #[serde(default)]
     pub admin: bool,
+    /// The address of an email account; Discord sign-ins have none.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Which games the server cleared this account for multiplayer, by game id (`f1_25`, `f1_manager_24`). None
+    /// from a server before it said, and in a sign-in saved before it did.
+    #[serde(default)]
+    pub allowed_games: Option<BTreeMap<String, bool>>,
+}
+
+impl Session {
+    /// Whether the server cleared this account for multiplayer in `game`, or None when it didn't say.
+    pub fn allowed_in(&self, game: &str) -> Option<bool> {
+        self.allowed_games.as_ref()?.get(game).copied()
+    }
+
+    /// Whether this is an email account, whose picture the player sets in the launcher.
+    pub fn is_email(&self) -> bool {
+        self.email.is_some()
+    }
 }
 
 /// The CDN link for a user's avatar, from the server's `avatar` value: a full link, or a Discord avatar hash.
 pub fn avatar_link(id: Option<&str>, avatar: Option<&str>) -> Option<String> {
     let avatar = avatar.filter(|a| !a.is_empty())?;
-    if avatar.starts_with("https://") {
+    if avatar.starts_with("https://") || avatar.starts_with("http://127.0.0.1:") {
         return Some(avatar.to_owned());
     }
     let id = id.filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))?;
@@ -237,15 +305,21 @@ impl Pending {
                             reason: get("reason").unwrap_or_default(),
                             by: get("by").filter(|v| !v.is_empty()),
                             at: get("at").and_then(|v| v.parse().ok()),
+                            until: Ends::from_query(get("until")),
                         }));
                     }
                     let token = get("token").ok_or("the server sent no session token")?;
+                    let id = get("id").filter(|v| !v.is_empty());
                     let session = Session {
                         token,
+                        id: id.clone(),
                         name: get("name").unwrap_or_else(|| "Player".into()),
                         allowed: get("allowed").as_deref() == Some("1"),
-                        avatar: avatar_link(get("id").as_deref(), get("avatar").as_deref()),
+                        coop: false,
+                        avatar: avatar_link(id.as_deref(), get("avatar").as_deref()),
                         admin: false,
+                        email: None,
+                        allowed_games: None,
                     };
                     let _ = save(data_dir, &session);
                     return Ok(session);
@@ -328,23 +402,257 @@ fn check_at(base: &str, data_dir: &Path, session: &Session) -> Refreshed {
     let Some(body) = body else {
         return Refreshed::Session(session.clone());
     };
+    let id = body
+        .user
+        .id
+        .as_deref()
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned);
     let fresh = Session {
         token: session.token.clone(),
+        id: id.clone().or_else(|| session.id.clone()),
         name: body.user.name,
         allowed: match body.multiplayer_known {
             Some(false) => session.allowed,
             _ => body.multiplayer_allowed,
         },
-        avatar: avatar_link(body.user.id.as_deref(), body.user.avatar.as_deref())
-            .or_else(|| session.avatar.clone()),
+        coop: match body.multiplayer_known {
+            Some(false) => session.coop,
+            _ => body.coop_allowed,
+        },
+        avatar: match body.user.email {
+            Some(_) => avatar_link(id.as_deref(), body.user.avatar.as_deref()),
+            None => {
+                avatar_link(id.as_deref(), body.user.avatar.as_deref()).or_else(|| session.avatar.clone())
+            }
+        },
         admin: body.admin,
+        email: body.user.email.or_else(|| session.email.clone()),
+        allowed_games: match body.multiplayer_known {
+            Some(false) => session.allowed_games.clone(),
+            _ => body.multiplayer_allowed_games,
+        },
     };
     let _ = save(data_dir, &fresh);
     Refreshed::Session(fresh)
 }
 
+/// Sign in with an email address and password, persisting and returning the session.
+pub fn sign_in_with_email(data_dir: &Path, email: &str, password: &str) -> Result<Session, SignInError> {
+    sign_in_with_email_at(&base_url(), data_dir, email, password)
+}
+
+/// Create an email account and sign in, persisting and returning the session.
+pub fn register_with_email(
+    data_dir: &Path,
+    email: &str,
+    password: &str,
+    name: &str,
+) -> Result<Session, SignInError> {
+    register_with_email_at(&base_url(), data_dir, email, password, name)
+}
+
+fn sign_in_with_email_at(
+    base: &str,
+    data_dir: &Path,
+    email: &str,
+    password: &str,
+) -> Result<Session, SignInError> {
+    let url = format!("{base}/v1/auth/launcher/email/login");
+    let payload = serde_json::json!({
+        "email": email,
+        "password": password,
+    });
+    email_auth_at(&url, data_dir, &payload)
+}
+
+fn register_with_email_at(
+    base: &str,
+    data_dir: &Path,
+    email: &str,
+    password: &str,
+    name: &str,
+) -> Result<Session, SignInError> {
+    let url = format!("{base}/v1/auth/launcher/email/register");
+    let payload = serde_json::json!({
+        "email": email,
+        "password": password,
+        "name": name,
+    });
+    email_auth_at(&url, data_dir, &payload)
+}
+
+fn email_auth_at(url: &str, data_dir: &Path, payload: &serde_json::Value) -> Result<Session, SignInError> {
+    let body = serde_json::to_vec(payload)
+        .map_err(|e| SignInError::Failed(format!("failed to encode request: {e}")))?;
+    let mut response = ureq::post(url)
+        .header("User-Agent", "swofty-launcher")
+        .header("Content-Type", "application/json")
+        .config()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .http_status_as_error(false)
+        .build()
+        .send(body.as_slice())
+        .map_err(|e| SignInError::Failed(format!("couldn't reach the server: {e}")))?;
+
+    let status = response.status().as_u16();
+    let header_retry = response
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+
+    match status {
+        200 => {
+            let parsed: EmailAuthResponse = serde_json::from_str(&text)
+                .map_err(|_| SignInError::Failed("the server sent an unreadable response".into()))?;
+            if parsed.token.is_empty() {
+                return Err(SignInError::Failed("the server sent no session token".into()));
+            }
+            let typed = payload
+                .get("email")
+                .and_then(serde_json::Value::as_str)
+                .map(|e| e.trim().to_lowercase());
+            let id = parsed
+                .user
+                .id
+                .as_deref()
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned);
+            let session = Session {
+                token: parsed.token,
+                id: id.clone(),
+                name: parsed.user.name,
+                allowed: parsed.multiplayer_allowed,
+                coop: parsed.coop_allowed,
+                avatar: avatar_link(id.as_deref(), parsed.user.avatar.as_deref()),
+                admin: parsed.admin,
+                email: parsed.user.email.or(typed),
+                allowed_games: parsed.multiplayer_allowed_games,
+            };
+            let _ = save(data_dir, &session);
+            Ok(session)
+        }
+        403 => {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+                if val.get("error").and_then(serde_json::Value::as_str) == Some("banned")
+                    && let Ok(ban) = serde_json::from_value::<Ban>(val.clone())
+                {
+                    return Err(SignInError::Banned(ban));
+                }
+                if let Some(msg) = val
+                    .get("error")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    return Err(SignInError::Failed(msg.to_owned()));
+                }
+            }
+            Err(SignInError::Failed("access denied".into()))
+        }
+        429 => {
+            let val = serde_json::from_str::<serde_json::Value>(&text).ok();
+            let retry_after = val
+                .as_ref()
+                .and_then(|v| v.get("retry_after").and_then(serde_json::Value::as_u64))
+                .or(header_retry)
+                .unwrap_or(60);
+            let message = val
+                .as_ref()
+                .and_then(|v| v.get("error").and_then(serde_json::Value::as_str))
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("Too many attempts. Try again in {retry_after}s."));
+            Err(SignInError::RateLimited { message, retry_after })
+        }
+        _ => {
+            let msg = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| {
+                    v.get("error")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned)
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| match status {
+                    401 => "Invalid email or password.".into(),
+                    409 => "An account with that email already exists.".into(),
+                    _ => format!("Sign-in failed (HTTP {status})."),
+                });
+            Err(SignInError::Failed(msg))
+        }
+    }
+}
+
+/// Set the picture of an email account, or remove it with `None`, and persist the session with its new link.
+pub fn set_avatar(data_dir: &Path, session: &Session, picture: Option<&[u8]>) -> Result<Session, String> {
+    set_avatar_at(&base_url(), data_dir, session, picture)
+}
+
+fn set_avatar_at(
+    base: &str,
+    data_dir: &Path,
+    session: &Session,
+    picture: Option<&[u8]>,
+) -> Result<Session, String> {
+    let url = format!("{base}/v1/auth/launcher/avatar");
+    let auth = format!("Bearer {}", session.token);
+    let sent = match picture {
+        Some(bytes) => ureq::put(&url)
+            .header("Authorization", &auth)
+            .header("User-Agent", "swofty-launcher")
+            .header("Content-Type", "application/octet-stream")
+            .config()
+            .timeout_global(Some(Duration::from_secs(60)))
+            .http_status_as_error(false)
+            .build()
+            .send(bytes),
+        None => ureq::delete(&url)
+            .header("Authorization", &auth)
+            .header("User-Agent", "swofty-launcher")
+            .config()
+            .timeout_global(Some(Duration::from_secs(20)))
+            .http_status_as_error(false)
+            .build()
+            .call(),
+    };
+    let mut response = sent.map_err(|e| format!("couldn't reach the server: {e}"))?;
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    let body = serde_json::from_str::<serde_json::Value>(&text).ok();
+    if status != 200 {
+        let said = body
+            .as_ref()
+            .and_then(|v| v.get("error"))
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.is_empty() && *s != "banned")
+            .map(str::to_owned);
+        return Err(said.unwrap_or_else(|| match status {
+            401 => "You're signed out. Sign in again.".into(),
+            403 => "The server refused the picture.".into(),
+            _ => format!("The server answered HTTP {status}."),
+        }));
+    }
+    let avatar = body
+        .as_ref()
+        .and_then(|v| v.get("avatar"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(|a| avatar_link(None, Some(a)));
+    if picture.is_some() && avatar.is_none() {
+        return Err("the server sent no picture link".into());
+    }
+    let fresh = Session {
+        avatar,
+        ..session.clone()
+    };
+    let _ = save(data_dir, &fresh);
+    Ok(fresh)
+}
+
 /// End the session on the server and locally.
 pub fn sign_out(data_dir: &Path, session: &Session) {
+    forget(data_dir);
     let url = format!("{}/v1/auth/launcher/logout", base_url());
     let _ = ureq::post(&url)
         .header("Authorization", &format!("Bearer {}", session.token))
@@ -353,19 +661,38 @@ pub fn sign_out(data_dir: &Path, session: &Session) {
         .http_status_as_error(false)
         .build()
         .send_empty();
-    forget(data_dir);
+}
+
+#[derive(Deserialize)]
+struct EmailAuthResponse {
+    token: String,
+    user: MeUser,
+    #[serde(default)]
+    multiplayer_allowed: bool,
+    #[serde(default)]
+    coop_allowed: bool,
+    #[serde(default)]
+    admin: bool,
+    #[serde(default)]
+    multiplayer_allowed_games: Option<BTreeMap<String, bool>>,
 }
 
 #[derive(Deserialize)]
 struct MeResponse {
     user: MeUser,
     multiplayer_allowed: bool,
+    /// Servers before this field leave it out, which reads as no access.
+    #[serde(default)]
+    coop_allowed: bool,
     #[serde(default)]
     admin: bool,
     /// Whether the server could look up the role; servers before this field
     /// always could.
     #[serde(default)]
     multiplayer_known: Option<bool>,
+    /// Multiplayer access by game; servers before this field leave it out.
+    #[serde(default)]
+    multiplayer_allowed_games: Option<BTreeMap<String, bool>>,
 }
 
 #[derive(Deserialize)]
@@ -375,6 +702,8 @@ struct MeUser {
     name: String,
     #[serde(default)]
     avatar: Option<String>,
+    #[serde(default)]
+    email: Option<String>,
 }
 
 fn base64url(bytes: &[u8]) -> String {
@@ -434,6 +763,13 @@ mod tests {
                 let mut request = [0u8; 4096];
                 let _ = stream.read(&mut request);
                 let _ = stream.write_all(reply.as_bytes());
+                let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                while let Ok(n) = stream.read(&mut request) {
+                    if n == 0 {
+                        break;
+                    }
+                }
             }
         });
         format!("http://{addr}")
@@ -484,7 +820,8 @@ mod tests {
             SignInError::Banned(Ban {
                 reason: "cheating on boards".into(),
                 by: Some("mod".into()),
-                at: Some(5)
+                at: Some(5),
+                until: Ends::Unsaid,
             })
         );
         assert!(load(&dir).is_none());
@@ -496,10 +833,14 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
         let session = Session {
             token: "t".into(),
+            id: None,
             name: "xsoul".into(),
             allowed: true,
+            coop: false,
             avatar: None,
             admin: false,
+            email: None,
+            allowed_games: None,
         };
         save(&dir, &session).unwrap();
         let closed = {
@@ -542,5 +883,353 @@ mod tests {
         assert!(refresh_at(&serve("401 Unauthorized", "not signed in"), &dir, &session).is_none());
         assert!(load(&dir).is_none());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn co_op_access_comes_from_the_server_and_a_server_that_does_not_say_gives_none() {
+        let dir = std::env::temp_dir().join(format!("swofty-mpauth-coop-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let saved_before: Session =
+            serde_json::from_str(r#"{"token":"t","name":"xsoul","allowed":true}"#).unwrap();
+        assert!(!saved_before.coop, "a sign-in saved before the server said");
+        save(&dir, &saved_before).unwrap();
+
+        let with = |extra: &str| {
+            format!(
+                r#"{{"user":{{"id":"1","name":"xsoul","avatar":null}},"multiplayer_allowed":true{extra}}}"#
+            )
+        };
+        let granted = refresh_at(
+            &serve("200 OK", &with(r#","coop_allowed":true"#)),
+            &dir,
+            &saved_before,
+        )
+        .unwrap();
+        assert!(granted.coop);
+        assert!(load(&dir).unwrap().coop, "it is saved with the sign-in");
+        let unknown = with(r#","coop_allowed":false,"multiplayer_known":false"#);
+        assert!(
+            refresh_at(&serve("200 OK", &unknown), &dir, &granted)
+                .unwrap()
+                .coop,
+            "a server that couldn't look the role up keeps the last answer"
+        );
+        assert!(
+            !refresh_at(&serve("200 OK", &with("")), &dir, &granted)
+                .unwrap()
+                .coop,
+            "a server that doesn't say gives none"
+        );
+        assert!(
+            !refresh_at(
+                &serve("200 OK", &with(r#","coop_allowed":false"#)),
+                &dir,
+                &granted
+            )
+            .unwrap()
+            .coop
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn serve_with_headers(status: &str, extra_headers: &str, body: &str) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reply = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{extra_headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                let _ = stream.write_all(reply.as_bytes());
+                let _ = stream.flush();
+                let _ = stream.shutdown(std::net::Shutdown::Write);
+                while let Ok(n) = stream.read(&mut request) {
+                    if n == 0 {
+                        break;
+                    }
+                }
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    #[test]
+    fn multiplayer_access_by_game_comes_from_the_server_and_an_old_server_says_nothing() {
+        let dir = std::env::temp_dir().join(format!("swofty-mpauth-games-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let saved_before: Session =
+            serde_json::from_str(r#"{"token":"t","name":"xsoul","allowed":true}"#).unwrap();
+        assert_eq!(saved_before.allowed_in("f1_manager_24"), None);
+
+        let with = |extra: &str| {
+            format!(
+                r#"{{"user":{{"id":"1","name":"xsoul","avatar":null}},"multiplayer_allowed":true{extra}}}"#
+            )
+        };
+        let games = with(r#","multiplayer_allowed_games":{"f1_25":true,"f1_manager_24":false}"#);
+        let fresh = refresh_at(&serve("200 OK", &games), &dir, &saved_before).unwrap();
+        assert_eq!(fresh.allowed_in("f1_manager_24"), Some(false));
+        assert_eq!(fresh.allowed_in("f1_25"), Some(true));
+        assert_eq!(fresh.allowed_in("overcooked_2"), None);
+        assert_eq!(load(&dir).unwrap().allowed_in("f1_manager_24"), Some(false));
+        let unknown = with(r#","multiplayer_known":false"#);
+        let kept = refresh_at(&serve("200 OK", &unknown), &dir, &fresh).unwrap();
+        assert_eq!(
+            kept.allowed_in("f1_manager_24"),
+            Some(false),
+            "a server that couldn't look it up"
+        );
+        let old = refresh_at(&serve("200 OK", &with("")), &dir, &fresh).unwrap();
+        assert_eq!(old.allowed_in("f1_manager_24"), None, "a server before the field");
+
+        let body = r#"{"token":"tok","user":{"id":"email:abc","name":"Domi","avatar":null},"multiplayer_allowed":false,"multiplayer_allowed_games":{"f1_25":false,"f1_manager_24":true}}"#;
+        let email =
+            sign_in_with_email_at(&serve("200 OK", body), &dir, "domi@example.com", "secret123").unwrap();
+        assert_eq!(email.allowed_in("f1_manager_24"), Some(true));
+        assert!(!email.allowed);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn email_login_and_register_parse_200_and_persist_session() {
+        let dir = std::env::temp_dir().join(format!("swofty-email-200-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+
+        let body = r#"{"token":"tok_1","user":{"id":"email:abc","name":"Domi","avatar":null},"multiplayer_allowed":true,"admin":false}"#;
+        let session = sign_in_with_email_at(&serve("200 OK", body), &dir, "domi@example.com", "secret123")
+            .expect("login should succeed");
+        assert_eq!(session.token, "tok_1");
+        assert_eq!(session.name, "Domi");
+        assert!(session.allowed);
+        assert!(session.avatar.is_none());
+        assert!(!session.admin);
+        assert_eq!(load(&dir).unwrap().token, "tok_1");
+
+        let reg_body = r#"{"token":"tok_2","user":{"id":"email:def","name":"Racer","avatar":null},"multiplayer_allowed":false,"admin":true}"#;
+        let reg = register_with_email_at(
+            &serve("200 OK", reg_body),
+            &dir,
+            "racer@example.com",
+            "secret123",
+            "Racer",
+        )
+        .expect("register should succeed");
+        assert_eq!(reg.token, "tok_2");
+        assert_eq!(reg.name, "Racer");
+        assert!(!reg.allowed);
+        assert!(reg.admin);
+        assert_eq!(load(&dir).unwrap().token, "tok_2");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn email_auth_handles_401_403_banned_409_and_429() {
+        let dir = std::env::temp_dir().join(format!("swofty-email-err-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+
+        let err_401 = sign_in_with_email_at(
+            &serve("401 Unauthorized", r#"{"error":"Invalid email or password."}"#),
+            &dir,
+            "a@b.com",
+            "wrong",
+        )
+        .unwrap_err();
+        assert_eq!(err_401, SignInError::Failed("Invalid email or password.".into()));
+
+        let err_403 = sign_in_with_email_at(
+            &serve(
+                "403 Forbidden",
+                r#"{"error":"banned","reason":"griefing","by":"mod","at":12345}"#,
+            ),
+            &dir,
+            "a@b.com",
+            "pass",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err_403,
+            SignInError::Banned(Ban {
+                reason: "griefing".into(),
+                by: Some("mod".into()),
+                at: Some(12345),
+                until: Ends::Unsaid,
+            })
+        );
+
+        let err_409 = register_with_email_at(
+            &serve("409 Conflict", r#"{"error":"Email already registered."}"#),
+            &dir,
+            "a@b.com",
+            "pass1234",
+            "Domi",
+        )
+        .unwrap_err();
+        assert_eq!(err_409, SignInError::Failed("Email already registered.".into()));
+
+        let err_429 = sign_in_with_email_at(
+            &serve(
+                "429 Too Many Requests",
+                r#"{"error":"Too many login attempts.","retry_after":45}"#,
+            ),
+            &dir,
+            "a@b.com",
+            "pass",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err_429,
+            SignInError::RateLimited {
+                message: "Too many login attempts.".into(),
+                retry_after: 45,
+            }
+        );
+
+        let err_429_header = sign_in_with_email_at(
+            &serve_with_headers("429 Too Many Requests", "Retry-After: 90\r\n", "{}"),
+            &dir,
+            "a@b.com",
+            "pass",
+        )
+        .unwrap_err();
+        assert_eq!(
+            err_429_header,
+            SignInError::RateLimited {
+                message: "Too many attempts. Try again in 90s.".into(),
+                retry_after: 90,
+            }
+        );
+
+        assert!(load(&dir).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn email_session() -> Session {
+        Session {
+            token: "t".into(),
+            id: Some("email:abc".into()),
+            name: "Domi".into(),
+            allowed: false,
+            coop: false,
+            avatar: Some("https://api.f1.swofty.net/v1/avatars/0123456789abcdef01234567.png".into()),
+            admin: false,
+            email: Some("domi@example.com".into()),
+            allowed_games: None,
+        }
+    }
+
+    #[test]
+    fn an_email_session_keeps_its_address_and_follows_the_servers_picture() {
+        let dir = std::env::temp_dir().join(format!("swofty-email-me-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let session = email_session();
+
+        let link = "https://api.f1.swofty.net/v1/avatars/fedcba9876543210fedcba98.png";
+        let body = format!(
+            r#"{{"user":{{"id":"email:abc","name":"Domi","avatar":"{link}","email":"domi@example.com"}},"multiplayer_allowed":false}}"#
+        );
+        let fresh = refresh_at(&serve("200 OK", &body), &dir, &session).unwrap();
+        assert_eq!(fresh.id.as_deref(), Some("email:abc"));
+        assert_eq!(fresh.avatar.as_deref(), Some(link));
+        assert_eq!(fresh.email.as_deref(), Some("domi@example.com"));
+        assert!(fresh.is_email());
+
+        let removed = r#"{"user":{"id":"email:abc","name":"Domi","avatar":null,"email":"domi@example.com"},"multiplayer_allowed":false}"#;
+        let fresh = refresh_at(&serve("200 OK", removed), &dir, &fresh).unwrap();
+        assert_eq!(fresh.avatar, None);
+
+        let discord = refresh_at(
+            &serve("200 OK", &me(false, None)),
+            &dir,
+            &Session {
+                email: None,
+                ..session.clone()
+            },
+        )
+        .unwrap();
+        assert!(!discord.is_email());
+        assert_eq!(discord.avatar, session.avatar);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_email_login_remembers_the_address_typed_when_the_server_sends_none() {
+        let dir = std::env::temp_dir().join(format!("swofty-email-typed-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let body = r#"{"token":"tok","user":{"id":"email:abc","name":"Domi","avatar":null},"multiplayer_allowed":false}"#;
+        let session =
+            sign_in_with_email_at(&serve("200 OK", body), &dir, " Domi@Example.com ", "secret123").unwrap();
+        assert_eq!(session.id.as_deref(), Some("email:abc"));
+        assert_eq!(session.email.as_deref(), Some("domi@example.com"));
+        assert_eq!(load(&dir).unwrap().email.as_deref(), Some("domi@example.com"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn setting_a_picture_saves_the_new_link_and_names_a_refusal() {
+        let dir = std::env::temp_dir().join(format!("swofty-email-avatar-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let session = email_session();
+
+        let link = "https://api.f1.swofty.net/v1/avatars/aaaaaaaaaaaaaaaaaaaaaaaa.png";
+        let set = set_avatar_at(
+            &serve("200 OK", &format!(r#"{{"avatar":"{link}"}}"#)),
+            &dir,
+            &session,
+            Some(&b"\x89PNG"[..]),
+        )
+        .unwrap();
+        assert_eq!(set.avatar.as_deref(), Some(link));
+        assert_eq!(set.token, session.token);
+        assert_eq!(load(&dir).unwrap().avatar.as_deref(), Some(link));
+
+        let refused = set_avatar_at(
+            &serve(
+                "400 Bad Request",
+                r#"{"error":"Send a PNG, JPEG, WebP or GIF picture."}"#,
+            ),
+            &dir,
+            &set,
+            Some(&b"nope"[..]),
+        )
+        .unwrap_err();
+        assert_eq!(refused, "Send a PNG, JPEG, WebP or GIF picture.");
+        assert_eq!(load(&dir).unwrap().avatar.as_deref(), Some(link));
+
+        let gone = set_avatar_at(&serve("401 Unauthorized", ""), &dir, &set, None).unwrap_err();
+        assert_eq!(gone, "You're signed out. Sign in again.");
+
+        let removed = set_avatar_at(&serve("200 OK", r#"{"avatar":null}"#), &dir, &set, None).unwrap();
+        assert_eq!(removed.avatar, None);
+        assert_eq!(load(&dir).unwrap().avatar, None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_ban_says_when_it_ends_or_that_it_never_does() {
+        let read = |body: &str| serde_json::from_str::<Ban>(body).unwrap().until;
+        assert_eq!(
+            read(r#"{"reason":"x","until":1765600000}"#),
+            Ends::At(1_765_600_000)
+        );
+        assert_eq!(
+            read(r#"{"reason":"x","until":1765600000.5}"#),
+            Ends::At(1_765_600_000)
+        );
+        assert_eq!(read(r#"{"reason":"x","until":null}"#), Ends::Never);
+        assert_eq!(read(r#"{"reason":"x"}"#), Ends::Unsaid);
+        assert_eq!(
+            Ends::from_query(Some("1765600000".into())),
+            Ends::At(1_765_600_000)
+        );
+        assert_eq!(Ends::from_query(Some("None".into())), Ends::Never);
+        assert_eq!(Ends::from_query(None), Ends::Unsaid);
+        assert!(Ends::At(10).passed(10));
+        assert!(!Ends::At(10).passed(9));
+        assert!(!Ends::Never.passed(i64::MAX));
+        assert!(!Ends::Unsaid.passed(i64::MAX));
     }
 }

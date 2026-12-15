@@ -13,14 +13,6 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
 
-pub(super) fn tone(seed: &str) -> Hsla {
-    let mut h: u32 = 2166136261;
-    for b in seed.bytes() {
-        h = (h ^ u32::from(b)).wrapping_mul(16777619);
-    }
-    hsla((h % 360) as f32 / 360., 0.42, 0.34, 1.)
-}
-
 pub(super) fn medal(rank: u32, p: &Palette) -> Hsla {
     match rank {
         1 => hsla(0.125, 0.88, 0.58, 1.),
@@ -114,21 +106,7 @@ impl Shell {
             Some(Art::Raster(image)) => {
                 frame.child(img(image.clone()).size_full().object_fit(ObjectFit::Cover))
             }
-            _ => frame
-                .bg(tone(&d.name))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(size * 0.42))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(0xffffff))
-                .child(
-                    d.name
-                        .chars()
-                        .take(1)
-                        .flat_map(char::to_uppercase)
-                        .collect::<String>(),
-                ),
+            _ => frame.child(crate::ui::face(None, &d.id, &d.name, size, p).size_full()),
         }
     }
 
@@ -188,8 +166,13 @@ impl Shell {
             })
             .child(label.into())
             .on_click(cx.listener(move |this, _, _, cx| {
-                change(&mut this.online.filter_tracks);
-                cx.notify();
+                let filter = &mut this.online.filter_tracks;
+                let previous = filter.clone();
+                change(filter);
+                if *filter != previous {
+                    this.online.cursor = None;
+                    cx.notify();
+                }
             }))
     }
 
@@ -418,9 +401,9 @@ impl Shell {
         out
     }
 
-    /// The trail over an Online page. Time Trial keeps 1.10's trail, from `Time Trial` and at its root too. The
-    /// Multiplayer page has none at its root, and `Online › Multiplayer › <room>` with a back arrow while it shows
-    /// the room `room`.
+    /// The trail over a Multiplayer or Co-op page. Time Trial keeps 1.10's trail, from `Time Trial` and at its
+    /// root too. Rooms and Co-op have none at their root, and `Multiplayer › Rooms › <room>` or `Co-op › <room>`
+    /// with a back arrow while they show the room `room`.
     pub(crate) fn crumb_bar(
         &self,
         tab: OnlineTab,
@@ -439,7 +422,7 @@ impl Shell {
                 .into_iter()
                 .map(|(d, l)| (d, l.to_owned()))
                 .collect(),
-            (OnlineTab::Multiplayer, None) => Vec::new(),
+            (OnlineTab::Multiplayer | OnlineTab::Coop, None) => Vec::new(),
         };
         let last = crumbs.len();
         let refresh = (!in_room).then(|| {
@@ -447,8 +430,18 @@ impl Shell {
                 .ghost()
                 .tap_sm()
                 .icon(IconName::RefreshCw)
-                .label(tr("Refresh"))
-                .on_click(cx.listener(|this, _, _, cx| Online::reload(this, cx)))
+                .label(if classic && self.online.overview_pending {
+                    tr("Refreshing…")
+                } else {
+                    tr("Refresh")
+                })
+                .disabled(classic && self.online.overview_pending)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !classic {
+                        this.rooms.refresh_careers();
+                    }
+                    Online::reload(this, cx);
+                }))
         });
         let row = h_flex()
             .px(px(28.))
@@ -461,13 +454,10 @@ impl Shell {
             return row.child(div().flex_1()).children(refresh).into_any_element();
         }
         let to_root = move |this: &mut Shell, cx: &mut Context<Shell>| match tab {
-            OnlineTab::Multiplayer => this.room_step_out(cx),
+            OnlineTab::Multiplayer | OnlineTab::Coop => this.room_step_out(cx),
             OnlineTab::TimeTrial => Online::jump(this, 1, cx),
         };
-        let tab_name = match tab {
-            OnlineTab::Multiplayer => tr("Multiplayer"),
-            OnlineTab::TimeTrial => tr("Time Trial"),
-        };
+        let tab_name = tab.page().sub_label();
         let root_crumb = |id: &'static str, label: &'static str, current: bool| {
             div()
                 .id(id)
@@ -487,13 +477,14 @@ impl Shell {
                 .size(px(13.))
                 .text_color(p.text_placeholder)
         };
-        let roots: Vec<AnyElement> = match classic {
-            true => vec![root_crumb("crumb-root", tab_name, last == 0).into_any_element()],
-            false => vec![
-                root_crumb("crumb-root", tr("Online"), false).into_any_element(),
+        let roots: Vec<AnyElement> = match tab {
+            OnlineTab::TimeTrial => vec![root_crumb("crumb-root", tab_name, last == 0).into_any_element()],
+            OnlineTab::Multiplayer => vec![
+                root_crumb("crumb-root", tr("Multiplayer"), false).into_any_element(),
                 chevron().into_any_element(),
                 root_crumb("crumb-tab", tab_name, false).into_any_element(),
             ],
+            OnlineTab::Coop => vec![root_crumb("crumb-root", tab_name, false).into_any_element()],
         };
         row.child(
             Button::new("trail-back")
@@ -502,7 +493,7 @@ impl Shell {
                 .icon(IconName::ChevronLeft)
                 .disabled(classic && self.online.trail.depth() <= 1)
                 .on_click(cx.listener(move |this, _, _, cx| match tab {
-                    OnlineTab::Multiplayer => this.room_step_out(cx),
+                    OnlineTab::Multiplayer | OnlineTab::Coop => this.room_step_out(cx),
                     OnlineTab::TimeTrial => Online::back(this, cx),
                 })),
         )
@@ -542,24 +533,41 @@ impl Shell {
                     .px(px(28.))
                     .pb(px(8.))
                     .child(
-                        Callout::info(tr("Log in with Discord to see your own place on the boards."))
+                        Callout::info(tr("Log in to see your own place on the boards."))
                             .icon(IconName::User)
                             .actions(
-                                h_flex().child(
-                                    Button::new("online-login")
-                                        .outline()
-                                        .tap_sm()
-                                        .label(tr("Log in with Discord"))
-                                        .disabled(self.game_busy())
-                                        .tooltip(if self.game_busy() {
-                                            tr("Close the game to sign in or out")
-                                        } else {
-                                            tr("Log in with Discord")
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            crate::shell::account::Account::sign_in(this, cx)
-                                        })),
-                                ),
+                                h_flex()
+                                    .gap(px(8.))
+                                    .child(
+                                        Button::new("online-login")
+                                            .primary()
+                                            .tap_sm()
+                                            .label(tr("Log in with Discord"))
+                                            .disabled(self.game_busy())
+                                            .tooltip(if self.game_busy() {
+                                                tr("Close the game to sign in or out")
+                                            } else {
+                                                tr("Log in with Discord")
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                crate::shell::account::Account::sign_in(this, cx)
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("online-email-login")
+                                            .outline()
+                                            .tap_sm()
+                                            .label(tr("Log in with Email"))
+                                            .disabled(self.game_busy())
+                                            .tooltip(if self.game_busy() {
+                                                tr("Close the game to sign in or out")
+                                            } else {
+                                                tr("Log in with Email")
+                                            })
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.open_email_login(window, cx)
+                                            })),
+                                    ),
                             ),
                     )
                     .into_any_element()

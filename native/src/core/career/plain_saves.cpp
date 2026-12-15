@@ -141,7 +141,7 @@ std::optional<std::vector<uint8_t>> fetch_newest(const Plan &plan, const Entry &
 int request_for(const Plan &plan, const std::string &name)
 {
     for (size_t i = 0; i < plan.requests.size(); i++)
-        if (plan.requests[i].container == name && !plan.handled[i])
+        if (plan.requests[i].container == name && !plan.requests[i].remove && !plan.handled[i])
             return int(i);
     return -1;
 }
@@ -230,6 +230,22 @@ std::vector<Added> at_load(Plan &plan, const std::map<std::string, std::string> 
         if (plan.handled[i])
             continue;
         const Request &q = plan.requests[i];
+        if (q.remove) {
+            Held h = registered.count(q.container)                               ? Held::registered
+                     : (kept.count(q.container) || added_now.count(q.container)) ? Held::kept
+                                                                                 : Held::none;
+            Decision d = decide(q, h, true);
+            plan.handled[i] = true;
+            plan.results.push_back(d.result);
+            swofty::log("[saves] inject request %s%s: %s", q.id.c_str(), d.result.ok ? "" : " refused", d.result.detail.c_str());
+            if (d.action == Action::remove) {
+                out.erase(std::remove_if(out.begin(), out.end(), [&](const Added &a) { return a.name == q.container; }),
+                          out.end());
+                added_now.erase(q.container);
+                out.push_back({q.container, {}, false, true, 0, q.generation, true});
+            }
+            continue;
+        }
         std::string pair = pair_of(q.container);
         if (q.replace && changed_pairs.count(pair.empty() ? q.container : pair)) {
             plan.handled[i] = true;
@@ -277,10 +293,39 @@ std::vector<Added> at_load(Plan &plan, const std::map<std::string, std::string> 
     return out;
 }
 
+namespace {
+std::mutex loop_lock;
+LoadLoop load_loop;
+}
+
+bool note_already_ran()
+{
+    std::lock_guard<std::mutex> g(loop_lock);
+    if (load_loop.note())
+        swofty::log(
+            "[saves] plain store: the session already ran %d times in this game session, a load loop; no new generation is "
+            "written until the game restarts, so the restore points stay",
+            LoadLoop::THRESHOLD);
+    return load_loop.first_pass();
+}
+
+void note_moved_on()
+{
+    std::lock_guard<std::mutex> g(loop_lock);
+    if (load_loop.reset())
+        swofty::log("[saves] plain store: the session load moved on; the plain store writes generations again");
+}
+
+bool writes_paused()
+{
+    std::lock_guard<std::mutex> g(loop_lock);
+    return load_loop.paused();
+}
+
 void write_async(const char *event, std::vector<Body> bodies)
 {
     const Config &c = config();
-    if (!c.on)
+    if (!c.on || writes_paused())
         return;
     Header h = header_for(c, event);
     std::string ev = event;
@@ -292,9 +337,13 @@ void write_async(const char *event, std::vector<Body> bodies)
             if (n)
                 swofty::log("[saves] plain store: wrote generation %llu (%s, %zu container(s))", (unsigned long long)n,
                             ev.c_str(), bodies.size());
-            else
+            else {
                 swofty::log("[saves] plain store: the %s generation was not written (%s); the game's save is untouched",
                             ev.c_str(), why.c_str());
+                std::string space = runtime::os_error::first_free_space_line(c->root);
+                if (!space.empty())
+                    swofty::log("[saves] %s", space.c_str());
+            }
         }).detach();
     } catch (...) {
         swofty::log("[saves] plain store: could not start the writer thread; the game's save is untouched");

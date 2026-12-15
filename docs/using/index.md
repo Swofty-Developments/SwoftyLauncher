@@ -1,6 +1,6 @@
 ---
 title: Using the launcher
-description: The everyday tasks in Swofty Launcher for F1 25 — install addons, import mods and tracks, switch profiles, change settings in game, restore the game and update.
+description: The everyday tasks in Swofty Launcher — install addons, import mods and tracks, switch profiles, change settings in game, restore the game and update.
 ---
 
 # Using the launcher
@@ -9,9 +9,11 @@ Once the launcher has found F1 25, you do everything from one window. This secti
 
 ## The launcher window
 
-- The **sidebar** on the left opens [News](/using/news), [Addons](/using/addons), **Simplified Importer**, [Tools](/using/tools) and [Profiles](/using/profiles). Under **ADDON PANELS** it lists the [DB Editor](/using/db-editor) and the pages that addons add, such as the **Career Editor**. You can see which profile is active at the bottom, under **ACTIVE PROFILE**.
+- The **sidebar** on the left opens [News](/using/news), [Addons](/using/addons), **Simplified Importer** and [Profiles](/using/profiles). Under **ADDON PANELS** it lists the [DB Editor](/using/db-editor) and the pages that addons add, such as the **Career Editor**. You can see which profile is active at the bottom, under **ACTIVE PROFILE**.
+- Open **Discover → Tools** beside **Mod Packs** to browse and install [standalone Tools](/using/tools). Once a Tool is installed, the same page also has a top-level **Tools** tab.
 - **News** opens first. It has the Swofty Developments Discord invite and the latest posts and release notes.
 - Every list and page that scrolls has a scrollbar at its edge. Drag it to move through a long list.
+- The **game picker** sits in the bottom-left: a stack of cards with the game you play on top and the next game behind it. Select it to switch games; each game has its own library, addons and **Play**. The first time the launcher opens after it gained the picker, a short tour points at it; **Got it**, Esc or selecting the picker closes it for good.
 - **Play** sits in the bottom-right. Its status line reads **Ready** when the launcher has found the game. The arrow next to it has **Play in VR** and **Play with console**.
 - Drop a file or folder anywhere on the window to install it. Anything with a `swofty.json` goes to **Addons**; mods and tracks go to the **Simplified Importer**.
 - **Send Logs to Developers**, at the bottom of the sidebar, sends your logs to the developers when something goes wrong.
@@ -40,6 +42,7 @@ Once the launcher has found F1 25, you do everything from one window. This secti
 | [In-game addon settings](/using/swofty-mod) | The **ADDON SETTINGS** screen in the game's home menu |
 | [Steam and EA app copies](/using/game-copies) | Switching between copies of F1 25, adding a folder, and the EA app on Linux |
 | [Playing in VR](/using/vr) | **Play in VR**, SteamVR and `swofty run --vr` |
+| [Donate](/using/donate) | Supporter and Supporter+, one-time donations, your listing and managing your subscription |
 | [Restoring the game](/using/profiles-and-restoring) | When the game folder rolls back on its own, and `swofty restore` for the rest |
 | [Updating](/using/updating) | Updating the launcher, Simplified for Swofty, addons and mods |
 | [Sending your logs](/using/send-logs) | **Send Logs to Developers**, what it sends and `swofty logs send` |

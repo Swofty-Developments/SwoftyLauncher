@@ -63,6 +63,8 @@ pub fn send_to(store: &Store, args: SendArgs, to: Option<LogServer>) -> Result<E
         game: GameInfo::detect(store),
         room: None,
         automatic: None,
+        overcooked_2: send_logs::overcooked_2_copy(store),
+        f1_manager_24: send_logs::f1_manager_24_copy(store),
     };
     let bundle = Bundle::collect(store, &report);
     if let Some(out) = args.dry_run {

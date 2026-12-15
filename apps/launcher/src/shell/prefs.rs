@@ -1,13 +1,14 @@
 use crate::shell::notices::{Notification, Notify};
 use gpui_kit::*;
 use std::collections::BTreeSet;
-use swofty_core::session::{Config, LaunchMode};
+use swofty_core::session::{Appearance, Config, LaunchMode, SocialPopups};
 
 use super::Shell;
 use swofty_i18n::trf;
 
 pub(crate) struct Prefs {
     pub(crate) developer_mode: bool,
+    pub(crate) discord_rich_presence: bool,
     /// `clear_old_session_logs` from config.json: opt-in, old session logs are cleared at start.
     pub(crate) clear_old_session_logs: bool,
     /// `time_trial_boards` from config.json: on unless turned off, uploads completed Time Trial laps.
@@ -31,6 +32,7 @@ impl Prefs {
     pub(crate) fn from_config(config: &Config) -> Self {
         Self {
             developer_mode: config.developer,
+            discord_rich_presence: config.discord_rich_presence,
             clear_old_session_logs: config.clear_old_session_logs,
             time_trial_boards: config.time_trial_boards,
             use_profiles: config.use_profiles,
@@ -90,6 +92,41 @@ impl Shell {
         cx.notify();
     }
 
+    pub(crate) fn set_appearance(
+        &mut self,
+        appearance: Appearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut config = self.store.config();
+        config.appearance = appearance;
+        match self.store.save_config(&config) {
+            Ok(()) => crate::ui::theme::follow(appearance, window.appearance(), cx),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_reduced_motion(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut config = self.store.config();
+        config.reduce_motion = on;
+        match self.store.save_config(&config) {
+            Ok(()) => apply_motion(on, cx),
+            Err(e) => window.notify(Notification::error(e.to_string()), cx),
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_keep_mods_applied(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let mut config = self.store.config();
+        config.launch.keep_mods_applied = on;
+        if let Err(e) = self.store.save_config(&config) {
+            crate::app::app_log::action("save settings").failed(&e);
+            window.notify(Notification::error(e.to_string()), cx);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn set_start_store(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let mut config = self.store.config();
         config.launch.start_store = on;
@@ -98,6 +135,25 @@ impl Shell {
             window.notify(Notification::error(e.to_string()), cx);
         }
         self.prefs.start_store = config.launch.start_store;
+        cx.notify();
+    }
+
+    pub(crate) fn set_discord_rich_presence(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut config = self.store.config();
+        config.discord_rich_presence = on;
+        match self.store.save_config(&config) {
+            Ok(()) => self.prefs.discord_rich_presence = on,
+            Err(e) => {
+                crate::app::app_log::action("save settings").failed(&e);
+                window.notify(Notification::error(e.to_string()), cx);
+            }
+        }
+        self.update_discord_presence();
         cx.notify();
     }
 
@@ -126,10 +182,7 @@ impl Shell {
         }
         self.prefs.use_profiles = config.use_profiles;
         if !on {
-            let active = self.library.profile.name.clone();
-            if let Some(name) = crate::dialogs::profiles::implicit_profile(&self.library.profiles, &active) {
-                self.switch_profile(&name, window, cx);
-            }
+            self.leave_vanilla_everywhere(window, cx);
         }
         cx.notify();
     }
@@ -189,6 +242,22 @@ impl Shell {
         cx.notify();
     }
 
+    /// Changes one of the social popup choices (Settings › Notifications) and saves it.
+    pub(crate) fn set_social_popups(
+        &mut self,
+        change: impl FnOnce(&mut SocialPopups),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut config = self.store.config();
+        change(&mut config.social_popups);
+        if let Err(e) = self.store.save_config(&config) {
+            crate::app::app_log::action("save settings").failed(&e);
+            window.notify(Notification::error(e.to_string()), cx);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn set_launch_mode(&mut self, mode: LaunchMode, window: &mut Window, cx: &mut Context<Self>) {
         let mut config = self.store.config();
         config.set_launch_mode(&self.library.profile.name, mode);
@@ -199,6 +268,18 @@ impl Shell {
         self.prefs.vr_profiles = config.vr_profiles;
         cx.notify();
     }
+}
+
+pub(crate) fn apply_motion(reduce: bool, cx: &mut App) {
+    use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+    set_reduce_motion_preference(
+        if reduce {
+            ReduceMotionPreference::Reduce
+        } else {
+            ReduceMotionPreference::System
+        },
+        cx,
+    );
 }
 
 #[cfg(test)]

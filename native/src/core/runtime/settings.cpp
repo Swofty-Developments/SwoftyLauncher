@@ -23,7 +23,7 @@ using namespace runtime::settings_model;
 
 struct Owner {
     int addon;
-    std::string dll;
+    std::string dll, plugin;
 };
 
 struct Site {
@@ -38,8 +38,8 @@ unsigned long long seq;
 std::string profile;
 std::wstring requests;
 std::vector<AddonSettings> addons;
+std::vector<Plugin> plugins;
 std::vector<MfdRow> mfd_rows;
-std::vector<std::pair<std::string, std::string>> pit_rows;
 std::unordered_map<uint32_t, Command> commands;
 std::unordered_map<HMODULE, Owner> owners;
 std::set<std::string> warned;
@@ -162,11 +162,8 @@ const Owner *owner_of(const void *addr)
     wchar_t path[MAX_PATH] = {};
     GetModuleFileNameW(m, path, MAX_PATH);
     std::wstring dll = base_name(path);
-    Owner o{-1, utf8(dll)};
-    for (size_t i = 0; i < addons.size() && o.addon < 0; i++)
-        for (auto &d : addons[i].dlls)
-            if (!_wcsicmp(d.c_str(), dll.c_str()))
-                o.addon = (int)i;
+    Owner o{-1, utf8(dll), {}};
+    o.addon = dll_owner(addons, plugins, dll, o.plugin);
     AcquireSRWLockExclusive(&lock);
     const Owner *out = &owners.try_emplace(m, o).first->second;
     ReleaseSRWLockExclusive(&lock);
@@ -267,15 +264,17 @@ void settings_attach(SwoftyApi *a, const std::wstring &dir)
                 m.options.push_back(std::move(o)), count++;
         }
         bool on = jm["enabled"].type == json::Value::Bool ? jm["enabled"].b : true;
+        m.active = on;
         for (auto &r : jm["mfd"]["rows"].a)
             for (size_t j = 0; on && j < m.options.size(); j++)
                 if (m.options[j].id == r.str() && mfd_rows.size() < 8)
                     mfd_rows.push_back({addons.size(), j});
-        for (auto &r : jm["pit_rows"].a)
-            if (on && pit_rows.size() < PIT_ROWS_MAX && !r["id"].str().empty())
-                pit_rows.push_back({m.id, r["id"].str()});
         addons.push_back(std::move(m));
     }
+    plugins = placed_plugins(doc["plugins"], addons, wide);
+    for (auto &p : plugins)
+        api->log("[settings] plugin %s is named %s, the addon folder settings.json places it in; no addon lists it",
+                 utf8(p.dll).c_str(), p.id.c_str());
     for (size_t i = 0; i < addons.size(); i++) {
         for (size_t k = 0; k < addons[i].enable_commands.size() && k < 2; k++)
             add_command(addons[i].enable_commands[k], {ENABLE, i, 0, k});
@@ -294,21 +293,6 @@ void settings_attach(SwoftyApi *a, const std::wstring &dir)
 
 size_t settings_mfd_rows() { return mfd_rows.size(); }
 
-size_t settings_pit_rows() { return pit_rows.size(); }
-
-int settings_pit_row(const std::string &addon, const std::string &id)
-{
-    for (size_t k = 0; k < pit_rows.size(); k++)
-        if (pit_rows[k].first == addon && pit_rows[k].second == id)
-            return int(k);
-    return -1;
-}
-
-std::string settings_pit_row_name(size_t k)
-{
-    return k < pit_rows.size() ? pit_rows[k].first + "." + pit_rows[k].second : std::string();
-}
-
 bool settings_mfd_step(size_t row, int dir)
 {
     if (row >= mfd_rows.size())
@@ -325,8 +309,45 @@ std::string settings_addon(const void *from, std::string &dll)
 {
     const Owner *w = owner_of(from);
     dll = w->dll;
-    return w->addon < 0 ? std::string() : addons[w->addon].id;
+    return w->addon < 0 ? w->plugin : addons[w->addon].id;
 }
+
+int settings_addon_native(const char *id)
+{
+    if (!loaded || !id || !*id)
+        return -1;
+    AcquireSRWLockShared(&lock);
+    int native = -1;
+    for (auto &a : addons)
+        if (a.id == id)
+            native = a.dlls.empty() ? 0 : 1;
+    ReleaseSRWLockShared(&lock);
+    return native;
+}
+
+bool settings_addon_on(const char *id)
+{
+    if (!loaded || !id || !*id)
+        return false;
+    AcquireSRWLockShared(&lock);
+    bool on = addon_on(addons, id);
+    ReleaseSRWLockShared(&lock);
+    return on;
+}
+
+namespace {
+
+int addons_api_on(const char *id) { return settings_addon_on(id) ? 1 : 0; }
+
+const SwoftyAddons addons_table = {
+    sizeof(SwoftyAddons),
+    SWOFTY_ADDONS_VERSION,
+    addons_api_on,
+};
+
+}
+
+extern "C" __declspec(dllexport) const SwoftyAddons *SwoftyCoreAddons(void) { return &addons_table; }
 
 int settings_get(const char *id, uint32_t type, SwoftySettingValue *out)
 {

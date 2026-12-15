@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x144689710",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "void Car_Engine_UpdateTemperature(void *engine, float dt)",
-  "evidence": "doc:re/db/subsystems/car.md",
-  "notes": "Engine temp +0x253c: heat from fuel flow*LHV minus shaft power * CoefHeatAbsorbed + engine braking, * FuelECU TemperatureScale (+0x160), / (Mass*Cp); cooling h(v) * area * radiator slipstream factor * coolant mult +0x25ac; gate car+0x130 b6, 0x131 b1; effect via TempEfficiencySpline (power) and MGU-H wear (agent car-pu, static)"
+  "evidence": "decomp:re/decomp/144689710.c;doc:re/db/subsystems/car.md;xref:0x1409d5c54,0x144688676",
+  "notes": "Integrates a temperature at self+0x253c with dt param_2: heating from product of XOR-masked floats, cooling toward ambient+273.15 (vcall +8 of obj at +0xd8 +0x130); gate bits car+0x130/0x131. Not proven to be the engine rather than another thermal part."
  },
  "signature": {
   "id": "car.engine_update_temperature",

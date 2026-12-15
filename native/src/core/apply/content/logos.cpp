@@ -7,6 +7,7 @@
 #include "core/apply/content/logo_cache.hpp"
 #include "core/apply/content/logo_deliver.hpp"
 #include "core/apply/content/png_straight.hpp"
+#include "core/apply/content/svg_raster.hpp"
 #include "core/diagnostics/steps.hpp"
 #include "core/runtime/cache_dir.hpp"
 #include "core/runtime/files.hpp"
@@ -240,6 +241,8 @@ void prune_slices(const std::wstring &dir, const logo_build::Result &res)
     FindClose(h);
 }
 
+constexpr double SLOW_STEP_MS = 10000.0;
+
 struct FileSource {
     HANDLE h = INVALID_HANDLE_VALUE;
     erpfile::Source src;
@@ -257,7 +260,8 @@ std::wstring game_file(const std::string &rel)
     return runtime::game_root() + L"\\" + runtime::wide(p);
 }
 
-void list_erps(const std::wstring &dir, const std::string &rel, std::vector<std::string> &out, unsigned depth)
+void list_erps(const std::wstring &dir, const std::string &rel, std::vector<std::string> &out, logo_cache::Listing &listing,
+               unsigned depth)
 {
     if (depth > 4)
         return;
@@ -271,9 +275,12 @@ void list_erps(const std::wstring &dir, const std::string &rel, std::vector<std:
             continue;
         std::string r = rel + runtime::narrow(n);
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-            list_erps(dir + n + L"\\", r + "/", out, depth + 1);
-        else if (r.size() > 4 && runtime::lower(r.substr(r.size() - 4)) == ".erp")
+            list_erps(dir + n + L"\\", r + "/", out, listing, depth + 1);
+        else if (r.size() > 4 && runtime::lower(r.substr(r.size() - 4)) == ".erp") {
+            listing[r] = {(uint64_t(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow,
+                          (uint64_t(fd.ftLastWriteTime.dwHighDateTime) << 32) | fd.ftLastWriteTime.dwLowDateTime};
             out.push_back(r);
+        }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     std::sort(out.begin(), out.end());
@@ -434,7 +441,13 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
     std::set<std::string> seen;
     logo_build::Refusals refusals;
     perf::Stopwatch steps;
-    auto step = [&](double ms, const std::string &name) { swofty::log(perf::STEP_LINE, ms, ("logo " + name).c_str()); };
+    auto step = [&](double ms, const std::string &name) {
+        swofty::log(perf::STEP_LINE, ms, ("logo " + name).c_str());
+        if (ms >= SLOW_STEP_MS)
+            swofty::log("[core] team.logo: slow disk: the step \"%s\" took %.1f s on the game's main thread (antivirus, a disk "
+                        "tool or a slow drive makes file access slow; the game's boot watchdog gives up after 180 s)",
+                        name.c_str(), ms / 1000.0);
+    };
     uint64_t key = runtime::fnv64_field(runtime::FNV64_BASIS, logo_cache::CACHE_FORMAT);
     for (auto &l : logos) {
         if (!seen.insert(l.array + "|" + l.key).second)
@@ -447,7 +460,11 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             std::string rel = "addons/" + l.addon + "/" + l.file;
             std::string bytes = runtime::read_file(runtime::under_swofty(rel), size_t(64) << 20), why;
             logo_build::PngInfo info;
-            if (!bytes.empty()) {
+            if (!bytes.empty() && svg::is_svg(l.file, bytes)) {
+                w.source = logo_build::source_of(bytes);
+                info.ok = svg::decode(bytes, w.rgba, info.width, info.height, info.why);
+                why = info.why;
+            } else if (!bytes.empty()) {
                 w.source = logo_build::source_of(bytes);
                 info = logo_build::look_at_png(slices, bytes, w.source, w.rgba);
                 why = info.why;
@@ -473,14 +490,23 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
     if (wants.empty())
         return;
     std::vector<std::string> files;
-    list_erps(game_file(logo_build::UI_FOLDER), logo_build::UI_FOLDER, files, 0);
+    logo_cache::Listing listing;
+    list_erps(game_file(logo_build::UI_FOLDER), logo_build::UI_FOLDER, files, listing, 0);
     std::string base = swofty_base();
     auto overlays = overlay_archives(base);
     std::set<std::string> overlay_rels;
     for (auto &[target, list] : overlays)
         overlay_rels.insert(list.begin(), list.end());
+    std::string dir = "addons/" + std::string(CACHE_ADDON) + "/";
+    std::wstring empties_path = runtime::under_swofty(dir + logo_cache::CARRIERS);
+    logo_cache::Empties empties_before = logo_cache::Empties::parse(runtime::read_file(empties_path, size_t(4) << 20));
+    logo_cache::Empties empties = empties_before;
     logo_build::Env env;
     env.slices = slices;
+    env.empty = [&](const std::string &rel) {
+        auto it = listing.find(rel);
+        return it != listing.end() && empties.known(rel, it->second);
+    };
     env.list = [&] { return files; };
     env.overlays = [&](const std::string &rel) {
         auto it = overlays.find(runtime::lower(rel));
@@ -517,14 +543,20 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
         if (it != overlays.end())
             keyed_files.insert(keyed_files.end(), it->second.begin(), it->second.end());
     }
-    std::string dir = "addons/" + std::string(CACHE_ADDON) + "/";
     uint32_t unwritable = runtime::write_refusal(runtime::under_swofty(dir));
     std::wstring stamps_path = runtime::under_swofty(dir + logo_cache::STAMPS);
     DeleteFileW(runtime::under_swofty(dir + logo_cache::OLD_STAMPS).c_str());
     std::string stamps_before = runtime::read_file(stamps_path, size_t(16) << 20);
     logo_cache::Env stamp_env{
-        size_file, stat_file,
-        [&](const std::string &rel, uint64_t &hash) { return logo_build::input_hash(env, rel, hash_file, hash); }, file_clock};
+        [&](const std::string &rel, uint64_t &size) {
+            auto it = listing.find(rel);
+            if (it == listing.end())
+                return size_file(rel, size);
+            size = it->second.size;
+            return true;
+        },
+        stat_file, [&](const std::string &rel, uint64_t &hash) { return logo_build::input_hash(env, rel, hash_file, hash); },
+        file_clock};
     auto key_inputs = [&](const std::set<std::string> &inputs, const logo_cache::Stamps &before) {
         DWORD t0 = GetTickCount();
         logo_cache::Keyed k = logo_cache::key_archives(key, keyed_files, inputs, stamp_env, before);
@@ -542,6 +574,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
     step(steps.lap_ms(),
          "list and hash (" + std::to_string(keyed_files.size()) + " archive(s), " + std::to_string(keyed.hashed) + " hashed)");
     std::string manifest_name = "logos_" + id + ".manifest";
+    std::wstring parts_path = runtime::under_swofty(dir + logo_cache::PARTS);
+    std::string parts_before_text = runtime::read_file(parts_path, size_t(4) << 20);
     std::string manifest = runtime::read_file(runtime::under_swofty(dir + manifest_name), size_t(1) << 20);
     logo_cache::Routes routes;
     logo_cache::Sources sources;
@@ -587,6 +621,11 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
         write_plan(slices_dir, res, path_of);
         prune_slices(slices_dir, res);
         step(built_ms - res.encode_ms, "read and plan (" + std::to_string(res.read.size()) + " archive(s) read)");
+        for (auto &rel : res.empties) {
+            auto it = listing.find(rel);
+            if (it != listing.end() && rel != logo_build::DATABASES)
+                empties.learn(rel, it->second);
+        }
         made.lines = res.lines;
         made.refused += res.refused;
         made.built = res.built;
@@ -600,20 +639,32 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             manifest_name = "logos_" + id + ".manifest";
         }
         layered = false;
+        size_t reused = 0;
         for (auto &[rel, changes] : res.changes) {
             auto src = env.open(rel);
             std::string why;
-            std::string file = "logos_" + id + "_" + flat(rel);
             uint64_t whole = 0;
             bool hashed = rel == logo_build::DATABASES && hash_file(rel, whole);
+            auto state = keyed.parts.find(rel);
+            std::string file = "logos_" + id + "_" + flat(rel);
+            bool reusable = rel != logo_build::DATABASES && state != keyed.parts.end();
+            if (reusable)
+                file = "logos_" +
+                       runtime::hex16(logo_cache::archive_key(rel, state->second, logo_cache::changes_hash(changes))).substr(2) +
+                       "_" + flat(rel);
             uint32_t error = 0;
-            bool ok = write_copy(
-                runtime::under_swofty(dir + file),
-                [&](const erpfile::Sink &sink, std::string &w) {
-                    erpfile::Archive arc;
-                    return src && erpfile::open(*src, arc, w) && erpfile::rewrite(*src, arc, changes, sink, w);
-                },
-                why, &error);
+            uint64_t have = 0;
+            bool ok = reusable && runtime::file_size(runtime::under_swofty(dir + file), &have) && have > 0;
+            if (ok)
+                reused++;
+            else
+                ok = write_copy(
+                    runtime::under_swofty(dir + file),
+                    [&](const erpfile::Sink &sink, std::string &w) {
+                        erpfile::Archive arc;
+                        return src && erpfile::open(*src, arc, w) && erpfile::rewrite(*src, arc, changes, sink, w);
+                    },
+                    why, &error);
             a.arrays[rel] = logo_deliver::arrays_of(changes, logo_build::ARRAY_URI);
             if (!ok) {
                 made.lines.push_back("team.logo: " + rel + " could not be rewritten" + (why.empty() ? "" : ": " + why) +
@@ -627,7 +678,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             if (hashed)
                 made.sources[rel] = whole;
         }
-        step(build_steps.lap_ms(), "archive rewrite (" + std::to_string(res.changes.size()) + " archive(s))");
+        step(build_steps.lap_ms(),
+             "archive rewrite (" + std::to_string(res.changes.size()) + " archive(s), " + std::to_string(reused) + " reused)");
         return a;
     };
     logo_deliver::Sink sink;
@@ -707,12 +759,29 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
         first = make({});
     steps.lap_ms();
     logo_deliver::Outcome done = logo_deliver::deliver(std::move(first), make, sink);
+    logo_cache::Parts parts_now = keyed.parts;
+    {
+        char hex[17];
+        std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(key));
+        parts_now[logo_cache::LOGOS_PART] = hex;
+    }
+    std::string miss;
+    if (!done.last.cached) {
+        logo_cache::Parts parts_before;
+        miss = logo_cache::parts_parse(parts_before_text, parts_before) ? logo_cache::miss_reason(parts_before, parts_now)
+                                                                        : "no earlier build is recorded";
+        if (miss.empty())
+            miss = "the cached copies are missing";
+    }
     step(steps.lap_ms(), done.last.cached ? "deliver (cached archives)" : "build and deliver");
     routes = done.last.routes;
+    report.archives = routes.size();
+    report.overlay = layered;
     if (done.last.cached) {
         report.built = cached_built;
         report.lines.push_back("team.logo: " + std::to_string(routes.size()) + " cached archive(s) of " + id + " reused");
     } else {
+        report.lines.push_back("team.logo: cache miss: " + miss);
         for (auto &l : made.lines)
             report.lines.push_back(l);
         for (auto &l : done.lines)
@@ -734,6 +803,12 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
         report.refused++;
         report.lines.push_back("team.logo: " + f.rel + " is not delivered: " + f.why);
     }
+    empties.keep_only(listing);
+    if (!(empties == empties_before))
+        runtime::write_file(empties_path, empties.text());
+    std::string parts_after = logo_cache::parts_text(parts_now);
+    if (parts_after != parts_before_text)
+        runtime::write_file(parts_path, parts_after);
     std::string stamps_after = logo_cache::text(keyed.stamps);
     if (stamps_after != stamps_before)
         runtime::write_file(stamps_path, stamps_after);

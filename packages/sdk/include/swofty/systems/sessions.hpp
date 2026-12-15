@@ -66,9 +66,10 @@ struct Rules {
     std::optional<GridRules> grid;      // content.package 1.5: how the box's race grid forms; empty = the game's grid
     std::vector<std::string> qualifying_tyres;   // content.package 1.5: "softer" / "medium" / "harder" used only in qualifying
     std::optional<bool> mandatory_tyre_change;   // content.package 1.6: two dry compounds required or not; empty = the mode's
+    std::vector<std::string> setup_locked;   // content.package 1.8: setup sliders the box locks (SWOFTY_BOX_SETUP=1)
 };
 SWOFTY_RECORD(Rules, mode, points, drs, tyre_class, rules_profile, car_profile, refuelling, race_fuel_kg, tyre_warmers, refuel_stint_kg, quali_fuel_kg, race_start_fuel_from_quali, race_tyre_change, race_time_limit_s, weekend_mode, safety_car, formation_lap, penalties, corner_cutting, grid, qualifying_tyres,
-              mandatory_tyre_change)
+              mandatory_tyre_change, setup_locked)
 
 inline Result set_control(cars::live::Car car, Control mode)
 {
@@ -90,14 +91,21 @@ inline Result disqualify(cars::live::Car car)
     return swofty::detail::session_result(t->disqualify(car.index()));
 }
 
-// The seconds of time penalty in the car's race result (standard library 1.12): the game adds them to the car's race
+// The session clock (standard library 1.10, session operations version 3). pause() stops it with the game's red flag
+// pause reason (Sess_SessionTimeSystem_AddPauseReason, reason 4), the same one the race red flag adds: the HUD timer,
+// the time left, the AI garage queue and the session end all stop with it, and the game's own pause cannot restart
+// it. resume() removes the reason. paused() is true while the core holds it; the core removes it when the session
+// ends. ok once done (or queued to the next frame from another thread); late with no live session; unavailable on a
+// core without session operations version 3, a build where the clock calls do not resolve, or a remote clock (a
+// network client's), which the game does not pause.
+// The seconds of time penalty in the car's race result (session operations version 5): the game adds them to the car's race
 // time. Empty before the session has a rule manager or a result for the car, and on a core without session
-// operations version 3.
+// operations version 5.
 inline std::optional<double> time_penalty(cars::live::Car car)
 {
     auto t = swofty::detail::live_session_ops();
     double s = 0;
-    if (!t || t->version < 3 || !t->time_penalty || t->time_penalty(car.index(), &s) != SWOFTY_ASSET_OK)
+    if (!t || t->version < 5 || !t->time_penalty || t->time_penalty(car.index(), &s) != SWOFTY_ASSET_OK)
         return std::nullopt;
     return s;
 }
@@ -107,7 +115,7 @@ inline std::optional<double> time_penalty(cars::live::Car car)
 inline Result set_time_penalty(cars::live::Car car, double seconds)
 {
     auto t = swofty::detail::live_session_ops();
-    if (!t || t->version < 3 || !t->set_time_penalty)
+    if (!t || t->version < 5 || !t->set_time_penalty)
         return Result::unavailable;
     return swofty::detail::session_result(t->set_time_penalty(car.index(), seconds));
 }
@@ -127,7 +135,7 @@ struct PitHold {
 inline Result set_pit_hold(cars::live::Car car, float seconds)
 {
     auto t = swofty::detail::live_session_ops();
-    if (!t || t->version < 3 || !t->set_pit_hold)
+    if (!t || t->version < 5 || !t->set_pit_hold)
         return Result::unavailable;
     return swofty::detail::session_result(t->set_pit_hold(car.index(), seconds));
 }
@@ -138,12 +146,38 @@ inline std::optional<PitHold> pit_hold(cars::live::Car car)
     SwoftyPitHold h{};
     h.version = 1;
     h.size = sizeof h;
-    if (!t || t->version < 3 || !t->pit_hold || t->pit_hold(car.index(), &h) != SWOFTY_ASSET_OK)
+    if (!t || t->version < 5 || !t->pit_hold || t->pit_hold(car.index(), &h) != SWOFTY_ASSET_OK)
         return std::nullopt;
     PitCrew crew = h.crew == SWOFTY_PIT_CREW_STRETCH ? PitCrew::stretch
                    : h.crew == SWOFTY_PIT_CREW_FREEZE ? PitCrew::freeze
                                                       : PitCrew::none;
     return PitHold{h.armed, h.holding, h.served, h.serves, crew};
+}
+
+namespace clock {
+
+inline Result pause()
+{
+    auto t = swofty::detail::live_session_ops();
+    if (!t || t->version < 3 || !t->clock_pause)
+        return Result::unavailable;
+    return swofty::detail::session_result(t->clock_pause());
+}
+
+inline Result resume()
+{
+    auto t = swofty::detail::live_session_ops();
+    if (!t || t->version < 3 || !t->clock_resume)
+        return Result::unavailable;
+    return swofty::detail::session_result(t->clock_resume());
+}
+
+inline bool paused()
+{
+    auto t = swofty::detail::live_session_ops();
+    return t && t->version >= 3 && t->clock_paused && t->clock_paused() == 1;
+}
+
 }
 
 namespace events {

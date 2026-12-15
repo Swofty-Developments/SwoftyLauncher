@@ -11,14 +11,14 @@
 void settings_attach(SwoftyApi *a, const std::wstring &dir);
 size_t settings_mfd_rows();
 bool settings_mfd_step(size_t row, int dir);
-// The MFD pit page rows (hud.pit_rows of the enabled addons, in settings order, at most PIT_ROWS_MAX): row k is the
-// launcher's UI clone swofty_pit_<k>. settings_pit_row answers k for the addon's row id, or -1.
-constexpr size_t PIT_ROWS_MAX = 2;
-size_t settings_pit_rows();
-int settings_pit_row(const std::string &addon, const std::string &id);
-std::string settings_pit_row_name(size_t k);
-// The id of the addon whose code holds `from` (empty when none), and in `dll` that module's name.
+// The id of the addon whose code holds `from`: the addon whose dlls list that module, else the addon folder settings.json's
+// plugins place it in (settings_logic.hpp dll_owner), empty when neither; and in `dll` that module's name.
 std::string settings_addon(const void *from, std::string &dll);
+// True when the addon with that id is enabled in the current launch profile (native or data-only).
+bool settings_addon_on(const char *id);
+// 1 when the addon lists a native module in settings.json, 0 when it lists none (data only), -1 when settings.json
+// is not loaded or does not list it.
+int settings_addon_native(const char *id);
 int settings_get(const char *id, uint32_t type, SwoftySettingValue *out);
 int settings_watch(const char *id, SwoftySettingFn fn, void *user);
 bool settings_command(uint32_t hash);

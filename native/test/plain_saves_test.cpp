@@ -4,6 +4,7 @@
 // builds and runs it.
 #include "core/career/plain_saves_logic.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -157,6 +158,15 @@ static void generations(const fs::path &tmp)
     uint64_t bad = root.write_generation(header("save"), b1, why);
     expect(bad == 0 && root.current() == 1u && !why.empty(), "store: a failed generation leaves CURRENT where it was");
     fs::remove(root.path() / "generations" / "000000000002");
+    expect(why.find("(error ") != std::string::npos, "store: a failed generation names the OS error in its reason");
+    expect(runtime::os_error::text(std::make_error_code(std::errc::no_space_on_device)).find("error 28") == 0,
+           "store: an std::error_code reads as its number and text");
+    std::string line = runtime::os_error::free_space_line(root.path() / "does" / "not" / "exist");
+    expect(line.find("GB free") != std::string::npos, "store: the free space line reads a folder that is not made yet");
+    runtime::os_error::free_space_logged() = false;
+    expect(!runtime::os_error::first_free_space_line(root.path()).empty() &&
+               runtime::os_error::first_free_space_line(root.path()).empty(),
+           "store: the free space line comes once");
 }
 
 static void putback(const fs::path &tmp)
@@ -333,6 +343,22 @@ static void requests(const fs::path &tmp)
     q.container = std::string(70, 'x');
     expect(!ps::decide(q, Held::none, true).result.ok, "inject: an invalid name fails");
 
+    auto rm = ps::parse_requests(
+        R"({"schema":1,"requests":[{"id":"x1","generation":4,"container":"gm_driver_career_progressive","replace":false,"remove":true},{"id":"r2","generation":3,"container":"x"}]})");
+    expect(rm.size() == 2 && rm[0].remove && !rm[0].replace && !rm[1].remove, "inject: a request parses its remove flag");
+    ps::Request x{"x1", "gm_driver_career_progressive", 4, false, {}, true};
+    d = ps::decide(x, Held::kept, false);
+    expect(d.action == ps::Action::remove && d.result.ok,
+           "remove: a kept container is dropped, whether or not the backup generation still reads");
+    d = ps::decide(x, Held::registered, true);
+    expect(d.action == ps::Action::none && !d.result.ok && d.result.detail.find("only a kept container") != std::string::npos,
+           "remove: a loaded mode's container is refused");
+    d = ps::decide(x, Held::none, true);
+    expect(d.action == ps::Action::none && d.result.ok && d.result.detail.find("nothing to remove") != std::string::npos,
+           "remove: a container the save no longer holds is answered as done");
+    x.container = std::string(70, 'x');
+    expect(!ps::decide(x, Held::kept, true).result.ok, "remove: an invalid name fails");
+
     auto based = ps::parse_requests(
         R"({"schema":1,"requests":[{"id":"r3","generation":9,"container":"gm_driver_career_1990","replace":true,"base_sha256":"abc"}]})");
     expect(based.size() == 1 && based[0].base_sha256 == "abc",
@@ -503,6 +529,55 @@ static void table_model()
            "model: our bag read in place of the loaded one fills the table once and nothing reads it again");
 }
 
+static void load_loop(const fs::path &dir)
+{
+    ps::LoadLoop loop;
+    bool tipped = false;
+    for (int i = 0; i < ps::LoadLoop::THRESHOLD - 1; i++)
+        tipped |= loop.note();
+    expect(!tipped && !loop.paused(), "load loop: two already-ran passes keep writing");
+    expect(loop.note() && loop.paused(), "load loop: the third pass pauses the writes and reports it once");
+    expect(!loop.note() && loop.paused(), "load loop: later passes stay paused without reporting again");
+
+    ps::LoadLoop firsts;
+    firsts.note();
+    expect(firsts.first_pass(), "the first pass of a loop is flagged");
+    firsts.note();
+    expect(!firsts.first_pass(), "a later pass is not");
+    firsts.reset();
+    firsts.note();
+    expect(firsts.first_pass(), "a loop after a reset has a first pass again");
+
+    ps::LoadLoop apart;
+    apart.note();
+    apart.note();
+    expect(!apart.reset(), "load loop: a normal load with 2 passes counted lifts no pause");
+    apart.note();
+    apart.note();
+    expect(!apart.paused(), "load loop: 2 passes, a normal load, 2 more passes still write");
+    apart.note();
+    expect(apart.paused() && apart.reset() && !apart.paused(), "load loop: paused, then a normal load, writes again");
+    apart.note();
+    apart.note();
+    expect(!apart.paused(), "load loop: after the reset the count starts over");
+
+    ps::Root root(dir);
+    std::string why;
+    ps::LoadLoop gate;
+    auto pass = [&](const char *name) {
+        gate.note();
+        if (!gate.paused())
+            root.write_generation(header("save"), {body(name, "x", "game", 1, true)}, why);
+    };
+    root.write_generation(header("save"), {body("gm_restore_point", "good", "game", 1, true)}, why);
+    for (int i = 0; i < 6; i++)
+        pass("gm_stuck");
+    expect(root.generations().size() == 3, "load loop: two passes wrote, the other four were not written (3 generations)");
+    auto gens = root.generations();
+    auto oldest = *std::min_element(gens.begin(), gens.end());
+    expect(fs::exists(root.generation_dir(oldest) / ps::MANIFEST), "load loop: the pre-loop restore point is untouched");
+}
+
 int main(int argc, char **argv)
 {
     fs::path tmp = argc > 1 ? fs::path(argv[1]) : fs::temp_directory_path() / "plain_saves_test";
@@ -516,6 +591,7 @@ int main(int argc, char **argv)
     one_shot(tmp / "once");
     swaps();
     table_model();
+    load_loop(tmp / "loop");
     fs::remove_all(tmp);
     printf("%s (%d failure(s))\n", fails ? "SOME FAILED" : "ALL PASSED", fails);
     return fails ? 1 : 0;

@@ -2,6 +2,7 @@ use super::Diagnosis;
 use super::crash_record::{Fatal, NEAR_FRAMES, crash_lines, crash_time, stamp};
 use super::evidence::Evidence;
 use super::wording::{SEND_LOGS, list, name};
+use crate::build_support::{BUILD_1_0_145, BUILD_1_0_145_EA};
 
 /// Manual Pit Lane, and where F1 25 crashes when it takes the car as the
 /// game returns it to the garage.
@@ -173,7 +174,7 @@ pub(super) fn pitlane_crash(e: &Evidence, f: &Fatal) -> bool {
     let at = e
         .loader
         .lines()
-        .any(|l| l.contains("[crash] unhandled ") && l.contains(PITLANE_CRASH));
+        .any(|l| l.contains(super::crash_record::FATAL_LINE) && l.contains(PITLANE_CRASH));
     garbage || (kept && at)
 }
 
@@ -248,6 +249,16 @@ pub(super) fn aggressive_ai_crash(e: &Evidence, f: &Fatal) -> bool {
             .any(|l| l.contains("F1_25.exe+0x") && AGGRESSIVE_AI_CRASH.iter().any(|at| l.contains(at)))
 }
 
+/// Whether the game is the Steam build of F1 25 1.0.145.
+pub(super) fn steam_1_0_145(e: &Evidence) -> bool {
+    e.game_build == Some(BUILD_1_0_145)
+}
+
+/// Whether the game is the EA app build of F1 25 1.0.145.
+pub(super) fn ea_1_0_145(e: &Evidence) -> bool {
+    e.game_build == Some(BUILD_1_0_145_EA)
+}
+
 /// Whether F1 25 1.0.145 crashed with a Skip Cutscenes version up to
 /// [`SKIP_CUTSCENES_LAST_BROKEN`] on in the profile, in its own module or after
 /// it logged that it could not find its vtable.
@@ -256,7 +267,7 @@ pub(super) fn skip_cutscenes_crash(e: &Evidence, f: &Fatal) -> bool {
         .versions
         .get(SKIP_CUTSCENES)
         .is_some_and(|v| semver::Version::parse(v.trim()).is_ok_and(|v| v <= semver::Version::new(1, 9, 4)));
-    e.game_build == Some(crate::build_support::BUILD_1_0_145)
+    steam_1_0_145(e)
         && e.enabled.iter().any(|id| id == SKIP_CUTSCENES)
         && broken
         && (f.module.as_deref() == Some(SKIP_CUTSCENES_MODULE)
@@ -292,7 +303,7 @@ pub(super) fn session_track(e: &Evidence, f: &Fatal) -> Option<String> {
 /// The name of the addon track the crashed session ran: the addon of the track on the core's last [`FACTS`] line
 /// before the crash, or the one track addon on in the profile when there is no such line. None for a stock track and
 /// when it can't be told.
-fn session_track_name(e: &Evidence, f: &Fatal) -> Option<String> {
+pub(super) fn session_track_name(e: &Evidence, f: &Fatal) -> Option<String> {
     let track = session_track(e, f);
     let addon = match track.as_deref().and_then(|t| t.rsplit_once('/')) {
         Some(("game", _)) => None,
@@ -304,7 +315,7 @@ fn session_track_name(e: &Evidence, f: &Fatal) -> Option<String> {
 
 /// The step that turns the crashed session's track off: `track` by name, else the track addons on in the profile,
 /// else `stock` for a stock track.
-fn track_off_step(e: &Evidence, track: Option<&str>, stock: &str) -> String {
+pub(super) fn track_off_step(e: &Evidence, track: Option<&str>, stock: &str) -> String {
     if let Some(track) = track {
         return format!(
             "Turn {track} off in your profile, and set any race weekend that uses it back to another track."

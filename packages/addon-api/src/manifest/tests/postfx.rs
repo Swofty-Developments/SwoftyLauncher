@@ -18,6 +18,13 @@ fn a_postfx_pass_is_checked_before_it_installs() {
     .unwrap();
     assert_eq!(m.postfx[0].label(), "grain");
     assert_eq!(m.postfx[0].order, -1);
+    assert!(!m.postfx[0].requires_data);
+    let gated = with(
+        r#"[{ "shader": "fx/grain.hlsl", "requires_data": true }]"#,
+        r#"["postfx"]"#,
+    )
+    .unwrap();
+    assert!(gated.postfx[0].requires_data);
     assert_eq!(ExperimentalFeature::Postfx.name(), "postfx");
     let err = |postfx: &str| with(postfx, r#"["postfx"]"#).unwrap_err();
     let at = |msg: &str| format!("invalid manifest: author.fx: postfx[0]: {msg}");
@@ -79,7 +86,7 @@ fn a_v2_postfx_graph_is_checked_before_it_installs() {
             r#"[
                 { "shader": "fx/b.hlsl", "entry": "down", "name": "down", "inputs": ["original", "dirt"], "output": "half" },
                 { "shader": "fx/b.hlsl", "entry": "up", "options": ["{{amount}}"], "inputs": ["half", "previous"],
-                  "when": { "views": ["cockpit", "trackside", "reverse_pod"], "skip": ["paused", "menu"] }, "enabled": "{{on}}" },
+                  "when": { "views": ["cockpit", "trackside", "reverse_pod", "nose", "nose_alt", "wing"], "skip": ["paused", "menu"] }, "enabled": "{{on}}" },
                 { "shader": "fx/c.hlsl", "raw": true, "threads": [16, 16], "output": "accum" }
             ]"#,
         )
@@ -127,7 +134,7 @@ fn a_v2_postfx_graph_is_checked_before_it_installs() {
     assert_eq!(
         pass(r#"{ "shader": "a.hlsl", "when": { "views": ["sky"] } }"#),
         at(
-            "when.views \"sky\" is not one of cockpit, tcam, tcam_offset, chase_near, chase_far, other, trackside, reverse_pod"
+            "when.views \"sky\" is not one of cockpit, tcam, tcam_offset, chase_near, chase_far, other, trackside, reverse_pod, nose, nose_alt, wing"
         )
     );
     assert_eq!(

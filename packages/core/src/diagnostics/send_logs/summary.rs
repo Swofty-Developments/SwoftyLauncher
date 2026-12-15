@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::collect::{Sources, files_under};
+use super::collect::{DATA_MOVE_DIR, Sources, files_under};
 use super::crashes::{CrashFound, crash_excerpt};
 use super::files::{file_name, modified, read_ends, read_head};
 use super::system::{hardware, smoothness_lines, system_lines};
@@ -264,7 +264,32 @@ impl Bundle {
         if let Some(dir) = &report.game.dir {
             line("Game folder", &dir.display().to_string());
         }
-        line("Data folder", &store.root.display().to_string());
+        let overcooked_2 = &from.overcooked_2;
+        line("Overcooked 2", &overcooked_2.line());
+        line("F1 Manager 2024", &from.f1_manager_24.line());
+        let data_folder = crate::data::relocate::link::real_folder(&store.root);
+        line("Data folder", &data_folder.display().to_string());
+        let moving = |name: &str| {
+            self.entries
+                .iter()
+                .any(|e| e.path == format!("{DATA_MOVE_DIR}/{name}"))
+        };
+        line(
+            "Data folder move",
+            &format!(
+                "journal {}, pending delete {} (data-move/)",
+                if moving(crate::data::relocate::JOURNAL) {
+                    "present"
+                } else {
+                    "none"
+                },
+                if moving(crate::data::relocate::PENDING) {
+                    "present"
+                } else {
+                    "none"
+                },
+            ),
+        );
         if !has_session(store) {
             line(
                 "Game sessions",
@@ -286,6 +311,19 @@ impl Bundle {
             if let Some(d) = ids.diagnosis(&installed, &std::collections::BTreeMap::new()) {
                 s.push_str(&format!("  found: {}\n", d.text()));
             }
+        }
+        let overcooked_2_section = || {
+            let mut out = String::from("Overcooked 2\n");
+            for l in overcooked_2.section() {
+                out.push_str(&l);
+                out.push('\n');
+            }
+            out
+        };
+        let overcooked_2_first = overcooked_2.used() && overcooked_2.played_last(&from.sessions);
+        if overcooked_2_first {
+            s.push_str("\n\n");
+            s.push_str(overcooked_2_section().trim_end_matches('\n'));
         }
         s.push_str("\n\nMod loader\n");
         if let Some(r) = crate::diagnostics::quarantine::Report::read(&store.root) {
@@ -309,6 +347,9 @@ impl Bundle {
                     b.program.display(),
                     b.code
                 ));
+            }
+            if let crate::diagnostics::launch::Cause::Failed { chain, .. } = &f.cause {
+                s.push_str(&format!("  error: {}\n", chain.join(": ")));
             }
             if let crate::diagnostics::launch::Cause::RunAsAdmin(r) = &f.cause {
                 s.push_str(&format!(
@@ -410,6 +451,17 @@ impl Bundle {
         });
         if let Some((label, d)) = slow {
             s.push_str(&format!("  start: {} ({label})\n", d.title));
+        }
+        if overcooked_2.used() && !overcooked_2_first {
+            s.push('\n');
+            s.push_str(&overcooked_2_section());
+        }
+        if from.f1_manager_24.used() {
+            s.push_str("\nF1 Manager 2024\n");
+            for l in from.f1_manager_24.section() {
+                s.push_str(&l);
+                s.push('\n');
+            }
         }
         s.push_str("\nAddons\n");
         s.push_str(&from.addon_lines());

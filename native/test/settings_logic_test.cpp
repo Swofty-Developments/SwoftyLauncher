@@ -122,12 +122,63 @@ static void commands_and_memo()
     CHECK(copy.at(7, state) && state == 3);
 }
 
+static void addon_enabled_queries()
+{
+    sm::AddonSettings native_on{"swofty.rnd-tyres-thermal", {L"rnd.dll"}, {}, {}};
+    native_on.active = true;
+    sm::AddonSettings data_on{"swofty.pirelli-rainbow-tyres", {}, {}, {}};
+    data_on.active = true;
+    // Toggling for next launch (enabled = 0) does not change the current session's active state.
+    data_on.enabled = 0;
+    sm::AddonSettings data_off{"swofty.disabled-pack", {}, {}, {}};
+    data_off.active = false;
+    data_off.enabled = 1;
+    std::vector<sm::AddonSettings> addons = {native_on, data_on, data_off};
+
+    CHECK(sm::addon_on(addons, "swofty.rnd-tyres-thermal"));
+    CHECK(sm::addon_on(addons, "swofty.pirelli-rainbow-tyres"));
+    CHECK(!sm::addon_on(addons, "swofty.disabled-pack"));
+    CHECK(!sm::addon_on(addons, "swofty.unknown"));
+    CHECK(!sm::addon_on(addons, ""));
+}
+
+static std::wstring ascii(const std::string &s) { return std::wstring(s.begin(), s.end()); }
+
+static void plugin_owners()
+{
+    std::string id, file;
+    CHECK(sm::plugin_place("addons/swofty.tt/swofty_tt.dll", id, file) && id == "swofty.tt" && file == "swofty_tt.dll");
+    CHECK(sm::plugin_place("addons\\example.session\\bin\\session.dll", id, file) && id == "example.session" &&
+          file == "session.dll");
+    CHECK(sm::plugin_place("mods/old.addon/old.dll", id, file) && id == "old.addon" && file == "old.dll");
+    for (const char *e : {"addons/straight.dll", "addons//x.dll", "addons/../x.dll", "addons/./x.dll", "addons/a/",
+                          "plugins/a/b.dll", "swofty_tt.dll", ""})
+        CHECK(!sm::plugin_place(e, id, file));
+
+    std::vector<sm::AddonSettings> addons = {{"swofty.rnd", {L"rnd.dll"}, {}, {}}, {"swofty.data", {}, {}, {}}};
+    json::Value list = value(R"(["addons/swofty.rnd/native/RND.dll", "addons/swofty.tt/swofty_tt.dll",
+                                  "addons/example.session/session.dll", "addons/later.folder/swofty_tt.dll",
+                                  "addons/flat.dll", 7])");
+    std::vector<sm::Plugin> plugins = sm::placed_plugins(list, addons, ascii);
+    CHECK(plugins.size() == 3);
+    std::string plugin;
+    CHECK(sm::dll_owner(addons, plugins, L"Rnd.DLL", plugin) == 0 && plugin.empty());
+    CHECK(sm::dll_owner(addons, plugins, L"SWOFTY_TT.dll", plugin) == -1 && plugin == "swofty.tt");
+    plugin.clear();
+    CHECK(sm::dll_owner(addons, plugins, L"session.dll", plugin) == -1 && plugin == "example.session");
+    plugin.clear();
+    CHECK(sm::dll_owner(addons, plugins, L"flat.dll", plugin) == -1 && plugin.empty());
+    CHECK(!sm::addon_on(addons, "swofty.tt"));
+}
+
 int main()
 {
     json_text();
     requests();
     options();
     commands_and_memo();
+    addon_enabled_queries();
+    plugin_owners();
     if (g_fail) {
         std::printf("%d check(s) failed\n", g_fail);
         return 1;

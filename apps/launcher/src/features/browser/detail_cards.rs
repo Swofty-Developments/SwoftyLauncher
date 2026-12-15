@@ -65,6 +65,18 @@ impl Shell {
                 .label(tr("Source code"))
                 .on_click(move |_, _, cx| cx.open_url(&url))
         });
+        let comments = Button::new("browser-detail-comments")
+            .ghost()
+            .tap_sm()
+            .icon(IconName::MessageCircle)
+            .label(format::compact(u64::from(
+                self.browser.comments.count_for(listed),
+            )))
+            .tooltip(tr("Go to the comments"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.browser.comments.jump = true;
+                cx.notify();
+            }));
         let title = v_flex()
             .flex_1()
             .min_w_0()
@@ -100,6 +112,7 @@ impl Shell {
                 h_flex()
                     .gap(px(8.))
                     .flex_shrink_0()
+                    .child(comments)
                     .child(self.star_button(listed, "browser-detail-star".into(), true, p, cx))
                     .children(homepage)
                     .children(source_code)
@@ -169,7 +182,7 @@ impl Shell {
         if !idle {
             return None;
         }
-        match self.browser.requirements(&self.library, listed)? {
+        match self.browser.requirements(self.browser_library(), listed)? {
             Ok(plan) if plan.also().is_empty() => None,
             Ok(plan) => {
                 let names = plan
@@ -262,6 +275,15 @@ impl Shell {
             )
             .when_some(installed, |d, v| {
                 d.child(stat(tr("INSTALLED"), format!("v{v}"), p.success, p))
+            })
+            .when(self.level_content(a), |d| {
+                d.child(stat(
+                    tr("LEVELS"),
+                    crate::features::levels::used_text(self.levels_using(&a.id))
+                        .unwrap_or_else(|| tr("None of your levels use it").to_owned()),
+                    p.text,
+                    p,
+                ))
             })
     }
 

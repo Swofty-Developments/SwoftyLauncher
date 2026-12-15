@@ -8,10 +8,10 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Side, Sizable, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::tr;
 
 use crate::features::multiplayer::PlayWord;
-use crate::shell::{Page, PlayState, Shell};
+use crate::shell::{PlayState, Shell};
 use crate::ui::theme::Palette;
 use swofty_core::install::Source;
 use swofty_core::session::LaunchMode;
@@ -22,7 +22,9 @@ impl Shell {
         let shell = cx.entity().downgrade();
         let vr = self.launch_mode().is_vr();
         let start_store = self.prefs.start_store;
-        let start_label = match self.game.install.as_ref().map(|i| i.source) {
+        let source = self.game.install.as_ref().map(|i| i.source);
+        let once_label = super::save_area::play_once_label(source);
+        let start_label = match source {
             Some(Source::EaApp) => tr("Start the EA app automatically"),
             _ => tr("Start Steam automatically"),
         };
@@ -88,16 +90,14 @@ impl Shell {
                                 }),
                         )
                         .when(saves_on, |menu| {
-                            menu.item(
-                                PopupMenuItem::new(tr("Play once with your Steam saves"))
-                                    .icon(IconName::Play)
-                                    .on_click(move |_, window, cx| {
-                                        once.update(cx, |s, cx| {
-                                            crate::shell::Launching::play_with_steam_saves(s, window, cx)
-                                        })
-                                        .ok();
-                                    }),
-                            )
+                            menu.item(PopupMenuItem::new(once_label).icon(IconName::Play).on_click(
+                                move |_, window, cx| {
+                                    once.update(cx, |s, cx| {
+                                        crate::shell::Launching::play_with_steam_saves(s, window, cx)
+                                    })
+                                    .ok();
+                                },
+                            ))
                         })
                     })
                     .separator()
@@ -117,12 +117,7 @@ impl Shell {
                             .checked(dev_mode)
                             .on_click(move |_, window, cx| {
                                 developer
-                                    .update(cx, |s, cx| {
-                                        s.set_developer(!dev_mode, window, cx);
-                                        if !dev_mode {
-                                            s.go(Page::Tools, cx);
-                                        }
-                                    })
+                                    .update(cx, |s, cx| s.set_developer(!dev_mode, window, cx))
                                     .ok();
                             }),
                     )
@@ -210,6 +205,7 @@ impl Shell {
             PlayState::Elsewhere(_) => (IconName::Play, tr("Play"), p.elevated, p.text_muted, false),
         };
         let ready = matches!(state, PlayState::Ready | PlayState::Crashed(_)) && starting.is_none();
+        let invited = ready && self.games.invited == Some(swofty_core::game::GameId::F1_25);
         let needed =
             matches!(state, PlayState::Ready | PlayState::Crashed(_)) && starting == Some(PlayWord::Needed);
         let missing = matches!(state, PlayState::NotInstalled);
@@ -222,6 +218,7 @@ impl Shell {
             .flex_shrink_0()
             .when(ready, |d| d.rounded_l(px(9.)))
             .when(!ready, |d| d.rounded(px(9.)))
+            .when(invited, |d| d.shadow(super::invited_ring(p)))
             .bg(bg)
             .text_color(fg)
             .flex()
@@ -264,58 +261,5 @@ impl Shell {
             .child(button)
             .when(ready, |d| d.child(self.play_caret(cx)))
             .into_any_element()
-    }
-
-    /// "Play <host>'s Lobby" while a room is open on the Online page. `primary` gives it the Play button's
-    /// filled look, for when it stands in for Play.
-    pub(super) fn room_button(
-        &self,
-        state: &PlayState,
-        primary: bool,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let ready = matches!(
-            state,
-            PlayState::Ready | PlayState::Running | PlayState::Crashed(_)
-        );
-        if !ready || !self.room_can_play() {
-            return None;
-        }
-        let host = self.room_viewed()?.host.name.clone();
-        Some(
-            div()
-                .id("play-room")
-                .h(px(52.))
-                .px(px(18.))
-                .flex_shrink_0()
-                .rounded(px(9.))
-                .when(primary, |d| {
-                    d.min_w(px(170.))
-                        .bg(p.accent)
-                        .text_color(p.on_accent)
-                        .hover(move |s| s.bg(p.accent_hover))
-                })
-                .when(!primary, |d| {
-                    d.border_1()
-                        .border_color(p.accent)
-                        .text_color(p.accent)
-                        .hover(move |s| s.bg(p.selected))
-                })
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(8.))
-                .cursor_pointer()
-                .child(Icon::new(IconName::Users).size(px(18.)))
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(trf!("Play {host}'s Lobby", host = host)),
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.room_view_play(window, cx)))
-                .into_any_element(),
-        )
     }
 }

@@ -1,9 +1,12 @@
 // Host unit test for the era picker logic (era_logic.hpp): the box check, the default title and image,
 // the box order, the Time Trial list and car limit, the press guard, the addon row's handle links, the DRS
 // group swap and the restore stack of list cuts. native/test/run_tests.sh era_logic builds and runs it.
+#include "core/apply/content/slices.hpp"
 #include "core/boxes/era_logic.hpp"
 
 #include <cstdio>
+#include <cstring>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,6 +37,110 @@ struct Mode {
     void *field() const { return *reinterpret_cast<void *const *>(mem + era::MODE_DRS_GROUP); }
     std::string group() const { return era::holder_text(field()) ? era::holder_text(field()) : ""; }
 };
+
+static void press_rows_tests()
+{
+    auto row_of = [](const std::string &name) {
+        if (name == "pick_a")
+            return std::string("entrants.entrant_lists.entrant_list_10000");
+        if (name == "pick_b")
+            return std::string("entrants.entrant_lists.entrant_list_10001");
+        return std::string();
+    };
+    const std::string own = "entrants.entrant_lists.entrant_list_10002";
+    std::vector<std::string> out;
+    auto rows = era::press_rows({"pick_b", "pick_a"}, row_of, own, out);
+    expect(rows == std::vector<std::string>{"entrants.entrant_lists.entrant_list_10001",
+                                            "entrants.entrant_lists.entrant_list_10000"} &&
+               out.empty(),
+           "a virtual box reads its from_lists rows in order");
+    rows = era::press_rows({}, row_of, own, out);
+    expect(rows == std::vector<std::string>{own}, "a virtual box without from_lists reads its own row");
+    rows = era::press_rows({"f1_2026", "pick_a"}, row_of, own, out);
+    expect(rows == std::vector<std::string>{"entrants.entrant_lists.entrant_list_10000"} &&
+               out == std::vector<std::string>{"f1_2026"},
+           "a named list that is not virtual is left out and reported");
+    out.clear();
+    rows = era::press_rows({"f1_2026"}, row_of, own, out);
+    expect(rows == std::vector<std::string>{own} && out.size() == 1,
+           "a virtual box whose named lists are all left out reads its own row");
+    out.clear();
+    rows = era::press_rows({"pick_a", "pick_b"}, row_of, "", out);
+    expect(rows.size() == 2 && out.empty(), "a list the game loaded reads its from_lists rows in place");
+    rows = era::press_rows({}, row_of, "", out);
+    expect(rows.empty(), "a list the game loaded without from_lists reads nothing and keeps its own entrants");
+    rows = era::press_rows({"f1_2026"}, row_of, "", out);
+    expect(rows.empty() && out.size() == 1, "a loaded list whose named lists are all left out keeps its own entrants");
+}
+
+static void swap_in_piece_tests()
+{
+    auto make = [](const std::string &list) { return list.substr(0, list.find('_')); };
+    auto same_make = [&](const std::string &named, const std::string &picked) { return make(named) == make(picked); };
+    const std::vector<std::string> field = {"bmw_m4", "audi_r8", "bmw_m6", "ford_mustang"};
+    size_t at = 0;
+    auto lists = era::swap_in_piece(field, "audi_r8", same_make, at);
+    expect(lists == field && at == 1, "a pick the field already holds leaves the lists as they are and joins its place");
+    lists = era::swap_in_piece(field, "bmw_z4", same_make, at);
+    expect(lists == std::vector<std::string>{"bmw_z4", "audi_r8", "bmw_m6", "ford_mustang"} && at == 0,
+           "a pick from outside the field replaces the first piece of its make");
+    lists = era::swap_in_piece(field, "lexus_rcf", same_make, at);
+    expect(lists == std::vector<std::string>{"bmw_m4", "audi_r8", "bmw_m6", "lexus_rcf"} && at == 3,
+           "a pick whose make the field lacks replaces the last piece");
+    lists = era::swap_in_piece({}, "lexus_rcf", same_make, at);
+    expect(lists.empty() && at == std::string::npos, "with no lists there is nothing to swap into");
+    lists = era::swap_in_piece(field, "", same_make, at);
+    expect(lists == field && at == std::string::npos, "no pick leaves the lists as they are");
+}
+
+static void take_seats_tests()
+{
+    auto record = [](uint8_t *at, uint16_t driver, uint32_t look, uint16_t team, uint16_t car, uint32_t livery, uint32_t badge,
+                     uint8_t number, uint16_t position, uint32_t reg) {
+        uint32_t key = uint32_t(driver) << 16, team_id = uint32_t(team) << 16, car_ref = uint32_t(car) << 16;
+        memcpy(at + 0x50, &key, 4);
+        memcpy(at + 0x54, &look, 4);
+        memcpy(at + 0x58, &team_id, 4);
+        memcpy(at + 0x5c, &car_ref, 4);
+        memcpy(at + 0x60, &reg, 4);
+        memcpy(at + 0x64, &livery, 4);
+        memcpy(at + 0x68, &badge, 4);
+        memcpy(at + 0x80, &position, 2);
+        at[0x83] = number;
+    };
+    auto u32 = [](const uint8_t *at, size_t off) {
+        uint32_t v;
+        memcpy(&v, at + off, 4);
+        return v;
+    };
+    std::vector<uint8_t> composed(3 * era::ENTRANT_RECORD), own(2 * era::ENTRANT_RECORD);
+    for (int k = 0; k < 3; k++)
+        record(composed.data() + k * era::ENTRANT_RECORD, 900, 7, uint16_t(300 + k / 2), uint16_t(500 + k / 2), 11, 13, 99,
+               uint16_t(k % 2), 17);
+    record(own.data(), 210, 21, 41, 61, 81, 101, 4, 0, 121);
+    record(own.data() + era::ENTRANT_RECORD, 211, 22, 42, 62, 82, 102, 44, 1, 122);
+    std::vector<uint8_t> before = composed;
+    size_t seated = era::take_seats(composed.data(), 3, own.data(), 2);
+    const uint8_t *c0 = composed.data(), *c1 = c0 + era::ENTRANT_RECORD, *c2 = c1 + era::ENTRANT_RECORD;
+    expect(seated == 2, "seats up to the box's own entrants take a driver");
+    expect(u32(c0, 0x50) == 210u << 16 && u32(c0, 0x54) == 21 && u32(c0, 0x68) == 101 && c0[0x83] == 4 &&
+               u32(c1, 0x50) == 211u << 16 && u32(c1, 0x54) == 22 && u32(c1, 0x68) == 102 && c1[0x83] == 44,
+           "each seat takes the driver, look, badge and number of the box's entrant in that seat");
+    expect(u32(c0, 0x58) == 300u << 16 && u32(c0, 0x5c) == 500u << 16 && u32(c0, 0x64) == 11 && u32(c0, 0x60) == 17 &&
+               u32(c1, 0x58) == 300u << 16 && c1[0x80] == 1 && c0[0x80] == 0,
+           "the team, car, livery, registry value and team position stay the composed entrant's");
+    expect(!memcmp(c2, before.data() + 2 * era::ENTRANT_RECORD, era::ENTRANT_RECORD),
+           "a seat past the box's own entrants keeps its driver");
+    bool rest = true;
+    for (size_t k = 0; k < 2; k++)
+        for (size_t b = 0; b < era::ENTRANT_RECORD; b++) {
+            bool driver = (b >= 0x50 && b < 0x58) || (b >= 0x68 && b < 0x6c) || b == 0x83;
+            if (!driver && composed[k * era::ENTRANT_RECORD + b] != before[k * era::ENTRANT_RECORD + b])
+                rest = false;
+        }
+    expect(rest, "no other byte of a seated record changes");
+    expect(era::take_seats(composed.data(), 3, own.data(), 0) == 0, "a box with no entrants of its own seats nobody");
+}
 
 static void drs_swap_tests()
 {
@@ -363,6 +470,61 @@ static void points_tests()
     expect(swaps.put_back() == 0 && *races[0] == 0x1234, "put back leaves a pointer the game changed since the swap");
     swaps.swap(races[0], ours);
     expect(swaps.forget() == 1 && *races[0] == ours && swaps.put_back() == 0, "forget writes nothing");
+
+    *races[0] = stock_ptr;
+    uint64_t era_ptr = reinterpret_cast<uint64_t>(presets.data() + 2 * era::PRESET_SIZE);
+    auto active = era::active_points(ok, mode.data(), presets.data(), presets.data() + presets.size());
+    expect(active && active->race == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) && active->sprint.empty() &&
+               active->race_index == 0 && active->bonus == 0 && active->rule == 0 && active->fastest_lap_limit() == 0,
+           "the active points are the main race's preset: places without the trailing zeros, no sprint, no fastest lap");
+
+    std::vector<uint8_t> sprint_weekend(era::WEEKEND_SIZE, 0), s2(3 * era::SESSION_SIZE, 0), sprint_mode(0x200, 0);
+    session(s2, 0, stock_ptr, 5);
+    session(s2, 1, stock_ptr, 15);
+    session(s2, 2, era_ptr, 16);
+    span(sprint_weekend.data(), era::WEEKEND_SESSIONS_BEGIN, era::WEEKEND_SESSIONS_END, s2);
+    sprint_weekend[era::WEEKEND_SPRINT] = 1;
+    span(sprint_mode.data(), era::MODE_WEEKENDS_BEGIN, era::MODE_WEEKENDS_END, sprint_weekend);
+    active = era::active_points(ok, sprint_mode.data(), presets.data(), presets.data() + presets.size());
+    expect(active && active->race == std::vector<int32_t>({8, 6, 4, 3, 2}) &&
+               active->sprint == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) && active->race_index == 2 &&
+               active->bonus == 1 && active->rule == 1 && active->fastest_lap_limit() == era::FASTEST_LAP_LIMIT &&
+               active->race_preset == era_ptr && active->sprint_preset == stock_ptr,
+           "a sprint-only mode: the last race session is the race, the first the sprint, the fastest lap from the race");
+
+    std::vector<uint8_t> both_mode(0x200, 0), both(2 * era::WEEKEND_SIZE, 0);
+    std::memcpy(both.data(), weekends.data(), era::WEEKEND_SIZE);
+    std::memcpy(both.data() + era::WEEKEND_SIZE, sprint_weekend.data(), era::WEEKEND_SIZE);
+    span(both_mode.data(), era::MODE_WEEKENDS_BEGIN, era::MODE_WEEKENDS_END, both);
+    active = era::active_points(ok, both_mode.data(), presets.data(), presets.data() + presets.size());
+    expect(active && active->race == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) &&
+               active->sprint == std::vector<int32_t>({25, 18, 15, 12, 10, 8, 6, 4, 2, 1}) && active->race_preset == stock_ptr,
+           "a non-sprint structure's race wins over the sprint structure's main race, whose first race is the sprint");
+    SwoftyPointsSystem report = era::points_report(*active, "");
+    expect(report.source == SWOFTY_POINTS_FROM_GAME && report.preset == 0 && report.race_count == 10 && report.race[0] == 25 &&
+               report.sprint_count == 10 && report.fastest_lap_bonus == 0 && report.fastest_lap_limit == 0 && !report.box[0],
+           "the report of a game preset names its index");
+    active = era::active_points(ok, sprint_mode.data(), presets.data(), presets.data() + presets.size());
+    report = era::points_report(*active, "swofty.progressive/1950");
+    expect(report.source == SWOFTY_POINTS_FROM_BOX && report.preset == -1 && report.race_count == 5 &&
+               report.sprint_count == 10 && report.fastest_lap_bonus == 1 && report.fastest_lap_limit == 10 &&
+               std::string(report.box) == "swofty.progressive/1950",
+           "the report of a box's preset names the rule and no index");
+    expect(!era::active_points(ok, nullptr, nullptr, nullptr) &&
+               !era::active_points(ok, std::vector<uint8_t>(0x200, 0).data(), nullptr, nullptr) &&
+               !era::active_points([](const void *, size_t) { return false; }, mode.data(), nullptr, nullptr),
+           "no mode, no weekend structures or unreadable memory: no active points");
+    active = era::active_points(ok, mode.data(), nullptr, nullptr);
+    expect(active && active->race_index == -1, "a preset outside the game's list has no index");
+
+    swaps.swap(races[0], ours);
+    swaps.name("swofty.progressive/1950");
+    expect(swaps.wrote(ours) && !swaps.wrote(stock_ptr) && swaps.name() == "swofty.progressive/1950",
+           "the swaps know the box's preset and rule they wrote");
+    *races[0] = 0x1234;
+    expect(!swaps.wrote(ours), "a pointer the game changed is no longer ours");
+    swaps.put_back();
+    expect(swaps.name().empty(), "put back forgets the rule");
     expect(era::MODE_WEEKENDS_BEGIN == 0x198 && era::WEEKEND_SIZE == 0x88 && era::SESSION_RACE == 15,
            "GameSetupMode +0x190 weekend structures (re/db structs/GameSetupMode.h, WeekendStructure.h)");
 }
@@ -561,6 +723,22 @@ static void continue_tests()
     expect(era::career_stop(c).find("Driver Career load stopped: ") == 0 &&
                era::career_stop(c).find("instead of crashing") != std::string::npos,
            "no list stops the load with the reason");
+    expect(era::career_stops(c, false), "a Driver Career whose pick finds no list stops");
+
+    c = era::career_list(names, "f1_career_progressive", {}, "f1_26", true);
+    expect(c.index == 2 && c.line.find("in an online career in a room") != std::string::npos &&
+               c.line.find("named like the career's data group") != std::string::npos && !era::career_stops(c, true),
+           "an online career in a room whose addon set is known loads the list named like its data group: " + c.line);
+    expect(era::career_list(names, "f1_career_progressive", {}, "f1_26").line.find("in a Driver Career") != std::string::npos,
+           "a Driver Career's pick reads as before");
+    c = era::career_list({"f1_2025", "f1_custom_team"}, "f1_career_2025", {}, "f1", true);
+    expect(c.index < 0 && !era::career_stops(c, true) &&
+               era::career_kept(c).find("the online career's session loads as the game set it up") != std::string::npos,
+           "an online career in a room whose pick finds no list goes on; no game of the room closes alone: " +
+               era::career_kept(c));
+    expect(swofty_core::apply::facts::box_mode("online_career", false) == "online_career" &&
+               swofty_core::apply::facts::box_mode("online_career", true) == "driver_career",
+           "only in a room with a known addon set does an online career's session load take the Driver Career list path");
 
     era::IdAliases aliases;
     std::string doc =
@@ -624,6 +802,12 @@ static void continue_tests()
     none.ready = true;
     expect(era::track_missing(none, "game/melbourne").empty() && era::track_missing(none, "game/silverstone").empty(),
            "a stock track loads when the base holds no tracks (no track addon on)");
+    expect(era::track_missing(none, "game/austria_reverse").empty() &&
+               era::track_missing(none, "game/silverstone_reverse").empty() &&
+               era::track_missing(none, "game/zandvoort_reverse").empty(),
+           "a stock reverse layout loads when the base holds no tracks (no track addon on)");
+    expect(era::track_missing(base, "game/austria_reverse").empty(), "a stock reverse layout missing from a built base loads");
+    expect(!era::track_missing(none, "game/monza_reverse").empty(), "a reverse layout the game does not ship still stops");
     expect(!era::track_missing(none, "game/bahrain24").empty(), "a dormant row still stops with no track addon on");
     expect(!era::track_missing(none, "mod.hockenheim/hockenheim").empty(), "an addon track whose addon is off still stops");
     expect(era::track_missing(base, "game/melbourne").empty(), "a stock track missing from a built base loads");
@@ -932,8 +1116,8 @@ static void front_end_leak_tests()
         p.last_pick = list;
         p.selected = list;
     };
-    auto load = [](Pick &p, const char *mode) {
-        era::FrontEndLeave l = era::leaving_front_end(mode, !p.selected.empty());
+    auto load = [](Pick &p, const char *mode, bool room_set = false) {
+        era::FrontEndLeave l = era::leaving_front_end(mode, !p.selected.empty(), room_set);
         if (l.restore)
             p.narrowed = false;
         if (l.clear_selected)
@@ -970,6 +1154,28 @@ static void front_end_leak_tests()
     expect(!era::leaving_front_end("grand_prix_splitscreen", true).restore &&
                !era::leaving_front_end("solo_testing", true).restore,
            "Grand Prix and Time Trial front ends are not left");
+
+    Pick room;
+    press(room, "sw_f1_2014");
+    load(room, "career_27_online", true);
+    expect(clean(room), "GP box press then an online career in a room whose addon set is known: narrowing, last pick and "
+                        "selected list are put back, as for a Driver Career");
+    Pick host, partner;
+    press(host, "sw_f1_2014");
+    press(partner, "cs_f1_2016");
+    load(host, "career_25_online", true);
+    load(partner, "career_25_online", true);
+    expect(clean(host) && clean(partner), "host and partner of the room leave with no box of their own front end selected");
+    Pick outside;
+    press(outside, "sw_f1_2014");
+    load(outside, "career_25_online");
+    expect(outside.narrowed && outside.last_pick == "sw_f1_2014" && outside.selected == "sw_f1_2014",
+           "outside a room with a known addon set an online career's session load keeps the box pick, unchanged");
+    expect(!era::leaving_front_end("career_25_online", true, false).restore,
+           "an online career outside such a room is not a front end leave");
+    expect(!era::leaving_front_end("grand_prix_23", true, true).restore &&
+               !era::leaving_front_end("solo_testing", true, true).restore,
+           "a room leaves a Grand Prix's and a Time Trial's pick as it is");
 }
 
 int main()
@@ -998,6 +1204,26 @@ int main()
     era::Box image = box("cs_f1_2018", "lng_cs_f1_2018", "#overrides.home_screen.tiles_solo_6x6[f1]");
     expect(era::check(image, have).empty() && era::image_of(image) == "#overrides.home_screen.tiles_solo_6x6[f1]",
            "a given image is kept");
+
+    {
+        namespace sl = swofty_core::apply::content::slices;
+        std::set<std::string> have_slices{"home_screen.tiles_solo_6x6|cs_f1_2018"};
+        era::Box provided = box("cs_f1_2018", "lng_cs_f1_2018", "#overrides.home_screen.tiles_solo_6x6[cs_f1_2018]");
+        expect(sl::missing_slice(era::image_of(provided), have_slices, provided.entrant_list).empty(),
+               "a box image a ui.texture_slice record provides does not warn");
+        era::Box missing = box("cs_f1_2019", "lng_cs_f1_2019", "#overrides.home_screen.tiles_solo_6x6[cs_typo]");
+        std::string why = sl::missing_slice(era::image_of(missing), have_slices, missing.entrant_list);
+        expect(why.find("image slice cs_typo of home_screen.tiles_solo_6x6 is not provided") == 0,
+               "a box image no record provides warns with the slice and array");
+        era::Box plain = box("cs_f1_2020");
+        expect(sl::missing_slice(era::image_of(plain), have_slices, plain.entrant_list).empty(),
+               "a box with no image falls back to its entrant list's stock slice and does not warn");
+        era::Box literal = box("cs_f1_2021", "lng_cs_f1_2021", "art/tile.png");
+        expect(sl::missing_slice(era::image_of(literal), have_slices, literal.entrant_list).empty(),
+               "a plain non-# image is not checked");
+        expect(sl::missing_slice(era::image_of(missing), have_slices, "x", {"cs_typo"}).empty(),
+               "a base package's entrant list name is a stock slice");
+    }
 
     era::Box nul = box("cs_f1_2019");
     nul.title = std::string("lng_a\0b", 7);
@@ -1094,6 +1320,15 @@ int main()
         expect(era::check(tt, none).empty() && tt.time_trial == "bdx_2012_tt", "a box with a Time Trial list is accepted");
         expect(era::list_for(tt, true) == "bdx_2012_tt" && era::list_for(tt, false) == "bdx_2012",
                "the Time Trial picker uses the box's Time Trial list, the Grand Prix picker its own");
+        tt.owner = "bdx.f1-2012";
+        std::vector<era::Box> owned = {tt};
+        expect(era::box_content(owned, "bdx_2012_tt") == "bdx.f1-2012/bdx_2012_tt" &&
+                   era::box_content(owned, "bdx_2012") == "bdx.f1-2012/bdx_2012",
+               "a session on an addon box's list files under the box's addon and that list");
+        expect(era::box_content(owned, "f1_custom_team").empty() && era::box_content(owned, "").empty(),
+               "a list no box names, or none, has no box content");
+        tt.owner.clear();
+        expect(era::box_content({tt}, "bdx_2012_tt").empty(), "a box with no owner has no box content");
         era::Box plain = box("cs_f1_2016");
         expect(era::check(plain, none).empty() && era::list_for(plain, true) == "cs_f1_2016",
                "a box without a Time Trial list uses its own list in Time Trial");
@@ -1293,8 +1528,20 @@ int main()
                    "a budget built for the pre-swap list leaves room that the swapped list's 12 cars then overflow");
         }
         era::TtList empty_refs{"ex_empty", false, true, {0x3fff0000u, 0x3fff0000u}};
-        expect(era::time_trial_budget({custom, empty_refs}).dropped.empty() && era::distinct_cars(empty_refs.refs) == 0,
-               "entrants without a vehicle ref (0x3fff) take no slot");
+        expect(era::time_trial_budget({custom, empty_refs}).dropped.empty() && era::distinct_cars(empty_refs.refs) == 2,
+               "entrants without a vehicle ref (0x3fff) each take a slot: the fill makes one vehicle for each");
+        {
+            era::TtList f2{"f2_2024", true, false, std::vector<uint32_t>(20, 0x3fff0000u)};
+            f2.refs.push_back(465u << 16);
+            f2.refs.push_back(466u << 16);
+            auto f2_budget = era::time_trial_budget({f2});
+            expect(f2_budget.cars == 22 && f2_budget.cars + era::TT_OWN_ENTRIES == 26,
+                   "a stock F2 list of 22 cars (20 without a vehicle ref) makes 26 vehicles, as the fill did (not 6)");
+            era::TtList f2_extra{"mb_motorbikes_2025", false, true, refs(59, 11)};
+            auto f2_two = era::time_trial_budget({f2, f2_extra});
+            expect(f2_two.dropped == std::vector<size_t>{1} && f2_two.cars == 22,
+                   "a second list of the F2 leaderboard that would pass the 26 vehicles is left out");
+        }
         std::string bl = era::time_trial_budget_line({custom, f1_2025, bdx}, with_2012, 0);
         expect(bl == "the Time Trial session's list f1_custom_team (leaderboard 0, f1) draws 11 cars from 2 list(s) of its "
                      "leaderboard; "
@@ -1467,6 +1714,9 @@ int main()
     expect(era::ADDON_PRESS == 0x8fb68dffu && era::SELECT_PRESS == 0x2b0357au && era::ADDON_TILES == 0xf2614e2bu,
            "djb2 of addon_select_pressed, select_pressed and addon_tiles");
 
+    press_rows_tests();
+    swap_in_piece_tests();
+    take_seats_tests();
     drs_swap_tests();
     warmer_swap_tests();
     rev_lights_swap_tests();

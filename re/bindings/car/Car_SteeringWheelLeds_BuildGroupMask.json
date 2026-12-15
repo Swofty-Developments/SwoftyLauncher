@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142f41480",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142f41480.c;xref:0x142f3fd9a,0x142f3fdbb",
-  "notes": "Builds the 5-bit LED mask of one rev-light group: param_1 = lit count in this group, param_2 = LED config flags (bit1/bit2 modes, bits 10-14 force single LEDs), param_3/param_4 = blink/limiter modes. Car_SteeringWheelLeds_Update calls it 3x (counts n, n-5, n-10) and packs g3<<10 | g2<<5 | g1. Callers: Car_SteeringWheelLeds_Update."
+  "evidence": "decomp:re/decomp/142f41480.c;xref:0x142f3fd9a,0x142f3fdbb,0x142f3fde0",
+  "notes": "Pure function (int count, uint flags, bool a, bool b) returning a 5-bit mask: bit k set when count>k (or all bits from lone count>0 when flags bit1 clear and flags bit2 set), a/b variants OR in flag bits 4-8 / 10-14. No memory access. Callers 0x142f3fd9a, 0x142f3fdbb, 0x142f3fde0 all in Car_SteeringWheelLeds_Update."
  },
  "signature": {
   "id": "car.steering_wheel_leds_build_group_mask",

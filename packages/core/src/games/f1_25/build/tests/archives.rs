@@ -66,6 +66,29 @@ fn warns_about_stock_archives_that_still_carry_a_resized_resource() {
         )
         .is_empty()
     );
+    let cache = dir.join("cache");
+    let once = [resized("flow_career_hub.erp"), resized("screens/laptop.erp")];
+    let fresh = stock_holders(&dir, &once);
+    assert_eq!(stock_holders_cached(&dir, &once, &cache), fresh);
+    assert_eq!(
+        std::fs::read_dir(&cache).unwrap().count(),
+        1,
+        "the answer is kept"
+    );
+    assert_eq!(
+        stock_holders_cached(&dir, &once, &cache),
+        fresh,
+        "and served again"
+    );
+    std::fs::write(
+        dir.join(ui).join("flow_team_hq.erp"),
+        archive(&["eaid://ui_package/x.idf"]),
+    )
+    .unwrap();
+    assert!(
+        stock_holders_cached(&dir, &once, &cache).is_empty(),
+        "a changed stock archive is read again"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -390,6 +413,103 @@ fn files_in_an_asset_group_folder_at_the_game_root_are_flagged() {
         stray_asset_group_line("Mod", "character_package", 1),
         "Mod: 1 file(s) under character_package/ land at the game root, where the game never reads them; the folder belongs under 2025_asset_groups/ - re-import it with that path"
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_addon_never_replaces_game_dat_and_a_mod_for_another_game_is_left_out() {
+    if loader_dir().is_some() {
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("swofty-build-game-dat-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("game_package/gamedatabases")).unwrap();
+    std::fs::create_dir_all(dir.join("2025_asset_groups")).unwrap();
+    std::fs::create_dir_all(dir.join("videos")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    std::fs::write(dir.join(GVDB), Gvdb::default().to_bytes()).unwrap();
+    std::fs::write(dir.join("game.dat"), "stock packed data").unwrap();
+    std::fs::write(dir.join("videos/attract.bk2"), "stock video").unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir,
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let put = |target: &str| format!(r#"{{"op":"file.put","source":"f.bin","target":"{target}"}}"#);
+    let own = [put("game.dat"), put("videos/attract.bk2")].join(",");
+    install_ops(
+        &store,
+        &root,
+        "t.own",
+        "Own",
+        &own,
+        &[("f.bin", b"addon".to_vec())],
+    );
+    let other = [
+        put("2020_asset_groups/ui_package/flow_frontend.erp"),
+        put("2020_asset_groups/ui_package/textures/track_maps/sepang.erp"),
+        put("game.dat"),
+        put("videos/f1_sting.bk2"),
+    ]
+    .join(",");
+    let src = root.join("src").join("imported-mod.pastoot");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(
+        src.join("swofty.json"),
+        r#"{ "schema_version": 1, "id": "imported-mod.pastoot", "name": "Pastoot", "version": "1.0.0", "author": "t",
+             "compat": { "game": "f1_25" }, "operations": { "assets": ["ops.json"] } }"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("ops.json"),
+        format!(r#"{{ "schema_version": 1, "ops": [{other}] }}"#),
+    )
+    .unwrap();
+    std::fs::write(src.join("f.bin"), "2020").unwrap();
+    let refused = store.install_addon(&src).unwrap_err().to_string();
+    assert_eq!(
+        refused,
+        "Pastoot is made for F1 2020, not F1 25 (it has 2020_asset_groups), and it replaces game.dat, F1 25's \
+         packed game data. F1 25 can't start with that replaced, so Pastoot was not installed"
+    );
+    let installed = store.addons_dir().join("imported-mod.pastoot");
+    std::fs::create_dir_all(&installed).unwrap();
+    for file in ["swofty.json", "ops.json", "f.bin"] {
+        std::fs::copy(src.join(file), installed.join(file)).unwrap();
+    }
+    store
+        .update_profile("default", |p| p.set_enabled("imported-mod.pastoot", true))
+        .unwrap();
+    let built = build(&store, "default", &game).unwrap();
+    assert!(!built.plan.data.contains_key("game.dat"), "{:?}", built.plan.data);
+    assert!(
+        built.plan.data.contains_key("videos/attract.bk2"),
+        "{:?}",
+        built.plan.data
+    );
+    assert!(
+        !built
+            .plan
+            .added
+            .keys()
+            .any(|rel| rel.starts_with("2020_asset_groups") || rel == "videos/f1_sting.bk2"),
+        "{:?}",
+        built.plan.added
+    );
+    for line in [
+        "t.own: ops.json: refused file.put game.dat: F1 25 can't start with its game.dat replaced",
+        "Pastoot is made for F1 2020, not F1 25 (it has 2020_asset_groups), and it replaces game.dat, F1 25's \
+         packed game data, which F1 25 can't start with replaced; the build left out all 4 of its files. Turn \
+         Pastoot off in the profile",
+    ] {
+        assert!(
+            built.warnings.iter().any(|w| w == line),
+            "{line}\n{:#?}",
+            built.warnings
+        );
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -982,4 +1102,92 @@ fn an_archive_put_whole_replaces_earlier_resource_edits() {
         ("t.pack", "t.edit", 1)
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn erp_ops_read_and_replace_the_archive_an_added_track_places() {
+    use crate::games::f1_25::build::archives::{Bases, stage_erps};
+    let root = PathBuf::from("swofty-track-archive");
+    let rel = crate::activation::place::track_file("okayama");
+    let placed = root.join("cache/maps/okayama").join(&rel);
+    let puts = BTreeMap::new();
+    let original = |r: &str| root.join("game").join(r);
+    let bases = Bases {
+        staged: BTreeMap::new(),
+        puts: &puts,
+        added: BTreeMap::from([(rel.clone(), placed.clone())]),
+        original: &original,
+    };
+    assert_eq!(bases.path(&rel), placed);
+    let stock = "2025_asset_groups/ui_package/a.erp";
+    assert_eq!(bases.path(stock), root.join("game").join(stock));
+    let mut built = Built {
+        overlay: root.join("overlay"),
+        ..Built::default()
+    };
+    built.plan.added.insert(rel.clone(), placed);
+    stage_erps(&mut built, &BTreeMap::new(), vec![rel.clone(), stock.to_owned()]).unwrap();
+    assert_eq!(built.plan.added[&rel], root.join("overlay").join(&rel));
+    assert!(!built.plan.data.contains_key(&rel), "{:?}", built.plan.data);
+    assert_eq!(built.plan.data[stock], root.join("overlay").join(stock));
+}
+
+#[test]
+fn a_desktop_tool_export_applies_to_one_game_build_and_rolls_back() {
+    use std::io::Write;
+
+    use crate::install::Installer;
+    use crate::tools::{Tools, content::Revision};
+
+    let _pin = crate::addons::builtin::LoaderPin::none();
+    let (root, game, store, _, stock) = missing_resource_game("desktop-tool-export");
+    let resource = "eaid://s/texture.bin";
+    std::fs::write(game.dir.join(&stock), archive_of("Data", &[resource], 0)).unwrap();
+    let tool = "test.paint";
+    let workspace = Tools::new(&store.root).workspace(tool).unwrap();
+    let inbox = workspace.join("exports");
+    std::fs::create_dir_all(&inbox).unwrap();
+    let file = std::fs::File::create(inbox.join("paint.zip")).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default();
+    let manifest = serde_json::json!({
+        "schema_version": 1, "game": "f1_25", "project": "paint",
+        "name": "Paint", "version": "1.0.0", "assets": ["ops.json"]
+    });
+    let operations = serde_json::json!({
+        "schema_version": 1,
+        "ops": [{"op": "erp.replace-resource", "erp": stock, "resource": resource,
+                 "fragment": 0, "source": "replacement.bin"}]
+    });
+    for (name, data) in [
+        ("swofty-content.json", serde_json::to_vec(&manifest).unwrap()),
+        ("ops.json", serde_json::to_vec(&operations).unwrap()),
+        ("replacement.bin", vec![42]),
+    ] {
+        zip.start_file(name, options).unwrap();
+        zip.write_all(&data).unwrap();
+    }
+    zip.finish().unwrap();
+
+    let revision = Revision::import(&store.root, tool, "Test Studio", "paint.zip").unwrap();
+    let scoped = store.clone().with_tool_content(&revision.revision).unwrap();
+    let build = build(&scoped, "default", &game).unwrap();
+    assert!(build.order.contains(&revision.addon_id));
+    assert!(!store.addons().unwrap().contains_key(&revision.addon_id));
+    assert!(!store.profile("default").unwrap().has(&revision.addon_id));
+    assert!(!scoped.addons_dir().exists());
+
+    let placed = Installer::new(&store.root, &game);
+    let before = std::fs::read(game.dir.join(&stock)).unwrap();
+    placed.apply(&build.plan).unwrap();
+    let modified = std::fs::read(game.dir.join(&stock)).unwrap();
+    let archive = swofty_formats::erp::Erp::parse(&modified).unwrap();
+    assert_eq!(archive.find(resource).unwrap().fragments[0].data().unwrap(), [42]);
+    std::fs::create_dir_all(workspace.join("imports")).unwrap();
+    let exported = crate::games::f1_25::tool_assets::export(&store.root, &game, &workspace, &stock).unwrap();
+    let exported = workspace.join(exported["file"].as_str().unwrap());
+    assert_eq!(std::fs::read(exported).unwrap(), before);
+    placed.restore().unwrap();
+    assert_eq!(std::fs::read(game.dir.join(&stock)).unwrap(), before);
+    std::fs::remove_dir_all(&root).unwrap();
 }

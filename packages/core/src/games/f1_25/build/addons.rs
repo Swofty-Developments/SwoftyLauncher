@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use super::Built;
 use super::buildhash::BuildHash;
 use super::hooks::{self, Hooks};
-use super::op_files::{core_intro, package_ops, refuse_by, refuse_placements, render_file, unbuilt};
+use super::op_files::{
+    core_intro, leave_out_other_game, package_ops, refuse_by, refuse_placements, render_file, unbuilt,
+};
 use super::registry::added_tables;
 use super::run::Run;
 use crate::addons::builtin::{CORE_DB, CORE_ID, core_db_ops};
@@ -12,7 +14,7 @@ use crate::addons::settings::when_holds;
 use crate::asset::Features;
 use crate::asset::{AssetOp, FileKind, Op, OpFile, Origin, Root, Source};
 use crate::content::runtime_assets::Runtime;
-use crate::manifest::AddonManifest;
+use crate::manifest::{AddonManifest, MANIFEST_FILE};
 use crate::online::multiplayer::fingerprint::{self, OutputBuilder};
 use crate::planner::Planner;
 use crate::stdlib::manifest::RegistryManifest;
@@ -61,6 +63,10 @@ impl Gather<'_, '_, '_> {
             self.addon(id, &mut gathered)?;
         }
         for input in &gathered.hud_inputs {
+            if let Some(t) = &input.record.template {
+                let path = input.dir.join(&t.file);
+                self.hash.update(std::fs::read(&path).map_err(io_err(&path))?);
+            }
             for sprite in input.record.sprites.values() {
                 let path = input.dir.join(&sprite.png);
                 self.hash.update(std::fs::read(&path).map_err(io_err(&path))?);
@@ -90,8 +96,8 @@ impl Gather<'_, '_, '_> {
                 ops.files.push((FileKind::Assets, intro));
             }
         }
-        self.op_files(m, &mut ops, gathered)?;
-        let declared: Vec<AssetOp> = m.operations.file_ops().collect();
+        let mut declared: Vec<AssetOp> = m.operations.file_ops().collect();
+        self.op_files(m, &mut ops, &mut declared, gathered)?;
         self.hash.sources(run.store, id, &declared)?;
         if let Some(op) = unbuilt(ops.files.iter().flat_map(|(_, f)| &f.ops)) {
             self.built
@@ -161,11 +167,20 @@ impl Gather<'_, '_, '_> {
         }
     }
 
-    fn op_files(&mut self, m: &AddonManifest, ops: &mut AddonOps, gathered: &mut Gathered) -> Result<()> {
+    /// Reads the addon's op files into `ops`, and leaves out the `file.put`s among them and in `declared`
+    /// that put F1 25's packed game data, or every one of them for an addon made for another F1 game.
+    fn op_files(
+        &mut self,
+        m: &AddonManifest,
+        ops: &mut AddonOps,
+        declared: &mut Vec<AssetOp>,
+        gathered: &mut Gathered,
+    ) -> Result<()> {
         let run = self.run;
         let id = m.id.as_str();
         let dir = run.addon_dir(id);
         let package = self.packages.contains_key(id);
+        let mut read = Vec::new();
         for (kind, rel) in m.operations.op_files() {
             if package && kind == FileKind::Database {
                 continue;
@@ -180,7 +195,22 @@ impl Gather<'_, '_, '_> {
                 ));
                 continue;
             }
-            let mut file = render_file(&dir.join(rel), kind, m, run.settings, run.on, self.hash)?;
+            read.push((
+                kind,
+                rel,
+                render_file(&dir.join(rel), kind, m, run.settings, run.on, self.hash)?,
+            ));
+        }
+        let mut lists: Vec<&mut Vec<AssetOp>> = read.iter_mut().map(|(_, _, f)| &mut f.ops).collect();
+        lists.push(&mut *declared);
+        if let Some(line) = leave_out_other_game(&m.name, &mut lists) {
+            self.built.warnings.push(line);
+        }
+        refuse_placements(id, MANIFEST_FILE, declared, &mut self.built.warnings);
+        for (kind, rel, mut file) in read {
+            if run.store.is_tool_content(id) {
+                crate::games::f1_25::tool_assets::check_operations(&file.ops)?;
+            }
             refuse_placements(id, rel, &mut file.ops, &mut self.built.warnings);
             self.hash.sources(run.store, id, &file.ops)?;
             ops.files.push((kind, file));
@@ -255,13 +285,15 @@ impl Gather<'_, '_, '_> {
             let path = dir.join(&s.file);
             let data = std::fs::read(&path).map_err(io_err(&path))?;
             if swofty_formats::pkg::is_pkg(&data) {
+                let named = crate::ui::named_root(&data, &s.name)?;
+                let checked = named.as_deref().unwrap_or(&data);
                 let (cat, engine) = (crate::ui::catalog::stock(), crate::ui::catalog::engine());
                 let none = crate::ui::catalog::Scenes::default();
                 let resource = format!("{id}/{}", s.file);
                 let input = crate::ui::check::UiInput {
                     resource: &resource,
                     frag: "temp",
-                    data: &data,
+                    data: checked,
                     stock: None,
                 };
                 let report = crate::ui::check::ui_edit(&input, &none, cat, engine)?;
@@ -278,6 +310,12 @@ impl Gather<'_, '_, '_> {
                     .extend(report.warnings.iter().map(|w| format!("{id}: ui: {w}")));
             }
             self.hash.update(&data);
+            self.built.lines.push(format!(
+                "{id}: ui screen {} joins {} at {}",
+                s.name,
+                s.flow,
+                s.anchor.as_deref().unwrap_or("the flow's default anchor")
+            ));
         }
         Ok(())
     }
@@ -308,6 +346,11 @@ impl Gather<'_, '_, '_> {
             gathered
                 .hud_slots
                 .extend(crate::hud::slots::inputs_of(id, f, &doc.slots)?);
+            for w in doc.widgets.keys() {
+                self.built
+                    .lines
+                    .push(format!("hud: hud.widget {w} -> hud.element {id}/{w}"));
+            }
             gathered
                 .hud_inputs
                 .extend(crate::hud::inputs_of(id, &dir, f, doc)?);

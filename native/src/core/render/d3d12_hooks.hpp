@@ -46,6 +46,9 @@ using RtvFn = void (*)(ID3D12Resource *res, D3D12_CPU_DESCRIPTOR_HANDLE at);
 // Asked once, the first time a swapchain whose present queue cannot be read reaches Present while
 // ExecuteCommandLists is not hooked; true when it armed the device hooks, so the queue is learned from them.
 using UnreadQueueFn = bool (*)(IDXGISwapChain3 *sc, void *caller);
+// Called at the end of swapchain creation (before CreateSwapChain* returns to the game and before it names its
+// back buffers), with no swapchain lock held.
+using SwapchainCreatedFn = void (*)(const Swapchain &c);
 
 void on_present(PresentFn fn);
 void on_presented(PresentedFn fn);
@@ -59,6 +62,8 @@ void on_reset(ResetFn fn);
 void on_render_targets(RenderTargetsFn fn);
 void on_create_rtv(RtvFn fn);
 void on_unread_queue(UnreadQueueFn fn);
+void on_swapchain_created(SwapchainCreatedFn fn);
+void list_observer_setup();
 
 // Whether a swapchain whose present queue cannot be read waits for a direct queue to execute command lists.
 bool learning(void *sc);
@@ -91,8 +96,9 @@ struct ProbeScope {
 // or an export did not hook; logged once.
 bool arm_on_worker(void (*block)(), bool early);
 
-// Called from the ExitProcess hook: while the arm still runs on its worker, waits for it (at most the gate's cap), so
-// the process does not end with the worker inside D3D12 device creation and its locks held.
+// Called from the ExitProcess hook: while the arm still runs on its worker, waits for it (at most the gate's cap)
+// through the factory hooks it takes out after the gate opens, so the process does not end with the worker inside
+// D3D12 device creation or a hook removal and its locks held.
 void wait_arm_before_exit();
 
 // The caller of the creation export this thread is inside, when the arm's gate hook is in front of the hook asking;
@@ -114,6 +120,8 @@ struct RootArg {
     uint32_t c[64] = {};
 };
 
+struct DepthWriterList;
+
 struct ListState {
     bool known = false;
     ID3D12PipelineState *pso = nullptr;
@@ -126,9 +134,16 @@ struct ListState {
     ID3D12RootSignature *graphics_root = nullptr;
     UINT tables = 0;
     UINT64 table[64] = {};
+    uint64_t live_graphics_tables = 0;
+    DepthWriterList *depth_writer = nullptr;
 };
 
+// The game records a command list on one thread at a time. These are used only
+// on that recording thread, before the list's state can change.
+const ListState *recorded_depth_bindings(ID3D12GraphicsCommandList *list);
+void note_depth_target(ID3D12GraphicsCommandList *list, DepthWriterList *writer);
 bool arm_list_state();
+ID3D12PipelineState *bound_pipeline(ID3D12GraphicsCommandList *list);
 bool list_state(ID3D12GraphicsCommandList *list, ListState &out);
 void restore_list_state(ID3D12GraphicsCommandList *list, const ListState &s);
 

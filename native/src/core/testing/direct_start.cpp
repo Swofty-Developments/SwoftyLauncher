@@ -20,6 +20,7 @@
 #include "core/hud/room_cover.hpp"
 #include "core/testing/agent/agent_logic.hpp"
 #include "core/testing/title_skip.hpp"
+#include "core/boxes/options_store.hpp"
 
 // The direct start: the game goes from boot to its target with no title, no legal screens' waits and no
 // menu. SWOFTY_DIRECT_START in the game's environment, or swofty\direct_start.json written by the launcher for
@@ -229,7 +230,8 @@ using SetMode_t = void(void *modes, void *mode);
 // A session request without a box or track gets the stock 2025 grid at Albert Park; it never continues a saved Grand
 // Prix, whose weekend may be one the session load can't take.
 constexpr const char *DEFAULT_BOX = "f1_2025", *DEFAULT_TRACK = "melbourne", *HOST_SETUP_MODE = "swofty_f1";
-constexpr uintptr_t ES_LISTS = 0x560, ENTITY_TRACKS = 0xf58, ENTITY_LIST = 0xe18, ENTITY_ENTRANTS = 0x2e0, ENTRANT_SIZE = 0x88;
+constexpr uintptr_t ES_LISTS = 0x560, LIST_NAME = 0x28, ENTITY_TRACKS = 0xf58, ENTITY_LIST = 0xe18, ENTITY_ENTRANTS = 0x2e0,
+                    ENTRANT_SIZE = 0x88;
 
 struct Game {
     uintptr_t manager = 0, set_mode = 0, by_predicate = 0, gp_predicate = 0;
@@ -295,6 +297,25 @@ constexpr uint32_t FADE_FRONTEND = 1u << 1;
 bool fade_released = false;
 constexpr uint32_t FADE_EXIT_REQUEST = 1u << 0;
 std::atomic<bool> ftue_interrupt_raised{false};
+
+// Direct start skips the frontend's normal exit. Stop the persistent menu playlist by its Wwise
+// event, leaving the session's own music, speech and effects to their normal audio state.
+void stop_frontend_music()
+{
+    using ExecuteAction = int (*)(uint32_t, int, uint64_t, int, int, uint32_t);
+    auto execute = reinterpret_cast<ExecuteAction>(GetProcAddress(
+        GetModuleHandleW(nullptr),
+        "?ExecuteActionOnEvent@SoundEngine@AK@@YA?AW4AKRESULT@@IW4AkActionOnEventType@12@_KHW4AkCurveInterpolation@@I@Z"));
+    if (!execute)
+        return;
+
+    constexpr uint32_t play_music = 0xaec363df; // Wwise ID for play_music in metadata.bnk.
+    constexpr int stop = 0, linear = 4;
+    constexpr uint64_t all_objects = UINT64_MAX;
+    constexpr uint32_t all_playing_ids = 0;
+    int result = execute(play_music, stop, all_objects, 150, linear, all_playing_ids);
+    swofty::log("[direct] frontend music stop: Wwise result %d", result);
+}
 
 void release_frontend_fade()
 {
@@ -417,6 +438,33 @@ bool env_flag(const char *name)
     char v[8];
     DWORD n = GetEnvironmentVariableA(name, v, sizeof v);
     return n > 0 && n < sizeof v && v[0] != '0';
+}
+
+// SWOFTY_TEST_EQUAL_PERFORMANCE=1|0 sets the game's car_performance_state option (realistic 0, equal 1) before the
+// Grand Prix loads, the way the Equal Performance option in the game's settings does.
+void test_equal_performance()
+{
+    char v[8];
+    DWORD n = GetEnvironmentVariableA("SWOFTY_TEST_EQUAL_PERFORMANCE", v, sizeof v);
+    if (n == 0 || n >= sizeof v)
+        return;
+    int want = v[0] != '0' ? 1 : 0;
+    uintptr_t find = swofty::api ? swofty::api->resolve("Game_OptionsStore_FindOption") : 0,
+              slot = swofty::api ? swofty::api->resolve("g_Game_OptionsStore") : 0;
+    void *store = slot && runtime::readable(reinterpret_cast<void *>(slot), 8) ? *reinterpret_cast<void **>(slot) : nullptr;
+    void *option = nullptr;
+    int before = -1;
+    if (!find || !store ||
+        runtime::options_store::find(find, store, "car_performance_state", option) != runtime::options_store::Found::ok) {
+        swofty::log("[direct] equal performance: no car_performance_state option in the options store");
+        return;
+    }
+    runtime::options_store::get_index(option, before);
+    bool set = runtime::options_store::set_index(option, want);
+    int after = -1;
+    runtime::options_store::get_index(option, after);
+    swofty::log("[direct] equal performance: car_performance_state %d -> %d (asked %d, set %s)", before, after, want,
+                set ? "ok" : "failed");
 }
 
 // The terrain count (a diagnostic) is read on the KB build only: no code on Steam 26566308 loads it from the code section.
@@ -687,6 +735,7 @@ void link_mid(safetyhook::Context &c)
         driver.target.name == "session" && !fade_released) {
         session_at = GetTickCount64();
         release_frontend_fade();
+        stop_frontend_music();
         if (request["mode"].str() != "time_trial")
             despawn_frontend_scene("as the Grand Prix session starts");
         int id = testagent::session_id_of(request["session"].str());
@@ -1166,8 +1215,21 @@ ds::Setup new_grand_prix(std::string &why)
                 track_name = request["track"].str(DEFAULT_TRACK);
     // 1. The entrant list by name: EntrantsSystem +0x560, 16-byte entries, the list at +8.
     uint8_t *es = *reinterpret_cast<uint8_t **>(static_cast<uint8_t *>(mgr) + runtime::manager_entrants_system());
-    uint8_t id = code<uint8_t(const char *)>(gp.list_stat_id)(list_name.c_str());
     auto *lists = *reinterpret_cast<uint8_t **>(es + ES_LISTS), *lists_end = *reinterpret_cast<uint8_t **>(es + ES_LISTS + 8);
+    std::vector<std::string> held;
+    for (auto *q = lists; q && q + 16 <= lists_end; q += 16) {
+        auto *l = *reinterpret_cast<uint8_t **>(q + 8);
+        void *holder = l && runtime::readable(l, LIST_NAME + 8) ? *reinterpret_cast<void **>(l + LIST_NAME) : nullptr;
+        const char *n = holder && runtime::readable(holder, 0x18)
+                            ? *reinterpret_cast<const char **>(static_cast<uint8_t *>(holder) + 0x10)
+                            : nullptr;
+        held.push_back(n && runtime::readable(n, 1) ? n : "");
+    }
+    if (ds::find_list(held, list_name) == ds::NO_LIST) {
+        why = ds::unknown_list_why(held, list_name);
+        return ds::Setup::failed;
+    }
+    uint8_t id = code<uint8_t(const char *)>(gp.list_stat_id)(list_name.c_str());
     if (!lists || size_t(lists_end - lists) / 16 <= id) {
         why = "no entrant list '" + list_name + "' (stat id " + std::to_string(id) + ")";
         return ds::Setup::failed;
@@ -1232,6 +1294,7 @@ ds::Setup new_grand_prix(std::string &why)
     swofty::log("[direct] Grand Prix: setup mode %s (%p) set on %p", setup_name.c_str(), gsm, e);
     *reinterpret_cast<void **>(e + ENTITY_LIST) = list;
     swofty::log("[direct] Grand Prix: entrant list %s (stat id %u) is %p", list_name.c_str(), unsigned(id), list);
+    test_equal_performance();
     // 3. The track by name in E's track system: 16-byte entries at +0x28..+0x30, the record at +8, its name at +0x78.
     uint8_t *tracks = *reinterpret_cast<uint8_t **>(e + ENTITY_TRACKS);
     uint8_t *track = nullptr;
@@ -1431,6 +1494,9 @@ void direct_start_setup()
         driver.arm(t);
         note_phase();
     }
+    // The virtual pad stays plugged in, idle, for the rest of the run: the game binds the player to it at the title,
+    // and letting go of the claim raises the game's 'device_unplugged' message, which holds the front end until the
+    // player presses a button on another device. A real pad in slot 0 still passes through.
     runtime::title::want(true);
     armed = true;
     link_live = true;
@@ -1573,10 +1639,6 @@ void direct_start_tick()
         if (r == ds::Setup::done && driver.target.name == "session")
             hud::room_cover::step("Weekend ready", 0.5f, 0.56f);
     }
-    // A session keeps the virtual pad plugged in, idle: the game bound the player to it at the title, and letting
-    // go of the claim would stop the session on CONTROLLER DISCONNECTED.
-    if (!driver.engage_title() && runtime::title::wanted() && !runtime::test_run() && driver.target.name != "session")
-        runtime::title::want(false);
     note_phase();
 }
 

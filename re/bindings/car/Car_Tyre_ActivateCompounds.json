@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142e96390",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-PITSTOP_TYRES",
-  "notes": "Log channel PITSTOP_TYRES: 'TyreComponent::activateTyreCompounds %p - PITLANE ENTER' | 'MOX/Tyres: activateTyreCompounds() new type %d, old type %d'"
+  "evidence": "decomp:re/decomp/142e96390.c;pat:log-channel-PITSTOP_TYRES;xref:0x140239de7,0x142e91199,0x142e941f2,0x1434cff36",
+  "notes": "Game strings: TyreComponent::activateTyreCompounds %p - PITLANE ENTER (PITSTOP_TYRES log, hash-guarded) and MOX/Tyres: activateTyreCompounds() new type %d, old type %d (args obj+0x9938, +0x9920). Body: FUN_142e96a20, returns 0 if +0x20 null or +0x9920==-1; refreshes 12-slot pointer caches (+0x1c0,+0x660, per-type 0xde0 blocks) with visible flags (+0x38) via FUN_142e83fe0; calls 0x142e83e80 per block, then 0x142e83d20. Better name: Car_TyreComponent_ActivateTyreCompounds (bound record keeps its name)."
  },
  "signature": {
   "id": "car.tyre_activate_compounds",

@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x1403a06b0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1403a06b0.c;xref:0x14039ef5a",
-  "notes": "Per-slot (stride 0x50 at +0x5d4) scalar blended by param_4 and clamped between min/max extents queried from the slot's model parts (vcall +0x20 returns min,max); slot index param_3, owner id +0x1ad4 must equal param_2; powf easing. Called 6+ times from Car_Visual_UpdateRenderState. Hypothesis (damage/heat/dirt style render-state ramps)."
+  "evidence": "decomp:re/decomp/1403a06b0.c;xref:0x14039ef5a,0x14039ef93,0x14039efcc,0x14039f005,0x14039f03e,0x14039f077,0x14039f0b0,0x14039f0e9,0x14039f122,0x14039f15b,0x14039f194,0x14039f1cd",
+  "notes": "Called 12x from Car_Visual_UpdateRenderState. Advances timer [obj+0x5d4+slot*0x50] by dt clamped to min/max of item ranges (vcall +0x20 on list [slot+0x5d8]); at max resets, +0x1adc=0x1e. Else writes three pow(1-sin) ease weights to +0x1ac8,+0x1ac4,+0x1ad0 and a product to +0x1b68/+0x1b78."
  },
  "signature": {
   "id": "car.visual_update_slot_blend",

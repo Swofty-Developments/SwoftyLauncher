@@ -1,6 +1,7 @@
 pub mod session_env;
 mod setup;
 mod stub;
+mod update;
 
 use std::path::Path;
 use std::process::{Child, Stdio};
@@ -13,7 +14,7 @@ use swofty_core::install::{Game, Source};
 use swofty_core::offline::{self, Slot};
 use swofty_core::platform::ea_app;
 use swofty_core::platform::process::own_elevation;
-use swofty_core::platform::process::{GameProcess, game_processes, stop_process};
+use swofty_core::platform::process::{GameProcess, detach, game_processes, stop_process};
 use swofty_core::platform::steam::client as steam_client;
 use swofty_core::store::Store;
 
@@ -28,6 +29,7 @@ pub use setup::{
     StoreStart, check_elevation, check_recorded, dll_setting, refused_program, stages_offline, store_start,
 };
 pub use stub::note_stub_blocked;
+pub(crate) use update::{CLOSED, Updated};
 
 // The EA app syncs cloud saves before it starts the game, which took about
 // 170 s on a test copy, so the wait for the link outlasts that sync.
@@ -39,15 +41,6 @@ const SERVER_STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const PRESS_PLAY_TIMEOUT: Duration = Duration::from_secs(600);
 
 const HANDOFF_LOG: &str = "ea_handoff.log";
-
-fn detach(c: &mut std::process::Command) -> std::io::Result<Child> {
-    c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(c, 0);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(c, 0x0000_0008 | 0x0000_0200);
-    c.spawn()
-}
 
 /// A game started since `before` that is not another copy's than `game`'s.
 fn new_copy(game: &Path, before: &[u32]) -> Option<u32> {
@@ -156,6 +149,7 @@ pub fn start(store: &Store, game: &Path, args: &[String], session: &Path, before
         removed()?;
         elevation()
     };
+    let installed = update::Installed::read(game);
     let mut handoff = match c.spawn() {
         Ok(child) => Some(child),
         Err(e) => {
@@ -209,13 +203,19 @@ pub fn start(store: &Store, game: &Path, args: &[String], session: &Path, before
             })?
         }
     };
+    let replaced = installed.replaced(game);
     say("ea app", &format!("F1 25 started (pid {pid})"));
     let (exit, unopened) = ea_diag::GameExit::open(pid);
     if let Some(line) = unopened {
         say("ea app", &line);
     }
     restage(store, game);
-    Ok(Started { handoff, exit })
+    Ok(Started {
+        handoff,
+        exit,
+        pid,
+        replaced,
+    })
 }
 
 /// An EA app copy started by the EA app as it is installed, with nothing
@@ -299,6 +299,16 @@ fn command_line(_: u32) -> Option<String> {
 pub struct Started {
     handoff: Option<Child>,
     exit: ea_diag::GameExit,
+    pid: u32,
+    replaced: Vec<&'static str>,
+}
+
+impl Started {
+    /// Close the game when the EA app updated it over the profile the session
+    /// installed (`applied`) as it started it.
+    pub(crate) fn close_if_updated(&self, applied: bool) -> Option<Updated> {
+        update::close_if_updated(self.pid, &self.replaced, applied)
+    }
 }
 
 /// Until every game of this copy started since the launch has closed. Only
@@ -313,7 +323,9 @@ pub fn wait(
     started: Started,
     mut tick: impl FnMut(),
 ) -> Option<u32> {
-    let Started { handoff, mut exit } = started;
+    let Started {
+        handoff, mut exit, ..
+    } = started;
     let mut asked = false;
     loop {
         let all = game_processes();

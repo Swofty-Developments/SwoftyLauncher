@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14473a400",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/14473a400.c",
-  "notes": "Builds '<save path>\\vteoutput\\<yymmdd_hhmmss>' (UTF-16), creates it if missing (log channel VTE-OUTPUT), sets +0x120 = 1."
+  "evidence": "decomp:re/decomp/14473a400.c;xref:0x14473a2bf,0x14473a2ee,0x14473a34f,0x14473aa0e,0x14473aa69,0x14473aacc,0x14473b2ed,0x14473b3e6",
+  "notes": "If flag +0x120==0: builds wide path base + timestamp (struct tm fields +0x76c year, month+1, ...), GetFileAttributesW, CreateDirectoryW if missing, sets +0x120=1, path stored at +0x122. Vte attribution not proven. Better name: Car_Unk_14473a400 (bound record keeps its name)."
  },
  "signature": {
   "id": "car.vte_create_output_folder",

@@ -4,16 +4,12 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    addons, build, db, dev, game, games, hud, laps, logs, offline, postfx, profile, registry, run, saves,
-    settings, setup, shaders, steam, testing, update,
+    addons, build, career, db, dev, game, games, hud, laps, levels, logs, offline, play, postfx, profile,
+    registry, run, saves, settings, setup, shaders, steam, testing, tools, update, usage,
 };
 
 #[derive(Parser)]
-#[command(
-    name = "swofty",
-    version,
-    about = "Swofty Launcher for F1 25: addons, mods and tracks"
-)]
+#[command(name = "swofty", version, about = "Swofty Launcher: addons, mods and tracks")]
 pub(crate) struct Cli {
     #[arg(
         long,
@@ -24,15 +20,31 @@ pub(crate) struct Cli {
     pub(crate) data_dir: Option<PathBuf>,
     #[arg(long, global = true, help = "Profile (default: the active profile)")]
     pub(crate) profile: Option<String>,
+    #[arg(
+        long,
+        default_value = "f1_25",
+        value_parser = parse_game,
+        help = "The game the command is for, before the command: f1_25, overcooked_2 or f1_manager_24 (see swofty games)"
+    )]
+    pub(crate) game: swofty_core::game::GameId,
     #[command(subcommand)]
     pub(crate) command: Command,
+}
+
+fn parse_game(id: &str) -> Result<swofty_core::game::GameId, String> {
+    swofty_core::game::GameId::parse(id).ok_or_else(|| {
+        let known: Vec<&str> = swofty_core::game::GameId::ALL.iter().map(|g| g.id()).collect();
+        format!("{id} is not a game the launcher knows ({})", known.join(", "))
+    })
 }
 
 pub(crate) const GAME_HELP: &str = "Game folder (default: the active copy, see swofty game list)";
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
-    #[command(about = "Launch F1 25 modded and offline, streaming logs; use as the Steam launch option")]
+    #[command(
+        about = "Launch F1 25 modded and offline, streaming logs; use as the Steam launch option (Overcooked 2's too, with --game overcooked_2)"
+    )]
     Run(run::RunArgs),
     #[command(about = "Resolve the profile and build its overlay")]
     Build(build::BuildArgs),
@@ -54,6 +66,8 @@ pub(crate) enum Command {
         about = "List, install, enable and disable addons"
     )]
     Addons(addons::AddonsCommand),
+    #[command(subcommand, about = "Install, publish and run standalone desktop Tools")]
+    Tools(tools::ToolsCommand),
     #[command(
         subcommand,
         about = "Offline play: consent and the launch extension that runs sessions without EA AntiCheat"
@@ -71,6 +85,11 @@ pub(crate) enum Command {
     #[command(about = "Browse the game database and edit DB Editor addons")]
     Db(db::DbArgs),
     #[command(
+        subcommand,
+        about = "F1 Manager 2024 careers in the DB Editor: list, show, set, edit, export and import (swofty --game f1_manager_24 career)"
+    )]
+    Career(career::CareerCommand),
+    #[command(
         about = "Summarise a previous session's logs and crashes; `logs send` sends your logs to the developers"
     )]
     Logs(logs::LogsArgs),
@@ -85,6 +104,15 @@ pub(crate) enum Command {
         about = "List the games the launcher knows, whether each is supported, and where each was found"
     )]
     Games(games::GamesArgs),
+    #[command(
+        about = "Start a game with its Swofty Core and the addons that are on (Overcooked 2: swofty --game overcooked_2 play)"
+    )]
+    Play(play::PlayArgs),
+    #[command(
+        subcommand,
+        about = "Overcooked 2 custom levels: list, mine, download, upload, play and delete (swofty --game overcooked_2 levels)"
+    )]
+    Levels(levels::LevelsCommand),
     #[command(
         about = "Show whether Steam is running and signed in; --start starts it and waits, as Play does"
     )]
@@ -133,6 +161,12 @@ pub(crate) enum Command {
     Careers,
     #[command(about = "Check for a new release and install it into this copy")]
     Update(update::UpdateArgs),
+    #[command(
+        name = usage::COMMAND,
+        hide = true,
+        about = "Report the usage of the session a game process plays until it exits"
+    )]
+    UsageSession(usage::UsageSessionArgs),
 }
 
 pub(crate) fn data_dir_arg(args: &[OsString]) -> Option<PathBuf> {

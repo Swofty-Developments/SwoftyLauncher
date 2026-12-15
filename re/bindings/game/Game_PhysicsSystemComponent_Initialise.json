@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x1445914c0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/1445914c0.c;pat:log-message-cxx;xref:0x145bed9c8",
-  "notes": "cxx=PhysicsSystemComponent::initialise; log channel WARN: 'PhysicsSystemComponent::initialise [instance=\"%s\"] Physics system resource parameter has not been set'"
+  "notes": "Vtable slot (cell 0x145bed9c8, neighbours code pointers). Resolves three binding sources (param_2 qwords 0x16, 0x17, 0x19), reads 'System Asset' string, 'collideable' and 'damageable' flags (stored this+0x68/+0x69, ORed). If asset string empty logs 'PhysicsSystemComponent::initialise [instance=%s] Physics system resource parameter has not been set' (WARN, chan 0x7c82a52f). Else looks the resource up through param_3, allocates a 0x48 object into this+0x30 and inits it via 0x144449680."
  },
  "signature": {
   "id": "game.physics_system_component_initialise",

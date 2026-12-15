@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142e8da20",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-TYRES/V",
-  "notes": "named from its log messages (channel TYRES/V): '%s: tyre allocation choice: %d, compoound list size: %d | %s: ix: %d, write position: %d | %s: %d tyre sets, ok: %d | %s: wrote m_tyreSetToStartRaceOn, write position: %d | %s: compound: %s, index: %d'"
+  "evidence": "decomp:re/decomp/142e8da20.c;pat:log-channel-TYRES/V;xref:0x140bd1685,0x140bd1d60,0x1432d4400",
+  "notes": "Writes 8 zero bits, FUN_1439247d0 with u32 at +4, then per tyre-set group i (stride 0x28, count at +0xd8): count = bytes/0x6c, FUN_143924390 write, and FUN_142e88c30 per 0x6c element; finally func 0x142e883f0 on param_1+0xe0 (tyre set to start race on). Logs 'serialize', 'tyre sets', 'ix/write position', 'wrote m_tyreSetToStartRaceOn' under TYRES/V; returns written index."
  },
  "signature": {
   "id": "car.tyre_sets_serialise",

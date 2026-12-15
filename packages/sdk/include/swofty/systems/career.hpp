@@ -27,8 +27,8 @@
 
 namespace swofty::career {
 
-enum class Kind { driver_career, my_team };
-SWOFTY_ENUM(Kind, driver_career, my_team)
+enum class Kind { driver_career, my_team, online_career };
+SWOFTY_ENUM(Kind, driver_career, my_team, online_career)
 enum class Freeze { per_season, at_creation };
 SWOFTY_ENUM(Freeze, per_season, at_creation)
 enum class AfterLast { market, hold, end };
@@ -38,17 +38,25 @@ SWOFTY_ENUM(ChangeKind, swap, stand_in, move, replace)
 enum class Careers { driver, my_team, both };
 SWOFTY_ENUM(Careers, driver, my_team, both)
 
+// An online_career record (1.1) adds its game mode row `row` (career_<n>_online): a copy of the online row `from`
+// (empty: career_25_online) under its explicit stat_id, saved in save_container (empty: the row's name), running the
+// championship, event list and setup modes of the offline driver career row `like`; with `needs`, only on a game that
+// owns that content. It names no career data of its own.
 struct ModeRecord {
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
     std::string data_group;
     std::string save_container;
     Text title;
     Kind kind = Kind::driver_career;
     Freeze freeze = Freeze::per_season;
     StatId stat_id = StatId::automatic;
+    std::string row;
+    std::string from;
+    std::string like;
+    std::string needs;
     json::Value extra;
 };
-SWOFTY_RECORD(ModeRecord, data_group, save_container, title, kind, freeze, stat_id)
+SWOFTY_RECORD(ModeRecord, data_group, save_container, title, kind, freeze, stat_id, row, from, like, needs)
 inline Registry<ModeRecord> modes{"career.mode", {.applies = Applies::boot}};
 
 struct Requirement {
@@ -180,8 +188,18 @@ struct WizardSwap {
 };
 SWOFTY_RECORD(WizardSwap, at, with)
 
+struct WizardChoice {
+    std::string id;
+    int step = 0;
+    int option = 0;
+    int next_step = 0;
+    int needs_option = 0;
+    std::string title, description, chosen, route;
+};
+SWOFTY_RECORD(WizardChoice, id, step, option, next_step, needs_option, title, description, chosen, route)
+
 struct Wizard {
-    static constexpr Version version{1, 0};
+    static constexpr Version version{1, 1};
     Ref<Content> content;
     std::vector<WizardStep> steps;
     std::string data_group;
@@ -191,10 +209,11 @@ struct Wizard {
     Keyed<WizardSwap, &WizardSwap::at> force_options;
     Keyed<WizardRoute, &WizardRoute::from> confirm_routes;
     std::vector<std::string> hide_driver_tabs;
+    Keyed<WizardChoice, &WizardChoice::id> choices;
     json::Value extra;
 };
 SWOFTY_RECORD(Wizard, content, steps, data_group, starts_in_f1, tile_routes, replace_steps, force_options, confirm_routes,
-              hide_driver_tabs)
+              hide_driver_tabs, choices)
 inline Registry<Wizard> wizards{"career.wizard", {.applies = Applies::content}};
 
 struct HubTab {
@@ -669,7 +688,8 @@ inline Result seat_request(const SwoftyCareerOps *t, const std::string &request)
 
 // The driver takes race seat `seat` (0 or 1) of career team slot `slot` (1-based, the loaded career's data
 // group's slot table): a race driver exchanges seats with the seat's driver; a free agent takes the seat and its
-// driver leaves the grid. Driver Career only; unavailable on a core without the call (table version 4).
+// driver leaves the grid. Driver Career and My Team (in My Team the player's team is never written); unavailable on
+// a core without the call (table version 4).
 inline Result set_seat(int slot, int seat, Ref<drivers::Identity> driver)
 {
     auto t = detail::live_ops();
@@ -941,6 +961,46 @@ private:
 };
 
 inline Data data(std::string_view addon) { return Data(std::string(addon)); }
+
+// Every addon's data for a career (table version 2): the addons that have some, all of it as
+// {"<addon>": {"version", "data"}}, and the same shape written back (replace: the career's other addon data goes).
+inline std::vector<std::string> data_list(std::string_view career)
+{
+    auto t = ::swofty::career::detail::live_saves();
+    if (!t || t->version < 2 || !t->data_list)
+        return {};
+    std::string career_id(career);
+    json::Value v = json::parse(::swofty::career::detail::grow(
+        [&](char *buf, size_t cap, size_t *len) { return t->data_list(career_id.c_str(), buf, cap, len); }));
+    std::vector<std::string> out;
+    if (const json::Array *list = v.if_array())
+        for (const json::Value &a : *list)
+            out.emplace_back(a.as_string());
+    return out;
+}
+
+inline std::optional<json::Value> data_export(std::string_view career)
+{
+    auto t = ::swofty::career::detail::live_saves();
+    if (!t || t->version < 2 || !t->data_export)
+        return std::nullopt;
+    std::string career_id(career);
+    std::string text = ::swofty::career::detail::grow(
+        [&](char *buf, size_t cap, size_t *len) { return t->data_export(career_id.c_str(), buf, cap, len); });
+    if (text.empty())
+        return std::nullopt;
+    return json::parse(text);
+}
+
+inline Result data_import(std::string_view career, const json::Value &data, bool replace = false)
+{
+    auto t = ::swofty::career::detail::live_saves();
+    if (!t || t->version < 2 || !t->data_import)
+        return Result::unavailable;
+    std::string career_id(career), text = json::dump(data);
+    return ::swofty::career::detail::ops_result(
+        t->data_import(career_id.c_str(), {text.data(), text.size()}, replace ? SWOFTY_CAREER_DATA_REPLACE : 0u));
+}
 
 }
 

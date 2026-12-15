@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x144660cd0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-VEHICLE_DAMAGE",
-  "notes": "Log channel VEHICLE_DAMAGE: '%s: damage: %x, was broken: %d, is broken: %d' | '%s: reset damage' | '%s: left damage: %f, right damage: %f' | '%s: setFrontWingDamage: %f' | PR #453/#448 (vmknolle): VEHICLE_DAMAGE log '%s: damage: %x, was broken, is broken': if the wing was broken and the bits clear (& 0x3ff == 0) -> slot 0x18(0x1000) reset ('reset damage'); else left damage = max * (bits >> 5) / 30, right = max * (bits & 0x1f) / 30, total ratio clamped to [0,1] into [+0x90]+0x199c ('setFrontWingDamage')."
+  "evidence": "decomp:re/decomp/144660cd0.c;pat:log-channel-VEHICLE_DAMAGE;xref:0x14324b85d",
+  "notes": "Log string racing::collision::F1WingDamage::setNetBits(NEint) with 'damage: %x'. Max at +0x38; param_2 split into hi=param_2>>5 and lo=param_2&0x1f, stores two damages max*hi/30 at +0x48 and max*lo/30 at +0x4c; if param_2&0x3ff==0 and sum > max/10 logs 'reset damage' and calls virtual +0x18 with 0x1000; writes clamp((a+b)/max,0,1) to *(+0x90)+0x199c. Better name: Car_F1WingDamage_SetNetBits (bound record keeps its name)."
  },
  "signature": {
   "id": "car.damage_set_component_damage",

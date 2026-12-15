@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x1431248f0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1431248f0.c;pat:log-message-cxx",
-  "notes": "handleAttributeSetUpdateRequest (own pretty-function string in the body)."
+  "evidence": "decomp:re/decomp/1431248f0.c;pat:log-message-cxx;xref:0x14febcf02",
+  "notes": "Only referenced by a lea (handler registration) at 0x14febcf02. Body only partly read (log strings and container setup seen); data flow of the attribute update not traced."
  },
  "signature": {
   "id": "game.attribute_set_replication_manager_handle_attribute_set_update_requ",

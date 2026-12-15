@@ -9,7 +9,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants};
 use gpui_kit::component::{Icon, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
 use swofty_core::addons::import::{self, Route};
 use swofty_core::addons::registry::Registry;
 use swofty_core::profile::Profile;
@@ -51,7 +50,28 @@ pub(super) fn installed_since(
     fresh.into_iter().map(|(id, _)| id.clone()).collect()
 }
 
-pub(super) const ADDON_DOCS: &str = "https://f1.swofty.net/reference/addons/";
+pub(super) const ADDON_DOCS: &str = "https://launcher.swofty.net/reference/addons/";
+
+fn web_link(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    url: impl Into<String>,
+    p: Palette,
+) -> Stateful<Div> {
+    let url = url.into();
+    h_flex()
+        .id(ElementId::Name(id.into()))
+        .gap(px(6.))
+        .items_center()
+        .cursor_pointer()
+        .text_size(px(14.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.accent_hover)
+        .hover(|s| s.underline())
+        .child(label.into())
+        .child(Icon::new(IconName::ExternalLink).size(px(14.)))
+        .on_click(move |_, _, cx| cx.open_url(&url))
+}
 
 pub(super) fn drop_choice(
     icon: IconName,
@@ -139,6 +159,23 @@ pub(super) fn import_all(
                 let Some(importer) = registry.get(&id).and_then(|e| e.addon.importer()) else {
                     continue;
                 };
+                let mut kept = Vec::new();
+                for path in paths {
+                    match import::other_game(&path) {
+                        Some(why) => {
+                            crate::app::app_log::action("import")
+                                .addon(&id)
+                                .file(&path)
+                                .failed(&why);
+                            failed.push(why);
+                        }
+                        None => kept.push(path),
+                    }
+                }
+                if kept.is_empty() {
+                    continue;
+                }
+                let paths = kept;
                 let game = game_files.get_or_insert_with(|| game(store, install));
                 let result = host(store, &id, profile, game.as_ref()).and_then(|h| {
                     importer
@@ -166,6 +203,9 @@ impl Shell {
         self.overlays.dropping = false;
         if paths.is_empty() {
             return;
+        }
+        if self.games.side().is_some() {
+            return self.install_side(paths, window, cx);
         }
         let store = self.store.clone();
         let registry = self.library.registry.clone();
@@ -318,12 +358,7 @@ impl Shell {
                             IconName::BookOpen,
                             tr("Making a Swofty addon?"),
                             tr("An addon is a folder with a swofty.json."),
-                            crate::features::tools::web_link(
-                                "not-addon-docs",
-                                tr("Read the addon docs"),
-                                ADDON_DOCS,
-                                p,
-                            ),
+                            web_link("not-addon-docs", tr("Read the addon docs"), ADDON_DOCS, p),
                             p,
                         )),
                 )
@@ -385,9 +420,16 @@ impl Shell {
                             .text_size(px(13.))
                             .line_height(px(19.))
                             .text_color(p.text_muted)
-                            .child(tr(
-                                "Addon folders, .swoftyaddon files, zip and rar archives, track packages and the files your addons import.",
-                            )),
+                            .child(match self.games.side() {
+                                Some(side) => trf!(
+                                    "Addon folders and zip archives for {game}; they come on when they are installed.",
+                                    game = side.def.info.name
+                                ),
+                                None => tr(
+                                    "Addon folders, .swoftyaddon files, zip and rar archives, track packages and the files your addons import.",
+                                )
+                                .to_owned(),
+                            }),
                     ),
             )
     }

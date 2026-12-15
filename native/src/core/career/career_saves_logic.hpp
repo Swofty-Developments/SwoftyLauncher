@@ -10,11 +10,14 @@
 
 #include <swofty/json.hpp>
 
+#include "core/career/online_career_logic.hpp"
+
 namespace career::saves {
 
 using swofty::json::Value;
 
 constexpr int INDEX_VERSION = 1;
+constexpr int64_t HEAL_SKEW_S = 2;
 constexpr size_t MAX_DATA = size_t(8) << 20;
 constexpr size_t MAX_CAREERS = 4096;
 
@@ -46,6 +49,7 @@ struct ListContext {
 
 struct ListResult {
     std::vector<std::string> added, back, deleted, missing;
+    size_t healed = 0;
     bool changed = false;
 };
 
@@ -136,6 +140,61 @@ inline bool unwrap_data(const std::string &text, uint32_t &version, std::string 
     return true;
 }
 
+// A career's data folder entry <addon>.json: the addon id, else empty.
+inline std::string addon_of_file(std::string_view name)
+{
+    constexpr std::string_view ext = ".json";
+    if (name.size() <= ext.size() || name.substr(name.size() - ext.size()) != ext)
+        return {};
+    std::string_view addon = name.substr(0, name.size() - ext.size());
+    return addon_id(addon) ? std::string(addon) : std::string();
+}
+
+// One addon's data in data_export and data_import's shape {"<addon>": {"version": n, "data": <json>}}.
+struct AddonData {
+    std::string addon;
+    uint32_t version = 0;
+    Value data;
+};
+
+inline std::string export_json(const std::vector<AddonData> &list)
+{
+    Value out = Value::object();
+    for (const AddonData &a : list)
+        out[a.addon] = Value::object({{"version", Value(int64_t(a.version))}, {"data", a.data}});
+    return swofty::json::dump(out);
+}
+
+inline bool import_entries(std::string_view text, std::vector<AddonData> &out, std::string &why)
+{
+    out.clear();
+    swofty::json::Error e;
+    Value v = swofty::json::parse(text, &e);
+    const swofty::json::Object *o = e.ok() ? v.if_object() : nullptr;
+    if (!o) {
+        why = "not a JSON object";
+        return false;
+    }
+    for (const auto &[addon, entry] : *o) {
+        if (!addon_id(addon)) {
+            why = "'" + std::string(addon) + "' is not an addon id";
+            return false;
+        }
+        const Value &version = entry["version"];
+        if (!entry.is_object() || !version.is_int() || version.as_int() < 0 || version.as_int() > 0xffffffffll ||
+            !entry.contains("data")) {
+            why = std::string(addon) + " is not {\"version\", \"data\"}";
+            return false;
+        }
+        if (swofty::json::dump(entry["data"]).size() > MAX_DATA) {
+            why = std::string(addon) + "'s data is over " + std::to_string(MAX_DATA) + " bytes";
+            return false;
+        }
+        out.push_back({std::string(addon), uint32_t(version.as_int()), entry["data"]});
+    }
+    return true;
+}
+
 struct Need {
     std::string id, range, why;
 };
@@ -173,6 +232,27 @@ public:
     const Value *find(std::string_view id) const { return const_cast<Index *>(this)->find(id); }
 
     bool knows(std::string_view id) const { return find(id) != nullptr; }
+
+    std::vector<std::string> ids_of(std::string_view id) const
+    {
+        const Value *row = find(id);
+        for (size_t i = 0; !row && i < careers_.size(); ++i)
+            if (const swofty::json::Array *was = careers_[i]["renamed_from"].if_array())
+                for (const Value &w : *was)
+                    if (w.as_string() == id)
+                        row = &careers_[i];
+        std::vector<std::string> out;
+        if (!row) {
+            out.emplace_back(id);
+            return out;
+        }
+        out.emplace_back(str(*row, "career"));
+        if (const swofty::json::Array *was = (*row)["renamed_from"].if_array())
+            for (const Value &w : *was)
+                if (w.as_string() != out[0])
+                    out.emplace_back(w.as_string());
+        return out;
+    }
 
     Value &touch(std::string_view id)
     {
@@ -267,7 +347,7 @@ public:
     Value *find_by_tail(std::string_view key)
     {
         for (Value &c : careers_)
-            if (id_tail(c["career"].as_string()) == key)
+            if (id_tail(c["career"].as_string()) == key && !career::online::is_online_id(c["career"].as_string()))
                 return &c;
         return nullptr;
     }
@@ -277,14 +357,79 @@ public:
         if (find(id))
             return false;
         std::string tail = id_tail(id);
-        if (provisional_tail(tail))
+        if (provisional_tail(tail) || career::online::is_online_id(id))
             return false;
         Value *c = find_by_tail(tail);
         if (!c || str(*c, "source") != "slots")
             return false;
+        std::string was(str(*c, "career"));
+        Value &from = (*c)["renamed_from"];
+        if (!from.is_array())
+            from = Value::array();
+        bool known = false;
+        for (const Value &w : *from.if_array())
+            known = known || w.as_string() == was;
+        if (!known)
+            from.push_back(Value(was));
         (*c)["career"] = Value(std::string(id));
         c->erase("source");
         return true;
+    }
+
+    bool promote(std::string_view from, std::string_view to)
+    {
+        if (from == to || !find(from))
+            return false;
+        Value *slot_row = find(to);
+        if (!slot_row && !career::online::is_online_id(to)) {
+            Value *s = find_by_tail(id_tail(to));
+            slot_row = s && str(*s, "source") == "slots" ? s : nullptr;
+        }
+        if (!slot_row) {
+            Value *c = find(from);
+            std::string was(str(*c, "career"));
+            note_was(*c, was);
+            (*c)["career"] = Value(std::string(to));
+            return true;
+        }
+        std::string from_id(from);
+        Value prov = *find(from);
+        std::string slot_id(str(*slot_row, "career"));
+        merge(*slot_row, prov);
+        note_was(*slot_row, slot_id);
+        note_was(*slot_row, from_id);
+        (*slot_row)["career"] = Value(std::string(to));
+        slot_row->erase("source");
+        std::erase_if(careers_, [&](const Value &c) { return str(c, "career") == from_id; });
+        return true;
+    }
+
+    size_t heal(std::string_view current = {})
+    {
+        size_t healed = 0;
+        for (;;) {
+            std::string prov_id, slot_id;
+            for (const Value &p : careers_) {
+                std::string pid(str(p, "career"));
+                if (pid == current || !provisional_tail(id_tail(pid)) || career::online::is_online_id(pid) ||
+                    str(p, "content").empty() || !p["last_saved"].is_int())
+                    continue;
+                std::string match = unique_slot_for(p);
+                if (match.empty())
+                    continue;
+                prov_id = pid;
+                slot_id = match;
+                break;
+            }
+            if (prov_id.empty())
+                return healed;
+            Value prov = *find(prov_id);
+            Value *slot_row = find(slot_id);
+            merge(*slot_row, prov);
+            note_was(*slot_row, prov_id);
+            std::erase_if(careers_, [&](const Value &c) { return str(c, "career") == prov_id; });
+            healed++;
+        }
     }
 
     ListResult apply_list(const std::vector<SlotRead> &now, const ListContext &ctx)
@@ -356,12 +501,15 @@ public:
             else
                 rec->erase("hidden");
         }
+        out.healed = heal(ctx.current);
+        if (out.healed)
+            out.changed = true;
         if (!ctx.complete)
             return out;
         bool switched = ctx.at_load && !seen.empty() && !kept_this_session.empty() && !any_known;
         for (Value &c : careers_) {
             std::string id(str(c, "career"));
-            if (seen.count(id) || provisional_tail(id_tail(id)))
+            if (seen.count(id) || provisional_tail(id_tail(id)) || career::online::is_online_id(id))
                 continue;
             std::string st(str(c, "status"));
             if (st == STATUS_DELETED)
@@ -414,6 +562,77 @@ public:
     }
 
 private:
+    static bool slot_owned(std::string_view key)
+    {
+        for (std::string_view k :
+             {"career", "source", "slot", "slot_name", "slot_season", "slot_weekend", "driver_raw", "team_raw", "vehicle_raw",
+              "listed_at", "listed_session", "last_played", "hidden", "status", "renamed_from"})
+            if (k == key)
+                return true;
+        return false;
+    }
+
+    static void note_was(Value &c, std::string_view was)
+    {
+        Value &from = c["renamed_from"];
+        if (!from.is_array())
+            from = Value::array();
+        for (const Value &w : *from.if_array())
+            if (w.as_string() == was)
+                return;
+        from.push_back(Value(std::string(was)));
+    }
+
+    void merge(Value &into, const Value &prov)
+    {
+        std::string id(str(into, "career"));
+        if (const swofty::json::Object *o = prov.if_object())
+            for (const auto &[k, v] : *o)
+                if (!slot_owned(k) && k != "addons")
+                    into[k] = v;
+        if (const swofty::json::Array *list = prov["addons"].if_array())
+            for (const Value &a : *list) {
+                std::string aid(a["id"].as_string());
+                if (aid.empty())
+                    continue;
+                need(id, {aid, std::string(a["need"].as_string()), std::string(a["why"].as_string())});
+                if (!a.contains("version"))
+                    continue;
+                for (Value &m : *into["addons"].if_array())
+                    if (m["id"].as_string() == aid && !m.contains("version"))
+                        m["version"] = a["version"];
+            }
+    }
+
+    std::string unique_slot_for(const Value &p) const
+    {
+        int64_t at = p["last_saved"].as_int() / 1000;
+        std::string found;
+        for (const Value &s : careers_) {
+            if (str(s, "source") != "slots" || !str(s, "content").empty() || !s["last_played"].is_int())
+                continue;
+            if (str(s, "mode") != str(p, "mode"))
+                continue;
+            int64_t d = s["last_played"].as_int() - at;
+            if (d < -HEAL_SKEW_S || d > HEAL_SKEW_S)
+                continue;
+            if (!found.empty())
+                return {};
+            found = std::string(str(s, "career"));
+        }
+        if (found.empty())
+            return {};
+        for (const Value &q : careers_) {
+            if (&q == &p || !provisional_tail(id_tail(str(q, "career"))) || str(q, "content").empty() ||
+                str(q, "mode") != str(p, "mode") || !q["last_saved"].is_int())
+                continue;
+            int64_t d = q["last_saved"].as_int() / 1000 - at;
+            if (d >= -HEAL_SKEW_S && d <= HEAL_SKEW_S)
+                return {};
+        }
+        return found;
+    }
+
     std::vector<Value> careers_;
 };
 

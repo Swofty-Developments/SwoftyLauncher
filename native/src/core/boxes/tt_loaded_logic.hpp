@@ -47,6 +47,18 @@ struct Loaded {
     std::string box;
 };
 
+// A lobby can load a box without a press, and a Time Trial can keep its
+// active content across loads. The rev bar still needs the actual list.
+// An unknown host list restores its original engine. An unread list leaves it alone.
+enum class RevLights { keep, apply, restore };
+
+inline RevLights rev_lights_at_load(const Loaded &loaded, std::string_view setup, std::string_view host)
+{
+    if (setup != host || loaded.kind == Kind::unread)
+        return RevLights::keep;
+    return loaded.kind == Kind::box ? RevLights::apply : RevLights::restore;
+}
+
 // The game's own boxes are pressed by the name of their Grand Prix list, while a Time Trial loads the setup
 // mode's custom team list (f1_2025 pressed, f1_custom_team of setup mode f1 loaded).
 inline std::string stock_box(std::string_view setup_mode, std::string_view list)
@@ -111,8 +123,10 @@ inline Follow follow(const Loaded &loaded, std::string_view package, std::string
                 was + ", active was " + (active.empty() ? std::string("nothing") : std::string(active)) + ")"};
 }
 
-// Whether a session load of `mode` (a facts mode) follows its list with follow_grand_prix: every mode but a
-// Grand Prix (its own load reads the list), a career (its list is the career's) and a Time Trial (follow).
+// Whether a session load of `mode` (a facts mode, as facts::box_mode gives it) follows its list with follow_grand_prix:
+// every mode but a Grand Prix (its own load reads the list), a career (its list is the career's) and a Time Trial
+// (follow). An online career in a room whose addon set is known comes in as driver_career and does not; one outside
+// such a room comes in as online_career and follows its list, as another game mode does.
 inline bool follows_list(std::string_view mode)
 {
     return mode != "grand_prix" && mode != "driver_career" && mode != "my_team" && mode != "time_trial";

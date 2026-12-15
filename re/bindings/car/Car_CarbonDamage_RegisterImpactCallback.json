@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142f1b2b0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "pat:log-channel-CARBON_DAMAGE",
-  "notes": "Log channel CARBON_DAMAGE: 'registerImpactCallback for vehicle %d'"
+  "evidence": "decomp:re/decomp/142f1b2b0.c;pat:log-channel-CARBON_DAMAGE;xref:0x1457f5a50",
+  "notes": "CarbonDamage vtable method (cell 0x1457f5a50), not only a registration: for vehicle index arg2 (guards +0x20,+0x21, arg6==0) adds arg3 to entry+0x44; on first call looks up the entity component (+0x30), logs CARBON_DAMAGE registerImpactCallback and adds Car_CarbonDamage_OnImpulse via Car_Collision_AddListener; then writes a 4x4 matrix to entry+0x50..0x8f from Car_Compute_ChassisMatrix and a node row (hash 0x741a35df) to +0x90. Better name: Car_CarbonDamage_UpdateVehicleEntry (bound record keeps its name)."
  },
  "signature": {
   "id": "car.carbon_damage_register_impact_callback",

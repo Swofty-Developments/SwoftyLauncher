@@ -17,11 +17,19 @@ pub(crate) struct Account {
     pub(crate) toasts: Vec<Notification>,
     pub(crate) avatar: Option<Arc<Image>>,
     pub(crate) avatar_link: Option<String>,
+    pub(crate) picture_busy: bool,
+    /// The Home page's log in card was closed this session.
+    pub(crate) nudge_hidden: bool,
 }
 
 impl Account {
     pub(crate) fn allowed(&self) -> bool {
         self.session.as_ref().is_some_and(|m| m.allowed)
+    }
+
+    /// Whether the server cleared this account for co-op rooms.
+    pub(crate) fn coop(&self) -> bool {
+        self.session.as_ref().is_some_and(|m| m.coop)
     }
 
     pub(crate) fn display_name(&self) -> Option<String> {
@@ -61,6 +69,8 @@ impl Account {
                     self.toasts.push(Notification::success(tr(
                         "Your account has been granted access to: Multiplayer",
                     )));
+                }
+                if session.allowed || session.coop {
                     swofty_core::online::multiplayer::client::load_in_background(data, &session.token);
                 }
                 self.session = Some(session);
@@ -87,10 +97,12 @@ impl Account {
         match refreshed {
             Some(session) => {
                 let gained = session.allowed && !was_allowed;
-                if gained {
+                let was_rooms = was_allowed || self.coop();
+                let rooms = session.allowed || session.coop;
+                if gained || (rooms && !was_rooms) {
                     swofty_core::online::multiplayer::client::forget_failure();
                 }
-                if session.allowed {
+                if rooms {
                     swofty_core::online::multiplayer::client::load_in_background(data, &session.token);
                 }
                 self.session = Some(session);
@@ -183,6 +195,9 @@ impl Account {
             return;
         };
         let dir = needs.data.to_path_buf();
+        account.avatar = None;
+        account.avatar_link = None;
+        crate::services::avatar::forget(needs.data);
         host.changed(AccountChange::Left, cx);
         let name = session.name.clone();
         cx.background_executor()
@@ -242,12 +257,17 @@ impl Account {
                     continue;
                 };
                 let was_allowed = session.allowed;
+                let token = session.token.clone();
                 let refreshed = cx
                     .background_executor()
                     .spawn(async move { sign_in::refresh_checked(&dir, &session) })
                     .await;
                 if this
-                    .update(cx, |host, cx| Self::apply_check(host, refreshed, was_allowed, cx))
+                    .update(cx, |host, cx| {
+                        if host.split().0.session.as_ref().is_some_and(|s| s.token == token) {
+                            Self::apply_check(host, refreshed, was_allowed, cx);
+                        }
+                    })
                     .is_err()
                 {
                     break;
@@ -256,9 +276,62 @@ impl Account {
         })
     }
 
+    /// Sets the picture of an email account to a picture file's bytes, or removes it with `None`.
+    pub(crate) fn set_picture<H: Host<Self>>(host: &mut H, picture: Option<Vec<u8>>, cx: &mut Context<H>) {
+        let (account, needs) = host.split();
+        if account.picture_busy {
+            return;
+        }
+        let Some(session) = account.session.clone().filter(Session::is_email) else {
+            return;
+        };
+        account.picture_busy = true;
+        let dir = needs.data.to_path_buf();
+        let removing = picture.is_none();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { sign_in::set_avatar(&dir, &session, picture.as_deref()) })
+                .await;
+            this.update(cx, |host, cx| {
+                let account = host.split().0;
+                account.picture_busy = false;
+                match result {
+                    Ok(fresh) if account.session.as_ref().is_some_and(|s| s.token == fresh.token) => {
+                        account.session = Some(fresh);
+                        account.toasts.push(Notification::success(if removing {
+                            tr("Removed your profile picture")
+                        } else {
+                            tr("Changed your profile picture")
+                        }));
+                        Self::sync_avatar(host, cx);
+                    }
+                    Ok(_) => {}
+                    Err(e) => account.toasts.push(Notification::error(trf!(
+                        "Couldn't change your profile picture: {e}",
+                        e = e
+                    ))),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(crate) fn sync_avatar<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (account, needs) = host.split();
-        let Some(link) = account.session.as_ref().and_then(|s| s.avatar.clone()) else {
+        let Some(session) = account.session.as_ref() else {
+            return;
+        };
+        let Some(link) = session.avatar.clone() else {
+            if account.avatar.is_some() || account.avatar_link.is_some() {
+                account.avatar = None;
+                account.avatar_link = None;
+                crate::services::avatar::forget(needs.data);
+                cx.notify();
+            }
             return;
         };
         if account.avatar_link.as_ref() == Some(&link) {
@@ -266,18 +339,24 @@ impl Account {
         }
         account.avatar_link = Some(link.clone());
         let dir = needs.data.to_path_buf();
+        let requested = link.clone();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move {
-                    crate::services::avatar::fetch(&dir, &link)
-                        .then(|| crate::services::avatar::load(&dir))
-                        .flatten()
-                })
+                .spawn(async move { crate::services::avatar::download(&link).map(|bytes| (dir, bytes)) })
                 .await;
             this.update(cx, |host, cx| {
-                if image.is_some() {
-                    host.split().0.avatar = image;
+                let account = host.split().0;
+                if account.session.as_ref().and_then(|s| s.avatar.as_ref()) == Some(&requested)
+                    && account.avatar_link.as_ref() == Some(&requested)
+                {
+                    match image {
+                        Some((dir, bytes)) => {
+                            crate::services::avatar::cache(&dir, &bytes);
+                            account.avatar = Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
+                        }
+                        None => account.avatar_link = None,
+                    }
                     cx.notify();
                 }
             })
@@ -300,12 +379,34 @@ impl Host<Account> for Shell {
     }
 
     fn changed(&mut self, change: AccountChange, cx: &mut Context<Self>) {
+        self.overlays.login_sheet = false;
+        self.navigation.frost = false;
         crate::features::store::StorePage::sync(self, cx);
         if matches!(change, AccountChange::Left) {
             self.room_leave(cx);
         }
+        let token = self.account.session.as_ref().map(|s| s.token.as_str());
+        self.rooms.follow_account(token);
+        let rooms = self
+            .account
+            .session
+            .as_ref()
+            .filter(|s| s.coop)
+            .map(|s| s.token.as_str());
+        if let Some(parked) = self.games.parked.as_mut() {
+            parked.follow_rooms(rooms);
+        }
+        if self.browser.follow_rooms(rooms) {
+            crate::features::browser::Browser::fetch_catalog(self, cx);
+        }
         self.follow_online_access(cx);
+        self.social_follow_account(cx);
     }
+}
+
+/// Opens the Log in sheet, from anywhere that offers to log in.
+pub(crate) fn open_login_sheet(shell: &mut Shell, _window: &mut Window, cx: &mut Context<Shell>) {
+    shell.open_login_sheet(cx);
 }
 
 pub(crate) fn account_guard(game_busy: bool) -> Result<(), &'static str> {
@@ -332,6 +433,44 @@ mod account_tests {
         assert!(account.toasts.is_empty());
         assert!(account.locked_while(true));
         assert_eq!(account.toasts.len(), 1);
+    }
+
+    #[test]
+    fn co_op_access_is_what_the_server_said_and_never_adds_a_multiplayer_page() {
+        use crate::shell::Page;
+        use crate::shell::tabs::online_pages;
+        let signed_in = |said: serde_json::Value| {
+            let mut session = serde_json::json!({"token": "t", "name": "Ana"});
+            session
+                .as_object_mut()
+                .unwrap()
+                .extend(said.as_object().unwrap().clone());
+            Account {
+                session: Some(serde_json::from_value(session).unwrap()),
+                ..Account::default()
+            }
+        };
+        let pages = |account: &Account| online_pages(account.allowed(), false);
+
+        let out = Account::default();
+        assert!(!out.coop(), "signed out");
+        assert!(pages(&out).is_empty());
+
+        let unsaid = signed_in(serde_json::json!({"allowed": true}));
+        assert!(
+            !unsaid.coop(),
+            "a sign-in the server said nothing about co-op for"
+        );
+        assert!(pages(&unsaid) == vec![Page::Multiplayer]);
+        let refused = signed_in(serde_json::json!({"allowed": true, "coop": false}));
+        assert!(!refused.coop());
+
+        let cleared = signed_in(serde_json::json!({"allowed": true, "coop": true}));
+        assert!(cleared.coop());
+        assert!(pages(&cleared) == vec![Page::Multiplayer]);
+        let alone = signed_in(serde_json::json!({"allowed": false, "coop": true}));
+        assert!(alone.coop());
+        assert!(pages(&alone).is_empty());
     }
 
     #[test]

@@ -9,7 +9,6 @@ use semver::VersionReq;
 use super::downloads::*;
 use super::install::*;
 use super::manifest::*;
-use super::walk::*;
 use super::*;
 use crate::addons::builtin::CORE_ID;
 use crate::catalog::{Addon, Stage, Version};
@@ -29,6 +28,7 @@ fn version(v: &str, requires: &[(&str, &str)]) -> Version {
         changelog: String::new(),
         native: false,
         yanked: false,
+        coop: false,
         platforms: Vec::new(),
         requires: Some(
             requires
@@ -58,7 +58,10 @@ fn addon(id: &str, versions: Vec<Version>) -> Addon {
         publishers: Vec::new(),
         downloads: 0,
         downloads_30d: 0,
+        comments: 0,
+        coop_only: false,
         stars: 0,
+        level_content: false,
         trend: None,
         created_at: String::new(),
         updated_at: String::new(),

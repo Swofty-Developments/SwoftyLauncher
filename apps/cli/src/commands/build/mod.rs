@@ -20,7 +20,7 @@ use self::profile::{report, timed_build};
 
 pub use apply::apply;
 pub use conflicts::conflicts;
-pub use install::install;
+pub use install::{install, install_session};
 pub use profile::with_session_env;
 pub use restore::restore;
 pub use stock_check::check_entitled;
@@ -35,6 +35,8 @@ pub(crate) struct BuildArgs {
         help = "Also list every side-data finding of add-row copies: known lookups, matches to review, matches in other game areas and acknowledged ones"
     )]
     pub(crate) side_data: bool,
+    #[arg(long, hide = true)]
+    tool_content: Option<String>,
 }
 
 #[derive(Args)]
@@ -65,7 +67,27 @@ pub(crate) struct RestoreArgs {
 
 impl Execute for BuildArgs {
     fn execute(self, invocation: &Invocation) -> Result<ExitCode> {
-        build(&invocation.store, &invocation.profile, self.game, self.side_data)
+        if let Some(pipeline) = invocation.game.build.filter(|_| invocation.game.addons.is_some()) {
+            let dir = match self.game {
+                Some(dir) => dir,
+                None => crate::commands::play::copy(invocation, invocation.game)?,
+            };
+            for line in pipeline.build(&invocation.store.root, &dir)? {
+                println!("{line}");
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        let scoped = self
+            .tool_content
+            .as_deref()
+            .map(|revision| invocation.store.clone().with_tool_content(revision))
+            .transpose()?;
+        build(
+            scoped.as_ref().unwrap_or(&invocation.store),
+            &invocation.profile,
+            self.game,
+            self.side_data,
+        )
     }
 }
 
@@ -89,6 +111,16 @@ impl Execute for VerifyArgs {
 
 impl Execute for RestoreArgs {
     fn execute(self, invocation: &Invocation) -> Result<ExitCode> {
+        if let Some(launch) = invocation
+            .game
+            .launch
+            .filter(|_| invocation.game.addons.is_some())
+        {
+            for line in launch.restore(&invocation.store.root)? {
+                println!("restored: {line}");
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
         restore(&invocation.store, self.game)
     }
 }

@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::asset::Kind;
 
 pub use record::{
-    CORE_STOPPED_LOAD, END_FILE, Ending, LogMark, STOP_FILE, SessionEnd, SessionRecord, crash_code,
-    request_stop, written_since,
+    CORE_STOPPED_LOAD, END_FILE, Ending, LoaderLog, LogMark, STOP_FILE, SessionEnd, SessionRecord,
+    crash_code, request_stop, written_since,
 };
 
 pub const DEFAULT_WINEDEBUG: &str = "+timestamp,+pid,+tid,+loaddll,fixme-all";
@@ -79,6 +79,10 @@ pub struct Policy {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reduce_motion: bool,
+    #[serde(default)]
+    pub appearance: Appearance,
     #[serde(default)]
     pub launch: LaunchConfig,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,6 +118,9 @@ pub struct Config {
     /// Set by "Don't ask again" on the prompt that offers addons and saves found in another folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_find_prompt: bool,
+    /// The folders that prompt offered when the player chose "Not now"; it doesn't offer them again on start.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub dismissed_found: BTreeSet<String>,
     #[serde(default)]
     pub data_version: u32,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -126,10 +133,15 @@ pub struct Config {
     pub vr_profiles: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord_username: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discord_rich_presence: bool,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub news_seen: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub dismissed_cards: BTreeSet<String>,
+    /// The ids of the launcher's tours the player has finished, such as `game-picker`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tours_seen: BTreeSet<String>,
     /// The career vault's size cap in MB; 500 when unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_cap_mb: Option<u64>,
@@ -153,6 +165,65 @@ pub struct Config {
     /// Offer Addon Browser updates for installed addons that are off as well; off unless turned on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_off_addons: bool,
+    /// The id of the game the launcher shows, picked in the bottom left; F1 25 when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    /// The copy Play uses for each game other than F1 25 (whose copy is `games.active`), by game id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_copies: BTreeMap<String, PathBuf>,
+    /// The folders the player added by hand for each game other than F1 25 (whose are `games.added`), by game id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub game_folders: BTreeMap<String, Vec<PathBuf>>,
+    /// Which social popups show (Settings › Notifications).
+    #[serde(default, skip_serializing_if = "SocialPopups::is_default")]
+    pub social_popups: SocialPopups,
+    /// The status the player picked in the status menu; online, with the launcher's own away, when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub social_status: Option<crate::social::Status>,
+}
+
+/// The social popups the player wants. Everything shows except friends coming online.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SocialPopups {
+    #[serde(default = "on")]
+    pub messages: bool,
+    #[serde(default = "on")]
+    pub requests: bool,
+    #[serde(default = "on")]
+    pub invites: bool,
+    #[serde(default = "on")]
+    pub comments: bool,
+    #[serde(default = "on")]
+    pub replies: bool,
+    #[serde(default)]
+    pub online: bool,
+    /// No popups while F1 25 runs; they still land in Notifications.
+    #[serde(default = "on")]
+    pub mute_in_game: bool,
+    /// Show the message's text in a message popup.
+    #[serde(default = "on")]
+    pub previews: bool,
+}
+
+impl Default for SocialPopups {
+    fn default() -> Self {
+        Self {
+            messages: true,
+            requests: true,
+            invites: true,
+            comments: true,
+            replies: true,
+            online: false,
+            mute_in_game: true,
+            previews: true,
+        }
+    }
+}
+
+impl SocialPopups {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 fn on() -> bool {
@@ -185,6 +256,16 @@ impl Default for Config {
     fn default() -> Self {
         serde_json::from_str("{}").expect("every field of Config has a default")
     }
+}
+
+/// The launcher's color scheme preference.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    Dark,
+    Light,
+    System,
 }
 
 /// The launcher's two layouts: the desktop one, and TV mode for handhelds and
@@ -231,6 +312,14 @@ impl Config {
     /// The layout in use: what the player chose, PC until they do.
     pub fn ui_mode_or_default(&self) -> UiMode {
         self.ui_mode.unwrap_or_default()
+    }
+
+    /// The game picked in the bottom left: F1 25 when none is, or one this launcher doesn't know.
+    pub fn picked_game(&self) -> swofty_addon::game::GameId {
+        self.game
+            .as_deref()
+            .and_then(swofty_addon::game::GameId::parse)
+            .unwrap_or(swofty_addon::game::GameId::F1_25)
     }
 }
 
@@ -335,6 +424,8 @@ pub fn game_args(steam_args: &[String], mode: LaunchMode) -> Vec<String> {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LaunchConfig {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_mods_applied: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cpu_affinity: Option<String>,
     #[serde(default)]
@@ -358,6 +449,7 @@ pub struct LaunchConfig {
 impl Default for LaunchConfig {
     fn default() -> Self {
         Self {
+            keep_mods_applied: false,
             cpu_affinity: None,
             env: BTreeMap::new(),
             winedebug: default_winedebug(),
@@ -494,20 +586,27 @@ pub fn is_compat_layer(name: &str) -> bool {
 /// registry a wineserver wrote back over the launcher's. None when the value
 /// already names version.dll, which is left as the player set it.
 pub fn with_version_override(value: Option<&str>) -> Option<String> {
-    const OVERRIDE: &str = "version=n,b";
-    let names_version = |v: &str| {
+    with_dll_override(value, "version")
+}
+
+/// `WINEDLLOVERRIDES` with Wine loading the native `dll` (a name such as
+/// `winhttp`) from the game folder before its own. None when the value
+/// already names that dll, which is left as the player set it.
+pub fn with_dll_override(value: Option<&str>, dll: &str) -> Option<String> {
+    let names_dll = |v: &str| {
         v.split(';').any(|entry| {
             let names = entry.split_once('=').map_or(entry, |(names, _)| names);
             names.split(',').any(|n| {
                 let n = n.trim().trim_start_matches('*').to_ascii_lowercase();
-                n == "version" || n == "version.dll"
+                n == dll || n.strip_suffix(".dll") == Some(dll)
             })
         })
     };
+    let entry = format!("{dll}=n,b");
     match value.map(str::trim).filter(|v| !v.is_empty()) {
-        Some(v) if names_version(v) => None,
-        Some(v) => Some(format!("{};{OVERRIDE}", v.trim_end_matches(';'))),
-        None => Some(OVERRIDE.to_owned()),
+        Some(v) if names_dll(v) => None,
+        Some(v) => Some(format!("{};{entry}", v.trim_end_matches(';'))),
+        None => Some(entry),
     }
 }
 
@@ -671,6 +770,9 @@ pub struct LaunchRequest {
     /// Run this one session on Steam's saves, though the profile uses launcher saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steam_saves_once: bool,
+    /// One staged desktop Tool export. The originating run holds a lease named by this request id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_content: Option<String>,
 }
 
 /// Keep the logs the game wrote this session in the session folder `dir`: the loader log and the performance
@@ -679,12 +781,11 @@ pub struct LaunchRequest {
 /// the core left in the data folder.
 pub fn keep_game_logs(data: &Path, game: &Path, dir: &Path, before: Option<&LogMark>, launched: SystemTime) {
     crate::diagnostics::crash_report::keep_fallback(data, &dir.join("game-logs"), launched);
-    let loader = game.join(LOADER_LOG);
-    let fallback = data.join(LOADER_FALLBACK);
-    if LogMark::replaced(&loader, before) {
-        std::fs::copy(&loader, dir.join("loader.log")).ok();
-    } else if fallback.is_file() {
-        std::fs::copy(fallback, dir.join("loader.log")).ok();
+    let request = std::fs::read_to_string(dir.join("request_id"))
+        .ok()
+        .map(|s| s.trim().to_owned());
+    if let Some(log) = LoaderLog::new(game, before.cloned(), data, request, launched).current() {
+        std::fs::copy(log, dir.join("loader.log")).ok();
     }
     if let Some(perf) = [game.join(PERF_LOG), data.join(PERF_FALLBACK)]
         .into_iter()

@@ -150,6 +150,12 @@ fn the_popup_gate_leaves_stock_popups_alone() {
 }
 
 #[test]
+fn the_popup_gate_goes_in_once() {
+    let gated = persistent_gate(&stock_popup()).unwrap();
+    assert_eq!(persistent_gate(&gated).unwrap(), gated);
+}
+
+#[test]
 fn a_signal_to_the_popup_labels_fails_the_check() {
     let stock = stock_popup();
     let gated = edit(&persistent_gate(&stock).unwrap(), |p| {
@@ -547,14 +553,52 @@ fn home_with_theatre() -> Vec<u8> {
                     1,
                     Some("theatre_container"),
                 ),
+                stock_home_f1_world_route(),
             ],
         ),
         route_group("settings_container", vec![]),
     ])
 }
 
+fn stock_home_f1_world_route() -> Node {
+    route(
+        "f1_world",
+        vec![
+            route_cmd("Wait", 1, &[("Time", "0")], None),
+            route_cmd(
+                "StartStandardWipe",
+                2,
+                &[("Video", "ui_wipes/ui_wipe_standard_in.bk2")],
+                Some("1"),
+            ),
+            route_cmd("Wait", 3, &[("Time", "0")], None),
+            route_cmd("InputState", 4, &[], Some("2")),
+            route_cmd(
+                "TriggerSubRoute",
+                5,
+                &[("SubRoute", "close"), ("Target", "fe_home"), ("To", F1_WORLD_HUB)],
+                Some("3"),
+            ),
+            route_cmd(
+                "TriggerSubRoute",
+                6,
+                &[
+                    ("SubRoute", "open_no_input"),
+                    ("Target", F1_WORLD_HUB),
+                    ("From", "fe_home"),
+                    ("Message", ""),
+                ],
+                Some("5"),
+            ),
+        ],
+        "4,6",
+        1,
+        None,
+    )
+}
+
 #[test]
-fn the_main_menu_showroom_route_is_the_hubs_own_showroom_route_from_the_home_screen() {
+fn the_main_menu_showroom_route_runs_the_homes_f1_world_route_then_the_hubs_own_showroom_route() {
     let out = routes(
         &home_with_theatre(),
         Vec::new(),
@@ -564,31 +608,28 @@ fn the_main_menu_showroom_route_is_the_hubs_own_showroom_route_from_the_home_scr
     .unwrap();
     let p = Pkg::parse(&out).unwrap();
     let ours = route_in(&p, "fe_home", SHOWROOM_ROUTE);
+    let stock = route_in(&p, "fe_home", "f1_world");
+    let (ours_steps, stock_steps) = (steps(ours), steps(stock));
     assert_eq!(
-        steps(ours),
-        [
-            "PlayerCard 0",
-            "TransitionScreen out fe_home",
-            "CloseScreen fe_home 2",
-            "OpenScreen fe_showroom 3",
-            "ViewModelCallback fe_showroom 4",
-            "InputState 5",
-            "TransitionScreen in fe_showroom 5",
-            "TriggerSubRoute close theming_overlay_frontend",
-        ],
-        "fe_home's slices stay open, fe_showroom gets its view model callback before input, and the theming overlay closes on its own"
+        ours_steps[..stock_steps.len()],
+        stock_steps[..],
+        "every command of fe_home's own f1_world route runs first, unchanged"
+    );
+    assert_eq!(
+        ours_steps[stock_steps.len()..],
+        ["TriggerSubRoute showroom fe_f1_world 6"],
+        "then the hub's own showroom route is fired once the hub is open"
     );
     let o = ours.o().unwrap();
-    assert_eq!(o.str_at("Dependencies").unwrap(), "6,7,8");
+    assert_eq!(o.str_at("Dependencies").unwrap(), "4,7");
     assert_eq!(o.at("Type").unwrap().as_val().unwrap().as_u32(), Some(1));
     assert_eq!(attr_value(ours, "Destination").as_deref(), Some(SHOWROOM_SCREEN));
     let text = format!("{ours:?}");
     for gone in [
         "theatre_container",
-        F1_WORLD_HUB,
-        "slice_bg_content_underlay",
+        "fe_planes",
         "CloseSlices",
-        "open_no_input",
+        "FrontendSceneSwitch",
     ] {
         assert!(!text.contains(gone), "{gone} in {text}");
     }
@@ -599,6 +640,11 @@ fn the_main_menu_showroom_route_is_the_hubs_own_showroom_route_from_the_home_scr
             "TriggerSubRoute open_no_input theatre_container 5"
         ],
         "the game's own Theatre route stays"
+    );
+    assert_eq!(
+        steps(stock),
+        stock_steps,
+        "fe_home's f1_world route is not touched"
     );
     let twice = routes(
         &out,
@@ -612,13 +658,29 @@ fn the_main_menu_showroom_route_is_the_hubs_own_showroom_route_from_the_home_scr
 }
 
 #[test]
-fn no_showroom_route_is_built_from_the_theatre_when_the_hubs_showroom_route_is_missing_or_changed() {
+fn no_showroom_route_is_built_when_the_hubs_showroom_route_is_missing_or_changed_or_the_home_has_no_f1_world_route()
+ {
     let without_hub = pkg_of(vec![route_group(SHOWROOM_SCREEN, vec![])]);
     for f1_world in [Vec::new(), without_hub, f1_world_with(hub_showroom_route(false))] {
         let out = routes(&home_with_theatre(), Vec::new(), Vec::new(), &f1_world).unwrap();
         assert!(!has_route(&out, "fe_home", SHOWROOM_ROUTE));
         assert!(has_route(&out, "fe_home", "theatre"));
     }
+    let home = pkg_of(vec![route_group(
+        "fe_home",
+        vec![
+            route("options", vec![], "", 0, None),
+            route("theatre", vec![], "", 0, None),
+        ],
+    )]);
+    let out = routes(
+        &home,
+        Vec::new(),
+        Vec::new(),
+        &f1_world_with(hub_showroom_route(true)),
+    )
+    .unwrap();
+    assert!(!has_route(&out, "fe_home", SHOWROOM_ROUTE));
 }
 
 #[test]
@@ -637,6 +699,7 @@ fn the_home_gets_showroom_time_trial_and_grand_prix_routes_copied_from_its_own()
                 route("options", vec![], "", 0, None),
                 route("theatre", vec![], "theatre_container", 0, None),
                 activity,
+                stock_home_f1_world_route(),
             ],
         ),
         route_group("settings_container", vec![]),
@@ -978,6 +1041,40 @@ fn addon_screens_get_route_groups_and_an_open_route_on_their_anchor() {
 }
 
 #[test]
+fn a_cloned_route_group_opens_the_screen_it_is_given() {
+    let screens = [("ai".to_owned(), "settings_container".to_owned())];
+    let d = routes(
+        &routes_file(),
+        route_groups(&[], &[]),
+        screen_route_groups(&screens),
+        &[],
+    )
+    .unwrap();
+    let clone = |id: &str, of: &str, opens: &str| RouteClone {
+        id: id.into(),
+        clone_of: of.into(),
+        opens: opens.into(),
+    };
+    let known = ["mine".to_owned()];
+    let d = clone_route_groups(&d, &[clone("mine", "ai", "mine")], &known).unwrap();
+    let p = Pkg::parse(&d).unwrap();
+    let mine = group(&p, "mine").expect("cloned group");
+    let base = group(&p, "ai").unwrap();
+    assert_eq!(route_ids(mine), route_ids(base));
+    let text = canonical(mine);
+    assert!(!text.contains("\"ai\"") && text.contains("\"mine\""), "{text}");
+    let err = clone_route_groups(&d, &[clone("x", "no_such_group", "mine")], &known)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no_such_group") && err.contains("ai"), "{err}");
+    let err = clone_route_groups(&d, &[clone("x", "ai", "unknown_screen")], &known)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("unknown_screen"), "{err}");
+    assert!(clone_route_groups(&d, &[clone("mine", "ai", "mine")], &known).is_err());
+}
+
+#[test]
 fn a_long_addon_settings_list_gets_a_route_group_per_home_screen() {
     let homes = crate::ui::pages::home_plan(70);
     let pages: Vec<(String, String, String)> = (0..70)
@@ -1112,6 +1209,8 @@ fn a_short_addon_settings_list_keeps_one_home_screen() {
 
 fn setup() -> SetupRoutes {
     SetupRoutes {
+        entry_source: SETUP_ENTRY_SOURCE.into(),
+        open_message: DRIVER_CAREER.into(),
         route: "career_wizard_driver_career_pg".into(),
         home: "swofty_setup_career_wizard_driver_career_pg".into(),
         rows: "swofty_addon_career_wizard_driver_career_pg_2".into(),
@@ -1121,6 +1220,105 @@ fn setup() -> SetupRoutes {
         back_flow: "frontend_flow".into(),
         back_route: "back_career_wizard_driver_career_pg".into(),
     }
+}
+
+fn setup_my_team() -> SetupRoutes {
+    SetupRoutes {
+        entry_source: "career_wizard_my_team_career".into(),
+        open_message: "my_team_career".into(),
+        route: "career_wizard_my_team_pg".into(),
+        home: "swofty_setup_career_wizard_my_team_pg".into(),
+        rows: "swofty_addon_career_wizard_my_team_pg_2".into(),
+        back_route: "back_career_wizard_my_team_pg".into(),
+        ..setup()
+    }
+}
+
+#[test]
+fn a_my_team_career_setup_copies_the_my_team_tile_route_and_goes_back_to_the_my_team_content_select() {
+    let d = setup();
+    let m = setup_my_team();
+    let entry = |id: &str| {
+        route(
+            id,
+            vec![
+                route_cmd("InputState", 1, &[], None),
+                route_cmd(
+                    "TriggerSubRoute",
+                    2,
+                    &[("SubRoute", "close"), ("Target", &d.back), ("To", &d.next)],
+                    Some("1"),
+                ),
+                route_cmd(
+                    "Migrate",
+                    3,
+                    &[("Flow", "career_season_setup_flow"), ("SkipActivator", "true")],
+                    Some("2"),
+                ),
+                route_cmd(
+                    "TriggerSubRoute",
+                    4,
+                    &[
+                        ("SubRoute", "open_no_input"),
+                        ("Target", &d.next),
+                        ("From", &d.back),
+                    ],
+                    Some("3"),
+                ),
+            ],
+            "1,4",
+            1,
+            Some(&d.next),
+        )
+    };
+    let frontend = file(vec![route_group(
+        &d.back,
+        vec![entry(SETUP_ENTRY_SOURCE), entry("career_wizard_my_team_career")],
+    )]);
+    let mut placed = Placed::default();
+    let out = setup_routes(&frontend, &[setup(), setup_my_team()], &mut placed).unwrap();
+    assert_eq!(
+        placed.routes,
+        [
+            format!("{}.{}", d.back, d.route),
+            format!("{}.{}", d.back, m.route)
+        ]
+    );
+    let p = Pkg::parse(&out).unwrap();
+    let dlc = group(&p, &d.back).unwrap();
+    assert_eq!(
+        route_ids(dlc),
+        [
+            SETUP_ENTRY_SOURCE,
+            "career_wizard_my_team_career",
+            d.route.as_str(),
+            m.route.as_str()
+        ]
+    );
+    let mine = command_attrs(route_by_id(dlc, &m.route));
+    assert!(
+        mine.iter()
+            .any(|(_, a)| a.contains(&("To".to_owned(), m.home.clone()))),
+        "{mine:?}"
+    );
+
+    let groups = setup_route_groups(&m);
+    let back = command_attrs(route_by_id(&groups[0], "back"));
+    assert_eq!(
+        back[2].1,
+        pairs(&[
+            ("SubRoute", "open"),
+            ("Target", &m.back),
+            ("From", &m.home),
+            ("Message", "my_team_career")
+        ])
+    );
+    let dc_back = command_attrs(route_by_id(&setup_route_groups(&d)[0], "back"));
+    assert_eq!(dc_back[2].1[3], ("Message".to_owned(), DRIVER_CAREER.to_owned()));
+
+    let bare = file(vec![route_group(&d.back, vec![entry(SETUP_ENTRY_SOURCE)])]);
+    let e = setup_routes(&bare, &[setup_my_team()], &mut Placed::default()).unwrap_err();
+    assert!(e.to_string().contains("career_wizard_my_team_career"), "{e}");
 }
 
 fn attr_pairs(list: &Node) -> Vec<(String, String)> {
@@ -1794,4 +1992,123 @@ fn an_earlier_builds_ui_data_is_written_again_in_place() {
     let once = ui_data(&stock, state()).unwrap();
     assert_ne!(once, stock);
     assert_eq!(ui_data(&once, state()).unwrap(), once);
+}
+
+#[test]
+fn the_team_picker_links_the_team_icons_step_and_the_driver_career_selects() {
+    let mut select = route_group(TEAM_SELECT, screen_routes(TEAM_SELECT));
+    for n in [3, 4, 5] {
+        let back = subpage_route(&format!("back_{n}"), TEAM_SELECT, "elsewhere", 2);
+        select
+            .o_mut()
+            .unwrap()
+            .at_mut("Routes")
+            .unwrap()
+            .a_mut()
+            .unwrap()
+            .push(back);
+    }
+    let selects = file(vec![
+        select,
+        route_group(TEAM_MATE_SELECT, screen_routes(TEAM_MATE_SELECT)),
+    ]);
+    let wizard = file(vec![route_group(TEAM_ICONS, screen_routes(TEAM_ICONS))]);
+    let mut placed = Placed::default();
+    let wizard = team_picker_wizard_routes(&wizard, &mut placed).unwrap();
+    let selects = team_picker_select_routes(&selects, &mut placed).unwrap();
+    assert!(has_route(&wizard, TEAM_ICONS, TEAM_SELECT));
+    assert!(has_route(&selects, TEAM_SELECT, "back_6"));
+    for next in NEXT_STEPS {
+        assert!(has_route(&selects, TEAM_SELECT, next));
+        assert!(has_route(&selects, TEAM_MATE_SELECT, next));
+    }
+    assert_eq!(placed.picker.len(), 6);
+    assert!(placed.screens.iter().any(|s| s == TEAM_MATE_SELECT));
+    assert!(placed.routes.is_empty());
+    let mut again = Placed::default();
+    assert!(team_picker_wizard_routes(&wizard, &mut again).is_err());
+}
+
+#[test]
+fn the_team_picker_leaves_route_files_without_its_groups_alone() {
+    let other = file(vec![route_group(
+        "career_wizard_confirm",
+        screen_routes("career_wizard_confirm"),
+    )]);
+    let mut placed = Placed::default();
+    assert_eq!(team_picker_wizard_routes(&other, &mut placed).unwrap(), other);
+    assert_eq!(team_picker_select_routes(&other, &mut placed).unwrap(), other);
+    assert!(placed.picker.is_empty());
+}
+
+#[test]
+fn a_cloned_route_opens_its_screen_from_the_main_menu_and_back_returns_there() {
+    // A ui.tile on the home screen fires its route in fe_home's group, so the route must be one of fe_home's
+    // routes (as mod_menu is for ADDON SETTINGS), and Back from the screen goes back to the main menu.
+    let homes = crate::ui::pages::home_plan(1);
+    let pages = vec![(
+        "open_addon_0".to_owned(),
+        "swofty_addon_0".to_owned(),
+        crate::ui::pages::home_of(0),
+    )];
+    let screens = [("mine".to_owned(), "settings_container".to_owned())];
+    let d = routes(
+        &routes_file(),
+        route_groups(&homes, &pages),
+        screen_route_groups(&screens),
+        &[],
+    )
+    .unwrap();
+    let clone = RouteClone {
+        id: "open_mine".into(),
+        clone_of: "mine".into(),
+        opens: "mine".into(),
+    };
+    let d = clone_route_groups(&d, &[clone], &["mine".to_owned()]).unwrap();
+    let p = Pkg::parse(&d).unwrap();
+    let home_ids = route_ids_of(&p, "fe_home");
+    assert!(home_ids.contains(&"open_mine".to_owned()), "{home_ids:?}");
+    let home = group(&p, "fe_home")
+        .unwrap()
+        .o()
+        .unwrap()
+        .at("Routes")
+        .unwrap()
+        .a()
+        .unwrap();
+    let open = canonical(home.iter().find(|r| id_of(r) == Some("open_mine")).unwrap());
+    let menu = canonical(home.iter().find(|r| id_of(r) == Some(MOD_MENU)).unwrap());
+    assert_eq!(
+        open,
+        menu.replace(HOME, "mine").replace(MOD_MENU, "open_mine"),
+        "{open}"
+    );
+    let back = canonical(
+        group(&p, "mine")
+            .unwrap()
+            .o()
+            .unwrap()
+            .at("Routes")
+            .unwrap()
+            .a()
+            .unwrap()
+            .iter()
+            .find(|r| id_of(r) == Some("back"))
+            .unwrap(),
+    );
+    let home_back = canonical(
+        group(&p, HOME)
+            .unwrap()
+            .o()
+            .unwrap()
+            .at("Routes")
+            .unwrap()
+            .a()
+            .unwrap()
+            .iter()
+            .find(|r| id_of(r) == Some("back"))
+            .unwrap(),
+    );
+    assert_eq!(back, home_back.replace(HOME, "mine"), "{back}");
+    assert!(back.contains("fe_home"), "{back}");
 }

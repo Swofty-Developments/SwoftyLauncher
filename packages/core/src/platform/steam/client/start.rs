@@ -38,16 +38,18 @@ impl Starter {
     /// Windows, a registered steam.exe that will not start falls back to the
     /// `steam://` handler.
     pub fn start(&self) -> std::io::Result<Child> {
-        match self.spawn_silent() {
+        match self.spawn(&["-silent"]) {
             Err(e) if cfg!(windows) && matches!(self, Self::Exe(_)) => {
-                Self::Url.spawn_silent().map_err(|_| e)
+                Self::Url.spawn(&["-silent"]).map_err(|_| e)
             }
             spawned => spawned,
         }
     }
 
-    fn spawn_silent(&self) -> std::io::Result<Child> {
-        let mut c = self.command(&["-silent"]).unwrap_or_else(|| {
+    /// The client with `args` (`-applaunch <app> …`, `-shutdown`), detached from this process with its output
+    /// dropped; a running client takes the command over, and this one exits. [`Starter::Url`] opens Steam.
+    pub fn spawn<S: AsRef<OsStr>>(&self, args: &[S]) -> std::io::Result<Child> {
+        let mut c = self.command(args).unwrap_or_else(|| {
             let mut c = Command::new("cmd");
             c.args(["/C", "start", "", "steam://open/main"]);
             c
@@ -126,6 +128,59 @@ pub fn starter(_install: &[&Path]) -> Option<Starter> {
 pub fn starter(install: &[&Path]) -> Option<Starter> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
     linux_starter(std::env::var_os("PATH").as_deref(), &home, install)
+}
+
+/// Whether Steam's own program is here to ask for `-applaunch`: a `steam://` link can't give the game arguments.
+pub fn can_applaunch(steam_root: &Path) -> bool {
+    matches!(
+        starter(&[steam_root]),
+        Some(Starter::Exe(_) | Starter::Flatpak(_))
+    )
+}
+
+/// Asks the Steam in `steam_root` to start the app `app_id` with `args` for the game, without waiting for it.
+pub fn applaunch(steam_root: &Path, app_id: u32, args: &[String]) -> std::io::Result<()> {
+    let starter = starter(&[steam_root]).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Steam was not found on this computer",
+        )
+    })?;
+    let mut all = vec!["-applaunch".to_owned(), app_id.to_string()];
+    all.extend(args.iter().cloned());
+    let mut child = starter.spawn(&all)?;
+    std::thread::spawn(move || child.wait().ok());
+    Ok(())
+}
+
+/// Asks the running client to close with `steam -shutdown` (`shutdown`), then waits until `detect` sees no client,
+/// for at most `wait.timeout`. Steam writes its config files back as it exits, so a file it keeps open is only
+/// safe to change after this.
+pub fn shut_down(
+    mut detect: impl FnMut() -> Status,
+    shutdown: impl FnOnce() -> std::io::Result<Child>,
+    wait: Wait,
+) -> Result<(), StopError> {
+    if detect().state == State::Stopped {
+        return Ok(());
+    }
+    let _child = Reaped(Some(shutdown().map_err(|e| StopError::Spawn(e.to_string()))?));
+    let since = Instant::now();
+    while detect().state != State::Stopped {
+        if since.elapsed() >= wait.timeout {
+            return Err(StopError::Timeout(wait.timeout.as_secs()));
+        }
+        std::thread::sleep(wait.poll);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StopError {
+    #[error("Steam didn't close within {0} s; close Steam yourself and try again")]
+    Timeout(u64),
+    #[error("could not ask Steam to close ({0}); close Steam yourself and try again")]
+    Spawn(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

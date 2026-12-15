@@ -1,7 +1,9 @@
 mod failure;
 mod follow;
+mod game_wrap;
 mod launch;
 mod wrapper;
+mod wrapper_log;
 mod wrapper_process;
 
 #[cfg(all(test, unix))]
@@ -18,6 +20,9 @@ use swofty_core::store::Store;
 
 impl Execute for RunArgs {
     fn execute(self, invocation: &Invocation) -> Result<ExitCode> {
+        if invocation.game.addons.is_some() {
+            return game_wrap::run(invocation, &self.steam_command);
+        }
         run(&invocation.store, &invocation.profile, self)
     }
 }
@@ -58,6 +63,10 @@ pub struct RunArgs {
         help = "Build and install the profile (database, tracks) before the game starts, and roll it back when it exits"
     )]
     apply: bool,
+    #[arg(long, hide = true, requires_all = ["apply", "tool_job"], conflicts_with_all = ["steam_command", "restart", "via_ea"])]
+    tool_content: Option<String>,
+    #[arg(long, hide = true, requires = "tool_content")]
+    tool_job: Option<String>,
     #[arg(long, help = crate::commands::cli::GAME_HELP)]
     game: Option<PathBuf>,
     #[arg(
@@ -87,9 +96,45 @@ pub fn run(store: &Store, profile: &str, args: RunArgs) -> Result<ExitCode> {
         .game
         .clone()
         .or_else(|| wrapped.then(|| std::env::current_dir().ok()).flatten());
-    let g = crate::commands::build::game(store, explicit)?;
+    let g = crate::commands::build::game(store, explicit.clone())?;
     if wrapped {
-        return wrapper::run(store, profile, &args, &g).inspect_err(|e| failure::note_blocked(store, e));
+        wrapper_log::start(store);
+        let since = crate::time::now_secs();
+        return wrapper::run(store, profile, &args, &g)
+            .or_else(|e| {
+                again_if_updated(store, e, || {
+                    let g = crate::commands::build::game(store, explicit.clone())?;
+                    wrapper::run(store, profile, &args, &g)
+                })
+            })
+            .inspect_err(|e| failure::note_failed(store, e, since, wrapper_log::launcher_started()));
     }
     launch::run(store, profile, &args, &g)
+}
+
+/// A session the EA app updated the game under ends rolled back; it runs once
+/// more on the game as the update left it, which builds the profile for the
+/// new version. An update again on that start ends the session.
+fn again_if_updated(
+    store: &Store,
+    e: anyhow::Error,
+    run: impl FnOnce() -> Result<ExitCode>,
+) -> Result<ExitCode> {
+    let Some(updated) = e.downcast_ref::<crate::stores::ea::Updated>() else {
+        return Err(e);
+    };
+    crate::console::output::say(
+        "info",
+        &format!("{updated}: building the profile for the new version and starting F1 25 again"),
+    );
+    let stage =
+        crate::stores::steam::StageFile(store.root.join(swofty_core::platform::steam::client::STAGE_FILE));
+    stage.set("The EA app updated F1 25: building the profile for the new version…");
+    run().map_err(|e| match e.downcast_ref::<crate::stores::ea::Updated>() {
+        Some(again) => anyhow::anyhow!(
+            "{again} again, so the modded session was not started; wait until the EA app shows F1 25 as up to \
+             date, then press Play again"
+        ),
+        None => e,
+    })
 }

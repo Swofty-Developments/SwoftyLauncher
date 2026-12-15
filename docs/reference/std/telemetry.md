@@ -270,7 +270,7 @@ The game's own UDP telemetry (formats 2024, 2025 and 2026) reports the stat id o
 ```
 
 ```text
-[udp] stock ids on: 2 team id(s), 2 driver id(s), 1 sendto slot(s)
+[udp] stock ids on: 2 team id(s), 2 driver id(s), 1 sendto slot(s) (import table)
 [udp] stock ids: team 507 -> 4 (forceindia); driver 197 -> 255 (no stock driver)
 [udp] first telemetry packet rewritten: format 2025, packet 4, 2025 model: driver 197 -> 255, team 251 -> 4
 ```
@@ -324,7 +324,7 @@ Swofty Track (200), packetVersion 1, 98 B
   34  char   m_trackKey[64]  "<addon id>/<track code>", NUL-terminated
 ```
 
-The game's own packet ids are `0..=15`. Overlays that don't know packet id 200 skip it; a tool that fails on an unknown packet id needs `SWOFTY_UDP_TRACK_PACKET=0`, which keeps the `m_trackId` rewrite and sends no Swofty Track packet. Stock tracks keep their `m_trackId` and get no Swofty Track packet. The 2026 Session packet's layout is not catalogued, so in that format the track id stays as the game sends it.
+The game's own packet ids are `0..=16`. Overlays that don't know packet id 200 skip it; a tool that fails on an unknown packet id needs `SWOFTY_UDP_TRACK_PACKET=0`, which keeps the `m_trackId` rewrite and sends no Swofty Track packet. Stock tracks keep their `m_trackId` and get no Swofty Track packet. In 2026 format the core reads session data without changing the outgoing track id.
 
 `swofty/udp_ids.json` carries `tracks` (`statId` -> key, the tracks the launcher gave a `statId`), `track_ids` (key -> Swofty track id, every track package in the build) and `track_udp` (key -> listed `m_trackId`); the core adds the track records it gives a `statId` at boot.
 
@@ -360,7 +360,9 @@ session                 type, track length, safety car, red flag,  Session (1)
 events                  retirement, collision (bus), overtake     Event (3)
 ```
 
-What memory does not give stays with UDP, and in the 2026 format it stays zero: `tyre_temp`, `brake_temp`, `tyre_wear`, `fuel`, `fuel_laps`, `tyre_age_laps`, the lap and sector times, `driver_status`, `grid_position`, the weather and temperatures, `total_laps`, `session_time_left`, `pit_speed_limit`, and the participant names. Everything above in 2024 and 2025 formats comes from the packets.
+For 2026-regulation cars, Car Telemetry 2 (packet 16) sets `SWOFTY_CAR_FLAG_OVERTAKE_KNOWN` in `SwoftyCarState.flags`. Check `SWOFTY_CAR_FLAG_OVERTAKE_AVAILABLE` and `SWOFTY_CAR_FLAG_OVERTAKE_ACTIVE` separately. Active aero can change independently of both.
+
+The 926-byte 2026 Session packet supplies the countdown, lap total, weather, temperatures and pit speed limit. The 2026 participant packet supplies names, nationalities, race numbers and My Team flags for up to 24 cars. Other fields can still be zero when unavailable, including `tyre_temp`, `brake_temp`, `tyre_wear`, `fuel`, `fuel_laps`, `tyre_age_laps`, the lap and sector times, `driver_status` and `grid_position`. Everything above in 2024 and 2025 formats comes from the packets.
 
 The participant index of the car and participant reads is the game's vehicle id for memory-filled values. The two agree when the game creates its cars in participant order, which the [cross-check](#memory-source) tests.
 
@@ -368,7 +370,7 @@ When the memory source is on, `session.udp_format` reads 2026 even before a pack
 
 `pit_status` follows the game's own mapping: 0 on track, 2 while the car's pit state is 4, otherwise 1 once the car has a pit-lane flag set, and `pit_stops` is the low byte of the car's stop counter. `IN_PIT_LANE` is set for status 1 and 2.
 
-The game's UDP output still has to be on for the 2024 and 2025 names, temperatures and wear, and for any group that is not verified on your build. The core hooks `sendto` while any group still depends on it, and the hook costs a table lookup per packet. Once every telemetry group is verified and the bus events are on, `telemetry_wants_udp` is false and the hook is not installed.
+The game's UDP output still has to be on for the 2024 and 2025 names, temperatures and wear, for any group that is not verified on your build, and for the values the [live state reads from UDP](./live#from-the-games-udp-packets). The core hooks `sendto` while the telemetry feature is on, and the hook costs a table lookup per packet.
 
 ## Memory source
 

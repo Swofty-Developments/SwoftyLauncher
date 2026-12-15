@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x144632350",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/144632350.c;xref:0x142f347f7,0x142f43bf3",
-  "notes": "(rig) After 0x144632590(rig[0xb]): copies the stored pose rig[0x158..0x15f] to the chassis phys body ([[veh+0x558]+0x340]+0x18) via Ne_PhysBody_SetTransform, zeros linear and angular velocity, updates model node matrices (Ne_ModelInstance_SetNodeMatrices) and wheel bodies (0x144631a50). Callers Sess_VehiclePlacement_PlaceOnSlot, Sess_Set_SessionDefaultFuelErs, Car_Physics_ComputeGroundedPose. Addon: teleport car to a resting pose."
+  "evidence": "decomp:re/decomp/144632350.c;xref:0x142f347f7,0x142f43bf3,0x14462d8e5,0x144633db8,0x144633e78,0x150ae8268",
+  "notes": "this=rcx (0x14462d8e0 sets edx then jmps here). Calls 0x144632590(this[0xb]); copies the 64-byte transform at this[0x158..0x15f] into [[this[0xb]+0x558]+0x190..0x1c8], passes it to Ne_PhysBody_SetTransform(body [[..+0x558]+0x340]+0x18), copies it to body+0x2b0..0x2e8 and +0x270..0x2a8, zeroes 32 bytes at +0x170/+0x180 and calls Ne_PhysBody_SetAngularVelocity / SetLinearVelocity with zero, then Car_Chassis_UpdateWheelVisibility(this). If model instance this[7]+0x80 flag +0xd8: Ne_ModelInstance_SetNodeMatrices(.., this+0x1b6*8,..) and vslots 0x98,0xa0. Better name: Car_Physics_SetPoseZeroVelocity (bound record keeps its name)."
  },
  "signature": {
   "id": "car.physics_apply_grounded_pose",

@@ -1,23 +1,35 @@
 #include "core/live/entrant_ids.hpp"
 #include "core/live/live_bus.hpp"
+#include "core/live/live_car_logic.hpp"
 #include "core/live/live_rows.hpp"
 #include "core/live/live_snapshot.hpp"
 #include "core/live/live_state.hpp"
 #include "core/live/live_telemetry_fill.hpp"
 #include "core/live/live_turns.hpp"
+#include "core/frontend/view_state.hpp"
+#include "core/live/live_hud.hpp"
+#include "core/live/live_udp.hpp"
+#include "core/live/live_view.hpp"
+#include "core/live/live_weather.hpp"
+#include "core/live/weather_surface.hpp"
 #include "core/live/live_tyre_images.hpp"
 #include "core/live/race_control.hpp"
 #include "core/runtime/build.hpp"
+#include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/telemetry/telemetry_feed.hpp"
-#include "core/render/badges/badge_images.hpp"
+#include "core/render/portraits/driver_portraits.hpp"
 
+#include <swofty/hud_format.hpp>
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 
 namespace {
@@ -49,9 +61,13 @@ const Named SITE_NAMES[] = {
     {"k_Live_GameModeSystemKey", &lv::Sites::key_game_mode},
     {"k_Live_EntrantsSystemKey", &lv::Sites::key_team_tables},
     {"k_Live_VehicleLapTimesSystemKey", &lv::Sites::key_lap_times},
+    {"k_Live_GameMfdSystemKey", &lv::Sites::key_mfd},
+    {"k_Live_DifficultySystemKey", &lv::Sites::key_difficulty},
     {"g_Live_ControllerSystem", &lv::Sites::controllers},
     {"vt_Sess_ControllerSystem", &lv::Sites::vt_controllers},
     {"vt_Sess_HumanController", &lv::Sites::vt_human},
+    {"vt_Sess_RaceRuleset", &lv::Sites::vt_race_ruleset},
+    {"vt_Game_ExpectedGear", &lv::Sites::vt_expected_gear},
     {"g_Live_SectorEnds", &lv::Sites::sector_block},
     {"g_Live_SectorCount", &lv::Sites::sector_count},
     {"g_Live_RacingVehicles", &lv::Sites::track_world},
@@ -78,6 +94,8 @@ constexpr lv::Group TELEMETRY_GROUPS[] = {lv::G_CAR_SYSTEMS, lv::G_ERS,   lv::G_
 bool g_on;
 bool g_forced;
 bool g_verify;
+uintptr_t g_weather_surface;
+bool g_rainfall_proven;
 lv::Sites g_sites;
 lv::Gates g_gates;
 std::unique_ptr<lv::Live> g_live;
@@ -95,6 +113,76 @@ lv::bus::Queue g_bus_queue;
 lv::bus::Subscriber g_bus_sub;
 std::atomic<bool> g_bus_armed;
 double g_bus_tried = -1e9;
+lv::udp::Source g_udp;
+lv::udp::Clock g_udp_clock;
+lv::hud::Bridge g_hud;
+std::mutex g_udp_lock;
+std::atomic<bool> g_udp_said;
+lv::udp::HudGuard g_hud_guard;
+
+// The stock Qualifying Pace HUD passes its signed time delta to Hud_TimeDelta_SetLabelState
+// with timed_target set. The same function also receives other practice metrics with the flag clear.
+constexpr runtime::Sig PRACTICE_TARGET_LABEL{
+    "Hud_TimeDelta_SetLabelState",
+    "41 56 56 57 55 53 48 83 EC 40 C5 F8 29 74 24 30 C5 F8 28 F3 44 89 C3 89 D7 48 89 CE 48 8B 41 40",
+    0x18d7530,
+};
+constexpr runtime::build_proof::Proof PRACTICE_TARGET_PROOF{
+    "the practice target display arguments",
+    runtime::build_proof::bit(runtime::build_proof::Build::steam_1_0_145),
+};
+constexpr runtime::build_proof::Gate PRACTICE_TARGET_GATE{"practice target delta", &PRACTICE_TARGET_PROOF};
+
+using PracticeTargetLabel = void (*)(void *, uint8_t, uint8_t, float, uint8_t);
+safetyhook::InlineHook g_practice_target_hook;
+std::atomic<PracticeTargetLabel> g_practice_target_label;
+std::mutex g_practice_target_lock;
+uint64_t g_practice_target_at;
+std::optional<int16_t> g_practice_target_ms;
+
+void practice_target_label(void *widget, uint8_t has_value, uint8_t invalid, float delta_s, uint8_t timed_target)
+{
+    g_practice_target_label.load(std::memory_order_acquire)(widget, has_value, invalid, delta_s, timed_target);
+    std::lock_guard<std::mutex> lock(g_practice_target_lock);
+    g_practice_target_at = timed_target ? GetTickCount64() : 0;
+    g_practice_target_ms.reset();
+    const float ms = delta_s * 1000.0f;
+    if (timed_target && has_value && !invalid && std::isfinite(ms) && ms >= std::numeric_limits<int16_t>::min() &&
+        ms <= std::numeric_limits<int16_t>::max())
+        g_practice_target_ms = static_cast<int16_t>(std::lround(ms));
+}
+
+void setup_practice_target()
+{
+    const runtime::loader::HookSite site{PRACTICE_TARGET_LABEL, "practice target delta", "live", &PRACTICE_TARGET_GATE};
+    auto hook = runtime::loader::install(g_practice_target_hook, site, reinterpret_cast<void *>(&practice_target_label),
+                                         safetyhook::InlineHook::StartDisabled);
+    if (!hook) {
+        swofty::log("[live] practice target delta off: %s", hook.why.c_str());
+        return;
+    }
+    g_practice_target_label.store(g_practice_target_hook.original<PracticeTargetLabel>(), std::memory_order_release);
+    if (g_practice_target_hook.enable())
+        swofty::log("[live] reading the Qualifying Pace target delta from the game's HUD");
+    else
+        swofty::log("[live] practice target delta off: the HUD hook could not be enabled");
+}
+
+void publish_practice_target(SwoftyLiveSession &session, bool valid_session)
+{
+    std::lock_guard<std::mutex> lock(g_practice_target_lock);
+    // The HUD stops calling the formatter when the timed programme closes.
+    constexpr uint64_t SAMPLE_TIMEOUT_MS = 400;
+    if (!valid_session || !swofty::hud::format::is_practice(session.type)) {
+        g_practice_target_at = 0;
+        return;
+    }
+    if (g_practice_target_at && GetTickCount64() - g_practice_target_at <= SAMPLE_TIMEOUT_MS) {
+        session.have |= SWOFTY_LIVE_SHAVE_PRACTICE_TARGET;
+        session.practice_target_valid = g_practice_target_ms.has_value();
+        session.practice_target_delta_ms = g_practice_target_ms.value_or(0);
+    }
+}
 
 double qpc_ms()
 {
@@ -209,6 +297,7 @@ void decide_gates(const lv::BuildProof &build)
     g_sites.ers_mode = build.ers_mode;
     g_sites.wheel_chain = g_forced || runtime::build_proof::proven_on(runtime::car_layout::PUNCTURES, runtime::running_build());
     g_sites.tyre_damage = lv::layout::HAS_TYRE_DAMAGE && g_sites.wheel_chain;
+    g_sites.wheel_surface = g_forced || runtime::build_proof::proven_on(live_car::LIVE_WHEEL_SURFACE, runtime::running_build());
     lv::Decision d = lv::decide(g_sites, build, g_forced);
     g_gates = d.gates;
     for (unsigned i = 0; i < lv::G_COUNT; i++) {
@@ -226,7 +315,19 @@ void decide_gates(const lv::BuildProof &build)
             swofty::log("[live] %s off: %s (SWOFTY_LIVE_FORCE=1 reads it unverified)", lv::group_name(g), lv::ROWS[g].needs);
     }
     for (const lv::Unread &u : lv::UNREAD)
-        swofty::log("[live] %s off: needs %s", u.name, u.needs);
+        if (u.udp)
+            swofty::log("[live] %s from memory off: needs %s; read from %s", u.name, u.needs, u.udp);
+        else
+            swofty::log("[live] %s off: needs %s", u.name, u.needs);
+}
+
+void say_guard(const char *what, const lv::udp::HudGuard::Value &v)
+{
+    if (v.dropped_now)
+        swofty::log("[live] %s: memory read %u and UDP %u for %llu ms; it reads UDP from now on", what, v.memory, v.udp,
+                    (unsigned long long)lv::udp::Agreement::HOLD_MS);
+    else if (g_verify && v.say == lv::udp::Agreement::Say::agree)
+        swofty::log("[live] verify %s: memory and UDP read %u", what, v.memory);
 }
 
 void publish()
@@ -235,9 +336,38 @@ void publish()
     g_snap.frame = ++g_frame;
     g_snap.valid = g_live->active();
     g_snap.ses = g_live->ses;
+    g_snap.weather = {};
+    if (g_snap.valid)
+        g_snap.weather = lv::sample_weather(g_weather_surface, g_rainfall_proven, [](uintptr_t address, auto &value) {
+            return kernel_copy(nullptr, address, &value, sizeof value);
+        });
+    g_snap.memory_clock = g_live->ses.have & lv::CLOCK_HAVE;
     std::memcpy(g_snap.cars, g_live->cars, sizeof g_snap.cars);
     std::memcpy(g_snap.details, g_live->details, sizeof g_snap.details);
     std::memcpy(g_snap.present, g_live->present, sizeof g_snap.present);
+    std::memcpy(g_snap.order_all, g_live->order_all, sizeof g_snap.order_all);
+    g_snap.classified_all = g_live->classified_all;
+    std::memcpy(g_snap.road_all, g_live->road_all, sizeof g_snap.road_all);
+    g_snap.on_track_all = g_live->on_track_all;
+    lv::udp::HudGuard::Result guard;
+    {
+        std::lock_guard<std::mutex> u(g_udp_lock);
+        uint64_t now = g_udp_clock.step(GetTickCount64(), frontend::view::pause_reasons() != 0);
+        if (g_snap.valid) {
+            guard = g_hud_guard.step(g_snap.ses, g_udp, now);
+            g_udp.merge(g_snap.ses, g_snap.cars, g_snap.details, g_snap.present, now);
+        } else {
+            g_udp.end();
+        }
+    }
+    say_guard("mfd panel", guard.mfd);
+    say_guard("suggested gear", guard.gear);
+    const frontend::view::State view_now = frontend::view::current();
+    lv::hud::apply(g_snap.ses,
+                   g_hud.step(lv::hud::from_view(frontend::view::flow_seen(), view_now.flags, frontend::view::pause_reasons()),
+                              GetTickCount64()));
+    lv::hud::apply_camera(g_snap.ses, view_now);
+    publish_practice_target(g_snap.ses, g_snap.valid);
     g_snap.official = g_official;
     g_snap.turn_length = g_turns.length;
     lv::snap_end(&g_snap);
@@ -263,58 +393,78 @@ int live_available() { return g_on && g_valid.load(std::memory_order_acquire) ? 
 
 bool read_snapshot(lv::Snapshot &out) { return g_on && lv::snap_read(&g_snap, &out) && out.valid; }
 
-int live_session(SwoftyLiveSession *out)
+// One snapshot copy per thread for every live call (both tables): a call reads into it and copies its answer out
+// before it returns, and no call holds it across another.
+lv::Snapshot &thread_snapshot()
+{
+    static thread_local lv::Snapshot s;
+    return s;
+}
+
+template <uint32_t N> int live_session(SwoftyLiveSession *out)
 {
     if (!g_on)
         return SWOFTY_ASSET_UNAVAILABLE;
     if (!out)
         return SWOFTY_ASSET_INVALID;
-    static thread_local lv::Snapshot s;
+    lv::Snapshot &s = thread_snapshot();
     if (!read_snapshot(s))
         return SWOFTY_ASSET_UNAVAILABLE;
-    *out = s.ses;
+    *out = N == lv::view::LEGACY ? lv::view::legacy_session(s) : s.ses;
+    return SWOFTY_ASSET_OK;
+}
+
+int live_weather(SwoftyLiveWeather *out)
+{
+    if (!out)
+        return SWOFTY_ASSET_INVALID;
+    *out = {};
+    lv::Snapshot &s = thread_snapshot();
+    if (!read_snapshot(s) || !s.weather.have)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    *out = s.weather;
     return SWOFTY_ASSET_OK;
 }
 
 int car_from(const lv::Snapshot &s, uint32_t vehicle, SwoftyLiveCar *out)
 {
-    if (vehicle >= SWOFTY_LIVE_MAX_CARS || !s.present[vehicle])
+    if (vehicle >= lv::view::WIDE || !s.present[vehicle])
         return SWOFTY_ASSET_UNAVAILABLE;
     *out = s.cars[vehicle];
     return SWOFTY_ASSET_OK;
 }
 
-int live_car(uint32_t vehicle, SwoftyLiveCar *out)
+template <uint32_t N> int live_car(uint32_t vehicle, SwoftyLiveCar *out)
 {
     if (!g_on)
         return SWOFTY_ASSET_UNAVAILABLE;
-    if (!out || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!out || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
-    static thread_local lv::Snapshot s;
+    lv::Snapshot &s = thread_snapshot();
     if (!read_snapshot(s))
         return SWOFTY_ASSET_UNAVAILABLE;
     return car_from(s, vehicle, out);
 }
 
-int live_subject(SwoftyLiveCar *out)
+template <uint32_t N> int live_subject(SwoftyLiveCar *out)
 {
     if (!g_on)
         return SWOFTY_ASSET_UNAVAILABLE;
     if (!out)
         return SWOFTY_ASSET_INVALID;
-    static thread_local lv::Snapshot s;
-    if (!read_snapshot(s) || s.ses.subject < 0)
+    lv::Snapshot &s = thread_snapshot();
+    if (!read_snapshot(s) || s.ses.subject < 0 || uint32_t(s.ses.subject) >= N)
         return SWOFTY_ASSET_UNAVAILABLE;
     return car_from(s, uint32_t(s.ses.subject), out);
 }
 
-int live_turn(uint32_t vehicle, SwoftyLiveTurn *out)
+template <uint32_t N> int live_turn(uint32_t vehicle, SwoftyLiveTurn *out)
 {
     if (!g_on)
         return SWOFTY_ASSET_UNAVAILABLE;
-    if (!out || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!out || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
-    static thread_local lv::Snapshot s;
+    lv::Snapshot &s = thread_snapshot();
     if (!read_snapshot(s) || !s.present[vehicle] || !(s.cars[vehicle].have & SWOFTY_LIVE_HAVE_PROGRESS) || s.official < 0)
         return SWOFTY_ASSET_UNAVAILABLE;
     lv::turns::Table t;
@@ -329,7 +479,7 @@ int live_track_turns(uint32_t *count, SwoftyLiveTurn *out, uint32_t cap)
         return SWOFTY_ASSET_UNAVAILABLE;
     if (!count)
         return SWOFTY_ASSET_INVALID;
-    static thread_local lv::Snapshot s;
+    lv::Snapshot &s = thread_snapshot();
     if (!read_snapshot(s) || s.official < 0)
         return SWOFTY_ASSET_UNAVAILABLE;
     lv::turns::Table t;
@@ -341,43 +491,53 @@ int live_track_turns(uint32_t *count, SwoftyLiveTurn *out, uint32_t cap)
     return SWOFTY_ASSET_OK;
 }
 
-int live_team_badge(uint32_t vehicle, char *key, uint32_t cap)
+template <uint32_t N> int live_team_badge(uint32_t vehicle, char *key, uint32_t cap)
 {
     if (!g_on || !g_live)
         return SWOFTY_ASSET_UNAVAILABLE;
-    if (!key || cap < 2 || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!key || cap < 2 || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
     std::lock_guard<std::mutex> g(g_lock);
     return g_live->read_team_badge(vehicle, key, cap) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-int live_driver_name(uint32_t vehicle, char *out, uint32_t cap)
+template <uint32_t N> int live_driver_name(uint32_t vehicle, char *out, uint32_t cap)
 {
     if (!g_on || !g_live)
         return SWOFTY_ASSET_UNAVAILABLE;
-    if (!out || cap < 2 || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!out || cap < 2 || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
     std::lock_guard<std::mutex> g(g_lock);
     return g_live->read_driver_name(vehicle, out, cap) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-int live_team_badge_texture(uint32_t vehicle, char *path, uint32_t cap)
+template <uint32_t N> int live_driver_name_code(uint32_t vehicle, char *out, uint32_t cap)
 {
     if (!g_on || !g_live)
         return SWOFTY_ASSET_UNAVAILABLE;
-    if (!path || cap < 2 || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!out || cap < 2 || vehicle >= N)
+        return SWOFTY_ASSET_INVALID;
+    std::lock_guard<std::mutex> g(g_lock);
+    return g_live->read_driver_name_code(vehicle, out, cap) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
+}
+
+template <uint32_t N> int live_team_badge_texture(uint32_t vehicle, char *path, uint32_t cap)
+{
+    if (!g_on || !g_live)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    if (!path || cap < 2 || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
     std::lock_guard<std::mutex> g(g_lock);
     return g_live->read_team_badge_texture(vehicle, path, cap) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
 }
 
-int live_tyre_icon_texture(uint32_t vehicle, char *path, uint32_t cap)
+template <uint32_t N> int live_tyre_icon_texture(uint32_t vehicle, char *path, uint32_t cap)
 {
-    if (!path || cap < 2 || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!path || cap < 2 || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
     path[0] = 0;
     SwoftyLiveCar car{};
-    const int status = live_car(vehicle, &car);
+    const int status = live_car<N>(vehicle, &car);
     if (status != SWOFTY_ASSET_OK)
         return status;
     if (!(car.have & SWOFTY_LIVE_HAVE_TYRE))
@@ -385,17 +545,37 @@ int live_tyre_icon_texture(uint32_t vehicle, char *path, uint32_t cap)
     return lv::tyre_images::reference(runtime::db_table(), car.tyre_visual, path, cap);
 }
 
-int live_car_detail(uint32_t vehicle, SwoftyLiveCarDetail *out)
+template <uint32_t N> int live_car_detail(uint32_t vehicle, SwoftyLiveCarDetail *out)
 {
     if (!g_on)
         return SWOFTY_ASSET_UNAVAILABLE;
-    if (!out || vehicle >= SWOFTY_LIVE_MAX_CARS)
+    if (!out || vehicle >= N)
         return SWOFTY_ASSET_INVALID;
-    static thread_local lv::Snapshot s;
+    lv::Snapshot &s = thread_snapshot();
     if (!read_snapshot(s) || !s.present[vehicle])
         return SWOFTY_ASSET_UNAVAILABLE;
     *out = s.details[vehicle];
     return SWOFTY_ASSET_OK;
+}
+
+template <uint32_t N> int live_driver_portrait(uint32_t vehicle, char *reference, uint32_t cap)
+{
+    if (!reference || cap < 2 || vehicle >= N)
+        return SWOFTY_ASSET_INVALID;
+    return driver_portraits::driver_portrait(vehicle, reference, cap);
+}
+
+template <uint32_t N> int live_order(uint32_t which, uint32_t *ids, uint32_t cap, uint32_t *count)
+{
+    if (!g_on)
+        return SWOFTY_ASSET_UNAVAILABLE;
+    if (!count)
+        return SWOFTY_ASSET_INVALID;
+    *count = 0;
+    lv::Snapshot &s = thread_snapshot();
+    if (!read_snapshot(s))
+        return SWOFTY_ASSET_UNAVAILABLE;
+    return lv::view::order(s, N, which, ids, cap, count);
 }
 
 int live_seq(uint64_t *frame)
@@ -409,21 +589,35 @@ int live_seq(uint64_t *frame)
     return SWOFTY_ASSET_OK;
 }
 
-const SwoftyLive table = {SWOFTY_LIVE_VERSION,
-                          live_available,
-                          live_session,
-                          live_car,
-                          live_subject,
-                          live_turn,
-                          live_track_turns,
-                          live_team_badge,
-                          live_seq,
-                          live_driver_name,
-                          live_team_badge_texture,
-                          badge_images::api,
-                          live_tyre_icon_texture,
-                          live_car_detail};
+const SwoftyLive *live_wide();
 
+template <uint32_t N> constexpr SwoftyLive table_of()
+{
+    return {SWOFTY_LIVE_VERSION,
+            live_available,
+            live_session<N>,
+            live_car<N>,
+            live_subject<N>,
+            live_turn<N>,
+            live_track_turns,
+            live_team_badge<N>,
+            live_seq,
+            live_driver_name<N>,
+            live_team_badge_texture<N>,
+            driver_portraits::live_images,
+            live_tyre_icon_texture<N>,
+            live_car_detail<N>,
+            live_driver_portrait<N>,
+            live_weather,
+            live_driver_name_code<N>,
+            live_order<N>,
+            live_wide};
+}
+
+const SwoftyLive table = table_of<lv::view::LEGACY>();
+const SwoftyLive wide_table = table_of<lv::view::WIDE>();
+
+const SwoftyLive *live_wide() { return &wide_table; }
 }
 
 extern "C" __declspec(dllexport) const SwoftyLive *SwoftyCoreLive(void) { return &table; }
@@ -451,8 +645,13 @@ void live_setup()
     }
     lv::Mem mem;
     mem.fn = kernel_copy;
+    const auto running = runtime::running_build();
+    if (runtime::build_proof::proven_on(live_car::TRACK_WETNESS, running))
+        g_weather_surface = live_car::resolve_weather_surface();
+    g_rainfall_proven = runtime::build_proof::proven_on(lv::RAINFALL, running);
     g_sites.my_team_saved_badge = stamp == 1794312636u;
     g_live = std::make_unique<lv::Live>(mem, g_sites, g_gates);
+    setup_practice_target();
     g_on = true;
     swofty::log("[live] on (%s build): groups %s%s%s", build->name, group_list(g_gates).c_str(),
                 g_forced ? ", reading unverified groups (SWOFTY_LIVE_FORCE)" : "",
@@ -472,6 +671,11 @@ void live_tick(double now)
         for (const lv::Event &e : g_bus_queue.drain())
             g_live->add_event(e);
         refresh_turns();
+        for (const lv::TyreNote &n : g_live->take_tyre_notes()) {
+            char l[2] = {n.letter, 0};
+            swofty::log("[live] car %u tyre: option %u visual stat %u compound %d actual %u -> letter %s", n.car, n.option,
+                        n.visual, n.compound, n.actual, n.letter ? l : "none");
+        }
         for (const lv::Event &e : g_live->take_events())
             g_events.push_back(e);
         if (g_events.size() > 256)
@@ -504,15 +708,45 @@ uint32_t live_fill_feed(SwoftyTelemetryFeed &f)
     lv::Snapshot s;
     if (!lv::snap_read(&g_snap, &s) || !s.valid)
         return 0;
-    uint32_t groups = lv::fill_feed(f, s.ses, s.cars, s.present);
+    SwoftyLiveSession ses = lv::memory_session(s);
+    uint32_t groups = lv::fill_feed(f, ses, s.cars, s.present);
     if (g_verify) {
         swofty::tel::feed_init(&g_mem_view);
-        lv::fill_feed(g_mem_view, s.ses, s.cars, s.present);
+        lv::fill_feed(g_mem_view, ses, s.cars, s.present);
     }
     return groups;
 }
 
 bool live_verify() { return g_on && g_verify; }
+
+void live_udp(const uint8_t *buf, size_t len)
+{
+    if (!g_on)
+        return;
+    bool read;
+    {
+        std::lock_guard<std::mutex> u(g_udp_lock);
+        read = g_udp.feed(buf, len, g_udp_clock.at(GetTickCount64()));
+    }
+    if (read && !g_udp_said.exchange(true)) {
+        DWORD err = GetLastError();
+        bool mfd = g_gates[lv::G_MFD], gear = g_gates[lv::G_SUGGESTED_GEAR];
+        const char *tail = mfd && gear ? " and identity"
+                           : mfd       ? ", identity and the suggested gear"
+                           : gear      ? ", identity and the MFD panel"
+                                       : ", identity, the MFD panel and the suggested gear";
+        swofty::log("[live] reading the session clock, lap count, race control messages, DRS, pit timing%s from the game's UDP "
+                    "packets (format %d)",
+                    tail, buf[0] | buf[1] << 8);
+        SetLastError(err);
+    }
+}
+
+swofty_core::live::udp::Moments live_udp_take()
+{
+    std::lock_guard<std::mutex> u(g_udp_lock);
+    return g_udp.take();
+}
 
 const SwoftyTelemetryFeed &live_memory_view() { return g_mem_view; }
 

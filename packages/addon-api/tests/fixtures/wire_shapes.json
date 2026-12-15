@@ -1,13 +1,13 @@
 {
   "addons/swoftymod/db/core.json": {
-    "database_file": "897aeb9de723659a:31237",
-    "db_ops": "11436ac943dbdb24:31081"
+    "database_file": "fe3d4bb7aeffc180:39367",
+    "db_ops": "62a19504434e534c:39085"
   },
   "addons/swoftymod/startup_intro/ops.json": {
     "assets_file": "23f3466f674c2f40:225"
   },
   "addons/swoftymod/swofty.json": {
-    "manifest": "458298bffdfdbd5f:1561"
+    "manifest": "2ddd9e7f0593487a:1844"
   },
   "docs/native-charts-demo/swofty.json": {
     "manifest": "252c8d58a02336f6:450"
@@ -57,11 +57,23 @@
   "packages/sdk/std/registries/hud.element/examples/must-fail/no-dial.json": {
     "hud_file": "cc8a1c81b1c843c3:85"
   },
+  "packages/sdk/std/registries/hud.element/examples/must-fail/template-and-dial@1.7.json": {
+    "hud_file": "e10d8377bbf8112b:117"
+  },
   "packages/sdk/std/registries/hud.element/examples/must-fail/unknown-kind.json": {
     "hud_file": "e55825338324e229:81"
   },
+  "packages/sdk/std/registries/hud.element/examples/must-fail/yield-unknown-part@1.5.json": {
+    "hud_file": "080fd309047c2941:192"
+  },
   "packages/sdk/std/registries/hud.element/examples/scoped_dial.json": {
     "hud_file": "1e86c0c1e972396b:467"
+  },
+  "packages/sdk/std/registries/hud.element/examples/template_only@1.7.json": {
+    "hud_file": "9457bd64c81fd156:111"
+  },
+  "packages/sdk/std/registries/hud.element/examples/yield_parts@1.5.json": {
+    "hud_file": "a1c68075f393cc82:349"
   },
   "templates/addon/db/example.json": {
     "database_file": "a9f77ddc4afedb23:293",

@@ -1,6 +1,8 @@
 #pragma once
 #include <swofty_api.h>
 
+#include "core/capacity/capacity.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -13,10 +15,16 @@ struct Snapshot {
     bool valid = false;
     int32_t official = -1;
     float turn_length = 0;
+    uint64_t memory_clock = 0;
     SwoftyLiveSession ses;
-    SwoftyLiveCar cars[SWOFTY_LIVE_MAX_CARS];
-    bool present[SWOFTY_LIVE_MAX_CARS];
-    SwoftyLiveCarDetail details[SWOFTY_LIVE_MAX_CARS];
+    SwoftyLiveWeather weather;
+    SwoftyLiveCar cars[capacity::VEHICLES];
+    bool present[capacity::VEHICLES];
+    SwoftyLiveCarDetail details[capacity::VEHICLES];
+    uint32_t order_all[capacity::VEHICLES];
+    uint32_t classified_all;
+    uint32_t road_all[capacity::VEHICLES];
+    uint32_t on_track_all;
 };
 
 inline void snap_begin(Snapshot *s)
@@ -46,6 +54,19 @@ inline bool snap_read(const Snapshot *src, Snapshot *out, int tries = 128)
             return true;
     }
     return false;
+}
+
+}
+
+namespace swofty_core::live {
+
+constexpr uint64_t CLOCK_HAVE = SWOFTY_LIVE_SHAVE_TIME_LEFT | SWOFTY_LIVE_SHAVE_TOTAL_LAPS;
+
+inline SwoftyLiveSession memory_session(const Snapshot &s)
+{
+    SwoftyLiveSession out = s.ses;
+    out.have = (out.have & ~CLOCK_HAVE) | (s.memory_clock & CLOCK_HAVE);
+    return out;
 }
 
 }

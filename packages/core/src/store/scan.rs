@@ -166,7 +166,13 @@ impl Store {
             if !dir.join(MANIFEST_FILE).is_file() {
                 continue;
             }
-            let m = match AddonManifest::load(&dir) {
+            let loaded = AddonManifest::load(&dir).and_then(|mut m| {
+                if let Some(build) = crate::games::by_id(&m.compat.game).and_then(|g| g.build) {
+                    build.lower_manifest(&dir, &mut m)?;
+                }
+                Ok(m)
+            });
+            let m = match loaded {
                 Ok(m) => m,
                 Err(e) => {
                     let u = Unreadable::of(&dir, &e, &crate::updates::release::current_version());
@@ -177,6 +183,19 @@ impl Store {
             };
             if self.is_builtin(&m.id) {
                 continue;
+            }
+            out.insert(m.id.clone(), m);
+        }
+        if let Some(tool) = &self.tool_content {
+            if out.contains_key(&tool.addon_id) {
+                return Err(Error::Other(format!(
+                    "Tool content id {} collides with an installed addon",
+                    tool.addon_id
+                )));
+            }
+            let m = AddonManifest::load(&tool.source(&self.root))?;
+            if m.id != tool.addon_id {
+                return Err(Error::Other("Tool content manifest id changed".into()));
             }
             out.insert(m.id.clone(), m);
         }
@@ -198,11 +217,13 @@ impl Store {
                 p.set_enabled(id, true).expect("not vanilla");
             }
         }
-        if self
-            .addons_dir()
-            .join(crate::updates::managed::ID)
-            .join(MANIFEST_FILE)
-            .is_file()
+        // A career room's profile holds the career's set and nothing else, on both players' games.
+        if p.name != crate::online::multiplayer::matching::CAREER_PROFILE
+            && self
+                .addons_dir()
+                .join(crate::updates::managed::ID)
+                .join(MANIFEST_FILE)
+                .is_file()
         {
             p.set_enabled(crate::updates::managed::ID, true)
                 .expect("not vanilla");

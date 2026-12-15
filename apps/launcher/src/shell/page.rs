@@ -7,6 +7,10 @@ pub enum Page {
     News,
     Addons,
     Browser,
+    Modpacks,
+    Levels,
+    /// F1 Manager 2024's DB Editor: its career saves, opened and edited.
+    SaveEditor,
     Downloads,
     Shaders,
     Importer,
@@ -14,10 +18,14 @@ pub enum Page {
     Careers,
     Database,
     Multiplayer,
+    Coop,
     Online,
     Moderation,
     Store,
     Settings,
+    Friends,
+    /// Someone's profile, over the tab it was opened from.
+    Profile,
     Section(usize),
 }
 
@@ -27,6 +35,9 @@ impl Page {
             Self::News => tr("News"),
             Self::Addons => tr("Addons"),
             Self::Browser => tr("Addon Browser"),
+            Self::Modpacks => tr("Mod Packs"),
+            Self::Levels => tr("Levels"),
+            Self::SaveEditor => tr("DB Editor"),
             Self::Downloads => tr("Downloads"),
             Self::Shaders => tr("Shaders"),
             Self::Importer => tr("Simplified Importer"),
@@ -34,10 +45,13 @@ impl Page {
             Self::Careers => tr("Saves"),
             Self::Database => tr("DB Editor"),
             Self::Multiplayer => tr("Multiplayer"),
+            Self::Coop => tr("Co-op"),
             Self::Online => tr("Online"),
             Self::Moderation => tr("Moderation"),
             Self::Store => tr("Donate"),
             Self::Settings => tr("Settings"),
+            Self::Friends => tr("Friends"),
+            Self::Profile => tr("Profile"),
             Self::Section(_) => "",
         }
     }

@@ -1,3 +1,4 @@
+#include "core/runtime/flow_thread.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <swofty/mem.hpp>
@@ -9,6 +10,7 @@
 
 #include "core/hooks/hooks.hpp"
 #include "core/hooks/pit_hold.hpp"
+#include "core/hooks/session_flags.hpp"
 #include "core/hooks/session_points.hpp"
 #include "core/runtime/loader/core_rank.hpp"
 
@@ -25,19 +27,9 @@ namespace mem = swofty::mem;
 struct CoreTag {};
 using Points = session_points::Set<CoreTag>;
 
-std::atomic<uint32_t> g_flow_tid{0};
+bool on_flow_thread() { return runtime::on_flow_thread(); }
 
-bool on_flow_thread()
-{
-    uint32_t t = g_flow_tid.load();
-    return !t || t == GetCurrentThreadId();
-}
-
-void frame(double, void *)
-{
-    g_flow_tid = GetCurrentThreadId();
-    Points::drain();
-}
+void frame(double, void *) { Points::drain(); }
 
 int ops_available() { return runtime::enabled("events", nullptr) ? 1 : 0; }
 
@@ -51,6 +43,20 @@ const SwoftySessionOps g_ops = {
     Points::op_spectator_set_camera,
     Points::op_spectator_current,
     Points::op_disqualify,
+    session_flags::op_red_flag_show,
+    session_flags::op_red_flag_withdraw,
+    session_flags::op_red_flag_held,
+    session_flags::op_red_flag_frequency,
+    session_flags::op_garage_send,
+    session_flags::op_garage_send_all,
+    session_flags::op_garage_exit_hold,
+    session_flags::op_garage_exit_held,
+    session_flags::op_clock_pause,
+    session_flags::op_clock_resume,
+    session_flags::op_clock_paused,
+    session_flags::op_garage_return,
+    session_flags::op_restriction_lift,
+    session_flags::op_restrictions_lifted,
     Points::op_time_penalty,
     Points::op_set_time_penalty,
     pit_hold::arm,
@@ -74,13 +80,20 @@ session_points::Env make_env()
     };
     e.flow_thread = on_flow_thread;
     e.ai_site = [] {
+        char value[16] = {};
+        const DWORD size = GetEnvironmentVariableA("SWOFTY_AI_CONTROLLER_SITE", value, sizeof value);
+        if (size && size < sizeof value) {
+            const std::string site(value, size);
+            if (site == "apply" || site == "vtable")
+                return site;
+        }
         std::string site = runtime::config()["ai_controller_site"].str("vtable");
         return site == "apply" ? site : std::string("vtable");
     };
     e.log = [](const std::string &s) { swofty::log("%s", s.c_str()); };
-    e.session_start = pit_hold::reset;
     long long flag = runtime::config()["session_control_flag"].num(6);
     e.core_flag = flag >= 0 && flag <= 17 ? int(flag) : 6;
+    e.session_start = pit_hold::reset;
     return e;
 }
 
@@ -102,6 +115,7 @@ VtableOps make_vops()
 
 void setup()
 {
+    session_flags::setup();
     const SwoftyEvents *ev = runtime::events_table();
     uint32_t token = 0;
     if (ev && ev->on_frame) {

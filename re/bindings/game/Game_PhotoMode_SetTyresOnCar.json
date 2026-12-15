@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142bdd220",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/142bdd220.c;xref:0x141d09556,0x142bdc1e6,0x142bdd216",
-  "notes": "Calls 0x142ea1e30 on [[vm+0x278]+0x110+car*8] when present; car record [0x146ce86e0+car*8]: writes the four wheel tyre records [rec+0x580]+0x70/+0x78/+0x80/+0x88 (+0x88 <- arg+4..+0x10, +0x98 <- arg+0x14..+0x20); flag bytes arg+0x24..+0x2b drive bits 1/2 of record +0x20 (0x14464e3a0, 0x14464e200, 0x144656f80). Callers incl. Game_PhotoModeViewModel_SetTyresAllCars."
+  "notes": "Whole body read. Vehicle byte arg2[0] selects global table 0x146ce86e0 (count byte 0x146ce86dc); for four sub-objects at (+0x580)->+0x70/+0x78/+0x80/+0x88 copies floats arg2+4/8/0xc/0x10 to +0x88 and arg2+0x14..0x20 to +0x98, toggles flag bits 1/2 of +0x20 per bytes arg2+0x24..0x27 via FUN_14464e3a0/FUN_14464e200/FUN_144656f80(arg2+0x28..0x2b), then recomputes sqrt(h*h+(w*0.5)^2) style geometry floats."
  },
  "signature": {
   "id": "game.photo_mode_set_tyres_on_car",

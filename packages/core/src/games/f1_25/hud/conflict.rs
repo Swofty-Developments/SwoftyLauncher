@@ -64,13 +64,6 @@ pub enum Kind {
         have: Setting,
         want: Setting,
     },
-    /// A template node under a screen's parent that the game's template has not got already shows
-    /// and hides the stock board the screen's records mask: another addon replaces the same board.
-    Board {
-        screen: String,
-        element: String,
-        node: String,
-    },
     /// A template node the game's template has not got already shows and hides a stock element a
     /// record's `stock_nodes` or `restyle` hides.
     Shown {
@@ -79,13 +72,21 @@ pub enum Kind {
         node: String,
     },
     /// The screen records' board on `screen` takes the screen's UI tree past the slots the game can
-    /// index (`walk.rs`): `instances` copies of a `host`-slot host scene, about `slots` in the tree.
-    /// No other addon's change is involved; `off` are the addons that bring it inside on their own.
+    /// index (`walk.rs`): `instances` host scenes (the bare cap and each record's own host) of
+    /// `board` slots between them, about `slots` in the tree. No other addon's change is involved;
+    /// `off` are the addons that bring it inside on their own.
     Walk {
         screen: String,
-        host: usize,
+        board: usize,
         instances: usize,
         slots: usize,
+        off: Vec<String>,
+    },
+    /// The composed UI file `Conflict::resource` is past what the game can address in one `!pkg`
+    /// (`walk::PKG_LIMIT`): it holds `bytes`. `off` are the addons that bring it inside on their own.
+    Package {
+        bytes: usize,
+        parts: Vec<(String, usize)>,
         off: Vec<String>,
     },
     /// The anim string table of `scene`, sorted, ends at `last`, past every name a record can add:
@@ -114,8 +115,8 @@ impl Conflict {
     /// The template node of another addon that holds the other claim.
     pub fn node(&self) -> Option<&str> {
         match &self.kind {
-            Kind::Board { node, .. } | Kind::Shown { node, .. } => Some(node),
-            Kind::Preview { .. } | Kind::Walk { .. } | Kind::Clips { .. } => None,
+            Kind::Shown { node, .. } => Some(node),
+            Kind::Preview { .. } | Kind::Walk { .. } | Kind::Package { .. } | Kind::Clips { .. } => None,
         }
     }
 
@@ -127,10 +128,6 @@ impl Conflict {
                 shown_on(&self.resource),
                 have.words(element),
                 want.words(element)
-            ),
-            Kind::Board { screen, .. } => format!(
-                "{theirs} and {ours} both replace {}, and only one of them can switch the game's own list off",
-                screens::board_of(screen),
             ),
             Kind::Shown { element, scene, .. } => format!(
                 "{theirs} and {ours} both show and hide {element} of {}",
@@ -146,6 +143,16 @@ impl Conflict {
                 screens::board_of(screen),
                 super::walk::SLOT_LIMIT
             ),
+            Kind::Package { bytes, .. } => format!(
+                "{ours} {} {} too big for the game: {bytes} bytes, and the game can address only {} bytes of one UI file, so it stays on the health warning screen at start and never reaches the menu",
+                if self.addons.len() > 1 {
+                    "together make"
+                } else {
+                    "makes"
+                },
+                file_of(&self.resource),
+                super::walk::PKG_LIMIT
+            ),
             Kind::Clips { scene, .. } => format!(
                 "{theirs} and {ours} both animate {}, and {theirs}'s animation names leave none after them for {ours}",
                 match shown_on(&uipre_of(scene)) {
@@ -160,13 +167,14 @@ impl Conflict {
     pub fn detail(&self, theirs: &str) -> String {
         match &self.kind {
             Kind::Preview { .. } => format!("{} from {theirs}", short(&self.resource)),
-            Kind::Board { element, node, .. } => {
-                format!("{theirs}'s template node {node} already shows and hides {element}")
-            }
             Kind::Shown { node, .. } => format!("{theirs}'s template node {node}"),
-            Kind::Walk { host, instances, .. } => {
-                format!("the board holds the {host}-slot host scene {instances} times")
+            Kind::Walk { board, instances, .. } => {
+                format!("the board holds {instances} host scenes, {board} walk slots in all")
             }
+            Kind::Package { .. } => format!(
+                "{} is made of every HUD add-on's templates",
+                short(&self.resource)
+            ),
             Kind::Clips { last, .. } => format!("{theirs}'s anim string table ends at {last}"),
         }
     }
@@ -180,6 +188,15 @@ impl std::fmt::Display for Conflict {
         };
         let theirs = "another addon";
         write!(f, "{} ({})", self.text(&ours, theirs), self.detail(theirs))
+    }
+}
+
+/// What the player calls the composed UI file `resource`.
+fn file_of(resource: &str) -> String {
+    match resource {
+        super::dials::TEMPLATE => "the HUD's template file".into(),
+        super::dials::SPECTATOR => "the spectator HUD's template file".into(),
+        other => format!("the UI file {}", short(other)),
     }
 }
 
@@ -408,24 +425,6 @@ mod tests {
 
     #[test]
     fn a_conflict_says_both_sides_and_what_they_claim() {
-        let board = Conflict {
-            resource: super::super::dials::TEMPLATE.to_owned(),
-            addons: vec!["pablo.tv-timing-tower".to_owned()],
-            kind: Kind::Board {
-                screen: "standings".into(),
-                element: "mask".into(),
-                node: format!("{PARENT}.tt_ctl.tt_mask"),
-            },
-        };
-        assert_eq!(board.node(), Some(format!("{PARENT}.tt_ctl.tt_mask").as_str()));
-        assert_eq!(
-            board.text("TV Timing Tower", "Project Halo"),
-            "Project Halo and TV Timing Tower both replace the Track Position list, and only one of them can switch the game's own list off"
-        );
-        assert_eq!(
-            board.detail("Project Halo"),
-            format!("Project Halo's template node {PARENT}.tt_ctl.tt_mask already shows and hides mask")
-        );
         let shown = Conflict {
             resource: super::super::dials::TEMPLATE.to_owned(),
             addons: vec![],

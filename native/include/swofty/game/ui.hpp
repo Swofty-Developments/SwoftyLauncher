@@ -3,6 +3,8 @@
 
 namespace swofty::game {
 
+using Ui_Append_SelectableRow_DisplayNameTick_t = void(void *self, uint32_t token, const char *display_name);
+inline constexpr fn<"Ui_Append_SelectableRow_DisplayNameTick", Ui_Append_SelectableRow_DisplayNameTick_t> Ui_Append_SelectableRow_DisplayNameTick{}; // L2 experimental
 using Ui_AssetHandleCache_FindOrCreate_t = void(void *cache, void *key, char *out_created);
 inline constexpr fn<"Ui_AssetHandleCache_FindOrCreate", Ui_AssetHandleCache_FindOrCreate_t> Ui_AssetHandleCache_FindOrCreate{}; // L2 experimental
 inline constexpr address<"Ui_Bind_ContractHubDriverRow"> Ui_Bind_ContractHubDriverRow{}; // L2 experimental
@@ -55,6 +57,8 @@ inline constexpr address<"Ui_F1World_SetUpgradeLevelUniqueBinding"> Ui_F1World_S
 inline constexpr address<"Ui_F1World_ShowMaxUpgradeLevelWarning"> Ui_F1World_ShowMaxUpgradeLevelWarning{}; // L2 experimental
 using Ui_F1World_UpdateUpgradeCardEntry_t = uint64_t(void *self, void *a2, void **entry);
 inline constexpr fn<"Ui_F1World_UpdateUpgradeCardEntry", Ui_F1World_UpdateUpgradeCardEntry_t> Ui_F1World_UpdateUpgradeCardEntry{}; // L2 experimental
+using Ui_Fill_SpawnDesc_CustomisationFromEntrant_t = void(void *self, uint32_t *entrant_key, void *spawn_desc);
+inline constexpr fn<"Ui_Fill_SpawnDesc_CustomisationFromEntrant", Ui_Fill_SpawnDesc_CustomisationFromEntrant_t> Ui_Fill_SpawnDesc_CustomisationFromEntrant{}; // L2 experimental
 using Ui_Format_NumberText_KMSuffix_t = void *(void *fmt, void *out, uint32_t value, char sign_flag, char plus_flag, uint8_t decimals, void *loc);
 inline constexpr fn<"Ui_Format_NumberText_KMSuffix", Ui_Format_NumberText_KMSuffix_t> Ui_Format_NumberText_KMSuffix{}; // L2 experimental
 inline constexpr address<"Ui_Format_RenownText"> Ui_Format_RenownText{}; // L2 experimental
@@ -69,6 +73,8 @@ inline constexpr fn<"Ui_Init_CarDriverTeamSelectors", Ui_Init_CarDriverTeamSelec
 inline constexpr address<"Ui_Init_TeamHqMyTeamTabData"> Ui_Init_TeamHqMyTeamTabData{}; // L2 experimental
 inline constexpr address<"Ui_Init_TeamHqTabButtonData_B"> Ui_Init_TeamHqTabButtonData_B{}; // L2 experimental
 inline constexpr address<"Ui_Link_ResearchRegistryNode"> Ui_Link_ResearchRegistryNode{}; // L2 experimental
+using Ui_Mark_ElementAndAncestors_Flag170_t = void(void *elem);
+inline constexpr fn<"Ui_Mark_ElementAndAncestors_Flag170", Ui_Mark_ElementAndAncestors_Flag170_t> Ui_Mark_ElementAndAncestors_Flag170{}; // L2 experimental
 inline constexpr address<"Ui_MyTeamButtonDivider_Init"> Ui_MyTeamButtonDivider_Init{}; // L2 experimental
 inline constexpr address<"Ui_MyTeamCareerTabDevelopment_Init"> Ui_MyTeamCareerTabDevelopment_Init{}; // L2 experimental
 inline constexpr address<"Ui_MyTeamCareerTabResearch_Init"> Ui_MyTeamCareerTabResearch_Init{}; // L2 experimental
@@ -153,6 +159,7 @@ inline constexpr address<"Ui_TeamHqOwnerPerks_Slice"> Ui_TeamHqOwnerPerks_Slice{
 inline constexpr address<"Ui_TeamHqPopup_BuildRndResult"> Ui_TeamHqPopup_BuildRndResult{}; // L2 experimental
 using Ui_TeamHq_BuildPerkIconBindings_t = void(void *self, void *perk);
 inline constexpr fn<"Ui_TeamHq_BuildPerkIconBindings", Ui_TeamHq_BuildPerkIconBindings_t> Ui_TeamHq_BuildPerkIconBindings{}; // L2 experimental
+inline constexpr address<"Ui_Unk_140c1c360"> Ui_Unk_140c1c360{}; // L3 stable
 inline constexpr address<"Ui_Update_ContractHubDepartmentRow"> Ui_Update_ContractHubDepartmentRow{}; // L2 experimental
 inline constexpr address<"Ui_Update_ContractHubSecretUpgrades"> Ui_Update_ContractHubSecretUpgrades{}; // L2 experimental
 inline constexpr address<"Ui_Update_FacilityPhaseLabelNodes"> Ui_Update_FacilityPhaseLabelNodes{}; // L2 experimental
@@ -161,5 +168,9 @@ inline constexpr address<"Ui_Update_RnDDepartmentNames"> Ui_Update_RnDDepartment
 inline constexpr address<"Ui_Update_RnDDeptPropertyNodes"> Ui_Update_RnDDeptPropertyNodes{}; // L2 experimental
 using Ui_Video_FindResourceOrWarn_t = void *(void *self, void *video_ref);
 inline constexpr fn<"Ui_Video_FindResourceOrWarn", Ui_Video_FindResourceOrWarn_t> Ui_Video_FindResourceOrWarn{}; // L2 experimental
+using Ui_Walk_ElementSubtree_InvokeSlot35_t = void(void *element, void *arg, uint8_t force);
+inline constexpr fn<"Ui_Walk_ElementSubtree_InvokeSlot35", Ui_Walk_ElementSubtree_InvokeSlot35_t> Ui_Walk_ElementSubtree_InvokeSlot35{}; // L2 experimental
+inline constexpr site<"site_Ui_F1CsMinimapCarMarker_VehicleCount"> site_Ui_F1CsMinimapCarMarker_VehicleCount{}; // L2 experimental
+inline constexpr site<"site_Ui_F1CsMinimapCarMarker_VehicleSlot"> site_Ui_F1CsMinimapCarMarker_VehicleSlot{}; // L2 experimental
 
 }

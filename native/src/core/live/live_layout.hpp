@@ -122,6 +122,37 @@ constexpr size_t max_zones = 64;
 
 namespace red_flag {
 constexpr uintptr_t state = 0x40;
+constexpr uintptr_t ruleset_owner = 0x158, clock = 0x160;
+}
+
+// The session's ruleset: the object at RedFlagSystem +0x158 holds it at +0xf0, and its clock is the object at +0x2f0 that
+// RedFlagSystem +0x160 also points at. The time limit is two floats' bits xored (+0x298 ^ +0x2a0, seconds, 0 for none),
+// the elapsed time the clock's double at +0x60 while its running byte (+0x98) is clear (Sess_RaceRuleset_GetTimeRemaining
+// reads limit minus elapsed), and the race lap count the ruleset's u32 at +0x358.
+namespace ruleset {
+constexpr uintptr_t object = 0xf0, clock = 0x2f0, limit_a = 0x298, limit_b = 0x2a0, total_laps = 0x358;
+constexpr uintptr_t clock_elapsed = 0x60, clock_running = 0x98;
+constexpr float max_limit_s = 86400.f;
+constexpr uint32_t max_laps = 200;
+}
+
+// The MFD panel and the suggested gear as Game_TelemetryUdp_UpdateRace (0x142cf9820) reads them for m_mfdPanelIndex and
+// m_suggestedGear. GameMFDSystem holds a vector of MFD instances; the player's is the first one whose name hash is osd_mfd
+// and that has an open group (one whose +0x50 and panel are both set). Its panel index is the u32 at +0x54 of the panel of
+// its first group with a panel, and the MFD reads closed (0xff) when no osd_mfd instance has an open group. The suggested
+// gear is sent only while the player's gearbox assist (DifficultySystem profile, assist id 10) is Manual with Suggested
+// Gear (2): the ExpectedGear object at VehicleHelperSystem +0x358 keeps the player's gear index (11 none) and the packet
+// carries index - 1 for an index up to 10, else 0. The same instructions read the same offsets on Steam 26566308, EA 1.0.145
+// and the older EA build.
+namespace mfd {
+constexpr uintptr_t instances = 0x98, groups = 0x68, name = 0xa0, group_open = 0x50, group_panel = 0x60, panel_index = 0x54;
+constexpr uint32_t player = 0x77c8bd01;
+constexpr size_t max_instances = 32, max_groups = 64;
+}
+
+namespace suggested {
+constexpr uintptr_t profile = 0x30, gearbox_assist = 0x238, expected_gear = 0x358, gear_index = 0x78;
+constexpr int32_t manual_suggested = 2, max_index = 10;
 }
 
 namespace tyres {
@@ -187,14 +218,18 @@ constexpr const char *table_names[] = {"ePreLoaded", "eUserDefined", "eNetworkRe
 // Driver names, as Sess_Get_CarDriverName (0x142f28c10) resolves them: the car's VehicleHelperSystem participant (found
 // by [[p+0x18]+0x58]+0xe8 == vehicle id) with bit 7 of its flags byte set is a human and gets the system's player name;
 // any other car gets the name of the driver record its session entrant (badge:: chain) points at through the
-// EntrantsSystem driver tables (Ent_Get_Driver_Thunk 0x1423dbcf0).
+// EntrantsSystem driver tables (Ent_Get_Driver_Thunk 0x1423dbcf0). The record's initials string (the driver loader
+// 0x142463b40 reads first_name, last_name, full_name, last_name_standard, initials in that order) is a char pointer at
+// +0x290: the string pointers sit 0x98 apart from first_name +0x30 and last_name +0xc8 (Wear_Serialise_DriverIdentityRecord),
+// and CreateDriverInfoFromNameInfo sets the initials string at +0x290. Inferred, not read in the game.
 namespace driver {
 constexpr uintptr_t player_name = 0x60, participants = 0x88;
 constexpr uintptr_t participant_physics = 0x18, participant_flags = 0x32, physics_car = 0x58;
 constexpr uint8_t human_flag = 0x80;
-constexpr uintptr_t entrant_ref = 0x50, sets = 0x268, set_stride = 0x10, table_vec = 0x8, slot_record = 0x8, record_name = 0xc8;
+constexpr uintptr_t entrant_ref = 0x50, sets = 0x268, set_stride = 0x10, table_vec = 0x8, slot_record = 0x8, record_name = 0xc8,
+                    record_initials = 0x290;
 constexpr unsigned max_domain = 2;
-constexpr size_t max_participants = 64, max_name = 128;
+constexpr size_t max_participants = 64, max_name = 128, max_code = 8;
 }
 
 namespace track {
@@ -317,6 +352,28 @@ LIVE_TIE(MarshalZone, definition, marshal::zone_def);
 LIVE_TIE(MarshalZone, flag, marshal::zone_flag);
 LIVE_TIE(MarshalZoneDef, start_fraction, marshal::def_start);
 LIVE_TIE(RedFlagSystem, state, red_flag::state);
+LIVE_TIE(RedFlagSystem, participants, red_flag::ruleset_owner);
+LIVE_TIE(RedFlagSystem, session_clock, red_flag::clock);
+LIVE_TIE(ParticipantsComponent, ruleset, ruleset::object);
+LIVE_TIE(SessionRuleset, clock, ruleset::clock);
+LIVE_TIE(SessionRuleset, time_limit_a, ruleset::limit_a);
+LIVE_TIE(SessionRuleset, time_limit_b, ruleset::limit_b);
+LIVE_TIE(SessionRuleset, total_laps, ruleset::total_laps);
+LIVE_TIE(SessionClock, elapsed, ruleset::clock_elapsed);
+LIVE_TIE(SessionClock, running, ruleset::clock_running);
+LIVE_TIE(GameMfdSystem, instances_begin, mfd::instances);
+LIVE_TIE(GameMfdSystem, instances_end, mfd::instances + 8);
+LIVE_TIE(MfdInstance, groups_begin, mfd::groups);
+LIVE_TIE(MfdInstance, groups_end, mfd::groups + 8);
+LIVE_TIE(MfdInstance, name, mfd::name);
+LIVE_TIE(MfdName, hash, 0);
+LIVE_TIE(MfdGroup, open_ref, mfd::group_open);
+LIVE_TIE(MfdGroup, panel, mfd::group_panel);
+LIVE_TIE(MfdPanel, index, mfd::panel_index);
+LIVE_TIE(DifficultySystem, profile, suggested::profile);
+LIVE_TIE(AssistProfile, gearbox_assist, suggested::gearbox_assist);
+LIVE_TIE(VehicleHelperSystem, expected_gear, suggested::expected_gear);
+LIVE_TIE(ExpectedGear, gear_index, suggested::gear_index);
 LIVE_TIE(ControllerSystem, sets, controllers::sets);
 LIVE_TIE(ControllerSystem, vehicle_manager, controllers::count_vec);
 LIVE_TIE(ControllerSystem, sets_built, controllers::built);
@@ -355,6 +412,10 @@ inline constexpr bool HAS_TYRE_DAMAGE = LIVE_HAS(CarWheel, tyre_flags) && LIVE_H
 // sends 100 x it as tyresWear).
 namespace tyre_wear {
 constexpr uintptr_t wear = 0x88;
+}
+// Each wheel's contact surface record (CarWheel +0x200 -> +0x78 u32 surface id, 0..11, 12 none).
+namespace wheel_surface {
+constexpr uintptr_t surface = 0x200, id = 0x78;
 }
 LIVE_TIE(CarWheel, wear, tyre_wear::wear);
 LIVE_TIE(VehicleTyreComponent, physics, tyre_damage::physics);

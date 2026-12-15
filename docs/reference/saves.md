@@ -47,6 +47,13 @@ The core wraps the game's save device at its start and replaces the Steam remote
 [saves] sandbox: the game's corrupt-save upload (#1) is off in a launcher saves session; nothing is zipped or uploaded
 ```
 
+A write that fails logs the OS reason after the line, and the first failed write of a session also logs the free space of the drive that holds the save folder. A full drive reads as error 112, a file another process holds as error 32 and a refused write as error 5.
+
+```text
+[saves] sandbox: FileWrite savegame@profile#QKRHMYXE (1591736 bytes) -> FAILED (error 112: There is not enough space on the disk.)
+[saves] the save folder's drive has 0.0 GB free
+```
+
 The game's corrupt-save upload to Steam is off in these sessions.
 
 ### The first start
@@ -128,12 +135,15 @@ The session sets `SWOFTY_LAUNCHER_SAVES=off` for the game, through `swofty/sessi
 
 The EA app copy's save device reads and writes plain files under `<title folder>\<save>\<file>`. With **Use launcher saves** on, the core points that device at `$DATA/saves/<profile>/ea`, so the profile save is `$DATA/saves/<profile>/ea/profile/`, and the copy's own `%LOCALAPPDATA%\F1 25\savegame\ea` folder is not opened. The first session copies the copy's profile save into an empty store.
 
+The game keeps the title folder twice: in the save system, which opens the files, and in the save system's user interface, which compares the two before every load. The core replaces it in both. With the two different, the game asks `import profile data?` before it loads the profile save.
+
 ```text
 [saves] launcher saves are on for profile main: the game's profile save is served from Z:\...\saves\main\ea\profile
-[saves] launcher saves armed (profile main): the EA save device's title folder C:\users\steamuser\AppData\Local\F1 25\savegame\ea is replaced by Z:\...\saves\main\ea; saves are read and written there; the EA copy's own savegame folder is not opened
+[saves] launcher saves armed (profile main): the EA save device's title folder C:\users\steamuser\AppData\Local\F1 25\savegame\ea is replaced by Z:\...\saves\main\ea in the save system and in its user interface's copy of the title config (F1 25); saves are read and written there; the EA copy's own savegame folder is not opened
+[saves] profile load 1: read from launcher saves (profile main, Z:\...\saves\main\ea\profile); the EA save device reads the profile folder in place
 ```
 
-If the save device is not the expected one, the session ends with exit code 93 before the game loads a save, as on Steam.
+If the save device or its user interface is not the expected one, the session ends with exit code 93 before the game loads a save, as on Steam.
 
 ### The save the career list reads
 
@@ -185,10 +195,13 @@ Only the profile save has a plain store generation. The game's other saves, such
 [saves] plain store: could not capture the registered containers at save: <why>; this generation holds their load-time bytes (as_of load)
 [saves] plain store: wrote generation 42 (save, 9 container(s))
 [saves] plain store: the save generation was not written (<why>); the game's save is untouched
+[saves] could not write careers/index.json (error 112: There is not enough space on the disk.)
 [saves] plain store: could not capture <name>: <why>
 [saves] did not put back ReplayHighlights_ReplayHighlights: it is not a game mode's container
 [saves] a save other than the profile (its root registers 1 container(s): ReplayHighlights_ReplayHighlights): no kept save containers, career events or plain store generation for it
 ```
+
+`<why>` of a generation that was not written ends with the OS error of the file that failed, such as `could not move CURRENT to generation 341 (error 112: There is not enough space on the disk.)`. The first failed write of any store logs `[saves] the save folder's drive has <n> GB free` once.
 
 A container is checked against the size and SHA-256 in its manifest before it is injected.
 
@@ -494,6 +507,21 @@ driver_career_progressive	0x0123456789abcdef	Jacob Nardella	2026-11-19 10:02 UTC
 $ swofty saves restore-career driver_career_progressive --generation 37
 ```
 
+### Remove a kept career
+
+A mode whose containers the newest generation holds as kept ones (no loaded mode claimed them) and that no installed addon gives (its setup pages, hub tab and the career index's recorded owner name no installed addon) shows the pill **From an add-on that isn't installed** and a **Remove** button. The splice keeps such containers forever, and the game's own Delete cannot reach them, so **Remove** is the way to drop one. The in-game Resume Career list marks the same careers **From an add-on that isn't installed** and does not load them (`loadable: false`).
+
+**Remove** does not need F1 25 to be closed once the game is not running, and it works like a restore. It pins the newest generation (`pins.json`, reason `removed`), copies both halves into `plain/removed/<time>-<mode>/` and writes a request for each half with `remove: true`; `generation` names the backed up one and nothing is read from it:
+
+```json
+{"schema":1,"requests":[
+  {"id":"x1795000000-gm_driver_career_progressive","generation":41,"container":"gm_driver_career_progressive","replace":false,"remove":true},
+  {"id":"x1795000000-driver_career_progressive_SaveSlotGameModeComponent","generation":41,"container":"driver_career_progressive_SaveSlotGameModeComponent","replace":false,"remove":true}
+]}
+```
+
+At the next profile load the core drops a container it holds as a kept one from the splice's store, so the next profile save does not write it back, and answers `removed the kept <name>; the next profile save does not write it back`. A container a loaded mode claims is refused (`only a kept container is removed`), and one the save no longer holds is answered as done. A removal is undone from the backup: `swofty saves restore-career driver_career_progressive --generation 41` puts both halves back at the next Play, as long as the pinned generation stays.
+
 The whole-save restore (`swofty saves restore`, and **Restore** on a version in the list) stays as the fallback: it needs F1 25 and Steam (or the EA app) closed, and replaces every container.
 
 ### Steam Cloud status
@@ -519,7 +547,7 @@ The change alone raises no notice. The file's size decides nothing: a notice com
 
 A profile save last played with addon content that is off now (a career, livery or item from an addon the profile or Vanilla leaves out) can keep F1 25 on Loading... after Press any button: the spinner turns and team radio plays, and the main menu never comes. It does the same from Steam or the EA app without the launcher, through Verify and reinstalls, because the save is the cause.
 
-The save is encrypted, so the launcher learns such a save from its sessions. A session stalled on the save when the core logged a profile load and the session's perf.log (kept from `state/perf-fallback.log` in the data folder when the game can't write in its folder) ends on `screen splash_transition` for 120 s or more (99 in 100 menu loads take under 82 s), with no addon known to stall the boot on. Two such sessions on the same save, or one of 15 minutes, make it a stalling save, keyed by the SHA-256 of `savegame@profile#NXDSMWW.BWW` from the session's `before-session` snapshot. A save that any session got past the boot screens with, or that the game wrote during the session, never counts. `$DATA/state/stalled-saves.json` keeps what was learned and offered:
+The save is encrypted, so the launcher learns such a save from its sessions. A session stalled on the save when the core logged a profile load and the session's perf.log (kept from `state/perf-fallback.log` in the data folder when the game can't write in its folder) ends on `screen splash_transition` for 120 s or more (99 in 100 menu loads take under 82 s), with no addon known to stall the boot on and no [withdrawn](/using/addons#withdrawn) addon on. Two such sessions on the same save, or one of 15 minutes, make it a stalling save, keyed by the SHA-256 of `savegame@profile#NXDSMWW.BWW` from the session's `before-session` snapshot. A save that any session got past the boot screens with, or that the game wrote during the session, never counts. `$DATA/state/stalled-saves.json` keeps what was learned and offered:
 
 ```json
 {

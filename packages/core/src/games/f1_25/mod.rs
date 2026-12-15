@@ -15,6 +15,7 @@ pub mod row_ids;
 pub mod saves;
 pub mod stdlib;
 pub mod testsuite;
+pub mod tool_assets;
 pub mod tracks;
 pub mod ui;
 
@@ -40,12 +41,19 @@ pub static DEF: GameDef = GameDef {
         Kind::Native,
         Kind::Simplified,
     ],
+    discover: super::Discover {
+        categories: &crate::manifest::Category::ALL,
+        platforms: &crate::manifest::Platform::ALL,
+        code: true,
+    },
     online: true,
     time_trial: true,
+    levels: false,
     detect: &Copies,
     build: Some(&Pipeline),
     loader: Some(&VersionProxy),
     launch: Some(&SteamOrEaApp),
+    addons: None,
 };
 
 /// The copies of F1 25 on this computer (Steam's, the EA app's and folders the player added), in the
@@ -89,7 +97,16 @@ fn store_of(info: &GameInfo, source: Source) -> Option<StoreId> {
 }
 
 pub struct Pipeline;
-impl Build for Pipeline {}
+impl Build for Pipeline {
+    fn lower_manifest(
+        &self,
+        dir: &std::path::Path,
+        m: &mut crate::manifest::AddonManifest,
+    ) -> swofty_addon::Result<()> {
+        stdlib::screens::lower(dir, m)?;
+        stdlib::routes::lower(dir, m)
+    }
+}
 
 pub struct VersionProxy;
 impl Loader for VersionProxy {}

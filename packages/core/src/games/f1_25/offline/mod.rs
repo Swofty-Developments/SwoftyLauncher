@@ -67,47 +67,80 @@ can work. Everything is undone when the game exits.
 We may collect anonymised usage data from your use of the launcher.";
 
 /// The extension release this manager pins.
-pub const EXTENSION_VERSION: &str = "0.3.13";
+pub const EXTENSION_VERSION: &str = "0.4.3";
 /// Where the artifacts are hosted (binaries; source lives in the repository).
 pub const DEFAULT_BASE_URL: &str = "https://swofty-developments.github.io/F1-OfflinePlay";
 pub const SOURCE_URL: &str = "https://github.com/Swofty-Developments/F1-OfflinePlay";
 
-/// Pinned digests for release v0.3.13. Every artifact is checked against its
-/// pin at install time and again at use time.
+/// Pinned digests for release v0.4.3. Every artifact is checked against its
+/// pin at install time and again at use time. The notice files are text that
+/// ships beside the binaries; they are verified like the rest but are never run
+/// or staged into the game folder.
 pub const PINS: &[(&str, &str)] = &[
     (
         "f1op_hook.dll",
-        "290fec68d2728280a9dc1009ca90b030efeb1c5d418cb8a5578a7b92dc8fb619",
+        "0bf2ff1f2dead207c9f476588f59ce7fffa0d58bb06862cee50aef3cef4a9fcf",
     ),
     (
         "f1op_stub.exe",
-        "272092e4492b327bcb814695ebaa85f056f7ac31143d9b54ff8fc16dd6c25d97",
+        "a9db8a4f65647fe0e4ccb2e29c41618b50e1910642959a3007ba484fe1d488cf",
     ),
     (
         "f1op-prelaunch.exe",
-        "a3c0e01c7c044b07b343f6c161de343f30dfb958431ac72026330317993510d3",
+        "aee9a0c5a4a0138ee636cfb1da16b6865264a1009c80355dafc9cfb986deb01d",
     ),
     (
         "f1op-probe.exe",
-        "7d958cfe25303f6be47b2e3c76c9e31b1a8dc12b051f397fedb912ebe827e9da",
+        "8fc844550959372cdc479e5cadfe4c02430439776eee19aa41a432c55b581106",
     ),
     (
         "f1op-prelaunch-linux-x86_64",
-        "6a2bcbc0190f1c14a69590ef117974fa2c4562fe7cda25ab8e733417a12e2271",
+        "74fbdb0688a2b859d29b6038d5dc1edd9ffe29a44b89b3b82180996b3ef9ebef",
     ),
     (
         "f1op-probe-linux-x86_64",
-        "8c5a3353f38ddcb511f3502d7b6ee1032ede344c3a8db74165e46dce2b3cb9b8",
+        "a4ea8338060fa139947dd65c90f95fd0dcb086c85dd1c8bef225d8b7121b7fcb",
+    ),
+    (
+        "LICENSE.txt",
+        "5560fee8e4299e8046d5b043b86c7d6e8c27f756ca9492a46c15cb013cea10d7",
+    ),
+    (
+        "AGENTS.md",
+        "ca5b12421e298d5f268fee56d5931e567b7ace5a6cba4bb9cc0fee835c4034ab",
+    ),
+    (
+        "CLAUDE.md",
+        "5af4092cca6c0d23e49f16633f014fd43458c563659f243686175357fb6eb730",
+    ),
+    (
+        "notices/README.md",
+        "a2e7c4be5f84bd90605218c17ef15e120c5bcc92a9dc0f61e47525aefacb10b9",
+    ),
+    (
+        "notices/AGENTS.md",
+        "ca5b12421e298d5f268fee56d5931e567b7ace5a6cba4bb9cc0fee835c4034ab",
+    ),
+    (
+        "notices/CLAUDE.md",
+        "5af4092cca6c0d23e49f16633f014fd43458c563659f243686175357fb6eb730",
     ),
 ];
 
-/// The artifacts this platform runs or stages.
+/// The files this platform installs: the artifacts it runs or stages, then the
+/// notice files, which install beside them but are never run or staged.
 #[cfg(windows)]
 pub const REQUIRED: &[&str] = &[
     "f1op_hook.dll",
     "f1op_stub.exe",
     "f1op-prelaunch.exe",
     "f1op-probe.exe",
+    "LICENSE.txt",
+    "notices/README.md",
+    "notices/AGENTS.md",
+    "notices/CLAUDE.md",
+    "AGENTS.md",
+    "CLAUDE.md",
 ];
 #[cfg(not(windows))]
 pub const REQUIRED: &[&str] = &[
@@ -115,6 +148,12 @@ pub const REQUIRED: &[&str] = &[
     "f1op_stub.exe",
     "f1op-prelaunch-linux-x86_64",
     "f1op-probe-linux-x86_64",
+    "LICENSE.txt",
+    "notices/README.md",
+    "notices/AGENTS.md",
+    "notices/CLAUDE.md",
+    "AGENTS.md",
+    "CLAUDE.md",
 ];
 
 fn pin(name: &str) -> Option<&'static str> {

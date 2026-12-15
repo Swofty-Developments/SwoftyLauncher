@@ -252,11 +252,16 @@ impl Shell {
                             "Launcher saves could not be used, so F1 25 closed before loading a save",
                         )))
                         .child(
-                            link("steam-once", tr("Play once with your Steam saves"), p).on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    crate::shell::Launching::play_with_steam_saves(this, window, cx)
-                                }),
-                            ),
+                            link(
+                                "steam-once",
+                                super::save_area::play_once_label(
+                                    self.game.install.as_ref().map(|i| i.source),
+                                ),
+                                p,
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                crate::shell::Launching::play_with_steam_saves(this, window, cx)
+                            })),
                         )
                         .child(
                             link("saves-log", tr("Open logs"), p)
@@ -330,9 +335,9 @@ impl Shell {
                 .gap(px(1.))
                 .text_size(px(12.))
                 .text_color(colour)
-                .child(div().min_w_0().truncate().child(line.headline))
+                .child(div().min_w_0().child(line.headline))
                 .when_some(line.reason, |d, reason| {
-                    d.child(div().min_w_0().truncate().text_color(p.text_muted).child(reason))
+                    d.child(div().min_w_0().text_color(p.text_muted).child(reason))
                 })
                 .into_any_element(),
         )

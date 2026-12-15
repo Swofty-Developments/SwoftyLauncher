@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x142767670",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/142767670.c;pat:log-message-method;xref:0x14258fc0a",
-  "notes": "Log '%s: change the session to closed, so it won't be found in matchmaking' with 'leaveMultiplayerSession' only at 0x1427693ce near the end of an 8 KB body that also formats safety-rating strings ('eGood', 'eExcellent', 'lng_invalid'). Only caller 0x14258eca0 at 0x14258fc0a."
+  "evidence": "decomp:re/decomp/142767670.c;xref:0x14258fc0a",
+  "notes": "Bound. Body calls Ne_NetSystemCommon_LeaveSession and Game_GameSessionManager_OnLeavingSession(mgr,0,4), builds session summary (tyre sets via Game_Network_GetTyreSetsString, queue error report) and posts via Ne_Post_BusMessage on g_Game_MessageBus. Raised by engine-re with --force at user request (lane owner review requested)."
  },
  "signature": {
   "id": "game.network_leave_multiplayer_session",

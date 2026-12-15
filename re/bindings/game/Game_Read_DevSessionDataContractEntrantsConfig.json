@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x141127eb0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/141127eb0.c;pat:log-channel--;xref:0x141125f43,0x14112769d",
-  "notes": "Callers 0x141125f43, 0x14112769d (0x141125e80)."
+  "notes": "dev settings keys DevSessionDataContract.Entrants.<kind>_<n>.driver_name/team_name/vehicle_name/driver_customisation_name/driver_helmet/driver_suit/driver_gloves/driver_pose/driver_emote read with Ne_Config_GetString (0x143a44700); a driver_helmet label is looked up in the helmets table and packed into a look via Ent_Pack_DriverCustomisation + Ent_EntrantsSystem add (0x142470900). Dev/QA config path; retail availability unknown."
  },
  "signature": {
   "id": "game.read_dev_session_data_contract_entrants_config",

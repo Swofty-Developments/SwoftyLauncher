@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14476f310",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/14476f310.c;xref:0x144664fb2,0x144667d8c,0x144669d90",
-  "notes": "Same queue pattern with a 0xb0-byte payload (copies a string via 0x1402b5650). Callers: Car_TyreDamage_Update and 3 tyre functions. (5 xref site(s), fb.py callers.)"
+  "evidence": "decomp:re/decomp/14476f310.c;xref:0x144664fb2,0x144667d8c,0x144669d90,0x14470f7f1",
+  "notes": "Not tyre related. If byte this+0x68==0: stores error 0x58 in the thread error slot and returns. Else under CRITICAL_SECTION this+0x98 allocs 0xb0 node from allocator this+0x70 (null: error 0xc), copies arg2: u64@+8, bounded string from +0x20 (cap u64@+0x28) into inline buffer, 0x60 bytes +0x40..+0x9f, byte +0xa0; appends to singly linked list head this+0x58/tail this+0x60; unlocks; SetEvent(this+0x90), maps GetLastError (6->3). Better name: Ne_EventQueue_PostCopySignal (bound record keeps its name)."
  },
  "signature": {
   "id": "car.event_queue_post_tyre_damage_event",

@@ -277,7 +277,7 @@ An effect's `textures` and `passes` are the [post-process passes](./postfx) cont
 ]
 ```
 
-- A pass has `name`, `shader`, `entry`, `raw`, `threads`, `inputs`, `output`, `when` and `budget_ms`, as in [post-process passes](./postfx#passes).
+- A pass has `name`, `shader`, `entry`, `raw`, `threads`, `inputs`, `output`, `when` and `budget_ms`, plus the opt-in `requires_data` gate, as in [post-process passes](./postfx#passes).
 - `inputs` names the effect's textures, and also `original` (the picture before any pass this frame) and `previous` (the last frame's picture after every pass). Read them with `input(i, uv)` by their place in the list.
 - No `output` writes the picture. A pass that writes a texture is sized by it.
 - A `persistent` texture keeps its contents from frame to frame. The ambient light effect stores its eye adaptation in one.
@@ -508,7 +508,7 @@ car.wetness         number   0-1 water under the car's wheels: the wettest of th
 session.wetness     number   0 dry to 1 soaked: how wet the track is
 
 not read in game yet (works in the Preview)
-view.camera         name     cockpit tcam tcam_offset chase_near chase_far other trackside reverse_pod
+view.camera         name     cockpit tcam tcam_offset chase_near chase_far other trackside reverse_pod nose nose_alt wing
 car.impact          event    collision g
 car.damage          event    part damage increase, 0-1
 car.in_pit_lane     yes/no

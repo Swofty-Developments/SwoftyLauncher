@@ -1,6 +1,6 @@
 ---
 title: Updating
-description: Update Swofty Launcher for F1 25 from the update bar or the command line, and keep Simplified for Swofty, addons and mods up to date.
+description: Update Swofty Launcher from the update bar or the command line, and keep Simplified for Swofty, addons and mods up to date.
 ---
 
 # Updating
@@ -12,7 +12,7 @@ The launcher keeps itself and Simplified for Swofty, the addon behind the **Mods
 The launcher checks for a new launcher release and a new Simplified for Swofty release when it opens, then every minute while it's open. When either is available, **Play** becomes **Update**. The button names what will update, and the line next to it shows the versions and a link to the release notes.
 
 1. Close F1 25. While the game runs, you'll keep the **Stop** button; **Update** appears once the game exits.
-2. Select **Update**. It installs the launcher first, then Simplified for Swofty, and shows the progress on the button. The launcher downloads from cdn.swofty.net, and from GitHub when cdn.swofty.net is unreachable or has no usable release listing. Each launcher download is checked against the SHA-256 its release lists. The launcher update replaces `bin/`, `loader/` and, on Linux, `share/`, and removes the `addons/` folder that launchers before 1.4.0 carried.
+2. Select **Update**. It installs the launcher first, then Simplified for Swofty, and shows the progress on the button. The launcher downloads from cdn.swofty.net, and from GitHub when cdn.swofty.net is unreachable or has no usable release listing. Each launcher download is checked against the SHA-256 its release lists. The launcher update writes the new files through to disk, then replaces `bin/`, `loader/` and, on Linux, `share/`, and removes the `addons/` folder that launchers before 1.4.0 carried.
 3. The launcher restarts on its own when the update finishes, including when only Simplified for Swofty updated. It restarts once, into the new launcher, when both updated.
 
 A download that the connection breaks off resumes from where it stopped. When it keeps breaking, the error says to turn off antivirus HTTPS or web scanning and any VPN or proxy, or to try another network; see [If a download fails](/using/addon-browser#if-a-download-fails).
@@ -63,6 +63,8 @@ The launcher compares your installed addons with the [Addon Browser](/using/addo
 **Update addons** covers every installed addon that the Addon Browser has a newer version of, including an addon you installed from a file. A mod or track you imported keeps its own files even when an Addon Browser addon has the same id; its row on the **Addons** page shows **Kept separate**.
 
 To keep the versions you have, select **Skip this version** (**Skip these versions**) on the line next to **Update addons**. **Play** comes back, and the next version of each addon is offered again. A skipped version installs from the addon's Addon Browser page.
+
+In F1 Manager 2024, **Update addons** replaces **Play** while an enabled addon has a compatible update. Install these updates before playing your profile or creating a multiplayer career. An established multiplayer room uses the versions the host set for that room.
 
 1. Close F1 25. **Update addons** appears once the game exits.
 2. Select **Update addons**. Each update joins the [Downloads queue](/using/addon-browser#downloads), is checked against its SHA-256, and replaces the installed version. Its switch and settings stay as they were in every profile.

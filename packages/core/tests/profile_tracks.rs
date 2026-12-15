@@ -229,3 +229,101 @@ fn a_track_nationality_the_game_has_no_row_for_becomes_default() {
         "{warnings:?}"
     );
 }
+
+#[test]
+fn manifest_names_point_every_cloned_row_at_the_tracks_own_keys() {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let Some(dir) = game_dir() else {
+        eprintln!("F1_25_DIR is not set; skipping");
+        return;
+    };
+    let json = serde_json::json!({
+        "track_code": "testring",
+        "track_name": "Test Ring",
+        "erp": "testring.erp",
+        "activation": {
+            "copy_from_track": "melbourne",
+            "overrides": [{ "path": "TrackNameData_0.title", "value": "lng_track_jpn_gp_title_short" }],
+        },
+        "names": { "title": { "eng": "Test Ring", "ger": "Testring" }, "gp_long_name": "Test Ring Grand Prix" },
+    });
+    let pkg = TrackPackage::parse(&serde_json::to_vec(&json).unwrap()).unwrap();
+    let mut db = Gvdb::parse(&std::fs::read(dir.join(GVDB)).unwrap()).unwrap();
+    let reg = Registry::builtin();
+    let report = activate(
+        &mut db,
+        &pkg,
+        &reg,
+        Some(&TrackHost::Natural),
+        &std::collections::BTreeSet::new(),
+    )
+    .unwrap();
+    assert!(
+        report.warnings.iter().all(|w| !w.contains("TrackNameData")),
+        "{:?}",
+        report.warnings
+    );
+    let mut named = BTreeSet::new();
+    let mut donor_blocks = BTreeSet::new();
+    let mut donor_rows = 0;
+    let mut inherited = BTreeMap::new();
+    for set in (0..).map(|i| format!("track_data.game_setup.TrackDataSet_{i}")) {
+        let Some(n) = db.get_text(&format!("{set}._TrackData_instancecount_")) else {
+            break;
+        };
+        let label = db.get_text(&format!("{set}._metadata_")).unwrap();
+        for r in (0..n.parse::<usize>().unwrap()).map(|j| format!("{set}.TrackData_{j}")) {
+            let name = |f: &str| db.get_text(&format!("{r}.TrackNameData_0.{f}"));
+            let has_names = || {
+                db.get_text(&format!("{r}._TrackNameData_instancecount_"))
+                    .is_some_and(|n| n != "0")
+            };
+            match db.get_text(&format!("{r}._metadata_")).as_deref() {
+                Some("testring") if !has_names() => {
+                    // Season and sprint rows can inherit the entire block, e.g. f2_2026 -> f2.
+                    assert!(
+                        name("title").is_none() && name("gp_long_name").is_none(),
+                        "{label}"
+                    );
+                    let parent = db.get_text(&format!("{set}.parent_data_set")).unwrap();
+                    inherited.insert(label.clone(), parent);
+                }
+                Some("testring") => {
+                    named.insert(label.clone());
+                    assert_eq!(name("title").as_deref(), Some("lng_swofty_track_testring_title"));
+                    assert_eq!(
+                        name("gp_long_name").as_deref(),
+                        Some("lng_swofty_track_testring_gp_long_name")
+                    );
+                }
+                Some("melbourne") => {
+                    donor_rows += 1;
+                    if has_names() {
+                        donor_blocks.insert(label.clone());
+                    }
+                    for field in ["title", "gp_long_name"] {
+                        assert!(!name(field).unwrap_or_default().starts_with("lng_swofty_"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(!named.is_empty(), "no cloned testring names");
+    assert_eq!(
+        named.len() + inherited.len(),
+        donor_rows,
+        "missing cloned data set"
+    );
+    assert_eq!(
+        named, donor_blocks,
+        "activation changed which data sets own names"
+    );
+    for label in inherited.keys() {
+        let resolved = std::iter::successors(Some(label), |s| inherited.get(*s))
+            .take(inherited.len() + 1)
+            .any(|s| named.contains(s));
+        assert!(resolved, "{label} has no parent with the track's own names");
+    }
+}

@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x144650b00",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/144650b00.c",
-  "notes": "the object at car+0x5e0: damage meshes at +0x58 (stride 0x60; name object at +0, u16 current +0x58 / max +0x5a) for rearwing_*, sidepod_*, sidewing_*, wing_mirror_*, bargeboard_*, floor_damage_*, camera_wing, topcanopy_bm, diffuser_bm; also loads the 'rearwing' collision hull."
+  "evidence": "decomp:re/decomp/144650b00.c;xref:0x145bf8a30",
+  "notes": "Vtable cell 0x145bf8a30. Registers callback 0x1446512c0 on two sources, then (if param_2==0 and vector +0x58 empty) walks 0x60-byte entries at +0x30..+0x38, looks each name up in hash at obj+8 -> +0x5b0 and for entries with type==2 appends a 0x60-byte record with an AABB built from child 0x40-byte items; names starting with rearwing are also pushed to vector +0x78. Finally looks up RearWing and stores its +0x98 at +0x48. Better name: Car_Unk_144650b00 (bound record keeps its name)."
  },
  "signature": {
   "id": "car.damage_meshes_init",

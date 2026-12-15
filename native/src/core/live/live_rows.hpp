@@ -102,6 +102,18 @@ inline constexpr bool F_TYRE_WEAR = LIVE_HAS(CarWheel, wear) && LIVE_HAS(Vehicle
 inline constexpr bool F_TYRE_AGE = LIVE_HAS(TyreStint, compound) && LIVE_HAS(TyreStint, set_index) &&
                                    LIVE_HAS(TyreStint, end_lap) && LIVE_SIZED(TyreStint, layout::tyres::set_stride);
 
+inline constexpr bool F_SESSION_CLOCK = LIVE_HAS(RedFlagSystem, participants) && LIVE_HAS(RedFlagSystem, session_clock) &&
+                                        LIVE_HAS(ParticipantsComponent, ruleset) && LIVE_HAS(SessionRuleset, clock) &&
+                                        LIVE_HAS(SessionRuleset, time_limit_a) && LIVE_HAS(SessionRuleset, time_limit_b) &&
+                                        LIVE_HAS(SessionClock, elapsed) && LIVE_HAS(SessionClock, running);
+inline constexpr bool F_RACE_LAPS = F_SESSION_CLOCK && LIVE_HAS(SessionRuleset, total_laps);
+inline constexpr bool F_MFD = LIVE_HAS(GameMfdSystem, instances_begin) && LIVE_HAS(GameMfdSystem, instances_end) &&
+                              LIVE_HAS(MfdInstance, groups_begin) && LIVE_HAS(MfdInstance, groups_end) &&
+                              LIVE_HAS(MfdInstance, name) && LIVE_HAS(MfdName, hash) && LIVE_HAS(MfdGroup, open_ref) &&
+                              LIVE_HAS(MfdGroup, panel) && LIVE_HAS(MfdPanel, index);
+inline constexpr bool F_SUGGESTED_GEAR = LIVE_HAS(DifficultySystem, profile) && LIVE_HAS(AssistProfile, gearbox_assist) &&
+                                         LIVE_HAS(VehicleHelperSystem, expected_gear) && LIVE_HAS(ExpectedGear, gear_index);
+
 inline constexpr Row ROWS[G_COUNT] = {
     {G_CAR_SYSTEMS, F_CAR_SYSTEMS, true,
      "CarLiveInputs, CarChassisLive, CarBodyActor/State, CarSteeringLive, CarEngine and CarGearBox fields"},
@@ -140,6 +152,13 @@ inline constexpr Row ROWS[G_COUNT] = {
     {G_TYRE_WEAR, F_TYRE_WEAR && F_TYRES && F_REGISTRY, true, "CarWheel.wear, VehicleTyreComponent.physics and the tyres rows"},
     {G_TYRE_AGE, F_TYRE_AGE && F_TYRES && F_LAP_TIMES &&F_REGISTRY, true,
      "TyreStint fields and size, the tyres rows and the lap times rows"},
+    {G_SESSION_CLOCK, F_SESSION_CLOCK &&F_REGISTRY, true,
+     "RedFlagSystem.participants and session_clock, ParticipantsComponent.ruleset, SessionRuleset time limit and clock, "
+     "SessionClock.elapsed and running"},
+    {G_RACE_LAPS, F_RACE_LAPS &&F_REGISTRY, true, "the session clock rows and the ruleset's total laps"},
+    {G_MFD, F_MFD &&F_REGISTRY, true, "GameMfdSystem, MfdInstance, MfdName, MfdGroup and MfdPanel fields"},
+    {G_SUGGESTED_GEAR, F_SUGGESTED_GEAR &&F_REGISTRY, true,
+     "DifficultySystem.profile, AssistProfile.gearbox_assist, VehicleHelperSystem.expected_gear and ExpectedGear.gear_index"},
 };
 
 // Values the live state does not read yet on any build: their have bits stay clear and the core logs
@@ -147,13 +166,10 @@ inline constexpr Row ROWS[G_COUNT] = {
 struct Unread {
     const char *name;
     const char *needs;
+    const char *udp = nullptr;
 };
 
 inline constexpr Unread UNREAD[] = {
-    {"session time left",
-     "a session clock row read without a call (Sess_RaceRuleset_GetTimeRemaining interpolates RaceRuleset +0x2f0 from the "
-     "game timer)"},
-    {"total laps", "the race lap count: RaceRuleset +0x358 with the ruleset class proven on each session type"},
     {"setup values", "the car setup record rows; CarOps gives several setup values"},
 };
 
@@ -191,6 +207,10 @@ inline constexpr Needs NEEDS[] = {
     {G_LAP_TIMES, {&Sites::game_manager, &Sites::key_lap_times}},
     {G_TYRE_WEAR, {&Sites::game_manager, &Sites::key_tyres}},
     {G_TYRE_AGE, {&Sites::game_manager, &Sites::key_tyres, &Sites::key_lap_times}},
+    {G_SESSION_CLOCK, {&Sites::game_manager, &Sites::key_red_flag}},
+    {G_RACE_LAPS, {&Sites::game_manager, &Sites::key_red_flag, &Sites::vt_race_ruleset}},
+    {G_MFD, {&Sites::game_manager, &Sites::key_mfd}},
+    {G_SUGGESTED_GEAR, {&Sites::game_manager, &Sites::key_difficulty, &Sites::key_session_component, &Sites::vt_expected_gear}},
 };
 
 constexpr uint32_t bit(Group g) { return 1u << g; }
@@ -210,18 +230,39 @@ struct BuildProof {
 
 inline constexpr uint32_t ALL_GROUPS = (1u << G_COUNT) - 1;
 
-// Groups whose layouts were compared on the KB build and Steam 26566308 only (re/research/live-steam-26566308.md).
+// Groups whose layouts were compared on the KB build, Steam 26566308 (re/research/live-steam-26566308.md) and EA 1.0.145
+// (re/research/ea-1-0-145.md), and not on the older EA App build.
 inline constexpr uint32_t STEAM_ONLY_GROUPS = bit(G_GRID) | bit(G_LAP_TIMES) | bit(G_TYRE_WEAR) | bit(G_TYRE_AGE);
 
-inline constexpr BuildProof KB_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::kb)->pe_timestamp, "Steam",
-                                        ALL_GROUPS, layout::progress::from_manager};
+// The ruleset, its clock and the red flag system's links to them were read in game on Steam 26566308 (re/research/live-steam-26566308.md)
+// and compared with UDP on practice, qualifying and race; no other build has had that read.
+inline constexpr uint32_t CLOCK_GROUPS = bit(G_SESSION_CLOCK) | bit(G_RACE_LAPS);
+
+// The MFD panel and suggested gear reads mirror the UDP Car Telemetry builder, which is the same code on the KB build,
+// Steam 26566308, EA 1.0.145 and the older EA build (the EA ones from their decrypted dumps), so every build lists them
+// and carries their field proof. That proof and the agree rows of their three sites are the owner's waiver of
+// 2026-12-08 over static RE alone, not an independent review or an in-game read; the live state drops a memory value
+// for UDP once the two disagree while UDP is live (udp::HudGuard).
+inline constexpr uint32_t HUD_INPUT_GROUPS = bit(G_MFD) | bit(G_SUGGESTED_GEAR);
+
+inline constexpr BuildProof KB_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::kb)->pe_timestamp,
+                                        "Steam",
+                                        ALL_GROUPS & ~CLOCK_GROUPS,
+                                        layout::progress::from_manager,
+                                        layout::ers::mode,
+                                        HUD_INPUT_GROUPS};
 
 // Driver names read the EntrantsSystem driver tables and VehicleHelperSystem participants, which have not been compared
 // against the EA build's layout yet; the rendered badge path reads a SessionEntrantView field that has not been either.
-inline constexpr uint32_t EA_GROUPS = ALL_GROUPS & ~(bit(G_DRIVER_NAMES) | bit(G_BADGE_RENDER) | STEAM_ONLY_GROUPS);
+inline constexpr uint32_t EA_GROUPS =
+    ALL_GROUPS & ~(bit(G_DRIVER_NAMES) | bit(G_BADGE_RENDER) | STEAM_ONLY_GROUPS | CLOCK_GROUPS);
 
-inline constexpr BuildProof EA_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::ea)->pe_timestamp, "EA",
-                                        EA_GROUPS, runtime::game_manager::tail_field(layout::progress::from_manager, "ea")};
+inline constexpr BuildProof EA_BUILD = {runtime::build_proof::known(runtime::build_proof::Build::ea)->pe_timestamp,
+                                        "EA",
+                                        EA_GROUPS,
+                                        runtime::game_manager::tail_field(layout::progress::from_manager, "ea"),
+                                        layout::ers::mode,
+                                        HUD_INPUT_GROUPS};
 
 // Steam 26566308 (1.0.145.2472): existing Live State layouts checked against this executable.
 // See re/research/live-steam-26566308.md for the build identity and instruction evidence.
@@ -234,18 +275,19 @@ inline constexpr BuildProof STEAM_26566308_BUILD = {
     STEAM_26566308_GROUPS,
     layout::progress::from_manager,
     runtime::car_layout::ers_mode(runtime::build_proof::Build::steam_1_0_145),
-    bit(G_DRIVER_NAMES)};
+    bit(G_DRIVER_NAMES) | CLOCK_GROUPS | HUD_INPUT_GROUPS};
 
 // EA App 1.0.145: the Live State fields compare equal with the KB build's (re/tools/layoutcmp.py) except the game
 // manager's tail, 0x30 lower as on the EA App KB build (progress +0x2a0), and the ERS mode, moved as on Steam 1.0.145.
+// The grid, lap times, tyre wear and tyre age fields are the KB's at the same instructions.
 // The driver name getter is the KB's instruction for instruction (re/research/ea-1-0-145.md).
 inline constexpr BuildProof EA_1_0_145_BUILD = {
     runtime::build_proof::known(runtime::build_proof::Build::ea_1_0_145)->pe_timestamp,
     "EA 1.0.145",
-    ALL_GROUPS & ~STEAM_ONLY_GROUPS,
+    ALL_GROUPS & ~CLOCK_GROUPS,
     runtime::game_manager::tail_field(layout::progress::from_manager, "ea"),
     runtime::car_layout::ers_mode(runtime::build_proof::Build::ea_1_0_145),
-    bit(G_DRIVER_NAMES)};
+    bit(G_DRIVER_NAMES) | HUD_INPUT_GROUPS};
 
 inline constexpr const BuildProof *PROVEN_BUILDS[] = {&KB_BUILD, &EA_BUILD, &STEAM_26566308_BUILD, &EA_1_0_145_BUILD};
 

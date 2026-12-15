@@ -7,7 +7,7 @@ use swofty_formats::gvdb::{Gvdb, Record};
 use swofty_formats::hash::fnv1a64;
 
 use super::refs::{GAME_MODES, MissingFix, MissingTrack};
-use super::schedule::{OptionTrack, SORTED_ORDER};
+use super::schedule::{OptionTrack, SORTED_ORDER, round_track_codes};
 use super::*;
 use crate::content::track_package::TrackPackage;
 use crate::store::Store;
@@ -20,6 +20,7 @@ mod profile;
 mod records;
 mod refs;
 mod schedule;
+mod video;
 
 const STOCK_WITH_DATA: [&str; 36] = [
     "melbourne",
@@ -106,8 +107,10 @@ fn build_track(addon: &str, code: &str, base: &str) -> BuildTrack {
             ..Default::default()
         },
         ers: Default::default(),
+        names: Default::default(),
         copy_directories: Vec::new(),
         ui: None,
+        career_only: false,
         extra: Default::default(),
     };
     let origin = Origin {

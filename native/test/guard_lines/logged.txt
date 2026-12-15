@@ -21,6 +21,13 @@
 [log ai/ai_line_set_guard.cpp]
 [ai] vehicle slot %u has no AI line or tables of its own (its name is in none of the AI maps); %u of its pointers borrow another car's, %u have no donor, %u earlier cars backfilled; brake line settings %s%s
 
+[log ai/ai_marker_cap_guard.cpp]
+[ai] marker cap: an AI lane has %u markers on one channel, more than the game's 256 (side %u, brake %u, corner end %u, corner start %u, ch4 %u, retire %u, width class %u); core compiled its tables (%llu bytes, %u channels dropped)%s
+
+[log ai/ai_vehicle_slots_guard.cpp]
+[ai] vehicle slot %u (register id 0x%02x) %s; left to the game
+[ai] vehicle slot %u is past the game's 30 names: %s, recordable id 0x%02x, teardown id %s%s
+
 [log career/activity_resume_guard.cpp]
 [career] activity resume: the championship has no race length fields (its track is not in the game mode's track list); the report keeps the default
 [career] activity resume guard: %s: the hook failed: %s
@@ -35,6 +42,22 @@
 [career] calendar track guard: the kept rounds could not be read; the calendar is left as it is
 [career] calendar: %zu of %zu round(s) kept; the season runs without the %zu round(s) on tracks the game has no track data for
 [career] calendar track guard off: %s is not found on this build
+
+[log career/driver_head_miss_guard.cpp]
+[drivers] %s
+[drivers] head guard off (SWOFTY_DRIVER_HEAD_GUARD=%s)
+[drivers] head guard off: the lookup site is not readable
+[drivers] head guard off: the lookup functions are not where they were proven to be
+[drivers] head guard: the hook failed: %s
+[drivers] head guard armed: a driver row whose head has no driver head row wears the stand-in head instead of faulting
+
+[log career/myteam_partrates_guard.cpp]
+[myteam] %s
+[myteam] %s
+[myteam] part rates guard off (SWOFTY_MYTEAM_PARTRATES_GUARD=%s)
+[myteam] part rates guard off: the function's exit is not where it was proven to be (0x%llx)
+[myteam] part rates guard: the hook failed: %s
+[myteam] part rates guard armed: a new My Team career whose local player has no part-rate record skips the player's whole part-rate pass instead of faulting
 
 [log career/myteam_vehicle_guard.cpp]
 [myteam] save: My Team vehicle base %llu (stat id %u) uses vehicle '%s' from %s (%s), which is not in the game data (no entrants.vehicles row; the addon is off or gone); the base is skipped and the rest of the career loads. Turn %s back on, or if it is on, add that engine back in its settings, to bring this car back%s
@@ -75,6 +98,7 @@
 [career] resume screen: probe: card 0 slot id %llu rewritten to %llu; calling PressSlot (base+0x%llx) on vm %p
 [career] resume screen: probe: PressSlot returned; pending action vm+0x1368 = %u (2 means the career loads when the screen finishes its transition out)
 [career] resume screen: row %zu: not pressed: %s
+[career] resume screen: row %zu: not pressed: %s. No save cards, taking Back
 [career] resume screen: row %zu: not pressed: %s; the continue screen stays open and says to pick the career on it
 [career] resume screen: row %zu: calling PressSlot (base+0x%llx) on the %s continue screen, wizard data group %s
 [career] resume screen: row %zu: PressSlot returned; pending action vm+0x1368 = %u (2 means the career loads when the screen finishes its transition out)
@@ -96,6 +120,8 @@
 [career] resume screen: armed; Resume Career opens the list screen when the content select hooks are live
 [career] resume screen: not armed (the gate or the direct load is not available on this build)
 [career] resume gate %s; a career that needs add-ons this profile lacks asks before it loads (%s)
+[career] resume screen: row %zu: no running career wizard state to set the data group on; the continue screen opens with the group its last tile left
+[career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s (suffix %s); the screen's save lookup reads it
 
 [log career/rnd_suppliers_guard.cpp]
 [rnd] %s, vehicle %u (engine %s): %d team + %d supplier rows pass %d per tree (%d tree(s) of 384); each tree keeps %d rows with suppliers %s; left out of this team's trees: %s
@@ -135,6 +161,14 @@
 [guard] weekends: track id %u has no record (%s, record 0x%llx, node 0x%llx, %llu tracks); the round shows no track
 [career] weekends track guard off: site_Career_WeekendsTrackRecordLoad is not resolved in this build
 
+[log career/team_move_sort_guard.cpp]
+[career] %s
+[career] team-move sort guard off (SWOFTY_TEAM_MOVE_SORT_GUARD=%s)
+[career] team-move sort guard off: the comparator is not found on this build
+[career] team-move sort guard: the first hook failed: %s
+[career] team-move sort guard: the hook failed: %s
+[career] team-move sort guard armed: a team with no ranking entry sorts last in the AI team-move simulation instead of throwing
+
 [log career/teamhq_track_guard.cpp]
 [career] teamhq: track %u has no track data; the event shows no track
 [career] teamhq: advance view model track %u has no track data; the event shows no track
@@ -153,12 +187,34 @@
 [log cars/ers_newlap.cpp]
 [ers] vehicle_newlap for vehicle %u: participant %lld of %lld has no vehicle (entry 0x%llx, vehicle 0x%llx); skipped%s
 
+[log cars/terminal_damage.cpp]
+[damage] terminal damage: the game holds %llu records, so vehicle %u's goes to the system's extension, which the game reads (#%d)%s
+[damage] terminal damage: the game holds %llu records, so the core keeps vehicle %u's (#%d)%s
+[damage] terminal damage: the game holds %llu records and vehicle %u is %s, so it gets none (#%d)%s
+[damage] terminal damage: vehicle %u is terminally damaged and its message is not posted, as the game's subscribers hold 27 vehicles (logged once per car)
+[damage] check on (%s): the terminal damage ports also work out every car below the records' capacity and compare it with the game's code
+[damage] check: %llu AI pit states and %llu repair queues compared, %llu differ
+[damage] terminal damage: vehicle %u's AI pit state has no pit status past the game's 27, so its record does not reach the AI's front wing change (#%d)%s
+[damage] terminal damage: vehicle %u's record is in the extension, so its AI pit state takes front wing level %d: change %u (#%d)%s
+[damage] check: vehicle %u's AI pit state: the game's front wing change is %u, the core's %u (type %u, level %d) (#%d)%s
+[damage] terminal damage: vehicle %u is past the VehicleSystem's cars, so the game queues no damage repairs for it (#%d)%s
+[damage] terminal damage: vehicle %u's record is in the extension, so the core queues its repairs %s (#%d)%s
+[damage] check: vehicle %u's repairs: the game queued %s, the core %s (#%d)%s
+[damage] terminal damage: the vehicle table or CarLive's is_ai is not proven or does not resolve on this build, so no vehicle past the game's 27 records gets one
+
+[log cars/tow_pass.cpp]
+[tow] slipstream pass: %u cars, more than the game's pass holds (%u): the core runs it
+[tow] check: step %llu, car %u of %u differs (fields 0x%x): game factor %08x time %08x gap %08x leader %u, core %08x %08x %08x %u
+[tow] check: %llu steps compared (%llu cars, %llu pairs pulled, %llu cars towed), %llu cars differ
+[tow] check on (%s): the core's pass runs beside the game's up to %u cars and the two are compared
+
 [log cars/tyre_curve_guard.cpp]
 [car] a tyre curve lookup got a key that is not a number, so it uses the curve's first point%s
 
 [log cars/tyre_slots.cpp]
 [tyres] slot guard (%s): vehicle %u's fitted option %u has no usable slot in its class's table (count %llu, options %s); refit skipped%s
 [tyres] slot guard (%s): vehicle %u's fitted option %u has no usable slot in its class's table (count %llu, options %s); slot %d %s with the compounds of option %u's slot%s
+[tyres] slot guard (pit compound change): vehicle %u's fitted option %u has no usable model; visibility update skipped%s
 
 [log engine/anim_clip_time_guard.cpp]
 [anim] an animation clip got a time that is not a finite number, so it shows the clip's first frame%s
@@ -180,6 +236,14 @@
 %s
 %s
 
+[log engine/param_studio_slots_guard.cpp]
+[vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
+
+[log engine/phys_nonfinite_guard.cpp]
+%s
+%s
+[phys] non-finite log: g_Sess_VehicleTable or g_Sess_VehicleCount does not resolve on this build, so its lines do not name the car a body belongs to
+
 [log engine/placed_record.cpp]
 [gfx] placed records: heap %u reached %d of %d this frame (buffer '%s', flags 0x%llx, %llu bytes)
 [gfx] %s
@@ -195,6 +259,7 @@
 [core] boot watchdog grace declined: the frame tick was silent %u ms and no flow is in Entering (limit %llu ms) or Updating (limit %llu ms)
 [core] boot watchdog grace: the flow table stayed busy for %d ms, reading the lock-free snapshot
 [core] boot watchdog grace: the frame tick has been silent %u ms with flow "%s" in %s; the game's watchdog kill is held (up to %u ms)
+[core] boot watchdog grace: %s; the game's watchdog kill is held for %llu ms from now
 
 [log frontend/fe_tile_guard.cpp]
 [fe] tiles: entrant list %s is not in the game data; its tile is left without a list%s
@@ -268,12 +333,17 @@
 [garage] slots: a team at position %llu of the team order has no garage, the world has %llu; teams past the garage count get no garage slot, their cars still race
 
 [log garage/pit_box.cpp]
+[pit] box 13: the pit lane resolves box 12 from PitBox13's placement instead of the safety car's spot
 [pit] guard: a car in the garage has pit box %d, which has no spline slot; it is not aligned%s
 [pit] race tyre change rule off (SWOFTY_RACE_TYRE_RULE=%s)
 [pit] race tyre change rule off: this build does not resolve %s
+[pit] box 13 redirect off (SWOFTY_PIT_BOX_13=%s)
+[pit] box 13 redirect off: this build does not resolve %s and %s
 [pit] box guard off (SWOFTY_PIT_BOX_GUARD=%s)
 [pit] box guard off: needs %s and %s, which this build does not resolve
 [pit] race tyre change rule %s
+[pit] census sources %s
+[pit] box 13 redirect %s
 [pit] box guard %s
 
 [log garage/pit_garage_state.cpp]
@@ -330,7 +400,11 @@
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
 
 [log session/session_enter.cpp]
+[equal-perf] vehicle slot %u (AI hash %llx) takes the AI record of slot 0's car (%llx): Equal Performance is on (session type %d)%s
+[equal-perf] Equal Performance is on (session type %d): every slot takes slot 0's AI record (%llx)
 [session] name hash decision took %llu us (memo %d hits, %d misses)
+[session] AI record: vehicle slot %u (hash %llx) borrows %llx
+[session] AI record: vehicle slot %u (hash %llx) %s
 [session] vehicle slot %u (hash %llx) is in no AI asset group; using %llx for its AI record%s
 
 [log session/team_slots.cpp]
@@ -341,6 +415,10 @@
 
 [log session/thrustmaster_lcd.cpp]
 [tmlcd] a sector entrant has no record, so the wheel LCD keeps its last team name%s
+
+[log tracks/collision_pool_guard.cpp]
+%s%s
+%s
 
 [log tracks/gp_weekend_track_guard.cpp]
 [gp] %s
@@ -365,7 +443,34 @@
 [saves] custom_track_list count lines %s
 
 [log tracks/track_select.cpp]
+[tracks] track data lookup guard: %s%s
 %s
 [tracks] track select guard off (SWOFTY_TRACK_GUARD=%s)
+[tracks] track data lookup guard off (SWOFTY_TRACK_LOOKUP_GUARD=%s)
+[tracks] track tabs off (%s=%s)
+[tracks] track tabs off: needs %s, which this build does not resolve
+[tracks] grand prix track tabs off: needs %s, which this build does not resolve
 [tracks] track select guard off: needs %s, which this build does not resolve
+[tracks] track data lookup guard off: needs %s, which this build does not resolve
+[tracks] track select guard off: needs %s, which this build does not resolve
+[tracks] track data lookup guard %s
+[tracks] track tabs %s
+[tracks] grand prix track tabs %s
 [tracks] track select guard %s
+
+[log tracks/trackinfo_count_guard.cpp]
+[trackinfo] the track info wheel samples take the first %u of the vehicle table's %u cars; the other %u get none%s
+
+[log tracks/trackinfo_tiles_guard.cpp]
+[trackinfo] height tiles: the game asked for a block of 0x%llx bytes, not 0x%llx; left as it is%s
+[trackinfo] height tiles: the block of %u tiles did not allocate (heap TRACK_INFO_HEIGHT); lower %s%s
+%s%s
+[trackinfo] height tiles: this TrackInformationSystem's block was not made with the guard's size, so it holds the game's %u tiles while the run-time limit is %u; restart the game%s
+%s%s
+[trackinfo] height tiles off: %s is not set (on, or a number of tiles above 100, turns it on) and %s has no %s
+[trackinfo] height tiles: %s is not set; %s asks for %s tiles (a track in this profile needs more than the game's %u)
+%s
+
+[log session/humans_first_guard.cpp]
+[cap] humans first: this session is a %s room, so its %zu cars keep the game's order and a human may get a vehicle id past %zu%s
+[cap] humans first: %zu cars, %zu of %zu humans moved to the front of the participant order (position old->new, the vehicle id when every entry before it resolves): %s%s

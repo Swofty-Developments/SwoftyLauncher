@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14379fe50",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
-  "evidence": "decomp:re/decomp/14379fe50.c;pat:log-channel--;xref:0x145872320",
-  "notes": "Streamed install VM update with streamed_install.* properties and two environment_package texture paths."
+  "evidence": "decomp:re/decomp/14379fe50.c;xref:0x1593096d4",
+  "notes": "Bound name fits: allocates 0xe0 group objects, adds chunks via Game_StreamedInstall_FindAndAddChunk / AddChunkItem / AddChunkForVehicle / BuildPrefixedPath / PublishProgress and VM nodes (Vm_GetOrCreate_ChildNode); reads install config entries into streamed_install nodes. Raised by engine-re with --force at user request (lane owner review requested)."
  },
  "signature": {
   "id": "game.read_streamed_install_config_2",

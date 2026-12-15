@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -12,10 +13,12 @@
 
 #include <swofty/mixin.hpp>
 
+#include "core/apply/content/vehicle_override.hpp"
 #include "core/career/career_saves_logic.hpp"
 #include "core/hooks/core_events.hpp"
 #include "core/hooks/hooks.hpp"
 #include "core/registry/table.hpp"
+#include "core/runtime/os_error_logic.hpp"
 
 // Career saves (since 1.7.0): the career index and the per-career addon data.
 //
@@ -27,9 +30,11 @@
 // The list follows the game's save slots: at the end of a good profile load, from every mode's slot manager
 // (Game_SaveSlotManager_Deserialise), and after each good profile save, from the same managers (save_splice.cpp
 // keeps them). A slot the list did not hold is added; a career whose slot is gone is "deleted" when this session
-// listed it before and "missing" when it did not. career.loaded makes or refreshes the loaded career's record
-// (taking over the record the slot list made for it), before each profile save career.saving refreshes it, and
-// career.saved stamps last_saved. career.missing fires when a list newly marks careers missing.
+// listed it before and "missing" when it did not. A career's load names it before any career.loaded handler runs
+// (saves::current, taking over the record the slot list made for it), the core's career.loaded handler makes or
+// refreshes its record, before each profile save career.saving refreshes it, and
+// career.saved stamps last_saved. career.missing fires when a list newly marks careers missing. An online career's
+// record (online_career_logic.hpp) is not a save slot's: the slot lists leave it alone, and a joiner never writes its data.
 
 namespace {
 
@@ -41,6 +46,7 @@ using swofty::json::Value;
 std::mutex mu;
 cs::Index index_;
 bool index_read = false;
+bool listening = false;
 std::string current_id;
 std::set<std::string> present;
 std::vector<cs::SlotRead> listed_slots;
@@ -105,12 +111,21 @@ void read_index_locked()
     }
 }
 
+void log_write_failure(const std::string &rel, const std::string &reason)
+{
+    swofty::log("[saves] could not write %s%s", rel.c_str(), runtime::os_error::suffix(reason).c_str());
+    std::string space = runtime::os_error::first_free_space_line(std::filesystem::path(path_of("careers")));
+    if (!space.empty())
+        swofty::log("[saves] %s", space.c_str());
+}
+
 bool flush_locked()
 {
     read_index_locked();
+    runtime::os_error::last_write().clear();
     if (!put("careers/index.json", index_.to_json())) {
         if (last_error.empty())
-            swofty::log("[saves] could not write careers/index.json");
+            log_write_failure("careers/index.json", runtime::os_error::last_write());
         last_error = "write";
         return false;
     }
@@ -127,7 +142,8 @@ std::string owner_of(const std::string &data_group)
         reg::Store &st = reg::store();
         for (auto &id : st.list("career.mode", "")) {
             reg::Record r = st.get("career.mode", id);
-            if (r.status == reg::Status::ok && r.value["data_group"].as_string() == data_group) {
+            if (r.status == reg::Status::ok && r.value["data_group"].as_string() == data_group &&
+                r.value["kind"].as_string() != "online_career") {
                 owner = id.substr(0, id.find('/'));
                 break;
             }
@@ -190,17 +206,23 @@ void refresh_locked(const hk::Facts &f)
 
 std::shared_ptr<const hk::Facts> facts_now() { return hk::core().current(); }
 
+void name_locked(const std::string &id)
+{
+    read_index_locked();
+    current_id = id;
+    described = {};
+    if (index_.adopt(current_id))
+        swofty::log("[saves] career %s was listed from the save slots; its record now carries this id", current_id.c_str());
+}
+
 int on_loaded(void *, SwoftyHookCall *)
 {
     auto f = facts_now();
     if (!f || !f->career || f->career->id.empty())
         return 0;
     std::lock_guard<std::mutex> g(mu);
-    read_index_locked();
-    current_id = f->career->id;
-    if (index_.adopt(current_id))
-        swofty::log("[saves] career %s was listed from the save slots; its record now carries this id", current_id.c_str());
-    described = {};
+    if (current_id != f->career->id)
+        name_locked(f->career->id);
     refresh_locked(*f);
     if (flush_locked())
         swofty::log("[saves] career %s is in the career index (%zu career(s))", current_id.c_str(), index_.size());
@@ -218,6 +240,10 @@ int on_unloaded(void *, SwoftyHookCall *)
 void start()
 {
     std::call_once(started, [] {
+        {
+            std::lock_guard<std::mutex> g(mu);
+            listening = true;
+        }
         uint32_t token = 0;
         hk::core().attach("swofty.core", "career.loaded", SWOFTY_PHASE_AFTER, 900000, "", on_loaded, nullptr, &token);
         hk::core().attach("swofty.core", "career.unloaded", SWOFTY_PHASE_AFTER, 900000, "", on_unloaded, nullptr, &token);
@@ -297,18 +323,30 @@ int api_need(const char *addon, const char *range, const char *why)
 
 bool data_args(const char *career, const char *addon) { return career && addon && cs::plain_id(career) && cs::addon_id(addon); }
 
+std::vector<std::string> ids_for(const char *career)
+{
+    std::lock_guard<std::mutex> g(mu);
+    read_index_locked();
+    return index_.ids_of(career);
+}
+
 int api_data_get(const char *career, const char *addon, char *json, size_t cap, size_t *len, uint32_t *version)
 {
     if (!data_args(career, addon))
         return SWOFTY_ASSET_INVALID;
-    std::string text = runtime::read_file(path_of(cs::data_file(career, addon)), cs::MAX_DATA + 1024);
-    uint32_t v = 0;
-    std::string value;
-    if (text.empty() || !cs::unwrap_data(text, v, value))
-        return SWOFTY_ASSET_INVALID;
-    if (version)
-        *version = v;
-    return copy_out(value, json, cap, len);
+    for (const std::string &id : ids_for(career)) {
+        if (!cs::plain_id(id))
+            continue;
+        std::string text = runtime::read_file(path_of(cs::data_file(id, addon)), cs::MAX_DATA + 1024);
+        uint32_t v = 0;
+        std::string value;
+        if (text.empty() || !cs::unwrap_data(text, v, value))
+            continue;
+        if (version)
+            *version = v;
+        return copy_out(value, json, cap, len);
+    }
+    return SWOFTY_ASSET_INVALID;
 }
 
 int api_data_set(const char *career, const char *addon, uint32_t version, SwoftyText json)
@@ -319,21 +357,123 @@ int api_data_set(const char *career, const char *addon, uint32_t version, Swofty
     Value v = swofty::json::parse(std::string_view(json.data, json.size), &e);
     if (!e.ok())
         return SWOFTY_ASSET_INVALID;
+    std::string id = ids_for(career).front();
+    if (!runtime::online_career_may_write(id, addon))
+        return SWOFTY_REFUSED;
     {
         std::lock_guard<std::mutex> g(mu);
         read_index_locked();
-        if (!index_.knows(career))
+        if (!index_.knows(id))
             return SWOFTY_REFUSED;
     }
-    return put(cs::data_file(career, addon), cs::wrap_data(version, v)) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
+    return put(cs::data_file(id, addon), cs::wrap_data(version, v)) ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
 }
 
 int api_data_remove(const char *career, const char *addon)
 {
     if (!data_args(career, addon))
         return SWOFTY_ASSET_INVALID;
-    DeleteFileW(path_of(cs::data_file(career, addon)).c_str());
+    std::vector<std::string> ids = ids_for(career);
+    if (!runtime::online_career_may_write(ids.front(), addon))
+        return SWOFTY_REFUSED;
+    for (const std::string &id : ids)
+        if (cs::plain_id(id))
+            DeleteFileW(path_of(cs::data_file(id, addon)).c_str());
     return SWOFTY_ASSET_OK;
+}
+
+std::vector<std::string> data_addons(const std::vector<std::string> &ids)
+{
+    std::vector<std::string> out;
+    for (const std::string &id : ids) {
+        if (!cs::plain_id(id))
+            continue;
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW((path_of(cs::data_dir(id)) + L"\\*.json").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE)
+            continue;
+        do {
+            std::string addon =
+                fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? std::string() : cs::addon_of_file(runtime::narrow(fd.cFileName));
+            if (!addon.empty() && std::find(out.begin(), out.end(), addon) == out.end())
+                out.push_back(addon);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool read_data(const std::vector<std::string> &ids, const std::string &addon, cs::AddonData &out)
+{
+    for (const std::string &id : ids) {
+        if (!cs::plain_id(id))
+            continue;
+        std::string text = runtime::read_file(path_of(cs::data_file(id, addon)), cs::MAX_DATA + 1024);
+        uint32_t v = 0;
+        std::string value;
+        if (text.empty() || !cs::unwrap_data(text, v, value))
+            continue;
+        out = {addon, v, swofty::json::parse(value)};
+        return true;
+    }
+    return false;
+}
+
+int api_data_list(const char *career, char *json, size_t cap, size_t *len)
+{
+    if (!career || !cs::plain_id(career))
+        return SWOFTY_ASSET_INVALID;
+    Value list = Value::array();
+    for (const std::string &a : data_addons(ids_for(career)))
+        list.push_back(Value(a));
+    return copy_out(swofty::json::dump(list), json, cap, len);
+}
+
+int api_data_export(const char *career, char *json, size_t cap, size_t *len)
+{
+    if (!career || !cs::plain_id(career))
+        return SWOFTY_ASSET_INVALID;
+    std::vector<std::string> ids = ids_for(career);
+    std::vector<cs::AddonData> list;
+    for (const std::string &a : data_addons(ids))
+        if (cs::AddonData d; read_data(ids, a, d))
+            list.push_back(std::move(d));
+    return copy_out(cs::export_json(list), json, cap, len);
+}
+
+int api_data_import(const char *career, SwoftyText json, uint32_t flags)
+{
+    if (!career || !cs::plain_id(career) || (!json.data && json.size))
+        return SWOFTY_ASSET_INVALID;
+    std::vector<cs::AddonData> list;
+    std::string why;
+    if (!cs::import_entries(std::string_view(json.data ? json.data : "", json.size), list, why)) {
+        swofty::log("[saves] data_import for career %s: %s; nothing written", career, why.c_str());
+        return SWOFTY_ASSET_INVALID;
+    }
+    std::vector<std::string> ids = ids_for(career);
+    if (!runtime::online_career_may_write(ids.front(), list.empty() ? "data_import" : list.front().addon.c_str()))
+        return SWOFTY_REFUSED;
+    {
+        std::lock_guard<std::mutex> g(mu);
+        read_index_locked();
+        if (!index_.knows(ids.front()))
+            return SWOFTY_REFUSED;
+    }
+    bool ok = true;
+    std::set<std::string> named;
+    for (const cs::AddonData &a : list) {
+        named.insert(a.addon);
+        ok = put(cs::data_file(ids.front(), a.addon), cs::wrap_data(a.version, a.data)) && ok;
+    }
+    if (flags & SWOFTY_CAREER_DATA_REPLACE)
+        for (const std::string &a : data_addons(ids))
+            if (!named.count(a))
+                for (const std::string &id : ids)
+                    if (cs::plain_id(id))
+                        DeleteFileW(path_of(cs::data_file(id, a)).c_str());
+    return ok ? SWOFTY_ASSET_OK : SWOFTY_ASSET_UNAVAILABLE;
 }
 
 const SwoftyCareerSaves table = {SWOFTY_CAREER_SAVES_VERSION,
@@ -345,7 +485,10 @@ const SwoftyCareerSaves table = {SWOFTY_CAREER_SAVES_VERSION,
                                  api_data_get,
                                  api_data_set,
                                  api_data_remove,
-                                 api_missing};
+                                 api_missing,
+                                 api_data_list,
+                                 api_data_export,
+                                 api_data_import};
 
 }
 
@@ -353,8 +496,16 @@ namespace runtime {
 
 void career_saves_start() { start(); }
 
+void career_saves_loaded(const std::string &id)
+{
+    std::lock_guard<std::mutex> g(mu);
+    if (listening && !id.empty())
+        name_locked(id);
+}
+
 void career_saves_saving()
 {
+    swofty_core::apply::content::vehicle_override_saving();
     hk::events::career_saving();
     std::lock_guard<std::mutex> g(mu);
     if (current_id.empty())
@@ -389,6 +540,9 @@ void career_saves_listed(const std::vector<career::saves::SlotRead> &slots, bool
         for (auto &id : r.missing)
             swofty::log("[saves] career %s is in the career list and the %s did not find it", id.c_str(),
                         at_load ? "profile load" : "profile save");
+        if (r.healed)
+            swofty::log("[saves] %zu career(s) listed from the save slots took over the record of their provisional id",
+                        r.healed);
         if (r.changed || at_load || !slots.empty())
             flush_locked();
     }
@@ -406,6 +560,30 @@ std::vector<career::saves::SlotRead> career_listed_slots()
 {
     std::lock_guard<std::mutex> g(mu);
     return listed_slots;
+}
+
+void career_saves_renamed(const std::string &from, const std::string &to)
+{
+    std::lock_guard<std::mutex> g(mu);
+    read_index_locked();
+    bool moved = index_.promote(from, to);
+    if (current_id == from)
+        current_id = to;
+    if (moved) {
+        swofty::log("[saves] career %s is now %s in the career index (its save slot was read at the first save)", from.c_str(),
+                    to.c_str());
+        flush_locked();
+    }
+}
+
+void career_saves_known(const std::string &career)
+{
+    std::lock_guard<std::mutex> g(mu);
+    read_index_locked();
+    if (index_.knows(career))
+        return;
+    index_.touch(career);
+    flush_locked();
 }
 
 std::string career_saves_id_for_slot(const std::string &key)
@@ -432,6 +610,7 @@ void career_saves_saved()
             flush_locked();
         }
     }
+    swofty_core::apply::content::vehicle_override_saved();
     hk::events::career_saved();
 }
 

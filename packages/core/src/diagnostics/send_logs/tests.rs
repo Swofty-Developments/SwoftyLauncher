@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::files::*;
-use super::redact::*;
+use super::overcooked_2::{BOX_SENT, PLAYER_LOG_CAP};
 use super::summary::*;
 use super::system::*;
 use super::upload::{SendError, Sent, Stage, multipart, payload};
@@ -16,7 +16,9 @@ use super::*;
 use crate::session::{LOADER_FALLBACK, LOADER_LOG, PERF_LOG};
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("swofty-sendlogs-{name}-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("swofty-sendlogs-{name}-{}-{n}", std::process::id()));
     std::fs::remove_dir_all(&d).ok();
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -101,6 +103,8 @@ fn report(game: &Path) -> Report {
         },
         room: None,
         automatic: None,
+        overcooked_2: None,
+        f1_manager_24: None,
     }
 }
 
@@ -217,6 +221,55 @@ fn includes_the_db_editor_packages_the_active_profile_runs() {
         .collect();
     assert_eq!(got, ["db-packages/dbedit.on.json"]);
     assert!(entry(&zip, "db-packages/dbedit.on.json").contains("swofty-db-package"));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn includes_the_data_folder_move_files_beside_the_default_folder() {
+    let root = tmp("datamove");
+    let (store, game) = fake_data(&root);
+    let default = root.join("beside").join("Swofty");
+    let side = crate::data::relocate::sibling_files(&default);
+    put(&side[0], "2026-11-25 10:00:00 [1] copying");
+    put(&side[1], "{\"from\":\"a\"}");
+    put(&side[3], "[]");
+    let bundle = Bundle::collect_in(&store, &report(&game), Limits::default(), "x", &default);
+    let zip = bundle.zip().unwrap();
+    let got: Vec<String> = names(&zip)
+        .into_iter()
+        .filter(|n| n.starts_with("data-move/"))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "data-move/swofty-data-history.json",
+            "data-move/swofty-data-move.json",
+            "data-move/swofty-data-move.log"
+        ]
+    );
+    assert!(entry(&zip, "data-move/swofty-data-move.log").contains("copying"));
+    let summary = entry(&zip, "summary.txt");
+    assert!(
+        summary.contains("journal present, pending delete none"),
+        "{summary}"
+    );
+    put(&side[0], noise(2 << 20, 7));
+    let big = Bundle::collect_in(&store, &report(&game), Limits::default(), "x", &default);
+    let log = big
+        .entries
+        .iter()
+        .find(|e| e.path == "data-move/swofty-data-move.log")
+        .unwrap();
+    assert!(log.data.len() < 300 << 10);
+    let none = Bundle::collect_in(
+        &store,
+        &report(&game),
+        Limits::default(),
+        "x",
+        &root.join("empty").join("Swofty"),
+    );
+    assert!(none.entries.iter().all(|e| !e.path.starts_with("data-move/")));
+    assert!(entry(&none.zip().unwrap(), "summary.txt").contains("journal none, pending delete none"));
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1193,6 +1246,25 @@ fn bundles_the_running_games_logs_first_with_its_performance_summary() {
         "{addons}"
     );
     assert!(summary.find("\nPerformance\n") < summary.find("\nFiles\n"));
+    crate::catalog::withdrawn::Checks(
+        [(
+            "t.helper".to_owned(),
+            crate::catalog::withdrawn::Check {
+                version: semver::Version::new(1, 2, 3),
+                withdrawn: true,
+                checked: 1,
+            },
+        )]
+        .into(),
+    )
+    .save(&store.root)
+    .unwrap();
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261021-091501");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains("        Helper 1.2.3 (t.helper), installed, withdrawn from the Addon Browser\n"),
+        "{summary}"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1254,6 +1326,32 @@ fn reads_the_performance_report_from_the_data_folder_when_the_game_folder_refuse
     assert!(
         summary_of(&bundle).contains("\n\nPerformance\nFrom game/perf.log\n"),
         "the game folder's report comes first"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn finds_the_configured_game_when_the_launcher_has_not_probed_it() {
+    let root = tmp("detect");
+    let (store, game) = fake_data(&root);
+    put(&game.join(crate::GAME_EXE), "exe");
+    put(&game.join("swofty/loader.log"), "live loader line\n");
+    let config = serde_json::json!({
+        "games": { "active": game, "added": [game] },
+    });
+    put(&store.root.join("config.json"), config.to_string());
+    let unprobed = Report {
+        game: GameInfo::default(),
+        ..report(&game)
+    };
+    let bundle = Bundle::collect_with(&store, &unprobed, Limits::default(), "x");
+    assert_ne!(bundle.game, "not found");
+    let zip = bundle.zip().unwrap();
+    assert_eq!(entry(&zip, "game/loader.log"), "live loader line\n");
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains("F1 25            found, version unknown"),
+        "{summary}"
     );
     std::fs::remove_dir_all(&root).ok();
 }
@@ -1438,6 +1536,96 @@ fn keeps_the_last_five_crash_reports_and_lists_the_dumps() {
     assert!(listing.contains("report and minidump in crash/"), "{listing}");
     assert_eq!(listing.lines().count(), 6, "{listing}");
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn crash_files_survive_a_bundle_filled_by_other_logs() {
+    let root = tmp("crashfull");
+    let (store, game) = fake_data(&root);
+    let loader = game.join("swofty");
+    put(&loader.join("crash-20261124-234944.txt"), CRASH);
+    put(&loader.join("crash-20261124-234944.dmp"), noise(200_000, 5));
+    put(
+        &loader.join("loader.log"),
+        String::from_utf8(vec![b'a'; 3 << 20]).unwrap(),
+    );
+    let limits = Limits {
+        file: FILE_CAP,
+        total: 1 << 20,
+    };
+    let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
+    let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
+    assert!(
+        names.contains(&"crash/crash-20261124-234944.txt".to_string()),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"crash/crash-20261124-234944.dmp".to_string()),
+        "{names:?}"
+    );
+    let zip = bundle.zip().unwrap();
+    let listing = entry(&zip, "crash/dumps.txt");
+    assert!(!listing.contains("left out"), "{listing}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn crash_reports_ignore_an_exhausted_budget_and_dumps_say_why_a_dump_is_missing() {
+    let root = tmp("crashnone");
+    let (store, game) = fake_data(&root);
+    let loader = game.join("swofty");
+    put(&loader.join("crash-20261124-100000.txt"), CRASH);
+    put(&loader.join("crash-20261124-100000.dmp"), noise(1000, 6));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    put(&loader.join("crash-20261124-234944.txt"), CRASH);
+    put(&loader.join("crash-20261124-234944.dmp"), noise(200_000, 5));
+    let limits = Limits {
+        file: FILE_CAP,
+        total: 100_000,
+    };
+    let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
+    let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
+    assert!(
+        names.contains(&"crash/crash-20261124-234944.txt".to_string()),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&"crash/earlier/crash-20261124-100000.txt".to_string()),
+        "{names:?}"
+    );
+    assert!(!names.iter().any(|n| n.ends_with(".dmp")), "{names:?}");
+    let zip = bundle.zip().unwrap();
+    let listing = entry(&zip, "crash/dumps.txt");
+    assert!(
+        listing.contains("minidump left out") && listing.contains("too big"),
+        "{listing}"
+    );
+    assert!(
+        listing.contains("minidump not sent, only the newest is"),
+        "{listing}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn oversized_minidump_cannot_block_a_room_report() {
+    let root = tmp("room-dump-relay");
+    let (store, game) = fake_data(&root);
+    let loader = game.join("swofty");
+    let dump = loader.join("crash-20261021-122616.dmp");
+    put(&loader.join("crash-20261021-122616.txt"), CRASH);
+    put(&game.join(NET_TRACE), "room disconnected");
+    let file = std::fs::File::create(&dump).unwrap();
+    file.set_len((12 << 20) + 1).unwrap();
+    drop(file);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let zip = bundle.zip().unwrap();
+    assert!(!names(&zip).iter().any(|n| n.ends_with(".dmp")));
+    assert!(entry(&zip, "crash/dumps.txt").contains("minidump left out"));
+    assert!(entry(&zip, "crash/crash-20261021-122616.txt").contains("Swofty crash report"));
+    assert!(entry(&zip, "game/net-trace.log").contains("room disconnected"));
+    assert_eq!(std::fs::metadata(&dump).unwrap().len(), (12 << 20) + 1);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -2102,6 +2290,23 @@ fn sends_the_room_logs_trace_and_state_without_secrets() {
 }
 
 #[test]
+fn large_room_trace_fits_the_relay_and_keeps_the_last_event() {
+    let root = tmp("long-room-trace");
+    let (store, game) = fake_data(&root);
+    let trace = game.join(NET_TRACE);
+    put(&trace, "first event\n");
+    let mut file = std::fs::File::create(&trace).unwrap();
+    file.write_all(&vec![b'x'; 16 << 20]).unwrap();
+    file.write_all(b"\nlast event\n").unwrap();
+    drop(file);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261026-101010");
+    let trace = entry(&bundle.zip().unwrap(), "game/net-trace.log");
+    assert!(trace.len() <= 12 << 20);
+    assert!(trace.ends_with("last event\n"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn leaves_out_room_files_that_are_not_there() {
     let root = tmp("no-room");
     let (store, game) = fake_data(&root);
@@ -2386,6 +2591,276 @@ fn a_cut_loader_log_keeps_its_start_and_its_end() {
     let (data, cut) = read_cut(&path, 1024, 0).unwrap();
     assert_eq!(cut, Cut::Tail);
     assert!(data.ends_with(b"line 0399 of the loader log\n") && data.len() <= 1024);
+}
+
+const STAGE_LINE: &str = "2026-11-22 22:49:43.000 [ 5116] stage: window (USER32!RegisterClassExW from \
+                          00000001439f2670 (.tls$)), addons were loaded at the early stage\n";
+
+fn staged_log(before: usize, hooks: usize, after: usize) -> Vec<String> {
+    let mut lines =
+        vec!["2026-11-22 22:49:36.133 [ 5116] swofty loader (version.dll proxy) attached\n".to_owned()];
+    lines.extend(
+        (0..before).map(|i| format!("2026-11-22 22:49:42.888 [ 5116] [assets] overlay: route {i:05}\n")),
+    );
+    lines.push(STAGE_LINE.to_owned());
+    lines.extend(
+        (0..hooks).map(|i| format!("2026-11-22 22:49:43.001 [ 5116] [hooks] attach after on point {i:03}\n")),
+    );
+    lines.extend(
+        (0..after).map(|i| format!("2026-11-22 22:49:54.349 [22268] [assets] registered group {i:05}\n")),
+    );
+    lines.push("2026-11-22 23:17:04.636 [ 5116] the last line\n".to_owned());
+    lines
+}
+
+#[test]
+fn a_cut_loader_log_keeps_its_window_stage() {
+    let dir = tmp("loader-window");
+    let path = dir.join("loader.log");
+    let lines = staged_log(400, 12, 400);
+    let log = lines.concat();
+    put(&path, &log);
+    let len = log.len() as u64;
+    let stage = lines.iter().position(|l| l == STAGE_LINE).unwrap();
+
+    for cap in [4096, 6000, 9000] {
+        let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        let got: Vec<&str> = text.split_inclusive('\n').collect();
+        let gaps: Vec<usize> = got
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with("[swofty: left out "))
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(gaps.len(), 2, "{text}");
+        let (head, window, tail) = (&got[..gaps[0]], &got[gaps[0] + 1..gaps[1]], &got[gaps[1] + 1..]);
+        assert_eq!(head, &lines[..head.len()]);
+        assert!(head.len() < stage);
+        assert_eq!(window, &lines[stage..stage + window.len()]);
+        assert!(window.len() > 12, "{cap}: {} window line(s)", window.len());
+        assert_eq!(tail, &lines[lines.len() - tail.len()..]);
+        assert!(stage + window.len() < lines.len() - tail.len());
+        let bytes = |l: &[String]| l.iter().map(String::len).sum::<usize>();
+        let first = bytes(&lines[head.len()..stage]);
+        let second = bytes(&lines[stage + window.len()..lines.len() - tail.len()]);
+        assert!(got[gaps[0]].starts_with(&format!("[swofty: left out {first} bytes (")));
+        assert!(got[gaps[1]].starts_with(&format!("[swofty: left out {second} bytes (")));
+        assert!(got[gaps[1]].ends_with(&format!(" of {} here]\n", size(len))));
+        assert_eq!(
+            cut,
+            Cut::Window {
+                head: head.concat().len() as u64,
+                window: window.concat().len() as u64,
+                tail: tail.concat().len() as u64,
+            }
+        );
+        assert!(window.concat().len() as u64 <= (cap - head.concat().len() as u64) / 2);
+    }
+}
+
+const TYRE_LINE: &str = "2026-11-22 23:00:00.000 [22268] [tyres] car 24 (team 7, AI): fitted tyres were never \
+                         placed on the wheels\n";
+
+fn kept_for_known_problems(text: &str) -> Vec<&str> {
+    let got: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut kept = Vec::new();
+    for (i, l) in got.iter().enumerate() {
+        if l.starts_with("[swofty: ") && l.contains("kept for known problems]") {
+            let n: usize = l["[swofty: ".len()..].split(' ').next().unwrap().parse().unwrap();
+            assert_eq!(got[i + 1..].iter().take(n).copied().collect::<Vec<_>>().len(), n);
+            kept.extend(&got[i + 1..i + 1 + n]);
+        }
+    }
+    kept
+}
+
+#[test]
+fn a_cut_loader_log_keeps_the_known_problem_lines_of_the_part_it_leaves_out() {
+    let dir = tmp("loader-evidence");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..2000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    lines[900] = TYRE_LINE.to_owned();
+    lines[901] = TYRE_LINE.replace("car 24", "car 25");
+    let log = lines.concat();
+    put(&path, &log);
+    let cap = 6000;
+    let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    assert!(matches!(cut, Cut::Middle { .. }));
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(
+        kept_for_known_problems(&text),
+        [lines[900].as_str(), lines[901].as_str()]
+    );
+    let gap = text.find("[swofty: left out ").unwrap();
+    let block = text
+        .find("[swofty: 2 line(s) from the part left out, kept for known problems]\n")
+        .unwrap();
+    assert!(gap < block && block < text.find(&lines[900]).unwrap());
+    assert!(text.ends_with(lines.last().unwrap()));
+}
+
+#[test]
+fn a_cut_loader_log_keeps_the_known_problem_lines_of_both_parts_around_its_window_stage() {
+    let dir = tmp("loader-evidence-window");
+    let path = dir.join("loader.log");
+    let mut lines = staged_log(400, 12, 400);
+    let stage = lines.iter().position(|l| l == STAGE_LINE).unwrap();
+    lines[100] = TYRE_LINE.replace("car 24", "car 10");
+    let late = stage + 300;
+    lines[late] = TYRE_LINE.replace("car 24", "car 11");
+    let (first, second) = (lines[100].clone(), lines[late].clone());
+    put(&path, lines.concat());
+    let cap = 9000;
+    let (data, cut) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+    assert!(matches!(cut, Cut::Window { .. }));
+    let text = String::from_utf8(data).unwrap();
+    assert_eq!(kept_for_known_problems(&text), [first.as_str(), second.as_str()]);
+    assert_eq!(text.matches("kept for known problems]").count(), 2);
+    assert!(text.find(&first).unwrap() < text.find(STAGE_LINE).unwrap());
+    assert!(text.find(STAGE_LINE).unwrap() < text.find(&second).unwrap());
+}
+
+#[test]
+fn a_cut_loader_log_with_no_known_problem_lines_is_cut_as_before() {
+    let dir = tmp("loader-evidence-none");
+    let path = dir.join("loader.log");
+    let lines: Vec<String> = (0..2000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    let log = lines.concat();
+    put(&path, &log);
+    let cap = 6000;
+    let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+    let text = String::from_utf8(data).unwrap();
+    assert!(!text.contains("known problems"));
+    assert_eq!(text.matches("[swofty: left out ").count(), 1);
+    let got: Vec<&str> = text.split_inclusive('\n').collect();
+    let gap = got
+        .iter()
+        .position(|l| l.starts_with("[swofty: left out "))
+        .unwrap();
+    assert_eq!(&got[..gap], &lines[..gap]);
+    assert_eq!(&got[gap + 1..], &lines[lines.len() - (got.len() - gap - 1)..]);
+    assert!(got.concat().len() as u64 > cap - 300);
+}
+
+#[test]
+fn the_known_problem_lines_a_cut_loader_log_keeps_stay_within_their_limit() {
+    let dir = tmp("loader-evidence-cap");
+    let path = dir.join("loader.log");
+    let mut lines: Vec<String> = (0..3000)
+        .map(|i| format!("line {i:04} of the loader log\n"))
+        .collect();
+    for (i, line) in lines.iter_mut().enumerate().take(2900).skip(100) {
+        *line = TYRE_LINE.replace("car 24", &format!("car {i}"));
+    }
+    put(&path, lines.concat());
+    for cap in [6000, 40_000, 200_000] {
+        let (data, _) = read_cut(&path, cap, kept_head(&path, cap)).unwrap();
+        assert!(data.len() as u64 <= cap, "{} over {cap}", data.len());
+        let text = String::from_utf8(data).unwrap();
+        let kept = kept_for_known_problems(&text);
+        let bytes: usize = kept.iter().map(|l| l.len()).sum();
+        let room = EVIDENCE_KEEP.min((cap - cap / 2 - GAP_NOTE) / 4) as usize;
+        assert!(!kept.is_empty() && bytes <= room, "{cap}: {bytes} over {room}");
+        assert!(text.contains("more such lines were left out"), "{cap}");
+        assert!(text.ends_with(lines.last().unwrap()));
+    }
+}
+
+#[test]
+fn a_window_stage_inside_the_kept_ends_changes_nothing() {
+    let dir = tmp("loader-window-ends");
+    let path = dir.join("loader.log");
+    for (before, after) in [(2, 400), (400, 2)] {
+        let log = staged_log(before, 3, after).concat();
+        put(&path, &log);
+        let (data, cut) = read_cut(&path, 4096, kept_head(&path, 4096)).unwrap();
+        assert!(matches!(cut, Cut::Middle { .. }), "{before}/{after}: {cut:?}");
+        let text = String::from_utf8(data).unwrap();
+        assert_eq!(text.matches("[swofty: left out ").count(), 1);
+        assert_eq!(text.matches(STAGE_LINE).count(), 1);
+    }
+
+    let log = staged_log(400, 3, 400).concat();
+    put(&path, &log);
+    let (_, cut) = read_cut(&path, 1024, 0).unwrap();
+    assert_eq!(cut, Cut::Tail);
+    let (data, cut) = read_cut(&path, log.len() as u64, kept_head(&path, 4096)).unwrap();
+    assert_eq!(cut, Cut::None);
+    assert_eq!(data, log.as_bytes());
+}
+
+#[test]
+fn finds_the_window_stage_line_across_search_chunks() {
+    let dir = tmp("loader-window-chunks");
+    let path = dir.join("loader.log");
+    let needle = b"] stage: window (";
+    let prefix = STAGE_LINE.find("] stage").unwrap();
+    let filler = "2026-11-22 22:49:42.888 [ 5116] [assets] overlay: route filler\n";
+    for straddle in [0_usize, 5, needle.len() - 1] {
+        let stage = (1 << 20) - straddle - prefix;
+        let mut log = filler.repeat(stage / filler.len() - 1);
+        let pad = stage - log.len() - 1;
+        log.push_str(&"x".repeat(pad));
+        log.push('\n');
+        assert_eq!(log.len(), stage);
+        log.push_str(STAGE_LINE);
+        log.push_str(&filler.repeat(20));
+        put(&path, &log);
+        let (stage, len) = (stage as u64, log.len() as u64);
+        for from in [0, 1000, stage - 10, stage] {
+            let found = find_line(&path, from, len, needle).unwrap();
+            assert_eq!(found, Some(stage.max(from)), "straddle {straddle}, from {from}");
+        }
+        assert_eq!(find_line(&path, stage + 1, len, needle).unwrap(), Some(stage + 1));
+        assert_eq!(
+            find_line(&path, stage + prefix as u64 + 1, len, needle).unwrap(),
+            None
+        );
+        assert_eq!(find_line(&path, 0, stage + prefix as u64, needle).unwrap(), None);
+        assert_eq!(
+            find_line(&path, 0, stage + prefix as u64 + 1, needle).unwrap(),
+            Some(stage)
+        );
+    }
+}
+
+#[test]
+fn bundles_the_window_stage_of_a_long_session_loader_log() {
+    let root = tmp("loader-window-bundle");
+    let (store, game) = fake_data(&root);
+    put(
+        &store.root.join("sessions/20261122-224936/loader.log"),
+        staged_log(400, 12, 400).concat(),
+    );
+    let limits = Limits {
+        file: 4096,
+        total: 1 << 20,
+    };
+    let bundle = Bundle::collect_with(&store, &report(&game), limits, "x");
+    let entry = bundle
+        .entries
+        .iter()
+        .find(|e| e.path == "sessions/20261122-224936/loader.log")
+        .unwrap();
+    let text = String::from_utf8(entry.data.clone()).unwrap();
+    assert!(text.contains(STAGE_LINE), "{text}");
+    assert!(text.contains("[hooks] attach after on point 011\n"));
+    assert!(text.ends_with("the last line\n"));
+    assert!(entry.data.len() <= 4096);
+    let note = entry.note.as_deref().unwrap();
+    assert!(
+        note.starts_with("first ") && note.contains(" from the window stage and last "),
+        "{note}"
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
@@ -2716,6 +3191,611 @@ fn names_the_addon_that_held_up_the_start() {
             "\n  start: twilight.offline-quiet held up F1 25's start by 10 seconds (sessions/20261114-203050)\n"
         ),
         "{perf}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+const OC2_CORE_LOG: &str = "\
+22:24:23 [core] Swofty Core 0.3.0 for Overcooked 2 (std 0.3.0, Harmony 2.3.6, Doorstop 4.5.0)
+22:24:23 [core] session /data/games/overcooked_2/sessions/20261129-112423/session.json from launcher 1.10.75, 1 addon(s)
+22:24:24 [core] Overcooked 2 build 66.678012
+22:24:25 [core] error: t.bad failed: Bad.Load threw InvalidOperationException: boom
+22:24:25 [core] addons: 1 loaded, 1 failed
+22:24:39 [core] main menu shown
+22:24:53 [core] in Steam lobby 109775241663747047 as host
+22:25:10 [core] holding the load of s_dlc_01 until every Swofty player has the level
+22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway
+22:25:21 [core] sent the held load of s_dlc_01
+22:26:00 [t.cafe] warning: no spinner model
+22:27:16 [core] main menu button swofty.levels clicked
+";
+
+const OC2_PLAYER_LOG: &str = "\
+Initialize engine version: 2017.4.8f1 (5ab7f4878ef1)
+[Swofty] 22:24:25 [core] error: t.bad failed: Bad.Load threw InvalidOperationException: boom
+NullReferenceException: Object reference not set to an instance of an object
+  at Kitchen.Tick () [0x00000] in <filename unknown>:0
+UnityEngine.DebugLogHandler:Internal_LogException(Exception, Object)
+NullReferenceException: Object reference not set to an instance of an object
+  at Kitchen.Tick () [0x00000] in <filename unknown>:0
+";
+
+/// An Overcooked 2 data folder under `data`: one addon on, a saved level, a level folder that can't be read and a
+/// session for each of `sessions` with what a session that reached the main menu online writes. Gives the newest.
+fn fake_overcooked_2(data: &Path, sessions: &[&str]) -> PathBuf {
+    let oc2 = data.join("games/overcooked_2");
+    put(&oc2.join("enabled.json"), r#"{"enabled":["t.cafe","t.gone"]}"#);
+    put(
+        &oc2.join("addons/t.cafe/swofty.json"),
+        r#"{"id":"t.cafe","name":"Cafe","version":"1.0.1","author":"t","compat":{"game":"overcooked_2","std":"^0.3"},"assemblies":["Cafe.dll"]}"#,
+    );
+    put(&oc2.join("addons/t.cafe/Cafe.dll"), "MZ");
+    put(&oc2.join("addons/t.broken/swofty.json"), "{");
+    put(
+        &oc2.join("levels/mine/0123456789ab/level.json"),
+        r#"{"schema":2,"game":"overcooked_2","id":"0123456789ab","name":"Floss Rush","version":3,"base":{"scene":"s_tutorial_01","title":"Tutorial"},"players":{"min":1,"max":4}}"#,
+    );
+    put(
+        &oc2.join("levels/mine/0123456789ab/thumbnail.png"),
+        b"\x89PNG\r\n\x1a\nthumb",
+    );
+    put(&oc2.join("levels/mine/broken/level.json"), "not json");
+    std::fs::create_dir_all(oc2.join("levels/downloaded")).unwrap();
+    for name in sessions {
+        let dir = oc2.join("sessions").join(name);
+        put(&dir.join("core.log"), OC2_CORE_LOG);
+        put(&dir.join("player.log"), OC2_PLAYER_LOG);
+        put(&dir.join("output.log"), "[S_API] SteamAPI_Init(): Loaded OK.\n");
+        put(
+            &dir.join("session.json"),
+            json!({
+                "schema": 1,
+                "launcher": "1.10.75",
+                "game_dir": "C:\\Games\\Overcooked! 2",
+                "data_dir": oc2,
+                "log": dir.join("core.log"),
+                "status": dir.join("status.json"),
+                "addons": [{"id": "t.cafe", "name": "Cafe", "version": "1.0.1", "dir": oc2.join("addons/t.cafe"), "assemblies": ["Cafe.dll"]}],
+                "levels_dir": oc2.join("levels"),
+                "inbox": dir.join("inbox"),
+            })
+            .to_string(),
+        );
+        put(
+            &dir.join("status.json"),
+            r#"{"core":"0.3.0","std":"0.3.0","loaded":["t.cafe"],"failed":[{"id":"t.bad","error":"Bad.Load threw InvalidOperationException: boom"}],"main_menu":true}"#,
+        );
+        std::fs::create_dir_all(dir.join("inbox")).unwrap();
+        put(
+            &dir.join("outbox/1764415493000-000.json"),
+            r#"{"event":"level_refused","id":"0123456789ab","reason":"Sam has no Cafe"}"#,
+        );
+    }
+    oc2.join("sessions").join(sessions.iter().max().unwrap())
+}
+
+fn steam_copy(dir: &Path) -> crate::games::Found {
+    crate::games::Found {
+        game: crate::game::GameId::Overcooked2,
+        dir: dir.to_path_buf(),
+        store: Some(crate::game::StoreId::Steam { app_id: 728_880 }),
+        build_id: Some(12_345),
+    }
+}
+
+#[test]
+fn bundles_the_newest_overcooked_2_sessions_and_says_what_they_show() {
+    let root = tmp("oc2");
+    let (store, game) = fake_data(&root);
+    let newest = fake_overcooked_2(
+        &store.root,
+        &[
+            "20261126-080000",
+            "20261127-080000",
+            "20261128-080000",
+            "20261129-112423",
+        ],
+    );
+    for i in 0..BOX_SENT + 2 {
+        put(
+            &newest.join(format!("inbox/1764415400{i:03}-000.json")),
+            format!(r#"{{"cmd":"play_level","dir":"/levels/{i}"}}"#),
+        );
+    }
+    let mut report = report(&game);
+    report.overcooked_2 = Some(steam_copy(Path::new("/games/Overcooked! 2")));
+    let bundle = Bundle::collect_with(&store, &report, Limits::default(), "20261129-120000");
+    let zip = bundle.zip().unwrap();
+    let got: BTreeSet<String> = names(&zip)
+        .into_iter()
+        .filter(|n| n.starts_with("overcooked_2/"))
+        .collect();
+    let mut want: BTreeSet<String> = ["overcooked_2/addons.json", "overcooked_2/levels.txt"]
+        .map(String::from)
+        .into();
+    for s in ["20261127-080000", "20261128-080000", "20261129-112423"] {
+        for f in [
+            "core.log",
+            "output.log",
+            "player.log",
+            "session.json",
+            "status.json",
+            "outbox/1764415493000-000.json",
+        ] {
+            want.insert(format!("overcooked_2/sessions/{s}/{f}"));
+        }
+    }
+    for i in 0..BOX_SENT {
+        want.insert(format!(
+            "overcooked_2/sessions/20261129-112423/inbox/1764415400{i:03}-000.json"
+        ));
+    }
+    assert_eq!(got, want);
+    let left_out = "overcooked_2/sessions/20261129-112423/inbox/: 2 more file(s) left out after the first 20";
+    assert!(
+        bundle.skipped.iter().any(|s| s == left_out),
+        "{:?}",
+        bundle.skipped
+    );
+    assert_eq!(
+        entry(&zip, "overcooked_2/sessions/20261129-112423/core.log"),
+        OC2_CORE_LOG
+    );
+    assert!(
+        entry(
+            &zip,
+            "overcooked_2/sessions/20261129-112423/outbox/1764415493000-000.json"
+        )
+        .contains("Sam has no Cafe")
+    );
+    let addons: Value = serde_json::from_str(&entry(&zip, "overcooked_2/addons.json")).unwrap();
+    assert_eq!(addons["enabled"], json!(["t.cafe", "t.gone"]));
+    assert_eq!(addons["enabled_not_installed"], json!(["t.gone"]));
+    assert_eq!(addons["installed"][0]["id"], "t.cafe");
+    assert_eq!(addons["installed"][0]["std"], "^0.3");
+    assert_eq!(addons["installed"][0]["missing"], json!([]));
+    assert_eq!(addons["unreadable"][0]["id"], "t.broken");
+    let levels = entry(&zip, "overcooked_2/levels.txt");
+    assert!(
+        levels.contains(
+            "\nmine/ (2 folder(s))\n  0123456789ab  \"Floss Rush\" v3 on Tutorial, 1 to 4 player(s)  (level.json 166 B, \
+             thumbnail.png 13 B)\n  broken  can't be read: "
+        ),
+        "{levels}"
+    );
+    assert!(levels.contains("\ndownloaded/ (0 folder(s))\n"), "{levels}");
+
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains(
+            "\nOvercooked 2     found at /games/Overcooked! 2 (Steam build 12345), newest session 2026-11-29 11:24:23 UTC\n"
+        ),
+        "{summary}"
+    );
+    assert!(!summary.contains("Game sessions"), "{summary}");
+    let at = summary.find("\nOvercooked 2\n").expect("an Overcooked 2 section");
+    assert!(
+        at < summary.find("\nMod loader\n").unwrap(),
+        "the game played last comes first:\n{summary}"
+    );
+    let section = &summary[at..summary.find("\nMod loader\n").unwrap()];
+    for want in [
+        "\n  Copy Play uses   found at /games/Overcooked! 2 (Steam build 12345)\n",
+        "\n  Sessions         3 kept, newest 20261129-112423: started 2026-11-29 11:24:23 UTC\n",
+        "\n  Launcher         1.10.75 (session.json)\n",
+        "\n  Game folder      C:\\Games\\Overcooked! 2 (session.json)\n",
+        "\n  Addons on        1: Cafe 1.0.1 (t.cafe)\n",
+        "\n  Game build       66.678012 (core.log)\n",
+        "\n  Core             0.3.0, std 0.3.0 (status.json)\n",
+        "\n  Addons loaded    1 loaded (t.cafe), 1 failed\n",
+        "\n  Addon failed     t.bad: Bad.Load threw InvalidOperationException: boom\n",
+        "\n  Main menu        reached\n",
+        "\n  Inbox, outbox    22 and 1 file(s) not handled yet\n",
+        "\n  Installed        1 addon(s), 2 on (enabled.json): Cafe 1.0.1 (t.cafe), t.gone (not installed)\n",
+        "\n  Can't be used    t.broken: ",
+        "\n  Levels           2 in mine/, 0 in downloaded/ (overcooked_2/levels.txt)\n",
+        "\n  core.log warnings and errors (3)\n\
+         \x20   22:24:25 [core] error: t.bad failed: Bad.Load threw InvalidOperationException: boom\n\
+         \x20   22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway\n\
+         \x20   22:26:00 [t.cafe] warning: no spinner model\n",
+        "\n  core.log online lines (5)\n\
+         \x20   22:24:23 [core] session /data/games/overcooked_2/sessions/20261129-112423/session.json from launcher \
+         1.10.75, 1 addon(s)\n\
+         \x20   22:24:53 [core] in Steam lobby 109775241663747047 as host\n\
+         \x20   22:25:10 [core] holding the load of s_dlc_01 until every Swofty player has the level\n\
+         \x20   22:25:20 [core] warning: Sam didn't confirm the level was dropped; loading s_dlc_01 anyway\n\
+         \x20   22:25:21 [core] sent the held load of s_dlc_01\n",
+        "\n  player.log exceptions (1 kind(s), 2 in all)\n\
+         \x20   NullReferenceException: Object reference not set to an instance of an object (2 times)\n",
+        "\n  Earlier sessions\n\
+         \x20   20261128-080000  started 2026-11-28 08:00:00 UTC  core 0.3.0, 1 loaded (t.cafe), 1 failed, main menu reached\n\
+         \x20   20261127-080000  started 2026-11-27 08:00:00 UTC  core 0.3.0, 1 loaded (t.cafe), 1 failed, main menu reached\n",
+    ] {
+        assert!(section.contains(want), "{want} missing from:\n{section}");
+    }
+    assert!(!section.contains("output.log"), "{section}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_big_player_log_keeps_its_start_and_end_and_says_it_was_cut() {
+    let root = tmp("oc2-big");
+    let (store, game) = fake_data(&root);
+    let dir = store.root.join("games/overcooked_2/sessions/20261001-080000");
+    let lines: String = (0..200_000)
+        .map(|i| format!("player line {i:06} from Unity\n"))
+        .collect();
+    assert!(lines.len() as u64 > 2 * PLAYER_LOG_CAP);
+    put(&dir.join("player.log"), &lines);
+    put(
+        &dir.join("output.log"),
+        "[Swofty] Swofty Core could not start: System.IO.FileNotFoundException: Swofty.Overcooked2.Std\n",
+    );
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let log = bundle
+        .entries
+        .iter()
+        .find(|e| e.path == "overcooked_2/sessions/20261001-080000/player.log")
+        .unwrap();
+    assert!(log.data.len() as u64 <= PLAYER_LOG_CAP, "{}", log.data.len());
+    let text = String::from_utf8(log.data.clone()).unwrap();
+    assert!(
+        text.starts_with("player line 000000 from Unity\n"),
+        "{}",
+        &text[..64]
+    );
+    assert!(text.ends_with("player line 199999 from Unity\n"));
+    let gap = text
+        .lines()
+        .find(|l| l.starts_with("[swofty: left out "))
+        .expect("a line where the log was cut");
+    assert!(
+        gap.ends_with(&format!("of {} here]", size(lines.len() as u64))),
+        "{gap}"
+    );
+    let note = log.note.as_deref().unwrap();
+    assert!(note.starts_with("first 64.0 KB and last "), "{note}");
+
+    let summary = summary_of(&bundle);
+    assert!(
+        summary.contains("\nOvercooked 2     not found, newest session 2026-10-01 08:00:00 UTC\n"),
+        "{summary}"
+    );
+    let at = summary.find("\nOvercooked 2\n").unwrap();
+    assert!(
+        summary.find("\nPerformance\n").unwrap() < at && at < summary.find("\nAddons\n").unwrap(),
+        "F1 25 played last, so its sections come first:\n{summary}"
+    );
+    for want in [
+        "\n  Copy Play uses   not found\n",
+        "\n  session.json     could not be read: ",
+        "\n  Core             no status.json: the core never got as far as loading the addons\n",
+        "\n  Inbox, outbox    0 and 0 file(s) not handled yet\n",
+        "\n  Installed        0 addon(s), 0 on (enabled.json)\n",
+        "\n  core.log: none, so the core never started",
+        "\n  output.log Swofty lines (1)\n\
+         \x20   [Swofty] Swofty Core could not start: System.IO.FileNotFoundException: Swofty.Overcooked2.Std\n",
+        "\n  player.log exceptions: none\n",
+    ] {
+        assert!(summary.contains(want), "{want} missing from:\n{summary}");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_player_who_never_ran_overcooked_2_gets_one_line_about_it() {
+    let root = tmp("oc2-none");
+    let (store, game) = fake_data(&root);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    assert!(
+        !bundle.entries.iter().any(|e| e.path.starts_with("overcooked_2/")),
+        "{:?}",
+        bundle.listing()
+    );
+    let summary = summary_of(&bundle);
+    let lines: Vec<&str> = summary.lines().filter(|l| l.contains("Overcooked 2")).collect();
+    assert_eq!(
+        lines,
+        ["Overcooked 2     not found, never started from the launcher"],
+        "{summary}"
+    );
+
+    let mut found = report(&game);
+    found.overcooked_2 = Some(steam_copy(Path::new("/games/Overcooked! 2")));
+    let summary = summary_of(&Bundle::collect_with(&store, &found, Limits::default(), "x"));
+    let lines: Vec<&str> = summary.lines().filter(|l| l.contains("Overcooked 2")).collect();
+    assert_eq!(
+        lines,
+        [
+            "Overcooked 2     found at /games/Overcooked! 2 (Steam build 12345), never started from the launcher"
+        ],
+        "{summary}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_overcooked_2_session_counts_as_a_game_session() {
+    let root = tmp("oc2-session");
+    let store = Store::new(root.join("data"));
+    let none = "\nGame sessions    none found: no launch log in state/ and no session in sessions/\n";
+    let collect = || {
+        summary_of(&Bundle::collect_with(
+            &store,
+            &report(&root),
+            Limits::default(),
+            "x",
+        ))
+    };
+    assert!(!has_session(&store));
+    assert!(collect().contains(none), "{}", collect());
+    put(
+        &store
+            .root
+            .join("games/overcooked_2/sessions/20261129-112423/core.log"),
+        OC2_CORE_LOG,
+    );
+    assert!(has_session(&store));
+    assert!(!collect().contains("Game sessions"), "{}", collect());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn the_overcooked_2_copy_is_the_one_picked_else_the_first_found() {
+    let copies = vec![steam_copy(Path::new("/a")), steam_copy(Path::new("/b"))];
+    let pick =
+        |p: Option<&str>| crate::games::detect::play_copy(&copies, p.map(Path::new)).map(|f| f.dir.clone());
+    assert_eq!(pick(Some("/b")), Some(PathBuf::from("/b")));
+    assert_eq!(pick(Some("/gone")), Some(PathBuf::from("/a")));
+    assert_eq!(pick(None), Some(PathBuf::from("/a")));
+    assert_eq!(crate::games::detect::play_copy(&[], None), None);
+}
+
+#[test]
+fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
+    let root = tmp("f1m");
+    let (store, game) = fake_data(&root);
+    let f1m = store.root.join("games/f1_manager_24");
+    put(
+        &f1m.join("addons/t.livery/swofty.json"),
+        r#"{"id":"t.livery","name":"Livery","version":"1.2.0","compat":{"game":"f1_manager_24"},"kind":"pak"}"#,
+    );
+    put(&f1m.join("addons/t.livery/paks/livery_P.pak"), "pak");
+    put(&f1m.join("enabled.json"), r#"{"enabled":["t.livery"]}"#);
+    let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
+    put(
+        &f1m.join("applied.json"),
+        serde_json::to_string(&json!({
+            "game_dir": copy_dir,
+            "files": [{"name": "zzzz_swofty_1_t.livery_livery_P.pak", "sha256": "ab"}],
+            "inputs": "x",
+        }))
+        .unwrap(),
+    );
+    put(
+        &f1m.join("sessions/20261212-201500/session.json"),
+        serde_json::to_string(&json!({
+            "launcher": "1.11.5",
+            "game_dir": copy_dir,
+            "started": 1,
+            "addons": ["t.livery 1.2.0"],
+            "applied": [],
+        }))
+        .unwrap(),
+    );
+    put(&copy_dir.join("F1Manager24.exe"), "MZ");
+    put(
+        &copy_dir.join("F1Manager24/Content/Paks/pakchunk0-Windows.pak"),
+        "stock",
+    );
+    put(
+        &copy_dir.join("F1Manager24/Content/Paks/~mods/zzzz_swofty_1_t.livery_livery_P.pak"),
+        "pak",
+    );
+    put(
+        &copy_dir.join("F1Manager24/Content/Paks/~mods/community_P.pak"),
+        "theirs",
+    );
+    let saved = root
+        .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
+    put(
+        &saved.join("Logs/F1Manager24.log"),
+        "LogInit: Display: Engine 5.1\n[2026.12.12-20.43.11:000][  0]LogRHI: Error: Out of video memory\n",
+    );
+    put(
+        &saved.join("Crashes/UECC-Windows-0/CrashContext.runtime-xml"),
+        "<FGenericCrashContext><ErrorMessage>an older crash</ErrorMessage></FGenericCrashContext>",
+    );
+    let older = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(saved.join("Crashes/UECC-Windows-0"))
+        .and_then(|f| f.set_modified(older))
+        .ok();
+    let context: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            "<FGenericCrashContext><RuntimeProperties><ErrorMessage>Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000010\n\n</ErrorMessage></RuntimeProperties></FGenericCrashContext>"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    put(
+        &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
+        context,
+    );
+    put(&saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"), "MDMP");
+    put(&saved.join("Crashes/UECC-Windows-1/CrashReportClient.ini"), "[x]");
+    put(
+        &saved.join("Swofty/loader.log"),
+        "00:00:00.000 armed: race.read\n",
+    );
+    put(
+        &saved.join("Swofty/native.log"),
+        "00:00:01.000 race.read: unavailable: ue.objects\n",
+    );
+    put(&saved.join("Swofty/notes.txt"), "not a log");
+    let mut found = report(&game);
+    found.f1_manager_24 = Some(crate::games::Found {
+        game: crate::game::GameId::F1Manager24,
+        dir: copy_dir.clone(),
+        store: Some(crate::game::StoreId::Steam { app_id: 2_591_280 }),
+        build_id: Some(777),
+    });
+    let bundle = Bundle::collect_with(&store, &found, Limits::default(), "x");
+    let listing: BTreeSet<String> = bundle
+        .entries
+        .iter()
+        .map(|e| e.path.clone())
+        .filter(|p| p.starts_with("f1_manager_24/"))
+        .collect();
+    let mut want: BTreeSet<String> = [
+        "f1_manager_24/addons.json",
+        "f1_manager_24/applied.json",
+        "f1_manager_24/sessions/20261212-201500/session.json",
+    ]
+    .map(String::from)
+    .into();
+    if cfg!(not(windows)) {
+        want.insert("f1_manager_24/logs/F1Manager24.log".into());
+        want.insert("f1_manager_24/crash/UECC-Windows-1/CrashContext.runtime-xml".into());
+        want.insert("f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".into());
+        want.insert("f1_manager_24/native/loader.log".into());
+        want.insert("f1_manager_24/native/native.log".into());
+    }
+    assert_eq!(listing, want);
+    let addons: Value = serde_json::from_slice(
+        &bundle
+            .entries
+            .iter()
+            .find(|e| e.path == "f1_manager_24/addons.json")
+            .unwrap()
+            .data,
+    )
+    .unwrap();
+    assert_eq!(addons["installed"][0]["kinds"], json!(["pak"]));
+    assert_eq!(addons["enabled"], json!(["t.livery"]));
+    let summary = summary_of(&bundle);
+    let mut wants = vec![
+        format!(
+            "\nF1 Manager 2024  found at {} (Steam build 777), newest session 2026-12-12 20:15:00 UTC\n",
+            copy_dir.display()
+        ),
+        "\n  Addons on        1: t.livery 1.2.0\n".to_owned(),
+        "\n  Files kept       1 in F1Manager24/Content/Paks/~mods (applied.json): zzzz_swofty_1_t.livery_livery_P.pak\n"
+            .to_owned(),
+        "\n  Player's paks    1: ~mods/community_P.pak\n".to_owned(),
+        "\n  Installed        1 addon(s), 1 on (enabled.json): Livery 1.2.0 (t.livery)\n".to_owned(),
+    ];
+    if cfg!(not(windows)) {
+        wants.push("\n    [2026.12.12-20.43.11:000][  0]LogRHI: Error: Out of video memory\n".to_owned());
+        wants.push("\n  Newest crash     UECC-Windows-1 at ".to_owned());
+        wants.push(", 2 report(s) in Saved/Crashes (f1_manager_24/crash/)\n".to_owned());
+        wants.push(
+            "\n  Crash message    Unhandled Exception: EXCEPTION_ACCESS_VIOLATION reading address 0x0000000000000010\n"
+                .to_owned(),
+        );
+    }
+    for want in &wants {
+        assert!(summary.contains(want.as_str()), "{want} missing from:\n{summary}");
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn an_f1_manager_24_crash_played_last_keeps_its_minidump_when_f1_25_logs_fill_the_budget() {
+    let root = tmp("f1m-dump-first");
+    let (store, game) = fake_data(&root);
+    put(
+        &store.root.join("sessions/20261020-090000/loader.log"),
+        String::from_utf8(vec![b'a'; 3 << 20]).unwrap(),
+    );
+    let f1m = store.root.join("games/f1_manager_24");
+    let copy_dir = root.join("lib/steamapps/common/F1 Manager 2024");
+    put(&copy_dir.join("F1Manager24.exe"), "MZ");
+    put(
+        &f1m.join("sessions/20261214-111817/session.json"),
+        serde_json::to_string(
+            &json!({"launcher": "1.12.0", "game_dir": copy_dir, "started": 1, "addons": [], "applied": []}),
+        )
+        .unwrap(),
+    );
+    let saved = root
+        .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
+    put(
+        &saved.join("Crashes/UECC-Windows-1/CrashContext.runtime-xml"),
+        "<FGenericCrashContext><ErrorMessage>Unhandled Exception</ErrorMessage></FGenericCrashContext>",
+    );
+    put(
+        &saved.join("Crashes/UECC-Windows-1/UEMinidump.dmp"),
+        noise(300_000, 9),
+    );
+    let mut found = report(&game);
+    found.f1_manager_24 = Some(crate::games::Found {
+        game: crate::game::GameId::F1Manager24,
+        dir: copy_dir,
+        store: Some(crate::game::StoreId::Steam { app_id: 2_591_280 }),
+        build_id: Some(777),
+    });
+    let limits = Limits {
+        file: FILE_CAP,
+        total: 1 << 20,
+    };
+    let bundle = Bundle::collect_with(&store, &found, limits, "x");
+    let names: Vec<_> = bundle.entries.iter().map(|e| e.path.clone()).collect();
+    if cfg!(not(windows)) {
+        assert!(
+            names.contains(&"f1_manager_24/crash/UECC-Windows-1/UEMinidump.dmp".to_string()),
+            "{names:?}"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn bundles_the_notes_of_refused_multiplayer_uploads_and_never_their_saves() {
+    let root = tmp("f1m-rejected");
+    let (store, game) = fake_data(&root);
+    let rejected = store.root.join("games/f1_manager_24/mp/rejected");
+    for i in 0..7 {
+        put(
+            &rejected.join(format!("100{i}-000001-user-stale.json")),
+            format!(r#"{{"user":"u{i}","at":{i},"code":"stale","why":"old"}}"#),
+        );
+        put(&rejected.join(format!("100{i}-000001-user-stale.sav")), "SAVE");
+    }
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    let listing: Vec<String> = bundle
+        .entries
+        .iter()
+        .map(|e| e.path.clone())
+        .filter(|p| p.starts_with("f1_manager_24/rejected/"))
+        .collect();
+    assert_eq!(listing.len(), 5, "{listing:?}");
+    assert!(listing.iter().all(|p| p.ends_with(".json")), "{listing:?}");
+    assert!(listing.iter().any(|p| p.contains("1006-")));
+    assert!(!listing.iter().any(|p| p.contains("1001-")));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_player_who_never_ran_f1_manager_24_gets_one_line_and_no_folder() {
+    let root = tmp("f1m-none");
+    let (store, game) = fake_data(&root);
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    assert!(
+        !bundle
+            .entries
+            .iter()
+            .any(|e| e.path.starts_with("f1_manager_24/"))
+    );
+    let summary = summary_of(&bundle);
+    let lines: Vec<&str> = summary
+        .lines()
+        .filter(|l| l.contains("F1 Manager 2024"))
+        .collect();
+    assert_eq!(
+        lines,
+        ["F1 Manager 2024  not found, never started from the launcher"],
+        "{summary}"
     );
     std::fs::remove_dir_all(&root).ok();
 }

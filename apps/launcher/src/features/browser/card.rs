@@ -44,7 +44,7 @@ fn highlighted_name(a: &Addon, query: &Query, p: Palette) -> StyledText {
     StyledText::new(a.name.clone()).with_highlights(marks)
 }
 
-fn card_stats(a: &Addon) -> Vec<AnyElement> {
+fn card_stats(a: &Addon, comments: u32) -> Vec<AnyElement> {
     let mut stats = vec![
         h_flex()
             .gap(px(4.))
@@ -52,6 +52,15 @@ fn card_stats(a: &Addon) -> Vec<AnyElement> {
             .child(format::compact(a.downloads))
             .into_any_element(),
     ];
+    if comments > 0 {
+        stats.push(
+            h_flex()
+                .gap(px(4.))
+                .child(Icon::new(IconName::MessageCircle).size(px(12.)))
+                .child(format::compact(u64::from(comments)))
+                .into_any_element(),
+        );
+    }
     if a.downloads_30d > 0 {
         stats.push(
             div()
@@ -135,6 +144,31 @@ pub(super) fn native_badge(id: String, p: Palette) -> Stateful<Div> {
         })
 }
 
+/// The tag of an addon that works in career rooms; `only` is one only they list.
+fn coop_badge(id: String, only: bool, p: Palette) -> Stateful<Div> {
+    let tint = p.tab_trial;
+    let tip = if only {
+        tr("Only Co-op players see this addon. It works in Co-op careers.")
+    } else {
+        tr("It works in Co-op careers, and your partner gets it with the career.")
+    };
+    h_flex()
+        .id(SharedString::from(id))
+        .h(px(20.))
+        .px(px(6.))
+        .gap(px(4.))
+        .flex_shrink_0()
+        .rounded(px(4.))
+        .bg(tint.opacity(0.14))
+        .text_color(tint)
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .whitespace_nowrap()
+        .child(Icon::new(IconName::Users).size(px(11.)))
+        .child(tr("Co-op"))
+        .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+}
+
 impl Shell {
     pub(super) fn star_button(
         &self,
@@ -208,7 +242,12 @@ impl Shell {
         let category = a.category_label();
         let kinds = a.kind_labels();
         let native = a.native(&current_version());
-        let platforms = Where::tags(a.platforms());
+        let coop = (self.coop_shown() && self.browser.coop_fit(a))
+            .then(|| coop_badge(format!("{id}-coop"), a.coop_only, p));
+        let platforms = match self.browser.has_platforms() {
+            true => Where::tags(a.platforms()),
+            false => Vec::new(),
+        };
         Some(
             h_flex()
                 .flex_wrap()
@@ -221,10 +260,29 @@ impl Shell {
                             .border_color(p.accent.opacity(0.35)),
                     )
                 })
+                .children(coop)
                 .children(platforms.into_iter().map(|w| platform_tag(w, p)))
                 .children(kinds.into_iter().map(|k| tag(k, p)))
-                .when(native, |d| d.child(native_badge(id, p))),
+                .when(self.level_content(a), |d| {
+                    d.child(crate::features::levels::level_content_tag(p))
+                })
+                .when(native, |d| d.child(native_badge(id.clone(), p)))
+                .when(self.track_needs_steam(a), |d| {
+                    d.child(
+                        tag(tr("Needs the Steam copy"), p)
+                            .text_color(p.warning)
+                            .border_color(p.warning.opacity(0.5)),
+                    )
+                }),
         )
+    }
+
+    /// An installed addon of the side game whose tracks have an id of their own, on a copy that can't take them.
+    /// The catalog doesn't say which tracks an addon has, so an addon not installed yet is not tagged.
+    fn track_needs_steam(&self, a: &Addon) -> bool {
+        self.games
+            .side()
+            .is_some_and(|s| s.needs_steam.iter().any(|n| n == &a.id))
     }
 
     pub(super) fn browser_card(
@@ -298,7 +356,7 @@ impl Shell {
                     .text_color(p.text_placeholder)
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .children(card_stats(a)),
+                    .children(card_stats(a, self.browser.comments.count_for(a))),
             )
             .child(
                 h_flex()

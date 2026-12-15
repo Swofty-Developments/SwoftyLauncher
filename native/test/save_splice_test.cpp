@@ -7,6 +7,7 @@
 #include "core/career/save_splice_logic.hpp"
 
 #include <cstdio>
+#include <new>
 #include <map>
 #include <memory>
 #include <string>
@@ -216,8 +217,60 @@ static bool read_block(const std::vector<uint8_t> &bytes, Bag &out)
     return read_bag(in, out) && in.at == bytes.size();
 }
 
+namespace {
+struct Budget {
+    int left;
+};
+
+template <class T> struct FailingAlloc {
+    using value_type = T;
+    Budget *budget;
+    explicit FailingAlloc(Budget *b) : budget(b) {}
+    template <class U> FailingAlloc(const FailingAlloc<U> &o) : budget(o.budget) {}
+    T *allocate(size_t n)
+    {
+        if (budget->left-- <= 0)
+            throw std::bad_alloc();
+        return std::allocator<T>().allocate(n);
+    }
+    void deallocate(T *p, size_t n) { std::allocator<T>().deallocate(p, n); }
+    template <class U> bool operator==(const FailingAlloc<U> &o) const { return budget == o.budget; }
+    template <class U> bool operator!=(const FailingAlloc<U> &o) const { return budget != o.budget; }
+};
+}
+
+static void tee_buffer()
+{
+    const uint8_t chunk[64] = {1, 2, 3};
+    sp::TeeBuffer plain(100);
+    plain.append(chunk, 64);
+    plain.push(9);
+    expect(plain.bytes().size() == 65 && !plain.overflow() && !plain.no_memory(), "the capture buffer holds what is written");
+    plain.append(chunk, 64);
+    expect(plain.overflow() && !plain.no_memory(), "a write past the cap marks an overflow");
+    plain.clear();
+    expect(!plain.overflow() && plain.bytes().empty(), "clear starts a new capture");
+
+    Budget budget{1};
+    sp::BasicTeeBuffer<FailingAlloc<uint8_t>> failing(1u << 20, FailingAlloc<uint8_t>(&budget));
+    bool threw = false;
+    try {
+        for (int i = 0; i < 64; i++)
+            failing.append(chunk, 64);
+        for (int i = 0; i < 64; i++)
+            failing.push(1);
+    } catch (...) {
+        threw = true;
+    }
+    expect(!threw, "an append that cannot allocate does not throw into the game's write slot");
+    expect(failing.no_memory() && failing.bytes().empty(), "it gives up the capture and releases the buffer");
+    failing.append(chunk, 1);
+    expect(failing.bytes().empty(), "a given-up capture takes no more bytes");
+}
+
 int main()
 {
+    tee_buffer();
     auto stock26 = career_bag("s", 3);
     auto stock24 = career_bag("t", 1);
     auto progressive = career_bag("p", 2);
@@ -247,6 +300,20 @@ int main()
     expect(by.count("driver_career_1990") && *by["driver_career_1990"] == *f1990, "the kept 1990 container reads back unchanged");
     expect(by.count("driver_career_26") && *by["driver_career_26"] == *stock26, "a registered container is unchanged");
     expect(!owed.pending(), "the owed count was paid");
+
+    store.remove("driver_career_progressive");
+    expect(store.size() == 1 && store.total() == n.bytes.size(), "a removed container leaves the store and its total");
+    auto without = containers_block({{"driver_career_26", stock26.get()}}, store, owed, &result, true);
+    Bag after;
+    expect(read_block(without, after) && after.bags.size() == 2,
+           "the next save writes the registered and the one kept container only");
+    bool still = false;
+    for (auto &[k, v] : after.bags)
+        still |= k == "driver_career_progressive";
+    expect(!still, "a removed container is not written back");
+    store.remove("driver_career_progressive");
+    expect(store.size() == 1, "removing a container the store does not hold changes nothing");
+    expect(store.add("driver_career_progressive", p.bytes) == sp::Add::kept, "a removed container can be put back");
 
     auto plain = containers_block({{"driver_career_26", stock26.get()}}, store, owed, &result, false);
     Bag stock;

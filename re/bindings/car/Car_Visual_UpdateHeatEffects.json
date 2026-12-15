@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x14039f630",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
   "evidence": "decomp:re/decomp/14039f630.c;xref:0x14039dd5e,0x1403a6b28",
-  "notes": "(carVisual, dt): smooths visual heat values (+0x1be4 from car+0x2574, +0x1be8 from +0x2548/rpm) and maps temperature (+0x253c K -273.15 -30) into glow ramps for brake/exhaust shaders. Caller: Car_Visual_UpdateRenderState."
+  "notes": "this=rcx, dt=xmm1. Needs [this+0x1248]->+0x58 and this+0x17c8. Reads car state at [car+0x530]: rpm=([+0x890]^[+0x898] etc.)*9.55414 (rad/s->rpm) normalised by min/max pair from session table; smooths two values into +0x1be4 (dt*2 step) and +0x1be8 (dt*6); temperatures (K-273.15-30-20)/90 and (-35)/90. Then lerps 9 (lo,hi) pairs (stride 0x48 from +0x17bc to +0x19fc) by those factors. Which visual effect the 9 outputs drive is not shown."
  },
  "signature": {
   "id": "car.visual_update_heat_effects",

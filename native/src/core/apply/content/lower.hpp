@@ -62,8 +62,11 @@ struct Folder {
 
 struct GarageArt {
     std::string id, addon, package, team, folder, root, game_path;
+    std::string registry = "team.garage"; // or track.sponsors / content.box_assets (box_assets_lower.hpp)
+    std::string kind, archive;            // content.box_assets: what it dresses; a ready archive of the addon instead of a folder
+    std::string box;                      // kind scene: the box (entrant list) whose sessions read the archive first
     bool srgb = true;
-    std::vector<std::string> vehicles, groups;
+    std::vector<std::string> vehicles, groups, prefixes; // prefixes: the eaid names the archive may hold (empty: any)
 };
 
 struct Owned {
@@ -97,6 +100,7 @@ struct Plan {
     std::vector<GarageArt> garages;
     std::vector<std::pair<std::string, std::string>> texts;
     std::vector<std::string> lines;
+    std::vector<std::string> status;
     std::vector<std::string> virtual_lists;
     std::size_t keys = 0;
     std::size_t refused = 0;
@@ -186,6 +190,9 @@ inline std::size_t row_keys(const std::string &table)
         {"game_setup.scenarios", 7},
         {"drs.drs_allowed_lap", 8},
         {"leaderboards", 3},
+        {"game_setup.branding", 90},
+        {"game_modes", 187},
+        {"championships", 87},
         {"options_system.options.multiplayer.options_folder_2.option[_metadata_=category]", 8}};
     auto it = sizes.find(table);
     return it == sizes.end() ? 16 : it->second;
@@ -238,6 +245,7 @@ inline std::optional<int64_t> stat_of(const StatIds &stat, const char *registry,
 }
 
 inline constexpr int64_t VEHICLE_PACKAGE_MAX = 254;
+inline constexpr int64_t VEHICLE_PACKAGE_POOL_FIRST = 59;
 // The game keeps a vehicle id in the high word of its (id << 16) | kind keys and in 14 bits where it packs one
 // (0x3fff means none), as it does a driver id, so vehicle ids run to 16382 like driver ids.
 inline constexpr int64_t VEHICLE_STAT_MAX = 16382;
@@ -707,9 +715,15 @@ inline void lower_box_world(const std::string &id, const std::string &list, cons
     auto season_id = stat_of(stat, box_world::SEASON_IDS, id, -1);
     auto layer_id = season_id ? stat_of(stat, box_world::LAYER_IDS, id, -1) : std::nullopt;
     if (!season_id || !layer_id) {
-        plan.lines.push_back("content.package " + id + ": no free " +
-                             std::string(season_id ? "track layer id (0 to 255)" : "season id (0 to 31)") + "; its " +
-                             std::to_string(teams) + " teams keep the world as it is");
+        std::string line = "content.package " + id + ": no free " +
+                           std::string(season_id ? "track layer id (" + std::to_string(box_world::LAYER_POOL_FIRST) + " to " +
+                                                       std::to_string(box_world::LAYER_ID_MAX) + ")"
+                                                 : "season id (" + std::to_string(box_world::SEASON_POOL_FIRST) + " to " +
+                                                       std::to_string(box_world::SEASON_ID_MAX) + ")") +
+                           ": every id is held by a database row, kept for another record or used by a career; its " +
+                           std::to_string(teams) + " teams keep the world as it is";
+        plan.lines.push_back(line);
+        plan.status.push_back(line);
         return;
     }
     push_row(plan, box_world::SEASONS,
@@ -731,10 +745,157 @@ inline void lower_box_world(const std::string &id, const std::string &list, cons
         std::to_string(c.appends.size()) + " season lists");
 }
 
-// box_worlds: give a box with more teams than its world has garages a world of its own (box_world.hpp).
+// The box's list's season: the list row's own (entrant_list_set), else its source list's.
+inline std::string list_season(const Value &row, const std::string &list_from, const Read &read)
+{
+    if (row["season"].is_string())
+        return std::string(row["season"].as_string());
+    return read ? read(std::string(LISTS) + "[_metadata_=" + list_from + "].season").value_or("") : "";
+}
+
+// The record's "world" block (content.package 1.7) as box_world::Own; name empty when it has none.
+inline box_world::Own own_world_of(const Value &rec)
+{
+    box_world::Own own;
+    const Value &w = rec["world"];
+    if (!w.is_object() || !w["name"].is_string())
+        return own;
+    own.name = std::string(w["name"].as_string());
+    if (w["season"].is_string())
+        own.share = std::string(w["season"].as_string());
+    if (w["from"].is_string())
+        own.from_layer = std::string(w["from"].as_string());
+    const Value &b = w["branding"];
+    own.branding = b.is_object();
+    if (own.branding && b["from"].is_string())
+        own.from_branding = std::string(b["from"].as_string());
+    return own;
+}
+
+// Whether a content.package world block gets its season and branding row without SWOFTY_BOX_OWN_WORLDS: it names a
+// season or a branding block (one with a name only is a world and nothing else, which waits for the flag).
+inline bool season_without_archive(const Value &world)
+{
+    return world.is_object() && (world["season"].is_string() || world["branding"].is_object());
+}
+
+// The rows of a box that names its world (box_world.hpp, choose_named): the shared season with an id from the
+// content.package.season pool (keyed world:<season>), the season on every seasons list that holds the list's
+// season, a layer row for the box's setup mode and that season whose worldAssetGroup and worldEri name the box's
+// world, a branding row with the record's timing tower logo when it has a branding block, and the season on the list
+// row. A later box that names the same season adds no rows and takes the season. archive false (SWOFTY_BOX_OWN_WORLDS
+// off): the layer row keeps the world of the row it copies and no track folder is looked at, so the box gets its
+// season and branding row on the stock world.
+inline void lower_named_world(const std::string &id, const Value &rec, const std::string &mode, std::size_t teams,
+                              const std::string &list_from, Value &row, const Read &read, const StatIds &stat, Plan &plan,
+                              const box_world::WorldTracks *tracks, bool archive = true)
+{
+    namespace bw = box_world;
+    bw::Own own = own_world_of(rec);
+    bw::Named c = bw::choose_named(teams, list_season(row, list_from, read), own, read, tracks ? *tracks : bw::WorldTracks());
+    if (!c.line.empty())
+        plan.lines.push_back("content.package " + id + ": " + c.line);
+    if (!c.apply)
+        return;
+    std::optional<int64_t> season_id, layer_id, branding_id;
+    if (c.new_season)
+        season_id = stat_of(stat, bw::SEASON_IDS, "world:" + c.share, -1);
+    if (c.new_layer)
+        layer_id = stat_of(stat, bw::LAYER_IDS, "world:" + c.share, -1);
+    if ((c.new_season && !season_id) || (c.new_layer && !layer_id)) {
+        plan.lines.push_back("content.package " + id + ": world " + c.name + ": no free " +
+                             std::string(c.new_season && !season_id ? "season id (0 to 31)" : "track layer id (0 to 255)") +
+                             "; the box keeps the world its list's layers load (the boxes of one era can share a season: "
+                             "world.season)");
+        return;
+    }
+    if (c.new_branding) {
+        branding_id = stat_of(stat, bw::BRANDING_IDS, "world:" + c.share, -1);
+        if (!branding_id) {
+            plan.lines.push_back("content.package " + id + ": world " + c.name +
+                                 ": no free branding id; the box keeps the branding of " + c.from_season);
+            c.new_branding = false;
+            c.branding.clear();
+        }
+    }
+    if (c.new_season) {
+        push_row(plan, bw::SEASONS, std::string(bw::SEASONS) + "." + bw::SEASON_ROW + "[_metadata_=" + c.from_season + "]",
+                 Value::object({{"_metadata_", c.season}, {"statId", std::to_string(*season_id)}}));
+        for (auto &r : c.appends)
+            push_op(plan, append_op(r, "seasons", c.season));
+    }
+    if (c.new_layer) {
+        Value layer = Value::object(
+            {{"_metadata_", c.layer}, {"statId", std::to_string(*layer_id)}, {"game_setup_modes", mode}, {"seasons", c.season}});
+        if (archive) {
+            layer["worldAssetGroup"] = bw::world_group(c.name);
+            layer["worldEri"] = bw::world_eri(c.name);
+        }
+        push_row(plan, bw::LAYERS, std::string(bw::LAYERS) + "." + bw::LAYER_ROW + "[_metadata_=" + c.from_layer + "]",
+                 std::move(layer));
+    }
+    if (c.new_branding) {
+        const Value &b = rec["world"]["branding"];
+        Value set = Value::object({{"_metadata_", c.branding},
+                                   {"stat_id", std::to_string(*branding_id)},
+                                   {"game_setup_modes", mode},
+                                   {"seasons", c.season}});
+        if (b["timing_tower_logo"].is_string())
+            set["timing_tower_logo_texture_path"] = std::string(b["timing_tower_logo"].as_string());
+        if (b["broadcast_show_f1_logo"].is_bool())
+            set["broadcast_show_f1_logo"] = std::string(b["broadcast_show_f1_logo"].as_bool() ? "True" : "False");
+        if (b["team_select_title"].is_string())
+            set["team_select_mini_title"] = std::string(b["team_select_title"].as_string());
+        push_row(plan, bw::BRANDING, std::string(bw::BRANDING) + "." + bw::BRANDING_ROW + "[_metadata_=" + c.from_branding + "]",
+                 std::move(set));
+    }
+    row["season"] = c.season;
+    std::string where;
+    if (!archive) {
+        where = "on " + c.from_layer + "'s world (SWOFTY_BOX_OWN_WORLDS=1 loads " + c.name + ")";
+    } else if (!c.checked) {
+        where = "the track folders were not looked at";
+    } else {
+        for (auto &t : c.tracks)
+            where += (where.empty() ? "" : ", ") + t;
+        where = std::to_string(c.tracks.size()) + " track(s) hold it (" + where + "); the box's track list leaves out the rest";
+    }
+    std::string season_part =
+        c.new_season ? " (statId " + std::to_string(*season_id) + ", " + std::to_string(c.appends.size()) + " season lists)"
+                     : std::string(" (shared, made by an earlier box)");
+    std::string layer_part = c.new_layer ? " (from " + c.from_layer + ", statId " + std::to_string(*layer_id) +
+                                               (archive ? ", " + bw::world_eri(c.name) : std::string()) + ")"
+                                         : std::string(" (shared)");
+    std::string branding_part;
+    if (!c.branding.empty())
+        branding_part = ", branding " + c.branding +
+                        (c.new_branding ? " (from " + c.from_branding + ", stat_id " + std::to_string(*branding_id) + ")"
+                                        : std::string(" (shared)"));
+    plan.lines.push_back("content.package " + id + ": world " + c.name + ": season " + c.season + season_part + ", layer " +
+                         c.layer + layer_part + branding_part + "; " + where);
+}
+
+// A season can publish a second list with one driver per team for Time Trial. When both
+// packages have the same title, the lobby would offer two indistinguishable race categories.
+inline bool paired_time_trial(const std::string &id, const Value &rec, const Lookup &lookup)
+{
+    if (!lookup || !id.ends_with("_tt") || !rec["entrant_list"].as_string().ends_with("_tt"))
+        return false;
+    const Value *race = lookup("content.package", id.substr(0, id.size() - 3));
+    return race && (*race)["entrant_list"].is_string() &&
+           std::string((*race)["entrant_list"].as_string()) + "_tt" == rec["entrant_list"].as_string() &&
+           (*race)["title"] == rec["title"] && (*race)["season"] == rec["season"];
+}
+
+// box_worlds: give a box with more teams than its world has garages a world of its own (box_world.hpp). own_worlds
+// (SWOFTY_BOX_OWN_WORLDS=1): a box whose record names a world gets that one instead (lower_named_world); tracks lists
+// the track folders that hold it. Without it a record whose world names a season or branding block gets those on the
+// stock world (season_without_archive). piece: a virtual list only composed lists read (boot.hpp, composed_pieces),
+// which takes no scenario, category value or leaderboard.
 inline void lower_package(const std::string &id, const Value &rec, const Lookup &lookup, Plan &plan, const StatIds &stat = {},
                           const PersonMap *wear = nullptr, const Read &read = {}, const ConstructorTeams *constructors = nullptr,
-                          const Dropped *dropped = nullptr, bool box_worlds = false)
+                          const Dropped *dropped = nullptr, bool box_worlds = false, bool own_worlds = false,
+                          const box_world::WorldTracks *tracks = nullptr, bool piece = false)
 {
     plan.owner = addon_of(id);
     if (std::string gone = dropped_ref(rec, dropped); !gone.empty()) {
@@ -827,7 +988,7 @@ inline void lower_package(const std::string &id, const Value &rec, const Lookup 
         for (auto &[field, value] : *db["entrant_list_set"].if_object())
             row[field] = value;
     std::optional<int64_t> board_id;
-    std::optional<Board> board = board_of(id, rec);
+    std::optional<Board> board = piece ? std::nullopt : board_of(id, rec);
     if (board) {
         row["leaderboard"] = board->label;
         std::string at = std::string(LEADERBOARD_ROWS) + "[_metadata_=" + board->label + "]";
@@ -845,7 +1006,12 @@ inline void lower_package(const std::string &id, const Value &rec, const Lookup 
     bool virt = rec["virtual_list"].is_bool() && rec["virtual_list"].as_bool();
     if (virt)
         plan.virtual_lists.push_back(list);
-    if (box_worlds && !virt && mode == box_world::SETUP_MODE)
+    if (box_worlds && !virt && rec["world"].is_object() && (own_worlds || season_without_archive(rec["world"])))
+        lower_named_world(id, rec, mode, teams.size(), list_from, row, read, stat, plan, own_worlds ? tracks : nullptr,
+                          own_worlds);
+    const Value &listed = row;
+    bool named = listed["season"].is_string() && listed["season"].as_string().rfind("swofty_world_", 0) == 0;
+    if (box_worlds && !virt && mode == box_world::SETUP_MODE && !named)
         lower_box_world(id, list, mode, teams.size(), list_from, row, read, stat, plan);
     auto list_id = virt ? std::optional<int64_t>() : stat_of(stat, "content.package", id, pin_of(rec));
     if (list_id)
@@ -893,19 +1059,24 @@ inline void lower_package(const std::string &id, const Value &rec, const Lookup 
         plan.lines.push_back("content.package " + id + ": entrant list " + list + " has " + std::to_string(slot) + " entrants; " +
                              list_from + " holds " + std::to_string(*list_rows) + ", the rest are left out");
     }
-    Value scenario =
-        Value::object({{"_metadata_", list}, {"display_name", title}, {"entrant_list", list}, {"game_setup_mode", mode}});
-    auto scenario_id = stat_of(stat, SCENARIO_IDS, id, scenario_pin);
-    if (scenario_id)
-        scenario["statId"] = std::to_string(*scenario_id);
-    push_row(plan, "game_setup.scenarios", std::string(SCENARIOS) + "[_metadata_=f1]", std::move(scenario));
-    std::string category_tag = title;
-    if (title.rfind("lng_", 0) != 0) {
-        category_tag = title_tag(list);
-        plan.texts.emplace_back(category_tag, title);
+    std::optional<int64_t> scenario_id;
+    if (!piece) {
+        Value scenario =
+            Value::object({{"_metadata_", list}, {"display_name", title}, {"entrant_list", list}, {"game_setup_mode", mode}});
+        scenario_id = stat_of(stat, SCENARIO_IDS, id, scenario_pin);
+        if (scenario_id)
+            scenario["statId"] = std::to_string(*scenario_id);
+        push_row(plan, "game_setup.scenarios", std::string(SCENARIOS) + "[_metadata_=f1]", std::move(scenario));
     }
-    push_row(plan, CATEGORY, std::string(CATEGORY) + ".value[_metadata_=f1_2025]",
-             Value::object({{"_metadata_", list}, {"game_value", list}, {"loc_tag", category_tag}}));
+    if (!piece && !paired_time_trial(id, rec, lookup)) {
+        std::string category_tag = title;
+        if (title.rfind("lng_", 0) != 0) {
+            category_tag = title_tag(list);
+            plan.texts.emplace_back(category_tag, title);
+        }
+        push_row(plan, CATEGORY, std::string(CATEGORY) + ".value[_metadata_=f1_2025]",
+                 Value::object({{"_metadata_", list}, {"game_value", list}, {"loc_tag", category_tag}}));
+    }
     for (const char *field : {"entrant_lists", "selectable_entrant_lists"})
         if (!virt)
             push_op(plan, append_op(std::string(SETUP_ROW) + "[_metadata_=" + mode + "]", field, list));
@@ -928,7 +1099,8 @@ inline void lower_package(const std::string &id, const Value &rec, const Lookup 
         (list_id ? ", stat id " + std::to_string(*list_id) : std::string()) +
         (board ? ", leaderboard " + board->label + (board_id ? " (stat id " + std::to_string(*board_id) + ")" : std::string())
                : std::string()) +
-        (scenario_id ? ", scenario stat id " + std::to_string(*scenario_id) : std::string()));
+        (scenario_id ? ", scenario stat id " + std::to_string(*scenario_id) : std::string()) +
+        (piece ? ", a piece of a composed list (no scenario, category value or leaderboard)" : std::string()));
 }
 
 using BaseImage = std::function<std::string(const std::string &package)>;
@@ -978,10 +1150,13 @@ inline void lower_box(const std::string &id, const Value &rec, const Lookup &loo
 }
 
 // The stat-id pools of the content registries: the ids above every row the table holds when the game loads, up to
-// the table's ceiling, and the rows that hold each id below it.
+// the table's ceiling, and the rows that hold each id below it. The vehicle.package pool is instead every id from
+// VEHICLE_PACKAGE_POOL_FIRST (above the game's own packages, so below it stays untouched) up to the ceiling that no row
+// holds, so an addon that pins ids at the top (ByDaniX 2010 holds 230 to 254) leaves the ids under them.
 struct PoolSpec {
     const char *registry, *table, *row, *field;
     int64_t cap;
+    int64_t first = 0;
 };
 
 // vehicle.package and scenario ids stop at 254: the game keeps them in a byte, and the launcher stops 1.5 operations there too.
@@ -992,8 +1167,17 @@ inline constexpr PoolSpec POOLS[] = {
     {SCENARIO_IDS, "game_setup.scenarios", "scenario", "statId", 254},
     {LEADERBOARD_IDS, LEADERBOARD_TABLE, "leaderboard_descriptor", "stat_id", 255},
     {"team.identity", "entrants.teams", "team", "stat_id", TEAM_STAT_MAX},
-    {box_world::SEASON_IDS, box_world::SEASONS, box_world::SEASON_ROW, "statId", box_world::SEASON_ID_MAX},
-    {box_world::LAYER_IDS, box_world::LAYERS, box_world::LAYER_ROW, "statId", box_world::LAYER_ID_MAX},
+    {box_world::SEASON_IDS, box_world::SEASONS, box_world::SEASON_ROW, "statId", box_world::SEASON_ID_MAX,
+     box_world::SEASON_POOL_FIRST},
+    {box_world::LAYER_IDS, box_world::LAYERS, box_world::LAYER_ROW, "statId", box_world::LAYER_ID_MAX,
+     box_world::LAYER_POOL_FIRST},
+    {box_world::BRANDING_IDS, box_world::BRANDING, box_world::BRANDING_ROW, "stat_id", box_world::BRANDING_ID_MAX,
+     box_world::BRANDING_POOL_FIRST},
+};
+
+struct DuplicateId {
+    int64_t id = -1;
+    std::string first, second, shared;
 };
 
 struct PoolScan {
@@ -1001,28 +1185,162 @@ struct PoolScan {
     int64_t lo = 0, hi = -1;
     std::map<int64_t, std::string> used;
     std::vector<std::pair<int64_t, int64_t>> holes;
+    std::vector<DuplicateId> duplicates;
 };
+
+struct StockTwin {
+    const char *table, *a, *b;
+};
+
+// The game ships these two rows with one stat id, so the scan does not call them a clash.
+inline constexpr StockTwin STOCK_TWINS[] = {{"game_setup.scenarios", "f1_world", "f1a_mp"}};
+
+inline bool stock_twin(std::string_view table, std::string_view x, std::string_view y)
+{
+    for (auto &t : STOCK_TWINS)
+        if (table == t.table && ((x == t.a && y == t.b) || (x == t.b && y == t.a)))
+            return true;
+    return false;
+}
+
+inline constexpr const char *CLASH_PREFIX = "stat-id clash: ";
+
+inline constexpr const char *TWIN_PREFIX = "stat-id twin: ";
+
+inline bool is_twin(const PoolScan &scan, const DuplicateId &d)
+{
+    return scan.registry == box_world::LAYER_IDS && d.shared.empty();
+}
+
+inline std::string duplicate_line(const PoolScan &scan, const DuplicateId &d)
+{
+    std::string rows =
+        "table " + scan.table + " holds stat id " + std::to_string(d.id) + " twice (rows " + d.first + ", " + d.second + ")";
+    if (is_twin(scan, d))
+        return std::string(TWIN_PREFIX) + rows + "; no mode and season finds both, so nothing is doubled";
+    return std::string(CLASH_PREFIX) + rows +
+           (d.shared.empty() ? std::string()
+                             : "; both answer " + d.shared + ", so one query finds both and that world is doubled");
+}
+
+inline std::vector<std::string> comma_items(const std::string &text)
+{
+    std::vector<std::string> out;
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        std::size_t end = text.find(',', at);
+        if (end == std::string::npos)
+            end = text.size();
+        std::string item = text.substr(at, end - at);
+        while (!item.empty() && item.front() == ' ')
+            item.erase(item.begin());
+        while (!item.empty() && item.back() == ' ')
+            item.pop_back();
+        if (!item.empty())
+            out.push_back(item);
+        at = end + 1;
+    }
+    return out;
+}
+
+using LabelIds = std::map<std::string, int64_t>;
+
+inline std::string shared_of(const std::string &modes_a, const std::string &seasons_a, const std::string &modes_b,
+                             const std::string &seasons_b, const LabelIds &mode_ids, const LabelIds &season_ids)
+{
+    auto bits = [](const std::string &list, const LabelIds &ids) {
+        std::map<int64_t, std::string> out;
+        for (auto &label : comma_items(list)) {
+            auto it = ids.find(label);
+            if (it == ids.end())
+                continue;
+            int64_t id = it->second;
+            auto &name = out[id];
+            name += (name.empty() ? "" : "/") + label;
+        }
+        return out;
+    };
+    auto common = [&bits](const std::string &a, const std::string &b, const LabelIds &ids, const char *what) {
+        std::string out;
+        auto other = bits(b, ids);
+        for (auto &[id, name] : bits(a, ids))
+            if (other.count(id))
+                out += (out.empty() ? "" : ", ") + std::string(what) + " id " + std::to_string(id) + " (" + name + ")";
+        return out;
+    };
+    std::string mode = common(modes_a, modes_b, mode_ids, "mode"), season = common(seasons_a, seasons_b, season_ids, "season");
+    return mode.empty() || season.empty() ? std::string() : mode + " and " + season;
+}
+
+inline void set_holes(PoolScan &scan, int64_t first, int64_t last, const std::function<bool(int64_t)> &usable)
+{
+    scan.holes.clear();
+    int64_t run = -1;
+    for (int64_t i = first; i <= last + 1; i++) {
+        bool free = i <= last && usable(i) && !scan.used.count(i);
+        if (free && run < 0)
+            run = i;
+        if (!free && run >= 0) {
+            scan.holes.push_back({run, i - 1});
+            run = -1;
+        }
+    }
+    scan.lo = scan.holes.empty() ? last + 1 : scan.holes.front().first;
+    scan.hi = scan.holes.empty() ? last : scan.holes.back().second;
+}
 
 inline std::vector<PoolScan> scan_pools(const std::function<std::optional<std::string>(const std::string &)> &text)
 {
     std::vector<PoolScan> out;
+    auto label_ids = [&text](const std::string &table, const std::string &row, const char *field) {
+        LabelIds ids;
+        auto count = text(table + "._" + row + "_instancecount_");
+        int64_t rows = count ? std::strtoll(count->c_str(), nullptr, 10) : 0;
+        for (int64_t i = 0; i < rows; i++) {
+            std::string at = table + "." + row + "_" + std::to_string(i) + ".";
+            auto label = text(at + "_metadata_"), id = text(at + field);
+            if (label && id && !id->empty())
+                ids.emplace(*label, std::strtoll(id->c_str(), nullptr, 10));
+        }
+        return ids;
+    };
+    LabelIds season_ids = label_ids(box_world::SEASONS, box_world::SEASON_ROW, "statId");
+    LabelIds mode_ids = label_ids("game_setup.game_setup_modes", "game_setup_mode", "stat_id");
     for (auto &spec : POOLS) {
         PoolScan scan{spec.registry, spec.table, 0, -1, {}};
         std::string base = std::string(spec.table) + "." + spec.row + "_";
         auto count = text(std::string(spec.table) + "._" + spec.row + "_instancecount_");
         int64_t rows = count ? std::strtoll(count->c_str(), nullptr, 10) : 0;
         int64_t top = -1;
+        std::map<int64_t, int64_t> row_of;
         for (int64_t i = 0; i < rows; i++) {
             auto v = text(base + std::to_string(i) + "." + spec.field);
             if (!v || v->empty())
                 continue;
             int64_t id = std::strtoll(v->c_str(), nullptr, 10);
             auto label = text(base + std::to_string(i) + "._metadata_");
-            scan.used[id] = label ? *label : base + std::to_string(i);
+            std::string name = label ? *label : base + std::to_string(i);
+            if (auto held = row_of.find(id); held != row_of.end()) {
+                if (stock_twin(spec.table, scan.used[id], name))
+                    continue;
+                DuplicateId d{id, scan.used[id], name, {}};
+                std::string at = base + std::to_string(held->second) + ".", now = base + std::to_string(i) + ".";
+                auto field = [&text](const std::string &path) { return text(path).value_or(std::string()); };
+                d.shared = shared_of(field(at + "game_setup_modes"), field(at + "seasons"), field(now + "game_setup_modes"),
+                                     field(now + "seasons"), mode_ids, season_ids);
+                scan.duplicates.push_back(std::move(d));
+            } else {
+                row_of[id] = i;
+                scan.used[id] = name;
+            }
             top = std::max(top, id);
         }
         scan.lo = top + 1;
         scan.hi = spec.cap;
+        if (std::string_view(spec.registry) == "vehicle.package")
+            set_holes(scan, VEHICLE_PACKAGE_POOL_FIRST, spec.cap, [](int64_t) { return true; });
+        else if (spec.first > 0)
+            set_holes(scan, spec.first, spec.cap, [](int64_t) { return true; });
         out.push_back(std::move(scan));
     }
     return out;

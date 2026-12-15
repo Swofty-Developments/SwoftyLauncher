@@ -6,6 +6,7 @@
 #include "core/hooks/dispatch.hpp"
 #include "core/hooks/game_point.hpp"
 #include "core/hooks/payloads.hpp"
+#include "core/runtime/settings_logic.hpp"
 #include "core/services/services.hpp"
 #include "../sdk_payloads.h"
 
@@ -284,6 +285,12 @@ static void test_selectors()
     expect(sel(R"([{"setup_mode":"swofty.f1-1990/f1_1990"}])", f), "setup_mode");
     expect(sel(R"([{"vehicle_package":"swofty.f1-1990/f1_1990"}])", f) && !sel(R"([{"vehicle_package":"x/y"}])", f),
            "vehicle_package");
+    f.entrant_list = "f1_1990_tt";
+    expect(sel(R"([{"entrant_list":"f1_1990_tt"}])", f) && sel(R"([{"entrant_list":["f1_1990_gp","f1_1990_tt"]}])", f) &&
+               !sel(R"([{"entrant_list":"f1_1990_gp"}])", f) && summary(f).find("list f1_1990_tt") != std::string::npos,
+           "entrant_list");
+    f.entrant_list.clear();
+    expect(!sel(R"([{"entrant_list":"f1_1990_tt"}])", f), "entrant_list needs a list");
     expect(sel(R"([{"any":[{"content":"a/x"},{"content":"swofty.f1-1990/f1_career_1990"}]},{"not":{"track":"game/monaco"}}])", f),
            "any and not, and every entry must match");
     expect(!sel(R"([{"mode":"driver_career"},{"track":"game/monaco"}])", f), "one failing entry fails the array");
@@ -355,8 +362,14 @@ static void test_context()
     expect(in_seen == "1", "context_in evaluates a selector array against the call's context");
     Facts menu;
     expect(part_json(menu, "career", {}) == "null" && part_json(menu, "session", {}) == "null" &&
-               part_json(menu, "mode", {}) == "\"unknown\"",
+               part_json(menu, "mode", {}) == "\"unknown\"" && part_json(menu, "room", {}) == "null",
            "a part that doesn't apply is null");
+    Facts room;
+    room.mode = "online_career";
+    room.room = Facts::Room{"joiner", "4058973787346496", "F1-AB12"};
+    expect(part_json(room, "room", {}) == R"({"role":"joiner","career":"4058973787346496","code":"F1-AB12"})" &&
+               part_json(room, "mode", {}) == "\"online_career\"",
+           "context part room is this game's role, the room's shared career id and the room's code");
     std::string s;
     int dummy;
     expect(t.context_part(&dummy, "mode", s) == SWOFTY_ASSET_INVALID, "a context handle outside a call is refused");
@@ -466,6 +479,55 @@ static void test_addon_points()
            "live: ok when defined, unavailable when not");
     expect(t.detach(tok) == SWOFTY_ASSET_OK && t.detach(tok) == SWOFTY_ASSET_INVALID, "detach once");
     expect(t.drop_module(0) == 0, "drop_module ignores module 0");
+}
+
+// The core names a caller as hooks.cpp caller does: settings_addon (settings.cpp owner_of over settings_logic.hpp's
+// dll_owner), else the DLL's own file name.
+static void test_plugin_points()
+{
+    namespace sm = runtime::settings_model;
+    lines.clear();
+    Table t(platform());
+    t.declare_core();
+    std::vector<sm::AddonSettings> addons(1);
+    addons[0].id = "swofty.career-editor";
+    addons[0].dlls = {L"career_editor.dll"};
+    json::Value list;
+    json::parse(R"(["addons/swofty.career-editor/native/career_editor.dll", "addons/example.session/session_plugin.dll",
+                   "addons/other.folder/Career_Editor.dll"])",
+                list);
+    auto ascii = [](const std::string &s) { return std::wstring(s.begin(), s.end()); };
+    std::vector<sm::Plugin> plugins = sm::placed_plugins(list, addons, ascii);
+    auto name = [&](const std::wstring &dll) {
+        std::string plugin;
+        int i = sm::dll_owner(addons, plugins, dll, plugin);
+        std::string id = i >= 0 ? addons[i].id : plugin;
+        return id.empty() ? std::string(dll.begin(), dll.end()) : id;
+    };
+    const std::wstring session = L"session_plugin.dll", editor = L"career_editor.dll", stray = L"stray.dll";
+    expect(plugins.size() == 1 && name(session) == "example.session" && name(L"SESSION_PLUGIN.DLL") == "example.session",
+           "a DLL only settings.json's plugins place is named by its addon folder");
+    expect(name(editor) == "swofty.career-editor",
+           "a DLL an addon lists keeps that addon's id, whatever folder a plugins entry puts it in");
+    expect(t.define(name(session), "example.session.message", 1, SWOFTY_POINT_NOTIFY, true, "[]") == SWOFTY_ASSET_OK &&
+               logged("[events] define example.session.message (notify, payload v1) by example.session -> ok"),
+           "a plugin defines an event under its addon folder's id");
+    expect(t.define(name(session), "example.session.hold", 1, SWOFTY_POINT_CANCEL, false, "") == SWOFTY_ASSET_OK,
+           "and a hook point");
+    Tag heard{"heard"};
+    uint32_t tok = 0;
+    t.attach(name(editor), "example.session.message", SWOFTY_PHASE_AFTER, 0, "", record, &heard, &tok);
+    Payload pl{sizeof pl, 1, 0};
+    calls.clear();
+    expect(t.fire(name(session), "example.session.message", &pl, nullptr) == SWOFTY_ASSET_OK && joined() == "heard",
+           "the plugin fires it and an addon's handler hears it");
+    lines.clear();
+    expect(t.define(name(stray), "example.session.other", 1, SWOFTY_POINT_NOTIFY, true, "[]") == SWOFTY_ASSET_INVALID &&
+               logged("define example.session.other by stray.dll refused: an addon defines points under its own id "
+                      "(stray.dll.*)"),
+           "a DLL neither an addon nor a plugins entry names is still refused outside its own file name");
+    expect(t.fire(name(stray), "example.session.message", &pl, nullptr) == SWOFTY_ASSET_INVALID,
+           "and can't fire the plugin's event");
 }
 
 static void test_log_lines()
@@ -797,6 +859,7 @@ int main()
     test_context();
     test_faults();
     test_addon_points();
+    test_plugin_points();
     test_log_lines();
     test_game_point();
     test_services();

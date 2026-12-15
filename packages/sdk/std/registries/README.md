@@ -22,9 +22,21 @@ Launcher 1.6.4 also adds `career.rnd.tree` and `career.market` (both experimenta
 
 Launcher 1.6.5 adds the four tracks registries, experimental (`"feature": "registry_tracks"`): `track` (tracks; stock rows are `game/<code>`), `track.venue` (core-owned shared ids `venue/<key>`, provided by `track` records), `track.data` (a track's block in one data set, `<track id>/<data set>`) and `track.per_package` (one box's data for one track or venue, `<package id>/<key>`). `PackageTrack::world` names `track.layer`, which has no schema in 1.6.5.
 
+Launcher 1.10.25 adds `ui.per_package` (experimental, `"feature": "registry_ui_per_package"`, applied only with `SWOFTY_BOX_UI=1`): one box's own UI textures, swapped into the ui_package archives it lists while the box is pressed (docs/std/systems/box-ui.md).
+
 `career.calendar`, `career.mode` and `vehicle.handling` have schemas; the 1.6.0 core stores their records and applies nothing from them. Launcher 1.7.0 adds `vehicle.handling` 1.1 and `vehicle` 1.1 (experimental): the launcher applies the handling records in data files to the handling files it ships at build, and a vehicle names `drs_capable`, `engine` and `tyre_group`.
 
 The 1.5 libraries store what addons give them in six more: `career.content` (career contents), `hub.tab` (Team HQ tabs), `career.wizard` (the career wizard), `career.character` (characters), `lang.string` (strings) and `addon.option` (addon options). The core declares them and adds a record under the calling addon's id for each 1.5 call; `lang.string` records are `game/<lng key>`, and a 1.5 `lang::set` writes the calling addon's global layer of one.
+
+Launcher 1.10.30 adds `setup.layout` (experimental, `"feature": "registry_setup_layout"`): the car setup screen of one scope (docs/reference/std/setup-layout.md).
+
+Launcher 1.10.54 adds `ui.texture_slice`, `ui.tile`, `ui.screen`, `ui.route`, `ui.option` and `hud.widget` (all experimental, `"feature": "registry_ui_*"` / `registry_hud_widget`): the core or the launcher's build applies each, with the limits listed in docs/std/systems/ui.md.
+
+Launcher 1.10.99 adds the schema of `hud.slot` (stable, no feature), the addon HUD editor entries of `operations.hud` files since 1.10.21, at 1.1: `sessions` names the session layouts a slot is in (docs/reference/std/hud-slots.md).
+
+Launcher 1.10.109 adds `ui.tile` 1.1 (still experimental): the `showroom` place, a series tile after the Showroom's stock tiles that shows an entrant list's cars under a game setup mode (`description`, `entrant_list`, `game_setup_mode`, `scene`; docs/std/systems/ui.md).
+
+Launcher 1.10.128 adds `career.mode` 1.1: `kind` `online_career`, with `row`, `stat_id`, `from`, `like` and `needs`. The core adds that game mode row at boot: a copy of the online row `from` under the record's `stat_id` (one record per id), running the season of the offline row `like` and offered where `like` is; with `needs`, only on a game that owns that content.
 
 ## A schema file
 

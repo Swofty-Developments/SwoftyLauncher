@@ -6,7 +6,10 @@ use std::time::{Duration, Instant, SystemTime};
 use gpui_kit::*;
 use swofty_core::catalog::publishers::{self, Creator};
 use swofty_core::catalog::stars::{self};
+use swofty_core::catalog::withdrawn;
 use swofty_core::catalog::{self, Addon, Trouble, Update};
+use swofty_core::online::multiplayer::client::{self, RoomListing};
+use swofty_core::online::multiplayer::types::CareerKind;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
@@ -22,9 +25,11 @@ pub(super) struct Fetched {
     pub(super) error: Option<Trouble>,
     pub(super) creators: std::result::Result<Vec<Creator>, Trouble>,
     pub(super) avatars: Vec<(String, Arc<Image>)>,
+    /// The room server's list, when the account plays career rooms.
+    pub(super) rooms: Option<std::result::Result<RoomListing, String>>,
 }
 
-pub(super) fn images<'a>(
+pub(crate) fn images<'a>(
     dir: &Path,
     urls: impl IntoIterator<Item = &'a String>,
     known: &BTreeSet<String>,
@@ -41,22 +46,63 @@ pub(super) fn images<'a>(
         .collect()
 }
 
-pub(super) fn avatar_dir(root: &Path) -> std::path::PathBuf {
+/// What the Addon Browser shows of the room server's list: not an addon a kind of career brings along by itself,
+/// which players never pick by hand.
+pub(super) fn browsable(mut listed: RoomListing) -> RoomListing {
+    listed.addons.retain(|a| !CareerKind::brought(&a.id));
+    listed
+}
+
+/// The icons of the addons only career rooms list, which the registry serves to the accounts that play them.
+fn room_icons(
+    dir: &Path,
+    addons: &[Addon],
+    known: &BTreeSet<String>,
+    token: &str,
+) -> Vec<(String, Arc<Image>)> {
+    let mut wanted: Vec<&String> = addons
+        .iter()
+        .filter_map(|a| a.icon.as_ref())
+        .filter(|url| web_url(url) && !known.contains(*url))
+        .collect();
+    wanted.sort();
+    wanted.dedup();
+    wanted
+        .into_iter()
+        .filter_map(|url| crate::features::news::image_as(dir, url, Some(token)).map(|i| (url.clone(), i)))
+        .collect()
+}
+
+pub(crate) fn avatar_dir(root: &Path) -> std::path::PathBuf {
     root.join(catalog::CACHE_DIR).join(AVATARS_DIR)
 }
 
-pub(super) fn fetch(root: &Path, shown: Vec<Addon>, known: BTreeSet<String>) -> Fetched {
-    let (addons, error) = match catalog::fetch(root) {
+pub(super) fn fetch(
+    root: &Path,
+    source: &catalog::Feed,
+    shown: Vec<Addon>,
+    known: BTreeSet<String>,
+    token: Option<String>,
+) -> Fetched {
+    let (addons, error) = match catalog::fetch_feed(root, source) {
         Ok(addons) => (Some(addons), None),
         Err(e) => (None, Some(e)),
     };
     let creators = publishers::fetch(root);
+    let rooms = token.as_deref().map(|t| client::room_listing(t).map(browsable));
     let listed = addons.as_ref().unwrap_or(&shown);
-    let icons = images(
-        &root.join(catalog::CACHE_DIR).join(ICONS_DIR),
-        listed.iter().filter_map(|a| a.icon.as_ref()),
+    let icon_dir = root.join(catalog::CACHE_DIR).join(ICONS_DIR);
+    let mut icons = images(
+        &icon_dir,
+        listed
+            .iter()
+            .filter(|a| !a.coop_only)
+            .filter_map(|a| a.icon.as_ref()),
         &known,
     );
+    if let (Some(token), Some(Ok(room))) = (token.as_deref(), &rooms) {
+        icons.extend(room_icons(&icon_dir, &room.addons, &known, token));
+    }
     let faces = listed
         .iter()
         .flat_map(|a| a.owner().into_iter().chain(&a.publishers))
@@ -69,6 +115,7 @@ pub(super) fn fetch(root: &Path, shown: Vec<Addon>, known: BTreeSet<String>) -> 
         error,
         creators,
         avatars,
+        rooms,
     }
 }
 
@@ -77,23 +124,22 @@ impl Browser {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                let ticked = this.update(cx, |host, cx| {
-                    let (b, needs) = host.split();
-                    if needs.locked {
-                        return;
-                    }
-                    if b.stale() {
-                        Self::fetch_catalog(host, cx);
-                    } else {
-                        Self::sync_stars(host, cx);
-                    }
-                    cx.notify();
-                });
+                let ticked = this.update(cx, |host, cx| Self::refresh_if_stale(host, cx));
                 if ticked.is_err() {
                     break;
                 }
             }
         })
+    }
+
+    /// Fetches the catalog, and syncs the stars after it, when the last fetch is [`STALE`] and nothing holds the
+    /// data folder.
+    pub(super) fn refresh_if_stale<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (b, needs) = host.split();
+        if !needs.locked && b.stale() {
+            Self::fetch_catalog(host, cx);
+            cx.notify();
+        }
     }
 
     pub(super) fn record(
@@ -129,20 +175,49 @@ impl Browser {
         if !b.feed.begin_fetch() {
             return;
         }
-        let root = needs.store.root.clone();
+        let store = needs.store.clone();
+        let root = store.root.clone();
         let shown = b.addons.clone();
+        let source = b.source.clone();
         let known = b.icons.keys().chain(b.avatars.keys()).cloned().collect();
+        let token = b.rooms_token(needs.room_token);
+        b.rooms.token = token.clone();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let fetched = cx
                 .background_executor()
-                .spawn(async move { fetch(&root, shown, known) })
+                .spawn(async move { fetch(&root, &source, shown, known, token) })
+                .await;
+            let listed = this
+                .update(cx, |host, cx| {
+                    let (b, needs) = host.split();
+                    if !b.feed.current(&visit) {
+                        return None;
+                    }
+                    let read = fetched.addons.is_some();
+                    b.take_fetched(&needs.store.root, fetched, started.elapsed());
+                    let listed = read.then(|| b.addons.clone());
+                    b.sync_updates(needs.library);
+                    host.changed(state::BrowserChange::CatalogFetched, cx);
+                    Self::sync_stars(host, cx);
+                    cx.notify();
+                    listed
+                })
+                .ok()
+                .flatten();
+            let Some(listed) = listed else {
+                return;
+            };
+            let checks = cx
+                .background_executor()
+                .spawn(async move { withdrawn::refresh(&store, &listed) })
                 .await;
             this.update(cx, |host, cx| {
-                let (b, needs) = host.split();
-                b.take_fetched(&needs.store.root, fetched, started.elapsed());
-                b.sync_updates(needs.library);
-                Self::sync_stars(host, cx);
+                if !host.split().0.feed.current(&visit) {
+                    return;
+                }
+                host.split().0.withdrawn = checks;
                 cx.notify();
             })
             .ok();
@@ -188,9 +263,11 @@ impl Browser {
         }
         self.avatars.extend(fetched.avatars);
         self.feed.fetched(fetched.error, fetched.addons.is_some());
+        let held: Vec<Addon> = self.addons.iter().filter(|a| a.coop_only).cloned().collect();
         if let Some(addons) = fetched.addons {
             self.addons = addons;
         }
+        self.take_rooms(root, held, fetched.rooms);
         self.icons.extend(fetched.icons);
     }
 
@@ -202,6 +279,7 @@ impl Browser {
         let sent = b.stars.outgoing();
         let client = b.stars.client.clone();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let job = sent.clone();
             let result = cx
@@ -210,6 +288,9 @@ impl Browser {
                 .await;
             this.update(cx, |host, cx| {
                 let (b, needs) = host.split();
+                if !b.feed.current(&visit) {
+                    return;
+                }
                 if b.take_synced(&needs.store.root, &sent, result, started.elapsed()) {
                     Self::sync_stars(host, cx);
                 }
@@ -268,9 +349,13 @@ impl Browser {
     pub(super) fn toggle_star<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) {
         let (b, needs) = host.split();
         let ticket = b.star(&needs.store.root, id);
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(STAR_DELAY).await;
             this.update(cx, |host, cx| {
+                if !host.split().0.feed.current(&visit) {
+                    return;
+                }
                 let settled = host.split().0.feed.settled(ticket);
                 if settled {
                     Self::sync_stars(host, cx);
@@ -341,20 +426,29 @@ impl Browser {
     }
 
     pub(super) fn fetch_details<H: Host<Self>>(host: &mut H, id: &str, cx: &mut Context<H>) {
-        let (b, _) = host.split();
+        let (b, needs) = host.split();
         if !b.loading.insert(id.to_owned()) {
             return;
         }
+        let root = needs.store.root.clone();
+        let token = b
+            .find(id)
+            .filter(|a| a.coop_only)
+            .and_then(|_| b.rooms_token(needs.room_token));
         let id = id.to_owned();
         let started = Instant::now();
+        let visit = b.feed.visit();
         cx.spawn(async move |this, cx| {
             let job = id.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { catalog::fetch_one(&job) })
+                .spawn(async move { catalog::fetch_one_as(&root, &job, token.as_deref()) })
                 .await;
             this.update(cx, |host, cx| {
                 let (b, needs) = host.split();
+                if !b.feed.current(&visit) {
+                    return;
+                }
                 b.take_details(&needs.store.root, id.clone(), result, started.elapsed());
                 if let Some(a) = host.split().0.details.get(&id).cloned() {
                     Browser::load_media(host, &a, cx);
@@ -413,12 +507,42 @@ impl Shell {
         self.browser.updates.iter().find(|u| u.id == id)
     }
 
+    /// Whether the registry withdrew the version of `m` that is installed ([`withdrawn`]).
+    pub(crate) fn withdrawn(&self, m: &swofty_core::manifest::AddonManifest) -> bool {
+        !self.store.is_builtin(&m.id) && self.browser.withdrawn.is_withdrawn(&m.id, &m.version)
+    }
+
     pub(super) fn installed_version(&self, id: &str) -> Option<semver::Version> {
-        installed_version(&self.library, id)
+        installed_version(self.browser_library(), id)
     }
 
     pub(super) fn open_details(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.root_focus, cx);
+        self.browser.detail_tab = DetailTab::Overview;
+        self.browser.comments.leave();
+        self.browser.about_open = false;
         self.browse(View::Addon(id.to_owned()), cx);
+    }
+
+    /// Opens Discover on an addon's page from a link: `<addon id>`, then optionally `:versions`, or `:comments`
+    /// and a comment id to scroll to.
+    pub(crate) fn open_addon_link(&mut self, link: &str, cx: &mut Context<Self>) {
+        let mut parts = link.splitn(3, ':');
+        let Some(id) = parts.next().filter(|id| !id.is_empty()) else {
+            return;
+        };
+        match (parts.next().unwrap_or_default(), parts.next()) {
+            ("comments", Some(comment)) => crate::features::comments::open_comment(self, id, comment, cx),
+            ("comments", None) => {
+                self.discover_addon(id, cx);
+                self.browser.comments.jump = true;
+            }
+            (tab, _) => {
+                self.discover_addon(id, cx);
+                if tab == "versions" {
+                    self.browser.detail_tab = DetailTab::Versions;
+                }
+            }
+        }
     }
 }

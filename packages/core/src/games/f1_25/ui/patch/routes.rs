@@ -243,6 +243,96 @@ pub fn anchor_routes(data: &[u8], screens: &[(String, String, String)]) -> Resul
     })
 }
 
+pub struct RouteClone {
+    pub id: String,
+    pub clone_of: String,
+    pub opens: String,
+}
+
+pub fn clone_route_groups(data: &[u8], clones: &[RouteClone], screens: &[String]) -> Result<Vec<u8>> {
+    if clones.is_empty() {
+        return Ok(data.to_vec());
+    }
+    edit(data, |p| {
+        let gs = root_obj(p)?.at_mut("RouteGroupings")?.a_mut()?;
+        for c in clones {
+            if !screens.iter().any(|s| s == &c.opens) {
+                return Err(err(format!(
+                    "ui.route {}: opens {}, which is not a ui.screen of an enabled addon",
+                    c.id, c.opens
+                )));
+            }
+            if gs.iter().any(|g| id_of(g) == Some(&c.id)) {
+                return Err(err(format!(
+                    "ui.route {}: route group {} exists already",
+                    c.id, c.id
+                )));
+            }
+            let Some(base) = gs.iter().find(|g| id_of(g) == Some(&c.clone_of)) else {
+                let known: Vec<&str> = gs.iter().filter_map(id_of).collect();
+                return Err(err(format!(
+                    "ui.route {}: no route group {} to clone; the file has {}",
+                    c.id,
+                    c.clone_of,
+                    known.join(", ")
+                )));
+            };
+            let mut group = base.clone();
+            replace_strings(&mut group, &|v| (v == c.clone_of).then(|| c.opens.clone()));
+            set_str(group.o_mut()?, "Id", &c.id)?;
+            if let Ok(attrs) = group.o_mut()?.at_mut("Attributes")?.a_mut() {
+                for a in attrs.iter_mut() {
+                    if a.o().ok().and_then(|o| o.str_at("Id").ok()) == Some("Source") {
+                        set_str(a.o_mut()?, "Value", &c.id)?;
+                    }
+                }
+            }
+            gs.push(group);
+            home_route_for(gs, c)?;
+        }
+        Ok(())
+    })
+}
+
+/// A home tile fires its route in fe_home's group, so a ui.route needs a route of that name in fe_home: the
+/// same steps as mod_menu (close fe_home, migrate to the options flow, open the screen). Back from the screen
+/// then returns to the main menu the way ADDON SETTINGS' Back does, instead of to the screen's anchor.
+fn home_route_for(gs: &mut [Node], c: &RouteClone) -> Result<()> {
+    let mut open = mod_menu_route(gs)?;
+    set_str(open.o_mut()?, "Id", &c.id)?;
+    replace_strings(&mut open, &|v| (v == HOME).then(|| c.opens.clone()));
+    let home = gs
+        .iter_mut()
+        .find(|x| id_of(x) == Some("fe_home"))
+        .ok_or_else(|| err("the routes have no fe_home grouping"))?;
+    let routes = home.o_mut()?.at_mut("Routes")?.a_mut()?;
+    routes.retain(|r| id_of(r) != Some(&c.id));
+    routes.push(open);
+
+    let Some(home_back) = gs.iter().find(|g| id_of(g) == Some(HOME)).and_then(|g| {
+        g.o()
+            .ok()?
+            .at("Routes")
+            .ok()?
+            .a()
+            .ok()?
+            .iter()
+            .find(|r| id_of(r) == Some("back"))
+            .cloned()
+    }) else {
+        return Ok(()); // no ADDON SETTINGS home to copy Back from: the screen keeps its anchor's Back
+    };
+    let mut back = home_back;
+    replace_strings(&mut back, &|v| (v == HOME).then(|| c.opens.clone()));
+    if let Some(screen) = gs.iter_mut().find(|g| id_of(g) == Some(c.opens.as_str())) {
+        let routes = screen.o_mut()?.at_mut("Routes")?.a_mut()?;
+        if let Some(slot) = routes.iter_mut().find(|r| id_of(r) == Some("back")) {
+            *slot = back;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn id_of(n: &Node) -> Option<&str> {
     n.as_obj()?.get("Id")?.as_val()?.as_str()
 }
@@ -342,12 +432,13 @@ pub(super) fn nav_routes(groupings: &[Node]) -> Result<Vec<Node>> {
 /// Adds ADDON SETTINGS' route groups, which must be new, and each of `optional` whose group the
 /// routes don't have yet. `f1_world` is the stock routes_f1_world.uir, the source of the main menu's Showroom route.
 pub fn routes(data: &[u8], groups: Vec<Node>, optional: Vec<Node>, f1_world: &[u8]) -> Result<Vec<u8>> {
-    let showroom = swofty_formats::pkg::Pkg::parse(f1_world)
-        .ok()
-        .and_then(|p| showroom_route(p.root.o().ok()?.at("RouteGroupings").ok()?.a().ok()?).ok());
+    let stock = swofty_formats::pkg::Pkg::parse(f1_world).ok();
     edit(data, |p| {
         let gs = root_obj(p)?.at_mut("RouteGroupings")?.a_mut()?;
         let replace = mod_menu_route(gs)?;
+        let showroom = stock
+            .as_ref()
+            .and_then(|s| showroom_route(gs, s.root.o().ok()?.at("RouteGroupings").ok()?.a().ok()?).ok());
         let customisation = customisation_route(gs).ok();
         let nav = nav_routes(gs).ok();
         for g in optional {

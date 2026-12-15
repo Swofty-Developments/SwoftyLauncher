@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x140bcb9a0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "game",
   "proto": "-",
   "evidence": "decomp:re/decomp/140bcb9a0.c;pat:log-message-cxx;xref:0x140bcb81d,0x140bcb932,0x140bd118f,0x140bd126f",
-  "notes": "TyreAllocationComponent::setPresetChoice(driverStatId, presetType) (own log string): logs, finds the driver allocation in this+0x2b0..+0x2b8 by stat id, resolves the weekend data via [this+0x278], runs 0x140bce940 and walks [this+0x2e8]+0xf0 entries (stride 0x1f0) calling 0x142e8cd70 with compound 0xf/0x10/0x11 from 0x140b03110. Callers 0x140bcb81d, 0x140bcb932, 0x140bd118f, 0x140bd126f."
+  "notes": "Contains the log 'TyreAllocationComponent::setPresetChoice() setting presetType %s for driver stat id %s' (TYRES/V, preset name table[param_3<4], stat id = name[param_2&0xff] + param_2>>16). Finds the entry in vector this+0x2b0..0x2b8 whose stat id equals param_2, resolves driver data via this+0x270 vtable+0x98 and tyre set table, returns if Game_TyreAllocation_ValidateWarmUpSets is true, picks a vehicle by bitmasks and calls Game_WeekendAllocation_SetupRaceWeekendTyreSet(entry,veh,..,param_3,0x0f/0x10/0x11), sets entry+0xe8=1."
  },
  "signature": {
   "id": "game.tyre_allocation_component_set_preset_choice",

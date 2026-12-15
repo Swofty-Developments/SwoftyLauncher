@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x1446b8210",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
   "evidence": "decomp:re/decomp/1446b8210.c;xref:0x1446b7cfd,0x1446b7e5b",
-  "notes": "(ffbTyre, wheel, a, b, scale, flag): from suspension compression ratio (wheel+0x3c rest vs +0x248-+0x168) computes load term (acos poly, *2e6 stiffness at +0x650) into +0x70 and a torque contribution (600 and 1.2e6 gains). Caller: Car_Ffb_TyreForceReal_Update."
+  "notes": "Float math with 273.15/0x441bc99a clamp and polynomial acos on (a-b)/a; updates temperature-like value at +0x6c from +0x64 and heat 600/1.2e6 terms. Which component (tyre/brake) is not proven. Better name: Car_Unk_1446b8210 (bound record keeps its name)."
  },
  "signature": {
   "id": "car.ffb_compute_suspension_load_torque",

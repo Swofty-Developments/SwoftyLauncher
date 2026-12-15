@@ -61,6 +61,22 @@ inline int64_t entrant_count(uintptr_t begin, uintptr_t end)
     return int64_t((end - begin) / ENTRANT_RECORD);
 }
 
+// A composed grid's drivers by seat (content.package drivers_by_seat): entrant k of the composed records takes the
+// driver of the box's own entrant k, the fields Sess_Parse_Entrant (0x142452e60) fills from the driver and its looks:
+// the driver key (+0x50), driver_customisation (+0x54), the badge (+0x68) and the car number (+0x83), which stays
+// with the driver as the game's own signing keeps it. The team (+0x58), car (+0x5c), driver-registry value (+0x60),
+// livery (+0x64) and team position (+0x80) stay the composed entrant's. Returns the seats that took a driver.
+constexpr std::pair<size_t, size_t> SEAT_DRIVER_FIELDS[] = {{0x50, 4}, {0x54, 4}, {0x68, 4}, {0x83, 1}};
+
+inline size_t take_seats(uint8_t *composed, size_t composed_count, const uint8_t *own, size_t own_count)
+{
+    size_t seats = std::min(composed_count, own_count);
+    for (size_t k = 0; k < seats; k++)
+        for (auto [at, size] : SEAT_DRIVER_FIELDS)
+            memcpy(composed + k * ENTRANT_RECORD + at, own + k * ENTRANT_RECORD + at, size);
+    return seats;
+}
+
 inline std::string time_trial_refusal(const Box &box, int64_t cars)
 {
     if (cars < 0 || size_t(cars) <= TT_MAX_CARS)
@@ -199,6 +215,8 @@ struct TtBudget {
     size_t cars = 0;
 };
 
+// An entrant without a vehicle ref (0x3fff, as the stock F2 lists hold) has nothing to dedupe on, so the fill makes
+// one vehicle for each.
 // The selected list always stays; the other lists of its leaderboard join in the order stock lists, then addon
 // lists, each whole while the distinct vehicle refs of everything kept stay within room.
 inline TtBudget time_trial_budget(const std::vector<TtList> &lists, size_t room = TT_ROOM)
@@ -209,33 +227,41 @@ inline TtBudget time_trial_budget(const std::vector<TtList> &lists, size_t room 
     auto rank = [&](size_t i) { return lists[i].selected || lists[i].fixed ? 0 : lists[i].addon ? 2 : 1; };
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return rank(a) < rank(b); });
     std::vector<uint32_t> have;
+    size_t unset = 0;
     TtBudget out;
     for (size_t i : order) {
         std::vector<uint32_t> next = have;
-        for (uint32_t r : lists[i].refs)
-            if (vehicle_ref_set(r) && std::find(next.begin(), next.end(), ref_key(r)) == next.end())
+        size_t next_unset = unset;
+        for (uint32_t r : lists[i].refs) {
+            if (!vehicle_ref_set(r))
+                next_unset++;
+            else if (std::find(next.begin(), next.end(), ref_key(r)) == next.end())
                 next.push_back(ref_key(r));
-        if (lists[i].selected || lists[i].fixed || next.size() <= room)
+        }
+        if (lists[i].selected || lists[i].fixed || next.size() + next_unset <= room) {
             have = std::move(next);
-        else
+            unset = next_unset;
+        } else
             out.dropped.push_back(i);
     }
     std::sort(out.dropped.begin(), out.dropped.end());
-    out.cars = have.size();
+    out.cars = have.size() + unset;
     return out;
 }
 
 inline size_t distinct_cars(const std::vector<uint32_t> &refs)
 {
     std::vector<uint32_t> d;
-    for (uint32_t r : refs)
-        if (vehicle_ref_set(r) && std::find(d.begin(), d.end(), ref_key(r)) == d.end())
+    size_t unset = 0;
+    for (uint32_t r : refs) {
+        if (!vehicle_ref_set(r))
+            unset++;
+        else if (std::find(d.begin(), d.end(), ref_key(r)) == d.end())
             d.push_back(ref_key(r));
-    return d.size();
+    }
+    return d.size() + unset;
 }
 
-// Leaderboard descriptor stat ids of the stock leaderboards.leaderboard_descriptor rows, for the log only; an id past
-// the stock rows is a descriptor an addon's package or database operations added.
 inline std::string leaderboard_text(unsigned id)
 {
     static constexpr const char *STOCK[] = {"f1", "classic", "f1_26", "f2", nullptr, "f2_26"};

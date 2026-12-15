@@ -122,6 +122,7 @@ Each entry names the header, the `SwoftyApi` member and its API version, the fea
 - **Hooking the game**
   - **[Mixin API](./mixin)** (`swofty/mixin.hpp`): bindings, `SWOFTY_WRAP` and the other mixin macros, chains, init and per-object fields. `register_mixins` and `resolve`, API 2; `hook`; the game thread that reaches the hooked instruction.
   - **[Memory](./memory)** (`swofty/mem.hpp`): guarded reads of game memory: `read`, `in_image`, `object_like`, `c_string`. Header only; the core export `SwoftyCoreMem` when the core has it, any API version; any thread.
+  - **[Game memory writes](./game-memory)** (`swofty/game_mem.hpp`): write a value into a data binding with the core's checks and restore, and allocate through the game's allocators: `write`, `restore`, `alloc`, `free`. The core export `SwoftyCoreGameMem`, any API version; any thread. Experimental.
 - **Your addon's own state**
   - **[Settings](./settings)** (`swofty/mixin.hpp`): read your manifest `options` and react when the player changes one. `setting` and `watch_setting`, API 3; `options`; the flow thread.
   - **[Logging](./logging)** (`swofty/mixin.hpp`): `swofty::log` writes to `swofty/loader.log`. `log`, API 1; `log`; any thread.
@@ -133,8 +134,11 @@ Each entry names the header, the `SwoftyApi` member and its API version, the fea
   - **[Tyre damage](./tyre-damage)** (`swofty/systems/tyre_damage.hpp`): each wheel's puncture state and deflation from the live state, and the `car.tyre.damage` event. The live state and the hooks table, API 9; features `events` (stable) and `telemetry` (experimental); any thread for the reads, the flow thread for the event.
   - **[Race control](./race-control)** (`swofty/systems/race_control.hpp`): events when the flag, the safety car, the red flag, a car's sector or a car's result status changes, and the state now. The hooks table, API 9; features `events` (stable) and `telemetry` (experimental); the flow thread.
   - **[Voice lines](./speech)** (`swofty/systems/speech.hpp`): `speech.line`, `speech.line.timed` and `speech.line.end` for every voice line the game posts, with its speaker, category, subtitle stem and id. The hooks table, API 9; feature `events` (stable); the flow thread.
+  - **[Radio lines](./radio)** (`swofty/systems/radio.hpp`): post a line of team radio for any driver, with an optional clip or a sequence of up to 24 clips of your own and a gain, show what a driver said with a transcript line that stays off the channel, and follow every addon's lines with `radio.line`, `radio.line.start` and `radio.line.end`. The `SwoftyCoreRadio` export (table version 2) and the hooks table, API 9; feature `events` (stable); any thread to post, the flow thread for the events.
+  - **[Voice commands](./voice)** (`swofty/systems/voice.hpp`): take the place of the game's speech recogniser, so the game's Talk binding, voice panel and commands run on yours, and add commands of your own, followed with `voice.listen` and `voice.command`. The `SwoftyCoreVoice` export (table version 1) and the hooks table, API 9; feature `events` (stable); any thread to call, the game's thread for `listen`, the flow thread for the events.
   - **[Weather setup](./weather)** (`swofty/systems/weather.hpp`): the `session.weather.setup` event, the session's seed and a scripted forecast per dataset. The hooks table, API 9; feature `events` (stable) and `SWOFTY_WEATHER_CHAIN=1`; the thread that sets up the session.
   - **[Standings](./standings)** (`swofty/systems/career.hpp`): the loaded career's drivers' championship in the game's order, with each driver's points and finishes per round. The career operations table, version 8; feature `career`; the flow thread.
+  - **[Championship standings](./championship)** (`swofty/standings.hpp`): the loaded career's drivers' and constructors' championships with wins, podiums and points per round, the season's round, and the running session's points system. The core export `SwoftyCoreStandings`; feature `career`; any thread.
   - **[Telemetry](./telemetry)** (`swofty/telemetry.hpp`): live car, session and participant reads. `telemetry`, API 5; feature `telemetry` (experimental); the flow thread.
   - **[Game assets](./game-assets)** (`swofty/game_assets.hpp`): the game's own resources by `eaid://` URI, textures decoded to RGBA8 and UI image catalogue entries. The core export `SwoftyCoreGameAssets`, any API version; no feature; a thread of your own.
   - **[Database read](./db)** (`swofty/db.hpp`): read values and walk tables of the game database. `db`, API 5; feature `db` (stable); the caller's thread.
@@ -169,6 +173,7 @@ packages/sdk/include/
   swofty/overlay.hpp        the 2D overlay
   swofty/telemetry.hpp      live car and session reads
   swofty/live.hpp           live car, session, order and turn reads from memory
+  swofty/standings.hpp      the career's drivers' and constructors' championships, from any thread
   swofty/systems/race_control.hpp  flag, safety car, red flag, sector and result status events
   swofty/db.hpp             game-database reads
   swofty/storage.hpp        addon storage
@@ -186,6 +191,7 @@ packages/sdk/include/
   swofty/view.hpp           the game's pause reason mask: paused(), pause_reasons()
   swofty/hub.hpp            Team HQ tabs (not in the template's native/include/)
   swofty/mem.hpp            guarded memory reads: read, in_image, object_like, c_string
+  swofty/game_mem.hpp       data binding writes and game allocator calls (not in the template's native/include/)
   swofty/assets.hpp         runtime asset loading
 native/include/
   swofty/game.hpp, swofty/game/*.hpp   the Game API: the engine's functions, structs and sites
@@ -255,4 +261,5 @@ swofty/career.hpp                                        6 (block and unblock: 7
 swofty/popup.hpp                                         7
 swofty/lang.hpp                                          8
 swofty/mem.hpp                                           none: it needs no SwoftyApi table
+swofty/game_mem.hpp                                      none: it needs no SwoftyApi table
 ```

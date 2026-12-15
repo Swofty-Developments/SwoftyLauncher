@@ -91,17 +91,46 @@ fn two_addons_that_swap_ids_with_the_host_are_not_a_collision() {
 }
 
 #[test]
-fn an_id_another_row_of_the_build_uses_is_refused_and_one_of_an_addon_left_out_is_not() {
+fn a_row_the_build_no_longer_adds_gives_its_id_to_the_host() {
+    let (data, _) = players_store("lend-stale");
+    let before = std::fs::read(path(&data)).unwrap();
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    let host = host_ids(&[("a", "a1", 13)]);
+    assert_eq!(store.lend(&host, &order(&["a", "b"])), Ok(1));
+    assert_eq!(
+        store.lent_moved(),
+        ["entrants.vehicles.vehicle/b1 of b (stat id 13)"]
+    );
+    let lent = build(VEHICLES, 10, &[("a", &["a1", "a2"]), ("b", &[])], store);
+    assert_eq!(lent.ids["a1"], 13);
+    assert_eq!(lent.store.lent_missed(), None);
+    lent.store.save(&data).unwrap();
+    assert_eq!(
+        std::fs::read(path(&data)).unwrap(),
+        before,
+        "row-ids.json keeps b1 at 13"
+    );
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn a_row_the_build_adds_with_a_hosts_id_is_refused_and_one_of_an_addon_left_out_is_not() {
     let (data, _) = players_store("lend-collide");
     let (mut store, _) = Store::load(&data, None, "default", None);
     let host = host_ids(&[("a", "a1", 13)]);
-    let err = store.lend(&host, &order(&["a", "b"])).unwrap_err();
+    assert_eq!(store.lend(&host, &order(&["a", "b"])), Ok(1));
+    let lent = build(VEHICLES, 10, &[("a", &["a1", "a2"]), ("b", &["b1"])], store);
+    let err = lent.store.lent_missed().unwrap();
     assert!(
         err.contains("stat id 13") && err.contains("a1") && err.contains("b1 of b"),
         "{err}"
     );
     let (mut store, _) = Store::load(&data, None, "default", None);
     assert_eq!(store.lend(&host, &order(&["a"])), Ok(1));
+    assert!(
+        store.lent_moved().is_empty(),
+        "a row of an addon left out is not reported"
+    );
     let lent = build(VEHICLES, 10, &[("a", &["a1", "a2"])], store);
     assert_eq!(lent.ids["a1"], 13);
     assert_eq!(lent.store.lent_missed(), None);
@@ -120,6 +149,41 @@ fn a_host_id_the_game_registry_holds_is_refused() {
         .lend(&host_ids(&[("a", "a1", 40)]), &order(&["a"]))
         .unwrap_err();
     assert!(err.contains("registry record a/a_record"), "{err}");
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn the_hosts_registry_assignment_frees_the_local_id_for_its_database_row() {
+    let data = data_dir("lend-registry-record");
+    let file = crate::stdlib::reports::path(&data, crate::stdlib::reports::IDS);
+    let local = r#"{"version":1,"ids":{"content.package":{"season/sw_2017":{"id":135}}}}"#;
+    put(&file, local);
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    let row = "entrants.entrant_lists.entrant_list/swp_f1_2022";
+    let mut host = Overrides {
+        rows: BTreeMap::from([("progressive".into(), BTreeMap::from([(row.into(), 135)]))]),
+        registry: BTreeMap::from([(
+            "season".into(),
+            BTreeMap::from([("content.package:season/sw_2017".into(), 144)]),
+        )]),
+        ..Default::default()
+    };
+    let order = order(&["progressive", "season"]);
+    assert_eq!(store.lend(&host, &order), Ok(1));
+    let built = build(
+        ("entrants.entrant_lists", "entrant_list"),
+        1,
+        &[("progressive", &["swp_f1_2022"])],
+        store,
+    );
+    assert_eq!(built.ids["swp_f1_2022"], 135);
+    assert_eq!(built.store.lent_missed(), None);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), local);
+
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    host.rows.get_mut("progressive").unwrap().insert(row.into(), 144);
+    let err = store.lend(&host, &order).unwrap_err();
+    assert!(err.contains("registry record season/sw_2017"), "{err}");
     std::fs::remove_dir_all(&data).ok();
 }
 

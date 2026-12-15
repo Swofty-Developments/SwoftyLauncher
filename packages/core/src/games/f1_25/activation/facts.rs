@@ -64,6 +64,10 @@ pub struct TrackFacts {
     /// (`overrides.<list>.<code>`), which the core points the track's `TrackTextures` at.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ui_lists: Vec<String>,
+    /// For a track record that ships a circuit intro: the `TrackVideo` value the core writes into
+    /// the track's rows, the placed file's path below `videos/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
 }
 
 fn supported() -> bool {
@@ -94,6 +98,8 @@ pub struct Added {
     pub base: Option<String>,
     /// For a track record: the menu UI lists the build made its pictures for.
     pub ui_lists: Vec<String>,
+    /// For a track record: the `TrackVideo` value of the circuit intro the build placed.
+    pub video: Option<String>,
 }
 
 /// What a build hands the scan.
@@ -298,24 +304,44 @@ fn world_templates(rows: &[(Layer, String)]) -> BTreeMap<String, String> {
     out
 }
 
+/// Compares two EAID resource names the way EGO does: case-insensitively and ignoring `\` vs `/`.
+fn same_eaid(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes().zip(b.bytes()).all(|(x, y)| {
+            let norm = |c: u8| match c {
+                b'\\' => b'/',
+                c => c.to_ascii_lowercase(),
+            };
+            norm(x) == norm(y)
+        })
+}
+
+fn parse_pkg(file: &ErpFile, res: &swofty_formats::erp::Resource) -> Option<Pkg> {
+    let loaded = file.load(res).ok()?;
+    loaded
+        .fragments
+        .iter()
+        .find_map(|f| f.data().ok().and_then(|d| Pkg::parse(&d).ok()))
+}
+
 /// The world's room: the instances of the layers its `.wep` (`world`, the resource the layer's
 /// `worldEri` names at this track) and the common `.wep` list, found in any of `files`. `None`
 /// when no file holds the world.
 fn room(files: &[&ErpFile], code: &str, world: &str) -> Option<grid::Room> {
     let find = |name: &str| {
-        files
-            .iter()
-            .find_map(|f| f.erp.resources.iter().find(|r| r.name == name).map(|r| (*f, r)))
+        files.iter().find_map(|f| {
+            f.erp
+                .resources
+                .iter()
+                .find(|r| same_eaid(&r.name, name))
+                .map(|r| (*f, r))
+        })
     };
     let names = |eaid: &str| -> Vec<String> {
         let Some((file, res)) = find(eaid) else {
             return Vec::new();
         };
-        let Ok(pkg) = file
-            .load(res)
-            .and_then(|r| r.fragments[0].data())
-            .and_then(|d| Pkg::parse(&d))
-        else {
+        let Some(pkg) = parse_pkg(file, res) else {
             return Vec::new();
         };
         pkg.root
@@ -333,7 +359,7 @@ fn room(files: &[&ErpFile], code: &str, world: &str) -> Option<grid::Room> {
     find(world)?;
     let mut wanted = names(&wep(code, "common"));
     for n in names(world) {
-        if !wanted.contains(&n) {
+        if !wanted.iter().any(|w| same_eaid(w, &n)) {
             wanted.push(n);
         }
     }
@@ -342,11 +368,7 @@ fn room(files: &[&ErpFile], code: &str, world: &str) -> Option<grid::Room> {
         let Some((file, res)) = find(name) else {
             continue;
         };
-        if let Ok(pkg) = file
-            .load(res)
-            .and_then(|r| r.fragments[0].data())
-            .and_then(|d| Pkg::parse(&d))
-        {
+        if let Some(pkg) = parse_pkg(file, res) {
             roots.push(pkg.root);
         }
     }
@@ -445,9 +467,13 @@ struct Job {
     key: String,
 }
 
+/// Bumped when world-scanning logic changes so stale cached zero-room entries are rescanned,
+/// without changing `track-facts.json`'s schema `VERSION`.
+const SCAN_REV: u32 = 2;
+
 fn job_key(code: &str, files: &[PathBuf], worlds: &BTreeMap<String, String>) -> String {
     let mut h = Sha256::new();
-    h.update(format!("{VERSION}|{code}|{worlds:?};"));
+    h.update(format!("{VERSION}|{SCAN_REV}|{code}|{worlds:?};"));
     for f in files {
         stamp(&mut h, f);
     }
@@ -586,6 +612,7 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
         stamp(&mut hasher, &a.shipped);
         stamp(&mut hasher, &a.placed);
         hasher.update(format!("{} ui {:?};", a.code, a.ui_lists));
+        hasher.update(format!("{} video {:?};", a.code, a.video));
         let placed_ai = ai_placed(&a.code, &scan.placed);
         hasher.update(format!("{} ai {placed_ai:?};", a.code));
         let row = codes
@@ -635,6 +662,11 @@ pub fn facts(scan: &Scan, previous: Option<&Facts>, cache: &mut WorldsCache) -> 
                     .find(|a| a.code == code)
                     .map(|a| a.ui_lists.clone())
                     .unwrap_or_default(),
+                video: scan
+                    .added
+                    .iter()
+                    .find(|a| a.code == code)
+                    .and_then(|a| a.video.clone()),
             };
             (code, t)
         })
@@ -862,6 +894,7 @@ mod tests {
                     placed: placed.clone(),
                     base: None,
                     ui_lists: Vec::new(),
+                    video: None,
                 },
                 Added {
                     code: "record".into(),
@@ -869,6 +902,7 @@ mod tests {
                     placed: placed.clone(),
                     base: Some("melbourne".into()),
                     ui_lists: vec!["track_select".into()],
+                    video: Some("track_map/swofty/mod.x/record.bk2".into()),
                 },
             ],
             edits: None,
@@ -905,6 +939,17 @@ mod tests {
         assert_eq!(f.tracks["record"].ai_difficulties, ["f1_2025_vehicle_package"]);
         assert_eq!(f.tracks["record"].ui_lists, ["track_select"]);
         assert!(f.tracks["added"].ui_lists.is_empty());
+        assert_eq!(
+            f.tracks["record"].video.as_deref(),
+            Some("track_map/swofty/mod.x/record.bk2")
+        );
+        assert_eq!(f.tracks["added"].video, None);
+        assert!(
+            !serde_json::to_string(&f.tracks["added"])
+                .unwrap()
+                .contains("video"),
+            "a track without a video writes no video key"
+        );
         assert!(
             f.tracks["added"].time_trial,
             "a track made for 1.5 runs Time Trial"
@@ -1078,5 +1123,65 @@ mod tests {
             data_off: 0,
         };
         assert_eq!(room(&[&file], "t", &wep_name("t", "f1")), None);
+    }
+
+    #[test]
+    fn scans_custom_pajko_world_with_mixed_case_layer_refs_and_custom_placement_names() {
+        let dir = std::env::temp_dir().join(format!("swofty-pajko-facts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = |name: &str, group: &str, id_key: &str, id: u32, asset: Option<&str>| {
+            let mut fields = vec![
+                (Val::str("name"), Node::Val(Val::str(name))),
+                (
+                    Val::str("overrides"),
+                    Node::Obj(Obj::new(vec![(
+                        Val::str(group),
+                        Node::Obj(Obj::new(vec![(Val::str(id_key), Node::Val(Val::u32(id)))])),
+                    )])),
+                ),
+            ];
+            if let Some(a) = asset {
+                fields.push((Val::str("asset"), Node::Val(Val::str(a))));
+            }
+            Node::Obj(Obj::new(fields))
+        };
+        let mut instances = Vec::new();
+        for n in 1..=22 {
+            instances.push(entry(
+                &format!("valencia_GridSlot_{n}"),
+                "VehPlacement",
+                "Id",
+                n,
+                None,
+            ));
+        }
+        for g in 1..=11 {
+            instances.push(entry(&format!("valencia_garage_{g}"), "F1Garage", "id", g, None));
+            instances.push(entry(
+                &format!("valencia_box_{g}"),
+                "VehPlacement",
+                "Id",
+                g,
+                Some("eaid://environment_package/common/pitbox.entity"),
+            ));
+        }
+        let layer_root = Node::Obj(Obj::new(vec![(
+            Val::str("instances"),
+            Node::Arr(Arr::new(instances)),
+        )]));
+        // Resource stored lowercase with forward slashes; .wep references it with mixed case & backslashes.
+        let layer_stored = format!("{EAID}valencia/layers/common.layer");
+        let layer_ref = format!("{EAID}Valencia\\Layers\\Common.layer");
+        let resources = vec![
+            (wep_name("valencia", "common"), wep(&[&layer_ref])),
+            (wep_name("valencia", "f1_26"), wep(&[])),
+            (layer_stored, pkg_bytes(b"INST", layer_root)),
+        ];
+        let at = dir.join("valencia.erp");
+        std::fs::write(&at, archive(resources)).unwrap();
+        let file = ErpFile::open(&at).unwrap();
+        let found = room(&[&file], "valencia", &wep_name("valencia", "f1_26")).unwrap();
+        assert_eq!((found.grid_slots, found.garages, found.pit_boxes), (22, 11, 11));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

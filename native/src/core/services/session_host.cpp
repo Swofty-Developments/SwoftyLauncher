@@ -1,4 +1,5 @@
 #include "core/hud/room_cover.hpp"
+#include "core/services/session_message.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/testing/virtual_pad.hpp"
 #include "core/frontend/ui_vm.hpp"
@@ -38,6 +39,7 @@ Listener<int (*)(const char *, void *, void *, void *)> message;
 Listener<void (*)(void *, void *)> home;
 Listener<SwoftySessionSetupFn> setup;
 Listener<SwoftySessionSignalFn> signal;
+Listener<SwoftySessionRestoreFn> restore;
 std::atomic<bool> is_ready{false};
 
 void copy(char *out, size_t cap, const std::string &text)
@@ -76,7 +78,7 @@ int api_pad_claim(int on)
     runtime::pad::setup();
     if (!runtime::pad::why().empty())
         return 0;
-    runtime::pad::claim(on != 0);
+    runtime::pad::claim(runtime::pad::Owner::plugin, on != 0);
     return 1;
 }
 
@@ -146,6 +148,26 @@ int api_car_category(const char *value, char *why, size_t cap)
     return 0;
 }
 
+int api_online_career(const char *shared_id, int role, char *why, size_t cap)
+{
+    std::string reason;
+    if (runtime::online_career_name(shared_id ? shared_id : "", role, "the session plugin", reason))
+        return 1;
+    copy(why, cap, reason);
+    return 0;
+}
+
+void api_on_career_restore(SwoftySessionRestoreFn fn, void *user) { restore.set(fn, user); }
+
+int api_room_terms(const char *json, char *why, size_t cap)
+{
+    std::string reason;
+    if (runtime::online_career_terms(json ? json : "", reason))
+        return 1;
+    copy(why, cap, reason);
+    return 0;
+}
+
 const SwoftySessionHost g_table = {
     sizeof(SwoftySessionHost),
     SWOFTY_SESSION_HOST_VERSION,
@@ -166,6 +188,9 @@ const SwoftySessionHost g_table = {
     api_cover_signal,
     api_ui_set,
     api_car_category,
+    api_online_career,
+    api_on_career_restore,
+    api_room_terms,
 };
 
 }
@@ -197,7 +222,8 @@ void session_host_screen(const char *name)
 bool session_host_message(const char *id, void *reply, void *ctx)
 {
     auto fn = message.fn.load();
-    return fn && id && fn(id, reply, ctx, message.user.load()) != 0;
+    return fn && session_message::offer(
+                     id, [&] { return fn(id, reply, ctx, message.user.load()) != 0; }, hud::room_cover::reveal_dialog);
 }
 
 void session_host_home(void *vm)
@@ -216,6 +242,14 @@ int session_host_cover_signal()
 {
     auto fn = signal.fn.load();
     return fn ? fn(signal.user.load()) : -1;
+}
+
+bool session_host_career_restore(const char *career, const char *shared_id)
+{
+    auto fn = restore.fn.load();
+    if (fn)
+        fn(career, shared_id, restore.user.load());
+    return fn != nullptr;
 }
 
 }

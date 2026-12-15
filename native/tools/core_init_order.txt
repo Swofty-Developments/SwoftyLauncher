@@ -11,14 +11,30 @@
 # reads it, under each unit's rank; the build fails unless it is the order of the mixins and on-load sections. After
 # an intended change, copy native/build/init-order.txt here.
 init
-  src/core/frontend/pit_rows.cpp
   src/core/hooks/pit_hold.cpp
+  src/core/guards/cars/tow_pass.cpp
+  src/core/capacity/pit_stream_trace.cpp
+  src/core/capacity/pit_lane.cpp
+  src/core/guards/ai/ai_vehicle_slots_guard.cpp
+  src/core/frontend/showroom_tiles.cpp
+  src/core/audio/radio.cpp
+  src/core/guards/engine/param_studio_slots_guard.cpp
+  src/core/guards/tracks/trackinfo_count_guard.cpp
+  src/core/guards/session/humans_first_guard.cpp
+  src/core/guards/tracks/trackinfo_tiles_guard.cpp
+  src/core/guards/tracks/collision_pool_guard.cpp
+  src/core/guards/ai/ai_marker_cap_guard.cpp
+  src/core/guards/engine/phys_nonfinite_guard.cpp
+  src/core/audio/voice.cpp
   src/core/audio/speech.cpp
   src/core/guards/engine/anim_packet_time_guard.cpp
   src/core/guards/session/marshal_lights_guard.cpp
   src/core/guards/engine/anim_clip_time_guard.cpp
   src/core/guards/cars/tyre_curve_guard.cpp
   src/core/guards/career/resume_gate_guard.cpp
+  src/core/guards/career/driver_head_miss_guard.cpp
+  src/core/guards/career/team_move_sort_guard.cpp
+  src/core/guards/career/myteam_partrates_guard.cpp
   src/core/guards/garage/pit_garage_state.cpp
   src/core/assets/db_first_read.cpp
   src/core/loading/game_settings.cpp
@@ -26,6 +42,8 @@ init
   src/core/hud/room_cover.cpp
   src/core/weather/setup.cpp
   src/core/guards/ai/ai_line_set_guard.cpp
+  src/core/diagnostics/part_pool.cpp
+  src/core/diagnostics/session_loader.cpp
   src/core/diagnostics/session_job_probe.cpp
   src/core/guards/session/session_enter.cpp
   src/core/guards/frontend/tile_list_select_guard.cpp
@@ -40,8 +58,14 @@ init
   src/core/guards/session/team_slots.cpp
   src/core/apply/tracks/boot.cpp
   src/core/apply/content/logos.cpp
+  src/core/hooks/setup_layout_hooks.cpp
+  src/core/hooks/physics_ops.cpp
   src/core/hooks/car_live.cpp
+  src/core/hooks/session_flags.cpp
   src/core/hooks/session_points.cpp
+  src/core/hooks/track_select_point.cpp
+  src/core/hooks/mfd_pages_point.cpp
+  src/core/hooks/ui_hot_points.cpp
   src/core/hooks/game_points.cpp
   src/core/career/ops/track_fuel.cpp
   src/core/testing/save_sandbox.cpp
@@ -69,6 +93,9 @@ init
   src/core/diagnostics/tyre_models.cpp
   src/core/guards/cars/tyre_slots.cpp
   src/core/guards/engine/watchdog_grace.cpp
+  src/core/career/my_team/switch.cpp
+  src/core/career/my_team/identity.cpp
+  src/core/career/my_team/adopt.cpp
   src/core/guards/career/myteam_vehicle_keep.cpp
   src/core/guards/career/myteam_vehicle_heal.cpp
   src/core/guards/career/myteam_vehicle_guard.cpp
@@ -84,6 +111,7 @@ init
   src/core/guards/career/standings_drop.cpp
   src/core/guards/career/standings_guard.cpp
   src/core/guards/cars/ers_mode.cpp
+  src/core/guards/cars/terminal_damage.cpp
   src/core/guards/cars/chassis_registry.cpp
   src/core/guards/garage/garage_slots.cpp
   src/core/guards/garage/pit_box.cpp
@@ -92,10 +120,12 @@ init
   src/core/guards/cars/ers_newlap.cpp
   src/core/career/career_saves.cpp
   src/core/career/save_splice.cpp
+  src/core/apply/content/vehicle_override.cpp
   src/core/boxes/box_grid.cpp
   src/core/boxes/car_category.cpp
   src/core/boxes/picker/time_trial.cpp
   src/core/boxes/era_picker.cpp
+  src/core/career/wizard_choices.cpp
   src/core/career/career_wizard.cpp
   src/core/career/characters.cpp
   src/core/assets/lang_override.cpp
@@ -108,6 +138,8 @@ init
   src/core/frontend/popup.cpp
   src/core/career/resume_list.cpp
   src/core/career/career_start.cpp
+  src/core/career/content_tiles.cpp
+  src/core/career/calendar.cpp
   src/core/career/career_content.cpp
   src/core/career/career.cpp
   src/core/runtime/storage.cpp
@@ -115,11 +147,14 @@ init
   src/core/telemetry/telemetry.cpp
   src/core/frontend/view_state.cpp
   src/core/render/postfx.cpp
+  src/core/render/portraits/driver_portraits.cpp
   src/core/render/badges/badge_images.cpp
   src/core/render/grade.cpp
   src/core/render/d3d12/arm_gate.cpp
   src/core/render/d3d12/rtas_guard.cpp
   src/core/render/d3d12/srv_clamp.cpp
+  src/core/render/d3d12/stock_lens.cpp
+  src/core/render/d3d12/depth_writer_probe.cpp
   src/core/render/d3d12/list_state.cpp
   src/core/render/d3d12/device_hooks.cpp
   src/core/render/d3d12/swapchain_hooks.cpp
@@ -168,9 +203,12 @@ inline
   src/core/hooks/core_events.cpp  swofty::cars::packages
   src/core/hooks/core_events.cpp  swofty::cars::handling
   src/core/hooks/core_events.cpp  swofty::cars::profiles
+  src/core/hooks/core_events.cpp  swofty::cars::setup_layouts
   src/core/hooks/core_events.cpp  swofty::sessions::points
   src/core/hooks/core_events.cpp  swofty::content::packages
   src/core/hooks/core_events.cpp  swofty::content::era_boxes
+  src/core/hooks/core_events.cpp  swofty::content::package_ui
+  src/core/hooks/core_events.cpp  swofty::content::box_assets
   src/core/hooks/core_events.cpp  swofty::wearables::helmets
   src/core/hooks/core_events.cpp  swofty::wearables::suits
   src/core/hooks/core_events.cpp  swofty::wearables::gloves
@@ -185,6 +223,7 @@ inline
   src/core/hooks/core_events.cpp  swofty::teams::logos
   src/core/hooks/core_events.cpp  swofty::teams::pit_times
   src/core/hooks/core_events.cpp  swofty::teams::garages
+  src/core/hooks/core_events.cpp  swofty::teams::vehicle_overrides
   src/core/hooks/core_events.cpp  swofty::career::modes
   src/core/hooks/core_events.cpp  swofty::career::contents
   src/core/hooks/core_events.cpp  swofty::career::seasons
@@ -200,6 +239,15 @@ inline
   src/core/hooks/core_events.cpp  swofty::tracks::venues
   src/core/hooks/core_events.cpp  swofty::tracks::data
   src/core/hooks/core_events.cpp  swofty::tracks::per_package
+  src/core/hooks/core_events.cpp  swofty::tracks::sponsors
+  src/core/frontend/home_tiles.cpp  swofty::ui::strings
+  src/core/frontend/home_tiles.cpp  swofty::ui::addon_options
+  src/core/frontend/home_tiles.cpp  swofty::ui::texture_slices
+  src/core/frontend/home_tiles.cpp  swofty::ui::screens
+  src/core/frontend/home_tiles.cpp  swofty::ui::routes
+  src/core/frontend/home_tiles.cpp  swofty::ui::tiles
+  src/core/frontend/home_tiles.cpp  swofty::ui::options
+  src/core/frontend/home_tiles.cpp  swofty::ui::hud_widgets
 exit
   src/core/runtime/loader/mixin_manager.cpp
   src/core/runtime/loader/patch_set.cpp
@@ -212,6 +260,7 @@ exit
   src/core/diagnostics/crash/report_writer.cpp
   src/core/diagnostics/crash/dred.cpp
   src/core/runtime/settings.cpp
+  src/core/frontend/home_tiles.cpp
   src/core/frontend/ui.cpp
   src/core/frontend/ui_vm.cpp
   src/core/frontend/addon_page.cpp
@@ -240,11 +289,14 @@ exit
   src/core/render/d3d12/swapchain_hooks.cpp
   src/core/render/d3d12/device_hooks.cpp
   src/core/render/d3d12/list_state.cpp
+  src/core/render/d3d12/depth_writer_probe.cpp
+  src/core/render/d3d12/stock_lens.cpp
   src/core/render/d3d12/srv_clamp.cpp
   src/core/render/d3d12/rtas_guard.cpp
   src/core/render/d3d12/arm_gate.cpp
   src/core/render/grade.cpp
   src/core/render/badges/badge_images.cpp
+  src/core/render/portraits/driver_portraits.cpp
   src/core/render/postfx.cpp
   src/core/frontend/view_state.cpp
   src/core/telemetry/telemetry.cpp
@@ -252,6 +304,8 @@ exit
   src/core/runtime/storage.cpp
   src/core/career/career.cpp
   src/core/career/career_content.cpp
+  src/core/career/calendar.cpp
+  src/core/career/content_tiles.cpp
   src/core/career/career_start.cpp
   src/core/career/resume_list.cpp
   src/core/frontend/popup.cpp
@@ -264,10 +318,12 @@ exit
   src/core/assets/lang_override.cpp
   src/core/career/characters.cpp
   src/core/career/career_wizard.cpp
+  src/core/career/wizard_choices.cpp
   src/core/boxes/era_picker.cpp
   src/core/boxes/picker/time_trial.cpp
   src/core/boxes/car_category.cpp
   src/core/boxes/box_grid.cpp
+  src/core/apply/content/vehicle_override.cpp
   src/core/career/save_splice.cpp
   src/core/career/career_saves.cpp
   src/core/guards/cars/ers_newlap.cpp
@@ -276,6 +332,7 @@ exit
   src/core/guards/garage/pit_box.cpp
   src/core/guards/garage/garage_slots.cpp
   src/core/guards/cars/chassis_registry.cpp
+  src/core/guards/cars/terminal_damage.cpp
   src/core/guards/cars/ers_mode.cpp
   src/core/guards/career/standings_guard.cpp
   src/core/guards/career/standings_drop.cpp
@@ -291,8 +348,12 @@ exit
   src/core/guards/career/myteam_vehicle_guard.cpp
   src/core/guards/career/myteam_vehicle_heal.cpp
   src/core/guards/career/myteam_vehicle_keep.cpp
+  src/core/career/my_team/adopt.cpp
+  src/core/career/my_team/identity.cpp
+  src/core/career/my_team/switch.cpp
   src/core/guards/engine/watchdog_grace.cpp
   src/core/guards/cars/tyre_slots.cpp
+  src/core/diagnostics/tyre_models.cpp
   src/core/career/hub_tab.cpp
   src/core/hooks/hooks.cpp
   src/core/hooks/core_events.cpp
@@ -319,8 +380,14 @@ exit
   src/core/testing/save_sandbox.cpp
   src/core/career/ops/track_fuel.cpp
   src/core/hooks/game_points.cpp
+  src/core/hooks/ui_hot_points.cpp
+  src/core/hooks/mfd_pages_point.cpp
+  src/core/hooks/track_select_point.cpp
   src/core/hooks/session_points.cpp
+  src/core/hooks/session_flags.cpp
   src/core/hooks/car_live.cpp
+  src/core/hooks/physics_ops.cpp
+  src/core/hooks/setup_layout_hooks.cpp
   src/core/apply/content/logos.cpp
   src/core/apply/tracks/boot.cpp
   src/core/guards/session/team_slots.cpp
@@ -335,20 +402,41 @@ exit
   src/core/guards/frontend/tile_list_select_guard.cpp
   src/core/guards/session/session_enter.cpp
   src/core/diagnostics/session_job_probe.cpp
+  src/core/diagnostics/session_loader.cpp
+  src/core/diagnostics/part_pool.cpp
   src/core/guards/ai/ai_line_set_guard.cpp
   src/core/hud/room_cover.cpp
   src/core/live/live_state.cpp
   src/core/assets/db_first_read.cpp
   src/core/guards/garage/pit_garage_state.cpp
+  src/core/guards/career/myteam_partrates_guard.cpp
+  src/core/guards/career/team_move_sort_guard.cpp
+  src/core/guards/career/driver_head_miss_guard.cpp
   src/core/guards/career/resume_gate_guard.cpp
   src/core/guards/cars/tyre_curve_guard.cpp
   src/core/guards/engine/anim_clip_time_guard.cpp
   src/core/guards/session/marshal_lights_guard.cpp
   src/core/guards/engine/anim_packet_time_guard.cpp
   src/core/audio/speech.cpp
+  src/core/audio/voice.cpp
+  src/core/guards/engine/phys_nonfinite_guard.cpp
+  src/core/guards/ai/ai_marker_cap_guard.cpp
+  src/core/guards/tracks/collision_pool_guard.cpp
+  src/core/guards/tracks/trackinfo_tiles_guard.cpp
+  src/core/guards/session/humans_first_guard.cpp
+  src/core/guards/tracks/trackinfo_count_guard.cpp
+  src/core/guards/engine/param_studio_slots_guard.cpp
+  src/core/audio/radio.cpp
+  src/core/frontend/showroom_tiles.cpp
+  src/core/guards/ai/ai_vehicle_slots_guard.cpp
+  src/core/capacity/pit_lane.cpp
+  src/core/capacity/pit_stream_trace.cpp
+  src/core/guards/cars/tow_pass.cpp
   src/core/hooks/pit_hold.cpp
-  src/core/frontend/pit_rows.cpp
 mixins
+  src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss)
+  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort)
+  src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates)
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state)
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
   src/core/hooks/car_live.cpp  SWOFTY_ON_LOAD
@@ -374,6 +462,9 @@ mixins
   src/core/frontend/home_tiles.cpp  SWOFTY_WRAP(FeHome_Handle_Command)
   src/core/frontend/home_tiles.cpp  SWOFTY_ON_LOAD
 on-load
+  src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss), arms driver_head_miss
+  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
+  src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
   src/core/hooks/car_live.cpp  SWOFTY_ON_LOAD
@@ -400,6 +491,9 @@ bindings
   src/core/assets/entitlements.cpp
   src/core/frontend/home_tiles.cpp
 explicit
+  driver_head_miss  src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss), arms driver_head_miss
+  team_move_sort  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
+  myteam_partrates  src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
   pit_garage_state  src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   session_job_probe  src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
   car_live  src/core/hooks/car_live.cpp  SWOFTY_ON_LOAD

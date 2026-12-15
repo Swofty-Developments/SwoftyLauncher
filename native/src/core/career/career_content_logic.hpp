@@ -14,6 +14,7 @@ namespace career::content {
 
 constexpr size_t MAX_CONTENTS = 8;
 constexpr size_t ID_MAX = 48;
+
 constexpr size_t SUFFIX_MAX = 8;
 constexpr size_t TEXT_MAX = 96;
 constexpr uint32_t MODEL_2026 = 0;
@@ -41,6 +42,10 @@ constexpr size_t VM_ROOT = 0x10;
 constexpr size_t VM_TILE_LIST = 0x2c8;
 constexpr size_t STACK_SCAN = 0x1000;
 
+// ui.tile records of place career share the Addons row with the contents: the row holds MAX_CONTENTS tiles, the contents
+// first, and the records take what is left.
+inline size_t record_room(size_t content_tiles) { return content_tiles >= MAX_CONTENTS ? 0 : MAX_CONTENTS - content_tiles; }
+
 constexpr uint32_t djb2(const char *s)
 {
     uint32_t h = 5381;
@@ -59,6 +64,17 @@ static_assert(djb2("buttons") == BUTTONS && djb2(ADDON_BUTTONS) == ADDON_BUTTONS
 inline uint32_t career_of(uint32_t picked) { return picked == SWOFTY_CAREER_MY_TEAM ? CAREER_MY_TEAM : CAREER_DRIVER; }
 
 inline const char *career_name(uint32_t career) { return career == CAREER_MY_TEAM ? "My Team" : "Driver Career"; }
+
+// The career kind a content tile's item carries at +0x178 when its model tile has none (the stock content select tiles
+// never do). FeTile_Route_CareerItem picks its save path by it: driver_career looks the save up with the driver-career
+// slot predicate and starts a new career through Ui_Activate_CareerSaveBySlotPredicate, my_team_career with the My
+// Team predicate and its own new-career path. A My Team content sent down the driver-career path finds no save and the
+// game faults reading the missing save's +0xf08. A content for both careers keeps the driver-career treatment its
+// mode gets from the gate (content_hooks.cpp), so only a My Team content on the My Team select routes as My Team.
+inline const char *tile_kind(uint32_t career, uint32_t careers)
+{
+    return career == CAREER_MY_TEAM && careers == CAREER_MY_TEAM ? "my_team_career" : "driver_career";
+}
 
 // The stock command an Addons row command stands for, or 0 for any other command.
 inline uint32_t stock_command(uint32_t hash)

@@ -1,8 +1,13 @@
+#include "core/runtime/flow_thread.hpp"
 #include "core/career/ops/entrants.hpp"
+#include "core/career/ops/finalise_chunks.hpp"
 
 #include "core/runtime/runtime.hpp"
 
 #include <algorithm>
+#include <cstring>
+
+#include "core/career/ops/my_team_plan.hpp"
 
 namespace career::ops::live {
 
@@ -28,7 +33,8 @@ constexpr const char *kLineupBindings[] = {"Career_Set_EntrantData_Thunk",
                                            "vt_Career_MessageDriverMovesFinalisedRecognition",
                                            "vt_Career_MessageDriverMovesFinalised",
                                            "Career_DriverNumbers_CheckExisting",
-                                           "k_Career_DriverCareerContractsManagerComponentDesc"};
+                                           "k_Career_DriverCareerContractsManagerComponentDesc",
+                                           "k_Career_DriverContractsMyTeamComponentDesc"};
 
 bool lineup_bound(std::string &missing)
 {
@@ -39,13 +45,7 @@ bool lineup_bound(std::string &missing)
     return missing.empty();
 }
 
-bool on_flow_thread()
-{
-    uint32_t t = flow_tid.load();
-    return !t || t == GetCurrentThreadId();
-}
-
-void frame(double, void *) { flow_tid = GetCurrentThreadId(); }
+bool on_flow_thread() { return runtime::on_flow_thread(); }
 
 bool writable(uintptr_t p, size_t n) { return runtime::pages::writable_in_region(p, n); }
 
@@ -330,28 +330,155 @@ uintptr_t car_numbers(uintptr_t e, uintptr_t manager)
     return c && mem::object_like(c) && rdv<uintptr_t>(c + offsetof(g::CarNumberComponent, entity)) == e ? c : 0;
 }
 
+uintptr_t my_team_car_numbers(uintptr_t e, uintptr_t my_team)
+{
+    uintptr_t c = my_team ? rdv<uintptr_t>(my_team + offsetof(g::DriverContractsMyTeamComponent, car_numbers)) : 0;
+    return c && mem::object_like(c) && rdv<uintptr_t>(c + offsetof(g::CarNumberComponent, entity)) == e ? c : 0;
+}
+
+namespace {
+
+constexpr size_t kPendingRecord = sizeof(g::ContractRecord);
+constexpr uintptr_t kPendingContractsEnd = offsetof(g::DriverContractsMyTeamComponent, pending_contracts_begin) + sizeof(void *);
+constexpr size_t kMaxPending = 256;
+static_assert(kPendingRecord == 0x70);
+
+template <class Decide> bool edit_records(uintptr_t vec_begin_at, uintptr_t vec_end_at, Decide decide, size_t &dropped)
+{
+    uintptr_t b = rdv<uintptr_t>(vec_begin_at), en = rdv<uintptr_t>(vec_end_at);
+    if (!b && !en)
+        return true;
+    if (!b || en < b || (en - b) % kPendingRecord || (en - b) / kPendingRecord > kMaxPending || !writable(b, en - b) ||
+        !mem::readable(vec_end_at, sizeof(uintptr_t)) || !writable(vec_end_at, sizeof(uintptr_t)))
+        return false;
+    uintptr_t out = b;
+    for (uintptr_t p = b; p < en; p += kPendingRecord) {
+        if (decide(p)) {
+            ++dropped;
+            continue;
+        }
+        if (out != p)
+            std::memmove(reinterpret_cast<void *>(out), reinterpret_cast<const void *>(p), kPendingRecord);
+        out += kPendingRecord;
+    }
+    if (out != en)
+        *reinterpret_cast<uintptr_t *>(vec_end_at) = out;
+    return true;
+}
+
+}
+
+PendingSync reconcile_pending(uintptr_t my_team, const std::vector<SeatedDriver> &seated, const std::vector<uint32_t> &released,
+                              uint32_t player_team, bool has_player)
+{
+    using C = g::ContractRecord;
+    namespace mt = career::ops::my_team;
+    PendingSync r;
+    if (!my_team) {
+        r.note = "no DriverContractsMyTeamComponent";
+        return r;
+    }
+    std::vector<mt::Seated> s;
+    for (auto &x : seated)
+        s.push_back({x.driver, x.team});
+    mt::Guard guard;
+    guard.player_team = player_team;
+    guard.has_player = has_player;
+    using M = g::DriverContractsMyTeamComponent;
+    uintptr_t moves_b = my_team + offsetof(M, pending_moves_begin), moves_e = my_team + offsetof(M, pending_moves_end);
+    uintptr_t quotes_b = my_team + offsetof(M, pending_contracts_begin), quotes_e = my_team + kPendingContractsEnd;
+    bool moves_ok = edit_records(
+        moves_b, moves_e,
+        [&](uintptr_t p) {
+            mt::Pending rec{rdv<uint32_t>(p + offsetof(C, driver)), rdv<uint32_t>(p + offsetof(C, new_team)), false};
+            uint32_t nt = 0;
+            mt::Act a = mt::move_act(rec, s, released, nt);
+            if (a == mt::Act::retarget) {
+                *reinterpret_cast<uint32_t *>(p + offsetof(C, new_team)) = nt;
+                ++r.retargeted;
+            }
+            return a == mt::Act::drop;
+        },
+        r.dropped_moves);
+    bool quotes_ok = edit_records(
+        quotes_b, quotes_e,
+        [&](uintptr_t p) {
+            mt::Pending rec{rdv<uint32_t>(p + offsetof(C, driver)), rdv<uint32_t>(p + offsetof(C, new_team)),
+                            rdv<uint8_t>(p + offsetof(C, accepted)) != 0};
+            return mt::quote_act(rec, s, guard) == mt::Act::drop;
+        },
+        r.dropped_quotes);
+    r.ok = moves_ok && quotes_ok;
+    if (!moves_ok)
+        r.note += "pendingDriverMoves is unreadable or not writable; ";
+    if (!quotes_ok)
+        r.note += "the player's quote list is unreadable or not writable; ";
+    return r;
+}
+
+void Baseline::settle(const std::vector<Row> &now, uint32_t driver)
+{
+    const Row *current = nullptr;
+    for (auto &r : now)
+        if (same_key(driver_of(r.rec), driver)) {
+            current = &r;
+            break;
+        }
+    if (!current)
+        return;
+    for (auto &b : rows_)
+        if (same_key(driver_of(b), driver)) {
+            b = current->rec;
+            return;
+        }
+    rows_.push_back(current->rec);
+    rebind();
+}
+
 bool finalise(uintptr_t e, const Baseline &baseline, uint64_t &changes)
 {
     changes = 0;
     auto build = reinterpret_cast<g::Career_Build_LineupChanges_t *>(bind("Career_Build_LineupChanges"));
     if (!build)
         return false;
-    uintptr_t current = e + offsetof(g::CareerEntity, entrants_begin) - sizeof(void *);
-    g::DriverMovesFinalisedMessage m{};
-    build(&m.changes, reinterpret_cast<void *>(current), baseline.vector());
-    if (m.count > 40)
+    std::vector<Row> now;
+    if (!entrant_rows(e, now))
         return false;
-    changes = m.count;
+    uintptr_t current = e + offsetof(g::CareerEntity, entrants_begin) - sizeof(void *);
     uintptr_t vts[] = {bind("vt_Career_MessageDriverMovesFinalisedUpgrades"),
                        bind("vt_Career_MessageDriverMovesFinalisedRecognition"), bind("vt_Career_MessageDriverMovesFinalised")};
-    for (uintptr_t v : vts) {
-        g::DriverMovesFinalisedMessage copy = m;
-        copy.vtable = reinterpret_cast<void **>(v);
-        copy.reserved = 0;
-        if (!v || post(&copy) != SWOFTY_ASSET_OK)
+    for (uintptr_t v : vts)
+        if (!v)
             return false;
-    }
-    return true;
+    constexpr size_t kCapacity = sizeof(g::DriverMovesFinalisedMessage::changes) / sizeof(g::LineupChange);
+    static_assert(kCapacity == chunks::kMessageCapacity);
+    Baseline settled(baseline.rows());
+    auto result = chunks::post_all(
+        [&] {
+            g::DriverMovesFinalisedMessage m{};
+            build(&m.changes, reinterpret_cast<void *>(current), settled.vector());
+            size_t n = static_cast<size_t>(std::min<uint64_t>(m.count, kCapacity));
+            return std::vector<g::LineupChange>(m.changes, m.changes + n);
+        },
+        [&](const std::vector<g::LineupChange> &chunk) {
+            g::DriverMovesFinalisedMessage m{};
+            std::copy(chunk.begin(), chunk.end(), m.changes);
+            m.count = chunk.size();
+            for (uintptr_t v : vts) {
+                g::DriverMovesFinalisedMessage copy = m;
+                copy.vtable = reinterpret_cast<void **>(v);
+                copy.reserved = 0;
+                if (post(&copy) != SWOFTY_ASSET_OK)
+                    return false;
+            }
+            return true;
+        },
+        [&](const std::vector<g::LineupChange> &chunk) {
+            for (auto &c : chunk)
+                settled.settle(now, c.driver);
+        });
+    changes = result.changes;
+    return result.ok;
 }
 
 }

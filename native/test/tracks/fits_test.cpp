@@ -2,11 +2,42 @@
 // AI folders and difficulties, Time Trial), the world choice by setup mode and season, missing facts, the guard's
 // popup text and a box made from a content.package record. native/test/run_tests.sh track_lists builds and runs it.
 #include "fixture.hpp"
+#include "core/apply/tracks/broadcast.hpp"
 
 #include <map>
 
 int main()
 {
+    {
+        auto source = swofty::json::parse(R"({
+            "version":1,"tail":"</race>","sections":[{"stock":"<race>","occupied":[13,39],"tracks":{
+                "game/donor":{"code":"donor","actions":"<stock/>"},
+                "a/map":{"code":"ring","actions":"<map/>"},
+                "b/old":{"code":"old","actions":"<older/>"},
+                "c/dropped":{"code":"dropped","actions":"<absent/>"}
+            }}]})");
+        auto b = base_of({track("game/donor", "donor"), track("a/map", "ring", {}, trk::Kind::record),
+                          track("b/old", "old", {}, trk::Kind::older)});
+        b.tracks[0].stat_id = 14; // A stock track stays untouched even without its own sequence.
+        b.tracks[1].stat_id = 254;
+        b.tracks[2].stat_id = 43;
+        auto race = trk::race_broadcast(b, source);
+        expect(race.count == 2 && race.xml.starts_with("<race>") && race.xml.ends_with("</race>") &&
+                   race.xml.contains("<map/>") && race.xml.contains("<older/>") && !race.xml.contains("<stock/>") &&
+                   !race.xml.contains("<absent/>") && race.xml.contains("value=\"254\"") && race.xml.contains("value=\"43\""),
+               "broadcast binds active track records and track.add packages with their assigned stat IDs");
+        b.tracks[1].stat_id = 39;
+        expect(trk::race_broadcast(b, source).count == 1, "an existing stock sequence is never doubled");
+        b.tracks[1].stat_id = 43;
+        expect(!trk::race_broadcast(b, source).count, "an ambiguous ID never claims a broadcast");
+        b.tracks[1].stat_id = 255;
+        b.tracks[2].code = "changed";
+        expect(!trk::race_broadcast(b, source).count, "an invalid ID and a stale code get no shots");
+        auto broken = swofty::json::parse(R"({"version":1,"tail":"end","sections":[{"stock":"start","tracks":{}}]})");
+        expect(trk::race_broadcast(b, broken).xml.empty(), "missing stock IDs leave the original script in place");
+        source["version"] = Value(2);
+        expect(trk::race_broadcast(b, source).xml.empty(), "an unknown broadcast plan keeps stock coverage");
+    }
     std::string why;
     trk::Facts facts = trk::parse_facts(FACTS, &why);
     expect(facts.loaded && facts.grid_size == 22 && facts.layers.size() == 3 && facts.tracks.size() == 6,
@@ -14,6 +45,13 @@ int main()
     expect(!trk::parse_facts(R"({"version": 2})", &why).loaded && why.find("version 2") != std::string::npos,
            "a version 2 file is not read");
     expect(!trk::parse_facts("[1]", &why).loaded, "a file that isn't an object is not read");
+    {
+        trk::Facts v = trk::parse_facts(
+            R"({"version":1,"profile":"p","tracks":{"ring":{"video":"track_map/swofty/mod.x/ring.bk2"},"plain":{}}})", &why);
+        const trk::TrackFacts *ring = v.track("ring"), *plain = v.track("plain");
+        expect(ring && ring->video == "track_map/swofty/mod.x/ring.bk2" && plain && plain->video.empty(),
+               "a track's video is read from the facts, and is empty without one");
+    }
     std::string line;
     expect(!trk::facts_profile_matches(facts, "Other", &line) &&
                line == "[tracks] track-facts.json is for profile Classic Seasons; this build is Other: no facts",
@@ -51,6 +89,21 @@ int main()
     f = trk::fits(grid_only, *base.by_code("bahrain"), trk::Mode::grand_prix, &facts);
     expect(f.ok, "24 cars clamp to the install grid of 22: a 22-slot world fits");
 
+    trk::BoxInfo era = cs2016(10);
+    era.own_world = "e1950";
+    era.world_checked = true;
+    era.world_tracks = {"melbourne"};
+    expect(trk::worlds_for(facts, era) == std::vector<std::string>{"e1950"}, "a box that names its world loads that one");
+    expect(trk::fits(era, *base.by_code("melbourne"), trk::Mode::grand_prix, &facts).ok,
+           "a track whose folder holds the box's world fits");
+    f = trk::fits(era, *base.by_code("bahrain"), trk::Mode::grand_prix, nullptr);
+    expect(!f.ok && f.rule == trk::Rule::world && f.what == "e1950" &&
+               f.reason.find("environment_package/tracks/bahrain/wep/bahrain_e1950.erp") != std::string::npos,
+           "a track without the archive is left out, facts or none");
+    era.world_checked = false;
+    expect(trk::fits(era, *base.by_code("bahrain"), trk::Mode::grand_prix, nullptr).ok,
+           "when the core did not look, the world rule passes");
+
     trk::BoxInfo f1990 = cs2016(10);
     f1990.package = "swofty.f1-1990/f1_1990";
     for (auto &c : f1990.ai)
@@ -65,6 +118,34 @@ int main()
     f = trk::fits(f1990, *base.by_code("melbourne"), trk::Mode::grand_prix, &no_diff);
     expect(!f.ok && f.rule == trk::Rule::difficulties && f.reason == "no ai_track_difficulties for f1_1990",
            "an AI folder without the package's difficulty is left out");
+    trk::BoxInfo literal = cs2016(10);
+    for (auto &c : literal.ai)
+        c = {c.team, "f1_1990", "g3_car", "f1_1990/f1_1990_car"};
+    expect(trk::fits(literal, *base.by_code("melbourne"), trk::Mode::grand_prix, &facts).ok,
+           "a car whose ai.asset_data row reads another folder's AI data fits where that data is");
+    for (auto &c : literal.ai)
+        c.data = "f1_2026_vehicle_package/mercedes";
+    f = trk::fits(literal, *base.by_code("melbourne"), trk::Mode::grand_prix, &facts);
+    expect(!f.ok && f.rule == trk::Rule::ai && f.reason == "no AI data for f1_2026_vehicle_package/mercedes (team_0)",
+           "and is left out where it is not, though its own folder name is never looked for");
+    trk::BoxInfo added = literal;
+    for (auto &c : added.ai) {
+        c.folder = "swy_gt3";
+        c.data = "f1_1990/f1_1990_car";
+    }
+    f = trk::fits(added, *base.by_code("melbourne"), trk::Mode::grand_prix, &facts);
+    expect(!f.ok && f.rule == trk::Rule::difficulties && f.reason == "no ai_track_difficulties for swy_gt3",
+           "a package folder the track facts don't list has no difficulties there");
+    added.difficulties = [](const std::string &folder, const std::string &code) {
+        return folder == "swy_gt3" && code == "melbourne";
+    };
+    expect(trk::fits(added, *base.by_code("melbourne"), trk::Mode::grand_prix, &facts).ok,
+           "unless the live database holds them at that track (a package the core adds at boot)");
+    expect(trk::record_present(SWOFTY_ASSET_OK, true), "a record db get reads is in the live database");
+    expect(trk::record_present(SWOFTY_ASSET_UNAVAILABLE, true),
+           "a number list record (get answers unavailable) is in the live database while it is up");
+    expect(!trk::record_present(SWOFTY_ASSET_UNAVAILABLE, false), "no record is there while the database is down");
+    expect(!trk::record_present(SWOFTY_ASSET_INVALID, true), "a missing record (get answers invalid) is not there");
 
     f = trk::fits(box, *base.by_code("okayama"), trk::Mode::time_trial, &facts);
     expect(f.ok, "D5: a track made for 1.5 runs Time Trial");
@@ -146,16 +227,25 @@ int main()
     expect(f.ok && !f.no_facts.empty() && f.no_facts.front() == "no f1_26_myteam world",
            "a track without facts for the box's world passes and says so");
     std::map<std::string, std::string> layer_rows = {
-        {"track_data.track_layers.TrackLayer[_metadata_=swofty_box_f1_2016_world].worldEri", "eri/f1_26"},
-        {"track_data.track_layers.TrackLayer[_metadata_=f1].worldEri", "eri/f1"},
-        {"track_data.track_layers.TrackLayer[_metadata_=f1_26].worldEri", "eri/f1_26"}};
-    trk::TextRead layer_read = [&layer_rows](const std::string &path) -> std::optional<std::string> {
+        {"track_data.track_layers.TrackLayer_40.worldEri", "eri/f1_26"},
+        {"track_data.track_layers.TrackLayer_2.worldEri", "eri/f1"},
+        {"track_data.track_layers.TrackLayer_9.worldEri", "eri/f1_26"},
+        {"track_data.track_layers.TrackLayer[_metadata_=swofty_box_f1_2016_world].worldEri", "eri/f1"}};
+    std::map<std::string, uint64_t> layer_labels = {{"swofty_box_f1_2016_world", 40}, {"f1", 2}, {"f1_26", 9}};
+    trk::ListDb layer_db;
+    layer_db.text = [&layer_rows](const std::string &path) -> std::optional<std::string> {
         auto it = layer_rows.find(path);
         return it == layer_rows.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
-    expect(trk::own_layer(layer_read, "swofty_box_f1_2016") == "f1_26" && trk::own_layer(layer_read, "season_2025").empty() &&
-               trk::own_layer(layer_read, "swofty_box_other").empty(),
-           "a box's own layer is the stock row whose worldEri its layer row carries");
+    layer_db.row = [&layer_labels](const std::string &table, const std::string &label) -> std::optional<uint64_t> {
+        auto it = layer_labels.find(label);
+        if (table != "track_data.track_layers#TrackLayer" || it == layer_labels.end())
+            return std::nullopt;
+        return it->second;
+    };
+    expect(trk::own_layer(layer_db, "swofty_box_f1_2016") == "f1_26" && trk::own_layer(layer_db, "season_2025").empty() &&
+               trk::own_layer(layer_db, "swofty_box_other").empty() && trk::own_layer({}, "swofty_box_f1_2016").empty(),
+           "a box's own layer is the stock row whose worldEri its layer row carries, the rows found by index");
 
     trk::BoxInfo stock;
     stock.package = "game/f1_2026";
@@ -203,7 +293,8 @@ int main()
         {"entrants.vehicles.vehicle[_metadata_=ferrari_2016].asset_filename", "ferrari_car"},
         {"entrants.vehicles.vehicle[_metadata_=mclaren_2016].vehicle_package", "f1_2025"},
         {"entrants.vehicles.vehicle_packages.vehicle_package[_metadata_=f1_2025].ai_package_folder", "f1_2025"},
-        {"entrants.entrant_lists.entrant_list[_metadata_=cs_2016].season", "season_2016"}};
+        {"entrants.entrant_lists.entrant_list[_metadata_=cs_2016].season", "not_this"},
+        {"entrants.entrant_lists.entrant_list_5.season", "season_2016"}};
     trk::TextRead read = [&](const std::string &p) -> std::optional<std::string> {
         auto it = db.find(p);
         return it == db.end() ? std::nullopt : std::optional<std::string>(it->second);
@@ -219,12 +310,66 @@ int main()
                         Value::object({{"key", Value("mclaren")}, {"vehicle", Value("cs/mclaren_2016")}}),
                         Value::object({{"key", Value("haas")}})})}});
     trk::BoxInfo made = trk::box_from_package("cs/f1_2016", pkg, lookup, read);
-    expect(made.title == "F1 2016" && made.setup_mode == "swofty_f1" && made.season == "season_2016" && made.teams == 3 &&
-               made.cars == 7,
-           "a box from a package record: title, default setup mode, the list's season, teams and cars (no seats: two)");
+    expect(made.title == "F1 2016" && made.setup_mode == "swofty_f1" && made.season.empty() && made.teams == 3 && made.cars == 7,
+           "a box from a package record: title, default setup mode, teams and cars (no seats: two); no season without "
+           "the live database");
     expect(made.ai.size() == 3 && made.ai[0].folder == "f1_2016" && made.ai[0].asset == "ferrari_car" &&
                made.ai[1].folder == "f1_2025" && made.ai[1].asset == "mclaren_car" && made.ai[2].folder.empty(),
            "each car's AI folder from its package record or the database rows, its asset from the record or its row");
+    expect(made.ai[0].data.empty() && made.ai[1].data.empty() && !made.difficulties,
+           "a box read without the live database follows no ai.asset_data row and has no live difficulties");
+    std::map<std::string, uint64_t> ai_labels = {{"ai.asset_data.f1_2016#asset_data|ferrari_car", 0},
+                                                 {"ai.asset_data.f1_2025#asset_data|mclaren_car", 3},
+                                                 {"tracks|melbourne", 7},
+                                                 {"entrants.entrant_lists|cs_2016", 5}};
+    trk::ListDb live;
+    live.text = read;
+    live.row = [&](const std::string &t, const std::string &l) -> std::optional<uint64_t> {
+        auto it = ai_labels.find(t + "|" + l);
+        return it == ai_labels.end() ? std::nullopt : std::optional<uint64_t>(it->second);
+    };
+    live.has = [&](const std::string &k) { return db.count(k) > 0; };
+    db["ai.asset_data.f1_2016.asset_data_0.track_data_file_path"] =
+        "environment_package/tracks/<track_name>/ai/<vehicle_package>/<team_name>/";
+    db["ai.asset_data.f1_2025.asset_data_3.track_data_file_path"] =
+        "environment_package/tracks/<track_name>/ai/f1_2026_vehicle_package/mercedes/";
+    db["ai.asset_data.f1_2025.asset_data[_metadata_=mclaren_car].track_data_file_path"] =
+        "environment_package/tracks/<track_name>/ai/not/this/";
+    made = trk::box_from_package("cs/f1_2016", pkg, lookup, read, {}, live);
+    expect(made.season.empty() && made.own_world.empty() && made.layer.empty(),
+           "a box that names no world leaves its list's season unread, as in game before");
+    expect(made.ai[0].data == "f1_2016/ferrari_car" && made.ai[1].data == "f1_2026_vehicle_package/mercedes",
+           "the ai.asset_data row, found by index: a stock-shaped one reads its own folder, one with literal folders "
+           "reads those");
+    db["ai.asset_data.f1_2025.asset_data_3.track_data_file_path"] = "somewhere/else/";
+    expect(trk::box_from_package("cs/f1_2016", pkg, lookup, read, {}, live).ai[1].data.empty(),
+           "a path with no ai/ folders gives none, and the guard checks the package folder as before");
+    {
+        Value named = pkg;
+        named["world"] = Value::object({{"name", Value("gt3")}});
+        db["entrants.entrant_lists.entrant_list_5.season"] = "swofty_world_gt3";
+        swofty_core::apply::content::box_world::WorldTracks held =
+            [](const std::string &world) -> std::optional<std::vector<std::string>> {
+            return world == "gt3" ? std::optional<std::vector<std::string>>(std::vector<std::string>{"melbourne"}) : std::nullopt;
+        };
+        trk::BoxInfo own = trk::box_from_package("cs/f1_2016", named, lookup, read, held, live);
+        expect(own.season == "swofty_world_gt3" && own.own_world == "gt3" && own.world_checked &&
+                   own.world_tracks == std::vector<std::string>{"melbourne"},
+               "a box that names its world: its list's season from the row found by index, the world and the tracks "
+               "that hold it");
+        expect(trk::fits(own, *base.by_code("melbourne"), trk::Mode::grand_prix, nullptr).ok &&
+                   trk::fits(own, *base.by_code("bahrain"), trk::Mode::grand_prix, nullptr).rule == trk::Rule::world,
+               "so the guard leaves out a track whose folder lacks it");
+        expect(trk::box_from_package("cs/f1_2016", named, lookup, read, held).own_world.empty(),
+               "without the live database the season, and so the world, stays unread");
+        db["entrants.entrant_lists.entrant_list_5.season"] = "season_2016";
+        expect(trk::box_from_package("cs/f1_2016", named, lookup, read, held, live).own_world.empty(),
+               "and a list in another season keeps the box off its world");
+    }
+    db["tracks.Track_7.ai_track_difficulties.f1_2016.difficulty_ratio"] = "";
+    expect(made.difficulties && made.difficulties("f1_2016", "melbourne") && !made.difficulties("f1_2025", "melbourne") &&
+               !made.difficulties("f1_2016", "bahrain"),
+           "a package folder's live difficulties at a track, read from the track's row by index");
 
     std::map<std::string, int64_t> rows = {{"game_setup.game_setup_modes|swofty_f1|stat_id", 20},
                                            {"game_setup.game_setup_modes|f1|stat_id", 1},
@@ -353,6 +498,29 @@ int main()
            "a world no track holds (facts from a launcher that didn't scan it) has no facts and passes");
     f = trk::fits(bcs, *base.by_code("okayama"), trk::Mode::grand_prix, &mugello);
     expect(f.ok, "a box whose world the track holds isn't touched by the world rule");
+
+    {
+        trk::Base career = cs_base();
+        for (auto &t : career.tracks)
+            if (t.code == "okayama")
+                t.career_only = true;
+        trk::BaseTrack *only = nullptr;
+        for (auto &t : career.tracks)
+            if (t.code == "okayama")
+                only = &t;
+        for (trk::Mode mode : {trk::Mode::grand_prix, trk::Mode::time_trial})
+            for (trk::BoxInfo b : {cs2016(), cs2016(12), bcs}) {
+                f = trk::fits(b, *only, mode, &mugello);
+                expect(!f.ok && f.rule == trk::Rule::career_only && f.reason == "career only",
+                       std::string("a career-only track fits no box: ") + trk::mode_name(mode) + " in " + b.package);
+            }
+        d = trk::decide(only, bcs, trk::Mode::grand_prix, trk::fits(bcs, *only, trk::Mode::grand_prix, &mugello), "");
+        expect(!d.ok && d.title == "Okayama can't run in " + bcs.package && d.body == "It is raced in careers only." &&
+                   d.line == "[tracks] guard: mod.okayama/okayama in " + bcs.package + " (grand_prix): refused (career only)",
+               "the guard's popup and refusal line for a career-only track");
+        f = trk::fits(cs2016(), *career.by_code("melbourne"), trk::Mode::grand_prix, &mugello);
+        expect(f.ok, "the other tracks are not touched by career_only");
+    }
 
     printf("%s\n", fails ? "fits_test: FAILED" : "fits_test: all passed");
     return fails ? 1 : 0;

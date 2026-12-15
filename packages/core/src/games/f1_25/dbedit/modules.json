@@ -509,7 +509,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "drivers",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     }
    ]
   },
@@ -730,7 +730,8 @@
        "lng": true
       }
      },
-     "help": "Empty: the line-up seat sets the team."
+     "help": "Empty: the line-up seat sets the team.",
+     "blank": true
     },
     {
      "id": "vehicle",
@@ -744,7 +745,8 @@
        "lng": true
       }
      },
-     "help": "Empty: the line-up seat sets the car."
+     "help": "Empty: the line-up seat sets the car.",
+     "blank": true
     },
     {
      "id": "label",
@@ -1918,7 +1920,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "team",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     }
    ]
   },
@@ -2023,7 +2025,8 @@
       }
      },
      "section": "Seat",
-     "help": "Empty: the entrant's driver races."
+     "help": "Empty: the entrant's driver races.",
+     "blank": true
     },
     {
      "id": "car_number",
@@ -2079,7 +2082,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "drivers",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     },
     {
      "label": "Driver Manager drivers",
@@ -2206,7 +2209,8 @@
       }
      },
      "section": "Performance",
-     "help": "Car used instead in equal-performance mode. Empty: none."
+     "help": "Car used instead in equal-performance mode. Empty: none.",
+     "blank": true
     },
     {
      "id": "hud_dial",
@@ -3725,7 +3729,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "season",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     }
    ],
    "notes": [
@@ -3914,7 +3918,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "season",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     }
    ]
   },
@@ -4039,7 +4043,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "weather",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     }
    ]
   },
@@ -4242,7 +4246,7 @@
      "addon": "swofty.career-editor",
      "section": "editor",
      "tab": "season",
-     "url": "https://f1.swofty.net/using/career-editor"
+     "url": "https://launcher.swofty.net/using/career-editor"
     }
    ]
   },

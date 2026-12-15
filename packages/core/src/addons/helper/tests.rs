@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use swofty_addon::helper::{API_VERSION, HostCall, PROFILE_HEADS, RESTART, SAVE_DIR};
+use swofty_addon::helper::{API_VERSION, HostCall, PROFILE_HEADS, RESTART, SAVE_DIR, USER};
 use swofty_addon::launcher::{Addon, BuildCx, Claim, Cx, Importer, ProfileInfo, Progress};
 use swofty_addon::manifest::AddonManifest;
 use swofty_addon::view::{Body, Effect, Event};
@@ -219,6 +219,39 @@ while read -r l; do echo '{"id":1,"result":{"subtitle":"s","body":{"blocks":[]}}
 }
 
 #[test]
+fn updating_another_addon_stops_helpers_and_allows_them_to_restart() {
+    let root = tmp("update-other");
+    let store = Store::new(root.join("data"));
+    let dir = store.addons_dir().join("t.helper");
+    addon(
+        &dir,
+        r#"read -r l; echo '{"id":0,"result":{"api":1}}'
+while read -r l; do echo '{"id":1,"result":{"subtitle":"s","body":{"blocks":[]}}}'; done
+"#,
+    );
+    let h = store
+        .helpers()
+        .get(&AddonManifest::load(&dir).unwrap(), &dir)
+        .unwrap();
+    let state = Memory::default();
+    let (data, cache) = (root.join("state"), root.join("cache"));
+    std::fs::create_dir_all(&cache).unwrap();
+    let p = profile("default");
+    let cx = Cx::new("t.helper", &p, &data, &cache, None, &state);
+    h.view(&cx, "items").unwrap();
+    assert!(h.running());
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/addon");
+    store.install_addon(&template).unwrap();
+    assert!(h.running());
+    store.install_addon(&template).unwrap();
+    assert!(!h.running());
+    h.view(&cx, "items").unwrap();
+    assert!(h.running());
+    h.stop();
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn removing_an_addon_stops_its_helper_before_deleting_it() {
     let root = tmp("remove");
     let store = Store::new(root.join("data"));
@@ -367,7 +400,7 @@ fn ticks_invalidates_and_answers_the_game_host_calls() {
     assert_eq!(received[0]["params"]["launcher"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         received[0]["params"]["host_calls"],
-        serde_json::json!(["tasks", PROFILE_HEADS, SAVE_DIR])
+        serde_json::json!(["tasks", PROFILE_HEADS, SAVE_DIR, USER])
     );
     let game_dir = root.join("F1 25");
     assert_eq!(received[2]["result"], game_dir.to_string_lossy().as_ref());
@@ -395,6 +428,7 @@ fn ticks_invalidates_and_answers_the_game_host_calls() {
     assert_eq!(host_call(&none, HostCall::AddonGameDir).unwrap(), Value::Null);
     assert_eq!(host_call(&none, HostCall::ProfileTracks).unwrap(), Value::Null);
     assert_eq!(host_call(&none, HostCall::SaveDir).unwrap(), Value::Null);
+    assert_eq!(host_call(&none, HostCall::User).unwrap(), Value::Null);
     assert!(host_call(&none, HostCall::Invalidate(Default::default())).is_err());
     let e = host_call(&none, HostCall::Addons).unwrap_err();
     assert!(e.contains("can't be managed"), "{e}");
@@ -443,7 +477,7 @@ fn lists_and_answers_move_addon_beside_the_addon_calls() {
     let p = profile("default");
     let moves = Moves::default();
     let none = Cx::new("t.helper", &p, &data, &cache, None, &state);
-    assert_eq!(host_calls(&none), ["tasks", SAVE_DIR]);
+    assert_eq!(host_calls(&none), ["tasks", SAVE_DIR, USER]);
     let e = host_call(
         &none,
         HostCall::MoveAddon {
@@ -463,7 +497,8 @@ fn lists_and_answers_move_addon_beside_the_addon_calls() {
             "remove_addon",
             "move_addon",
             "tasks",
-            SAVE_DIR
+            SAVE_DIR,
+            USER
         ]
     );
     let call: HostCall = serde_json::from_value(
@@ -472,6 +507,43 @@ fn lists_and_answers_move_addon_beside_the_addon_calls() {
     .unwrap();
     assert_eq!(host_call(&cx, call).unwrap(), Value::Null);
     assert_eq!(*moves.0.lock().unwrap(), [("t.a".to_owned(), -3)]);
+}
+
+struct FakeAccount(Option<swofty_addon::launcher::LauncherUser>);
+
+impl swofty_addon::launcher::LauncherAccount for FakeAccount {
+    fn user(&self) -> Result<Option<swofty_addon::launcher::LauncherUser>> {
+        Ok(self.0.clone())
+    }
+}
+
+#[test]
+fn answers_the_user_host_call_with_public_profile_or_null() {
+    let root = tmp("user-call");
+    let (data, cache) = (root.join("data"), root.join("cache"));
+    let state = Memory::default();
+    let p = profile("default");
+
+    let signed_out = FakeAccount(None);
+    let cx = Cx::new("t.helper", &p, &data, &cache, None, &state).with_account(&signed_out);
+    assert_eq!(host_call(&cx, HostCall::User).unwrap(), Value::Null);
+
+    let signed_in = FakeAccount(Some(swofty_addon::launcher::LauncherUser {
+        id: Some("123456789012345678".into()),
+        name: "Griff".into(),
+        avatar_url: Some("https://cdn.discordapp.com/avatars/123456789012345678/abc.png?size=128".into()),
+    }));
+    let cx = Cx::new("t.helper", &p, &data, &cache, None, &state).with_account(&signed_in);
+    let call: HostCall = serde_json::from_value(serde_json::json!({"method": "user"})).unwrap();
+    assert_eq!(
+        host_call(&cx, call).unwrap(),
+        serde_json::json!({
+            "id": "123456789012345678",
+            "name": "Griff",
+            "avatar_url": "https://cdn.discordapp.com/avatars/123456789012345678/abc.png?size=128"
+        })
+    );
+    std::fs::remove_dir_all(&root).ok();
 }
 
 #[derive(Default)]
@@ -1191,4 +1263,78 @@ fn a_helper_that_never_says_hello_fails_at_the_start_deadline_naming_the_antivir
         "{notes:?}"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+fn build_cx<'a>(
+    r: &'a Reading,
+    p: &'a ProfileInfo,
+    options: &'a BTreeMap<String, Value>,
+    features: &'a Features,
+) -> BuildCx<'a> {
+    BuildCx {
+        cx: Cx::new("t.helper", p, &r.data, &r.cache, None, &r.state),
+        options,
+        features,
+    }
+}
+
+#[test]
+fn a_build_helper_that_cannot_start_is_skipped_with_a_warning() {
+    use std::os::unix::fs::PermissionsExt;
+    let r = Reading::new("unstartable");
+    let (p, options, f) = (profile("default"), BTreeMap::new(), Features::default());
+
+    let missing = r.root.join("missing");
+    reading_addon(&missing, "exit 0\n");
+    std::fs::remove_file(missing.join("bin/helper")).unwrap();
+    let broken = r.root.join("broken");
+    reading_addon(&broken, "exit 0\n");
+    let script = std::fs::read_to_string(broken.join("bin/helper")).unwrap();
+    std::fs::remove_file(broken.join("bin/helper")).unwrap();
+    std::fs::write(
+        broken.join("bin/helper"),
+        script.replacen("#!/bin/sh", "#!/nonexistent/ld-linux", 1),
+    )
+    .unwrap();
+    std::fs::set_permissions(broken.join("bin/helper"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let silent = r.root.join("silent");
+    reading_addon(&silent, "exit 0\n");
+
+    for dir in [&missing, &broken, &silent] {
+        let h = helper(dir);
+        let (batch, ran) = h.build_kept(&build_cx(&r, &p, &options, &f), &r.kept).unwrap();
+        assert!(batch.ops.is_empty() && batch.lines.is_empty(), "{dir:?}");
+        assert!(matches!(ran, Some(HookRun::Skipped(_))), "{dir:?}: {ran:?}");
+        assert_eq!(batch.warnings.len(), 1, "{dir:?}");
+        assert!(batch.warnings[0].starts_with("Helper "), "{}", batch.warnings[0]);
+        assert!(
+            batch.warnings[0].contains("built without"),
+            "{}",
+            batch.warnings[0]
+        );
+        let (again, ran) = h.build_kept(&build_cx(&r, &p, &options, &f), &r.kept).unwrap();
+        assert_eq!(again.warnings, batch.warnings);
+        assert!(matches!(ran, Some(HookRun::Skipped(_))));
+    }
+    let h = helper(&broken);
+    let (batch, _) = h.build_kept(&build_cx(&r, &p, &options, &f), &r.kept).unwrap();
+    assert!(
+        batch.warnings[0].contains("No such file"),
+        "{}",
+        batch.warnings[0]
+    );
+}
+
+#[test]
+fn a_build_helper_that_starts_and_then_fails_still_fails_the_build() {
+    let r = Reading::new("fails-after-start");
+    let dir = r.root.join("addon");
+    reading_addon(
+        &dir,
+        "read -r l; echo '{\"id\":0,\"result\":{\"api\":1}}'\nread -r l; echo '{\"id\":1,\"error\":\"nope\"}'\nread -r l\n",
+    );
+    let (p, options, f) = (profile("default"), BTreeMap::new(), Features::default());
+    let h = helper(&dir);
+    assert!(h.build_kept(&build_cx(&r, &p, &options, &f), &r.kept).is_err());
+    h.stop();
 }

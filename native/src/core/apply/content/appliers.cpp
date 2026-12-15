@@ -13,13 +13,16 @@
 #include "core/apply/content/grid_rules.hpp"
 #include "core/apply/content/gvdb.hpp"
 #include "core/apply/content/logos.hpp"
+#include "core/apply/content/option_tags.hpp"
 #include "core/apply/content/race_fuel.hpp"
+#include "core/apply/content/slices.hpp"
 #include "core/apply/content/rev_lights.hpp"
 #include "core/apply/content/quali_tyres.hpp"
 #include "core/apply/content/teams.hpp"
 #include "core/apply/content/box_options.hpp"
 #include "core/apply/content/tyre_change.hpp"
 #include "core/apply/content/tyre_warmers.hpp"
+#include "core/apply/content/vehicle_override.hpp"
 #include "core/apply/content/weekend.hpp"
 #include "core/apply/tracks/boot.hpp"
 #include "core/apply/tracks/box.hpp"
@@ -69,6 +72,44 @@ bool box_worlds_on()
     char v[8] = {};
     DWORD n = GetEnvironmentVariableA(box_world::ENV, v, sizeof v);
     return box_world::enabled(n && n < sizeof v ? std::string_view(v, n) : std::string_view());
+}
+
+// Boxes whose content.package names a world get it (box_world.hpp, choose_named) only with SWOFTY_BOX_OWN_WORLDS=1.
+bool own_worlds_on()
+{
+    char v[8] = {};
+    DWORD n = GetEnvironmentVariableA(box_world::OWN_ENV, v, sizeof v);
+    return box_world::own_enabled(n && n < sizeof v ? std::string_view(v, n) : std::string_view());
+}
+
+// The track folders under the game's 2025_asset_groups/environment_package/tracks that hold <code>/wep/<code>_<name>.erp,
+// read once per name; a folder the core cannot list gives an empty list (the box keeps its world).
+std::optional<std::vector<std::string>> world_tracks_on_disk(const std::string &name)
+{
+    static std::mutex m;
+    static std::map<std::string, std::vector<std::string>> seen;
+    std::lock_guard g(m);
+    if (auto it = seen.find(name); it != seen.end())
+        return it->second;
+    std::vector<std::string> out;
+    std::error_code ec;
+    std::filesystem::path root(runtime::game_root() + L"\\" + runtime::wide(box_world::TRACKS_FOLDER));
+    for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code dir_ec;
+        if (!it->is_directory(dir_ec) || dir_ec)
+            continue;
+        std::string code = it->path().filename().string();
+        if (!box_world::name_ok(code))
+            continue;
+        std::error_code file_ec;
+        if (std::filesystem::is_regular_file(it->path() / "wep" / (code + "_" + name + ".erp"), file_ec) && !file_ec)
+            out.push_back(code);
+    }
+    std::sort(out.begin(), out.end());
+    swofty::log("[content] box world %s: %zu track folder(s) hold <code>_%s.erp%s", name.c_str(), out.size(), name.c_str(),
+                ec ? " (the tracks folder could not be read)" : "");
+    seen[name] = out;
+    return out;
 }
 
 void publish_drs(Store &st, Expansion &x)
@@ -179,10 +220,24 @@ rows::Base base_of(Database &d)
     };
 }
 
+std::set<std::string> owned_content()
+{
+    std::set<std::string> out;
+    Value v = swofty::json::parse(runtime::read_file(runtime::swofty_root() + L"entitlements.json", size_t(1) << 16));
+    if (auto o = v.if_object())
+        for (auto &[name, owned] : *o)
+            if (owned.is_bool() && owned.as_bool())
+                out.insert(name);
+    return out;
+}
+
 std::unique_ptr<Expansion> expansion(Database &d)
 {
     auto x = std::make_unique<Expansion>(base_of(d));
     x->box_worlds = box_worlds_on();
+    x->own_worlds = own_worlds_on();
+    x->world_tracks = world_tracks_on_disk;
+    x->owned_content = owned_content();
     return x;
 }
 
@@ -220,8 +275,9 @@ bool has_records(Store &st)
 {
     ensure_stock(st);
     for (const char *reg : ROW_REGISTRIES)
-        if (!in_load_order(st, reg).empty())
-            return true;
+        for (auto &id : in_load_order(st, reg))
+            if (lowers(st, reg, id))
+                return true;
     return false;
 }
 
@@ -306,6 +362,10 @@ void run_ahead(const std::shared_ptr<AheadJob> &job)
         if (file) {
             job->work.edits = std::make_shared<const OlderEdits>(older_edits(*file));
             job->work.box_worlds = box_worlds_on();
+            job->work.own_worlds = own_worlds_on();
+            job->work.world_tracks = world_tracks_on_disk;
+            job->work.owned_content = owned_content();
+            job->work.race_room = moments::race_room_boot();
             job->work.day = today();
             boot_ahead(st, ids::store(), base_over(*file, job->work.edits), job->work);
         }
@@ -346,6 +406,8 @@ bool boot_from_ahead(Store &st, Database &d, Expansion &plan, uint64_t room, Ahe
         AheadNow now;
         now.store_generation = scheduler().boot_generation();
         now.box_worlds = box_worlds_on();
+        now.own_worlds = own_worlds_on();
+        now.owned_content = owned_content();
         now.day = today();
         now.edits = &d.edits;
         now.order = st.order();
@@ -407,7 +469,7 @@ void run_boot(Store &st)
     std::string day = today();
     LogLine log = [](const std::string &line) { swofty::log("%s", line.c_str()); };
     std::map<std::string, PoolScan> scans = boot_ids(st, ids::store(), base_of(d), day, s.boot->box_worlds, s.boot_lines, log);
-    StatIds stat = boot_stat_ids(ids::store(), day, log);
+    StatIds stat = expansion_ids(st, ids::store(), day, log, scans, moments::race_room_boot());
     Admission adm = admit(st.order(), plan.addon_fresh, room);
     expand(st, *s.boot, stat, adm.skip);
     for (;;) {
@@ -426,7 +488,7 @@ void run_boot(Store &st)
         db::Refusal r{addon, {}, keys};
         for (const char *reg : ROW_REGISTRIES)
             for (auto &id : st.list(reg, addon + "/"))
-                if (addon_of(id) == addon) {
+                if (addon_of(id) == addon && lowers(st, reg, id)) {
                     r.registries.push_back(reg);
                     s.refused[reg].insert(addon);
                     break;
@@ -622,33 +684,146 @@ void apply_texts(Expansion &x, const char *registry, Report &report)
                                ")");
 }
 
-void apply_logos(Expansion &x, Report &report)
-{
-    Live &live_teams = live();
-    live_teams.manifest = x.logos;
-    if (x.logos.empty())
-        return;
+struct SliceBoot {
+    bool delivered = false;
     LogoReport made;
-    deliver_logos(x.logos, made);
-    for (auto &l : made.lines) {
+};
+
+SliceBoot &slice_boot()
+{
+    static SliceBoot s;
+    return s;
+}
+
+slices::Lowering lower_slices(Store &st)
+{
+    std::map<std::string, Value> keep;
+    Lookup lookup = own_lookup(st, keep);
+    std::vector<slices::Input> in;
+    for (auto &id : in_load_order(st, slices::REGISTRY))
+        in.push_back({id, lookup(slices::REGISTRY, id)});
+    return slices::lower(in, [](const std::string &addon, const std::string &file) {
+        uint64_t size = 0;
+        return runtime::file_size(runtime::under_swofty("addons/" + addon + "/" + file), &size) && size;
+    });
+}
+
+void deliver_with_slices(const std::vector<LogoImage> &team_logos, Report &report, const slices::Lowering &sl)
+{
+    std::vector<LogoImage> all = team_logos;
+    all.insert(all.end(), sl.images.begin(), sl.images.end());
+    SliceBoot &b = slice_boot();
+    b.made = {};
+    if (all.empty())
+        return;
+    deliver_logos(all, b.made);
+    b.delivered = true;
+    for (auto &l : b.made.lines) {
         report.lines.push_back(l);
         swofty::log("[apply] %s", l.c_str());
     }
-    report.refused += made.refused;
-    report.lines.push_back("team.logo: " + std::to_string(x.logos.size()) + " logo slot(s) planned, " +
-                           std::to_string(made.built) + " slice(s) built, " + std::to_string(made.refused) + " refused");
+    report.refused += b.made.refused;
 }
 
-void apply_garages(Expansion &x, Report &report)
+void apply_logos(Store &st, Expansion &x, Report &report)
 {
-    if (x.garages.empty())
+    Live &live_teams = live();
+    live_teams.manifest = x.logos;
+    slices::Lowering sl = lower_slices(st);
+    if (x.logos.empty() && sl.images.empty())
         return;
-    constexpr const char *CACHE_ADDON = "swofty.garage";
+    deliver_with_slices(x.logos, report, sl);
+    report.lines.push_back("team.logo: " + std::to_string(x.logos.size()) + " logo slot(s) planned, " +
+                           std::to_string(slice_boot().made.built) + " slice(s) built, " +
+                           std::to_string(slice_boot().made.refused) + " refused");
+}
+
+// The per-box archive routes: team.garage, track.sponsors and content.box_assets. Each has its own env fence, cache
+// folder and file prefix, so one registry's cleanup never removes another's archives.
+struct BoxRoute {
+    const char *registry, *env, *cache_addon, *prefix, *fence;
+};
+
+constexpr BoxRoute BOX_ROUTES[] = {
+    {"team.garage", "SWOFTY_GARAGE_ART", "swofty.garage", "garage_", GARAGE_FENCE_LINE},
+    {"track.sponsors", "SWOFTY_BOX_SPONSORS", "swofty.sponsors", "sponsors_", SPONSORS_FENCE_LINE},
+    {"content.box_assets", "SWOFTY_BOX_ASSETS", "swofty.box_assets", "box_", BOX_ASSETS_FENCE_LINE},
+};
+
+const BoxRoute *box_route(std::string_view reg)
+{
+    for (auto &r : BOX_ROUTES)
+        if (reg == r.registry)
+            return &r;
+    return nullptr;
+}
+
+// A ready archive of a content.box_assets record: its index is read and checked against the record's prefixes. The
+// caller then redirects its game path to the addon's own file (no cache copy). False when the record is refused.
+bool box_archive_checked(const GarageArt &g, const std::string &tag, Report &report)
+{
+    std::wstring path = runtime::under_swofty("addons/" + g.addon + "/" + g.archive);
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    LARGE_INTEGER size{};
+    if (h == INVALID_HANDLE_VALUE || !GetFileSizeEx(h, &size)) {
+        if (h != INVALID_HANDLE_VALUE)
+            CloseHandle(h);
+        report.refused++;
+        report.lines.push_back(tag + " " + g.id + ": " + g.archive + " is not in swofty/addons/" + g.addon + "/");
+        return false;
+    }
+    erpfile::Source src;
+    src.size = uint64_t(size.QuadPart);
+    src.read = [h](uint64_t off, size_t n, char *out) {
+        LARGE_INTEGER at;
+        at.QuadPart = LONGLONG(off);
+        DWORD got = 0;
+        return SetFilePointerEx(h, at, nullptr, FILE_BEGIN) && ReadFile(h, out, DWORD(n), &got, nullptr) && got == n;
+    };
+    erpfile::Archive a;
+    std::string why;
+    bool opened = erpfile::open(src, a, why);
+    CloseHandle(h);
+    if (!opened) {
+        report.refused++;
+        report.lines.push_back(tag + " " + g.id + ": " + g.archive + ": " + why);
+        return false;
+    }
+    std::vector<BoxArchiveEntry> entries;
+    for (auto &e : a.entries)
+        entries.push_back(
+            {e.name, std::string(e.mid.data(), strnlen(e.mid.data(), std::min<size_t>(16, e.mid.size()))), e.frags.size()});
+    BoxArchiveCheck c = check_box_archive(entries, g.prefixes);
+    if (c.outside) {
+        report.refused++;
+        report.lines.push_back(tag + " " + g.id + ": " + g.archive + " holds " + std::to_string(c.outside) +
+                               " resource(s) outside its resources prefixes (first " + c.first_outside + ")");
+        return false;
+    }
+    report.lines.push_back(tag + " " + g.id + ": " + g.archive + " holds " + std::to_string(c.resources) + " resource(s), " +
+                           std::to_string(c.streamed) + " texture surface(s) with a streaming descriptor (3 fragments)");
+    return true;
+}
+
+// Each record's textures packed into one archive (or its ready archive) and listed first in its cars' groups.
+void apply_garages(Expansion &x, Report &report, std::string_view reg = "team.garage")
+{
+    const BoxRoute *route = box_route(reg);
+    if (!route)
+        return;
+    bool any = false;
+    for (auto &g : x.garages)
+        any = any || g.registry == reg;
+    if (!any)
+        return;
+    const char *CACHE_ADDON = route->cache_addon;
+    const std::string prefix = route->prefix;
+    const std::string tag(reg);
     char art[8] = {};
-    DWORD art_len = GetEnvironmentVariableA("SWOFTY_GARAGE_ART", art, sizeof art);
+    DWORD art_len = GetEnvironmentVariableA(route->env, art, sizeof art);
     bool art_on = art_len && art_len < sizeof art && garage_art_enabled(art);
     if (!art_on)
-        report.lines.push_back(GARAGE_FENCE_LINE);
+        report.lines.push_back(route->fence);
     char desc[8] = {};
     DWORD desc_len = GetEnvironmentVariableA("SWOFTY_GARAGE_DESC", desc, sizeof desc);
     bool descriptor = !(desc_len && desc_len < sizeof desc && desc[0] == '0');
@@ -659,6 +834,47 @@ void apply_garages(Expansion &x, Report &report)
     for (auto &g : x.garages) {
         if (!art_on)
             break;
+        if (g.registry != reg)
+            continue;
+        if (!g.archive.empty()) {
+            if (!box_archive_checked(g, tag, report))
+                continue;
+            files::Outcome o = files::redirect(g.game_path, g.addon, g.archive, tag, g.id, "boot");
+            if (o.refused()) {
+                report.refused++;
+                report.lines.push_back(o.line);
+                continue;
+            }
+            if (g.kind == "scene" || g.kind == "world") {
+                std::error_code fec;
+                auto size = std::filesystem::file_size(runtime::under_swofty("addons/" + g.addon + "/" + g.archive), fec);
+                std::size_t kept = 0;
+                for (auto &group : g.groups) {
+                    int rc = runtime::group_extend_box(group, g.game_path, fec ? 0 : uint64_t(size), g.box);
+                    std::string said = rc == SWOFTY_ASSET_OK ? " lists " + g.game_path + " first in box " + g.box + "'s sessions"
+                                                             : std::string(" not extended (the manifest is already parsed)");
+                    report.lines.push_back(tag + " " + g.id + ": " + group + said);
+                    kept += rc == SWOFTY_ASSET_OK;
+                }
+                if (!kept)
+                    report.refused++;
+                continue;
+            }
+            std::size_t attached = 0;
+            for (auto &group : g.groups) {
+                int rc = runtime::group_extend(group, g.game_path);
+                report.lines.push_back(
+                    tag + " " + g.id + ": " + group +
+                    (rc == SWOFTY_ASSET_OK ? " lists " + g.game_path : " not extended (the manifest is already parsed)"));
+                attached += rc == SWOFTY_ASSET_OK;
+            }
+            if (!attached)
+                report.refused++;
+            report.lines.push_back(tag + " " + g.id + ": " + g.game_path + " -> swofty/addons/" + g.addon + "/" + g.archive +
+                                   ", " + std::to_string(attached) + " of " + std::to_string(g.groups.size()) +
+                                   " group(s) extended");
+            continue;
+        }
         std::filesystem::path root(runtime::under_swofty("addons/" + g.addon + "/" + g.folder));
         std::vector<garage::Input> inputs;
         std::error_code ec;
@@ -672,8 +888,18 @@ void apply_garages(Expansion &x, Report &report)
         std::sort(inputs.begin(), inputs.end(), [](const garage::Input &a, const garage::Input &b) { return a.rel < b.rel; });
         if (inputs.empty()) {
             report.refused++;
-            report.lines.push_back("team.garage " + g.id + ": " + g.folder + " holds no .dds or .png file in swofty/addons/" +
+            report.lines.push_back(tag + " " + g.id + ": " + g.folder + " holds no .dds or .png file in swofty/addons/" +
                                    g.addon + "/");
+            continue;
+        }
+        std::string outside;
+        for (auto &in : inputs)
+            if (outside.empty() &&
+                !box_name_allowed(g.root + in.rel.substr(0, in.rel.size() - garage::extension_of(in.rel).size()), g.prefixes))
+                outside = in.rel;
+        if (!outside.empty()) {
+            report.refused++;
+            report.lines.push_back(tag + " " + g.id + ": " + outside + " would name a resource outside its resources prefixes");
             continue;
         }
         uint64_t key = 0xcbf29ce484222325ull;
@@ -692,7 +918,7 @@ void apply_garages(Expansion &x, Report &report)
             mix(in.rel);
             mix(in.bytes);
         }
-        std::string file = "garage_" + runtime::hex16(key).substr(2) + ".erp";
+        std::string file = prefix + runtime::hex16(key).substr(2) + ".erp";
         std::wstring path = runtime::under_swofty(dir + file);
         uint64_t have = 0;
         bool reused = runtime::file_size(path, &have) && have > 0;
@@ -700,22 +926,22 @@ void apply_garages(Expansion &x, Report &report)
         if (!reused) {
             garage::Built built = garage::build(inputs, g.root, g.srgb, descriptor);
             for (auto &l : built.lines)
-                report.lines.push_back("team.garage " + g.id + ": " + l);
+                report.lines.push_back(tag + " " + g.id + ": " + l);
             report.refused += built.refused;
             if (built.erp.empty()) {
                 report.refused++;
-                report.lines.push_back("team.garage " + g.id + ": no texture could be packed; nothing applied");
+                report.lines.push_back(tag + " " + g.id + ": no texture could be packed; nothing applied");
                 continue;
             }
             if (!runtime::write_file(path, built.erp)) {
                 report.refused++;
-                report.lines.push_back("team.garage " + g.id + ": " + file + " could not be written");
+                report.lines.push_back(tag + " " + g.id + ": " + file + " could not be written");
                 continue;
             }
             have = built.erp.size();
         }
         keep.insert(file);
-        files::Outcome o = files::redirect(g.game_path, CACHE_ADDON, file, "team.garage", g.id, "boot");
+        files::Outcome o = files::redirect(g.game_path, CACHE_ADDON, file, tag, g.id, "boot");
         if (o.refused()) {
             report.refused++;
             report.lines.push_back(o.line);
@@ -725,20 +951,20 @@ void apply_garages(Expansion &x, Report &report)
         for (auto &group : g.groups) {
             int rc = runtime::group_extend(group, g.game_path);
             report.lines.push_back(
-                "team.garage " + g.id + ": " + group +
+                tag + " " + g.id + ": " + group +
                 (rc == SWOFTY_ASSET_OK ? " lists " + g.game_path : " not extended (the manifest is already parsed)"));
             attached += rc == SWOFTY_ASSET_OK;
         }
         if (!attached)
             report.refused++;
-        report.lines.push_back("team.garage " + g.id + ": " + std::to_string(inputs.size()) + " texture file(s) of " + g.folder +
+        report.lines.push_back(tag + " " + g.id + ": " + std::to_string(inputs.size()) + " texture file(s) of " + g.folder +
                                " in " + file + " (" + std::to_string(have >> 20) + " MB, " +
                                (reused ? "cached archive reused" : "built") + " in " + std::to_string(GetTickCount() - t0) +
                                " ms), " + g.game_path + " -> swofty/addons/" + CACHE_ADDON + "/" + file + ", " +
                                std::to_string(attached) + " of " + std::to_string(g.groups.size()) + " group(s) extended");
     }
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((runtime::under_swofty(dir) + L"garage_*").c_str(), &fd);
+    HANDLE h = FindFirstFileW((runtime::under_swofty(dir) + runtime::wide(prefix + "*")).c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do {
             std::string n = runtime::narrow(fd.cFileName);
@@ -829,7 +1055,7 @@ public:
         if (!db::staging().available()) {
             settle_ahead();
             for (auto &id : st.list(registry_, ""))
-                if (id.rfind("game/", 0) != 0)
+                if (id.rfind("game/", 0) != 0 && lowers(st, registry_, id))
                     report.refused++;
             report.lines.push_back("the game database is not reachable at this boot; no rows applied");
             return;
@@ -838,8 +1064,11 @@ public:
         if (first)
             run_boot(st);
         if (first)
-            for (auto &l : s.boot_lines)
+            for (auto &l : s.boot_lines) {
                 report.lines.push_back(l);
+                if (l.rfind(CLASH_PREFIX, 0) == 0)
+                    moments::status("", l);
+            }
         Expansion &x = *s.boot;
         std::size_t staged = 0;
         for (auto &w : x.engine.writes()) {
@@ -871,9 +1100,9 @@ public:
             apply_liveries(x, report, registry_);
         apply_texts(x, registry_, report);
         if (std::string_view(registry_) == "team.identity")
-            apply_logos(x, report);
-        if (std::string_view(registry_) == "team.garage")
-            apply_garages(x, report);
+            apply_logos(st, x, report);
+        if (box_route(registry_))
+            apply_garages(x, report, registry_);
         if (std::string_view(registry_) == "rules.drs")
             publish_drs(st, x);
         if (std::string_view(registry_) == "session.points")
@@ -888,6 +1117,103 @@ public:
 
 private:
     const char *registry_;
+};
+
+// ui.option: the stock options' tag lists seeded as "game/<option>" records, and at boot every record's tags turned into
+// `set` operations on the option's tag rows in the game database (option_tags.hpp), staged like the content rows.
+class Options : public Applier {
+public:
+    const char *registry() const override { return "ui.option"; }
+    Applies applies() const override { return Applies::boot; }
+
+    void prepare(Store &st) override
+    {
+        std::lock_guard g(mu);
+        if (seeded_)
+            return;
+        Database &d = database();
+        if (!d.ok)
+            return;
+        seeded_ = true;
+        rows::Base base = base_of(d);
+        option_tags::Read read = [&base](const std::string &path) -> std::optional<std::string> {
+            auto r = base(gvdb::fnv64(path));
+            if (!r)
+                return std::nullopt;
+            return r->text;
+        };
+        std::size_t n = 0;
+        for (auto &o : option_tags::stock_options(read)) {
+            st.add_base("ui.option", o.name, option_tags::stock_record(o));
+            n++;
+        }
+        st.stock_loaded("ui.option", true);
+        swofty::log("[apply] ui.option: %zu stock option record(s) declared from the game database", n);
+    }
+
+    void boot(Store &st, Report &report) override
+    {
+        std::lock_guard g(mu);
+        std::vector<option_tags::Want> wants;
+        std::vector<std::string> order = st.order();
+        auto rank = [&order](const std::string &addon) {
+            auto it = std::find(order.begin(), order.end(), addon);
+            return it == order.end() ? std::size_t(0) : std::size_t(it - order.begin()) + 1;
+        };
+        for (auto &id : st.list("ui.option", "")) {
+            registry::Record rec = st.get("ui.option", id);
+            if (rec.status != registry::Status::ok || !rec.value["id"].is_string())
+                continue;
+            option_tags::Want w;
+            w.record = id;
+            w.option = std::string(rec.value["id"].as_string());
+            w.exact = id.rfind("game/", 0) == 0;
+            if (w.exact && rec.origins.empty())
+                continue;
+            const Value &tags = rec.value["restriction_tags"];
+            for (std::size_t i = 0; i < tags.size(); i++)
+                if (tags[i].is_string())
+                    w.tags.emplace_back(tags[i].as_string());
+            w.owner = w.exact ? std::string() : addon_of(id);
+            if (w.exact)
+                for (auto &[pointer, addon] : rec.origins)
+                    if (rank(addon) >= rank(w.owner))
+                        w.owner = addon;
+            if (w.owner.empty())
+                continue;
+            wants.push_back(std::move(w));
+        }
+        if (wants.empty())
+            return;
+        Database &d = database();
+        if (!d.ok || !db::staging().available()) {
+            report.lines.push_back("the game database is not reachable at this boot; no option tags applied");
+            report.refused = int(wants.size());
+            return;
+        }
+        read_edits(d);
+        rows::Engine engine(base_of(d));
+        option_tags::Result res = option_tags::apply_wants(engine, wants);
+        std::size_t staged = 0;
+        for (auto &w : engine.writes()) {
+            const char *type = tag_name(w.tag);
+            if (*type)
+                staged += db::staging().set(w.owner, w.registry, w.path, type, w.text);
+        }
+        report.applied = res.options;
+        report.refused = res.refused;
+        for (auto &l : res.lines)
+            report.lines.push_back(l);
+        report.lines.push_back(std::to_string(res.options) + " option(s): " + std::to_string(res.added) + " tag(s) added, " +
+                               std::to_string(res.removed) + " removed; " + std::to_string(staged) +
+                               " database record(s) staged");
+        if (res.options)
+            report.summary = std::to_string(res.added) + " tag" + (res.added == 1 ? "" : "s") + " added" +
+                             (res.removed ? ", " + std::to_string(res.removed) + " removed" : "");
+    }
+
+private:
+    bool seeded_ = false;
 };
 
 class Constructors : public Applier {
@@ -957,6 +1283,45 @@ public:
     }
 };
 
+class Slices : public Applier {
+public:
+    const char *registry() const override { return slices::REGISTRY; }
+    Applies applies() const override { return Applies::boot; }
+
+    void boot(Store &st, Report &report) override
+    {
+        std::lock_guard g(mu);
+        SliceBoot &b = slice_boot();
+        bool delivered = b.delivered;
+        LogoReport made = b.made;
+        b = {};
+        slices::Lowering sl = lower_slices(st);
+        if (sl.images.empty() && !sl.refused)
+            return;
+        if (!delivered) {
+            Report own;
+            deliver_with_slices({}, own, sl);
+            for (auto &l : own.lines)
+                report.lines.push_back(l);
+            made = slice_boot().made;
+            slice_boot() = {};
+        }
+        report.applied = sl.applied;
+        report.refused += sl.refused + made.refused;
+        for (auto &l : sl.lines)
+            if (l.find(": not applied: ") != std::string::npos || l.find(": contested") != std::string::npos)
+                report.lines.push_back(l);
+            else
+                swofty::log("[registry] %s", l.c_str());
+        if (made.archives)
+            report.summary = std::to_string(sl.arrays.size()) + (sl.arrays.size() == 1 ? " array" : " arrays") + " grown in " +
+                             std::to_string(made.archives) + (made.archives == 1 ? " archive" : " archives") +
+                             (made.overlay ? ", as overlay archives" : "");
+        else if (sl.applied)
+            report.summary = "no archive built";
+    }
+};
+
 class Boxes : public Applier {
 public:
     const char *registry() const override { return "era.box"; }
@@ -972,7 +1337,14 @@ public:
                 lower_box(id, *rec, lookup, plan, base_image);
         const SwoftyEra *era = runtime::era_table();
         const SwoftyLang *lang = runtime::lang_table();
+        slices::Lowering provided = lower_slices(st);
+        std::set<std::string> stock;
+        for (auto &id : in_load_order(st, "content.package"))
+            if (const Value *rec = lookup("content.package", id); rec && (*rec)["entrant_list"].is_string())
+                stock.insert(std::string((*rec)["entrant_list"].as_string()));
         for (auto &b : plan.boxes) {
+            if (std::string why = slices::missing_slice(b.image, provided.provided, b.entrant_list, stock); !why.empty())
+                swofty::log("[era] box %s: %s", b.entrant_list.c_str(), why.c_str());
             if (!b.literal.empty() && lang)
                 lang->override_set("*", b.title.c_str(), b.literal.c_str());
             SwoftyEraBox d{sizeof d, b.entrant_list.c_str(), b.title.c_str(), b.image.c_str(),
@@ -1030,6 +1402,13 @@ void collect_packages(Packages &p)
 
 }
 
+std::optional<std::vector<std::string>> box_world_tracks(const std::string &name)
+{
+    if (!box_worlds_on() || !own_worlds_on())
+        return std::nullopt;
+    return world_tracks_on_disk(name);
+}
+
 DrsBox drs_for_box(const std::string &entrant_list, const std::string &host)
 {
     Packages p;
@@ -1080,6 +1459,13 @@ BoxOptionsPick box_options_for_box(const std::string &entrant_list)
     return box_options_pick(entrant_list, p.list);
 }
 
+SetupLocksPick setup_locks_for_box(const std::string &entrant_list)
+{
+    Packages p;
+    collect_packages(p);
+    return setup_locks_pick(entrant_list, p.list);
+}
+
 GridBox grid_for_box(const std::string &entrant_list)
 {
     Packages p;
@@ -1093,6 +1479,41 @@ size_t seats_for_box(const std::string &entrant_list)
     Packages p;
     collect_packages(p);
     return package_seats(entrant_list, p.list);
+}
+
+Composed composed_lists(const std::string &entrant_list)
+{
+    Packages p;
+    collect_packages(p);
+    Composed out;
+    for (auto &[id, rec] : p.list) {
+        if (!rec || !(*rec)["entrant_list"].is_string() || (*rec)["entrant_list"].as_string() != entrant_list)
+            continue;
+        const Value &from = (*rec)["from_lists"];
+        for (std::size_t i = 0; from.is_array() && i < from.size(); i++)
+            if (from[i].is_string() && !from[i].as_string().empty())
+                out.lists.emplace_back(from[i].as_string());
+        out.drivers_by_seat = (*rec)["drivers_by_seat"].is_bool() && (*rec)["drivers_by_seat"].as_bool();
+        break;
+    }
+    return out;
+}
+
+VideosPick videos_for_box(const std::string &entrant_list)
+{
+    Packages p;
+    collect_packages(p);
+    return videos_pick(entrant_list, p.list);
+}
+
+bool any_video_redirect()
+{
+    Packages p;
+    collect_packages(p);
+    for (auto &[id, rec] : p.list)
+        if (rec && (*rec)["videos"].is_array() && (*rec)["videos"].size())
+            return true;
+    return false;
 }
 
 bool any_grid_rule()
@@ -1142,6 +1563,7 @@ PointsBox points_for_box(const std::string &entrant_list, const std::string &hos
         box.reduced = pick.system->reduced;
         box.bonus = pick.system->bonus;
         box.rule = pick.system->rule;
+        box.id = pick.rule;
     }
     return box;
 }
@@ -1154,7 +1576,7 @@ TyreChangeBox tyre_change_for_box(const std::string &entrant_list, const std::st
     return {pick.required, pick.line};
 }
 
-CareerBox career_box_now(const registry::Context &ctx) { return career_box(registry::store(), ctx); }
+CareerBox career_box_now(const registry::Context &ctx, bool safety_car) { return career_box(registry::store(), ctx, safety_car); }
 
 void start_boot_ahead()
 {
@@ -1186,10 +1608,14 @@ void register_appliers()
         for (const char *reg : ROW_REGISTRIES)
             make<Rows>(reg);
         make<Boxes>();
+        make<Options>();
         make<Constructors>();
         make<Logos>();
+        make<Slices>();
+        register_box_ui();
         tracks::register_appliers();
         tracks::register_box_appliers();
+        register_vehicle_override();
         set_up_dresser();
     });
 }

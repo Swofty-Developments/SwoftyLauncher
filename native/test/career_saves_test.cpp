@@ -5,6 +5,7 @@
 #include <swofty/fake_saves.hpp>
 
 #include <cstdio>
+#include <vector>
 
 namespace cs = career::saves;
 using swofty::json::Value;
@@ -89,6 +90,22 @@ static void data_files()
     expect(!cs::unwrap_data("{\"data\":1}", v, value) && !cs::unwrap_data("nope", v, value),
            "a file without a version is refused");
     expect(cs::label_of("g", "Max", "RB", 2016) == "g: Max, RB, 2016", "label");
+    expect(cs::addon_of_file("a.b.json") == "a.b" && cs::addon_of_file(".json").empty() && cs::addon_of_file("a.b").empty() &&
+               cs::addon_of_file("..x.json").empty(),
+           "a data folder entry names its addon");
+    std::vector<cs::AddonData> list;
+    std::string why;
+    expect(cs::import_entries(R"({"a.b":{"version":3,"data":{"k":1}},"c.d":{"version":0,"data":null}})", list, why) &&
+               list.size() == 2 && list[0].addon == "a.b" && list[0].version == 3 && list[0].data["k"].as_int() == 1 &&
+               list[1].data.is_null(),
+           "an import reads {addon: {version, data}}");
+    expect(cs::export_json(list) == R"({"a.b":{"version":3,"data":{"k":1}},"c.d":{"version":0,"data":null}})",
+           "an export writes the same shape");
+    expect(!cs::import_entries(R"({"a.b":{"data":1}})", list, why) &&
+               !cs::import_entries(R"({"a.b":{"version":-1,"data":1}})", list, why) &&
+               !cs::import_entries(R"({"../x":{"version":1,"data":1}})", list, why) && !cs::import_entries("[]", list, why) &&
+               !cs::import_entries(R"({"a.b":{"version":1}})", list, why),
+           "an entry without a version or data, or with no addon id, refuses the whole import");
 }
 
 static void sdk_over_fake()
@@ -134,6 +151,27 @@ static void sdk_over_fake()
         auto m = career::saves::missing();
         expect(m.size() == 1 && m[0].career == "m:1" && m[0].status == "missing", "a dropped career is listed missing");
         expect(mine.remove("m:1") == career::Result::ok && !mine.get("m:1"), "remove");
+        saves.load("m:3");
+        expect(career::saves::data("a.b").set("m:3", json::parse("{\"x\":1}"), 4) == career::Result::ok &&
+                   career::saves::data("c.d").set("m:3", json::parse("[2]")) == career::Result::ok,
+               "two addons keep data for a career");
+        expect(career::saves::data_list("m:3") == std::vector<std::string>{"a.b", "c.d"}, "data_list names them");
+        auto all = career::saves::data_export("m:3");
+        expect(all && (*all)["a.b"]["version"].as_int() == 4 && (*all)["a.b"]["data"]["x"].as_int() == 1 &&
+                   (*all)["c.d"]["data"][0].as_int() == 2,
+               "data_export holds each addon's version and data");
+        expect(career::saves::data_import("m:3", json::parse(R"({"e.f":{"version":1,"data":true}})")) == career::Result::ok &&
+                   career::saves::data_list("m:3").size() == 3,
+               "data_import adds what it names");
+        expect(career::saves::data_import("m:3", json::parse(R"({"a.b":{"version":5,"data":{"x":2}}})"), true) ==
+                       career::Result::ok &&
+                   career::saves::data_list("m:3") == std::vector<std::string>{"a.b"} &&
+                   career::saves::data("a.b").get("m:3")->version == 5,
+               "with replace it also removes the addons it does not name");
+        expect(career::saves::data_import("m:3", json::parse(R"({"a.b":{"data":1}})")) == career::Result::invalid,
+               "a bad entry writes nothing");
+        expect(career::saves::data_import("zzz", json::parse("{}")) == career::Result::refused,
+               "an import for a career the index does not know is refused");
         std::string big(5000, 'x');
         saves.load("m:2");
         expect(career::saves::describe({.label = big}) == career::Result::ok && career::saves::find("m:2")->label == big,
@@ -238,8 +276,132 @@ static void slot_list()
     expect(ad.adopt("progressive.driver_career:00000000000000a1") && ad.size() == 1 &&
                ad.knows("progressive.driver_career:00000000000000a1") && !ad.adopt("driver_career:new1"),
            "the loaded career's id replaces the slot list's name for it");
+    {
+        const Value &rec = *ad.find("progressive.driver_career:00000000000000a1");
+        const swofty::json::Array *from = rec["renamed_from"].if_array();
+        expect(from && from->size() == 1 && (*from)[0].as_string() == "driver_career:00000000000000a1" &&
+                   !rec.contains("source") && rec["slot"].as_string() == "00000000000000a1",
+               "the record keeps the slot list's id in renamed_from, so the vault knows it is one career");
+    }
     r = ad.apply_list({slot(1, 0xa1)}, ctx("s1", false));
     expect(!r.changed && !r.deleted.size(), "and the next list matches it by its slot key");
+    expect(!ad.adopt("progressive.driver_career:00000000000000a1") &&
+               ad.find("progressive.driver_career:00000000000000a1")->operator[]("renamed_from").if_array()->size() == 1,
+           "a second load of the career renames nothing");
+
+    {
+        const char *loaded = "progressive.driver_career:00000000000000b2";
+        cs::Index named;
+        named.apply_list({slot(2, 0xb2)}, ctx("s1", true));
+        expect(named.adopt(loaded), "the load names the career and takes over the slot list's record");
+        named.need(loaded, {"a.b", "", "a career.loaded handler's need"});
+        named.set_text(loaded, "driver", "Oscar");
+        expect(named.size() == 1 && (*named.find(loaded))["addons"].size() == 1 &&
+                   (*named.find(loaded))["driver"].as_string() == "Oscar",
+               "a handler's need or describe after the name lands on that record");
+        cs::Index early;
+        early.apply_list({slot(2, 0xb2)}, ctx("s1", true));
+        early.need(loaded, {"a.b", "", "a need before the name"});
+        expect(!early.adopt(loaded) && early.size() == 2,
+               "a write before the name would leave the slot list's record behind, so the name comes first");
+    }
+
+    {
+        const char *prov = "f1_career_sw_progressive.driver_career:new1";
+        cs::Index hl;
+        hl.load(
+            "{\"careers\":[{\"career\":\"f1_career_sw_progressive.driver_career:new1\",\"label\":\"f1_career_sw_progressive, "
+            "2012\","
+            "\"content\":\"f1_career_sw_progressive\",\"content_record\":\"swofty.swofty-seasons-progressive/sw_progressive\","
+            "\"mode\":\"driver_career\",\"season\":2012,\"last_saved\":1761600000196,\"status\":\"present\","
+            "\"addons\":[{\"id\":\"swofty.swofty-seasons-progressive\",\"why\":\"career content f1_career_sw_progressive\"}]}]}");
+        r = hl.apply_list({slot(1, 0xa1)}, ctx("s1", true));
+        const Value *row = hl.find("driver_career:00000000000000a1");
+        expect(r.healed == 1 && hl.size() == 1 && !hl.knows(prov) && row &&
+                   (*row)["content"].as_string() == "f1_career_sw_progressive" && (*row)["season"].as_int() == 2012 &&
+                   (*row)["slot"].as_string() == "00000000000000a1" && (*row)["source"].as_string() == "slots",
+               "a slot row takes over the content of the provisional row saved at the same time");
+        expect(hl.content_for_slot("00000000000000a1") == "f1_career_sw_progressive" &&
+                   (*row)["addons"][0]["id"].as_string() == "swofty.swofty-seasons-progressive" &&
+                   (*row)["renamed_from"][0].as_string() == prov,
+               "the resume list finds the career's data group by the slot key, and the add-on it needs");
+        r = hl.apply_list({slot(1, 0xa1)}, ctx("s1", false));
+        expect(r.healed == 0 && !r.changed, "a healed index changes nothing on the next list");
+        expect(hl.adopt("f1_career_sw_progressive.driver_career:00000000000000a1") && hl.size() == 1 &&
+                   hl.find("f1_career_sw_progressive.driver_career:00000000000000a1") != nullptr,
+               "and the loaded career's id still takes over that row");
+
+        cs::Index early;
+        early.load("{\"careers\":[{\"career\":\"driver_career:new1\",\"content\":\"g\",\"mode\":\"driver_career\","
+                   "\"last_saved\":1761500000000}]}");
+        r = early.apply_list({slot(1, 0xa1)}, ctx("s1", true));
+        expect(r.healed == 0 && early.size() == 2, "a provisional row saved at another time is not taken for the slot");
+
+        cs::Index two;
+        two.load("{\"careers\":[{\"career\":\"driver_career:new1\",\"content\":\"g\",\"mode\":\"driver_career\","
+                 "\"last_saved\":1761600000000}]}");
+        r = two.apply_list({slot(1, 0xa1), slot(2, 0xb2)}, ctx("s1", true));
+        expect(r.healed == 0 && two.size() == 3, "two slots saved at the same time are ambiguous: nothing is linked");
+
+        cs::Index twin;
+        twin.load("{\"careers\":[{\"career\":\"driver_career:new1\",\"content\":\"g\",\"mode\":\"driver_career\","
+                  "\"last_saved\":1761600000000},{\"career\":\"driver_career:new2\",\"content\":\"h\","
+                  "\"mode\":\"driver_career\",\"last_saved\":1761600001000}]}");
+        r = twin.apply_list({slot(1, 0xa1)}, ctx("s1", true));
+        expect(r.healed == 0 && twin.size() == 3, "two provisional rows for one slot are ambiguous: nothing is linked");
+
+        cs::Index live;
+        live.load("{\"careers\":[{\"career\":\"driver_career:new1\",\"content\":\"g\",\"mode\":\"driver_career\","
+                  "\"last_saved\":1761600000000}]}");
+        cs::ListContext c = ctx("s1", false);
+        c.current = "driver_career:new1";
+        r = live.apply_list({slot(1, 0xa1)}, c);
+        expect(r.healed == 0 && live.knows("driver_career:new1"),
+               "the loaded career's own provisional row is left to the rename");
+    }
+
+    {
+        cs::Index pr;
+        pr.apply_list({slot(1, 0xa1)}, ctx("s1", true));
+        pr.set_text("f1_career_sw_progressive.driver_career:new1", "content", "f1_career_sw_progressive");
+        pr.set_text("f1_career_sw_progressive.driver_career:new1", "mode", "driver_career");
+        pr.need("f1_career_sw_progressive.driver_career:new1", {"p.q", "", "career content"});
+        pr.saved("f1_career_sw_progressive.driver_career:new1", 1761600000000);
+        expect(pr.promote("f1_career_sw_progressive.driver_career:new1",
+                          "f1_career_sw_progressive.driver_career:00000000000000a1") &&
+                   pr.size() == 1 && !pr.knows("f1_career_sw_progressive.driver_career:new1"),
+               "the first save's rename folds the provisional row into the slot list's row");
+        const Value *row = pr.find("f1_career_sw_progressive.driver_career:00000000000000a1");
+        expect(row && (*row)["content"].as_string() == "f1_career_sw_progressive" &&
+                   (*row)["slot"].as_string() == "00000000000000a1" && !row->contains("source") && (*row)["addons"].size() == 1 &&
+                   (*row)["renamed_from"].size() == 2,
+               "the real id keeps the content, the add-ons and the slot's details, and lists what it was");
+        r = pr.apply_list({slot(1, 0xa1)}, ctx("s1", false));
+        expect(!r.changed && pr.size() == 1, "and the next list matches it by its slot key");
+
+        cs::Index lone;
+        lone.touch("driver_career:new1");
+        lone.set_text("driver_career:new1", "content", "g");
+        expect(lone.promote("driver_career:new1", "driver_career:00000000000000a1") && lone.size() == 1 &&
+                   lone.knows("driver_career:00000000000000a1") &&
+                   !lone.promote("driver_career:new1", "driver_career:00000000000000a1"),
+               "a provisional row with no slot row is renamed to the real id");
+    }
+
+    {
+        cs::Index flip;
+        const char *old_id = "mt-00000001-00920000", *new_id = "mt-00000001-002e0000";
+        flip.set_text(old_id, "mode", "my_team");
+        flip.saved(old_id, 5);
+        expect(flip.promote(old_id, new_id) && flip.knows(new_id) && !flip.knows(old_id),
+               "a my team row under the teammate seat's key is promoted to the lowest seat's key");
+        auto ids = flip.ids_of(old_id);
+        expect(ids.size() == 2 && ids[0] == new_id && ids[1] == old_id,
+               "the old key resolves to the current id, whose own data is read first and the old key's after it");
+        ids = flip.ids_of(new_id);
+        expect(ids.size() == 2 && ids[0] == new_id && ids[1] == old_id, "and the current id lists the old key to fall back to");
+        expect(flip.ids_of("mt-00000001-00ee0000").size() == 1, "an unknown id resolves to itself");
+    }
 
     cs::Index tk;
     tk.apply_list({slot(3, 0xc3, 9, cs::FLAG_MY_TEAM)}, ctx("s1", true));
@@ -295,11 +457,44 @@ static void slot_list()
            "a snapshotted career whose slot turns hidden or empty is not reported gone");
 }
 
+static void online_careers()
+{
+    const std::string online = "f1_career_2025.online:3", prov = "f1_career_2025.online:new1";
+    cs::Index ix;
+    ix.apply_list({slot(3, 0), slot(1, 0xa1)}, ctx("s1", true));
+    ix.set_text(online, "mode", "online_career");
+    ix.saved(online, 5);
+    ix.touch(online)["status"] = Value("present");
+    expect(ix.knows("driver_career:3") && ix.knows(online) && ix.size() == 3,
+           "an online career's record stands apart from a save slot whose key is its shared id");
+    expect(ix.career_for_slot("3") == "driver_career:3" && !ix.adopt(online),
+           "a slot lookup never answers with the online career, which adopts no slot row");
+    auto r = ix.apply_list({slot(1, 0xa1)}, ctx("s1", false));
+    expect((*ix.find(online))["status"].as_string() == "present" && r.deleted.size() == 1 && r.deleted[0] == "driver_career:3",
+           "the slot list never marks an online career deleted");
+    r = ix.apply_list({slot(8, 0xd8)}, ctx("s2", true));
+    expect((*ix.find(online))["status"].as_string() == "present" && !ix.missing_ids().empty(),
+           "nor missing: its record is not a save slot's");
+
+    ix.set_text(prov, "content", "f1_career_2025");
+    ix.set_text(prov, "mode", "driver_career");
+    ix.saved(prov, 1761600000000);
+    ix.apply_list({slot(4, 0, 0, 0, true, 1761600000)}, ctx("s2", false));
+    expect(ix.knows(prov) && ix.knows("driver_career:4"),
+           "a new online career's provisional record is not healed into a save slot saved at the same time");
+    const std::string named = "f1_career_2025.online:4";
+    expect(ix.promote(prov, named) && ix.knows(named) && !ix.knows(prov) && ix.knows("driver_career:4"),
+           "its shared id renames it, never into the save slot whose key matches the shared id");
+    auto ids = ix.ids_of(prov);
+    expect(ids.size() == 2 && ids[0] == named && ids[1] == prov, "the provisional id resolves to the shared id");
+}
+
 int main()
 {
     index_model();
     missing_and_back();
     slot_list();
+    online_careers();
     data_files();
     sdk_over_fake();
     printf("career saves: %d failed\n", fails);

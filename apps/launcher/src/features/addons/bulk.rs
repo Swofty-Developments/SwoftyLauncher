@@ -12,12 +12,9 @@ use gpui_kit::*;
 use swofty_i18n::{tr, trf, trn};
 
 impl Shell {
-    fn picks(&self) -> Vec<Pick> {
-        self.addons
-            .selection
-            .ids()
-            .iter()
-            .filter_map(|id| self.library.listed().find(|m| &m.manifest.id == id))
+    fn picks(&self, ids: &[String]) -> Vec<Pick> {
+        ids.iter()
+            .filter_map(|id| self.lib().listed().find(|m| &m.manifest.id == id))
             .map(|m| Pick {
                 id: m.manifest.id.clone(),
                 locked: m.locked,
@@ -33,13 +30,14 @@ impl Shell {
         (count > 0 && !self.vanilla()).then(|| {
             h_flex()
                 .flex_shrink_0()
-                .h(px(40.))
-                .px(px(12.))
+                .h(px(48.))
+                .px(px(14.))
                 .gap(px(8.))
-                .rounded(px(8.))
+                .rounded(px(10.))
                 .border_1()
-                .border_color(p.border)
-                .bg(p.selected)
+                .border_color(p.accent.opacity(0.5))
+                .bg(p.elevated)
+                .shadow_lg()
                 .child(
                     div()
                         .flex_1()
@@ -91,16 +89,43 @@ impl Shell {
     }
 
     pub(super) fn bulk_apply(&mut self, action: Bulk, window: &mut Window, cx: &mut Context<Self>) {
-        let plan = plan(action, &self.picks());
+        let ids = self.addons.selection.ids().to_vec();
         self.addons.selection.clear();
         cx.notify();
+        self.bulk_apply_to(action, &ids, window, cx);
+    }
+
+    pub(super) fn bulk_apply_to(
+        &mut self,
+        action: Bulk,
+        ids: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.vanilla() {
+            return;
+        }
+        let plan = plan(action, &self.picks(ids));
         match action {
             Bulk::Uninstall => self.bulk_uninstall(plan, window, cx),
             Bulk::On | Bulk::Off => self.bulk_switch(action == Bulk::On, plan, window, cx),
         }
     }
 
-    fn bulk_switch(&mut self, on: bool, plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
+    fn bulk_switch(&mut self, on: bool, mut plan: Plan, window: &mut Window, cx: &mut Context<Self>) {
+        if on && let Some(side) = self.games.side() {
+            let before = plan.apply.len();
+            plan.apply.retain(|id| !side.needs_steam.contains(id));
+            if plan.apply.len() < before {
+                window.notify(
+                    Notification::error(tr(
+                        "Its tracks need the Steam copy of the game; this copy can't load them.",
+                    ))
+                    .title(tr("Needs the Steam copy")),
+                    cx,
+                );
+            }
+        }
         if plan.skipped > 0 {
             window.notify(
                 Notification::info(trn(
@@ -124,12 +149,18 @@ impl Shell {
         if plan.apply.is_empty() {
             return;
         }
-        let registry = self.library.registry.clone();
+        let registry = self.lib().registry.clone();
         let ids = plan.apply;
         let count = ids.len();
-        self.update_profile(window, cx, |p| {
+        let result = self.game_store().update_profile(&self.lib().profile.name, |p| {
             ids.iter().try_for_each(|id| registry.set_enabled(p, id, on))
         });
+        self.reload_lib(cx);
+        if let Err(e) = result {
+            crate::app::app_log::action("change the profile").failed(&e);
+            window.notify(Notification::error(e.to_string()), cx);
+            return;
+        }
         let text = match on {
             true => trn(count, "Turned on {count} addon", "Turned on {count} addons"),
             false => trn(count, "Turned off {count} addon", "Turned off {count} addons"),
@@ -147,14 +178,15 @@ impl Shell {
         let ids = plan.apply;
         let skipped = plan.skipped;
         let db_editor = ids.iter().any(|id| {
-            self.library
+            self.lib()
                 .addons
                 .iter()
                 .any(|a| &a.manifest.id == id && a.source == Source::DbEditor)
         });
+        let side = self.games.side().is_some();
         let careers: Vec<String> = ids
             .iter()
-            .filter(|id| self.saves_warning(id, None).is_some())
+            .filter(|id| !side && self.saves_warning(id, None).is_some())
             .map(|id| self.addon_name(id))
             .collect();
         let mut description = tr(
@@ -178,7 +210,7 @@ impl Shell {
         }
         let title = trn(ids.len(), "Uninstall {count} addon?", "Uninstall {count} addons?");
         let shell = cx.entity().downgrade();
-        let store = self.store.clone();
+        let store = self.game_store();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, store, ids) = (shell.clone(), store.clone(), ids.clone());
             alert
@@ -224,7 +256,10 @@ impl Shell {
                                 shell
                                     .update(cx, |s, cx| {
                                         s.navigation.open_addon = None;
-                                        s.reload_in_background(cx);
+                                        match s.games.side().is_some() {
+                                            true => s.reload_lib(cx),
+                                            false => s.reload_in_background(cx),
+                                        }
                                     })
                                     .ok();
                             })

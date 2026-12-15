@@ -12,6 +12,7 @@
 #include "pe_exports.h"
 #include "data_folder.h"
 #include "alog.h"
+#include "stack_room.h"
 #include "supported_builds.h"
 #include "build_gate.h"
 #include "pe_imports.h"
@@ -24,54 +25,7 @@
 #define POLL_MS 50
 #define FOREIGN_WINDOW_GRACE_MS 30000
 
-static const char *const fwd_names[] = {
-    "GetFileVersionInfoA",
-    "GetFileVersionInfoByHandle",
-    "GetFileVersionInfoExA",
-    "GetFileVersionInfoExW",
-    "GetFileVersionInfoSizeA",
-    "GetFileVersionInfoSizeExA",
-    "GetFileVersionInfoSizeExW",
-    "GetFileVersionInfoSizeW",
-    "GetFileVersionInfoW",
-    "VerFindFileA",
-    "VerFindFileW",
-    "VerInstallFileA",
-    "VerInstallFileW",
-    "VerLanguageNameA",
-    "VerLanguageNameW",
-    "VerQueryValueA",
-    "VerQueryValueW",
-};
-#define NFWD (sizeof fwd_names / sizeof *fwd_names)
-__attribute__((used)) void *swofty_fwd[NFWD];
-
-#define FWD(i, n)                                                                                                                \
-    __asm__(".text\n.globl fwd_" #n "\n.def fwd_" #n "; .scl 2; .type 32; .endef\n"                                              \
-            "fwd_" #n ": jmp *swofty_fwd+" #i "*8(%rip)\n");
-FWD(0, GetFileVersionInfoA)
-FWD(1, GetFileVersionInfoByHandle)
-FWD(2, GetFileVersionInfoExA)
-FWD(3, GetFileVersionInfoExW)
-FWD(4, GetFileVersionInfoSizeA)
-FWD(5, GetFileVersionInfoSizeExA)
-FWD(6, GetFileVersionInfoSizeExW)
-FWD(7, GetFileVersionInfoSizeW)
-FWD(8, GetFileVersionInfoW)
-FWD(9, VerFindFileA)
-FWD(10, VerFindFileW)
-FWD(11, VerInstallFileA)
-FWD(12, VerInstallFileW)
-FWD(13, VerLanguageNameA)
-FWD(14, VerLanguageNameW)
-FWD(15, VerQueryValueA)
-FWD(16, VerQueryValueW)
-
-static ULONG_PTR WINAPI fwd_missing(void)
-{
-    SetLastError(ERROR_PROC_NOT_FOUND);
-    return 0;
-}
+#include "version_forward.h"
 
 typedef struct {
     char name[9];
@@ -308,6 +262,8 @@ static SwoftyApi api_v1 = {1,    slog, module_base, scan, NULL, NULL, NULL, NULL
 static SwoftyCoreInitFn core_init;
 static SwoftyCoreCommitFn core_commit;
 static SwoftyCoreStageFn core_stage;
+typedef int (*PostfxInitLegacyFn)(SwoftyAddonInitFn, const SwoftyApi *);
+static PostfxInitLegacyFn core_postfx_init_legacy;
 static HMODULE core_module;
 static struct {
     wchar_t name[MAX_PATH];
@@ -363,6 +319,7 @@ static void load_addon(const wchar_t *dir, const wchar_t *name, int core_dir)
             /* v1 plugins scan through the core as well, so on a packed build they are refused encrypted code. */
             api_v1.scan = api.scan;
             core_stage = (SwoftyCoreStageFn)(void *)GetProcAddress(m, "SwoftyCoreStage");
+            core_postfx_init_legacy = (PostfxInitLegacyFn)(void *)GetProcAddress(m, "SwoftyCorePostfxInitLegacy");
             slog("addon %ls: provides the mixin API v%u%s", name, api.version, core_stage ? ", stage handlers" : "");
         } else {
             slog("addon %ls: exports SwoftyCoreAttach but did not attach", name);
@@ -1194,10 +1151,8 @@ static void crash_where(uintptr_t a, char *out, size_t cap)
     }
 }
 
-static void crash_backtrace(CONTEXT ctx)
+static void crash_backtrace(CONTEXT ctx, uintptr_t lo, uintptr_t hi)
 {
-    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
-    uintptr_t lo = (uintptr_t)tib->StackLimit, hi = (uintptr_t)tib->StackBase;
     char w[320];
     for (int i = 0, shown = 0; i < 16 && ctx.Rip; i++) {
         crash_where(ctx.Rip, w, sizeof w);
@@ -1220,13 +1175,12 @@ static void crash_backtrace(CONTEXT ctx)
     }
 }
 
-static void crash_report(const char *when, EXCEPTION_POINTERS *e)
+static void crash_lines(const char *when, const EXCEPTION_RECORD *r, const CONTEXT *c, DWORD tid, uintptr_t lo, uintptr_t hi)
 {
-    EXCEPTION_RECORD *r = e->ExceptionRecord;
     char w[320];
     crash_where((uintptr_t)r->ExceptionAddress, w, sizeof w);
     ediag("CRASH (%s): %s (0x%08lx) on thread %lu, %lu ms after attach, at %s", when, exc_name(r->ExceptionCode),
-          (unsigned long)r->ExceptionCode, GetCurrentThreadId(), GetTickCount() - attach_tick, w);
+          (unsigned long)r->ExceptionCode, tid, GetTickCount() - attach_tick, w);
     if ((r->ExceptionCode == EXCEPTION_ACCESS_VIOLATION || r->ExceptionCode == EXCEPTION_IN_PAGE_ERROR) &&
         r->NumberParameters >= 2) {
         ULONG_PTR op = r->ExceptionInformation[0];
@@ -1238,23 +1192,92 @@ static void crash_report(const char *when, EXCEPTION_POINTERS *e)
               (unsigned long long)r->ExceptionInformation[1]);
     }
     ediag("  stack (loader unwind, module+RVA):");
-    crash_backtrace(*e->ContextRecord);
+    crash_backtrace(*c, lo, hi);
+}
+
+static void crash_report(const char *when, EXCEPTION_POINTERS *e)
+{
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    crash_lines(when, e->ExceptionRecord, e->ContextRecord, GetCurrentThreadId(), (uintptr_t)tib->StackLimit,
+                (uintptr_t)tib->StackBase);
+}
+
+static const char CRASH_FIRST_CHANCE[] = "first-chance (the game may still handle it)", CRASH_UNHANDLED[] = "unhandled";
+
+/* The exception a thread with little stack left handed to the log writer (crash_hand_off), one per process. */
+static struct {
+    CONTEXT ctx;
+    EXCEPTION_RECORD rec;
+    DWORD tid;
+    uintptr_t lo, hi;
+    size_t left;
+    const char *when;
+} crash_note;
+static volatile LONG crash_note_claimed;
+
+static void crash_note_job(void)
+{
+    if (crash_note.left == SIZE_MAX)
+        ediag("CRASH: thread %lu hit %s (0x%08lx) off its own stack; it logs nothing itself, the log writer logs it",
+              crash_note.tid, exc_name(crash_note.rec.ExceptionCode), (unsigned long)crash_note.rec.ExceptionCode);
+    else
+        ediag("CRASH: thread %lu hit %s (0x%08lx) with %llu KB of its stack left; it logs nothing itself, the log writer "
+              "logs it",
+              crash_note.tid, exc_name(crash_note.rec.ExceptionCode), (unsigned long)crash_note.rec.ExceptionCode,
+              (unsigned long long)(crash_note.left >> 10));
+    if (crash_note.when == CRASH_UNHANDLED)
+        ediag("CRASH: unhandled exception reached the loader top-level filter; %s",
+              prev_filter ? "passing it to the game's filter" : "the process ends here");
+    crash_lines(crash_note.when, &crash_note.rec, &crash_note.ctx, crash_note.tid, crash_note.lo, crash_note.hi);
+}
+
+/* A stack overflow, or less than SWOFTY_LOW_STACK of this thread's stack left with the log writer to hand to. */
+static int crash_low_stack(DWORD code, size_t *left)
+{
+    *left = swofty_stack_left();
+    return code == EXCEPTION_STACK_OVERFLOW || (*left < SWOFTY_LOW_STACK && log_async);
+}
+
+/* Copies the exception for the log writer, which logs it on its own stack, and waits for it at most 5 s; this thread
+   formats nothing. */
+static __attribute__((noinline)) void crash_hand_off(const char *when, EXCEPTION_POINTERS *e, size_t left)
+{
+    if (!log_async || InterlockedCompareExchange(&crash_note_claimed, 1, 0))
+        return;
+    NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+    memcpy(&crash_note.ctx, e->ContextRecord, sizeof(CONTEXT));
+    memcpy(&crash_note.rec, e->ExceptionRecord, sizeof(EXCEPTION_RECORD));
+    crash_note.rec.ExceptionRecord = NULL;
+    crash_note.tid = GetCurrentThreadId();
+    crash_note.lo = (uintptr_t)tib->StackLimit;
+    crash_note.hi = (uintptr_t)tib->StackBase;
+    crash_note.left = left;
+    crash_note.when = when;
+    alog_run(crash_note_job, 5000);
 }
 
 static LONG CALLBACK loader_veh(EXCEPTION_POINTERS *e)
 {
     DWORD code = e->ExceptionRecord->ExceptionCode;
-    if (ea_diag && exc_fatal(code) && InterlockedIncrement(&diag_crash_reports) <= 8)
-        crash_report("first-chance (the game may still handle it)", e);
+    if (!ea_diag || !exc_fatal(code) || InterlockedIncrement(&diag_crash_reports) > 8)
+        return EXCEPTION_CONTINUE_SEARCH;
+    size_t left;
+    if (crash_low_stack(code, &left))
+        crash_hand_off(CRASH_FIRST_CHANCE, e, left);
+    else
+        crash_report(CRASH_FIRST_CHANCE, e);
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
 static LONG WINAPI loader_unhandled(EXCEPTION_POINTERS *e)
 {
-    if (ea_diag) {
+    size_t left;
+    if (ea_diag && crash_low_stack(e->ExceptionRecord->ExceptionCode, &left)) {
+        crash_hand_off(CRASH_UNHANDLED, e, left);
+    } else if (ea_diag) {
         ediag("CRASH: unhandled exception reached the loader top-level filter; %s",
               prev_filter ? "passing it to the game's filter" : "the process ends here");
-        crash_report("unhandled", e);
+        crash_report(CRASH_UNHANDLED, e);
     }
     return prev_filter ? prev_filter(e) : EXCEPTION_CONTINUE_SEARCH;
 }
@@ -1276,7 +1299,8 @@ static void finish_batch(int first)
         slog("addons: mixin commit done, %d mixin addon(s) active", core_commit());
     for (int i = first; i < deferred_count; i++) {
         slog("addon %ls: calling %s (API v1)", deferred[i].name, deferred[i].symbol);
-        finish_init(deferred[i].name, deferred[i].symbol, deferred[i].init(&api_v1));
+        int result = core_postfx_init_legacy ? core_postfx_init_legacy(deferred[i].init, &api_v1) : deferred[i].init(&api_v1);
+        finish_init(deferred[i].name, deferred[i].symbol, result);
     }
     slog("addons: done, %d addon(s) loaded, %d initialised", addons_loaded, addons_ready);
 }
@@ -1907,19 +1931,7 @@ BOOL WINAPI DllMain(HINSTANCE self, DWORD reason, LPVOID reserved)
     write_start_marker();
 
     wchar_t sys[MAX_PATH * 2];
-    UINT len = GetSystemDirectoryW(sys, MAX_PATH);
-    wcscpy(sys + len, L"\\version.dll");
-    HMODULE real = LoadLibraryW(sys);
-    if (real == self)
-        real = NULL;
-    int missing = 0;
-    for (size_t i = 0; i < NFWD; i++) {
-        swofty_fwd[i] = real ? (void *)GetProcAddress(real, fwd_names[i]) : NULL;
-        if (!swofty_fwd[i]) {
-            swofty_fwd[i] = (void *)fwd_missing;
-            missing++;
-        }
-    }
+    SWOFTY_FWD_ATTACH(self, sys, real, missing)
 
     GetModuleFileNameW(NULL, exe_path, MAX_PATH);
     wchar_t *slash = wcsrchr(exe_path, L'\\');

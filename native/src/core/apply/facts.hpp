@@ -10,7 +10,7 @@
 //
 // Mode: the current game mode's row label (game_modes.<ModeChampionship|ModeTimeTrial|GameMode>_N
 // _metadata_, held as a char * at +0x278 of the mode object GameModeContext +0x88 points at) maps to
-// an events::Mode name. A label not listed is unknown, never grand_prix.
+// an events::Mode name. A label not listed is unknown, never grand_prix; career_<n>_online is an online career.
 //
 // Session: the game's session id (championship::Session +0x08; the enum of docs/std/systems/
 // sessions.md, 1..18) maps to a SessionType and the session's own name. A weekend that holds a sprint
@@ -37,13 +37,25 @@ inline std::string mode_of(std::string_view game_mode)
     auto ends = [&](std::string_view s) {
         return game_mode.size() >= s.size() && game_mode.substr(game_mode.size() - s.size()) == s;
     };
-    if (ends("_online"))
-        return "unknown";
+    if (ends("_online")) {
+        std::string_view year = game_mode.size() > 14 ? game_mode.substr(7, game_mode.size() - 14) : std::string_view();
+        bool digits = !year.empty() && year.find_first_not_of("0123456789") == std::string_view::npos;
+        return starts("career_") && digits ? "online_career" : "unknown";
+    }
     if (starts("my_team_career_"))
         return "my_team";
     if (starts("driver_career_") || (starts("career_") && game_mode.size() == 9))
         return "driver_career";
     return "unknown";
+}
+
+// The mode the era picker's session load (boxes/picker: the career season rules, the front end leave, the career's
+// list and the list a session follows) runs `mode` as. An online career in a room whose addon set is known (room_set)
+// runs as a Driver Career: both games of the room run that set and the same career, keyed by its shared id, so each
+// makes the same choice. Any other mode, an online career outside such a room among them, runs as itself.
+inline std::string box_mode(std::string_view mode, bool room_set)
+{
+    return mode == "online_career" && room_set ? std::string("driver_career") : std::string(mode);
 }
 
 // What kind of game mode the game is in, from a read of the current mode (GameModeContext +0x88): no context read, no
@@ -56,7 +68,7 @@ inline ModeKind mode_kind(bool context, bool holder, std::string_view mode)
         return ModeKind::unknown;
     if (mode == "time_trial")
         return ModeKind::time_trial;
-    if (mode == "my_team" || mode == "driver_career")
+    if (mode == "my_team" || mode == "driver_career" || mode == "online_career")
         return ModeKind::career;
     if (mode == "grand_prix" || mode == "split_screen" || mode == "story" || mode == "f1_world")
         return ModeKind::other;
@@ -118,6 +130,21 @@ inline Session session_of(uint32_t id, bool sprint)
     else
         s.type = "time_trial";
     return s;
+}
+
+// The session a championship weekend's current session index names. The game moves the index off a session only once
+// that session is complete, and leaves it on the last one when the weekend ends, so a complete current session is one
+// that already ran: the session that loads or starts is not known from the weekend.
+inline Session current_session(uint32_t id, bool sprint, bool complete) { return complete ? Session{} : session_of(id, sprint); }
+
+// What a session start does. A start through StateLoadSession, or one with no session loaded through it, loads the
+// session and runs its appliers. The game starts every later session of a loaded weekend (and a restart) without
+// another StateLoadSession: those take the weekend's current session as the session's facts and run no applier.
+enum class SessionStart { load, facts };
+
+inline SessionStart session_start(bool from_flow, bool in_session, bool loaded_from_flow)
+{
+    return !from_flow && in_session && loaded_from_flow ? SessionStart::facts : SessionStart::load;
 }
 
 struct TrackRecord {

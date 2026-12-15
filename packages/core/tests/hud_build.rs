@@ -13,7 +13,7 @@ use swofty_core::install::Game;
 use swofty_core::store::Store;
 use swofty_core::ui::node::{
     CHILDREN, NodeExt, ObjExt, clone_node, edit, find_path, fix_ids, group_node, hidden, node_at_mut,
-    root_obj,
+    root_obj, visible_node,
 };
 use swofty_formats::erp::{Erp, ErpFile};
 use swofty_formats::gvdb::Gvdb;
@@ -163,8 +163,19 @@ impl Fixture {
         self.install(
             "e.pit",
             serde_json::json!({
-                "hud": { "pit_rows": [{ "id": "serve_penalty", "label": "SERVE PENALTY" }] }
+                "hud": { "mfd_rows": [
+                    { "id": "serve_penalty", "page": "pit_settings", "label": "SERVE PENALTY", "values": ["NO", "YES"] },
+                    { "id": "map", "page": "car_settings", "label": "ENGINE MAP", "values": ["1", "2", "3"] }
+                ] }
             }),
+            vec![],
+        );
+    }
+
+    fn pit_info_addon(&self) {
+        self.install(
+            "f.traffic",
+            serde_json::json!({ "hud": { "pit_info": true } }),
             vec![],
         );
     }
@@ -266,10 +277,11 @@ fn two_hud_addons_the_mfd_page_and_a_replaced_template_compose_into_one() {
     assert!(scene.resources.iter().any(|r| r.name.contains("two_hud_base")));
 }
 
-const PIT_ROW: &str = "hud_mfd_dynamic.mfd.attacher.pit_settings_panel.settings_list.swofty_pit_0";
+const PIT_ROW: &str = "hud_mfd_dynamic.mfd.attacher.pit_settings_panel.settings_list.swofty_mfd_0";
+const CAR_ROW: &str = "hud_mfd_dynamic.mfd.attacher.car_settings_panel.settings_list.swofty_mfd_1";
 
 #[test]
-fn the_pit_rows_go_into_the_menu_templates_and_the_composed_hud() {
+fn the_mfd_rows_go_into_the_menu_templates_and_the_composed_hud() {
     let Some(game) = real() else { return };
     let f = Fixture::new("pit", &game);
     f.pit_addon();
@@ -277,20 +289,32 @@ fn the_pit_rows_go_into_the_menu_templates_and_the_composed_hud() {
     for rel in swofty_core::ui::mfd::TEMPLATE_ERPS {
         let t = template_of(&built.plan.data[&swofty_core::ui::ui_file(rel)]);
         assert!(has(&t, PIT_ROW), "{rel}: the pit row");
+        assert!(has(&t, CAR_ROW), "{rel}: the car settings row");
         assert!(!has(&t, PANEL), "{rel}: no ADDONS page without MFD rows");
     }
     assert_eq!(
         built
             .lines
             .iter()
-            .filter(|l| l.starts_with("MFD pit page:"))
+            .filter(|l| l.starts_with("MFD "))
             .collect::<Vec<_>>(),
-        ["MFD pit page: swofty_pit_0 is row serve_penalty of e.pit"]
+        [
+            "MFD pit_settings page: swofty_mfd_0 is row serve_penalty of e.pit",
+            "MFD car_settings page: swofty_mfd_1 is row map of e.pit"
+        ]
     );
 
     f.hud_addon("one.hud");
     f.mfd_addon();
     let built = build(&f.store, "default", &f.game).unwrap();
+    let tone = swofty_core::ui::stock_rows::tone_element("green");
+    for rel in swofty_core::ui::mfd::TEMPLATE_ERPS {
+        let archive = &built.plan.data[&swofty_core::ui::ui_file(rel)];
+        assert!(
+            scene_has(archive, swofty_core::ui::stock_rows::ROW_SCENE, &tone),
+            "{rel}: the row prefab's tone elements"
+        );
+    }
     let cached = f.store.addon_cache_dir("one.hud").join("hud/hud_template.erp");
     for (what, t) in [
         ("the composed overlay archive", template_of(&cached)),
@@ -300,10 +324,82 @@ fn the_pit_rows_go_into_the_menu_templates_and_the_composed_hud() {
         ),
     ] {
         assert!(has(&t, PIT_ROW), "{what}: the pit row");
+        assert!(has(&t, CAR_ROW), "{what}: the car settings row");
         assert!(has(&t, PANEL), "{what}: the MFD page");
+        assert!(
+            has(&t, &format!("{PIT_ROW}.value_green")),
+            "{what}: the pit row's tone labels"
+        );
         assert!(
             has(&t, &format!("{}.one_hud_ctl", dials::F126.race_parent)),
             "{what}: one.hud"
+        );
+    }
+}
+
+const PIT_GROUP: &str = "hud_pit_window.content.swofty_pit_info";
+const PIT_LANE_GROUP: &str = "hud_pit_lane_timer.osd_visibility_option.pit_timer.swofty_pit_info";
+
+fn scene_has_block(archive: &Path, scene: &str) -> bool {
+    scene_has(archive, scene, "swofty_pit_info")
+}
+
+fn scene_has(archive: &Path, scene: &str, element: &str) -> bool {
+    let file = ErpFile::open(archive).unwrap();
+    let res = file.erp.find(scene).unwrap();
+    let data = file.load(res).unwrap().fragments[0].data().unwrap();
+    let p = Pkg::parse(&data).unwrap();
+    let root = swofty_core::ui::idf::scenes(&p).unwrap()[0]
+        .as_obj()
+        .unwrap()
+        .get("scene")
+        .unwrap()
+        .clone();
+    swofty_core::ui::idf::find(&root, element).is_some()
+}
+
+#[test]
+fn the_pit_info_line_goes_into_the_pit_scenes_and_templates_with_and_without_hud_addons() {
+    let Some(game) = real() else { return };
+    let f = Fixture::new("pitinfo", &game);
+    f.pit_info_addon();
+    for with_hud in [false, true] {
+        if with_hud {
+            f.hud_addon("one.hud");
+        }
+        let built = build(&f.store, "default", &f.game).unwrap();
+        for rel in swofty_core::ui::mfd::TEMPLATE_ERPS {
+            let rel = swofty_core::ui::ui_file(rel);
+            let archive = &built.plan.data[&rel];
+            let t = template_of(archive);
+            assert!(
+                has(&t, PIT_GROUP),
+                "{rel} (hud addon {with_hud}): the pit window group"
+            );
+            assert!(
+                has(&t, PIT_LANE_GROUP),
+                "{rel} (hud addon {with_hud}): the pit lane group"
+            );
+            for g in &swofty_core::ui::pit_info::GRAPHICS {
+                assert!(
+                    scene_has_block(archive, g.scene),
+                    "{rel} (hud addon {with_hud}): {}",
+                    g.scene
+                );
+            }
+        }
+        let persistent = &built.plan.data[&swofty_core::ui::ui_file("persistent.erp")];
+        for g in &swofty_core::ui::pit_info::GRAPHICS {
+            assert!(
+                scene_has_block(persistent, g.scene),
+                "persistent.erp (hud addon {with_hud}): {}",
+                g.scene
+            );
+        }
+        assert!(
+            built.lines.iter().any(|l| l.starts_with("pit graphics: ")),
+            "{:#?}",
+            built.lines
         );
     }
 }
@@ -1106,7 +1202,7 @@ fn a_board_another_addon_hides_in_the_editor_preview_still_takes_a_screen_record
 }
 
 #[test]
-fn another_addons_own_tower_on_the_board_stops_the_build_naming_both() {
+fn another_addons_own_tower_on_the_board_composes_through_wrapper_nulls() {
     let Some(game) = real() else { return };
     let f = Fixture::new("two-towers", &game);
     f.replacing("b.tower", &game, dials::TEMPLATE, &|bytes| {
@@ -1121,16 +1217,94 @@ fn another_addons_own_tower_on_the_board_stops_the_build_naming_both() {
         .unwrap()
     });
     f.screen_addon("s.tower");
-    let err = build(&f.store, "default", &f.game).unwrap_err().to_string();
+    let built = build(&f.store, "default", &f.game).unwrap();
     assert!(
-        err.contains(
-            "the HUD elements do not compose: b.tower and s.tower both replace the Track Position list"
-        ),
-        "{err}"
+        built.lines.iter().any(|l| l.contains("s_tower: screen standings")
+            && l.contains(&format!("{STANDINGS}.tt_ctl.tt_mask"))
+            && l.contains("masks the stock board too, so this record masks it through wrapper nulls")),
+        "{:#?}",
+        built.lines
     );
+}
+
+#[test]
+fn a_wrapped_scene_is_built_on_another_addons_copy_of_it() {
+    let Some(game) = real() else { return };
+    let f = Fixture::new("wrapped-layered", &game);
+    let lapc = hud::screens::LAPC_PARENT;
+    f.replacing("b.tower", &game, dials::TEMPLATE, &|bytes| {
+        edit(&bytes, |p| {
+            let at = find_path(&p.root, lapc)?;
+            let target = node_at_mut(&mut p.root, &at)?;
+            let mut grp = group_node(
+                "tt_lapc",
+                vec![],
+                &[],
+                vec![visible_node(
+                    "v_tt_lapc_car_category_logo",
+                    "car_category_logo",
+                    true,
+                    Some("view_model_data.hud_tt_lapc"),
+                    false,
+                )],
+            );
+            fix_ids(&mut grp, Some(lapc));
+            target.slot_mut(CHILDREN)?.push(grp);
+            Ok(())
+        })
+        .unwrap()
+    });
+    let marker = "zz_other_addons_marker";
+    f.replacing("c.scene", &game, hud::screens::LAPC_SCENE, &|bytes| {
+        edit(&bytes, |p| {
+            let root = swofty_core::ui::idf::scenes_mut(p)?
+                .first_mut()
+                .unwrap()
+                .o_mut()?
+                .at_mut("scene")?;
+            let mut extra = swofty_core::ui::idf::children_mut(root)?.last().unwrap().clone();
+            swofty_core::ui::idf::rename(&mut extra, marker)?;
+            swofty_core::ui::idf::recompute_ids(&mut extra, marker)?;
+            swofty_core::ui::idf::children_mut(root)?.push(extra);
+            let entry = &mut swofty_core::ui::idf::scenes_mut(p)?[0];
+            swofty_core::ui::idf::relookup(entry)?;
+            Ok(())
+        })
+        .unwrap()
+    });
+    let mut rec = screen_record();
+    rec["stock_nodes"] = serde_json::json!([
+        { "template": lapc, "hide": ["car_category_logo"],
+          "while": { "view_model": "view_model_data.hud_t_show" } }
+    ]);
+    let hud_json = serde_json::json!({ "hud.element": { "tower": rec } });
+    f.install(
+        "s.tower",
+        serde_json::json!({ "operations": { "hud": ["hud.json"] } }),
+        vec![("hud.json", hud_json.to_string().into_bytes())],
+    );
+    let built = build(&f.store, "default", &f.game).unwrap();
     assert!(
-        err.contains("turn b.tower or s.tower off in this profile"),
-        "{err}"
+        built
+            .lines
+            .iter()
+            .any(|l| l.contains("shows and hides car_category_logo")
+                && l.contains("hides it through wrapper nulls")),
+        "{:#?}",
+        built.lines
     );
-    assert!(err.contains(&format!("{STANDINGS}.tt_ctl.tt_mask")), "{err}");
+    let archive = f
+        .store
+        .addon_cache_dir("s.tower")
+        .join("hud/hud_screen_scene.erp");
+    let erp = Erp::parse(&std::fs::read(archive).unwrap()).unwrap();
+    let scene = erp.find(hud::screens::LAPC_SCENE).unwrap().fragments[0]
+        .data()
+        .unwrap();
+    let text = String::from_utf8_lossy(&scene);
+    assert!(
+        text.contains(marker),
+        "the wrapped scene lost the other addon's copy"
+    );
+    assert!(text.contains("_w_car_category_logo"));
 }

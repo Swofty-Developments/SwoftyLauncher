@@ -42,11 +42,40 @@ static void groups()
     expect(rl::group_needs_write("f1_career_1990", "f1_career_2026"), "a differing group is written");
     expect(!rl::group_needs_write("f1_career_1990", "f1_career_1990"), "a matching group is left alone");
     expect(!rl::group_needs_write("", "f1_career_2026"), "an unknown career never writes the group");
+    expect(rl::group_needs_write("f1_career_2025", "f1_career_sw_progressive_mt"),
+           "a stock row after a my team tile's group writes the row's group before the continue screen's lookup");
+    expect(rl::group_needs_write("f1_career_2025", "f1_career_sw_progressive"),
+           "a stock row after a driver tile's group writes the row's group");
+    expect(rl::group_needs_write("f1_career_sw_progressive", ""), "an emptied wizard group is written");
     expect(rl::suffix_for("f1_career_2025", "x") == "25" && rl::suffix_for("f1_career_2026", "") == "26",
            "stock groups have their own suffix");
     expect(rl::suffix_for("f1_career_1990", "90") == "90" && rl::suffix_for("f1_career_1990", "").empty(),
            "a content group takes its content's suffix");
     expect(rl::stock_group("f1_career_2025") && !rl::stock_group("f1_career_1990"), "stock groups are the 2025 and 2026 ones");
+}
+
+static void empty_screen()
+{
+    auto f = good();
+    for (auto &card : f.stock)
+        card = {true, false, 0};
+    f.card0 = f.stock[0];
+    expect(!rl::leave_empty_screen(f), "custom career cards keep their existing route");
+    for (auto group : {rl::STOCK_GROUP_25, rl::STOCK_GROUP_26}) {
+        f.want_group = group;
+        expect(rl::leave_empty_screen(f) && !rl::opened_refusal(f).empty(), "Back leaves an empty stock screen");
+        f.busy = 1;
+        expect(!rl::leave_empty_screen(f), "no Back during a busy transition");
+        f.busy = 0;
+        f.pending = 2;
+        expect(!rl::leave_empty_screen(f), "no Back during a pending load");
+        f.pending = 0;
+        f.stock[2] = {};
+        expect(!rl::leave_empty_screen(f), "an unread card does not prove the screen is empty");
+        f.stock[2] = {true, true, 3};
+        expect(!rl::leave_empty_screen(f), "keep a screen with a selectable later card");
+        f.stock[2] = {true, false, 0};
+    }
 }
 
 static void cards()
@@ -123,6 +152,18 @@ static void press()
     f.game_mode = "driver_career_25";
     f.mode_stat = f.want_stat = 70;
     expect(rl::press_refusal(f).empty(), "a stock career with its own group and mode passes");
+    f.stock[0] = f.card0 = {true, false, 7};
+    expect(!rl::opened_refusal(f).empty() && !rl::press_refusal(f).empty(),
+           "a stock career cannot load through an empty fallback card");
+    f.stock[2] = {true, true, 7};
+    expect(rl::stock_card_index(f.stock, f.target) == 2 && rl::press_refusal(f).empty(),
+           "a stock career uses its populated card even when the first card is empty");
+    f.stock[2] = {};
+    f.stock[0] = f.card0 = {true, true, 12};
+    expect(rl::opened_refusal(f).empty() && !rl::press_refusal(f).empty(),
+           "a listed stock career can prepare a populated fallback card but must verify its new slot before pressing");
+    f.stock[0] = f.card0 = {true, true, 7};
+    expect(rl::press_refusal(f).empty(), "a prepared and reread fallback card can continue the stock career");
     expect(rl::group_choice("f1_career_2025", "f1_career_progressive", "x") == "f1_career_2025",
            "a row's own group is used first");
     expect(rl::group_choice("", "f1_career_progressive", "x") == "f1_career_progressive",
@@ -172,6 +213,7 @@ int main()
 {
     groups();
     cards();
+    empty_screen();
     opened();
     press();
     new_career();

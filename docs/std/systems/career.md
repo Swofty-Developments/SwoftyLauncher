@@ -451,7 +451,7 @@ SWOFTY_ADDON()
 [progressive] 2016: 22 seat(s) set, 0 unchanged, 0 refused
 ```
 
-The data version has no season-start handler. It lists the seasons, and applying a line-up needs code.
+The data version has no season-start handler of its own. It lists the seasons, and applying a line-up needs code. A career content with no native module needs none for its year, ratings or calendar: see [Data careers](#data-careers).
 
 ## Career contents
 
@@ -475,7 +475,7 @@ A **career content** is a tile in the Addons row of the career menu, under the s
 - **From the mode.** A field the content leaves out comes from the `career.mode` record its `mode` names: `data_group`, `save_container` and `title`. The 1.6 core has no stock `career.mode` records: the mode is a record of its own, not a variant of `game/f1_career_2026`.
 - **Defaults.** `description` defaults to the title, `model` to `game/f1_career_2026` and `careers` to `driver`. `model` is `game/f1_career_2026` or `game/f1_career_2025`.
 - **Required.** `suffix`, and a data group, save container and title from the content or its mode.
-- **Not read for the tile:** `tile`, `calendar` and `after_last`.
+- **Not read for the tile:** `tile`. `calendar` and `after_last` are read by the career itself, not the tile: see [Data careers](#data-careers).
 - **Layers.** The tile shows the effective record, so another addon's layer on its title, description, badge or careers shows on the tile.
 - **With a call.** When the addon's DLL also calls `career::content::add` with the record's key, the call's content replaces the record's before its first tile. Calls and records share the core's 8 contents.
 
@@ -546,6 +546,8 @@ At each session load of a Driver Career or My Team career, the core puts the rul
 | `weekend_mode`, `safety_car`, `formation_lap`, `penalties`, `corner_cutting` | left out: the career keeps its own weekends and the player's race settings |
 
 A season whose box is a stock box, whose pack is off, or a career whose year isn't known yet races under the game's rules. The rules stay in the setup mode while the career's season and box stay the same, and the career's unload puts the game's rules back. A career of another data group never reads them. `SWOFTY_CAREER_RULES=0` turns it off.
+
+With `SWOFTY_CAREER_SAFETY_CAR=1` (experimental, off by default) the season's `safety_car` rule runs too: each session load sets the game's safety car option (`safety_car_frequency`) to the box's setting, the option a press of the box sets, so a 1950 season races without a safety car. The career's unload, or a load of a season without the rule, puts the player's value back when the option still holds the box's. The red flag option (`red_flag_frequency`) is a separate option and stays as the player set it. The game's safety car option covers the virtual safety car too; that `off` keeps the virtual safety car away is not seen in game yet.
 
 ```text
 [career-rules] career f1_career_sw_progressive.driver_career:3f0a season 2010 (swofty.swofty-seasons-progressive/2010): box sw_f1_2010 (swofty.swofty-seasons-2010/sw_2010), rules drs; into <setup mode>
@@ -640,7 +642,7 @@ The core fires `career.created` for the first career loaded after a new-career r
 The season's year comes from one of two places:
 
 - **The career's owner reports it.** The addon that owns the data group, through its career content or its `career.mode` record, calls `career::report_season(year, season_index)` at the season's start. Any other addon gets `Result::refused`. A career an addon owns takes its years from these reports only.
-- **The core works it out.** For a career no addon owns, such as the stock 2025 and 2026 careers, the core reads the Championship's `season_index` at an idle Team HQ once the season has its race weekends and a current weekend. The effective `career.season` records of the career's data group, sorted by year, give the year: index 0 is the first year, index 1 the second. With no records, two records for one year or a gap between years, nothing fires and the log says why.
+- **The core works it out.** For a career no addon owns, such as the stock 2025 and 2026 careers, and for a career whose owner has no native module (a [data career](#data-careers)), the core reads the Championship's `season_index` at an idle Team HQ once the season has its race weekends and a current weekend. The effective `career.season` records of the career's data group, sorted by year, give the year: index 0 is the first year, index 1 the second. With no records, two records for one year or a gap between years, nothing fires and the log says why.
 
 ```cpp
 // Progressive, at the first idle Team HQ after each career load and of each new season, once the season has its
@@ -648,7 +650,7 @@ The season's year comes from one of two places:
 career::report_season(year, season_index);
 ```
 
-A career loaded in a season that already started fires nothing, but the core still needs its year, for the [season's rules](#the-season-s-rules) among others. An owner's report for that season, or the idle Team HQ of a career no addon owns, dates the career: the core takes the year without a `career.season.start`. An owner reports at the first idle Team HQ after each career load, as well as at each season's start:
+A career loaded in a season that already started fires nothing, but the core still needs its year, for the [season's rules](#the-season-s-rules) among others. An owner's report for that season, or the idle Team HQ of a career no addon owns, dates the career: the core takes the year without a `career.season.start`. An owner reports at `career.loaded` or at the first idle Team HQ after each career load, as well as at each season's start. A `career.loaded` handler can run off the flow thread: its report answers `late`, and the core runs it at the next flow tick, before the session loads. A career resumed straight into a race weekend has its year that way:
 
 ```text
 [registry] career::report_season(2010, 0) from swofty.swofty-seasons-progressive: ok, 2010 already started in career f1_career_sw_progressive.driver_career:3f0a
@@ -686,7 +688,7 @@ career::contents.layer(career::contents["swofty.progressive/f1_career_progressiv
 
 ## Calendars
 
-The 1.6.0 core stores `career.calendar` records and applies nothing from them; it logs `[registry] career.calendar: N record(s); this core applies nothing from it`. Likewise `career.mode` records: the core reads a mode's data group, and the save container and title a career tile takes from it (see [Career contents](#career-contents)), and applies nothing else.
+The core stores `career.calendar` records. It applies one only for a [data career](#data-careers): a career content with a `calendar` (or a `career.season` that names one) and no native module. Every other career races the calendar its game mode builds, and an addon's own code applies a calendar it wants. `career.mode` records give the core a mode's data group, and the save container and title a career tile takes from it (see [Career contents](#career-contents)), and nothing else.
 
 ```cpp
 auto calendar = career::calendars.add("f1_1990", {
@@ -701,10 +703,21 @@ auto calendar = career::calendars.add("f1_1990", {
 
 The game dates every weekend from the track data in the mode's year. It builds every season's weekends when a career is created, and the save keeps that list, so a calendar with more seasons reaches new careers only.
 
-A history career can race each season's real calendar (`Season::calendar`). The core rebuilds the next season's rounds at the season break and drops venues that aren't installed. The career setup page asks whether to use real calendars or the wizard's calendar every season. New careers default to real calendars.
+A history career with native code applies `Season::calendar` itself. A data career gets its calendar from the core, as [Data careers](#data-careers) describes.
+
+## Data careers
+
+A **data career** is a career content whose owner addon has no native module: a SWOFTY season pack's "SWOFTY 2014 CAREER" row, or a Classic Seasons or ByDaniX one. The pack's data alone makes a single-season career: that year's real grid, ratings, cars, liveries, rules and calendar, then the game's own driver market and R&D.
+
+- **The year.** The core takes it from the `career.season` records of the data group: season index 0 is the first record's year. A report is neither needed nor taken: `career::report_season` from a data-only owner answers `refused`. Past the last record the career keeps the last year's box (`after_last` `market`, the default, or `hold`), and `career.season.start` doesn't fire again. `after_last: end` leaves later seasons undated. An owner with a native module still reports its own years.
+- **The ratings.** At the career's `career.season.start` the core sets each driver of the season's `career.driver_ratings` records (`season` naming a `career.season` of the data group with that year): experience, racecraft, awareness and pace, as `career::set_driver_ratings` does. The line-up itself comes from the content's entrant list, so a pack needs no `teams` to apply it. Later seasons apply nothing: the game's market and progression run.
+- **The calendar.** Every data career races its calendar through one game setup mode, `swofty_career`, which the core adds (`addons/swoftymod/db/core.json`, statId 23, track layer 16). A pack's championship and mode rows name it (`game_setup_modes`), and its entrant lists go into that mode's `entrant_lists` instead of the 2026 mode's. The mode has one track list, `swofty_career_calendar`, and three season length rows that name it. Before a career is created, when its tile is pressed, and at each Team HQ of a data career, the core writes the content's calendar into that list in place: the number of rounds, each round's race weekend event in order, and the length rows' track counts. Setup modes are limited to 31, so one mode serves every content. The calendar is the content's `calendar` record, or the `calendar` of the data group's first `career.season`. Each round is skipped, with the reason in `loader.log`, when no installed track provides its venue (a venue with a trailing `?` is the same), when the track has no race weekend event in the game (only the 2025 and 2026 stock circuits have one) or when an earlier round already races that track. A calendar with no usable round leaves the game's own. The game builds every season's weekends when the career is created from that one list, so each later season keeps the calendar. The weekends take their dates from the game, not from the record.
+- **The game's own.** Driver market, R&D, contracts and the season break are the mode's: the same rows as the 2026 Driver Career.
 
 ```text
-[registry] career season 2017 calendar: 20 rounds from swofty.progressive/2017; venue/sepang not installed, round dropped
+[career] calendar of data group f1_career_sy14 (career tile pressed): swofty.swofty-seasons-2014/sw_2014: 16 of 19 round(s); round 2 venue/sepang? skipped (no installed track provides the venue); ...: melbourne bahrain ...
+[registry] career sy14:... season index 0 is 2014 (season 1 of the career.season records of data group f1_career_sy14, which swofty.seasons-2014-career owns with no native module, 2014-2014); career.season.start
+[career-ops] data ratings f1_career_sy14 2014: 22 driver(s) set, 0 refused, from 22 career.driver_ratings record(s) of the season
 ```
 
 ## R&D trees and the driver market
@@ -890,8 +903,9 @@ The calls run on the core's career operations table (`SwoftyCoreCareerOps`, `Swo
 - **`apply_teams`:** each slot the season lists (1-12) races as its team; a team with no career rows gets them, built from its donor's. An empty team leaves the slot out of the Championship, and a slot the season doesn't list keeps its team. Call it before `apply_lineup`. It reads only the records of the season's `data_group` and dresses only the rows of that group's slot table. A dressed slot row's loaded team record takes the season team's names, code, colours, base and principal (`team.identity` 1.1); its logo stays the slot row's. When the career unloads, every dressed record goes back to its own. Twelve slots work in Driver Career; twelve with My Team are refused (see [A season's teams](/std/systems/teams#a-season-s-teams)).
 - **Added teams in the new-career wizard:** a season whose slot names a team an addon made (its own `team.identity`, not a `game/` row) is an added team. The career's team rows are the ones its career list holds for every start season, so the added team wears its slot's row: the request `{"start": {"data_group": "<group>", "year": <start season>}}` dresses those rows (names, colours) while the wizard shows that start season, and `"year": 0` takes the dress off. The season start dresses the same row the same way, so the career never gets a second row for the team. At boot, each new driver (a `driver.identity` with a donor) of an added team gets a teamless entrant in the first teamless list the career list references, so the career has a row to seat him in.
 - **`set_dropped_scores`:** while the loaded career is filed under the data group, the drivers' championship counts each driver's best `best` results; 0 counts every result. The cumulative totals, and so the order, use the counted sum of the best per-round totals, taken from the per-session points, which stay gross. The countback of finishing positions still reads every result, and the constructors' championship counts every result.
-- **`set_seat`:** the driver takes race seat 0 or 1 of a slot in Driver Career. A race driver exchanges seats with the seat's driver; a free agent takes the seat and the seat's driver leaves the grid.
+- **`set_seat`:** the driver takes race seat 0 or 1 of a slot in Driver Career and My Team. A race driver exchanges seats with the seat's driver; a free agent takes the seat and the seat's driver leaves the grid.
 - **What `apply_lineup` changes:** each seat's driver moves to it; a race-seat driver whose seat goes to someone else, and who has no seat in the record, leaves the grid. Mid-season `changes` aren't applied by it; `career::apply_round` applies them (see below).
+- **In My Team:** `apply_lineup`, `set_seat`, `swap_drivers`, `apply_teams` and `set_slots` work in My Team careers too, by writing the entrant rows directly, as Driver Career does, so a seat is changed at once. My Team keeps no contract objects for AI drivers, so no contract is signed or released, and the game's per-move message is not posted; the batch ends with the same finalise (changes posted in chunks of 40). The player's team is never written: a row of the player's team (the human entrant and his teammate), or a seat of that team, is refused on its own and listed in `refusals`, and the rest of the request applies. Its cars and looks are the exception, and its teammate's number when the request sets `player_numbers`, so a career that adopted a real team can give its rows that season's car, looks and numbers. A request with `player_team_leaves` (the player's team leaves the grid this season) may move and release the team's other rows too, so its drivers reach their seats of the year before the player moves to another team. After the write the core makes the game's pending driver moves agree with the new seats, so the season change does not undo them: a pending move of a driver the request seated elsewhere is retargeted to his new team, a pending move of a released driver is dropped, and an unaccepted contract quote to the player for a driver now on an AI team is dropped. `set_slots` refuses 12 slots while a My Team career is loaded (11 are fine).
 - **What it refuses:** a driver not in the drivers table, a driver without a single career row, a driver named on two seats (the second), the player (never moved) and the player's seat (never given away). The refused seats keep their drivers.
 
 - **Mid-season changes:** `career::current_round()` (table version 7) says which race weekend the loaded career is at: `round` is 1-based and is the next race to run, `rounds` the season's weekend count. It returns nothing while no career is loaded, the season has no built weekends or the career is busy, so call it at an idle Team HQ (`career.hub`). `career::seats_at(season, round)` is the season's seats at that round, from the season's `changes` with `round` up to that round: `replace` puts `in` on the seat for the rest of the season, `swap` puts `in` on the seat and gives his old seat to the seat's previous driver, `move` puts `in` on the seat and leaves his old seat empty until another change fills it, and `stand_in` puts `in` on the seat from its round up to (not including) `until_round`, one race when it is absent, then the previous driver returns. `career::apply_round(season, round)` runs `apply_lineup` on those seats, so a seat already right is unchanged, the player's seat is never given away and the player is never moved. A driver an earlier round released has no seat and takes the next one as a free agent.
@@ -945,6 +959,8 @@ swofty::events::on<career::events::Missing>().after(
             log("career %s is in the index and not in the save", gone.career.c_str());
     });
 ```
+
+`saves::current()` names the loaded career from before the first `career.loaded` handler runs, `subscribe()` handlers included, until `career.unloaded`.
 
 ### The index
 

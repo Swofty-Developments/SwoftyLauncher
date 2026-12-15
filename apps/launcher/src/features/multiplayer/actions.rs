@@ -1,18 +1,19 @@
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::shell::notices::{Notification, Notify};
 use crate::ui::scale::px;
 use gpui_kit::component::WindowExt;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::*;
 use swofty_core::catalog;
 use swofty_core::online::multiplayer::client::{self as diag, Session, Setup};
-use swofty_core::online::multiplayer::matching::{self, ROOM_PROFILE};
-use swofty_core::online::multiplayer::types::{RoomSettings, RoomSummary};
+use swofty_core::online::multiplayer::matching;
 use swofty_i18n::{tr, trf};
 
+use super::career::{Pick, coop_room_name, delete_question, delete_warning};
+use super::career_set::{grow_seasons, grows};
 use super::fix;
 use super::model::*;
 use super::room_game::Withdrawn;
@@ -22,6 +23,7 @@ use super::tracker::{PlayWord, play_word};
 use crate::shell::Launching;
 use crate::shell::host::Host;
 use crate::shell::host::PromptHost;
+use crate::shell::tabs::room_home;
 use crate::shell::{Page, Shell};
 use crate::ui::monogram;
 use crate::ui::theme::Palette;
@@ -31,7 +33,12 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                if this.update_in(cx, Multiplayer::tick).is_err() {
+                let ticked = this.update_in(cx, |shell, window, cx| {
+                    Multiplayer::tick(shell, window, cx);
+                    shell.follow_room(cx);
+                    shell.publish_tool_lobbies();
+                });
+                if ticked.is_err() {
                     break;
                 }
             }
@@ -45,9 +52,48 @@ impl Shell {
         }
         self.rooms.notice = None;
         Multiplayer::start(self, start, cx);
+        self.rooms.home = self.rooms.starting.is_some().then(|| self.asked_home());
+    }
+
+    /// The Online page a room that is being opened is expected under, until the room says what it is: the one
+    /// it was asked for on.
+    fn asked_home(&self) -> Page {
+        room_home(self.rooms.from_coop, self.nav_mp(), self.nav_coop())
+    }
+
+    /// Where the player's page stands once access to the rooms or to Co-op changed: a room they were looking at
+    /// on a page that went with the access takes them to the page it lives under now.
+    pub(crate) fn page_after_access(&self) -> Page {
+        let access = (self.signed_in(), self.nav_mp());
+        let room = (self.rooms.home, self.room_home());
+        after_access_change(access, self.navigation.page, room, self.rooms.away)
+    }
+
+    /// Keeps the player on the room's page when what the room is settles after they asked for it: a co-op room
+    /// joined by its code from the Multiplayer page opens under Co-op, and a race room the other way round.
+    fn follow_room(&mut self, cx: &mut Context<Self>) {
+        let home = self.room_home();
+        if home.is_none() && self.rooms.starting.is_some() {
+            // A room that is still being opened keeps the page it was asked for on.
+            return;
+        }
+        let was = std::mem::replace(&mut self.rooms.home, home);
+        if let Some(page) = followed(was, home, self.navigation.page, self.rooms.away) {
+            self.open_page(page, cx);
+        }
     }
 
     pub(super) fn room_play(&mut self, start: Start, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rooms.busy() {
+            return;
+        }
+        self.rooms.from_coop = self.navigation.page == Page::Coop;
+        if self.rooms.demo && self.account.session.is_none() {
+            self.rooms.home = Some(self.asked_home());
+            self.rooms.demo_start(&start);
+            cx.notify();
+            return;
+        }
         let dir = self.game.install.as_ref().map(|i| i.dir.clone());
         let running = dir
             .as_ref()
@@ -77,37 +123,11 @@ impl Shell {
         });
     }
 
-    pub(crate) fn room_view_play(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(code) = self.rooms.viewing.clone() else {
-            return;
-        };
-        self.go(Page::Multiplayer, cx);
-        self.room_play(Start::Join(code), window, cx);
-    }
-
-    pub(crate) fn room_viewed(&self) -> Option<&RoomSummary> {
-        let code = self.rooms.viewing.as_deref()?;
-        self.rooms.lobby.rooms.iter().find(|r| r.code == code)
-    }
-
     /// The play button while a shared session runs and F1 25 isn't building or running yet, so it can't be
     /// pressed as a second Play.
     pub(crate) fn room_play_word(&self) -> Option<PlayWord> {
         let m = &self.rooms;
         play_word(m.busy(), m.leaving, m.state.as_ref())
-    }
-
-    pub(crate) fn room_starting_label(&self) -> Option<&'static str> {
-        self.room_play_word().map(PlayWord::label)
-    }
-
-    pub(crate) fn room_can_play(&self) -> bool {
-        self.navigation.page == Page::Multiplayer
-            && self.account.allowed()
-            && !self.rooms.busy()
-            && self.room_viewed().is_some_and(|room| {
-                RoomStatus::of(room, &self.room_enabled_addons(), self.rooms.lobby.print.as_ref()).joinable()
-            })
     }
 
     pub(crate) fn face(&self, name: &str, url: Option<&str>, size: f32, p: Palette) -> Div {
@@ -136,31 +156,170 @@ impl Shell {
     }
 
     pub(super) fn room_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let unlisted = self.rooms.unlisted.as_ref().is_none_or(|u| !u.is_empty());
+        if self.rooms.public && unlisted {
+            return;
+        }
         let typed = self.rooms.name.read(cx).value().trim().to_owned();
         let name = if typed.is_empty() {
             self.room_default_name()
         } else {
             typed
         };
-        let settings = RoomSettings {
-            name: Some(name),
-            public: self.rooms.public,
-            max_members: self.rooms.max,
-            ..RoomSettings::default()
-        };
+        let settings = race_settings(name, self.rooms.public, self.rooms.max);
         self.room_play(Start::Create(settings), window, cx);
+    }
+
+    /// Opens the private room that plays `pick`: a saved career that no room has open, or for a new one the
+    /// popup that picks its kind first. A Progressive career gets the season addons for the season it plays now
+    /// and the next one into its set first, so the room hands both players them.
+    pub(super) fn coop_start(&mut self, pick: Pick, window: &mut Window, cx: &mut Context<Self>) {
+        if pick == Pick::New {
+            self.career_new_open(cx);
+            return;
+        }
+        if self.rooms.careers.preparing.is_some() {
+            return;
+        }
+        let name = coop_room_name(self.account.display_name().as_deref());
+        let growing = match &pick {
+            Pick::Saved(id) => self.rooms.careers.find(id).filter(|c| grows(c)).cloned(),
+            Pick::New => None,
+        };
+        let (Some(career), Some(token)) = (growing, self.room_token()) else {
+            if let Some(settings) = self.rooms.careers.settings(name, &pick) {
+                self.room_play(Start::Create(settings), window, cx);
+            }
+            return;
+        };
+        self.rooms.careers.preparing = Some(career.career_id.clone());
+        cx.notify();
+        let store = self.store.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let grown = cx
+                .background_executor()
+                .spawn(async move {
+                    diag::load(&store.root, Some(&token)).map_err(|e| e.to_string())?;
+                    grow_seasons(&store, &token, &career)
+                })
+                .await;
+            this.update_in(cx, |s, window, cx| {
+                s.rooms.careers.preparing = None;
+                if let Err(why) = grown {
+                    diag::line(format!(
+                        "launcher: couldn't add the career's season addons: {why}"
+                    ));
+                }
+                if let Some(settings) = s.rooms.careers.settings(name, &pick) {
+                    s.room_play(Start::Create(settings), window, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(super) fn room_default_name(&self) -> String {
         default_room_name(self.account.session.as_ref().map(|m| m.name.as_str()))
     }
 
-    pub(super) fn room_open_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.rooms.form = !self.rooms.form;
-        if self.rooms.form && self.rooms.name.read(cx).value().is_empty() {
+    pub(super) fn room_open_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rooms.busy() {
+            return;
+        }
+        self.rooms.dialog = Some(RoomDialog::Create);
+        self.rooms.error = None;
+        if self.rooms.name.read(cx).value().is_empty() {
             let name = self.room_default_name();
             self.rooms.name.update(cx, |s, cx| s.set_value(name, window, cx));
         }
+        window.focus(&self.rooms.name.focus_handle(cx), cx);
+        self.room_check_unlisted(cx);
+        cx.notify();
+    }
+
+    /// Asks before deleting the saved career with `id`, which takes its save from both players.
+    pub(super) fn room_delete_career(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let careers = &self.rooms.careers;
+        let Some(career) = careers.find(&id) else {
+            return;
+        };
+        let (question, warning) = (delete_question(career), delete_warning(career));
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (shell, id) = (shell.clone(), id.clone());
+            alert
+                .width(px(460.))
+                .title(question.clone())
+                .description(warning.clone())
+                .ok_text(tr("Delete career"))
+                .ok_variant(ButtonVariant::Danger)
+                .show_cancel(true)
+                .on_ok(move |_, _, cx| {
+                    let id = id.clone();
+                    shell
+                        .update(cx, |s, cx| Multiplayer::delete_career(s, id, cx))
+                        .ok();
+                    true
+                })
+        });
+    }
+
+    /// Reads which addons on in this profile aren't the Addon Browser's, off the UI thread, for the create popup.
+    fn room_check_unlisted(&mut self, cx: &mut Context<Self>) {
+        let previewed = std::env::var(super::preview::UNLISTED_ENV).ok();
+        if let Some(names) = super::preview::unlisted(cfg!(debug_assertions), previewed.as_deref()) {
+            self.rooms.unlisted = Some(names);
+            return;
+        }
+        self.rooms.unlisted = None;
+        let (store, profile) = (self.store.clone(), self.library.profile.name.clone());
+        cx.spawn(async move |this, cx| {
+            let names = cx
+                .background_executor()
+                .spawn(async move { matching::unlisted_on(&store, &profile) })
+                .await
+                .unwrap_or_else(|e| {
+                    eprintln!("swofty-launcher: couldn't check this profile's addons for a public room: {e}");
+                    Vec::new()
+                });
+            this.update(cx, |s, cx| {
+                s.rooms.unlisted = Some(names);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn room_open_code(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rooms.busy() {
+            return;
+        }
+        self.rooms.dialog = Some(RoomDialog::Code);
+        self.rooms.error = None;
+        window.focus(&self.rooms.code.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    pub(super) fn room_close_dialog(&mut self, cx: &mut Context<Self>) {
+        if self.games.active == swofty_core::game::GameId::F1Manager24 {
+            self.manager_close_dialog(cx);
+        }
+        self.rooms.dialog = None;
+        self.rooms.error = None;
+        cx.notify();
+    }
+
+    /// Shows or hides a room's addons under its row in the list.
+    pub(super) fn room_toggle_addons(&mut self, code: String, cx: &mut Context<Self>) {
+        self.rooms.expanded = if self.rooms.expanded.as_deref() == Some(code.as_str()) {
+            None
+        } else {
+            Some(code)
+        };
+        self.rooms.addons_scroll = ScrollHandle::new();
         cx.notify();
     }
 
@@ -171,13 +330,23 @@ impl Shell {
         }
     }
 
+    /// Joins the room with `code` the way typing the code does, as an invite or a friend's room asks.
+    pub(crate) fn room_join_by_code(&mut self, code: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.room_play(Start::Join(code), window, cx);
+    }
+
     pub(crate) fn room_leave(&mut self, cx: &mut Context<Self>) {
-        if self.rooms.leave() {
+        if Multiplayer::leave_and_close(self, cx) {
             cx.notify();
         }
     }
 
     pub(super) fn room_retry(&mut self, cx: &mut Context<Self>) {
+        if self.rooms.session.is_none() && self.rooms.demo && self.rooms.preview.is_some() {
+            self.rooms.demo_retry();
+            cx.notify();
+            return;
+        }
         if self.rooms.fix.retry() {
             cx.notify();
             return;
@@ -188,29 +357,26 @@ impl Shell {
         cx.notify();
     }
 
+    /// Opens the join popup for the open room with `code`.
     pub(super) fn room_open(&mut self, code: String, cx: &mut Context<Self>) {
-        self.rooms.viewing = Some(code);
+        self.rooms.dialog = Some(RoomDialog::Join(code));
+        self.rooms.error = None;
+        self.rooms.dialog_scroll = ScrollHandle::new();
         cx.notify();
     }
 
-    pub(super) fn room_close_view(&mut self, cx: &mut Context<Self>) {
-        self.rooms.viewing = None;
-        cx.notify();
-    }
-
-    /// Back to the list of rooms from the room page: a room looked at closes, and a room joined keeps running.
+    /// Back to the list of rooms from the room page: the room keeps running.
     pub(crate) fn room_step_out(&mut self, cx: &mut Context<Self>) {
-        match self.rooms.focus() {
-            RoomFocus::InRoom => self.rooms.away = true,
-            RoomFocus::Viewing(_) => self.rooms.viewing = None,
-            RoomFocus::List => return,
+        if self.rooms.focus() == RoomFocus::InRoom {
+            self.rooms.away = true;
+            cx.notify();
         }
-        cx.notify();
     }
 
+    /// Opens the room's page, on the Online page it lives under.
     pub(crate) fn room_step_in(&mut self, cx: &mut Context<Self>) {
         self.rooms.away = false;
-        self.open_page(Page::Multiplayer, cx);
+        self.open_page(self.room_home().unwrap_or(Page::Multiplayer), cx);
     }
 
     pub(super) fn room_copy_code(&mut self, code: String, cx: &mut Context<Self>) {
@@ -229,7 +395,24 @@ impl Multiplayer {
             .flat_map(|s| &s.members)
             .filter_map(|x| x.avatar.as_ref());
         let hosts = m.lobby.rooms.iter().filter_map(|r| r.host.avatar.as_ref());
-        let wanted: Vec<String> = members.chain(hosts).cloned().collect();
+        let players = m
+            .lobby
+            .rooms
+            .iter()
+            .flat_map(|r| &r.players)
+            .filter_map(|x| x.avatar.as_ref());
+        let partners = m
+            .careers
+            .list
+            .iter()
+            .flat_map(|c| &c.members)
+            .filter_map(|x| x.avatar.as_ref());
+        let wanted: Vec<String> = members
+            .chain(hosts)
+            .chain(players)
+            .chain(partners)
+            .cloned()
+            .collect();
         Self::load_faces(host, wanted, cx);
     }
 
@@ -307,6 +490,77 @@ impl Multiplayer {
         .detach();
     }
 
+    /// Reads the player's saved careers off the UI thread. A session module or a room server from before career
+    /// rooms answers with an error, and the Co-op page then offers no career room. The answer is taken only
+    /// while the account that asked is still the one signed in.
+    pub(super) fn poll_careers<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
+        let (m, needs) = host.split();
+        let Some(token) = needs.token.map(str::to_owned) else {
+            return;
+        };
+        m.careers.belongs_to(Some(&token));
+        m.careers.polling = true;
+        let asked = token.clone();
+        let data = needs.store.root.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::careers(&token)
+                })
+                .await;
+            this.update(cx, |host, cx| {
+                let careers = &mut host.split().0.careers;
+                if careers.is_for(&asked) {
+                    careers.took(result, Instant::now());
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Deletes the saved career with `id` off the UI thread. The room server refuses anyone but the player who
+    /// started it, and the page shows why, while the account that asked is still the one signed in.
+    pub(super) fn delete_career<H: Host<Self>>(host: &mut H, id: String, cx: &mut Context<H>) {
+        let (m, needs) = host.split();
+        let Some(token) = needs.token.map(str::to_owned) else {
+            // A debug build's preview has no room server to ask.
+            if m.demo {
+                m.careers.deleted(&id, Ok(()));
+                cx.notify();
+            }
+            return;
+        };
+        if !m.careers.begin_delete(&id) {
+            return;
+        }
+        let owner = token.clone();
+        let data = needs.store.root.clone();
+        cx.spawn(async move |this, cx| {
+            let asked = id.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    diag::load(&data, Some(&token)).map_err(|e| e.to_string())?;
+                    diag::delete_career(&token, &asked)
+                })
+                .await;
+            this.update(cx, |host, cx| {
+                let careers = &mut host.split().0.careers;
+                if careers.is_for(&owner) {
+                    careers.deleted(&id, result);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn read_print<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (m, needs) = host.split();
         let Some(dir) = needs.game_dir.map(Path::to_path_buf) else {
@@ -355,8 +609,13 @@ impl Multiplayer {
         };
         m.starting = Some(starting(&start));
         m.error = None;
-        let flag = Arc::new(AtomicBool::new(false));
-        m.roomed = flag.clone();
+        m.careers.asks(match &start {
+            Start::Create(settings) => Some(settings),
+            Start::Join(_) => None,
+        });
+        let played = Played::default();
+        m.played = played.clone();
+        let account = swofty_core::tools::online::binding(&token);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -378,16 +637,13 @@ impl Multiplayer {
                         .map_err(|e| trf!("Couldn't read your addons: {e}", e = e).to_string())?;
                     let mut setup = Setup::new(&token, &dir, local);
                     setup.room_launch = true;
-                    flag.store(roomed, Ordering::Relaxed);
+                    if roomed {
+                        played.room();
+                    }
                     let (refresh_store, refresh_profile, refresh_dir) =
                         (store.clone(), profile.clone(), dir.clone());
                     setup.refresh = Some(Arc::new(move || {
-                        let played = if flag.load(Ordering::Relaxed) {
-                            ROOM_PROFILE
-                        } else {
-                            refresh_profile.as_str()
-                        };
-                        read_local(&refresh_store, played, &refresh_dir).ok()
+                        read_local(&refresh_store, played.profile(&refresh_profile), &refresh_dir).ok()
                     }));
                     match start {
                         Start::Create(settings) => Session::create(setup, &settings),
@@ -400,9 +656,12 @@ impl Multiplayer {
                 m.starting = None;
                 match result {
                     Ok(session) => {
-                        m.state = Some(session.state());
+                        let state = session.state();
+                        m.careers.saw(&state);
+                        m.state = Some(state);
                         m.session = Some(session);
-                        m.form = false;
+                        m.session_account = Some(account);
+                        m.dialog = None;
                         m.away = false;
                     }
                     Err(e) => m.error = Some(e),
@@ -425,6 +684,26 @@ impl Multiplayer {
         Self::withdraw(host, window, cx);
         Self::launch(host, window, cx);
         Self::match_host(host, cx);
+        // The game going back to the main menu after a room is a leave: close it, so the player can't carry the
+        // room's borrowed ids into Career. The game's status is polled here too, so this holds even while the
+        // launcher isn't on the Multiplayer page as the game runs.
+        let (quit_to_menu, poll_session_game) = {
+            let (m, needs) = <H as Host<Self>>::split(host);
+            (
+                m.session.is_some()
+                    && needs.running
+                    && m.game.closing.is_none()
+                    && !m.leaving
+                    && m.game.left_to_menu(m.lobby.game.as_ref()),
+                m.session.is_some() && m.lobby.game_due(Instant::now()),
+            )
+        };
+        if quit_to_menu {
+            Self::leave_and_close(host, cx);
+        }
+        if poll_session_game {
+            Self::poll_game(host, cx);
+        }
         let dialog = window.has_active_dialog(cx);
         let (m, needs) = <H as Host<Self>>::split(host);
         let mut changed = !dialog && m.drop_held();
@@ -449,6 +728,7 @@ impl Multiplayer {
         if !m.visible {
             m.visible = true;
             m.lobby.refresh();
+            m.careers.refresh();
         }
         let refused = refusal(m.refused.clone(), diag::is_loaded(), diag::unavailable());
         if refused != m.refused {
@@ -460,14 +740,18 @@ impl Multiplayer {
         }
         if let Some(session) = &m.session {
             let mut state = session.state();
+            fix::hide_career_host_mismatch(&mut state);
             if let Some(fix) = m.fix.view() {
                 fix::patch(&mut state, &fix);
             }
+            fix::hide_unbuilt_mismatch(&mut state);
             if m.state.as_ref() != Some(&state) {
+                m.careers.saw(&state);
                 m.state = Some(state);
                 changed = true;
             }
         }
+        changed |= m.back_to_careers();
         if m.copied
             .is_some_and(|at| now.duration_since(at) > Duration::from_secs(2))
         {
@@ -488,9 +772,15 @@ impl Multiplayer {
         if m.session.is_none() && m.lobby.game_due(now) {
             Self::poll_game(host, cx);
         }
-        let m = <H as Host<Self>>::split(host).0;
-        if m.session.is_none() && m.lobby.rooms_due(now) {
+        let (m, needs) = <H as Host<Self>>::split(host);
+        // The room list shows under the room strip while a room is joined too, so it keeps refreshing.
+        if needs.rooms && m.lobby.rooms_due(now) {
             Self::poll_rooms(host, cx);
+        }
+        // Only an account with Co-op access asks for its careers: the room server refuses anyone else.
+        let (m, needs) = <H as Host<Self>>::split(host);
+        if needs.coop && m.careers.due(now) {
+            Self::poll_careers(host, cx);
         }
         let m = <H as Host<Self>>::split(host).0;
         if m.session.is_none() && m.lobby.print_due() {
@@ -499,8 +789,10 @@ impl Multiplayer {
         Self::load_shown_faces(host, cx);
     }
 
-    /// Matches the host's addons once the session has them: installs from the Addon Browser, then the room
-    /// profile, off the UI thread. The room launch waits for it ([`super::fix::RoomFix::holds`]).
+    /// Matches what the room's game is built for once the session has it ([`fix::target`]): for a joiner the
+    /// host's addons, and for every player of a career with a set the career's addons. Installs from the Addon
+    /// Browser (and the career rooms' list), then the room or career profile, off the UI thread. The room
+    /// launch waits for it ([`super::fix::RoomFix::holds`]).
     pub(super) fn match_host<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) {
         let (m, needs) = host.split();
         let Some(session) = &m.session else {
@@ -508,40 +800,95 @@ impl Multiplayer {
         };
         m.host_print = session.host_print();
         let launched = m.game.launching || needs.running;
-        let joiner = m.state.as_ref().is_some_and(|s| !s.host);
-        if !joiner || !m.fix.due(m.host_print.as_ref(), launched) {
+        let target = fix::target(Some(&session.state()), m.host_print.as_ref());
+        let key = target.as_ref().map(fix::Target::key);
+        if !m.fix.due(key.as_deref(), launched) {
             return;
         }
-        let (Some(print), Some(dir)) = (m.host_print.clone(), needs.game_dir.map(Path::to_path_buf)) else {
+        let (Some(target), Some(key), Some(dir)) = (target, key, needs.game_dir.map(Path::to_path_buf))
+        else {
             return;
         };
-        let progress = m.fix.begin(&print.digest);
-        diag::line(format!(
-            "launcher: matching the host's {} addon(s) for the room",
-            print.addons.len()
-        ));
+        let job = fix::MatchJob::new(&m.fix.begin(&key));
+        let career = matches!(target, fix::Target::Career { .. });
+        match &target {
+            fix::Target::Host(print) => diag::line(format!(
+                "launcher: matching the host's {} addon(s) for the room",
+                print.addons.len()
+            )),
+            fix::Target::Career { set, left_out, .. } => diag::line(format!(
+                "launcher: building the career's {} addon(s) (set {}), {} left out",
+                set.addons.len(),
+                set.rev,
+                left_out.len()
+            )),
+        }
         let (store, profile) = (needs.store.clone(), needs.profile.to_owned());
+        let token = needs.token.map(str::to_owned);
         cx.spawn(async move |this, cx| {
+            let worker = job.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { fix::run(&store, &profile, &dir, &print, &progress) })
+                .spawn(async move {
+                    match &target {
+                        fix::Target::Host(print) => fix::run(&store, &profile, &dir, print, &worker),
+                        fix::Target::Career { set, left_out, host } => {
+                            let room_addons = token
+                                .as_deref()
+                                .map(|t| {
+                                    diag::room_addons(t)
+                                        .inspect_err(|e| {
+                                            diag::line(format!(
+                                                "launcher: couldn't read the career rooms' addons: {e}"
+                                            ));
+                                        })
+                                        .unwrap_or_default()
+                                })
+                                .unwrap_or_default();
+                            fix::run_career(
+                                &store,
+                                &profile,
+                                &dir,
+                                set,
+                                left_out,
+                                *host,
+                                room_addons,
+                                &worker,
+                            )
+                        }
+                    }
+                })
                 .await;
             this.update(cx, |host, cx| {
                 let m = host.split().0;
+                if !m.fix.owns(&job) {
+                    diag::line("launcher: discarded an addon match from a previous room");
+                    return;
+                }
                 let result = match result {
-                    Ok((local, replaces)) => {
-                        diag::line("launcher: the room profile has the host's addons");
-                        for line in &replaces {
+                    Ok((local, lines)) => {
+                        if career {
+                            diag::line("launcher: the career profile has the career's addons");
+                            m.played.career();
+                        } else {
+                            diag::line("launcher: the room profile has the host's addons");
+                            m.played.room();
+                        }
+                        for line in &lines {
                             diag::line(format!("launcher: {line}"));
                         }
-                        m.roomed.store(true, Ordering::Relaxed);
-                        if let Some(session) = &m.session {
+                        let out = m.session.as_ref().and_then(|session| {
+                            let out = session.state().launch.map(|a| a.seq);
                             session.update_local(&local);
-                        }
-                        Ok(())
+                            out
+                        });
+                        Ok(fix::Handed {
+                            print: local.fingerprint.digest.clone(),
+                            out,
+                        })
                     }
                     Err(why) => {
-                        diag::line(format!("launcher: couldn't match the host's addons: {why}"));
+                        diag::line(format!("launcher: couldn't build the room's addons: {why}"));
                         Err(why)
                     }
                 };
@@ -606,6 +953,62 @@ impl Multiplayer {
         true
     }
 
+    /// Closes the room's F1 25 when the player leaves the room, so a left-over game can't open Career on the
+    /// room's borrowed registry ids and save over a real career. It logs a stop failure rather than notifying,
+    /// as the leave paths carry no window; the game exiting on its own already leaves the room through
+    /// [`Multiplayer::watch_game`], which this does not touch.
+    pub(super) fn close_room_game<H: Host<Self>>(host: &mut H) -> bool {
+        let (m, needs) = host.split();
+        let Some(dir) = needs.game_dir else {
+            return false;
+        };
+        let pids: Vec<u32> = needs
+            .processes
+            .iter()
+            .filter(|g| g.is_in(dir))
+            .map(|g| g.pid)
+            .collect();
+        if pids.is_empty() {
+            return false;
+        }
+        swofty_core::session::request_stop(&needs.store.root);
+        let mut closing = Vec::new();
+        for pid in &pids {
+            match swofty_core::platform::process::stop_process(*pid) {
+                Ok(()) => closing.push(*pid),
+                Err(e) => crate::app::app_log::action("stop f1 25").failed(&e),
+            }
+        }
+        let closed = !closing.is_empty();
+        if closed {
+            m.game.closing = Some(closing);
+        }
+        closed
+    }
+
+    /// Leaves the room and closes its F1 25, opening the outro interstitial while the close runs. Shared by the
+    /// Leave button and the tick's watch for the game going back to the main menu. True when a room was left.
+    pub(super) fn leave_and_close<H: Host<Self>>(host: &mut H, cx: &mut Context<H>) -> bool {
+        if !host.split().0.leave() {
+            return false;
+        }
+        if Self::close_room_game(host) {
+            host.split().0.outro = Some(std::time::Instant::now());
+            cx.spawn(async move |this, cx| {
+                for _ in 0..OUTRO.as_secs() {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(1))
+                        .await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        true
+    }
+
     /// Cancels the room's Play while it waits on its checks or a prompt once the session no longer asks for
     /// it: the room ended, is being left, or the session withdrew its ask.
     fn withdraw<H: Host<Self> + PromptHost<Launching>>(
@@ -617,7 +1020,9 @@ impl Multiplayer {
         let Some(withdrawn) = m.game.withdraw(m.session.as_ref(), m.leaving) else {
             return;
         };
-        diag::line("launch: the session no longer asks for F1 25; the room's Play is cancelled");
+        diag::line(
+            "launch: the session no longer asks for this launch of F1 25; the room's Play is cancelled",
+        );
         match withdrawn {
             Withdrawn::Checks => <H as Host<Launching>>::split(host).0.play_pending.cancel(),
             Withdrawn::Prompt if window.has_active_dialog(cx) => window.close_dialog(cx),
@@ -627,7 +1032,8 @@ impl Multiplayer {
     }
 
     /// Starts F1 25 for the room when the session asks, the game is closed and the launcher has put the
-    /// game folder back.
+    /// game folder back. The session's state and the host's print are read afresh, so an ask that comes with
+    /// the host's addons waits for their match ([`fix::RoomFix::waits`]).
     pub(super) fn launch<H: Host<Self> + PromptHost<Launching>>(
         host: &mut H,
         window: &mut Window,
@@ -637,20 +1043,29 @@ impl Multiplayer {
         let Some(session) = &m.session else {
             return;
         };
-        if m.fix.holds(m.host_print.as_ref(), Instant::now()) {
-            return;
-        }
         let Some(ask) = m.game.due(session, needs.busy || needs.running) else {
             return;
         };
+        if !m
+            .game
+            .check_install(session, &ask, session.game_dir(), needs.game_dir)
+        {
+            cx.notify();
+            return;
+        }
+        let (state, print) = (session.state(), session.host_print());
+        if m.fix.waits(&state, print.as_ref(), &ask, Instant::now()) {
+            return;
+        }
         if let Some(dir) = needs.game_dir {
             diag::forget_status(dir);
         }
         let Some(mut room) = m.game.begin(session, ask, &needs.store.root) else {
             return;
         };
-        if m.roomed.load(Ordering::Relaxed) {
-            room.profile = Some(ROOM_PROFILE.to_owned());
+        m.fix.took();
+        if let Some(built) = m.played.built() {
+            room.profile = Some(built.to_owned());
         }
         let started = Launching::play_for(host, Some(room), window, cx);
         if !started {

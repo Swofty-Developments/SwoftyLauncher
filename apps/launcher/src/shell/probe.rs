@@ -5,6 +5,7 @@ use crate::shell::notices::{Notification, Notify};
 use gpui_kit::*;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use swofty_core::game::GameId;
 use swofty_core::game_folder::busy::Busy;
 use swofty_core::game_folder::recovery::{self, Blocked};
 use swofty_core::platform::process::GameProcess;
@@ -130,13 +131,14 @@ impl Shell {
             self.saves.banner_profile = probe.banner_profile.clone();
         }
         self.saves.game_running = !probe.processes.is_empty();
+        self.career_game_running(probe.manager_running, cx);
         if self
             .saves
             .refresh_due(self.navigation.page == Page::Careers, probe.saves_print)
         {
             crate::features::career_saves::SavesPage::refresh(self, cx);
         }
-        if probe.saves_marker && self.saves.take_notice(&root) {
+        if probe.saves_marker && self.games.active == GameId::F1_25 && self.saves.take_notice(&root) {
             self.show_saves_notice(window, cx);
         }
         self.announce_reports(&probe, window, cx);
@@ -160,6 +162,7 @@ impl Shell {
         self.finish_launch(&probe);
         Crashes::watch(self, probe.session.as_ref(), cx);
         self.game.session = probe.session;
+        self.update_discord_presence();
         self.db_poll(cx);
         let live = was_live || self.launching.launch.is_some();
         if live
@@ -247,6 +250,13 @@ impl Shell {
     }
 
     fn finish_launch(&mut self, probe: &Probe) {
+        if let Some(text) = self.launching.hud_editor_warning(&self.store) {
+            crate::app::app_log::note(&format!("play: {text}"));
+            let note = Notification::warning(text)
+                .title(crate::services::play_checks::hud_editor_title())
+                .autohide(false);
+            self.addons.toasts.push(note);
+        }
         if let Some(failed) = self.launching.follow(&mut self.game, &self.store, probe) {
             self.rooms.launch_ended(failed);
         }

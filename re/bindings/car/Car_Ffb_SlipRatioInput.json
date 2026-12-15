@@ -5,11 +5,11 @@
  "author": "kb-import",
  "row": {
   "addr": "0x1446fe8a0",
-  "level": "L1",
+  "level": "L2",
   "subsystem": "car",
   "proto": "-",
-  "evidence": "decomp:re/decomp/1446fe8a0.c",
-  "notes": "Force feedback plugin input: per-wheel slip ratio (channel FFB_PLUGIN)."
+  "evidence": "decomp:re/decomp/1446fe8a0.c;xref:0x145c01148",
+  "notes": "Vtable cell 0x145c01148 (neighbours code ptrs). Returns 16-byte vector. Needs this+0x50 >= 0.001 and a non-zero vector at this+0x40, a car (id byte at +0x128 of this+0x38) with |dot|>=2.5, four wheel records (+0x70..+0x88 of car+0x580) with |+0x3cc|>=2^-23. Forms ratio +0x3b4/+0x3cc (avg or max by flag +0x78), scales by this+0x50, logs 'slip ratio input %f' (FFB_PLUGIN), clamps to [-1,1], broadcasts and masks."
  },
  "signature": {
   "id": "car.ffb_slip_ratio_input",

@@ -24,6 +24,8 @@ struct Added {
     bool injected_by_request = false;
     size_t careers = 0;
     uint64_t generation = 0;
+    // Drop the kept container `name` from the splice's store; bytes is empty.
+    bool remove = false;
 };
 
 // What a profile load works from: the newest save generation of a core session and the launcher's requests, taken at the start
@@ -58,6 +60,13 @@ struct Part {
     std::vector<uint8_t> bytes;
 };
 std::optional<std::vector<Part>> fetch_group(uint64_t generation, const std::string &name);
+
+// Count a StateLoadSession pass that found its session already ran. From the third pass of a game session on, write_async
+// writes nothing (see LoadLoop), and one line in the loader log says so. True on the first pass of a loop.
+bool note_already_ran();
+// A StateLoadSession pass that did not find its session already ran: the count restarts and paused writes resume.
+void note_moved_on();
+bool writes_paused();
 
 // Writes a generation on a worker thread; the caller's bytes are shared, never copied. Never blocks the save.
 void write_async(const char *event, std::vector<Body> bodies);

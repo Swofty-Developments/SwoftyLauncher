@@ -1,9 +1,12 @@
 #pragma once
 
 #include "core/apply/content/career_rows.hpp"
+#include "core/apply/content/mode_rows.hpp"
 #include "core/apply/content/drs.hpp"
 #include "core/apply/content/points.hpp"
+#include "core/apply/content/box_assets_lower.hpp"
 #include "core/apply/content/garage_lower.hpp"
+#include "core/apply/content/sponsors_lower.hpp"
 #include "core/apply/content/liveries.hpp"
 #include "core/apply/content/lower.hpp"
 #include "core/apply/content/rows.hpp"
@@ -27,12 +30,30 @@
 
 namespace swofty_core::apply::content {
 
-inline constexpr const char *ROW_REGISTRIES[] = {"engine_sound",  "vehicle.package", "vehicle",         "livery",
-                                                 "team.identity", "team.pit_times",  "team.garage",     "helmet",
-                                                 "suit",          "gloves",          "driver.head",     "driver.look",
-                                                 "driver.person", "driver.identity", "driver.stats",    "wearable.season_set",
-                                                 "rules.drs",     "session.points",  "content.package", "career.rnd.tree",
-                                                 "career.market"};
+inline constexpr const char *ROW_REGISTRIES[] = {"engine_sound",
+                                                 "vehicle.package",
+                                                 "vehicle",
+                                                 "livery",
+                                                 "team.identity",
+                                                 "team.pit_times",
+                                                 "team.garage",
+                                                 "track.sponsors",
+                                                 "content.box_assets",
+                                                 "helmet",
+                                                 "suit",
+                                                 "gloves",
+                                                 "driver.head",
+                                                 "driver.look",
+                                                 "driver.person",
+                                                 "driver.identity",
+                                                 "driver.stats",
+                                                 "wearable.season_set",
+                                                 "rules.drs",
+                                                 "session.points",
+                                                 "content.package",
+                                                 "career.rnd.tree",
+                                                 "career.market",
+                                                 "career.mode"};
 
 inline Lookup store_lookup(registry::Store &st, std::map<std::string, Value> &keep)
 {
@@ -64,6 +85,16 @@ inline std::vector<std::string> in_load_order(registry::Store &st, const std::st
         return ra != rb ? ra < rb : a < b;
     });
     return ids;
+}
+
+// Whether the boot lowers a row registry's record: career.mode lowers its online career records only (the other mode
+// records apply nothing).
+inline bool lowers(registry::Store &st, const std::string &reg, const std::string &id)
+{
+    if (reg != "career.mode")
+        return true;
+    registry::Record r = st.get(reg, id);
+    return r.status == registry::Status::ok && online_mode_record(r.value);
 }
 
 inline WearCtx wear_context(registry::Store &st, const Lookup &lookup)
@@ -251,6 +282,11 @@ inline std::vector<Pin> pins(registry::Store &st)
 // operations') are held in the store. A record pinned on one of them, or kept on one in ids.json, for a row with
 // another label takes the next free id of its pool. The pins that land on nothing are placed first, so a moved
 // record never takes another record's pin. Returns the lines to log.
+inline const std::pair<const char *, const char *> KEPT_RECHECKS[] = {
+    {box_world::SEASON_IDS, ""},         {box_world::LAYER_IDS, ""}, {box_world::BRANDING_IDS, ""}, {UNLOCK_IDS, ""},
+    {"content.package", "swofty.core/"},
+};
+
 inline std::vector<std::string> settle_ids(ids::Store &ids, registry::Store &st, const std::map<std::string, PoolScan> &scans,
                                            const std::string &day)
 {
@@ -274,6 +310,9 @@ inline std::vector<std::string> settle_ids(ids::Store &ids, registry::Store &st,
         if (!r.line.empty())
             lines.push_back(r.line);
     }
+    for (auto &[registry, prefix] : KEPT_RECHECKS)
+        for (auto &line : ids.recheck_kept(registry, prefix, day))
+            lines.push_back(line);
     return lines;
 }
 
@@ -299,6 +338,14 @@ struct Expansion {
     // A box with more teams than its world has garages gets a world of its own (box_world.hpp). The core turns it on
     // unless SWOFTY_BOX_WORLDS=0; host tools pass it.
     bool box_worlds = false;
+    // A box whose content.package names a world gets that one (box_world.hpp, choose_named) when box worlds are on
+    // and SWOFTY_BOX_OWN_WORLDS=1; world_tracks lists the track folders that hold a world (unset in host tools: not
+    // looked at).
+    bool own_worlds = false;
+    box_world::WorldTracks world_tracks;
+    // The content this game has shown it owns (swofty\entitlements.json), for a career.mode record's needs.
+    std::set<std::string> owned_content;
+    ModeClaims mode_claims;
 };
 
 // The runtime twin of the build's virtual-list step (packages/core/src/games/f1_25/game_db/virtual_lists.rs) for content.package lists
@@ -380,6 +427,109 @@ inline void settle_virtual_lists(Expansion &x, const StatIds &stat)
     }
     lines.push_back("virtual lists: " + std::to_string(moved) + " moved above the count (" + std::to_string(count()) +
                     " lists left for the game)");
+}
+
+// The pieces of composed lists the game loads (content.package 1.11): the virtual lists a loaded list's from_lists
+// names that no era.box opens (its package's list or its Time Trial list) and no virtual list's from_lists names, and
+// every virtual list whose record says "piece": true that no era.box opens, named or not (a piece a pick swaps into the
+// grid later, era_picker::recompose). They are never a box, so they take no scenario, category value or leaderboard,
+// and the cars only they name are set available (available_piece_vehicles). A virtual box's from_lists (1.10) leaves
+// its lists as they were. Package ids and their entrant lists.
+struct Pieces {
+    std::set<std::string> packages, lists;
+};
+
+inline Pieces composed_pieces(registry::Store &st, const Lookup &lookup)
+{
+    auto is_virtual = [](const Value &pkg) { return pkg["virtual_list"].is_bool() && pkg["virtual_list"].as_bool(); };
+    auto is_marked = [](const Value &pkg) { return pkg["piece"].is_bool() && pkg["piece"].as_bool(); };
+    std::set<std::string> by_loaded, by_virtual, marked, opened;
+    for (auto &pid : in_load_order(st, "content.package"))
+        if (const Value *pkg = lookup("content.package", pid)) {
+            const Value &from = (*pkg)["from_lists"];
+            auto &into = is_virtual(*pkg) ? by_virtual : by_loaded;
+            for (std::size_t i = 0; from.is_array() && i < from.size(); i++)
+                if (from[i].is_string())
+                    into.insert(std::string(from[i].as_string()));
+            if (is_virtual(*pkg) && is_marked(*pkg) && (*pkg)["entrant_list"].is_string())
+                marked.insert(std::string((*pkg)["entrant_list"].as_string()));
+        }
+    Pieces out;
+    if (by_loaded.empty() && marked.empty())
+        return out;
+    for (auto &bid : in_load_order(st, "era.box"))
+        if (const Value *box = lookup("era.box", bid)) {
+            if ((*box)["package"].is_string())
+                if (const Value *pkg = lookup("content.package", std::string((*box)["package"].as_string()));
+                    pkg && (*pkg)["entrant_list"].is_string())
+                    opened.insert(std::string((*pkg)["entrant_list"].as_string()));
+            const Value &tt = (*box)["time_trial"]["entrant_list"];
+            if (tt.is_string())
+                opened.insert(std::string(tt.as_string()));
+        }
+    for (auto &pid : in_load_order(st, "content.package"))
+        if (const Value *pkg = lookup("content.package", pid)) {
+            if (!is_virtual(*pkg) || !(*pkg)["entrant_list"].is_string())
+                continue;
+            std::string list((*pkg)["entrant_list"].as_string());
+            if (!opened.count(list) && ((by_loaded.count(list) && !by_virtual.count(list)) || marked.count(list))) {
+                out.packages.insert(pid);
+                out.lists.insert(list);
+            }
+        }
+    return out;
+}
+
+// The game's startup loader registers only available vehicles, and its content pass makes available only the
+// vehicles a list it loads names (F1 1990 README, B-spec cars). After the virtual lists settle, a vehicle row an
+// addon added that only pieces of composed lists name is set available, and so is its package row when an addon
+// added it, so the composed grid's cars exist when its box is pressed. A vehicle a loaded list also names is left as
+// it is.
+inline void available_piece_vehicles(Expansion &x, const Pieces &pieces)
+{
+    if (pieces.lists.empty())
+        return;
+    auto &e = x.engine;
+    const std::string row = std::string(LISTS) + "_";
+    auto vehicles_of = [&](const std::string &list, std::set<std::string> &into) {
+        auto n = e.instance_count(list, "entrant");
+        for (int64_t j = 0; n && j < *n; j++)
+            if (auto v = e.text(list + ".entrant_" + std::to_string(j) + ".vehicle"); v && !v->empty())
+                into.insert(*v);
+    };
+    std::set<std::string> loaded, named;
+    auto count = e.instance_count("entrants.entrant_lists", "entrant_list");
+    for (int64_t i = 0; count && i < *count; i++)
+        vehicles_of(row + std::to_string(i), loaded);
+    for (int64_t i = 10000; auto label = e.text(row + std::to_string(i) + "._metadata_"); i++)
+        if (pieces.lists.count(*label))
+            vehicles_of(row + std::to_string(i), named);
+    auto make_available = [&](const std::string &at) {
+        auto old = e.get(gvdb::fnv64(at + ".available"));
+        if (!e.wrote_fresh(at + "._metadata_") || (old && old->text == "True"))
+            return false;
+        e.put_text(at + ".available", old ? old->tag : 5, "True");
+        return true;
+    };
+    std::size_t cars = 0, packages = 0;
+    std::set<std::string> done;
+    for (auto &v : named) {
+        if (loaded.count(v))
+            continue;
+        auto at = e.resolve(std::string(VEHICLES) + "[_metadata_=" + v + "]");
+        if (!at)
+            continue;
+        e.attribute("swofty.core", "content.package");
+        cars += make_available(*at);
+        auto pkg = e.text(*at + ".vehicle_package");
+        if (!pkg || !done.insert(*pkg).second)
+            continue;
+        if (auto p = e.resolve(std::string(PACKAGES) + "[_metadata_=" + *pkg + "]"))
+            packages += make_available(*p);
+    }
+    if (cars || packages)
+        x.lines["content.package"].push_back("composed lists: " + std::to_string(cars) + " vehicle(s) and " +
+                                             std::to_string(packages) + " package(s) only their pieces name set available");
 }
 
 // Why a content.package's plan does not fit: one of the setup mode fields it appends its list to already names
@@ -671,6 +821,7 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
         return p ? x.engine.text(*p) : std::nullopt;
     };
     auto worn = wearers(st);
+    auto pieces = composed_pieces(st, lookup);
     WearCtx wear = wear_context(st, lookup);
     TeamRefs refs = refs_of(st, lookup);
     std::map<std::string, std::pair<std::string, std::string>> vehicle_tower;
@@ -707,8 +858,10 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
             std::string owner = addon_of(id);
             if (skip.count(owner))
                 continue;
-            Plan plan;
             std::string r = reg;
+            if (r == "career.mode" && !online_mode_record(*rec))
+                continue;
+            Plan plan;
             if (r == "engine_sound")
                 lower_engine_sound(id, *rec, plan);
             else if (r == "vehicle.package")
@@ -744,6 +897,10 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
                 lower_pit_times(id, *rec, lookup, read, refs, plan);
             else if (r == "team.garage")
                 lower_garage(id, *rec, lookup, read, plan);
+            else if (r == "track.sponsors")
+                lower_sponsors(id, *rec, lookup, read, plan);
+            else if (r == "content.box_assets")
+                lower_box_assets(id, *rec, lookup, read, plan);
             else if (r == "rules.drs")
                 lower_drs_rule(id, *rec, plan);
             else if (r == "session.points")
@@ -752,9 +909,12 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
                 lower_rnd_tree(id, *rec, read, plan);
             else if (r == "career.market")
                 lower_market(id, *rec, lookup, read, refs, plan);
+            else if (r == "career.mode")
+                lower_online_mode(id, *rec, read, x.owned_content, x.mode_claims, plan);
             else
                 lower_package(id, *rec, lookup, plan, stat, &wear.person_driver, read, &refs.constructor_team, &dropped,
-                              x.box_worlds);
+                              x.box_worlds, x.own_worlds, x.world_tracks ? &x.world_tracks : nullptr,
+                              pieces.packages.count(id) > 0);
             if (std::string full = r == "content.package" ? setup_mode_full(x.engine, plan, hosts) : std::string();
                 !full.empty()) {
                 x.refused[reg]++;
@@ -792,6 +952,8 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
             x.owners.insert(owner);
             for (auto &l : plan.lines)
                 lines.push_back(l);
+            for (auto &l : plan.status)
+                x.status["swofty.core"].push_back(l);
             for (auto &rd : plan.redirects)
                 x.redirects.push_back(rd);
             x.groups.insert(x.groups.end(), plan.groups.begin(), plan.groups.end());
@@ -806,6 +968,7 @@ inline void expand(registry::Store &st, Expansion &x, const StatIds &stat, const
     }
     lower_seat_entrants(st, x, lookup, read, skip);
     settle_virtual_lists(x, stat);
+    available_piece_vehicles(x, pieces);
     cap_setup_mode_lists(x);
     for (auto &l : x.engine.lines)
         x.lines["content.package"].push_back(l);

@@ -30,6 +30,11 @@ src/core/career/career_saves.cpp: std::string session_id = std::to_string(
 src/core/render/badges/badge_images.cpp: std::map<std::string, Image> images;
 src/core/render/badges/badge_images.cpp: ArchiveAccess archive_access;
 
+# The queue locks, observer hooks and observer lock default-construct independently of other units.
+src/core/render/d3d12/device_hooks.cpp: std::array<std::recursive_mutex, 32> depth_submit_locks;
+src/core/render/d3d12/depth_writer_probe.cpp: Hooks hooks;
+src/core/render/d3d12/depth_writer_probe.cpp: std::shared_mutex pipeline_metadata;
+
 # Reads the process environment.
 src/core/testing/direct_start.cpp: const bool diag_on = env_flag("SWOFTY_DIRECT_DIAG");
 # Write constinit function pointers in testing/direct_start.cpp, which hold their value before any dynamic
@@ -44,6 +49,7 @@ type: CategoryHooks
 type: DeviceHooks
 type: ListHooks
 type: SwapchainHooks
+type: SrvHooks
 type: EntrantCapHooks
 type: FirstReadHooks
 type: safetyhook::InlineHook
@@ -60,7 +66,9 @@ type: std::unordered_set
 # runtime/loader/core_sets.cpp, from the unit's own mixin table and commit function. The loader reads the sets in
 # CoreSetId order, whatever order their units initialize in. clang does not report them: CoreSet's destructor is a
 # defaulted virtual one.
+src/core/apply/content/vehicle_override.cpp: static loader::FunctionSet vehicle_override_core_set{loader::CoreSetId::vehicle_override, vehicle_override_mixins,
 src/core/boxes/box_grid.cpp: static loader::FunctionSet box_grid_core_set{loader::CoreSetId::box_grid, box_grid_mixins, box_grid_commit};
+src/core/boxes/box_grid.cpp: static loader::FunctionSet box_videos_core_set{loader::CoreSetId::box_videos, box_videos_mixins, box_videos_commit};
 src/core/boxes/car_category.cpp: static loader::FunctionSet car_category_core_set{loader::CoreSetId::car_category, car_category_mixins, car_category_commit};
 src/core/boxes/era_picker.cpp: static loader::FunctionSet career_alias_core_set{loader::CoreSetId::career_alias, career_alias_mixins, career_alias_commit};
 src/core/boxes/era_picker.cpp: static loader::FunctionSet era_core_set{loader::CoreSetId::era, era_mixins, era_commit};
@@ -72,21 +80,31 @@ src/core/career/characters.cpp: static loader::FunctionSet characters_core_set{l
 src/core/career/save_splice.cpp: static loader::FunctionSet save_splice_core_set{loader::CoreSetId::save_splice, save_splice_mixins, save_splice_commit};
 src/core/diagnostics/tyre_models.cpp: static loader::FunctionSet tyre_models_core_set{loader::CoreSetId::tyre_models, tyre_models_mixins, tyre_models_commit};
 src/core/garage/garage_placement.cpp: static loader::FunctionSet garage_placement_core_set{loader::CoreSetId::garage_placement, garage_placement_mixins};
+src/core/frontend/home_tiles.cpp: swofty_core::guards::SiteGuard world_guard{runtime::loader::CoreSetId::f1_world_tiles,
+src/core/frontend/showroom_tiles.cpp: ShowroomTiles guard;
 src/core/guards/ai/ai_corner_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_corner_guard,
 src/core/guards/ai/ai_line_set_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_line_set,
+src/core/guards/ai/ai_marker_cap_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_marker_cap,
+src/core/guards/ai/ai_vehicle_slots_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::ai_vehicle_slots,
 src/core/guards/career/myteam_vehicle_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::myteam_vehicle_guard,
 src/core/guards/career/myteam_vehicle_heal.cpp: HealGuard guard;
 src/core/guards/career/myteam_vehicle_keep.cpp: KeepGuard guard;
+src/core/career/my_team/adopt.cpp: AdoptGuard guard;
+src/core/career/my_team/identity.cpp: BadgeGuard guard;
 src/core/guards/career/standings_guard.cpp: StandingsGuard guard;
 src/core/guards/cars/chassis_registry.cpp: guards::SiteGuard guard{guards::CoreSetId::chassis_registry,
+src/core/guards/cars/terminal_damage.cpp: guards::SiteGuard guard{
 src/core/guards/cars/ers_mode.cpp: guards::SiteGuard guard{guards::CoreSetId::ers_mode,
 src/core/guards/cars/ers_newlap.cpp: guards::SiteGuard guard{guards::CoreSetId::ers_newlap,
+src/core/guards/cars/tow_pass.cpp: TowPass guard;
 src/core/guards/cars/tyre_curve_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::tyre_curve,
 src/core/guards/cars/tyre_slots.cpp: guards::SiteGuard guard{
 src/core/guards/engine/anim_clip_time_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::anim_clip_time,
 src/core/guards/engine/anim_packet_time_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::anim_packet_time,
 src/core/guards/engine/audio_queue.cpp: guards::SiteGuard guard{
 src/core/guards/engine/heap_sizes.cpp: HeapSizes guard;
+src/core/guards/engine/param_studio_slots_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::param_studio_slots,
+src/core/guards/engine/phys_nonfinite_guard.cpp: PhysNonfiniteLog guard;
 src/core/guards/engine/watchdog_grace.cpp: guards::SiteGuard guard{
 src/core/guards/frontend/fe_tile_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::fe_tile_guard,
 src/core/guards/frontend/gp_continue_guard.cpp: ContinueGuard guard;
@@ -99,23 +117,27 @@ src/core/guards/garage/garage_slots.cpp: guards::SiteGuard guard{guards::CoreSet
 src/core/guards/garage/pit_box.cpp: PitBoxGuard guard;
 src/core/guards/garage/pit_slots.cpp: guards::SiteGuard guard{
 src/core/guards/session/estimate_laptime_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::estimate_laptime,
+src/core/guards/session/humans_first_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::humans_first,
 src/core/guards/session/marshal_lights_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::marshal_lights,
-src/core/hooks/pit_hold.cpp: HoldGuard guard{guards::CoreSetId::pit_hold,
-src/core/frontend/pit_rows.cpp: RowsGuard guard{guards::CoreSetId::pit_rows,
 src/core/guards/session/quali_tyres_guard.cpp: QualiTyresGuard guard;
 src/core/guards/session/red_flag_recompute_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::red_flag_recompute,
 src/core/guards/session/session_enter.cpp: guards::SiteGuard guard{guards::CoreSetId::session_enter,
 src/core/guards/session/team_slots.cpp: guards::SiteGuard guard{guards::CoreSetId::team_slots,
 src/core/guards/session/thrustmaster_lcd.cpp: guards::SiteGuard guard{guards::CoreSetId::thrustmaster_lcd,
+src/core/guards/tracks/collision_pool_guard.cpp: CollisionPool guard;
 src/core/guards/tracks/track_acclim.cpp: guards::SiteGuard guard{guards::CoreSetId::track_acclim,
 src/core/guards/tracks/track_list_guard.cpp: TrackListGuard guard;
 src/core/guards/tracks/track_select.cpp: TrackSelectGuard guard;
+src/core/guards/tracks/trackinfo_count_guard.cpp: guards::SiteGuard guard{guards::CoreSetId::trackinfo_count,
+src/core/guards/tracks/trackinfo_tiles_guard.cpp: TrackInfoTiles guard;
 src/core/hooks/car_live.cpp: static loader::FunctionSet car_levers_core_set{loader::CoreSetId::car_levers, car_levers_mixins, car_levers_commit};
+src/core/hooks/physics_ops.cpp: static loader::FunctionSet physics_core_set{loader::CoreSetId::physics_ops, physics_mixins, physics_commit};
 src/core/loading/game_settings.cpp: static loader::FunctionSet loading_core_set{loader::CoreSetId::loading, loading_mixins, loading_commit};
 src/core/services/lap_host.cpp: static loader::FunctionSet lap_host_core_set{loader::CoreSetId::lap_host, lap_host_mixins, lap_host_commit};
 src/core/testing/save_sandbox.cpp: static loader::FunctionSet save_sandbox_core_set{loader::CoreSetId::save_sandbox, save_sandbox_mixins, save_sandbox_commit};
 src/core/weather/setup.cpp: runtime::loader::FunctionSet weather_core_set{runtime::loader::CoreSetId::weather_chain, weather_mixins, weather_commit};
 src/core/audio/speech.cpp: runtime::loader::FunctionSet speech_core_set{runtime::loader::CoreSetId::speech, speech_mixins, speech_commit};
+src/core/audio/voice.cpp: runtime::loader::FunctionSet voice_core_set{runtime::loader::CoreSetId::voice, voice_mixins, voice_commit};
 
 # Default-constructed objects of the unit's own types, whose members are hooks, containers, mutexes, atomics and
 # constants of their own; their constructors read no other unit's object.
@@ -143,6 +165,9 @@ src/core/guards/tracks/track_list_guard.cpp: tl::Load load;
 src/core/hooks/car_live.hpp: static inline Env env;
 src/core/hooks/game_points.hpp: static inline Probe probe;
 src/core/hooks/hooks.cpp: RecordFn records_fn;
+src/core/hooks/session_flags.hpp: static inline Env deps;
+src/core/hooks/session_flags.cpp: guards::SiteGuard guard{guards::CoreSetId::garage_exit,
+src/core/hooks/session_flags.cpp: guards::SiteGuard place_guard{guards::CoreSetId::rolling_start,
 src/core/hooks/session_points.hpp: static inline Env env;
 src/core/hooks/session_points.hpp: static inline GameOps ops;
 src/core/hud/toast.cpp: LapToasts toasts;
@@ -151,3 +176,4 @@ src/core/render/d3d12/srv_clamp.cpp: SrvReports reports;
 src/core/render/grade.cpp: Grader grader;
 src/core/render/postfx.cpp: Pipeline pipeline;
 src/core/telemetry/udp_ids.cpp: ids::Map map;
+src/core/hooks/pit_hold.cpp: HoldGuard guard{guards::CoreSetId::pit_hold,
