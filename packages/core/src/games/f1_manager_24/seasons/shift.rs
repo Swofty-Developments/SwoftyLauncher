@@ -653,7 +653,9 @@ pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<
     let join = "main.Races_Templates t LEFT JOIN s.Races_Templates st ON st.TrackID = t.TrackID";
     let undated = names(
         conn,
-        &format!("SELECT CAST(t.TrackID AS TEXT) FROM {join} WHERE t.Disabled = 0 AND ({week} IS NULL OR {weekday} IS NULL) ORDER BY t.TrackID"),
+        &format!(
+            "SELECT CAST(t.TrackID AS TEXT) FROM {join} WHERE t.Disabled = 0 AND ({week} IS NULL OR {weekday} IS NULL) ORDER BY t.TrackID"
+        ),
     )?;
     if !undated.is_empty() {
         return Err(Error::Other(format!(
