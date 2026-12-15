@@ -41,19 +41,12 @@ impl Report {
         if missing.is_empty() {
             return None;
         }
-        Some(if self.build.starts_with("Epic") {
-            format!(
-                "F1 Manager 2024 from Epic ({}) can't play a Multiplayer Career yet: only the Steam version can for \
-                 now. You can still spectate a room.",
-                self.build
-            )
-        } else if !self.native {
+        Some(if !self.native {
             "This launcher has no Swofty Std native files for F1 Manager 2024: update the launcher, then try again."
                 .to_owned()
         } else {
             format!(
-                "Your F1 Manager 2024 ({}) can't play a Multiplayer Career: {} unavailable. Update the game to its \
-                 latest version.",
+                "Your F1 Manager 2024 ({}) can't play a Multiplayer Career with this launcher yet: {} unavailable.",
                 self.build,
                 missing.join(", ")
             )
@@ -104,11 +97,6 @@ mod tests {
             capabilities: LIVE.iter().map(|c| ((*c).to_owned(), state)).collect(),
         };
         assert_eq!(with("Steam 1.11.0", true, "ok").refusal(), None);
-        let epic = with("Epic 1.11.0", true, "unavailable").refusal().unwrap();
-        assert!(
-            epic.contains("from Epic (Epic 1.11.0)") && epic.contains("spectate"),
-            "{epic}"
-        );
         let stale = with("unknown build", true, "unavailable").refusal().unwrap();
         assert!(
             stale.contains("(unknown build)") && stale.contains("race.puppet"),

@@ -5,7 +5,7 @@ description: A Multiplayer Career is one F1 Manager 2024 career that up to ten p
 
 # Multiplayer Career
 
-A Multiplayer Career needs the Multiplayer Access role on the Swofty Developments Discord and the Steam version of F1 Manager 2024. The Epic version can't play a room live yet; Epic players can spectate.
+A Multiplayer Career needs the Multiplayer Access role on the Swofty Developments Discord.
 
 Up to ten players share one career, each managing one Formula 1 team. Everyone plays in their own game, live, and the room page on the launcher's **Multiplayer** page shows where the career is and who it waits for.
 
