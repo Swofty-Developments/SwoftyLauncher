@@ -10,7 +10,7 @@ pub const BUILDS: &[KnownBuild] = &[
         version: "1.10.0",
         size: 486163456,
         pe_timestamp: 1732564587,
-        capabilities: &["game", "career.looks", "track.ai_base"],
+        capabilities: &["game", "career.humans", "career.looks", "track.ai_base"],
     },
     KnownBuild {
         sha256: "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356",
@@ -18,6 +18,6 @@ pub const BUILDS: &[KnownBuild] = &[
         version: "1.11.0",
         size: 553445376,
         pe_timestamp: 1739474423,
-        capabilities: &["game", "career.live", "career.looks", "career.flow", "race.read", "race.control", "race.puppet", "track.slots", "track.ai_base"],
+        capabilities: &["game", "career.live", "career.humans", "career.looks", "career.flow", "race.read", "race.control", "race.puppet", "track.slots", "track.ai_base"],
     },
 ];
