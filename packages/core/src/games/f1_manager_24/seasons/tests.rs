@@ -1465,10 +1465,7 @@ fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinel
             (day - dates::week_1_monday(year)).rem_euclid(7),
             (45340 - dates::JAN_1_2024).rem_euclid(7)
         );
-        assert_eq!(
-            q(c, &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}")) > 0,
-            true
-        );
+        assert!(q(c, &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}")) > 0);
         assert_eq!(
             q(
                 c,
