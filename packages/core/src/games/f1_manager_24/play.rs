@@ -97,16 +97,21 @@ fn running_or_starting() -> Vec<Running> {
     all
 }
 
-/// Whether a store may start the copy in `game_dir` again after the game exits: an Epic copy.
-fn relaunches(game_dir: &Path) -> bool {
+/// Whether a store may start the copy in `game_dir` again after the game exits: an Epic copy, found by its manifest or
+/// by the `.egstore` folder the Epic Games Launcher puts in every install (a copy added by hand has no manifest here,
+/// and its exe started directly still exits and has the Epic Games Launcher start it again).
+pub fn relaunches(game_dir: &Path) -> bool {
     epic_app_in(&epic_dirs(), EXE, game_dir).is_some()
         || heroic::app_in(&heroic::installed_files(), EXE, game_dir).is_some()
+        || game_dir.join(".egstore").is_dir()
 }
 
 fn followed(pid: u32, game_dir: &Path, known: bool) -> Followed {
     let found = Followed::new(pid, EXE);
     match known || relaunches(game_dir) {
-        true => found.relaunching(Relaunch::new(RELAUNCH_GRACE, hold)),
+        true => found
+            .within(game_dir)
+            .relaunching(Relaunch::new(RELAUNCH_GRACE, hold)),
         false => found,
     }
 }
@@ -704,11 +709,7 @@ pub fn start_with(
         b.log_to(dir.join(BRIDGE_LOG));
     }
     Ok(Started {
-        process: Process::Found(followed(
-            pid,
-            game_dir,
-            matches!(route, Route::Epic(_) | Route::Heroic(_)),
-        )),
+        process: Process::Found(followed(pid, game_dir, !matches!(route, Route::Steam(_)))),
         session: dir,
         exe: game_dir.join(INNER_EXE),
         placed,

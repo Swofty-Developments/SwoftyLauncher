@@ -350,6 +350,8 @@ pub struct Followed {
     pub exe: String,
     probe: Option<crate::platform::process::ExitProbe>,
     relaunch: Option<Relaunch>,
+    /// The game folder a restarted process must run from to keep the session going, when known.
+    under: Option<PathBuf>,
 }
 
 /// A game its store may start again after it exits (the Epic Games Launcher does for a game started without its
@@ -399,7 +401,14 @@ impl Followed {
             exe: exe.to_owned(),
             probe: crate::platform::process::ExitProbe::open(pid).ok(),
             relaunch: None,
+            under: None,
         }
+    }
+
+    /// Counts only processes of the exe that run from `dir` when judging a relaunch.
+    pub fn within(mut self, dir: &Path) -> Self {
+        self.under = Some(dir.to_path_buf());
+        self
     }
 
     pub fn relaunching(mut self, relaunch: Relaunch) -> Self {
@@ -408,10 +417,14 @@ impl Followed {
     }
 
     pub fn running(&self) -> bool {
-        self.running_among(
-            &crate::platform::process::running_named(&self.exe),
-            std::time::Instant::now(),
-        )
+        let mut listed = crate::platform::process::running_named(&self.exe);
+        if let (Some(dir), Some(_)) = (&self.under, &self.relaunch) {
+            listed.retain(|pid| {
+                *pid == self.pid
+                    || crate::platform::process::command_line(*pid).is_none_or(|line| runs_from(&line, dir))
+            });
+        }
+        self.running_among(&listed, std::time::Instant::now())
     }
 
     /// Whether the game still runs given the pids of every process named like it, listed at `now`.
@@ -421,6 +434,14 @@ impl Followed {
             Some(r) => r.seen(now, !listed.is_empty()),
         }
     }
+}
+
+/// Whether the command line `line` runs a program from inside `dir`, with either slash in any case.
+pub fn runs_from(line: &str, dir: &Path) -> bool {
+    let norm = |t: &str| t.replace('\\', "/").to_ascii_lowercase();
+    let dir = norm(&dir.to_string_lossy());
+    let dir = dir.trim_end_matches('/');
+    !dir.is_empty() && norm(line).contains(dir)
 }
 
 /// How a game the launcher followed ended.
