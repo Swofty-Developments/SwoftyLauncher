@@ -37,6 +37,8 @@ struct Env {
     // empty when unknown.
     std::filesystem::path saved_dir;
     std::string exe_sha256;
+    uint32_t image_size = 0;
+    uint32_t pe_timestamp = 0;
     int64_t now = 0;
     // The exe's image, for the rows; never read on an unknown build.
     std::vector<Section> sections;

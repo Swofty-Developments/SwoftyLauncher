@@ -2169,8 +2169,26 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
     };
     arm_known(&build_dir, &game, Some(&dist), &mut modded).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
-    assert_eq!(arm.capabilities, ["track.guard"]);
-    assert_eq!(arm.addons.keys().collect::<Vec<_>>(), ["swofty.track-guard"]);
+    assert_eq!(
+        arm.capabilities,
+        [
+            "career.guard",
+            "track.guard",
+            "heap.guard",
+            "sql.guard",
+            "track.entry"
+        ]
+    );
+    assert_eq!(
+        arm.addons.keys().collect::<Vec<_>>(),
+        [
+            "swofty.career-guard",
+            "swofty.heap-guard",
+            "swofty.sql-guard",
+            "swofty.track-entry",
+            "swofty.track-guard"
+        ]
+    );
     assert!(arm.track_slots.is_empty());
     assert!(
         modded
@@ -2187,7 +2205,17 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
     };
     arm_known(&build_dir, &game, Some(&dist), &mut asking).unwrap();
     let arm: native::Arm = crate::read_json(&staged).unwrap();
-    assert_eq!(arm.capabilities, ["race.read", "track.guard"]);
+    assert_eq!(
+        arm.capabilities,
+        [
+            "race.read",
+            "career.guard",
+            "track.guard",
+            "heap.guard",
+            "sql.guard",
+            "track.entry"
+        ]
+    );
 
     let mut vanilla = build::Built::default();
     arm_known(&build_dir, &game, Some(&dist), &mut vanilla).unwrap();

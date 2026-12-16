@@ -94,9 +94,52 @@ static void repair()
            "the stand-in covers every offset the guard accepts");
 }
 
+static void learn()
+{
+    int base = -1;
+    int32_t disp = 0;
+    const uint8_t neg[] = {0x0f, 0xb6, 0x47, 0xff, 0x6b, 0xc8, 0x3c, 0x90};
+    expect(swofty_f1m_learn_decode(neg, sizeof neg, &base, &disp) == 4 && base == 7 && disp == -1, "movzx eax,[rdi-1] decodes");
+    const uint8_t movups[] = {0x0f, 0x10, 0x41, 0x08, 0x48, 0x8d, 0x59, 0x08};
+    expect(swofty_f1m_learn_decode(movups, sizeof movups, &base, &disp) == 4 && base == 1 && disp == 8, "movups xmm0,[rcx+8] decodes");
+    const uint8_t cmp[] = {0x80, 0x78, 0x03, 0xe3};
+    expect(swofty_f1m_learn_decode(cmp, sizeof cmp, &base, &disp) == 0 + 3 && base == 0 && disp == 3, "cmp byte [rax+3],imm decodes");
+    const uint8_t add[] = {0x48, 0x01, 0x47, 0x08};
+    expect(swofty_f1m_learn_decode(add, sizeof add, &base, &disp) == 0, "a store form is not decoded");
+    const uint8_t sib[] = {0x48, 0x8b, 0x04, 0x24};
+    expect(swofty_f1m_learn_decode(sib, sizeof sib, &base, &disp) == 0, "a SIB operand is not decoded");
+    const uint8_t builder[] = {0x0f, 0xb6, 0x9f, 0x10, 0x01, 0x00, 0x00, 0xe8};
+    expect(swofty_f1m_learn_decode(builder, sizeof builder, &base, &disp) == 7 && base == 7 && disp == 0x110,
+           "the second circuit builder's movzx ebx,[rdi+0x110] decodes");
+    const uint8_t history_cmp[] = {0x83, 0xbe, 0xa0, 0x01, 0x00, 0x00, 0x00};
+    expect(swofty_f1m_learn_decode(history_cmp, sizeof history_cmp, &base, &disp) == 6 && base == 6 && disp == 0x1a0,
+           "the history builder's cmp dword [rsi+0x1a0],0 decodes");
+    const uint8_t history_add[] = {0x4c, 0x03, 0xb6, 0x98, 0x01, 0x00, 0x00};
+    expect(swofty_f1m_learn_decode(history_add, sizeof history_add, &base, &disp) == 7 && base == 6 && disp == 0x198,
+           "the history builder's add r14,[rsi+0x198] decodes");
+    const uint8_t movss[] = {0xf3, 0x0f, 0x10, 0x8f, 0xb8, 0x00, 0x00, 0x00};
+    expect(swofty_f1m_learn_decode(movss, sizeof movss, &base, &disp) == 8 && base == 7 && disp == 0xb8, "movss xmm1,[rdi+0xb8] decodes");
+    SwoftyF1mGuardRegs r;
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[7] = 0x29;
+    expect(swofty_f1m_learn_repair(&r, neg, sizeof neg, 0x28, STANDIN) && r.reg[7] == STANDIN + 0x29,
+           "a near-null base with a negative displacement moves onto the stand-in");
+    r.reg[7] = 0x29;
+    expect(!swofty_f1m_learn_repair(&r, neg, sizeof neg, 0x30, STANDIN) && r.reg[7] == 0x29,
+           "a fault that is not base + displacement is not answered");
+    r.reg[7] = 0x7ff600003000;
+    expect(!swofty_f1m_learn_repair(&r, neg, sizeof neg, 0x7ff600002fff, STANDIN), "a real base is not answered");
+    r.reg[7] = 0;
+    expect(!swofty_f1m_learn_repair(&r, neg, sizeof neg, 0x1000, STANDIN), "a fault past the stand-in is not answered");
+    r.reg[0] = 0x8;
+    expect(swofty_f1m_learn_repair(&r, cmp, sizeof cmp, 0xb, STANDIN) && r.reg[0] == STANDIN + 8, "a base of 8 and offset 3 is");
+}
+
 int main()
 {
     decode();
     repair();
+    learn();
     return check::done("f1m track guard");
 }

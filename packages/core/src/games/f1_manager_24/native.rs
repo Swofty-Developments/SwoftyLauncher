@@ -21,7 +21,7 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 12] = [
+pub const CAPABILITIES: [&str; 15] = [
     "game",
     "career.live",
     "career.humans",
@@ -34,6 +34,9 @@ pub const CAPABILITIES: [&str; 12] = [
     "track.ai_base",
     "career.guard",
     "track.guard",
+    "heap.guard",
+    "sql.guard",
+    "track.entry",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
@@ -45,6 +48,25 @@ pub const TRACK_AI_BASE: &str = "track.ai_base";
 /// data for no longer ends the game at startup. It patches nothing and needs no game thread, so Play arms it for every
 /// copy it places a build in, whether or not an addon asks for it.
 pub const TRACK_GUARD: &str = "track.guard";
+/// The capability that catches the access violation of the game's allocator when it pops a freed block whose link was
+/// overwritten with a small number (a write through a dangling pointer, seen as reads of 0x66 and 0x3 at the
+/// allocator's free-list pops), and sends the allocator down its empty-list path so the corrupt block is dropped. It
+/// patches nothing and needs no game thread; Play arms it with [`TRACK_GUARD`] for every copy it places a build in.
+pub const HEAP_GUARD: &str = "heap.guard";
+/// The capability that catches the null holder the game's SQL step loop (behind its `Clear*` table stubs) loads its
+/// statement through, as seen in the null read at `+146b2c0` on a day or season advance, and has the loop see no
+/// statement. It patches nothing and needs no game thread; Play arms it with [`TRACK_GUARD`].
+pub const SQL_GUARD: &str = "sql.guard";
+/// The capability that keeps the game from crashing when an email asks for a team the career database has no row for
+/// (`GetTeamData`). It hooks the game's engine tick, which Play arms it with for every copy it places a build in, so
+/// the guard shipped in 1.12.15 is on for players and not only for addons that ask for it.
+/// The capability that hooks the game's `TrackDataMap` getter so a track the map has no key for returns an empty entry
+/// instead of the address 8, which every caller then reads a field of. Armed by Play with [`TRACK_GUARD`].
+pub const TRACK_ENTRY: &str = "track.entry";
+/// The capabilities that may arm on an exe that is not a known file but has a known build's image (`SizeOfImage` and PE
+/// timestamp): the ones that only act on a fault at a place whose bytes the core checks, and patch nothing.
+pub const FILE_GUARDS: [&str; 3] = [TRACK_GUARD, HEAP_GUARD, SQL_GUARD];
+pub const CAREER_GUARD: &str = "career.guard";
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
@@ -434,13 +456,24 @@ pub fn arm_with(
     {
         asks.push(("swofty.tracks".to_owned(), vec![TRACK_SLOTS.to_owned()]));
     }
+    let guards = [
+        (TRACK_GUARD, "swofty.track-guard"),
+        (HEAP_GUARD, "swofty.heap-guard"),
+        (SQL_GUARD, "swofty.sql-guard"),
+        (CAREER_GUARD, "swofty.career-guard"),
+        (TRACK_ENTRY, "swofty.track-entry"),
+    ];
     let guard_only = !asks.iter().any(|(_, names)| {
         names
             .iter()
-            .any(|n| n != TRACK_GUARD && CAPABILITIES.contains(&n.as_str()))
+            .any(|n| CAPABILITIES.contains(&n.as_str()) && !guards.iter().any(|(g, _)| g == n))
     });
-    if !built.files.is_empty() && dist.is_some_and(holds_dist) && !asks_for(&asks, TRACK_GUARD) {
-        asks.push(("swofty.track-guard".to_owned(), vec![TRACK_GUARD.to_owned()]));
+    if !built.files.is_empty() && dist.is_some_and(holds_dist) {
+        for (capability, id) in guards {
+            if !asks_for(&asks, capability) {
+                asks.push((id.to_owned(), vec![capability.to_owned()]));
+            }
+        }
     }
     if arm_of(&asks, "").is_none() {
         return clear();
@@ -479,14 +512,37 @@ pub fn arm_with(
             }
         }
     }
-    match known(&sha) {
-        None => {
-            let known_builds = super::build_support::builds()
-                .iter()
-                .map(super::build_support::KnownBuild::label)
-                .collect::<Vec<_>>()
-                .join(", ");
-            built.warnings.push(if guard_only {
+    let twin = known(&sha).is_none().then(|| {
+        super::build_support::image_identity(&exe)
+            .and_then(|(size, stamp)| super::build_support::by_image(size, stamp))
+    });
+    if let Some(Some(build)) = twin {
+        arm.capabilities
+            .retain(|c| FILE_GUARDS.contains(&c.as_str()) && build.has(c));
+        arm.addons.retain(|_, caps| {
+            caps.retain(|c| FILE_GUARDS.contains(&c.as_str()) && build.has(c));
+            !caps.is_empty()
+        });
+        arm.track_slots.clear();
+        if arm.capabilities.is_empty() {
+            return clear();
+        }
+        built.warnings.push(format!(
+            "the game's exe ({}) is not the file of {} Swofty Std native knows, though its image is the same; only \
+             the fault guards ({}) are placed in this copy, and custom tracks need the Steam copy",
+            &sha[..12],
+            build.label(),
+            arm.capabilities.join(", ")
+        ));
+    } else {
+        match known(&sha) {
+            None => {
+                let known_builds = super::build_support::builds()
+                    .iter()
+                    .map(super::build_support::KnownBuild::label)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                built.warnings.push(if guard_only {
                 format!(
                     "the game's exe ({}) is not a build Swofty Std native knows ({known_builds}); the crash guard is \
                      not placed in this copy, so a calendar track the game has no data for ends it at startup",
@@ -499,21 +555,22 @@ pub fn arm_with(
                     &sha[..12]
                 )
             });
-            return clear();
-        }
-        Some(build) => {
-            let lacking: Vec<&str> = arm
-                .capabilities
-                .iter()
-                .map(String::as_str)
-                .filter(|c| !build.has(c))
-                .collect();
-            if !lacking.is_empty() {
-                built.warnings.push(format!(
+                return clear();
+            }
+            Some(build) => {
+                let lacking: Vec<&str> = arm
+                    .capabilities
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|c| !build.has(c))
+                    .collect();
+                if !lacking.is_empty() {
+                    built.warnings.push(format!(
                     "native on {}: {} will answer unavailable, its rows aren't all found on this build yet",
                     build.label(),
                     lacking.join(", ")
                 ));
+                }
             }
         }
     }

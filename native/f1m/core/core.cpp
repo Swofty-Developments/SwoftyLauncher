@@ -62,6 +62,9 @@ bool servable(std::string_view name)
 
 } // namespace
 
+// On an exe that is not a known file a row also needs this many bytes after its site inside the section.
+constexpr uintptr_t TWIN_WINDOW = 32;
+
 int Core::start(const Env &env)
 {
     env_ = env;
@@ -89,9 +92,14 @@ int Core::start(const Env &env)
     log().line("exe %s, sha256 %s (hashed in %.2f s)", utf8(env.exe).c_str(), sha_.c_str(), env.hash_seconds);
 
     const auto *known = known_build(sha_);
-    build_ = known ? known->name : "";
+    const auto *twin = known || !env.image_size ? nullptr : twin_build(env.image_size, env.pe_timestamp);
+    build_ = known ? known->name : twin ? std::string(twin->name) + " (other file)" : "";
     if (known)
         log().line("build: %s, a build the core knows", known->name);
+    else if (twin)
+        log().line("build: the exe differs from %s (sha256 %s) but its image has the same SizeOfImage and PE timestamp; only the "
+                   "fault guards (track.guard, heap.guard, sql.guard) may be on, each only where every row matches once",
+                   twin->name, sha_.substr(0, 16).c_str());
     else
         log().line("build: unknown (known: %s); every capability is unavailable: build, and the core touches nothing "
                    "in the game",
@@ -135,9 +143,18 @@ int Core::start(const Env &env)
                    conflict_.where.c_str());
 
     rows_.clear();
-    if (known) {
+    if (known || twin) {
         int found = 0, missing = 0;
-        for (auto &r : resolve_rows(*known, env.sections)) {
+        for (auto &r : resolve_rows(known ? *known : *twin, env.sections)) {
+            if (twin && r.why.empty() && r.address) {
+                bool inside = false;
+                for (const auto &s : env.sections) {
+                    auto begin = reinterpret_cast<uintptr_t>(s.start);
+                    inside = inside || (r.address >= begin && r.address + TWIN_WINDOW <= begin + s.size);
+                }
+                if (!inside)
+                    r.why = "the bytes after its site run past the section";
+            }
             if (r.why.empty())
                 found++;
             else
@@ -182,6 +199,7 @@ int Core::start(const Env &env)
 
     TableInputs in;
     in.build = build_;
+    in.twin = twin != nullptr;
     in.conflict = conflict_.name;
     in.arm = arm_;
     if (env.track_slots)

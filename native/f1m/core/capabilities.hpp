@@ -32,6 +32,8 @@ const CapabilityDef *capability_def(std::string_view name);
 struct TableInputs {
     // Empty for an unknown build.
     std::string build;
+    // The exe is not a known file but has a known build's size and PE timestamp: only the file guards may be on.
+    bool twin = false;
     // The conflicting mod found, empty for none.
     std::string conflict;
     Arm arm;
@@ -50,6 +52,8 @@ bool standalone(std::string_view capability);
 // Whether `arm` armed a capability that needs the running game: any but the standalone ones. Without one the core
 // puts no hook in the game, and `game` is unavailable.
 bool needs_game(const Arm &arm);
+// The capabilities that may be on for an exe that is not a known file (see TableInputs::twin).
+bool file_guard(std::string_view capability);
 // Why `game` is unavailable when arm.json armed only capabilities the loader applies.
 inline constexpr const char *NO_GAME_NEEDED = "no capability that needs the game is armed";
 

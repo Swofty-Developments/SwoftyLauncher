@@ -21,8 +21,11 @@ An addon lists the capabilities it uses in `swofty.json`:
 | [`track.slots`](#track-slots) | Adds track ids past the game's own, for tracks with an id of their own |
 | `track.ai_base` | Has the game's AI read a base track's tables for a track with an id of its own. Armed whenever `track.slots` adds a track |
 | `track.guard` | Keeps the game from closing at startup when a track on the calendar has no data. Armed by Play on every modded copy, whether or not an addon asks for it |
+| `heap.guard` | Keeps the game from closing on a damaged allocator list: a freed block whose link was overwritten with a small number (reads of `0x66` or `0x3`) is dropped instead of reused. Steam 1.11.0 only. Armed by Play on every modded copy |
+| `track.entry` | Has the game's track data lookup return an empty entry for a track it has no data for, so the race weekend card, the cinematics and the circuit pages show it with no data instead of closing the game. Steam 1.11.0 only. Armed by Play on every modded copy |
+| `sql.guard` | Keeps the game from closing on a day or season advance when its save-table clear has no statement to run (a null read at `+146b2c0`); the clear is skipped. Steam 1.11.0 only. Armed by Play on every modded copy |
 | [`career.looks`](/f1-manager-2024/registries/car-look) | Sets a car look on the game's objects |
-| `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team |
+| `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team. Armed by Play on every modded copy |
 
 A name this launcher doesn't know is left out: `yourname.tracks asks for the native capability "race.read", which this launcher doesn't know; it is left out`.
 
@@ -69,7 +72,7 @@ Three switches keep a start safe when the game crashes with the native files on.
 
 | Build | Available |
 |---|---|
-| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
+| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry` |
 | Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
 | Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
 
@@ -77,9 +80,27 @@ Steam 1.11.0 and Epic 1.11.0 have every capability, so a Multiplayer Career play
 
 <!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, the foreign version.dll line), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
 
+## A copy of the exe with another hash
+
+The core only touches a game it knows by the SHA-256 of its exe. A copy of Steam 1.11.0 that has been re-signed or patched has another hash but the same image (the same `SizeOfImage` and PE timestamp). On such an exe only `track.guard`, `heap.guard` and `sql.guard` may be on, which patch nothing and act only on a fault at a site: each row must match exactly once in its section, with its expected bytes and 32 bytes after the site inside the section, or its capability is refused (logged). Every other capability, including `track.entry` and `career.guard`, stays unavailable.
+
 ## track.guard
 
 The game builds a circuit page for every track on the calendar when a career loads, and reads the track's data entry without checking that it exists. A calendar track the game has no entry for (a track mod switched off while the save still races it, or an edited calendar) therefore closed the game right after the Frontier screen. `track.guard` catches that one failed read and lets the game carry on with a blank entry, so the career loads and the circuit page shows default tyre compounds. It patches nothing in the game and needs no running game, so Play arms it by itself for every copy it places files into. On an exe Swofty Std native doesn't know, the guard is not placed and Play warns.
+
+The same handler also answers a read, by any instruction of the game's own code, of a field of a missing entry that took the form null plus a small offset (a track's session times, cinematics or copy of its data, which read the miss as address 8 and then a field of it). The register it read through is pointed at the same empty entry and the read runs again. At most 64 different instructions are answered per run, each is logged once as `track.guard: the game read a missing entry's field at +<offset>`, and stores are never answered.
+
+## heap.guard
+
+The game's memory allocator keeps a list of freed blocks per thread and trusts the link stored in each block. When something writes through a pointer to a block that was already freed, the link becomes a small number such as `0x66` or `0x3`, and the next allocation or free that touches it ends the game with an access violation inside the allocator (reads at `+23cd301`, `+23cddca` or `+23cc54e` in the Steam exe). `heap.guard` catches that access violation at those three instructions, drops the damaged list so the allocator takes its own empty-list path (or answers "not mine" to the owner query), and lets the game run on. Nothing is patched, and the first four catches are logged as `heap.guard:` lines in `native.log`. It hides the symptom, not the stray write itself.
+
+## sql.guard
+
+When a day or a season advances the game empties its save-weekend tables through 145 small `Clear*` functions, which share one loop that steps a prepared statement. The loop checks the statement but not the holder it is read from, so a clear with no holder (reported on race-weekend end with season addons) ended the game with a null read at `+146b2c0`. `sql.guard` catches that one access violation, points the holder at an empty stand-in so the loop sees no statement and returns as it does for an empty one, and the clear is skipped. A skipped clear can leave stale weekend rows; the first four catches are logged as `sql.guard:` lines in `native.log`.
+
+## track.entry
+
+Every reader of a track's data goes through one getter, which returns the address 8 (not null) for a track the data map has no key for; the reader then reads a field of it and ends the game (`+2121d4a` on the race weekend card, `+21f4455` in the cinematics). `track.entry` detours the getter and returns an empty stand-in entry for a miss. A track the map has is returned untouched. The first four misses are logged as `track.entry:` lines.
 
 ## track.slots
 

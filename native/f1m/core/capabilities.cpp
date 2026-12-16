@@ -63,7 +63,12 @@ const std::vector<CapabilityDef> &capability_defs()
 
 bool loader_applied(std::string_view capability) { return capability == "track.slots"; }
 
-bool standalone(std::string_view capability) { return loader_applied(capability) || capability == "track.guard"; }
+bool standalone(std::string_view capability) { return loader_applied(capability) || capability == "track.guard" || capability == "heap.guard" || capability == "sql.guard" || capability == "track.entry"; }
+
+bool file_guard(std::string_view capability)
+{
+    return capability == "track.guard" || capability == "heap.guard" || capability == "sql.guard";
+}
 
 bool needs_game(const Arm &arm)
 {
@@ -90,6 +95,8 @@ void CapabilityTable::compute(const TableInputs &in, const std::vector<Capabilit
         Status s;
         if (in.build.empty()) {
             s = Status::unavailable("build");
+        } else if (in.twin && !file_guard(d.name)) {
+            s = Status::unavailable("exe is not a known file");
         } else if (!in.conflict.empty()) {
             s = Status::unavailable("conflicting mod " + in.conflict);
         } else if (!in.arm.armed(d.name)) {
