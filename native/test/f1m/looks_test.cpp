@@ -1801,6 +1801,27 @@ void setup_takes_materials_the_map_does_not()
     expect(s.w.get<uintptr_t>(s.w.get<uintptr_t>(car2 + 0x180) + 0x100) == s.a_mat, "and the new car gets the season asset");
 }
 
+void moved_maps_are_not_written()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    std::string out;
+    expect(l.apply(set_json(), &out).ok() && m.season(s.stock_mat), "applies: " + out);
+    uintptr_t old = s.w.get<uintptr_t>(s.stock_mat + 0x30 + ue::MAP_DATA);
+    m.stock_values(s.stock_mat);
+    uintptr_t now = s.w.get<uintptr_t>(s.stock_mat + 0x30 + ue::MAP_DATA);
+    s.w.written.clear();
+    Status st = l.restore(&out);
+    bool into_old = std::any_of(s.w.written.begin(), s.w.written.end(),
+                                [&](const auto &w) { return w.first >= old && w.first < old + 64 * 4; });
+    expect(st.ok() && now != old && !into_old && m.stock(s.stock_mat),
+           "a data asset whose map the game built again (same object, same slot) gets nothing written at its old "
+           "element addresses at the restore: " +
+               out);
+    expect(has(out, "DA_CarTeamMaterial is gone") || has(out, "TeamMaterials is gone"), "and the restore says so: " + out);
+}
+
 void failures_leave_stock()
 {
     Scene s;
@@ -2044,6 +2065,7 @@ int main()
     setup_loads_a_gone_material_again();
     setup_leaves_redirected_materials_to_the_map();
     setup_takes_materials_the_map_does_not();
+    moved_maps_are_not_written();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

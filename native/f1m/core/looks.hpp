@@ -224,6 +224,10 @@ private:
     bool relay_serves(uintptr_t cls) const;
     // The loaded asset of a setup write, loaded again with TryLoad when it is gone; 0 (and `why`) when it cannot be.
     uintptr_t setup_object(size_t w, std::string *why);
+    // Whether a map value target is still a value of its data asset's map: the asset alive in its slot and the value's
+    // address one of its map's elements with the same key. A data asset the game freed and loaded again (even into the
+    // same slot and address) has a new element array, so the old address is not written.
+    bool entry_live(const Target &t, std::map<uintptr_t, std::vector<MapEntry>> *cache = nullptr) const;
     // Puts back what the setup hook wrote into components that are still alive and still hold it.
     void put_back_setup(std::string *drift);
     // Whether two values of a target are the same; a map value compares its path only (the game fills the weak pointer

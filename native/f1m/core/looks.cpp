@@ -1421,10 +1421,12 @@ void Looks::follow_pass(int64_t now_ms)
     seen_ = std::move(seen_now);
     for (auto &t : added)
         targets_.push_back(std::move(t));
+    std::map<uintptr_t, std::vector<MapEntry>> maps;
     targets_.erase(std::remove_if(targets_.begin(), targets_.end(),
                                   [&](const Target &t) {
                                       return !t.address ||
-                                             (r_.object(t.index) != t.object || r_.item_serial(t.index) != t.serial);
+                                             (r_.object(t.index) != t.object || r_.item_serial(t.index) != t.serial) ||
+                                             (t.entry && !entry_live(t, &maps));
                                   }),
                    targets_.end());
     follow_added_ += added.size();
@@ -1455,6 +1457,22 @@ void Looks::follow_pass(int64_t now_ms)
              " targets, " + std::to_string(live_looked) + " of " + std::to_string(live_considered) +
              " live objects looked, pass " + std::to_string(last_follow_us_) + " us: " + sample);
     }
+}
+
+bool Looks::entry_live(const Target &t, std::map<uintptr_t, std::vector<MapEntry>> *cache) const
+{
+    if (!t.entry || t.write >= shapes_.size() || !shapes_[t.write].redirect || r_.object(t.index) != t.object ||
+        dying(t.object, t.index))
+        return false;
+    std::map<uintptr_t, std::vector<MapEntry>> own;
+    auto &maps = cache ? *cache : own;
+    auto it = maps.find(t.object + shapes_[t.write].map.offset);
+    if (it == maps.end()) {
+        auto values = r_.map_entries(t.object + shapes_[t.write].map.offset, shapes_[t.write].map);
+        it = maps.emplace(t.object + shapes_[t.write].map.offset, values ? std::move(*values) : std::vector<MapEntry>{}).first;
+    }
+    return std::any_of(it->second.begin(), it->second.end(),
+                       [&](const MapEntry &e) { return e.value == t.address && e.key == t.key; });
 }
 
 void Looks::set_setup_hooks(bool relay, bool setup, uintptr_t tryload)
@@ -1680,11 +1698,12 @@ void Looks::put_back(std::string *drift, std::vector<std::string> *failed)
     put_back_setup(drift);
     strays_ = sweep(true);
     std::map<std::string, uintptr_t> reloaded;
+    std::map<uintptr_t, std::vector<MapEntry>> maps;
     std::vector<Target> kept;
     for (auto &t : targets_) {
         uint8_t now[looks::TARGET_MAX] = {};
         bool read = r_.object(t.index) == t.object && r_.item_serial(t.index) == t.serial && r_.class_name(t.object) == t.cls &&
-                    p_.read(t.address, now, t.size);
+                    (!t.entry || entry_live(t, &maps)) && p_.read(t.address, now, t.size);
         if (!read) {
             *drift += (drift->empty() ? "" : ", ") + t.cls + " is gone";
             continue;
