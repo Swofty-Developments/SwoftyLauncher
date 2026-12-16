@@ -50,6 +50,14 @@ int32_t Reflection::count() const
     return p_.get(objects_ + ue::ARRAY_COUNT, &n) && n > 0 ? n : 0;
 }
 
+std::optional<int32_t> Reflection::first_gc_index() const
+{
+    int32_t first = 0;
+    if (!p_.get(objects_ + ue::ARRAY_FIRST_GC, &first) || first < 0)
+        return std::nullopt;
+    return first;
+}
+
 uintptr_t Reflection::object(int32_t i) const
 {
     uintptr_t chunks = 0, chunk = 0, obj = 0;

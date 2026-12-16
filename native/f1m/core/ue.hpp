@@ -16,8 +16,11 @@ namespace ue {
 // FNamePool: Blocks after the lock, the current block and its cursor; blocks of 0x20000 bytes, entries 2-aligned.
 inline constexpr uintptr_t POOL_CURRENT_BLOCK = 0x8, POOL_CURSOR = 0xc, POOL_BLOCKS = 0x10;
 inline constexpr uint32_t BLOCK_BYTES = 0x20000, ENTRY_STRIDE = 2, MAX_BLOCKS = 8192;
-// FUObjectArray's TUObjectArray: chunk table, element count; 64K items of 0x18 bytes per chunk.
-inline constexpr uintptr_t ARRAY_OBJECTS = 0x10, ARRAY_COUNT = 0x24;
+// FUObjectArray: ObjFirstGCIndex first, then its TUObjectArray: chunk table, element count; 64K items of 0x18 bytes per
+// chunk. The slots below ObjFirstGCIndex are the disregard-for-GC pool (what the engine built before CloseDisregardForGC:
+// native class defaults among them): the collector's mark phase starts at ObjFirstGCIndex (exe+0x2592cc4 on Steam
+// 1.11.0), so it never reads the references those objects hold.
+inline constexpr uintptr_t ARRAY_FIRST_GC = 0x0, ARRAY_OBJECTS = 0x10, ARRAY_COUNT = 0x24;
 inline constexpr uint32_t CHUNK_ITEMS = 64 * 1024, ITEM_SIZE = 0x18;
 // UObjectBase.
 inline constexpr uintptr_t OBJ_FLAGS = 0x8, OBJ_CLASS = 0x10, OBJ_NAME = 0x18, OBJ_OUTER = 0x20;
@@ -65,6 +68,8 @@ public:
     std::string class_name(uintptr_t obj) const;
     // How many slots the object array has now.
     int32_t count() const;
+    // FUObjectArray.ObjFirstGCIndex: the first slot the garbage collector traces; nullopt when it does not read.
+    std::optional<int32_t> first_gc_index() const;
     // The object in slot i, 0 for an empty slot or a failed read.
     uintptr_t object(int32_t i) const;
     // The first live object of the class with this name (the class's own name, without its U prefix), skipping the

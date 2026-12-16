@@ -180,6 +180,7 @@ struct World final : Platform {
             if (items[i] == o)
                 set<uint32_t>(reinterpret_cast<uintptr_t>(chunk->data()) + i * ue::ITEM_SIZE + ue::ITEM_FLAGS, f);
     }
+    void first_gc(int32_t index) { set<int32_t>(array_addr() + ue::ARRAY_FIRST_GC, index); }
     uintptr_t cls(const std::string &nm, uintptr_t super = 0) { return object(cls_class, nm, 0, 0, super); }
     uintptr_t prop(uintptr_t owner, const std::string &nm, uintptr_t fclass, uint32_t offset, uint32_t size, uintptr_t inner = 0)
     {
@@ -1253,6 +1254,82 @@ void hard_pointers_are_checked()
     }
 }
 
+std::string hard_car_json(const std::string &extra = {})
+{
+    return set_json(std::string(",{\"class\":\"CarActor\",\"property\":\"CarDataAsset\",\"asset\":\"") + CAR + "\"}" + extra);
+}
+
+void unscanned_holders_get_no_hard_pointer()
+{
+    std::string out;
+    {
+        Scene s;
+        s.w.first_gc(s.w.get<int32_t>(s.cdo_car + ue::OBJ_INDEX) + 1);
+        Looks l = s.make();
+        Logged log;
+        l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+        Status st = l.apply(hard_car_json(), &out);
+        expect(st.ok() && l.applied() && has(out, "\"gc_blind_skipped\":1") && has(out, "\"unscanned_hard\":false"),
+               "a set with a hard pointer into a disregard-for-GC class default applies without it: " + text(st) + " " + out);
+        expect(s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0, "Default__CarActor (below ObjFirstGCIndex) gets no hard pointer");
+        expect(s.soft(s.cdo_car) == CAR, "and still gets the soft path the game loads itself");
+        expect(s.w.get<uintptr_t>(s.cdo_bp + 0x140) == s.a_car && s.w.get<uintptr_t>(s.cdo_ui + 0x140) == s.a_car,
+               "class defaults the collector traces get the hard pointer");
+        expect(log.count("disregard-for-GC pool") == 1 && log.count("the game loads the set's soft path itself") == 1,
+               "the skipped target is logged once");
+        l.restore(&out);
+        expect(s.stock() && s.w.get<uintptr_t>(s.cdo_bp + 0x140) == 0 && s.w.get<uintptr_t>(s.cdo_ui + 0x140) == 0,
+               "restore puts everything written back");
+    }
+    {
+        Scene s;
+        s.w.first_gc(s.w.get<int32_t>(s.cdo_car + ue::OBJ_INDEX) + 1);
+        Looks l = s.make();
+        Status st = l.apply(hard_car_json().replace(1, 0, "\"unscanned_hard\":true,"), &out);
+        expect(st.ok() && s.w.get<uintptr_t>(s.cdo_car + 0x140) == s.a_car && has(out, "\"gc_blind_skipped\":0"),
+               "\"unscanned_hard\": true keeps the old path: " + text(st) + " " + out);
+        l.restore(&out);
+        expect(s.stock() && s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0, "and restores it");
+    }
+    {
+        Scene s;
+        s.w.first_gc(-1);
+        Looks l = s.make();
+        Status st = l.apply(hard_car_json(), &out);
+        expect(st.ok() && s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.stock_mat && s.w.get<uintptr_t>(s.cdo_bp + 0x140) == 0 &&
+                   s.soft(s.cdo_bp) == CAR,
+               "an ObjFirstGCIndex that does not read writes no hard pointer at all, soft paths still: " + out);
+    }
+    {
+        GateScene g;
+        Scene &s = g.s;
+        s.w.first_gc(s.w.get<int32_t>(s.cdo_car + ue::OBJ_INDEX) + 1);
+        Looks l = s.make();
+        std::string j = hard_car_json();
+        j.replace(1, 0, "\"follow\":true,\"live_hard\":true,");
+        expect(l.apply(j, &out).ok() && s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0, "a following set applies: " + out);
+        uintptr_t reloaded = s.w.cdo(s.bp_car);
+        uintptr_t car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+        for (int64_t t = 1000; t <= 1400; t += 100)
+            l.tick(t);
+        expect(s.w.get<uintptr_t>(s.cdo_car + 0x140) == 0, "the follow never writes the hard pointer into Default__CarActor");
+        expect(s.w.get<uintptr_t>(reloaded + 0x140) == s.a_car && s.w.get<uintptr_t>(car + 0x140) == s.a_car &&
+                   s.soft(reloaded) == CAR,
+               "a reloaded class default and a live car the collector traces get it");
+        l.restore(&out);
+        expect(s.w.get<uintptr_t>(reloaded + 0x140) == 0 && s.w.get<uintptr_t>(car + 0x140) == 0, "restore puts them back");
+    }
+    {
+        Scene s;
+        s.w.first_gc(s.w.get<int32_t>(s.cdo_car + ue::OBJ_INDEX) + 1);
+        Looks l = s.make();
+        std::string probe = "{\"writes\":[{\"class\":\"CarActor\",\"property\":\"CarDataAsset\"}]}";
+        expect(l.probe(probe, &out).ok() && has(out, "\"first_gc_index\":") && has(out, "\"gc_traced\":false") &&
+                   has(out, "\"gc_traced\":true") && s.w.writes == 0,
+               "the probe shows ObjFirstGCIndex and which holders the collector traces: " + out);
+    }
+}
+
 void failures_leave_stock()
 {
     Scene s;
@@ -1484,6 +1561,7 @@ int main()
     gate_session_and_failed_write();
     targets_select_the_writes();
     hard_pointers_are_checked();
+    unscanned_holders_get_no_hard_pointer();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

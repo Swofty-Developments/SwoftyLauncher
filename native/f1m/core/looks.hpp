@@ -29,7 +29,8 @@
 //
 // "follow": true keeps the set on (see FOLLOW_MS): live instances get the look too, soft paths always and object pointers
 // only with "live_hard": true, and only once an instance has been seen finished (loaded, initialised, not dying) on two
-// passes in a row. A following set restores itself when the career is unloaded (the game's event manager gone for
+// passes in a row. An object pointer is never written into a disregard-for-GC holder (see gc_blind) unless the set has
+// "unscanned_hard": true, the old path kept as a fallback. A following set restores itself when the career is unloaded (the game's event manager gone for
 // CAREER_GONE_MS in a row after it was seen). The destructor restores too, but the shipped core never destroys its Looks (Live
 // is a leaked singleton), so teardown does not restore; the restore command works as before.
 namespace f1m {
@@ -139,9 +140,14 @@ private:
     std::string census_text(const Census &c) const;
     std::string cutscene_readback(const Census &c, const std::vector<Write> &writes) const;
     bool in_session() const { return session_ && session_(); }
-    // A hard pointer is only written when its value is a live object in a valid slot, not garbage, with a class, and neither
-    // the holder nor the value sits in a garbage collection cluster.
+    // A hard pointer is only written when its value is a live object in a valid slot, not garbage, with a class, neither
+    // the holder nor the value sits in a garbage collection cluster, and the collector traces the holder (gc_blind).
     bool pointer_problem(uintptr_t holder, int32_t holder_index, uintptr_t value, std::string *why) const;
+    // The holder's slot is below ObjFirstGCIndex (or that does not read): the collector never reads the references a
+    // disregard-for-GC object holds, so a pointer written into it (Default__CarActor, Default__CutsceneCar) keeps nothing
+    // alive and dangles once the value's other holders are gone. Such a target gets no hard pointer: the game resolves
+    // the soft path of the set itself (ACarActor's setup loads CarDataAssetObject when CarDataAsset is null).
+    bool gc_blind(int32_t holder_index, std::string *why = nullptr) const;
     Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow, std::string *result);
     // One scan of the object array of a following set: gives every object of a written class that lacks the look the look
     // (a new target, with the stock value it held), writes again a target the game set back, logs what changed.
@@ -177,7 +183,7 @@ private:
     std::vector<Write> pending_writes_;
     int64_t check_ms_ = looks::CHECK_MS, last_pass_us_ = 0, pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
     size_t min_alive_ = 0;
-    bool gate_cars_ = false, pending_gate_ = false, follow_ = false, live_hard_ = false;
+    bool gate_cars_ = false, pending_gate_ = false, follow_ = false, live_hard_ = false, unscanned_hard_ = false;
     std::vector<Shape> shapes_;
     int64_t follow_ms_ = looks::FOLLOW_MS, last_follow_ms_ = 0, last_follow_log_ms_ = 0, last_follow_us_ = 0;
     size_t follow_added_ = 0, follow_rewritten_ = 0, follow_skipped_ = 0, follow_logged_ = 0, follow_last_logged_ = 0;

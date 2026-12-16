@@ -332,7 +332,26 @@ bool Looks::pointer_problem(uintptr_t holder, int32_t holder_index, uintptr_t va
         *why = "the holder of the pointer (" + r_.object_name(holder) + ") sits in a garbage collection cluster";
         return true;
     }
+    if (std::string blind; gc_blind(holder_index, &blind)) {
+        *why = "the holder of the pointer (" + r_.object_name(holder) + ") " + blind;
+        return true;
+    }
     return false;
+}
+
+bool Looks::gc_blind(int32_t holder_index, std::string *why) const
+{
+    if (unscanned_hard_)
+        return false;
+    auto first = r_.first_gc_index();
+    if (first && holder_index >= *first)
+        return false;
+    if (why)
+        *why = first ? "is in the disregard-for-GC pool (index " + std::to_string(holder_index) +
+                           ", the collector traces from " + std::to_string(*first) +
+                           "): it would keep nothing alive and the pointer would dangle"
+                     : "is in an object array whose first garbage-collected index does not read";
+    return true;
 }
 
 void Looks::note(const std::string &line) const
@@ -478,6 +497,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             return Status::failed("the look applied before could not be put back (" + failed.front() +
                                   "); nothing new is written");
     }
+    unscanned_hard_ = in["unscanned_hard"].as_bool();
 
     std::vector<uintptr_t> loaded(writes.size(), 0);
     std::string why;
@@ -561,6 +581,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             return Status::failed(writes[w].cls + " has no class default object in memory");
 
     swofty::json::Array stock_log;
+    size_t blind_skipped = 0;
     for (auto &t : targets) {
         if (!p_.read(t.address, t.stock, t.size))
             return Status::failed(t.cls + " does not read");
@@ -577,6 +598,13 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
                  ", index " + std::to_string(wi) + ", flags 0x" + hex(r_.object_flags(want)) + ", item flags 0x" +
                  hex(r_.item_flags(wi)) + ", cluster " + std::to_string(r_.item_cluster(wi)) + "), stock " +
                  (stock_obj ? r_.object_name(stock_obj) : std::string("(empty)")));
+            if (std::string blind; gc_blind(t.index, &blind)) {
+                note("hard pointer " + r_.object_name(t.object) + " (" + t.cls + ") " + w.property + " is not written: it " +
+                     blind + "; the game loads the set's soft path itself");
+                t.address = 0;
+                blind_skipped++;
+                continue;
+            }
             if (pointer_problem(t.object, t.index, want, &why))
                 return Status::failed(why + ": " + w.cls + "." + w.property + " on " + r_.object_name(t.object) +
                                       " is not written");
@@ -618,6 +646,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             stock_log.push_back(swofty::json::Value(std::move(e)));
         }
     }
+    targets.erase(std::remove_if(targets.begin(), targets.end(), [](const Target &t) { return !t.address; }), targets.end());
 
     for (const auto &t : targets)
         if (!(r_.object_flags(t.object) & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE)) || t.object != r_.object(t.index))
@@ -689,6 +718,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     o["cutscene_readback"] = readback;
     o["writes"] = static_cast<int64_t>(writes_.size());
     o["targets"] = static_cast<int64_t>(targets_.size());
+    o["gc_blind_skipped"] = static_cast<int64_t>(blind_skipped);
+    o["unscanned_hard"] = unscanned_hard_;
     o["restored_previous"] = restored_previous;
     o["stock_log"] = swofty::json::Value(std::move(stock_log));
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
@@ -760,10 +791,6 @@ void Looks::follow_pass(int64_t now_ms)
             }
         }
     }
-    std::vector<bool> ready(writes_.size(), false);
-    for (size_t w = 0; w < writes_.size(); w++)
-        ready[w] = follow_ready(w);
-
     std::map<uintptr_t, size_t> known;
     for (size_t i = 0; i < targets_.size(); i++)
         known[targets_[i].address] = i;
@@ -771,6 +798,9 @@ void Looks::follow_pass(int64_t now_ms)
     for (const auto &t : targets_)
         if (!like[t.write])
             like[t.write] = &t;
+    std::vector<bool> ready(writes_.size(), false);
+    for (size_t w = 0; w < writes_.size(); w++)
+        ready[w] = like[w] && follow_ready(w);
 
     struct Match {
         uint64_t mask = 0;
@@ -828,7 +858,7 @@ void Looks::follow_pass(int64_t now_ms)
             if (!(m.mask & (uint64_t(1) << w)) || !ready[w] || !like[w])
                 continue;
             const Shape &s = shapes_[w];
-            if (!def && s.hard && !live_hard_)
+            if ((!def && s.hard && !live_hard_) || (s.hard && gc_blind(i)))
                 continue;
             const Property &prop = m.props.at(w);
             uintptr_t at = obj + prop.offset;
@@ -1079,6 +1109,7 @@ Status Looks::probe(std::string_view json, std::string *result) const
     const auto *list = in["writes"].if_array();
     if (!in.is_object() || !list || list->empty() || list->size() > looks::MAX_WRITES)
         return Status::refused("probe takes {\"writes\": [{\"class\", \"property\", \"exact\"?}, ...]}");
+    const auto first_gc = r_.first_gc_index();
     swofty::json::Array out;
     for (const auto &w : *list) {
         std::string cls(w["class"].as_string()), property(w["property"].as_string());
@@ -1121,6 +1152,7 @@ Status Looks::probe(std::string_view json, std::string *result) const
                 o["serial"] = static_cast<int64_t>(r_.item_serial(i));
                 o["index"] = static_cast<int64_t>(i);
                 o["cluster"] = static_cast<int64_t>(r_.item_cluster(i));
+                o["gc_traced"] = first_gc && i >= *first_gc;
                 if (found) {
                     uint8_t v[looks::TARGET_MAX] = {};
                     if (found->type == "ObjectProperty" && p_.read(obj + found->offset, v, 8)) {
@@ -1154,6 +1186,7 @@ Status Looks::probe(std::string_view json, std::string *result) const
         out.push_back(swofty::json::Value(std::move(e)));
     }
     swofty::json::Object o;
+    o["first_gc_index"] = first_gc ? static_cast<int64_t>(*first_gc) : int64_t(-1);
     o["probe"] = swofty::json::Value(std::move(out));
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
     return Status::good();
