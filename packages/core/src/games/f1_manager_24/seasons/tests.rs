@@ -2329,3 +2329,17 @@ fn testing_alignment_collapses_a_kind_on_two_days_and_leaves_others() {
         ]
     );
 }
+
+#[test]
+fn a_2024_base_shifted_to_2026_keeps_one_row_when_two_days_meet() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE} INSERT INTO Seasons_Deadlines VALUES (2024, 13, 45323), (2024, 13, 45326), (2024, 16, 45385);"
+    ))
+    .unwrap();
+    super::shift::deadlines(&conn, 2026, dates::delta(2024, 2026), -2).unwrap();
+    let rows = deadline_rows(&conn);
+    assert_eq!(rows.iter().filter(|r| r.1 == 13).count(), 1);
+    assert_eq!(rows.iter().filter(|r| r.1 == 16).count(), 1);
+    assert!(rows.iter().all(|r| r.0 == 2026));
+}
