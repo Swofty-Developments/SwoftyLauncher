@@ -700,12 +700,16 @@ bool Looks::follow_ready(size_t w)
     Shape &s = shapes_[w];
     if (!s.hard)
         return true;
-    if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class))
+    if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class) && !dying(s.loaded, s.loaded_index))
         return true;
     std::string why;
     uintptr_t again = load(writes_[w].asset, &why);
     if (!again) {
         note("follow: " + writes_[w].asset + " is not loadable (" + why + ")");
+        return false;
+    }
+    if (dying(again, r_.index_of(again))) {
+        note("follow: " + writes_[w].asset + " came back garbage or unreachable; nothing is written with it this pass");
         return false;
     }
     s.loaded = again;
@@ -838,6 +842,14 @@ void Looks::follow_pass(int64_t now_ms)
                 if (t.object == obj && t.serial == r_.item_serial(i)) {
                     if (have)
                         continue;
+                    std::string why;
+                    if (s.hard && pointer_problem(obj, i, s.loaded, &why)) {
+                        skipped++;
+                        if (follow_skipped_++ < 8)
+                            note("follow: " + r_.object_name(obj) + " (" + t.cls + ") " + writes_[w].property +
+                                 " not written again: " + why);
+                        continue;
+                    }
                     if (p_.write(at, s.look, s.size)) {
                         rewrote++;
                         follow_rewritten_++;
@@ -938,7 +950,7 @@ bool Looks::stock_bytes(const Target &t, uint8_t *out, std::map<std::string, uin
     if (!t.stock_obj)
         return true;
     uintptr_t obj = t.stock_obj;
-    if (!alive(obj, t.stock_index, t.stock_serial, t.stock_name, t.stock_class)) {
+    if (!alive(obj, t.stock_index, t.stock_serial, t.stock_name, t.stock_class) || dying(obj, t.stock_index)) {
         auto it = reloaded.find(t.stock_path);
         if (it == reloaded.end()) {
             std::string load_why;

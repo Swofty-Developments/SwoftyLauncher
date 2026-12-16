@@ -1424,6 +1424,31 @@ void follow_pauses_trusts_and_holds_after_a_hitch()
     expect(st.ok() && trusted == 2, "a restore that put everything back trusts the set");
 }
 
+void follow_never_writes_a_condemned_pointer()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    std::string out;
+    std::string j = gated_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok() && s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat, "a following set applies: " + out);
+    for (uint32_t bit : {21u, 28u, 29u}) {
+        s.w.item_flags(s.a_mat, 1u << bit);
+        uintptr_t reloaded = s.w.cdo(s.controller_bp);
+        s.w.set<uintptr_t>(reloaded + 0x100, s.stock_mat);
+        s.w.set<uintptr_t>(s.cdo_ctrl + 0x100, s.stock_mat);
+        l.tick(1000 + bit * 1000);
+        l.tick(1200 + bit * 1000);
+        expect(s.w.get<uintptr_t>(reloaded + 0x100) != s.a_mat && s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) != s.a_mat,
+               "an asset the collector has condemned (bit " + std::to_string(bit) +
+                   ") is written to neither a new class default nor one the game set back");
+        s.w.item_flags(s.a_mat, 0);
+        l.tick(1400 + bit * 1000);
+        expect(s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat, "and the writes resume once it is sound again");
+    }
+}
+
 int main()
 {
     writes_and_restore();
@@ -1452,6 +1477,7 @@ int main()
     follow_restores_with_the_career();
     follow_leaves_live_hard_pointers();
     follow_pauses_trusts_and_holds_after_a_hitch();
+    follow_never_writes_a_condemned_pointer();
     gate_refuses_other_cars();
     gate_dying_and_counts();
     gate_default_unchanged_and_refusals();
