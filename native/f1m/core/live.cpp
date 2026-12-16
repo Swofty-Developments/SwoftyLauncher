@@ -1296,7 +1296,14 @@ Looks *Live::looks()
         looks_->set_setup_hooks(car_da_hooked_, car_setup_hooked_, tryload_);
         looks_->set_env(looks_env_);
         looks_->on_session([this] { return session_running(); });
-        looks_->on_career([this] { return event_manager() != 0; });
+        looks_->on_career([this] {
+            if (state_on_) {
+                std::lock_guard<std::mutex> lock(m_);
+                if (state_.screen == Screen::main_menu)
+                    return false;
+            }
+            return event_manager() != 0;
+        });
         if (looks_guard_) {
             looks_->on_pause([this] { return looks_guard_->reason(); });
             looks_->on_applied([this] { looks_guard_->applied(); });
