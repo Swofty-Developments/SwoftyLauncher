@@ -492,6 +492,8 @@ SCRIPTS = [
     Script('hud_dial_template', 'HUD dial template host test', ['bash', 'templates/hud-dial/native/test/run_test.sh']),
     Script('f1m_guard_wine', 'F1 Manager 2024 track.guard Wine test (the exception handler on a guarded load)',
            ['bash', 'native/test/run_f1m_guard_wine_test.sh'], wine=True),
+    Script('f1m_carrier_wine', 'F1 Manager 2024 loader stand-in for KeplerAPI.dll Wine test (forwarding, one loader when both proxies are there)',
+           ['bash', 'native/test/run_f1m_carrier_wine_test.sh'], wine=True),
     Script('guard', 'Handler guard Wine test', ['bash', 'native/test/run_guard_test.sh'], wine=True),
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),
