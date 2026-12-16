@@ -134,10 +134,10 @@ pub fn load_in_background(data: &Path, token: &str) {
 
 /// Settles a room session that ended while the launcher wasn't watching, once the game is closed: the player's own
 /// addons come back on ([`play_own`]), and the room's career goes into its slot and the player's own autosave comes
-/// back, loading the module with the signed-in token first when it isn't loaded yet.
+/// back, loading the module with the signed-in token first when it isn't loaded yet and a room journal is on disk.
 pub fn settle(root: &Path) -> Vec<String> {
     let mut lines = play_own(root, false, crate::catalog::now_secs());
-    let Some(client) = loaded().or_else(|| load_for_settle(root)) else {
+    let Some(client) = module_for_settle(root, loaded(), || load_for_settle(root)) else {
         return lines;
     };
     let Some(saves) = super::saves::folder() else {
@@ -154,7 +154,23 @@ fn settle_token(session: Option<&crate::online::server::sign_in::Session>) -> Op
         .map(|s| s.token.clone())
 }
 
-/// Loads the module for a settle that finds it not loaded yet (a launcher that restarted after a room session).
+/// The room journal the module keeps under the data folder while a room session is open: a settle has nothing to do
+/// without it.
+const SOLO_JOURNAL: [&str; 4] = ["games", "f1_manager_24", "mp", "solo.json"];
+
+fn solo_journal(root: &Path) -> PathBuf {
+    SOLO_JOURNAL
+        .iter()
+        .fold(root.to_path_buf(), |p, part| p.join(part))
+}
+
+/// The module a settle works with: the one loaded, else `load`ed only when a room journal is on disk (a launcher that
+/// restarted after a room session), so a player who never used a room downloads and loads nothing here.
+fn module_for_settle<C>(root: &Path, loaded: Option<C>, load: impl FnOnce() -> Option<C>) -> Option<C> {
+    loaded.or_else(|| solo_journal(root).is_file().then(load).flatten())
+}
+
+/// Loads the module with the signed-in account's token.
 fn load_for_settle(root: &Path) -> Option<Arc<Client>> {
     let token = settle_token(crate::online::server::sign_in::load(root).as_ref())?;
     load(root, &token).ok()
