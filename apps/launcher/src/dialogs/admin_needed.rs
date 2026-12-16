@@ -92,11 +92,9 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         app_log::note(&format!(
-            "[play] stopped: F1 25's folder needs administrator rights ({}); asked to restart as administrator{}",
+            "[play] stopped: F1 25's folder needs administrator rights ({}); asked to restart as administrator, then open {}",
             install.dir.display(),
-            open.as_deref()
-                .map(|p| format!(", then open {p}"))
-                .unwrap_or_default()
+            open.as_deref().unwrap_or("the start page")
         ));
         let windows = cfg!(windows);
         let text = text(&install.dir, install.source, windows);
@@ -137,10 +135,8 @@ fn not_restarted(text: String, window: &mut Window, cx: &mut App) {
 /// running a few seconds later. One that closes before then is reported.
 pub(crate) fn restart_elevated(open: Option<String>, window: &mut Window, cx: &mut App) {
     app_log::note(&format!(
-        "restart as administrator: asking Windows{}",
-        open.as_deref()
-            .map(|p| format!(" (the new copy opens {p})"))
-            .unwrap_or_default()
+        "restart as administrator: asking Windows; the new copy opens {}",
+        open.as_deref().unwrap_or("the start page")
     ));
     let started = cx.background_executor().spawn(async move {
         std::thread::spawn(move || compat::relaunch_elevated(open.as_deref()))
