@@ -707,6 +707,9 @@ pub fn build(
         false => Vec::new(),
     };
     let (placed, lines, warnings) = paks::placed(&on, dir, &rewritten);
+    let (overlapping, overlap_warnings) = paks::overlaps(&on);
+    built.conflicts.extend(overlapping);
+    built.warnings.extend(overlap_warnings);
     built.files.extend(placed);
     built.lines.extend(lines);
     built.warnings.extend(warnings);
