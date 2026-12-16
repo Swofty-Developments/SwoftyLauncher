@@ -120,7 +120,7 @@ fn notice(skip: Skip, windows: bool) -> Option<Notification> {
         .autohide(false)
         .action(
             tr("Restart as administrator"),
-            crate::dialogs::admin_needed::restart_elevated,
+            |window, cx| crate::dialogs::admin_needed::restart_elevated(None, window, cx),
         ),
     )
 }
