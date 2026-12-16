@@ -158,26 +158,29 @@ impl Game {
 }
 
 /// The stand-ins the build makes and the log line for those it leaves out: when `own_ids_off` says the game can't have
-/// ids of its own, no stand-in can be armed either.
+/// ids of its own, no stand-in past the game's stock ids can be armed, while the ones the game's enum already names
+/// (`COUNT`, Paul Ricard, Sochi) only need data entries and stay.
 pub fn standins_to_build(
     standins: &[apply::StandIn],
     own_ids_off: Option<&str>,
 ) -> (Vec<apply::StandIn>, Option<String>) {
-    match own_ids_off {
-        Some(why) if !standins.is_empty() => (
-            Vec::new(),
-            Some(format!(
-                "stand-ins left out, not available on this game build: {}: {why}",
-                standins
-                    .iter()
-                    .map(|s| format!("{} (id {})", s.name, s.id))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
-        ),
-        Some(_) => (Vec::new(), None),
-        None => (standins.to_vec(), None),
-    }
+    let Some(why) = own_ids_off else {
+        return (standins.to_vec(), None);
+    };
+    let (own, kept): (Vec<_>, Vec<_>) = standins
+        .iter()
+        .cloned()
+        .partition(|s| s.id > super::tracks::MAX_ID);
+    let line = (!own.is_empty()).then(|| {
+        format!(
+            "stand-ins left out, not available on this game build: {}: {why}",
+            own.iter()
+                .map(|s| format!("{} (id {})", s.name, s.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    });
+    (kept, line)
 }
 
 /// What the launcher brings to a build: the std lib's folder, the registries' schemas and the appliers of the
