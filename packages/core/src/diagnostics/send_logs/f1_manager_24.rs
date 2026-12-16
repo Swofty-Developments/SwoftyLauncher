@@ -240,6 +240,20 @@ impl F1Manager24 {
             }
             None => at(&mut out, "Sessions", "none: never started from the launcher"),
         }
+        if let Some(newest) = self.sessions.first() {
+            let layer = match (
+                newest.join("native.log").is_file(),
+                game::native::looks_paused(newest),
+            ) {
+                (_, Some(paused)) => paused,
+                (true, None) => "loaded (native.log)".to_owned(),
+                (false, None) => {
+                    "no native.log in the newest session (see native/win64-listing.txt, modules.log)"
+                        .to_owned()
+                }
+            };
+            at(&mut out, "Native layer", &layer);
+        }
         let found = self
             .game_dir()
             .map(|d| game::conflicts::find(&d))
@@ -432,6 +446,13 @@ impl Collector {
                 &log,
                 None,
                 NATIVE_LOG_CAP,
+            );
+        }
+        if let Some(dir) = f1m.game_dir() {
+            self.push(
+                format!("{DIR}/native/win64-listing.txt"),
+                game::native::win64_listing(&dir).into_bytes(),
+                None,
             );
         }
         if let Some(crash) = f1m.newest_crash() {

@@ -409,6 +409,146 @@ pub fn exe_sha256(cache_dir: &Path, exe: &Path) -> Result<String> {
     Ok(sha256)
 }
 
+/// A session that ran this many seconds with the native files in the copy but no `native.log` is named.
+pub const NOT_LOADED_AFTER: i64 = 20;
+
+const NATIVE_LOG: &str = "native.log";
+const LOADER_LOG: &str = "loader.log";
+
+/// Why Swofty Std native did not load, for a session of `ran` seconds that started with the native files in the
+/// copy: the core writes `native.log` in the session folder as it starts, the loader writes `loader.log` in the game's
+/// `Saved/Swofty` when the game loads it. None while the session is young or the core wrote its log.
+pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
+    if ran < NOT_LOADED_AFTER || session.join(NATIVE_LOG).is_file() {
+        return None;
+    }
+    let win64 = win64_dir(game_dir);
+    let loader = win64.join(LOADER).is_file();
+    let core = native_dir(game_dir).join(CORE).is_file();
+    let loader_ran = super::saved_dir(game_dir)
+        .map(|d| d.join("Swofty").join(LOADER_LOG))
+        .and_then(|l| std::fs::metadata(l).ok()?.modified().ok()?.elapsed().ok())
+        .is_some_and(|age| age.as_secs() as i64 <= ran + 60);
+    let control = smart_app_control_line()
+        .map(|l| format!(" {l}"))
+        .unwrap_or_default();
+    let system_proxy = std::fs::read_to_string(session.join(super::modules::FILE))
+        .is_ok_and(|m| m.contains("version.dll:") && m.contains(super::modules::SYSTEM_PROXY));
+    if system_proxy {
+        return Some(format!(
+            "SWOFTY native layer did not load: Windows loaded the system version.dll instead of the one in the game's \
+             Win64 folder; likely cause: Exploit Protection, a signature mitigation or KnownDLLs.{control} \
+             modules.log in Send Logs lists what Windows has set."
+        ));
+    }
+    let why = match (loader, core, loader_ran) {
+        (false, _, _) | (_, false, _) => {
+            "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
+        }
+        (true, true, false) => {
+            "the game never started its loader: another version.dll in the game's Win64 folder, or an antivirus \
+             block on version.dll"
+        }
+        (true, true, true) => {
+            "the loader started but the core (swofty_std.dll) did not load: an antivirus block"
+        }
+    };
+    Some(format!(
+        "SWOFTY native layer did not load (antivirus block? another version.dll in Win64?): {why}. Send Logs lists \
+         the game's Win64 folder.{control}"
+    ))
+}
+
+/// The core's own line for a pause of the car looks: they were paused because the last session ended within seconds of
+/// a car look apply, so the cars keep the stock look.
+const LOOKS_PAUSED: &str = "career.looks: paused:";
+
+/// What the session's `native.log` says about the car looks being paused, for the player and for Send Logs: the
+/// pause is a guess from a crash, so it says so and how to try again.
+pub fn looks_paused(session: &Path) -> Option<String> {
+    let log = std::fs::read_to_string(session.join(NATIVE_LOG)).ok()?;
+    let line = log.lines().find(|l| l.contains(LOOKS_PAUSED))?;
+    let why = line.split_once(LOOKS_PAUSED)?.1.trim();
+    Some(format!(
+        "Car looks are paused this session after a crash close to the last car look change, so the cars are stock \
+         ({why}). Close the game and press Play again: they come back by themselves."
+    ))
+}
+
+const CODE_INTEGRITY_POLICY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
+const SMART_APP_CONTROL: &str = "VerifiedAndReputablePolicyState";
+
+/// Windows 11's Smart App Control state: 0 off, 1 on, 2 evaluation. None where the value is not there.
+pub fn smart_app_control() -> Option<u32> {
+    crate::platform::registry::read(CODE_INTEGRITY_POLICY, Default::default())?.dword(SMART_APP_CONTROL)
+}
+
+/// What Smart App Control being on or evaluating could do to the loader, as a line to show or log; None when it is
+/// off or not there. It is a candidate only: the player confirms the cause.
+pub fn smart_app_control_line() -> Option<String> {
+    let state = smart_app_control().filter(|s| matches!(s, 1 | 2))?;
+    Some(format!(
+        "Windows Smart App Control is {} and blocks files it does not know, which could stop the game loading \
+         Swofty's version.dll.",
+        if state == 1 { "on" } else { "in evaluation" }
+    ))
+}
+
+/// The game's Win64 folder and the core's folder as Send Logs lists them: each name with its size, and `web` when
+/// Windows marks the file as downloaded from the web (a Mark of the Web an antivirus or SmartScreen can act on).
+pub fn win64_listing(game_dir: &Path) -> String {
+    let mut out = String::new();
+    out.push_str(&format!(
+        "Smart App Control state: {}\n",
+        smart_app_control().map_or("not present".to_owned(), |s| s.to_string())
+    ));
+    let loader_log = super::saved_dir(game_dir).map(|d| d.join("Swofty").join(LOADER_LOG));
+    out.push_str(&format!(
+        "loader.log: {}\n",
+        match loader_log.as_deref().map(std::fs::metadata) {
+            Some(Ok(m)) => format!("{} bytes", m.len()),
+            _ => "none".to_owned(),
+        }
+    ));
+    for dir in [win64_dir(game_dir), native_dir(game_dir)] {
+        out.push_str(&format!("{}\n", dir.display()));
+        let mut entries: Vec<_> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        entries.sort();
+        if entries.is_empty() {
+            out.push_str("  (empty or missing)\n");
+        }
+        for path in entries {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if path.is_dir() {
+                out.push_str(&format!("  {name}/\n"));
+                continue;
+            }
+            let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+            let web = if cfg!(windows) && web_marked(&path) {
+                " web"
+            } else {
+                ""
+            };
+            out.push_str(&format!("  {name} {size}{web}\n"));
+        }
+    }
+    out
+}
+
+fn web_marked(path: &Path) -> bool {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    std::fs::metadata(stream).is_ok()
+}
+
 /// The community multiplayer mod in the copy, when it is there.
 pub fn conflict(game_dir: &Path) -> Option<PathBuf> {
     Some(under(&win64_dir(game_dir), COMMUNITY_MOD)).filter(|d| d.is_dir())
@@ -883,4 +1023,84 @@ pub fn with_override(options: &str) -> String {
 /// Whether Steam launch options have Wine load the game folder's `version.dll`.
 pub fn has_override(options: &str) -> bool {
     with_override(options) == options
+}
+
+#[cfg(test)]
+mod not_loaded_tests {
+    #[test]
+    fn a_system_proxy_in_the_modules_log_names_exploit_protection() {
+        let dir = game("proxy");
+        let session = dir.join("session");
+        std::fs::write(
+            session.join(super::super::modules::FILE),
+            "version.dll: C:\\Windows\\System32\\version.dll (the system's)\n",
+        )
+        .unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(
+            text.contains("system version.dll") && text.contains("KnownDLLs"),
+            "{text}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_pause_in_the_core_log_is_named_for_the_player() {
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-paused-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(super::looks_paused(&dir).is_none());
+        std::fs::write(
+            dir.join("native.log"),
+            "x\ncareer.looks: paused: the last session ended within 90 s of a car look apply (strike 1)\n",
+        )
+        .unwrap();
+        let text = super::looks_paused(&dir).unwrap();
+        assert!(
+            text.contains("strike 1") && text.contains("press Play again"),
+            "{text}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    use super::*;
+
+    fn game(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-not-loaded-{tag}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(native_dir(&dir)).unwrap();
+        std::fs::create_dir_all(dir.join("session")).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_young_session_or_one_with_a_core_log_is_not_named() {
+        let dir = game("young");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"x").unwrap();
+        std::fs::write(native_dir(&dir).join(CORE), b"x").unwrap();
+        assert!(not_loaded(&dir, &dir.join("session"), NOT_LOADED_AFTER - 1).is_none());
+        assert!(not_loaded(&dir, &dir.join("session"), 300).is_some());
+        std::fs::write(dir.join("session").join(NATIVE_LOG), b"x").unwrap();
+        assert!(not_loaded(&dir, &dir.join("session"), 300).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_missing_file_is_named_as_a_quarantine() {
+        let dir = game("missing");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"x").unwrap();
+        let text = not_loaded(&dir, &dir.join("session"), 300).unwrap();
+        assert!(text.starts_with("SWOFTY native layer did not load"));
+        assert!(text.contains("quarantine"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_listing_has_names_and_sizes() {
+        let dir = game("list");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"abcd").unwrap();
+        let text = win64_listing(&dir);
+        assert!(text.contains("version.dll 4"));
+        assert!(text.contains("(empty or missing)"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

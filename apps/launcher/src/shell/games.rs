@@ -269,6 +269,23 @@ impl Side {
         let run = self.run.as_mut()?;
         let status = run.started.exited()?;
         let run = self.run.take()?;
+        if self.game() == GameId::F1Manager24
+            && let Some(paused) =
+                swofty_core::games::f1_manager_24::native::looks_paused(&run.started.session)
+        {
+            crate::app::app_log::note(&format!("games: {paused}"));
+            self.notice = Some(paused);
+        }
+        if self.game() == GameId::F1Manager24 && !run.started.placed.is_empty() {
+            let ran = (crate::services::game::now_secs() as u64).saturating_sub(run.at) as i64;
+            let copy = self.copy().map(|c| c.dir.clone());
+            if let Some(why) = copy.and_then(|dir| {
+                swofty_core::games::f1_manager_24::native::not_loaded(&dir, &run.started.session, ran)
+            }) {
+                crate::app::app_log::note(&format!("games: {why}"));
+                self.notice = Some(why);
+            }
+        }
         run.started.finish();
         if let Some(report) = run.usage {
             let end = status.session_end(self.def.info.name, run.stopping);

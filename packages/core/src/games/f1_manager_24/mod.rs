@@ -13,6 +13,7 @@ pub mod conflicts;
 pub mod elements;
 pub mod home;
 pub mod manifest;
+pub mod modules;
 pub mod movies;
 pub mod multiplayer;
 pub mod native;
