@@ -2193,3 +2193,138 @@ fn repair_unsticks_a_save_already_on_the_first() {
         .unwrap();
     assert_eq!(on_today, 0);
 }
+
+#[test]
+fn deadlines_that_shift_onto_one_day_keep_a_single_row() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, UNIQUE (SeasonID, DeadlineType, Day));
+         INSERT INTO Seasons_Deadlines VALUES (2024, 13, 45292), (2024, 13, 45294), (2024, 4, 45292), (2024, 16, 45385), (2024, 16, 45383);",
+    )
+    .unwrap();
+    let delta = dates::delta(2024, 2020);
+    super::shift::deadlines(&conn, 2020, delta, 4).unwrap();
+    let q = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 13"),
+        1
+    );
+    assert_eq!(
+        q("SELECT Day FROM Seasons_Deadlines WHERE DeadlineType = 13"),
+        dates::serial(2020, 1, 1)
+    );
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 4"),
+        1
+    );
+    assert!(q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16") >= 1);
+}
+
+#[test]
+fn testing_deadlines_collapse_a_kind_held_on_two_days() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Seasons_PreSeasonTesting (PeriodID INTEGER, WeeksBeforeFirstRace INTEGER, FirstDayOfWeek INTEGER, Length INTEGER);
+         CREATE TABLE Races (SeasonID INTEGER, Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, UNIQUE (SeasonID, DeadlineType, Day));
+         INSERT INTO Seasons_PreSeasonTesting VALUES (1, 1, 3, 3);
+         INSERT INTO Races VALUES (2020, 44017);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 11, 43900), (2020, 11, 43901), (2020, 12, 43902), (2020, 15, 43902), (2020, 3, 43927);",
+    )
+    .unwrap();
+    super::shift::testing_deadlines(&conn, 2020, dates::week_1_monday(2020)).unwrap();
+    let q = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 11"),
+        1
+    );
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 3 AND Day = 43927"),
+        1
+    );
+}
+
+#[test]
+fn repair_does_not_collide_with_an_engagement_start_two_days_on() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, UNIQUE (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES (43921);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 16, 43924);",
+    )
+    .unwrap();
+    super::shift::repair_engagement(&conn).unwrap();
+    let n: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = 43924",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+fn deadline_rows(conn: &Connection) -> Vec<(i64, i64, i64)> {
+    let mut st = conn
+        .prepare(
+            "SELECT SeasonID, DeadlineType, Day FROM Seasons_Deadlines ORDER BY SeasonID, DeadlineType, Day",
+        )
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+const DEADLINES_TABLE: &str = "CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));";
+
+#[test]
+fn a_2024_base_that_collapses_two_type_13_rows_keeps_the_rest() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE} INSERT INTO Seasons_Deadlines VALUES (2024, 13, 45292), (2024, 13, 45294), (2024, 13, 45295), (2024, 14, 45292);"
+    ))
+    .unwrap();
+    super::shift::deadlines(&conn, 2020, 1463, 4).unwrap();
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![(2020, 13, 43831), (2020, 13, 43832), (2020, 14, 43831)]
+    );
+}
+
+#[test]
+fn a_2026_base_that_collapses_two_type_13_rows_keeps_one() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE} INSERT INTO Seasons_Deadlines VALUES (2026, 13, 46053), (2026, 13, 46054);"
+    ))
+    .unwrap();
+    super::shift::deadlines(&conn, 2020, 2191, 6).unwrap();
+    assert_eq!(deadline_rows(&conn), vec![(2020, 13, 43862)]);
+}
+
+#[test]
+fn testing_alignment_collapses_a_kind_on_two_days_and_leaves_others() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE}
+         CREATE TABLE Seasons_PreSeasonTesting (PeriodID INTEGER, WeeksBeforeFirstRace INTEGER, FirstDayOfWeek INTEGER, Length INTEGER);
+         CREATE TABLE Races (SeasonID INTEGER, Day INTEGER);
+         INSERT INTO Seasons_PreSeasonTesting VALUES (1, 1, 2, 3);
+         INSERT INTO Races VALUES (2020, 43865);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 11, 43850), (2020, 11, 43851), (2020, 12, 43852), (2020, 15, 43852), (2020, 13, 43851), (2019, 11, 43484);"
+    ))
+    .unwrap();
+    super::shift::testing_deadlines(&conn, 2020, 43829).unwrap();
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![
+            (2019, 11, 43484),
+            (2020, 11, 43859),
+            (2020, 12, 43861),
+            (2020, 13, 43851),
+            (2020, 15, 43861)
+        ]
+    );
+}
