@@ -33,12 +33,20 @@ impl Shell {
             .icon(IconName::Plus)
             .label(tr("Install addon…"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                let (file, folder) = (shell.clone(), shell.clone());
+                let (file, folder, paks) = (shell.clone(), shell.clone(), shell.clone());
                 menu.item(
                     PopupMenuItem::new(tr("Choose a file…"))
                         .icon(IconName::File)
                         .on_click(move |_, window, cx| {
                             file.update(cx, |s, cx| s.pick_side_addons(false, window, cx))
+                                .ok();
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(tr("Import pak files…"))
+                        .icon(IconName::Upload)
+                        .on_click(move |_, window, cx| {
+                            paks.update(cx, |s, cx| s.pick_side_addons(false, window, cx))
                                 .ok();
                         }),
                 )
@@ -669,7 +677,16 @@ pub(crate) fn conflict_lines(
                     .join(", ")
             };
             let picked = (c.by == Won::Pick).then(|| (tr("Undo pick"), None));
+            let pak = c.registry == "pak";
             let (text, button) = match (lost, track) {
+                (true, false) if pak => (
+                    trf!(
+                        "Its {thing} are also in {winner}, which is lower in the Library and wins them. Move it below to use this one's",
+                        thing = thing,
+                        winner = name_of(&c.winner)
+                    ),
+                    None,
+                ),
                 (true, true) => (
                     trf!(
                         "Not in the game: {winner} takes the {thing} too. Turn one of them off",
@@ -735,6 +752,7 @@ fn conflict_thing(c: &Conflict) -> String {
         "ui.element" => swofty_core::games::f1_manager_24::elements::title(&c.target)
             .map(lower_first)
             .unwrap_or_else(|| trf!("{element} element", element = words)),
+        "pak" => c.target.clone(),
         "ui.file" => trf!(
             "screen file {file}",
             file = c.target.rsplit('/').next().unwrap_or(&c.target)
@@ -768,6 +786,7 @@ fn not_ready_text(why: &NotReady) -> String {
             "Not ready: it replaces {track} in every career, the ones you have too",
             track = title(&words(slot))
         ),
+        NotReady::Pak(why) => trf!("Not ready: {why}", why = why),
         NotReady::NewTrackId(id) => trf!(
             "Not ready: its track has the id {id} of its own, which this launcher can't add to the game yet",
             id = id

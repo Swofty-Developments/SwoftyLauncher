@@ -15,6 +15,7 @@ pub mod manifest;
 pub mod movies;
 pub mod multiplayer;
 pub mod native;
+pub mod pak_import;
 pub mod play;
 pub mod saves;
 pub mod seasons;
