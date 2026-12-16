@@ -425,6 +425,74 @@ fn a_file_in_mods_the_launcher_did_not_place_is_never_replaced_and_one_the_playe
 }
 
 #[test]
+fn a_placed_file_the_player_changed_stays_recorded_until_it_is_moved_out() {
+    let t = Tree::new("changed-kept");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let both = vec![
+        wanted(&t, "zzzz_swofty_P.pak", b"pak one"),
+        wanted(&t, "zzzz_swofty_P.utoc", b"toc one"),
+    ];
+    applied::apply(&store, &game, &mods, &both, "a").unwrap();
+    std::fs::write(mods.join("zzzz_swofty_P.utoc"), b"the player's").unwrap();
+
+    let only_pak = vec![wanted(&t, "zzzz_swofty_P.pak", b"pak one")];
+    let lines = applied::apply(&store, &game, &mods, &only_pak, "b").unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("left") && l.contains("utoc") && l.contains("changed since")),
+        "{lines:?}"
+    );
+    assert_eq!(
+        std::fs::read(mods.join("zzzz_swofty_P.utoc")).unwrap(),
+        b"the player's"
+    );
+    let record = applied::Applied::read(&store).unwrap();
+    assert!(
+        record.files.iter().any(|f| f.name == "zzzz_swofty_P.utoc"),
+        "{record:?}"
+    );
+
+    let e = applied::apply(&store, &game, &mods, &both, "c")
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("isn't a file the launcher placed"), "{e}");
+
+    let lines = applied::restore(&store, "c").unwrap();
+    assert!(lines.iter().any(|l| l.contains("changed since")), "{lines:?}");
+    assert!(!mods.join("zzzz_swofty_P.pak").exists());
+    assert_eq!(
+        std::fs::read(mods.join("zzzz_swofty_P.utoc")).unwrap(),
+        b"the player's"
+    );
+    let record = applied::Applied::read(&store).unwrap();
+    assert!(
+        record.files.iter().any(|f| f.name == "zzzz_swofty_P.utoc"),
+        "{record:?}"
+    );
+}
+
+#[test]
+fn an_older_copy_of_ours_on_disk_is_replaced_by_the_next_apply_and_not_called_foreign() {
+    let t = Tree::new("older-ours");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let pak = |bytes: &[u8]| vec![wanted(&t, "zzzz_swofty_P.pak", bytes)];
+    applied::apply(&store, &game, &mods, &pak(b"pak one"), "a").unwrap();
+    applied::apply(&store, &game, &mods, &pak(b"pak two"), "b").unwrap();
+    std::fs::write(mods.join("zzzz_swofty_P.pak"), b"pak one").unwrap();
+
+    let foreign = applied::foreign(&store, &game, &mods, &pak(b"pak two")).unwrap();
+    assert!(foreign.is_empty(), "{foreign:?}");
+    let lines = applied::apply(&store, &game, &mods, &pak(b"pak two"), "c").unwrap();
+    assert!(lines.iter().any(|l| l.starts_with("replaced")), "{lines:?}");
+    assert_eq!(std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(), b"pak two");
+}
+
+#[test]
 fn an_apply_cut_short_is_settled_and_finished_by_the_next_one() {
     let t = Tree::new("settle");
     let store = addons::Store::new(&t.0.join("data"));
@@ -506,6 +574,7 @@ fn the_players_own_paks_are_listed_apart_from_the_games_and_the_launchers() {
             sha256: "ab".into(),
         }],
         inputs: String::new(),
+        past: Vec::new(),
     };
     assert_eq!(
         applied::players_paks(&game, Some(&ours)),
@@ -1212,6 +1281,7 @@ fn the_players_own_paks_in_the_saved_folder_are_listed_too() {
             sha256: "ab".into(),
         }],
         inputs: String::new(),
+        past: Vec::new(),
     };
     assert_eq!(
         applied::players_paks(&game, Some(&ours)),
