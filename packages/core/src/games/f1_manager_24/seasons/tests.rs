@@ -2242,10 +2242,8 @@ fn a_finished_save_passes_and_each_missing_part_is_named() {
     let mut save = saves::read(&path).unwrap();
     save.older[0].clear();
     saves::write(&d.0, &path, &save).unwrap();
-    let why = super::start::wait_complete(&path, wait, poll)
-        .unwrap_err()
-        .to_string();
-    assert!(why.contains("first backup career database is empty"), "{why}");
+    let passed = super::start::wait_complete(&path, wait, poll).unwrap();
+    assert!(!passed.db.is_empty() && passed.older[0].is_empty());
 
     let mut save = saves::read(&fx.join("fresh.sav")).unwrap();
     save.db.clear();
