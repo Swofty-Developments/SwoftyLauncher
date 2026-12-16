@@ -649,6 +649,7 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
         ))
         .and_then(|mut s| s.query_map([today], |r| r.get(0))?.collect())
         .map_err(sql)?;
+    let on_start_day = stuck.contains(&today);
     let mut moved = 0;
     for day in stuck.into_iter().filter(|d| dates::anchored(*d)) {
         let target = day + 2;
@@ -671,7 +672,23 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
             )
             .map_err(sql)?;
     }
+    moved += lock_player_engagement(conn, today, on_start_day)?;
     Ok(moved)
+}
+
+fn lock_player_engagement(conn: &Connection, today: i64, on_start_day: bool) -> Result<usize> {
+    if !exists(conn, "main", "Sponsorship_EngagementActivities_Locks")? || !exists(conn, "main", "Player")? {
+        return Ok(0);
+    }
+    conn.execute(
+        &format!(
+            "INSERT INTO main.Sponsorship_EngagementActivities_Locks (TeamID) \
+             SELECT TeamID FROM main.Player WHERE (?2 OR ?1 IN (SELECT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START})) \
+             AND TeamID NOT IN (SELECT TeamID FROM main.Sponsorship_EngagementActivities_Locks)"
+        ),
+        rusqlite::params![today, on_start_day],
+    )
+    .map_err(sql)
 }
 
 pub fn repair_feeder(conn: &Connection) -> Result<usize> {

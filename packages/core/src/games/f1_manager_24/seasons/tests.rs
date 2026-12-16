@@ -2413,3 +2413,82 @@ fn a_finished_save_passes_and_each_missing_part_is_named() {
         .to_string();
     assert!(why.contains("no Player_State table"), "{why}");
 }
+
+#[test]
+fn repair_locks_the_player_on_an_engagement_start_day() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Player (TeamID INTEGER);
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES (43924);
+         INSERT INTO Player VALUES (2);
+         INSERT INTO Sponsorship_EngagementActivities_Locks VALUES (1), (3);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43924), (2020, 14, 43922);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let locked: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(locked, 1);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+    conn.execute_batch("UPDATE Player_State SET Day = 43925; DELETE FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2").unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+fn engagement_save(day: i64, deadline_day: i64) -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Player (TeamID INTEGER);
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES ({day});
+         INSERT INTO Player VALUES (2);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, {deadline_day});"
+    ))
+    .unwrap();
+    conn
+}
+
+fn engagement_state(conn: &Connection) -> (i64, i64) {
+    let day = conn
+        .query_row(
+            "SELECT Day FROM Seasons_Deadlines WHERE DeadlineType = 16",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let locks = conn
+        .query_row(
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    (day, locks)
+}
+
+#[test]
+fn one_repair_on_the_first_of_april_moves_the_row_and_locks_the_player() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    assert!(super::shift::repair_engagement(&conn).unwrap() >= 1);
+    assert_eq!(engagement_state(&conn), (first + 2, 1));
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+#[test]
+fn one_repair_on_the_third_of_april_without_a_lock_locks_the_player() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(engagement_state(&conn), (third, 1));
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}

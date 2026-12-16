@@ -396,7 +396,7 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
         return None;
     }
     Some(format!(
-        "Gave last season's Formula 2 and 3 standings their positions in {}, and moved the sponsor engagement start off the first of the month, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
+        "Gave last season's Formula 2 and 3 standings their positions in {}, moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
         fixed.join(", ")
     ))
 }
