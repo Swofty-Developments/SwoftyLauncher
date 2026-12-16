@@ -42,4 +42,6 @@ Each write sets `property` of the game's objects of `class` to `asset`.
 
 An object property (such as `CarActor.CarDataAsset`) is never written on an object the engine's garbage collector does not scan, such as the native class default `Default__CarActor`: the pointer would keep nothing alive and dangle. The game loads `CarDataAssetObject` itself whenever `CarDataAsset` is empty, so setting the soft path is enough.
 
+A write whose asset is a team materials data asset (such as `BP_CarMaterialController_C.TeamMaterialData`) is not written as a pointer. The holders keep their stock data asset, and its `TeamsToMaterialsMap` gets the soft paths of the addon's asset for the teams that asset lists. Every car reads its materials from there, also after a career load. `"map_redirect": false` in the set writes the pointers instead.
+
 An addon that ships a `car.look` record lists `"native": ["career.looks"]` in its `swofty.json`. Without it the build warns and the looks don't apply.
