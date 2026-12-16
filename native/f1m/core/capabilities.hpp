@@ -44,8 +44,11 @@ struct TableInputs {
 
 // A capability the loader applies before the game starts rather than the core (track.slots).
 bool loader_applied(std::string_view capability);
-// Whether `arm` armed a capability that needs the running game: any but those the loader applies. Without one the
-// core puts no hook in the game, and `game` is unavailable.
+// A capability that needs nothing of the running game's reflection or engine tick: the loader's (track.slots), and
+// track.guard, which only catches one access violation.
+bool standalone(std::string_view capability);
+// Whether `arm` armed a capability that needs the running game: any but the standalone ones. Without one the core
+// puts no hook in the game, and `game` is unavailable.
 bool needs_game(const Arm &arm);
 // Why `game` is unavailable when arm.json armed only capabilities the loader applies.
 inline constexpr const char *NO_GAME_NEEDED = "no capability that needs the game is armed";

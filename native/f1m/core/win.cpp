@@ -18,6 +18,7 @@
 #include "core.hpp"
 #include "crash.hpp"
 #include "guard.hpp"
+#include "guard_veh.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "paths.hpp"
@@ -338,6 +339,8 @@ public:
             return redirect(at, 1, 5, reinterpret_cast<void *>(&team_row_copy));
         case f1m::Hook::ai_setup:
             return inline_hook(g_ai_setup, at, reinterpret_cast<void *>(&ai_setup));
+        case f1m::Hook::track_guard:
+            return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_track_guard(site); });
         }
         return "unknown hook";
     }

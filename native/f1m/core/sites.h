@@ -54,6 +54,7 @@ static const SwoftyF1mSectionMap SWOFTY_F1M_B0_SECTIONS[] = {
 };
 static const SwoftyF1mRowOverride SWOFTY_F1M_B0_OVERRIDES[] = {
     {{"track.slots.enum_params", "data", NULL, NULL, 0, 0, 0, 0, "10 42 F0 41 01 00 00 00 00 00 00 00 00 00 00 00", 0}, 122669752u},
+    {{"track.guard.circuit_info", "mid", ".udata", "0F B6 9F 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C3", 0, 0, 0, 0, "0F B6 9F 10 01 00 00", 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"game.db.get_day", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
@@ -151,7 +152,7 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 1, SWOFTY_F1M_B0_MISSES, 51},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 51},
     {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 0},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0},
 };
@@ -280,6 +281,7 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.slots.name_autosave", "data", ".udata", "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 83 C4 28 E9 ?? ?? ?? ?? CC CC CC CC CC CC CC CC CC 48 83 EC 28 48 8D 05", 1, 0, 7, 3, NULL, 0},
     {"career.slots.name_save_prefix", "data", ".udata", "48 8B 57 08 E8 ?? ?? ?? ?? 41 B8 01 00 00 00 48 8D 15", 1, 15, 7, 18, NULL, 0},
     {"race.gate.stage_proceed", "func_start", ".xtext", "40 53 48 83 EC 20 80 B9 F2 00 00 00 00 48 89 CB", 0, 0, 0, 0, NULL, 0},
+    {"track.guard.circuit_info", "mid", ".udata", "41 0F B6 BD 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C7", 0, 0, 0, 0, "41 0F B6 BD 10 01 00 00", 0},
     {"career.guard.team_row_copy", "func_start", ".xtext", "48 8D 55 A0 48 89 D9 E8 ?? ?? ?? ??", 2, 7, 5, 0, NULL, 0},
     {"career.guard.team_data_build", "func_start", ".xtext", "4C 8D 8C 24 A0 00 00 00 48 89 D9 4C 8D 44 24 20 48 8D 94 24 90 02 00 00 E8 ?? ?? ?? ??", 2, 24, 5, 0, NULL, 0},
     {"career.import_reload", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -304,6 +306,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"track.slots", "-", "track.slots.enum_params"},
     {"track.ai_base", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.ai_setup"},
     {"career.guard", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.guard.team_data_build,career.guard.team_row_copy"},
+    {"track.guard", "-", "track.guard.circuit_info"},
 };
 
 static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {

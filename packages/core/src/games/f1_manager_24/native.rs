@@ -21,7 +21,7 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 11] = [
+pub const CAPABILITIES: [&str; 12] = [
     "game",
     "career.live",
     "career.humans",
@@ -33,12 +33,18 @@ pub const CAPABILITIES: [&str; 11] = [
     "track.slots",
     "track.ai_base",
     "career.guard",
+    "track.guard",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
 /// The capability that has the game's AI tables, which stop at the stock ids, read a [`TrackSlot`]'s `base` track in
 /// its place. Armed whenever [`TRACK_SLOTS`] adds a track, whether or not an addon asks for it.
 pub const TRACK_AI_BASE: &str = "track.ai_base";
+/// The capability that catches the one access violation of the game's circuit info builder, which reads
+/// `TrackDataMap[TrackID]` without a null check, and gives it a default entry, so a calendar track the game has no
+/// data for no longer ends the game at startup. It patches nothing and needs no game thread, so Play arms it for every
+/// copy it places a build in, whether or not an addon asks for it.
+pub const TRACK_GUARD: &str = "track.guard";
 /// The first and last id [`TRACK_SLOTS`] can add: 27 is `ERaceTrack::COUNT` and 28 `ERaceTrack_MAX`, both already
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
@@ -290,6 +296,11 @@ pub struct Arm {
     pub track_slots: Vec<TrackSlot>,
 }
 
+fn asks_for(asks: &[(String, Vec<String>)], capability: &str) -> bool {
+    asks.iter()
+        .any(|(_, names)| names.iter().any(|n| n == capability))
+}
+
 /// The `arm.json` for the addons' asks (`(id, names)`) and the exe `exe_sha256`; None when no addon asks for a
 /// capability std-native 1.0 has.
 pub fn arm_of(asks: &[(String, Vec<String>)], exe_sha256: &str) -> Option<Arm> {
@@ -412,6 +423,14 @@ pub fn arm_with(
     {
         asks.push(("swofty.tracks".to_owned(), vec![TRACK_SLOTS.to_owned()]));
     }
+    let guard_only = !asks.iter().any(|(_, names)| {
+        names
+            .iter()
+            .any(|n| n != TRACK_GUARD && CAPABILITIES.contains(&n.as_str()))
+    });
+    if !built.files.is_empty() && dist.is_some_and(holds_dist) && !asks_for(&asks, TRACK_GUARD) {
+        asks.push(("swofty.track-guard".to_owned(), vec![TRACK_GUARD.to_owned()]));
+    }
     if arm_of(&asks, "").is_none() {
         return clear();
     }
@@ -451,16 +470,24 @@ pub fn arm_with(
     }
     match known(&sha) {
         None => {
-            built.warnings.push(format!(
-                "the game's exe ({}) is not a build Swofty Std native knows ({}); native is not placed in this \
-                 copy, and custom tracks need the Steam copy",
-                &sha[..12],
-                super::build_support::builds()
-                    .iter()
-                    .map(super::build_support::KnownBuild::label)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
+            let known_builds = super::build_support::builds()
+                .iter()
+                .map(super::build_support::KnownBuild::label)
+                .collect::<Vec<_>>()
+                .join(", ");
+            built.warnings.push(if guard_only {
+                format!(
+                    "the game's exe ({}) is not a build Swofty Std native knows ({known_builds}); the crash guard is \
+                     not placed in this copy, so a calendar track the game has no data for ends it at startup",
+                    &sha[..12]
+                )
+            } else {
+                format!(
+                    "the game's exe ({}) is not a build Swofty Std native knows ({known_builds}); native is not \
+                     placed in this copy, and custom tracks need the Steam copy",
+                    &sha[..12]
+                )
+            });
             return clear();
         }
         Some(build) => {

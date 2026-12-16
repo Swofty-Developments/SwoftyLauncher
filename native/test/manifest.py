@@ -369,6 +369,7 @@ F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilit
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
+    Program('f1m_track_guard_test', [Objects(['test/f1m/track_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_core_test', [Objects(['test/f1m/core_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_bridge_test', [Objects(['test/f1m/bridge_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_live_test', [Objects(['test/f1m/live_test.cpp'], F1M_FLAGS), F1M_CORE]),
@@ -483,6 +484,8 @@ SCRIPTS = [
            cwd='test', programs=[Program('pit_hold_test', [Objects(['test/pit_hold_test.cpp'], HOOK_FLAGS)])]),
     Script('hud_slots', 'HUD slot reader and placement host test', ['bash', 'native/test/run_hud_slots_test.sh']),
     Script('hud_dial_template', 'HUD dial template host test', ['bash', 'templates/hud-dial/native/test/run_test.sh']),
+    Script('f1m_guard_wine', 'F1 Manager 2024 track.guard Wine test (the exception handler on a guarded load)',
+           ['bash', 'native/test/run_f1m_guard_wine_test.sh'], wine=True),
     Script('guard', 'Handler guard Wine test', ['bash', 'native/test/run_guard_test.sh'], wine=True),
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),

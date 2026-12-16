@@ -556,6 +556,10 @@
   "career.guard.team_data_build": {
    "match": "0x14fab00eb",
    "target": "0x1420a5cd0"
+  },
+  "track.guard.circuit_info": {
+   "match": "0x1421128ac",
+   "target": "0x1421128ac"
   }
  },
  "unresolvable": {},
@@ -570,6 +574,7 @@
   "race.puppet": true,
   "track.slots": true,
   "track.ai_base": true,
-  "career.guard": true
+  "career.guard": true,
+  "track.guard": true
  }
 }

@@ -20,6 +20,12 @@
   "track.slots.enum_params": {
    "target": "0x1474fcab8",
    "expect": "10 42 F0 41 01 00 00 00 00 00 00 00 00 00 00 00"
+  },
+  "track.guard.circuit_info": {
+   "pattern": "0F B6 9F 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C3",
+   "match": "0x142142a44",
+   "target": "0x142142a44",
+   "expect": "0F B6 9F 10 01 00 00"
   }
  },
  "hints": {
@@ -380,6 +386,7 @@
   "race.puppet": false,
   "track.slots": true,
   "track.ai_base": true,
-  "career.guard": true
+  "career.guard": true,
+  "track.guard": true
  }
 }

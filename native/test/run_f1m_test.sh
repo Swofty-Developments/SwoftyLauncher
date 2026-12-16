@@ -25,6 +25,7 @@ fi
 echo "f1m: build_table.rs matches native/f1m/re/db"
 python3 f1m/tools/test_builds.py
 "$OUT/f1m_gate_test"
+"$OUT/f1m_track_guard_test"
 "$OUT/f1m_core_test"
 "$OUT/f1m_bridge_test"
 "$OUT/f1m_live_test"

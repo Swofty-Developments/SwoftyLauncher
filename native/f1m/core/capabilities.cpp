@@ -63,10 +63,12 @@ const std::vector<CapabilityDef> &capability_defs()
 
 bool loader_applied(std::string_view capability) { return capability == "track.slots"; }
 
+bool standalone(std::string_view capability) { return loader_applied(capability) || capability == "track.guard"; }
+
 bool needs_game(const Arm &arm)
 {
     for (const auto &c : arm.capabilities)
-        if (!loader_applied(c))
+        if (!standalone(c))
             return true;
     return false;
 }

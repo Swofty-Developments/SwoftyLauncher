@@ -3271,6 +3271,33 @@
    "match_count": 1
   },
   {
+   "id": "track.guard.circuit_info",
+   "section": ".udata",
+   "pattern": "41 0F B6 BD 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C7",
+   "match": "0x1420b97cc",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1420b97cc",
+   "kind": "mid",
+   "names": [
+    "site_CircuitInfo_TrackDataEntryLoad"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-16",
+     "by": "f1m-track-guard",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "41 0F B6 BD 10 01 00 00"
+  },
+  {
    "id": "career.guard.team_row_copy",
    "section": ".xtext",
    "pattern": "48 8D 55 A0 48 89 D9 E8 ?? ?? ?? ??",

@@ -49,6 +49,10 @@ enum class Hook {
     // career.guard.team_row_copy: the rel32 call in the team row getter that copies its optional row to the caller,
     // pointed at a relay to Live::on_team_row_missing / on_team_row_found, `target` the game's copy.
     team_row_copy,
+    // track.guard.circuit_info: the circuit-info builder's unchecked load of a TrackDataMap entry; `at` is that
+    // instruction. Nothing is patched: an access violation there is caught and the load's base register pointed at a
+    // zeroed stand-in entry; Live::on_track_guard says it did.
+    track_guard,
 };
 
 const char *hook_name(Hook h);
@@ -75,7 +79,7 @@ public:
     // The calling thread's id (GetCurrentThreadId), to compare with the thread a game object says owns it.
     virtual uint32_t thread_id() = 0;
     // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build and team_row_copy the instruction's site with
-    // `target` the function it reaches); "" once it is in, else why not.
+    // `target` the function it reaches, or for track_guard the instruction it guards); "" once it is in, else why not.
     virtual std::string hook(Hook which, uintptr_t at, uintptr_t target, bool thunk) = 0;
 
     template <class T> bool get(uintptr_t at, T *out) { return read(at, out, sizeof(T)); }
