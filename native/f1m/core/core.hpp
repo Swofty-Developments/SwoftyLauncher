@@ -56,7 +56,8 @@ struct Env {
     uint16_t first_port = Bridge::FIRST_PORT;
     uint16_t last_port = Bridge::LAST_PORT;
     bool bridge = true;
-    // SWOFTY_F1M_LOOKS from the environment: "off" or "0" keeps career.looks from writing anything.
+    // SWOFTY_F1M_LOOKS from the environment: "off" or "0" keeps career.looks from writing anything; a comma list of
+    // "noredirect", "norelay" and "nosetup" turns those parts of it off (Looks::set_env).
     std::string looks_env;
     // Scans the rows (only those named, when given) in place of the exe's image, for the host tests.
     std::function<std::vector<RowResult>(const std::set<std::string> *only)> scan;

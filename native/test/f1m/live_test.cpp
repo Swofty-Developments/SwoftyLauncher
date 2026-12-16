@@ -351,6 +351,29 @@ static void hooks()
             if (h == Hook::controller_for)
                 hooked = a;
         expect(hooked == rows.at("race.control.controller_for").site, "the controller hook goes at the call's site");
+        uintptr_t da_at = 0, setup_at = 0;
+        for (const auto &[h, a] : p.hooks) {
+            if (h == Hook::car_da_load)
+                da_at = a;
+            if (h == Hook::car_setup)
+                setup_at = a;
+        }
+        expect(da_at == rows.at("car.setup.da_call").site && setup_at == rows.at("car.setup.func").address,
+               "career.looks puts in the car data asset relay at its call and the car setup hook");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::car_da_load};
+        Live l;
+        auto t = table();
+        std::vector<std::string> lines;
+        l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+        expect(t.status("career.looks").ok() && !p.hooked(Hook::car_setup) &&
+                   std::any_of(lines.begin(), lines.end(),
+                               [](const std::string &s) {
+                                   return s.find("career.looks writes the class defaults for it instead") != std::string::npos;
+                               }),
+               "a car setup hook that does not go in leaves career.looks on, writing the class defaults: the hooks are optional");
     }
     {
         Fake p;
@@ -850,6 +873,21 @@ static void career()
     std::string bytes;
     expect(export_career(p, s, h, &bytes).ok() && bytes == image && p.locks == 1 && p.unlocks == 1,
            "the export copies the game's image under the save handler's lock");
+    std::vector<uintptr_t> freed;
+    p.fns[0x600] = [&](uintptr_t ptr, uintptr_t, uintptr_t) {
+        freed.push_back(ptr);
+        return uintptr_t(0);
+    };
+    CareerSites with_free = s;
+    with_free.free = 0x600;
+    bytes.clear();
+    expect(export_career(p, with_free, h, &bytes).ok() && bytes == image && freed.size() == 2 &&
+               freed[0] == reinterpret_cast<uintptr_t>(image.data()) && freed[1] == reinterpret_cast<uintptr_t>(&game_copy),
+           "with FMemory::Free the export frees the game's image after the copy, its data and then the array");
+    game_copy.num = 0;
+    freed.clear();
+    expect(export_career(p, with_free, h, &bytes).code == Code::failed && freed.size() == 2, "an image it refuses is freed too");
+    game_copy.num = static_cast<int32_t>(image.size());
     p.held_elsewhere = true;
     expect(export_career(p, s, h, &bytes).code == Code::busy, "busy while another thread holds the lock");
     p.held_elsewhere = false;

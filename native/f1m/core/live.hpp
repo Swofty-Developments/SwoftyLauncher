@@ -90,6 +90,12 @@ public:
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }
     uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
+    // career.looks: CarActor_Setup's load of the car data asset, `path` the actor's own CarDataAssetObject. The path to
+    // load first (0 for the actor's own), then whether what it gave back may be used (false: the stock path is loaded).
+    uintptr_t on_car_da_path(uintptr_t path);
+    bool on_car_da_loaded(uintptr_t path, uintptr_t obj);
+    // career.looks: CarActor_Setup of `actor` returned.
+    void on_car_setup(uintptr_t actor);
     void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 
     // game.state: a fresh read on the game thread, with the day; and the engine tick's last read, from any thread.
@@ -131,6 +137,8 @@ public:
     Status load_slot(std::string_view name, Done done);
     // The self-healing marker of career.looks (looks_guard.hpp); set before the first look call.
     void set_looks_guard(std::unique_ptr<LooksGuard> guard);
+    // SWOFTY_F1M_LOOKS from the environment, handed to career.looks (Looks::set_env).
+    void set_looks_env(std::string env) { looks_env_ = std::move(env); }
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
@@ -210,6 +218,14 @@ private:
     std::atomic<uint64_t> gate_passed_{0};
     std::function<void(uintptr_t)> stage_replay_;
     bool gate_hooked_ = false;
+    // career.looks' car setup hooks (car.setup.da_call, car.setup.func) and the game's TryLoad; the engine tick's thread.
+    bool car_da_hooked_ = false, car_setup_hooked_ = false;
+    std::string looks_env_;
+    uintptr_t tryload_ = 0;
+    std::atomic<uint32_t> game_thread_{0};
+    // How often the car setup hooks ran, and off the game thread (where career.looks is not asked).
+    std::atomic<uint64_t> car_da_calls_{0}, car_setups_{0}, car_off_thread_{0};
+    bool on_game_thread() const;
     void gate_log(const std::string &text);
     void release_gate_now(std::string_view why, bool disarm);
     std::string hold_reason_;

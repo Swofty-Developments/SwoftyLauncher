@@ -131,6 +131,10 @@ const char *hook_name(Hook h)
         return "the allocator's fast free";
     case Hook::heap_free_slow:
         return "the allocator's slow free";
+    case Hook::car_setup:
+        return "CarActor_Setup";
+    case Hook::car_da_load:
+        return "CarActor_Setup's car data asset load";
     }
     return "?";
 }
@@ -228,6 +232,28 @@ void Live::install_hooks(bool first)
             log_(gate_hooked_ ? std::string("hook RaceWeekendManager::StageProceed: in (race.gate)")
                               : "hook RaceWeekendManager::StageProceed: not in (" + gate_why + "); race.gate is unavailable");
     }
+    if (table.status("career.looks").ok()) {
+        auto install = [&](Hook h, const char *id) {
+            auto it = rows_.find(id);
+            std::string why;
+            if (!p_)
+                why = "no game to hook";
+            else if (it == rows_.end() || !it->second.why.empty())
+                why = id;
+            else if (h == Hook::car_da_load)
+                why = p_->hook(h, it->second.site, it->second.address, it->second.thunk);
+            else
+                why = p_->hook(h, it->second.address, 0, it->second.thunk);
+            log("hook " + std::string(hook_name(h)) +
+                (why.empty() ? std::string(": in (career.looks)")
+                             : ": not in (" + why + "); career.looks writes the class defaults for it instead"));
+            return why.empty();
+        };
+        car_da_hooked_ = install(Hook::car_da_load, "car.setup.da_call");
+        if (car_da_hooked_)
+            tryload_ = row("car.setup.da_call");
+        car_setup_hooked_ = tryload_ && install(Hook::car_setup, "car.setup.func");
+    }
     Status game = table.status("game");
     game_queue().set_available(tick_hooked_ && game.ok(), tick_hooked_ ? std::string() : game.reason);
     if (!state_on_)
@@ -293,8 +319,11 @@ std::string Live::last_state()
 
 void Live::on_engine_tick(float delta)
 {
-    if (ticks_++ == 0 && log_ && p_)
-        log_("engine tick: first call, on thread " + std::to_string(p_->thread_id()));
+    if (ticks_++ == 0 && p_) {
+        game_thread_ = p_->thread_id();
+        if (log_)
+            log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
+    }
     if (looks_ && delta > looks::HITCH_SECONDS)
         looks_->hitch(now_ms());
     game_queue().drain();
@@ -490,6 +519,39 @@ Status Live::gate_release(bool disarm, std::string_view why, Done done)
         o["held"] = gate_held_.load();
         done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     });
+}
+
+bool Live::on_game_thread() const { return p_ && game_thread_ && p_->thread_id() == game_thread_; }
+
+uintptr_t Live::on_car_da_path(uintptr_t path)
+{
+    if (car_da_calls_++ == 0 && log_)
+        log_("career.looks: CarActor_Setup's car data asset load: first call, on thread " +
+             std::to_string(p_ ? p_->thread_id() : 0) + " (game thread " + std::to_string(game_thread_.load()) + ")" +
+             (looks_ ? "" : "; no look was ever applied"));
+    if (!on_game_thread()) {
+        car_off_thread_++;
+        return 0;
+    }
+    return looks_ ? looks_->car_da_path(path) : 0;
+}
+
+bool Live::on_car_da_loaded(uintptr_t path, uintptr_t obj)
+{
+    return looks_ && on_game_thread() && looks_->car_da_loaded(path, obj);
+}
+
+void Live::on_car_setup(uintptr_t actor)
+{
+    if (car_setups_++ == 0 && log_)
+        log_("career.looks: CarActor_Setup: first call, on thread " + std::to_string(p_ ? p_->thread_id() : 0) +
+             " (game thread " + std::to_string(game_thread_.load()) + ")");
+    if (!on_game_thread()) {
+        car_off_thread_++;
+        return;
+    }
+    if (looks_)
+        looks_->car_setup(actor);
 }
 
 void Live::on_track_guard(uintptr_t site)
@@ -1218,6 +1280,8 @@ Looks *Live::looks()
     if (!looks_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool") && resolved("ue.process_event")) {
         looks_ =
             std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
+        looks_->set_setup_hooks(car_da_hooked_, car_setup_hooked_, tryload_);
+        looks_->set_env(looks_env_);
         looks_->on_session([this] { return session_running(); });
         looks_->on_career([this] { return event_manager() != 0; });
         if (looks_guard_) {
@@ -1297,6 +1361,7 @@ Status Live::career_export(Done done)
     Status s = game_queue().post([this, done = std::move(done)] {
         CareerSites sites{row("career.export"), row("career.import_step1"), row("career.import_step2"),
                           row("career.import_restore"), row("career.import_step3")};
+        sites.free = row("ue.fmemory_free");
         std::string bytes;
         Status st =
             advancing(event_manager()) ? Status::busy("days are advancing") : export_career(*p_, sites, save_handler(), &bytes);

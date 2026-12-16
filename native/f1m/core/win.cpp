@@ -78,9 +78,9 @@ bool guarded_try_lock(LPCRITICAL_SECTION cs)
 }
 
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
-    g_can_advance, g_stage, g_ai_setup, g_track_entry;
+    g_can_advance, g_stage, g_ai_setup, g_track_entry, g_car_setup;
 std::vector<safetyhook::Allocation> g_relays;
-uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0;
+uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0;
 
 uintptr_t engine_tick(void *engine, float delta, bool idle)
 {
@@ -191,6 +191,27 @@ uintptr_t team_data_build(void *dbm, void *season, void *row, void *out)
     if (f1m::live().on_team_data_build(reinterpret_cast<uintptr_t>(row)))
         return 0;
     return reinterpret_cast<uintptr_t (*)(void *, void *, void *, void *)>(g_team_build)(dbm, season, row, out);
+}
+
+// CarActor_Setup's FSoftObjectPath::TryLoad(path, load context) of the car data asset: the season path Live names
+// first; what it gives back is used only when Live accepts it, else the actor's own path is loaded as the game would.
+uintptr_t car_da_load(void *path, void *context)
+{
+    auto tryload = reinterpret_cast<uintptr_t (*)(void *, void *)>(g_tryload);
+    uintptr_t season = f1m::live().on_car_da_path(reinterpret_cast<uintptr_t>(path));
+    if (season) {
+        uintptr_t got = tryload(reinterpret_cast<void *>(season), context);
+        if (f1m::live().on_car_da_loaded(reinterpret_cast<uintptr_t>(path), got))
+            return got;
+    }
+    return tryload(path, context);
+}
+
+uintptr_t car_setup(void *actor, void *params)
+{
+    auto r = g_car_setup.call<uintptr_t>(actor, params);
+    f1m::live().on_car_setup(reinterpret_cast<uintptr_t>(actor));
+    return r;
 }
 
 uint8_t controller_for(uint8_t car, bool is_player_team)
@@ -385,6 +406,11 @@ public:
         case f1m::Hook::heap_owner:
             return f1m::guard::add_heap_site(at, SWOFTY_F1M_HEAP_OWNER,
                                              [](uintptr_t site, int kind) { f1m::live().on_heap_guard(site, kind); });
+        case f1m::Hook::car_setup:
+            return inline_hook(g_car_setup, at, reinterpret_cast<void *>(&car_setup));
+        case f1m::Hook::car_da_load:
+            g_tryload = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&car_da_load));
         }
         return "unknown hook";
     }
@@ -478,7 +504,7 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     env.port_answers = [](uint16_t port) { return f1m::http_answers(port, 300); };
     static WinPlatform platform;
     env.platform = &platform;
-    char looks_env[16] = {};
+    char looks_env[64] = {};
     if (GetEnvironmentVariableA("SWOFTY_F1M_LOOKS", looks_env, sizeof looks_env) < sizeof looks_env)
         env.looks_env = looks_env;
     env.loader_log = boot->loader_log ? boot->loader_log : "";
