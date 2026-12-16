@@ -98,7 +98,8 @@ static void twin_builds()
 {
     using namespace f1m;
     auto *steam = known_build(STEAM);
-    expect(steam && twin_build(steam->image_size, steam->pe_timestamp) == steam, "a known build is its own twin by image size and timestamp");
+    expect(steam && twin_build(steam->image_size, steam->pe_timestamp) == steam,
+           "a known build is its own twin by image size and timestamp");
     expect(!twin_build(steam->image_size + 1, steam->pe_timestamp) && !twin_build(steam->image_size, steam->pe_timestamp + 1) &&
                !twin_build(0, 0),
            "another image size or timestamp has no twin, and a build with no image size on record never matches");
@@ -112,7 +113,8 @@ static void twin_builds()
     CapabilityTable t;
     t.compute(in);
     expect(t.status("track.guard").ok() && t.status("heap.guard").ok(), "on a twin the fault guards are on");
-    expect(!t.status("career.live").ok() && has(t.status("career.live").reason, "known file") && !t.status("career.guard").ok() && !t.status("track.entry").ok(),
+    expect(!t.status("career.live").ok() && has(t.status("career.live").reason, "known file") && !t.status("career.guard").ok() &&
+               !t.status("track.entry").ok(),
            "on a twin the features and career.guard are off");
     in.twin = false;
     t.compute(in);
@@ -284,7 +286,8 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 15, "fifteen capabilities (std-native 1.0, track.ai_base, career.looks, career.guard, track.guard, heap.guard and sql.guard)");
+    expect(defs.size() == 15, "fifteen capabilities (std-native 1.0, track.ai_base, career.looks, career.guard, track.guard, "
+                              "heap.guard and sql.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");

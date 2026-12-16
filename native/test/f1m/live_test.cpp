@@ -225,8 +225,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 15,
-           "fifteen capabilities, with career.humans, career.looks, career.guard, track.slots, track.ai_base, track.guard, heap.guard and sql.guard");
+    expect(capability_defs().size() == 15, "fifteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
+                                           "track.ai_base, track.guard, heap.guard and sql.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -1438,11 +1438,13 @@ static void track_entry()
     auto t = table(arm_of({"track.entry"}));
     std::vector<std::string> lines;
     l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
-    expect(t.status("track.entry").ok() && p.hooks.size() == 1 && p.hooked(Hook::track_entry), "armed alone, only the getter is hooked");
+    expect(t.status("track.entry").ok() && p.hooks.size() == 1 && p.hooked(Hook::track_entry),
+           "armed alone, only the getter is hooked");
     lines.clear();
     for (int i = 0; i < 6; i++)
         l.on_track_entry_miss(29);
-    expect(l.track_entry_misses() == 6 && lines.size() == 4 && has(lines[0], "track 29"), "every miss is counted, the first four logged");
+    expect(l.track_entry_misses() == 6 && lines.size() == 4 && has(lines[0], "track 29"),
+           "every miss is counted, the first four logged");
 }
 
 static void sql_guard()
@@ -1471,9 +1473,9 @@ static void heap_guard()
     using namespace f1m;
     auto rows = all_rows();
     expect(capability_def("heap.guard") &&
-               capability_def("heap.guard")->rows ==
-                   std::vector<std::string>{"heap.guard.pop_rax", "heap.guard.pop_rsi", "heap.guard.owner",
-                                        "heap.guard.pop_rax2", "heap.guard.free_fast", "heap.guard.free_slow"},
+               capability_def("heap.guard")->rows == std::vector<std::string>{"heap.guard.pop_rax", "heap.guard.pop_rsi",
+                                                                              "heap.guard.owner", "heap.guard.pop_rax2",
+                                                                              "heap.guard.free_fast", "heap.guard.free_slow"},
            "heap.guard needs its six rows and nothing of the running game");
     expect(standalone("heap.guard"), "the allocator guard needs no game");
     {

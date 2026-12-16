@@ -101,9 +101,11 @@ static void learn()
     const uint8_t neg[] = {0x0f, 0xb6, 0x47, 0xff, 0x6b, 0xc8, 0x3c, 0x90};
     expect(swofty_f1m_learn_decode(neg, sizeof neg, &base, &disp) == 4 && base == 7 && disp == -1, "movzx eax,[rdi-1] decodes");
     const uint8_t movups[] = {0x0f, 0x10, 0x41, 0x08, 0x48, 0x8d, 0x59, 0x08};
-    expect(swofty_f1m_learn_decode(movups, sizeof movups, &base, &disp) == 4 && base == 1 && disp == 8, "movups xmm0,[rcx+8] decodes");
+    expect(swofty_f1m_learn_decode(movups, sizeof movups, &base, &disp) == 4 && base == 1 && disp == 8,
+           "movups xmm0,[rcx+8] decodes");
     const uint8_t cmp[] = {0x80, 0x78, 0x03, 0xe3};
-    expect(swofty_f1m_learn_decode(cmp, sizeof cmp, &base, &disp) == 0 + 3 && base == 0 && disp == 3, "cmp byte [rax+3],imm decodes");
+    expect(swofty_f1m_learn_decode(cmp, sizeof cmp, &base, &disp) == 0 + 3 && base == 0 && disp == 3,
+           "cmp byte [rax+3],imm decodes");
     const uint8_t add[] = {0x48, 0x01, 0x47, 0x08};
     expect(swofty_f1m_learn_decode(add, sizeof add, &base, &disp) == 0, "a store form is not decoded");
     const uint8_t sib[] = {0x48, 0x8b, 0x04, 0x24};
@@ -118,7 +120,8 @@ static void learn()
     expect(swofty_f1m_learn_decode(history_add, sizeof history_add, &base, &disp) == 7 && base == 6 && disp == 0x198,
            "the history builder's add r14,[rsi+0x198] decodes");
     const uint8_t movss[] = {0xf3, 0x0f, 0x10, 0x8f, 0xb8, 0x00, 0x00, 0x00};
-    expect(swofty_f1m_learn_decode(movss, sizeof movss, &base, &disp) == 8 && base == 7 && disp == 0xb8, "movss xmm1,[rdi+0xb8] decodes");
+    expect(swofty_f1m_learn_decode(movss, sizeof movss, &base, &disp) == 8 && base == 7 && disp == 0xb8,
+           "movss xmm1,[rdi+0xb8] decodes");
     SwoftyF1mGuardRegs r;
     for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
         r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;

@@ -34,8 +34,7 @@ typedef struct {
 } SwoftyF1mHeapFix;
 
 static inline int swofty_f1m_heap_repair(int kind, const SwoftyF1mGuardRegs *regs, const uint8_t *before, size_t n_before,
-                                         const uint8_t *code, size_t n, uint64_t at, uint64_t fault,
-                                         SwoftyF1mHeapFix *fix)
+                                         const uint8_t *code, size_t n, uint64_t at, uint64_t fault, SwoftyF1mHeapFix *fix)
 {
     memset(fix, 0, sizeof *fix);
     fix->kind = kind;

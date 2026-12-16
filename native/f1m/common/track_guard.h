@@ -101,16 +101,30 @@ static inline size_t swofty_f1m_learn_decode(const uint8_t *code, size_t n, int 
         return 0;
     if (code[i] == 0x0f) {
         int b = code[i + 1];
-        if (b != 0xb6 && b != 0xb7 && b != 0xbe && b != 0xbf && b != 0x10 && b != 0x28 && b != 0x6f && b != 0x2e &&
-            b != 0x2f && b != 0x58 && b != 0x59 && b != 0x5c && b != 0x5e)
+        if (b != 0xb6 && b != 0xb7 && b != 0xbe && b != 0xbf && b != 0x10 && b != 0x28 && b != 0x6f && b != 0x2e && b != 0x2f &&
+            b != 0x58 && b != 0x59 && b != 0x5c && b != 0x5e)
             return 0;
         op = 0x100 | b;
         i += 2;
     } else {
         int b = code[i];
         switch (b) {
-        case 0x8b: case 0x3b: case 0x3a: case 0x03: case 0x2b: case 0x0b: case 0x23: case 0x33: case 0x63:
-        case 0x84: case 0x85: case 0x38: case 0x39: case 0x80: case 0x81: case 0x83:
+        case 0x8b:
+        case 0x3b:
+        case 0x3a:
+        case 0x03:
+        case 0x2b:
+        case 0x0b:
+        case 0x23:
+        case 0x33:
+        case 0x63:
+        case 0x84:
+        case 0x85:
+        case 0x38:
+        case 0x39:
+        case 0x80:
+        case 0x81:
+        case 0x83:
             break;
         default:
             return 0;

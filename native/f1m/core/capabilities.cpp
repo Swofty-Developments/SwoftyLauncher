@@ -63,7 +63,11 @@ const std::vector<CapabilityDef> &capability_defs()
 
 bool loader_applied(std::string_view capability) { return capability == "track.slots"; }
 
-bool standalone(std::string_view capability) { return loader_applied(capability) || capability == "track.guard" || capability == "heap.guard" || capability == "sql.guard" || capability == "track.entry"; }
+bool standalone(std::string_view capability)
+{
+    return loader_applied(capability) || capability == "track.guard" || capability == "heap.guard" || capability == "sql.guard" ||
+           capability == "track.entry";
+}
 
 bool file_guard(std::string_view capability)
 {

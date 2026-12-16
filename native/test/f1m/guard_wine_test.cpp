@@ -230,7 +230,8 @@ int main()
     counter = &heap_caught;
     auto on_heap = [](uintptr_t, int) { ++*counter; };
     check(f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_pop_rax_site), SWOFTY_F1M_HEAP_POP_RAX, on_heap).empty() &&
-              f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_pop_rsi_site), SWOFTY_F1M_HEAP_POP_RSI, on_heap).empty() &&
+              f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_pop_rsi_site), SWOFTY_F1M_HEAP_POP_RSI, on_heap)
+                  .empty() &&
               f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_owner_site), SWOFTY_F1M_HEAP_OWNER, on_heap).empty(),
           "the three allocator sites go in");
     alignas(16) static uint64_t list[4];
@@ -247,8 +248,10 @@ int main()
     list[0] = 0x3;
     check(heap_pop_rsi(list) == 2 && list[0] == 0 && heap_caught == 2, "the second pop takes the slow path on a head of 3");
     check(heap_owner(0x66) == 0 && heap_caught == 3, "an owner query on 0x66 answers not owned and returns");
-    check(f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_free_fast_site), SWOFTY_F1M_HEAP_FREE_FAST, on_heap).empty() &&
-              f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_free_slow_site), SWOFTY_F1M_HEAP_FREE_SLOW, on_heap).empty(),
+    check(f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_free_fast_site), SWOFTY_F1M_HEAP_FREE_FAST, on_heap)
+                  .empty() &&
+              f1m::guard::add_heap_site(reinterpret_cast<uintptr_t>(&heap_free_slow_site), SWOFTY_F1M_HEAP_FREE_SLOW, on_heap)
+                  .empty(),
           "the two free sites go in");
     int before_free = heap_caught;
     check(heap_free_fast(1, 0x66) == 7 && heap_caught == before_free + 1, "a fast free of 0x66 returns to the caller as a no-op");
@@ -260,11 +263,11 @@ int main()
     static int *lc;
     lc = &learned;
     f1m::guard::state().standin[0x28] = 0x5c;
-    check(faults_at(0x29, &got) == EXCEPTION_ACCESS_VIOLATION,
-          "before learning is on, a null+0x29 read is the game's own crash");
+    check(faults_at(0x29, &got) == EXCEPTION_ACCESS_VIOLATION, "before learning is on, a null+0x29 read is the game's own crash");
     {
         auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
-        auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + reinterpret_cast<const IMAGE_DOS_HEADER *>(base)->e_lfanew);
+        auto *nt =
+            reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + reinterpret_cast<const IMAGE_DOS_HEADER *>(base)->e_lfanew);
         f1m::guard::learn(base, nt->OptionalHeader.SizeOfImage, [](uintptr_t) { ++*lc; });
     }
     got = 0;
