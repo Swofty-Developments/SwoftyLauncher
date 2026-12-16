@@ -236,10 +236,12 @@ std::string Live::last_state()
     return state_json(s, build_);
 }
 
-void Live::on_engine_tick()
+void Live::on_engine_tick(float delta)
 {
     if (ticks_++ == 0 && log_ && p_)
         log_("engine tick: first call, on thread " + std::to_string(p_->thread_id()));
+    if (looks_ && delta > looks::HITCH_SECONDS)
+        looks_->hitch(now_ms());
     game_queue().drain();
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
@@ -1110,6 +1112,8 @@ Status Live::start_advance(std::optional<int64_t> target_day, Done done)
     return s;
 }
 
+void Live::set_looks_guard(std::unique_ptr<LooksGuard> guard) { looks_guard_ = std::move(guard); }
+
 Looks *Live::looks()
 {
     if (!looks_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool") && resolved("ue.process_event")) {
@@ -1117,6 +1121,11 @@ Looks *Live::looks()
             std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
         looks_->on_session([this] { return session_running(); });
         looks_->on_career([this] { return event_manager() != 0; });
+        if (looks_guard_) {
+            looks_->on_pause([this] { return looks_guard_->reason(); });
+            looks_->on_applied([this] { looks_guard_->applied(); });
+            looks_->on_trusted([this] { looks_guard_->trusted(); });
+        }
         looks_->on_log([this](const std::string &line) {
             if (log_)
                 log_(line);

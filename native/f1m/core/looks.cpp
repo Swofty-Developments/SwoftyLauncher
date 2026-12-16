@@ -350,6 +350,11 @@ Status Looks::apply(std::string_view json, std::string *result)
     Status st = parse(in, &writes, &gate);
     if (!st.ok())
         return st;
+    if (std::string paused = pause_ ? pause_() : std::string(); !paused.empty()) {
+        if (pending_)
+            drop("career.looks is paused");
+        return Status::refused("career.looks is paused: " + paused);
+    }
     if (in["follow"].as_bool()) {
         if (pending_)
             drop("replaced by a following set");
@@ -650,6 +655,10 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     follow_added_ = follow_rewritten_ = follow_skipped_ = follow_logged_ = follow_last_logged_ = 0;
     last_follow_ms_ = last_follow_log_ms_ = 0;
     follow_ms_ = looks::FOLLOW_MS;
+    trust_pending_ = follow;
+    trust_since_ms_ = 0;
+    if (follow && applied_cb_)
+        applied_cb_();
     shapes_.assign(writes_.size(), Shape{});
     for (size_t w = 0; w < writes_.size(); w++) {
         Shape &s = shapes_[w];
@@ -691,12 +700,16 @@ bool Looks::follow_ready(size_t w)
     Shape &s = shapes_[w];
     if (!s.hard)
         return true;
-    if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class))
+    if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class) && !dying(s.loaded, s.loaded_index))
         return true;
     std::string why;
     uintptr_t again = load(writes_[w].asset, &why);
     if (!again) {
         note("follow: " + writes_[w].asset + " is not loadable (" + why + ")");
+        return false;
+    }
+    if (dying(again, r_.index_of(again))) {
+        note("follow: " + writes_[w].asset + " came back garbage or unreachable; nothing is written with it this pass");
         return false;
     }
     s.loaded = again;
@@ -711,9 +724,26 @@ bool Looks::follow_ready(size_t w)
     return true;
 }
 
+void Looks::trust()
+{
+    if (!trust_pending_)
+        return;
+    trust_pending_ = false;
+    if (trusted_cb_)
+        trusted_cb_();
+}
+
 void Looks::follow_pass(int64_t now_ms)
 {
     if (last_follow_ms_ && now_ms - last_follow_ms_ < follow_ms_)
+        return;
+    if (trust_pending_) {
+        if (!trust_since_ms_)
+            trust_since_ms_ = now_ms;
+        else if (now_ms - trust_since_ms_ >= looks::TRUST_MS)
+            trust();
+    }
+    if (last_hitch_ms_ && now_ms - last_hitch_ms_ < looks::HITCH_HOLD_MS)
         return;
     last_follow_ms_ = now_ms;
     const auto began = std::chrono::steady_clock::now();
@@ -812,6 +842,14 @@ void Looks::follow_pass(int64_t now_ms)
                 if (t.object == obj && t.serial == r_.item_serial(i)) {
                     if (have)
                         continue;
+                    std::string why;
+                    if (s.hard && pointer_problem(obj, i, s.loaded, &why)) {
+                        skipped++;
+                        if (follow_skipped_++ < 8)
+                            note("follow: " + r_.object_name(obj) + " (" + t.cls + ") " + writes_[w].property +
+                                 " not written again: " + why);
+                        continue;
+                    }
                     if (p_.write(at, s.look, s.size)) {
                         rewrote++;
                         follow_rewritten_++;
@@ -912,7 +950,7 @@ bool Looks::stock_bytes(const Target &t, uint8_t *out, std::map<std::string, uin
     if (!t.stock_obj)
         return true;
     uintptr_t obj = t.stock_obj;
-    if (!alive(obj, t.stock_index, t.stock_serial, t.stock_name, t.stock_class)) {
+    if (!alive(obj, t.stock_index, t.stock_serial, t.stock_name, t.stock_class) || dying(obj, t.stock_index)) {
         auto it = reloaded.find(t.stock_path);
         if (it == reloaded.end()) {
             std::string load_why;
@@ -1026,6 +1064,8 @@ Status Looks::restore(std::string *result)
         f.push_back(swofty::json::Value(x));
     o["failed"] = swofty::json::Value(std::move(f));
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
+    if (failed.empty())
+        trust();
     if (!failed.empty())
         return Status::failed("not every stock value could be put back (" + failed.front() + "); the season value stays on " +
                               std::to_string(failed.size()) + " target(s)");

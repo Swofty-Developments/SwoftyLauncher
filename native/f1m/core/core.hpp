@@ -50,6 +50,8 @@ struct Env {
     uint16_t first_port = Bridge::FIRST_PORT;
     uint16_t last_port = Bridge::LAST_PORT;
     bool bridge = true;
+    // SWOFTY_F1M_LOOKS from the environment: "off" or "0" keeps career.looks from writing anything.
+    std::string looks_env;
     // The game's memory, calls and hooks (win.cpp's); nullptr where there is no game, so no hook goes in.
     Platform *platform = nullptr;
 };

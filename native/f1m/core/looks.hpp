@@ -46,6 +46,11 @@ inline constexpr int64_t CHECK_MS = 100, SLOW_CHECK_MS = 500, SLOW_PASS_US = 200
 // instances except the gate's exempt class. Needed because the game reloads Blueprint classes and spawns its cars after a
 // write made at the menu.
 inline constexpr int64_t FOLLOW_MS = 50, FOLLOW_SLOW_MS = 250, CAREER_GONE_MS = 500, FOLLOW_LOG_MS = 2000;
+// A tick that took longer than HITCH_SECONDS came out of a load or a world change; a following set writes nothing again
+// for HITCH_HOLD_MS after one, so no write lands while the game is still settling. A following set that has stayed on
+// TRUST_MS is trusted (the guard's marker is cleared).
+inline constexpr float HITCH_SECONDS = 0.5f;
+inline constexpr int64_t HITCH_HOLD_MS = 400, TRUST_MS = 90000;
 // The "cars" gate of a set: only CarActor-derived objects block the write, except instances of exactly CAR_EXEMPT (the
 // menu's placed cutscene cars). Wheels and the material controller do not block; no gate means every live instance of a
 // written class blocks.
@@ -70,6 +75,14 @@ public:
     void on_career(std::function<bool()> f) { career_ = std::move(f); }
     void on_session(std::function<bool()> f) { session_ = std::move(f); }
     void on_log(std::function<void(const std::string &)> f) { log_ = std::move(f); }
+    // The reason a look set is refused (the self-healing guard's pause or a switch), "" when sets are allowed. A pause
+    // refuses a set only: restore, probe and status work as always.
+    void on_pause(std::function<std::string()> f) { pause_ = std::move(f); }
+    // A following set went on / was trusted (stayed on TRUST_MS) or put back; the guard keeps a marker between them.
+    void on_applied(std::function<void()> f) { applied_cb_ = std::move(f); }
+    void on_trusted(std::function<void()> f) { trusted_cb_ = std::move(f); }
+    // The engine tick that just ended took `delta` seconds of game time or more than HITCH_SECONDS to come.
+    void hitch(int64_t now_ms) { last_hitch_ms_ = now_ms; }
     // Puts the stock values back (a no-op when nothing is applied). Always runs, also with live instances: a restore
     // only changes what the next spawn reads.
     Status restore(std::string *result);
@@ -170,6 +183,11 @@ private:
     size_t follow_added_ = 0, follow_rewritten_ = 0, follow_skipped_ = 0, follow_logged_ = 0, follow_last_logged_ = 0;
     std::function<void(const std::string &)> log_;
     std::function<bool()> session_, career_;
+    std::function<std::string()> pause_;
+    std::function<void()> applied_cb_, trusted_cb_;
+    int64_t last_hitch_ms_ = 0, trust_since_ms_ = 0;
+    bool trust_pending_ = false;
+    void trust();
     bool career_seen_ = false;
     int64_t career_null_ms_ = 0, last_follow_census_ms_ = 0;
     size_t follow_unfinished_ = 0, follow_waiting_ = 0;

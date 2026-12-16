@@ -1,6 +1,9 @@
 #include "core.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <memory>
 #include <optional>
 
 #include <swofty/json.hpp>
@@ -97,6 +100,12 @@ int Core::start(const Env &env)
     std::string why;
     auto arm_text = read_file(env.native_dir / "arm.json", SMALL_FILE);
     auto arm = arm_text ? parse_arm(*arm_text, &why) : std::nullopt;
+    std::error_code off_ec;
+    if (arm && std::filesystem::exists(env.native_dir / "native.off", off_ec)) {
+        log().line("native.off is in %s: nothing is armed, no hook goes in", utf8(env.native_dir).c_str());
+        arm.reset();
+        why = "native.off";
+    }
     if (arm) {
         arm_ = std::move(*arm);
         std::string caps;
@@ -185,6 +194,18 @@ int Core::start(const Env &env)
     if (arm_.armed("track.ai_base") && arm_.track_bases.empty())
         table_.set_unavailable("track.ai_base", "no track_slots entry names a base track");
     live().set_track_bases(arm_.track_bases);
+    if (arm_.armed("career.looks")) {
+        auto guard = std::make_unique<LooksGuard>(env.saved_dir.empty() ? std::filesystem::path() : env.saved_dir / "Swofty", [] {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        });
+        std::string paused = guard->start(env.native_dir, env.looks_env);
+        if (!paused.empty())
+            log().line("career.looks: paused: %s", paused.c_str());
+        else if (guard->strikes() > 0)
+            log().line("career.looks: trying again after %d strike(s)", guard->strikes());
+        live().set_looks_guard(std::move(guard));
+    }
     live().start(
         env.platform, rows_, table_, [this](std::string_view event, const std::string &json) { emit(event, json); },
         [](const std::string &line) { log().line("%s", line.c_str()); }, build_);

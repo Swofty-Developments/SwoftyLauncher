@@ -17,6 +17,7 @@
 #include "gui.hpp"
 #include "humans.hpp"
 #include "looks.hpp"
+#include "looks_guard.hpp"
 #include "platform.hpp"
 #include "race.hpp"
 #include "sites.hpp"
@@ -42,7 +43,7 @@ public:
                const std::function<void(const std::string &)> &log, std::string build = {});
 
     // Hook callbacks, on the game thread.
-    void on_engine_tick();
+    void on_engine_tick(float delta = 0);
     void on_race_tick(uintptr_t sim);
     // Whether the game's step of the sim runs (not while puppeted).
     bool on_sim_step(uintptr_t sim);
@@ -116,6 +117,8 @@ public:
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
     Status load_slot(std::string_view name, Done done);
+    // The self-healing marker of career.looks (looks_guard.hpp); set before the first look call.
+    void set_looks_guard(std::unique_ptr<LooksGuard> guard);
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
@@ -198,6 +201,7 @@ private:
         Done done;
     } advance_;
     std::unique_ptr<Looks> looks_;
+    std::unique_ptr<LooksGuard> looks_guard_;
     std::set<int64_t> humans_, humans_applied_;
     TeamGuard team_guard_;
     bool list_built_ = false;
