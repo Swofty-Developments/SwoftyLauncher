@@ -387,11 +387,16 @@ PY
         rm -rf "$STATE_DIR" "$OUT/game/swofty/state.json"
         ;;
     trigger)
-        once "hook pool: the loader reserves it next to the image at attach" 'hook pool: 2048 KB reserved at [0-9A-Fa-f]+ \((above|below) the image\)'
-        once "hook pool: the core adopts it" '\[core\] hook pool: 2048 KB at 0x[0-9a-f]+ \(base[-+]0x[0-9a-f]+\), reserved at loader attach'
+        once "hook pool: the loader reserves it next to the image at attach" 'hook pool: 8192 KB reserved at [0-9A-Fa-f]+ \((above|below) the image\)'
+        once "hook pool: the core adopts its share" '\[core\] hook pool: 4096 KB at 0x[0-9a-f]+ \(base[-+]0x[0-9a-f]+\), reserved at loader attach'
+        once "hook pool: the core keeps the rest for addons" '\[core\] hook pool: 4096 KB after it for addons. hook libraries \(SwoftyCoreHookMemory\)'
+        once "hook pool: an addon takes hook memory, rounded to 64 KB" '\[core\] hook pool: 256 KB at (base\+)?0x[0-9a-f]+ for t_hookmem[^ ]*.s hook trampolines; 3840 KB left for addons'
+        once "hook pool: an ask past the addon share is refused" '\[core\] hook pool: t_hookmem[^ ]* asked for 65536 KB of hook memory; the addon share is used up'
+        once "hook pool: the addon's memory is near the image and runs code" '\[t_hookmem\] took 256 KB within 2 GB of the image; a stub there returned 42; 64 MB more answered 0'
         ;;
     nearfull)
-        once "hook pool: the core adopts it with the space around the image taken" '\[core\] hook pool: 2048 KB at 0x[0-9a-f]+ \(base[-+]0x[0-9a-f]+\), reserved at loader attach'
+        once "hook pool: the core adopts it with the space around the image taken" '\[core\] hook pool: 4096 KB at 0x[0-9a-f]+ \(base[-+]0x[0-9a-f]+\), reserved at loader attach'
+        once "hook pool: an addon gets hook memory with the space around the image taken" '\[t_hookmem\] took 256 KB within 2 GB of the image; a stub there returned 42'
         check "hook pool: sites install from it" 'site site_FeHome_AfterCareerCall at 0x[0-9a-f]+ \(base\+0x[0-9a-f]+\) installed'
         check "hook pool: redirects install from it" '\[core\] redirect [^ ]+ at 0x[0-9a-f]+ \(base\+0x[0-9a-f]+\) installed'
         count "hook pool: no install misses memory" 0 'did not allocate'
@@ -400,6 +405,8 @@ PY
         once "hook pool: the core says when the loader has none" '\[core\] hook pool: the loader reserved none at attach'
         check "hook pool: without it an install names the missing memory and the bytes" '\[core\] (site|wrap|redirect) on [A-Za-z_]+ at 0x[0-9a-f]+: the (trampoline|stub|jump stub) did not allocate: no free memory within 2 GB of the target'
         once "hook pool: the free-region map is logged once" '\[core\]   within 2 GB of 0x[0-9a-f]+: [0-9]+ free region\(s\), 0 whole 64 KB slot\(s\)'
+        once "hook pool: an addon hears there is no hook memory" '\[t_hookmem\] the core has no hook memory to give'
+        once "hook pool: the core names the addon it had none for" '\[core\] hook pool: t_hookmem[^ ]* asked for 200 KB of hook memory; this run has no addon share'
         ;;
     cache_ro)
         once "caches: a game folder that refuses files moves them to the data folder" '\[core\] caches: the game can.t create files in swofty[\]cache \(error [0-9]+\); the scan and exe hash caches are in %LOCALAPPDATA%[\]Swofty[\]cache[\]game[[:space:]]*$'
