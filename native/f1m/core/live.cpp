@@ -232,8 +232,9 @@ void Live::install_hooks(bool first)
             log_(gate_hooked_ ? std::string("hook RaceWeekendManager::StageProceed: in (race.gate)")
                               : "hook RaceWeekendManager::StageProceed: not in (" + gate_why + "); race.gate is unavailable");
     }
-    if (table.status("career.looks").ok()) {
+    if (!attempted_.count(Hook::car_da_load) && table.status("career.looks").ok()) {
         auto install = [&](Hook h, const char *id) {
+            attempted_.insert(h);
             auto it = rows_.find(id);
             std::string why;
             if (!p_)
@@ -244,9 +245,9 @@ void Live::install_hooks(bool first)
                 why = p_->hook(h, it->second.site, it->second.address, it->second.thunk);
             else
                 why = p_->hook(h, it->second.address, 0, it->second.thunk);
-            log("hook " + std::string(hook_name(h)) +
-                (why.empty() ? std::string(": in (career.looks)")
-                             : ": not in (" + why + "); career.looks writes the class defaults for it instead"));
+            log_("hook " + std::string(hook_name(h)) +
+                 (why.empty() ? std::string(": in (career.looks)")
+                              : ": not in (" + why + "); career.looks writes the class defaults for it instead"));
             return why.empty();
         };
         car_da_hooked_ = install(Hook::car_da_load, "car.setup.da_call");
