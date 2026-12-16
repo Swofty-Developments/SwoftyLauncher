@@ -3074,8 +3074,10 @@ typedef struct SwoftyLapHost {
    runtime setup is done, at once when it already is; the game's code is readable from then on. on_flow: every
    flow state change (the state's name hash and its new status), on the flow thread. on_screen: every screen
    the UI opens, by name. on_message: every game message before it is queued, with its reply callback and that
-   callback's context; a nonzero answer takes the message, which is then not shown. on_home: the home view
-   model on every home command. on_exit: the process is ending.
+   callback's context; a nonzero answer takes the message, which is then not shown. An online services error
+   (online_services_generic_exception_*) comes with no callback and no context: taking it drops it unanswered,
+   and the game carries on as when its dialog cannot open. on_home: the home view model on every home
+   command. on_exit: the process is ending.
    pad_claim: takes (1) or drops (0) a claim on the core's virtual pad, installing it first; 0 when there is
    none, and pad_error says why. pad_set holds buttons and triggers, pad_release lets them go.
    direct_start_setup: the setup of the direct start's external target, polled on the flow thread until it
