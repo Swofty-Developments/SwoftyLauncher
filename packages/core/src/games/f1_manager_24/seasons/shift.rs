@@ -651,19 +651,25 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
         .map_err(sql)?;
     let mut moved = 0;
     for day in stuck.into_iter().filter(|d| dates::anchored(*d)) {
+        let target = day + 2;
         moved += conn
             .execute(
                 &format!(
-                    "UPDATE OR IGNORE main.Seasons_Deadlines SET Day = ?1 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?2"
+                    "DELETE FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1 \
+                     AND EXISTS (SELECT 1 FROM main.Seasons_Deadlines t WHERE t.SeasonID = Seasons_Deadlines.SeasonID \
+                     AND t.DeadlineType = {SPONSOR_ENGAGEMENT_START} AND t.Day = ?2)"
                 ),
-                [day + 2, day],
+                [day, target],
             )
             .map_err(sql)?;
-        conn.execute(
-            &format!("DELETE FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1"),
-            [day],
-        )
-        .map_err(sql)?;
+        moved += conn
+            .execute(
+                &format!(
+                    "UPDATE main.Seasons_Deadlines SET Day = ?2 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1"
+                ),
+                [day, target],
+            )
+            .map_err(sql)?;
     }
     Ok(moved)
 }
@@ -1018,7 +1024,7 @@ pub(super) fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Re
         .map_err(sql)?;
     conn.execute_batch("DELETE FROM Seasons_Deadlines").map_err(sql)?;
     let mut insert = conn
-        .prepare("INSERT OR IGNORE INTO Seasons_Deadlines (SeasonID, DeadlineType, Day) VALUES (?1, ?2, ?3)")
+        .prepare("INSERT INTO Seasons_Deadlines (SeasonID, DeadlineType, Day) VALUES (?1, ?2, ?3) ON CONFLICT (SeasonID, DeadlineType, Day) DO NOTHING")
         .map_err(sql)?;
     for (kind, day) in rows {
         insert

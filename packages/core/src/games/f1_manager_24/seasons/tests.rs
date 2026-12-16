@@ -2254,7 +2254,8 @@ fn repair_does_not_collide_with_an_engagement_start_two_days_on() {
          INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 16, 43924);",
     )
     .unwrap();
-    super::shift::repair_engagement(&conn).unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(deadline_rows(&conn), vec![(2020, 16, 43924)]);
     let n: i64 = conn
         .query_row(
             "SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = 43924",
