@@ -205,13 +205,16 @@ std::vector<RowResult> resolve_rows(const SwoftyF1mKnownBuild &build, const std:
     std::vector<unsigned> targets(count, 0);
     std::vector<std::string> known_miss(count);
     for (size_t r = 0; r < count; r++) {
-        for (int i = 0; i < build.section_count; i++)
-            if (rows[r].section && !std::strcmp(rows[r].section, build.sections[i].from))
-                rows[r].section = build.sections[i].to;
         for (int i = 0; i < build.override_count; i++)
             if (!std::strcmp(rows[r].id, build.overrides[i].row.id)) {
                 rows[r] = build.overrides[i].row;
                 targets[r] = build.overrides[i].target_rva;
+            }
+        // An override names its section as the analysed build does, like every row, so it is mapped too.
+        for (int i = 0; i < build.section_count; i++)
+            if (rows[r].section && !std::strcmp(rows[r].section, build.sections[i].from)) {
+                rows[r].section = build.sections[i].to;
+                break;
             }
         for (int i = 0; i < build.miss_count; i++)
             if (!std::strcmp(rows[r].id, build.misses[i].row)) {
