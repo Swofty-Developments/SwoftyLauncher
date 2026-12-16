@@ -103,6 +103,8 @@ const char *code_name(uint32_t code)
         return "EXCEPTION_INT_DIVIDE_BY_ZERO";
     case 0xC000008C:
         return "EXCEPTION_ARRAY_BOUNDS_EXCEEDED";
+    case 0xC00000FD:
+        return "EXCEPTION_STACK_OVERFLOW";
     default:
         return "exception";
     }

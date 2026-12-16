@@ -87,6 +87,9 @@ static void text_for_odd_faults()
     f.code = 0xC0000094;
     t.assign(out, format(f, c, 3, 0, out, sizeof out));
     expect(has(t, "EXCEPTION_INT_DIVIDE_BY_ZERO"), "another exception's name");
+    f.code = 0xC00000FD;
+    t.assign(out, format(f, c, 4, 0, out, sizeof out));
+    expect(has(t, "EXCEPTION_STACK_OVERFLOW 0xc00000fd"), "a stack overflow is named");
 }
 
 static void text_is_cut_not_overrun()

@@ -287,8 +287,20 @@ impl Side {
             }
         }
         run.started.finish();
+        let end = status.session_end(self.def.info.name, run.stopping);
+        if self.game() == GameId::F1Manager24
+            && !run.stopping
+            && let Some(saved) = self
+                .copy()
+                .and_then(|c| swofty_core::games::f1_manager_24::saved_dir(&c.dir))
+            && swofty_core::games::f1_manager_24::native::mark_looks_fault(&saved, end.exit_code)
+        {
+            crate::app::app_log::note(&format!(
+                "games: {} ended ({status}) close to a car look apply; the next start counts it as a crash of the look",
+                self.def.info.name
+            ));
+        }
         if let Some(report) = run.usage {
-            let end = status.session_end(self.def.info.name, run.stopping);
             std::thread::spawn(move || report.end(&end));
         }
         let status_file = swofty_core::games::overcooked_2::session::read_status(&run.started.session);

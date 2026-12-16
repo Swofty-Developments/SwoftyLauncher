@@ -132,7 +132,7 @@ impl F1Manager24 {
     }
 
     /// The logs of Swofty Std native in the game's `Saved/Swofty/`: the loader's, and the core's for starts the
-    /// launcher didn't make.
+    /// launcher didn't make, with the car look guard's marker (its strikes and whether a look was applied last).
     fn native_logs(&self) -> Vec<PathBuf> {
         let Some(dir) = self.saved_dir().map(|d| d.join("Swofty")) else {
             return Vec::new();
@@ -142,7 +142,11 @@ impl F1Manager24 {
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "log"))
+            .filter(|p| {
+                p.is_file()
+                    && (p.extension().is_some_and(|x| x == "log")
+                        || p.file_name().is_some_and(|n| n == "looks-guard.json"))
+            })
             .collect();
         logs.sort();
         logs
