@@ -475,6 +475,30 @@ pub fn looks_paused(session: &Path) -> Option<String> {
     ))
 }
 
+/// The fault flag a car look apply arms beside the crash context in the game's `Saved/Swofty` (looks_guard.hpp): the
+/// core's exception handler writes a byte to it on a hard fault, and the next start counts a strike for a written flag.
+/// The core deletes it once the look is trusted or put back, so it is there only close to an apply.
+const LOOKS_FAULT_FLAG: &str = "looks-fault.flag";
+
+/// Writes the car look fault flag in `saved` (the game's `Saved` folder) for a session that ended on `exit_code` while
+/// the flag was armed, so the next start counts the strike even when the core's exception handler never ran: a fault
+/// Windows could not hand to it ends the process at once, with an access violation exit code and no crash report. Only
+/// a non-zero exit counts, and only an armed flag is written. True when it wrote one.
+pub fn mark_looks_fault(saved: &Path, exit_code: Option<i32>) -> bool {
+    if exit_code.is_none_or(|c| c == 0) {
+        return false;
+    }
+    let flag = saved.join("Swofty").join(LOOKS_FAULT_FLAG);
+    if !flag.is_file() {
+        return false;
+    }
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&flag)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, b"1"))
+        .is_ok()
+}
+
 const CODE_INTEGRITY_POLICY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
 const SMART_APP_CONTROL: &str = "VerifiedAndReputablePolicyState";
 
@@ -1042,6 +1066,26 @@ mod not_loaded_tests {
             "{text}"
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_crash_exit_writes_only_an_armed_look_fault_flag() {
+        let saved = std::env::temp_dir().join(format!("swofty-f1m-look-fault-{}", std::process::id()));
+        let flag = saved.join("Swofty").join(super::LOOKS_FAULT_FLAG);
+        std::fs::create_dir_all(saved.join("Swofty")).unwrap();
+        assert!(!super::mark_looks_fault(&saved, Some(0xC000_0005_u32 as i32)));
+        assert!(!flag.exists(), "a flag the core did not arm is never made");
+        std::fs::write(&flag, b"").unwrap();
+        assert!(!super::mark_looks_fault(&saved, Some(0)));
+        assert!(!super::mark_looks_fault(&saved, None));
+        assert_eq!(
+            std::fs::metadata(&flag).unwrap().len(),
+            0,
+            "a quit leaves the flag empty"
+        );
+        assert!(super::mark_looks_fault(&saved, Some(0xC000_0005_u32 as i32)));
+        assert_eq!(std::fs::metadata(&flag).unwrap().len(), 1);
+        std::fs::remove_dir_all(&saved).ok();
     }
 
     #[test]
