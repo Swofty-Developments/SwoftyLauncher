@@ -41,12 +41,12 @@ std::string format(const Record &r)
 
 int cool_for(int strikes) { return std::min(strikes, MAX_STRIKES) * COOL_STARTS; }
 
-Verdict at_start(const Record &previous, int64_t now_ms)
+Verdict at_start(const Record &previous, bool faulted, int64_t now_ms)
 {
     Verdict v;
     v.next = previous;
     v.next.at_ms = now_ms;
-    if (previous.state == "applied") {
+    if (previous.state == "applied" && faulted) {
         v.next.strikes = std::min(previous.strikes + 1, MAX_STRIKES);
         v.next.cool = cool_for(v.next.strikes);
         v.next.state = "cooling";
@@ -85,7 +85,11 @@ std::string LooksGuard::start(const std::filesystem::path &native_dir, std::stri
     std::filesystem::create_directories(dir_, ec);
     auto text = read_file(dir_ / "looks-guard.json", 4096);
     looks_guard::Record previous = text ? looks_guard::parse(*text) : looks_guard::Record{};
-    looks_guard::Verdict v = looks_guard::at_start(previous, wall_ ? wall_() : 0);
+    std::error_code size_ec;
+    auto flag = dir_ / "looks-fault.flag";
+    bool faulted = std::filesystem::exists(flag, size_ec) && std::filesystem::file_size(flag, size_ec) > 0;
+    std::filesystem::remove(flag, size_ec);
+    looks_guard::Verdict v = looks_guard::at_start(previous, faulted, wall_ ? wall_() : 0);
     record_ = v.next;
     reason_ = v.reason;
     save();
@@ -99,12 +103,16 @@ void LooksGuard::applied()
     record_.state = "applied";
     record_.at_ms = wall_ ? wall_() : 0;
     save();
+    if (fault_flag().arm)
+        fault_flag().arm(dir_ / "looks-fault.flag");
 }
 
 void LooksGuard::trusted()
 {
     if (dir_.empty() || paused() || record_.state == "ok")
         return;
+    if (fault_flag().disarm)
+        fault_flag().disarm();
     record_.state = "ok";
     record_.strikes = 0;
     record_.cool = 0;

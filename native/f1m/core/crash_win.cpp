@@ -40,6 +40,7 @@ constexpr size_t SCAN_BYTES = 0x4000;
 constexpr int MODULE_WALK_CAP = 1024;
 
 HANDLE g_file = INVALID_HANDLE_VALUE;
+std::atomic<HANDLE> g_flag{INVALID_HANDLE_VALUE};
 std::atomic<bool> g_busy{false};
 f1m::crash::Fault g_fault;
 char g_text[f1m::crash::TEXT_CAP];
@@ -163,6 +164,10 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
             DWORD wrote = 0;
             WriteFile(g_file, g_text, static_cast<DWORD>(n), &wrote, nullptr);
         }
+        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId())) {
+            DWORD wrote = 0;
+            WriteFile(flag, "1", 1, &wrote, nullptr);
+        }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
     g_busy.store(false);
@@ -172,6 +177,24 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
 } // namespace
 
 namespace f1m::crash {
+
+void arm_fault_flag(const wchar_t *path)
+{
+    HANDLE h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE old = g_flag.exchange(h);
+    if (old != INVALID_HANDLE_VALUE)
+        CloseHandle(old);
+}
+
+void disarm_fault_flag(const wchar_t *path)
+{
+    HANDLE old = g_flag.exchange(INVALID_HANDLE_VALUE);
+    if (old != INVALID_HANDLE_VALUE)
+        CloseHandle(old);
+    if (path)
+        DeleteFileW(path);
+}
 
 bool install(const wchar_t *file, const wchar_t *previous)
 {
