@@ -554,6 +554,11 @@ pub fn start_with(
     if let Some(line) = &conflict {
         note(ClientNote::Log(format!("warning: {line}")));
     }
+    if armed(root, game_dir)
+        && let Some(line) = native::smart_app_control_line()
+    {
+        note(ClientNote::Log(format!("warning: {line}")));
+    }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
             note(ClientNote::Log(format!("options bridge on 127.0.0.1:{}", b.port)));
@@ -721,6 +726,7 @@ pub fn start_with(
     if let Some(b) = &bridge {
         b.log_to(dir.join(BRIDGE_LOG));
     }
+    super::modules::watch(&native::win64_dir(game_dir), &dir, pid);
     Ok(Started {
         process: Process::Found(followed(pid, game_dir, !matches!(route, Route::Steam(_)))),
         session: dir,

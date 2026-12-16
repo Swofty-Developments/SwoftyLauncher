@@ -13,6 +13,83 @@ const EXPLOIT_POLICIES: &[&str] = &[
 ];
 const ANTIVIRUS: &str = r"SOFTWARE\Microsoft\Security Center\Provider\Av";
 
+pub fn process_modules(pid: u32) -> Probe<Vec<String>> {
+    let process =
+        win32::Process::open(pid).map_err(|e| format!("could not open the game process (error {e})"))?;
+    process
+        .modules()
+        .map_err(|e| format!("could not list the game's modules (error {e})"))
+}
+
+const MANAGER_OPTIONS: &str =
+    r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\F1Manager24.exe";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The Windows settings that decide whether the game loads an unsigned `version.dll` from its own folder, for
+/// F1Manager24.exe: the DLL policies of the running process `pid`, the Exploit protection values of the exe and the
+/// system (`MitigationOptions`, whose bit 44 blocks non-Microsoft binaries and bits 60-61 prefer System32), and
+/// whether `version.dll` is a KnownDLL. Each line says what it read, or why it could not.
+pub fn manager_evidence(pid: u32) -> Vec<String> {
+    let mut out = Vec::new();
+    out.push(match win32::Process::open(pid).map(|p| p.mitigation()) {
+        Ok(Ok(m)) => match m.names().join(", ") {
+            n if n.is_empty() => "process DLL policy: none set".to_owned(),
+            n => format!("process DLL policy: {n}"),
+        },
+        Ok(Err(e)) | Err(e) => format!("process DLL policy: not read ({})", error(e)),
+    });
+    let options = |label: &str, key: Result<Option<Key>, i32>, out: &mut Vec<String>| match key {
+        Ok(Some(k)) => {
+            for name in ["MitigationOptions", "MitigationAuditOptions"] {
+                match k.bytes(name) {
+                    Some(b) => {
+                        let low = b
+                            .get(..8)
+                            .and_then(|b| b.try_into().ok())
+                            .map(u64::from_le_bytes)
+                            .unwrap_or(0);
+                        out.push(format!(
+                            "{label} {name}: {} (blocks non-Microsoft binaries: {}, prefers System32: {})",
+                            hex(&b),
+                            (low >> 44) & 0x3 == 0x1,
+                            prefers_system32(&b)
+                        ));
+                    }
+                    None => out.push(format!("{label} {name}: not set")),
+                }
+            }
+        }
+        Ok(None) => out.push(format!("{label}: no key")),
+        Err(e) => out.push(format!("{label}: not read ({})", error(e))),
+    };
+    options("F1Manager24.exe", hklm(MANAGER_OPTIONS), &mut out);
+    options(
+        "system kernel",
+        hklm(&format!(r"{SESSION_MANAGER}\kernel")),
+        &mut out,
+    );
+    out.push(match hklm(&format!(r"{SESSION_MANAGER}\KnownDLLs")) {
+        Ok(Some(k)) => {
+            let version = k
+                .values
+                .iter()
+                .any(|(_, v)| matches!(v, Data::Sz(t) | Data::ExpandSz(t) if t.eq_ignore_ascii_case(PROXY)));
+            format!("KnownDLLs lists version.dll: {version}")
+        }
+        Ok(None) => "KnownDLLs: no key".to_owned(),
+        Err(e) => format!("KnownDLLs: not read ({})", error(e)),
+    });
+    out.push(match smart_app_control() {
+        Ok(Some(s)) => format!("Smart App Control state: {s}"),
+        Ok(None) => "Smart App Control state: not present".to_owned(),
+        Err(e) => format!("Smart App Control state: not read ({e})"),
+    });
+    out
+}
+
 pub fn fill(f: &mut Findings, game: &Path, running: &[GameProcess], since: SystemTime) {
     std::thread::scope(|s| {
         let ci = s.spawn(|| read_log(CI_LOG, CI_IDS, since, game));

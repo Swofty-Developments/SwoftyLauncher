@@ -3650,6 +3650,7 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
     let mut want: BTreeSet<String> = [
         "f1_manager_24/addons.json",
         "f1_manager_24/applied.json",
+        "f1_manager_24/native/win64-listing.txt",
         "f1_manager_24/sessions/20261212-201500/session.json",
     ]
     .map(String::from)
