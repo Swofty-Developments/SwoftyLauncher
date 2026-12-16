@@ -71,6 +71,9 @@ pub const CAREER_GUARD: &str = "career.guard";
 /// names of the stock enum, and a save's header keeps the track id as a signed int8, so an id past 127 would read
 /// back negative.
 pub const TRACK_SLOT_IDS: std::ops::RangeInclusive<u8> = 29..=127;
+/// How many slots the loader keeps (`SWOFTY_F1M_TRACK_SLOTS_MAX` in `native/f1m/common/track_slots.h`): one for each id
+/// of [`TRACK_SLOT_IDS`], since it refuses the whole list past this.
+pub const TRACK_SLOTS_MAX: usize = 99;
 /// The stock tracks a slot can take its AI data from: `ERaceTrack` 1 (Albert Park) to 26 (Qatar), the ids the game's
 /// own AI tables have entries for.
 pub const TRACK_SLOT_BASES: std::ops::RangeInclusive<u8> = 1..=26;
@@ -213,6 +216,12 @@ fn is_true(b: &bool) -> bool {
 /// most [`TRACK_SLOT_NAME_MAX`] characters or is one of the enum's own, a name or id twice, an id outside
 /// [`TRACK_SLOT_IDS`], or a base outside [`TRACK_SLOT_BASES`]. Names compare without case, as the game's names do.
 pub fn track_slots_problem(slots: &[TrackSlot]) -> Option<String> {
+    if slots.len() > TRACK_SLOTS_MAX {
+        return Some(format!(
+            "{} tracks have an id of their own, and the loader keeps {TRACK_SLOTS_MAX}",
+            slots.len()
+        ));
+    }
     let mut names = std::collections::BTreeSet::new();
     let mut ids = std::collections::BTreeSet::new();
     for s in slots {

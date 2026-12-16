@@ -529,23 +529,24 @@ impl Applier for Tracks {
         let mut claimed: BTreeMap<u32, &str> = BTreeMap::new();
         let mut clash = Vec::new();
         for p in &planned {
-            if let Some(first) = claimed.insert(p.slot.id, p.record.id.as_str()) {
-                clash.push((p.slot.id, first.to_owned(), p.record.id.clone()));
+            if let Some(first) = claimed.get(&p.slot.id) {
+                clash.push((p.slot.id, (*first).to_owned(), p.record.id.clone()));
+            } else {
+                claimed.insert(p.slot.id, p.record.id.as_str());
             }
         }
         for (id, first, second) in &clash {
-            for p in planned.iter().filter(|p| p.slot.id == *id) {
-                out.left_out(
-                    &p.record.addon,
-                    format!(
-                        "{}: {}: track {} is left out: {first} and {second} both take the track id {id}; turn one of \
-                         them off",
-                        p.record.addon, p.record.file, p.record.key
-                    ),
-                );
+            for p in planned
+                .iter()
+                .filter(|p| p.slot.id == *id && p.record.id == *second)
+            {
+                out.warnings.push(format!(
+                    "{}: {}: track {} is refused: {first} already takes the track id {id}",
+                    p.record.addon, p.record.file, p.record.key
+                ));
             }
         }
-        planned.retain(|p| !clash.iter().any(|c| c.0 == p.slot.id));
+        planned.retain(|p| !clash.iter().any(|c| c.0 == p.slot.id && c.2 == p.record.id));
         let mut built = Vec::new();
         for mut p in planned {
             if let Some(why) = p.track.levels.as_ref().and_then(|l| levels_problem(p.addon, l)) {
@@ -620,6 +621,12 @@ impl Applier for Tracks {
                     .retain(|pkg| !built.iter().any(|p| pkg.path == p.slot.level()));
                 return;
             }
+        }
+        match round_count(cx) {
+            Ok(package) => out.packages.extend(package),
+            Err(e) => out.warnings.push(format!(
+                "the round count stays the number of calendar templates that are on: {e}"
+            )),
         }
         match cinematics(&built, cx) {
             Ok(package) => out.packages.extend(package),
@@ -1012,6 +1019,23 @@ fn race_data(built: &[Planned], stand: &[(&Slot, &Slot)], cx: &Ctx) -> Result<Ve
         }
     }
     Ok(out)
+}
+
+/// The statements asset with the round count the game shows read from the current season's races, so a calendar longer
+/// than the templates that are on (or shorter, with templates a pack turned off) shows its own number of rounds;
+/// `None` when the game's asset already has it.
+fn round_count(cx: &Ctx) -> Result<Option<Package>> {
+    let rel = assets::RACES_PS;
+    let stock = cx.stock.package(rel)?;
+    let data = assets::races_ps(&stock).map_err(|e| Error::Other(format!("{rel}: {e}")))?;
+    if data == stock {
+        return Ok(None);
+    }
+    Ok(Some(Package {
+        path: rel.to_owned(),
+        data,
+        store: Some(cx.stock.store_entry(rel)?),
+    }))
 }
 
 /// The cinematics with each slot past the stock tracks playing its base's, the race intro among them; `None` when no
