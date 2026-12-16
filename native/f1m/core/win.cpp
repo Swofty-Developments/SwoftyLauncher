@@ -16,6 +16,7 @@
 #include "../common/boot.h"
 #include "conflicts.hpp"
 #include "core.hpp"
+#include "guard.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "paths.hpp"
@@ -90,7 +91,7 @@ bool guarded_try_lock(LPCRITICAL_SECTION cs)
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
     g_can_advance, g_stage, g_ai_setup;
 std::vector<safetyhook::Allocation> g_relays;
-uintptr_t g_controller_leaf = 0, g_team_filter = 0;
+uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0;
 
 uintptr_t engine_tick(void *engine, float delta, bool idle)
 {
@@ -175,6 +176,31 @@ uintptr_t ai_team_filter(void *captures, int64_t *team)
     if (guarded_copy(&id, team, sizeof id) && !f1m::live().on_ai_team_filter(id))
         return 0;
     return reinterpret_cast<uintptr_t (*)(void *, int64_t *)>(g_team_filter)(captures, team);
+}
+
+// The team row getter's copy of its optional row to the caller. The optional's set flag follows the row; a row the
+// cache query did not set is stack garbage, which the game's copy would read, so the caller gets a zeroed row instead.
+uintptr_t team_row_copy(void *to, const void *from)
+{
+    uint8_t set = 1;
+    if (guarded_copy(&set, static_cast<const uint8_t *>(from) + f1m::TEAM_ROW_SET, 1) && !set) {
+        int64_t team = 0;
+        guarded_copy(&team, static_cast<const uint8_t *>(from) - f1m::TEAM_ID_BEFORE_ROW, sizeof team);
+        std::memset(to, 0, f1m::TEAM_ROW_SIZE);
+        f1m::live().on_team_row_missing(reinterpret_cast<uintptr_t>(to), team);
+        return reinterpret_cast<uintptr_t>(to);
+    }
+    f1m::live().on_team_row_found(reinterpret_cast<uintptr_t>(to));
+    return reinterpret_cast<uintptr_t (*)(void *, const void *)>(g_team_copy)(to, from);
+}
+
+// GetTeamData's fill of the FTeamData (the out) from the team row and the season; skipped for a row the getter found no
+// team for, which leaves the FTeamData the game default-constructed just before.
+uintptr_t team_data_build(void *dbm, void *season, void *row, void *out)
+{
+    if (f1m::live().on_team_data_build(reinterpret_cast<uintptr_t>(row)))
+        return 0;
+    return reinterpret_cast<uintptr_t (*)(void *, void *, void *, void *)>(g_team_build)(dbm, season, row, out);
 }
 
 uint8_t controller_for(uint8_t car, bool is_player_team)
@@ -316,6 +342,12 @@ public:
         case f1m::Hook::ai_team_filter:
             g_team_filter = target;
             return redirect(at, 3, 7, reinterpret_cast<void *>(&ai_team_filter));
+        case f1m::Hook::team_data_build:
+            g_team_build = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&team_data_build));
+        case f1m::Hook::team_row_copy:
+            g_team_copy = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&team_row_copy));
         case f1m::Hook::ai_setup:
             return inline_hook(g_ai_setup, at, reinterpret_cast<void *>(&ai_setup));
         }

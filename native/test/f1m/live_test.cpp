@@ -225,7 +225,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 10, "ten capabilities, with career.humans, career.looks, track.slots and track.ai_base");
+    expect(capability_defs().size() == 11,
+           "eleven capabilities, with career.humans, career.looks, career.guard, track.slots and track.ai_base");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -326,12 +327,33 @@ static void hooks()
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
+        expect(p.hooked(Hook::team_data_build) && p.hooked(Hook::team_row_copy),
+               "career.guard puts in the team data build and the team row copy");
+        size_t build_at = 0, copy_at = 0, n = 0;
+        for (const auto &[h, a] : p.hooks) {
+            n++;
+            if (h == Hook::team_data_build)
+                build_at = n;
+            if (h == Hook::team_row_copy)
+                copy_at = n;
+        }
+        expect(build_at && copy_at && build_at < copy_at,
+               "the build goes in before the copy, so a zeroed row never reaches the game's build");
         expect(game_queue().available(), "with the engine tick hooked the queue is on");
         size_t hooked = 0;
         for (const auto &[h, a] : p.hooks)
             if (h == Hook::controller_for)
                 hooked = a;
         expect(hooked == rows.at("race.control.controller_for").site, "the controller hook goes at the call's site");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::team_data_build};
+        Live l;
+        auto t = table();
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("career.guard").ok() && !p.hooked(Hook::team_row_copy) && t.status("race.control").ok(),
+               "without the build hook the copy hook stays out, and only career.guard goes off");
     }
     {
         Fake p;
