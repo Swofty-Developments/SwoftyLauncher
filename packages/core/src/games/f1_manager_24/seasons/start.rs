@@ -168,10 +168,21 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         let meta = back
             .meta()
             .ok_or_else(|| Error::Other("the rewritten save has no description".into()))?;
-        if of.career != done.career || of.year != done.year || meta.day != done.day {
-            return Err(Error::Other(
-                "the rewritten save doesn't read back as the season".into(),
-            ));
+        let mut off = Vec::new();
+        if of.career != done.career {
+            off.push(format!("career {} for {}", of.career, done.career));
+        }
+        if of.year != done.year {
+            off.push(format!("year {} for {}", of.year, done.year));
+        }
+        if meta.day != done.day {
+            off.push(format!("header day {} for {}", meta.day, done.day));
+        }
+        if !off.is_empty() {
+            return Err(Error::Other(format!(
+                "the rewritten save doesn't read back as the season ({})",
+                off.join(", ")
+            )));
         }
         Ok(())
     };
