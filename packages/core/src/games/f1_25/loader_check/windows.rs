@@ -34,6 +34,22 @@ fn hex(bytes: &[u8]) -> String {
 /// whether `version.dll` is a KnownDLL. Each line says what it read, or why it could not.
 pub fn manager_evidence(pid: u32) -> Vec<String> {
     let mut out = Vec::new();
+    match win32::Process::open(pid) {
+        Ok(p) => {
+            out.push(match p.image_path() {
+                Ok(path) => format!("running exe: {path}"),
+                Err(e) => format!("running exe: not read ({})", error(e)),
+            });
+            out.push(match p.policy_flags(win32::PROCESS_DYNAMIC_CODE_POLICY) {
+                Ok(f) => format!(
+                    "process dynamic code policy flags: {f:#x} (prohibit dynamic code: {})",
+                    f & 1 != 0
+                ),
+                Err(e) => format!("process dynamic code policy: not read ({})", error(e)),
+            });
+        }
+        Err(e) => out.push(format!("running exe: process not opened ({})", error(e))),
+    }
     out.push(match win32::Process::open(pid).map(|p| p.mitigation()) {
         Ok(Ok(m)) => match m.names().join(", ") {
             n if n.is_empty() => "process DLL policy: none set".to_owned(),
@@ -311,6 +327,7 @@ mod win32 {
     const LIST_MODULES_ALL: u32 = 0x03;
     const PROCESS_SIGNATURE_POLICY: i32 = 8;
     const PROCESS_IMAGE_LOAD_POLICY: i32 = 10;
+    pub const PROCESS_DYNAMIC_CODE_POLICY: i32 = 2;
     const ERROR_PARTIAL_COPY: i32 = 299;
 
     #[link(name = "kernel32")]
@@ -323,6 +340,12 @@ mod win32 {
             size: u32,
             needed: *mut u32,
             filter: u32,
+        ) -> i32;
+        fn QueryFullProcessImageNameW(
+            process: *mut c_void,
+            flags: u32,
+            name: *mut u16,
+            size: *mut u32,
         ) -> i32;
         fn K32GetModuleFileNameExW(
             process: *mut c_void,
@@ -403,6 +426,27 @@ mod win32 {
             let len =
                 unsafe { K32GetModuleFileNameExW(self.0, module, name.as_mut_ptr(), name.len() as u32) };
             (len > 0).then(|| String::from_utf16_lossy(&name[..len as usize]))
+        }
+
+        /// The full path of the process's own exe.
+        pub fn image_path(&self) -> Result<String, i32> {
+            let mut name = vec![0u16; 32_768];
+            let mut len = name.len() as u32;
+            // SAFETY: `name` holds `len` u16s, and the call updates `len` to the count it wrote.
+            let ok = unsafe { QueryFullProcessImageNameW(self.0, 0, name.as_mut_ptr(), &mut len) };
+            if ok == 0 {
+                return Err(last_error());
+            }
+            Ok(String::from_utf16_lossy(&name[..len as usize]))
+        }
+
+        /// The flags DWORD of a mitigation policy that has one.
+        pub fn policy_flags(&self, policy: i32) -> Result<u32, i32> {
+            let mut flags = 0u32;
+            // SAFETY: these policies fill a single DWORD of flags, the size passed.
+            let ok =
+                unsafe { GetProcessMitigationPolicy(self.0, policy, (&mut flags as *mut u32).cast(), 4) };
+            if ok == 0 { Err(last_error()) } else { Ok(flags) }
         }
 
         pub fn mitigation(&self) -> Result<super::Mitigation, i32> {

@@ -754,7 +754,12 @@ pub fn start_with(
     if let Some(b) = &bridge {
         b.log_to(dir.join(BRIDGE_LOG));
     }
-    super::modules::watch(&native::win64_dir(game_dir), &dir, pid);
+    super::modules::watch(
+        &native::win64_dir(game_dir),
+        &dir,
+        pid,
+        super::saved_dir(game_dir),
+    );
     Ok(Started {
         process: Process::Found(followed(pid, game_dir, !matches!(route, Route::Steam(_)))),
         session: dir,
