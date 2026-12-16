@@ -347,9 +347,8 @@ bool Looks::gc_blind(int32_t holder_index, std::string *why) const
     if (first && holder_index >= *first)
         return false;
     if (why)
-        *why = first ? "is in the disregard-for-GC pool (index " + std::to_string(holder_index) +
-                           ", the collector traces from " + std::to_string(*first) +
-                           "): it would keep nothing alive and the pointer would dangle"
+        *why = first ? "is in the disregard-for-GC pool (index " + std::to_string(holder_index) + ", the collector traces from " +
+                           std::to_string(*first) + "): it would keep nothing alive and the pointer would dangle"
                      : "is in an object array whose first garbage-collected index does not read";
     return true;
 }
@@ -664,9 +663,17 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         done++;
     }
     if (bad) {
-        for (size_t i = 0; i <= done && i < targets.size(); i++)
-            p_.write(targets[i].address, targets[i].stock, targets[i].size);
-        return Status::failed("a write did not read back; the " + std::to_string(done) + " before it and it are put back");
+        std::map<std::string, uintptr_t> reloaded;
+        std::string kept;
+        for (size_t i = 0; i <= done && i < targets.size(); i++) {
+            uint8_t back[looks::TARGET_MAX] = {};
+            std::string why;
+            if (stock_bytes(targets[i], back, reloaded, &why))
+                p_.write(targets[i].address, back, targets[i].size);
+            else
+                kept += (kept.empty() ? "; not put back: " : ", ") + targets[i].cls + " (" + why + ")";
+        }
+        return Status::failed("a write did not read back; the " + std::to_string(done) + " before it and it are put back" + kept);
     }
     applied_ = true;
     state_ = "applied";
@@ -1030,7 +1037,7 @@ size_t Looks::sweep(bool fix)
             strays++;
             std::string why;
             uint8_t back[looks::TARGET_MAX];
-            if (fix && stock_bytes(*like, back, reloaded, &why))
+            if (fix && !(like->stock_obj && gc_blind(i)) && stock_bytes(*like, back, reloaded, &why))
                 p_.write(at, back, like->size);
         }
     }
