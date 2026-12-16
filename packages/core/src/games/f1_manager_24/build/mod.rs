@@ -421,7 +421,7 @@ pub fn build(
             a.career_look = Some(look.clone());
         }
     }
-    let layered = stock::Layered::new(stock, &paks::containers(&on));
+    let layered = stock::Layered::new(stock, &paks::containers(&on)).without(&paks::dropped(&on));
     let stock: &dyn Stock = &layered;
     let picks = source.picks();
     let strings = source.strings();
