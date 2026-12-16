@@ -476,18 +476,7 @@ pub(super) fn validate(conn: &Connection, year: i64) -> Result<Vec<String>> {
             doubled.join(", ")
         ));
     }
-    let feeder = conn
-        .execute(
-            &format!(
-                "UPDATE main.Races_DriverStandings SET Position = (SELECT count(*) + 1 FROM main.Races_DriverStandings b \
-                 WHERE b.SeasonID = Races_DriverStandings.SeasonID AND b.RaceFormula = Races_DriverStandings.RaceFormula \
-                 AND (b.Points > Races_DriverStandings.Points OR (b.Points = Races_DriverStandings.Points AND b.DriverID < Races_DriverStandings.DriverID))) \
-                 WHERE RaceFormula IN (2, 3) AND SeasonID = {} AND Position = 0",
-                year - 1
-            ),
-            [],
-        )
-        .map_err(sql)?;
+    let feeder = rank_feeder(conn, year - 1)?;
     if feeder > 0 {
         out.push(format!(
             "repaired: ranked {feeder} Formula 2 and 3 standing row(s) of {} that had no position, which the scouting email waits on forever",
@@ -597,6 +586,30 @@ pub(super) fn drop_orphans(conn: &Connection, parent: &str, key: &str) -> Result
 
 const TUTORIAL: &str = "Onboarding_Tutorial_Enum_Sequences";
 const TUTORIAL_GATE: &str = "Onboarding_Tutorial_RestrictedActions";
+
+pub fn rank_feeder(conn: &Connection, season: i64) -> Result<usize> {
+    if !exists(conn, "main", "Races_DriverStandings")? {
+        return Ok(0);
+    }
+    conn.execute(
+        &format!(
+            "UPDATE main.Races_DriverStandings SET Position = (SELECT count(*) + 1 FROM main.Races_DriverStandings b \
+             WHERE b.SeasonID = Races_DriverStandings.SeasonID AND b.RaceFormula = Races_DriverStandings.RaceFormula \
+             AND (b.Points > Races_DriverStandings.Points OR (b.Points = Races_DriverStandings.Points AND b.DriverID < Races_DriverStandings.DriverID))) \
+             WHERE RaceFormula IN (2, 3) AND SeasonID = {season} AND Position = 0"
+        ),
+        [],
+    )
+    .map_err(sql)
+}
+
+pub fn repair_feeder(conn: &Connection) -> Result<usize> {
+    if !exists(conn, "main", "Player_State")? {
+        return Ok(0);
+    }
+    let season = one(conn, "SELECT CurrentSeason FROM main.Player_State")?;
+    rank_feeder(conn, season - 1)
+}
 
 pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
     if !exists(conn, "main", TUTORIAL)? || !exists(conn, "main", TUTORIAL_GATE)? {

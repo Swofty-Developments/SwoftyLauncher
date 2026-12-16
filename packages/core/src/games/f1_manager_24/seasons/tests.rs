@@ -2029,3 +2029,65 @@ fn a_team_row_for_no_team_goes_and_a_long_gap_or_a_deadline_on_a_race_day_is_not
     );
     assert_eq!(q(&c, "SELECT count(*) FROM Races"), 3, "a note changes nothing");
 }
+
+#[test]
+fn play_ranks_last_seasons_feeder_standings_that_an_older_save_left_at_position_zero() {
+    let Some(fx) = fixtures() else { return };
+    let d = Dir::new("feeder-play");
+    let path = d.0.join("save1.sav");
+    std::fs::copy(fx.join("fresh.sav"), &path).unwrap();
+    let mut save = saves::read(&path).unwrap();
+    let db = Db::open(&save.db).unwrap();
+    let season: i64 = db
+        .conn
+        .query_row("SELECT CurrentSeason FROM Player_State", [], |r| r.get(0))
+        .unwrap();
+    db.conn
+        .execute_batch(&format!(
+            "DELETE FROM Races_DriverStandings WHERE RaceFormula IN (2,3) AND SeasonID = {prev};\
+             INSERT INTO Races_DriverStandings (SeasonID, RaceFormula, DriverID, Points, Position) \
+             SELECT {prev}, 2, DriverID, 0, 0 FROM Races_DriverStandings WHERE RaceFormula = 2 AND SeasonID = {season};",
+            prev = season - 1
+        ))
+        .ok();
+    save.db = db.bytes().unwrap();
+    saves::write(&d.0, &path, &save).unwrap();
+    let zeroed = |p: &Path| {
+        let s = saves::read(p).unwrap();
+        let c = Db::open(&s.db).unwrap();
+        c.conn
+            .query_row(
+                &format!("SELECT count(*) FROM Races_DriverStandings WHERE RaceFormula IN (2,3) AND SeasonID = {} AND Position = 0", season - 1),
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+    };
+    let before = zeroed(&path);
+    assert!(super::start::repair_feeder(&d.0, &path).unwrap() == (before > 0));
+    assert_eq!(zeroed(&path), 0);
+    assert!(!super::start::repair_feeder(&d.0, &path).unwrap());
+}
+
+#[test]
+fn rank_feeder_orders_by_points_then_driver_and_leaves_ranked_rows_alone() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Races_DriverStandings(SeasonID INT, RaceFormula INT, DriverID INT, Points INT, Position INT);\
+         INSERT INTO Races_DriverStandings VALUES (4,2,10,5,0),(4,2,11,9,0),(4,2,12,5,0),(4,3,20,0,0),(4,1,1,0,0),(3,2,10,0,0),(4,3,21,7,3);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::rank_feeder(&c, 4).unwrap(), 4);
+    let pos = |id: i64, f: i64| -> i64 {
+        c.query_row(
+            "SELECT Position FROM Races_DriverStandings WHERE SeasonID = 4 AND RaceFormula = ?1 AND DriverID = ?2",
+            [f, id],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!((pos(11, 2), pos(10, 2), pos(12, 2)), (1, 2, 3));
+    assert_eq!(pos(20, 3), 2);
+    assert_eq!(pos(21, 3), 3);
+    assert_eq!(pos(1, 1), 0);
+}

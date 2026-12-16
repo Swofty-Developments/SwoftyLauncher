@@ -216,7 +216,13 @@ impl Launch for Play {
     }
 
     fn fix_stuck_career(&self, root: &Path, game_dir: &Path) -> Option<String> {
-        seasons::start::release_newest(root, &saves::folder_for(Some(game_dir))?)
+        let folder = saves::folder_for(Some(game_dir))?;
+        let feeder = seasons::start::repair_feeder_all(root, &folder);
+        let tutorial = seasons::start::release_newest(root, &folder);
+        match (feeder, tutorial) {
+            (Some(a), Some(b)) => Some(format!("{a} {b}")),
+            (a, b) => a.or(b),
+        }
     }
 
     fn careers_at_risk(&self, root: &Path) -> Vec<crate::games::CareerAtRisk> {
