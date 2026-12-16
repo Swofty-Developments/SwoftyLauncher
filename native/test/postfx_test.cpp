@@ -252,6 +252,24 @@ struct ReadSim {
 int main()
 {
     {
+        int back, other_back, image, other_image;
+        SubmittedPicture picture{&back, &image, 5};
+        CHECK(picture.matches(&back, &image, 5));
+        CHECK(!picture.matches(&other_back, &image, 5));
+        CHECK(!picture.matches(&back, &other_image, 5));
+        CHECK(!picture.matches(&back, &image, 6));
+        picture.invalidate(&other_back, &other_image, &other_image, false);
+        CHECK(picture.matches(&back, &image, 5));
+        picture.invalidate(&other_back, &other_image, &image, false);
+        CHECK(!picture.matches(&back, &image, 5));
+        picture = {&back, &image, 5};
+        picture.invalidate(&back, nullptr, nullptr, false);
+        CHECK(!picture.matches(&back, &image, 5));
+        picture = {&back, &image, 5};
+        picture.invalidate(&other_back, &other_image, &other_image, true);
+        CHECK(!picture.matches(&back, &image, 5));
+    }
+    {
         // Rewind's horizontal pass feeds vertical and display. A budget trip must stop the whole instance.
         struct Pass {
             int inst;
