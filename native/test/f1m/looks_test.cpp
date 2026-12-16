@@ -1672,7 +1672,8 @@ void setup_hooks_serve_car_writes()
     uintptr_t comp = s.w.get<uintptr_t>(car + 0x180);
     l.car_setup(car);
     expect(s.w.get<uintptr_t>(comp + 0x100) == s.a_mat, "the car's own controller gets the season material after its setup");
-    expect(log.count("setup: BP_BaseCar2022_Actor_C_0 (BP_BaseCar2022_Actor_C); BP_CarMaterialController TeamMaterialData "
+    expect(log.count("setup: BP_BaseCar2022_Actor_C_0 (BP_BaseCar2022_Actor_C); CarDataAsset (empty); BP_CarMaterialController "
+                     "TeamMaterialData "
                      "DA_CarTeamMaterial -> DA_CarTeamMaterial") == 1,
            "the setup write is logged");
     int writes = s.w.writes;
@@ -1684,8 +1685,10 @@ void setup_hooks_serve_car_writes()
     expect(log.count("setup: UICar_C has no component of a setup write's class") == 1, "a car class with no such component is "
                                                                                        "logged once");
     std::string status = l.status_json();
-    expect(has(status, "\"relay_loads\":1") && has(status, "\"relay_fallbacks\":2") && has(status, "\"setup_written\":1") &&
-               has(status, "\"setup_cars\":4"),
+    expect(log.count("which no relayed write names") == 1 && log.count("is not an object in its slot") == 1,
+           "a load the relay does not serve is logged with why");
+    expect(has(status, "\"relay_calls\":3") && has(status, "\"relay_skips\":2") && has(status, "\"relay_loads\":1") &&
+               has(status, "\"relay_fallbacks\":2") && has(status, "\"setup_written\":1") && has(status, "\"setup_cars\":4"),
            "status counts the relay's loads and the setup writes: " + status);
 
     st = l.restore(&out);
@@ -1777,10 +1780,15 @@ void setup_leaves_redirected_materials_to_the_map()
     Status st = l.apply(set_json(), &out);
     expect(st.ok() && has(out, "\"redirected\":2") && has(out, "\"setup_writes\":0"),
            "a redirected team material write is not a setup write: " + text(st) + " " + out);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
     uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    s.w.set<uintptr_t>(car + 0x140, s.a_car);
     l.car_setup(car);
     expect(s.w.get<uintptr_t>(s.w.get<uintptr_t>(car + 0x180) + 0x100) == s.stock_mat && m.season(s.stock_mat),
            "the car keeps the stock data asset, whose map names the season materials");
+    expect(log.count(std::string("setup: BP_BaseCar2022_Actor_C_0 (BP_BaseCar2022_Actor_C); CarDataAsset ") + CAR) == 1,
+           "each car setup logs the car data asset the car got");
 }
 
 void setup_takes_materials_the_map_does_not()

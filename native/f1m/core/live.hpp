@@ -214,6 +214,8 @@ private:
     std::string looks_env_;
     uintptr_t tryload_ = 0;
     std::atomic<uint32_t> game_thread_{0};
+    // How often the car setup hooks ran, and off the game thread (where career.looks is not asked).
+    std::atomic<uint64_t> car_da_calls_{0}, car_setups_{0}, car_off_thread_{0};
     bool on_game_thread() const;
     void gate_log(const std::string &text);
     void release_gate_now(std::string_view why, bool disarm);

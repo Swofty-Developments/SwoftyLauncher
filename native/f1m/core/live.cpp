@@ -492,7 +492,18 @@ Status Live::gate_release(bool disarm, std::string_view why, Done done)
 
 bool Live::on_game_thread() const { return p_ && game_thread_ && p_->thread_id() == game_thread_; }
 
-uintptr_t Live::on_car_da_path(uintptr_t path) { return looks_ && on_game_thread() ? looks_->car_da_path(path) : 0; }
+uintptr_t Live::on_car_da_path(uintptr_t path)
+{
+    if (car_da_calls_++ == 0 && log_)
+        log_("career.looks: CarActor_Setup's car data asset load: first call, on thread " +
+             std::to_string(p_ ? p_->thread_id() : 0) + " (game thread " + std::to_string(game_thread_.load()) + ")" +
+             (looks_ ? "" : "; no look was ever applied"));
+    if (!on_game_thread()) {
+        car_off_thread_++;
+        return 0;
+    }
+    return looks_ ? looks_->car_da_path(path) : 0;
+}
 
 bool Live::on_car_da_loaded(uintptr_t path, uintptr_t obj)
 {
@@ -501,7 +512,14 @@ bool Live::on_car_da_loaded(uintptr_t path, uintptr_t obj)
 
 void Live::on_car_setup(uintptr_t actor)
 {
-    if (looks_ && on_game_thread())
+    if (car_setups_++ == 0 && log_)
+        log_("career.looks: CarActor_Setup: first call, on thread " + std::to_string(p_ ? p_->thread_id() : 0) +
+             " (game thread " + std::to_string(game_thread_.load()) + ")");
+    if (!on_game_thread()) {
+        car_off_thread_++;
+        return;
+    }
+    if (looks_)
         looks_->car_setup(actor);
 }
 

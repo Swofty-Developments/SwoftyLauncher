@@ -290,9 +290,13 @@ private:
     alignas(16) std::array<uint8_t, looks::PATH_SIZE> relay_path_{};
     std::string relay_asset_;
     std::vector<size_t> relay_writes_;
-    size_t relay_loads_ = 0, relay_fallbacks_ = 0, setups_ = 0, setup_written_ = 0, setup_logged_ = 0;
+    size_t relay_loads_ = 0, relay_fallbacks_ = 0, relay_calls_ = 0, relay_skips_ = 0, setups_ = 0, setup_written_ = 0,
+           setup_logged_ = 0;
     std::vector<SetupWrite> setup_writes_;
     std::set<std::string> setup_classes_logged_;
+    // The stock data assets of redirected writes the last follow pass saw, and how many map values it kept.
+    std::set<uintptr_t> follow_assets_seen_;
+    size_t follow_values_ = 0, follow_values_logged_ = 0;
     bool env_no_redirect_ = false, env_no_relay_ = false, env_no_setup_ = false;
     std::string env_;
 };

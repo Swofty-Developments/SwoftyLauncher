@@ -558,6 +558,7 @@ size_t Looks::follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<u
     const Shape &s = shapes_[w];
     if (!s.stock_paths.count(path_name(r_, obj)))
         return 0;
+    follow_assets_seen_.insert(obj);
     auto values = r_.map_entries(obj + s.map.offset, s.map);
     if (!values)
         return 0;
@@ -1067,6 +1068,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     follow_unfinished_ = follow_waiting_ = 0;
     seen_.clear();
     follow_added_ = follow_rewritten_ = follow_skipped_ = follow_logged_ = follow_last_logged_ = follow_scrubbed_ = 0;
+    follow_values_ = follow_values_logged_ = 0;
     last_follow_ms_ = last_follow_log_ms_ = 0;
     follow_ms_ = looks::FOLLOW_MS;
     trust_pending_ = follow;
@@ -1108,7 +1110,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_asset_ = relay_asset;
     relay_offset_ = relay_offset;
     setup_on_ = std::find(by_setup.begin(), by_setup.end(), 1) != by_setup.end();
-    relay_loads_ = relay_fallbacks_ = setups_ = setup_written_ = setup_logged_ = 0;
+    relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = 0;
     setup_writes_.clear();
     setup_classes_logged_.clear();
     Census after = census(writes_, gate_cars);
@@ -1232,6 +1234,7 @@ void Looks::follow_pass(int64_t now_ms)
     std::vector<Target> added;
     std::map<uintptr_t, uint64_t> seen_now;
     size_t live_new = 0, rewrote = 0, skipped = 0, unfinished_n = 0, waiting_n = 0, scrubbed = 0, values_new = 0;
+    follow_assets_seen_.clear();
     size_t live_looked = 0, live_considered = 0;
     std::string sample;
     int32_t n = r_.count();
@@ -1436,18 +1439,25 @@ void Looks::follow_pass(int64_t now_ms)
     size_t values = 0;
     for (const auto &t : targets_)
         values += t.entry;
+    if (values < follow_values_ && follow_values_logged_++ < 8)
+        note("follow: " + std::to_string(follow_values_ - values) +
+             " redirected map value(s) dropped: their stock data asset is gone or built its map again; one the game loads " +
+             "again gets the season paths again");
+    follow_values_ = values;
     if (!last_follow_census_ms_ || now_ms - last_follow_census_ms_ >= looks::FOLLOW_LOG_MS) {
         last_follow_census_ms_ = now_ms;
         note("follow: census: " + std::to_string(targets_.size()) + " targets, " + std::to_string(live_looked) + " of " +
-             std::to_string(live_considered) + " live objects looked, " + std::to_string(values) + " redirected map values, " +
-             std::to_string(unfinished_n) + " objects not finished (flags), " + std::to_string(waiting_n) +
-             " waiting for a second sighting, skipped " + std::to_string(follow_skipped_) + ", scrubbed " +
-             std::to_string(follow_scrubbed_) +
-             (relay_on_ ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock)"
-                        : std::string()) +
-             (setup_on_ ? ", setup " + std::to_string(setup_written_) + " components of " + std::to_string(setups_) + " cars"
-                        : std::string()) +
-             ", pass " + std::to_string(last_follow_us_) + " us");
+             std::to_string(live_considered) + " live objects looked, " + std::to_string(values) + " redirected map values in " +
+             std::to_string(follow_assets_seen_.size()) + " stock data assets, " + std::to_string(unfinished_n) +
+             " objects not finished (flags), " + std::to_string(waiting_n) + " waiting for a second sighting, skipped " +
+             std::to_string(follow_skipped_) + ", scrubbed " + std::to_string(follow_scrubbed_) +
+             (relay_on_
+                  ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock) of " +
+                        std::to_string(relay_calls_) + " calls, " + std::to_string(relay_skips_) + " not served"
+                  : std::string()) +
+             ", " + std::to_string(setups_) + " car setups" +
+             (setup_on_ ? ", " + std::to_string(setup_written_) + " components written" : std::string()) + ", pass " +
+             std::to_string(last_follow_us_) + " us");
     }
     last_follow_us_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
     follow_ms_ = last_follow_us_ > looks::SLOW_PASS_US ? looks::FOLLOW_SLOW_MS : looks::FOLLOW_MS;
@@ -1511,13 +1521,22 @@ bool Looks::relay_serves(uintptr_t cls) const
 
 uintptr_t Looks::car_da_path(uintptr_t path)
 {
-    if (!applied_ || !relay_on_ || path <= relay_offset_)
+    if (!applied_ || !relay_on_)
         return 0;
-    uintptr_t actor = path - relay_offset_;
-    int32_t i = r_.index_of(actor);
-    if (i < 0 || r_.object(i) != actor || !relay_serves(r_.class_of(actor)))
-        return 0;
-    return reinterpret_cast<uintptr_t>(relay_path_.data());
+    relay_calls_++;
+    uintptr_t actor = path > relay_offset_ ? path - relay_offset_ : 0;
+    int32_t i = actor ? r_.index_of(actor) : -1;
+    std::string why;
+    if (i < 0 || r_.object(i) != actor)
+        why = "0x" + hex(actor) + " (the path less " + looks::CAR_DA_PATH + "'s offset 0x" + hex(relay_offset_) +
+              ") is not an object in its slot";
+    else if (!relay_serves(r_.class_of(actor)))
+        why = r_.object_name(actor) + " is a " + r_.class_name(actor) + ", which no relayed write names";
+    if (why.empty())
+        return reinterpret_cast<uintptr_t>(relay_path_.data());
+    if (relay_skips_++ < looks::SETUP_LOG_MAX)
+        note("relay: a car data asset load at 0x" + hex(path) + " loads its own path: " + why);
+    return 0;
 }
 
 bool Looks::car_da_loaded(uintptr_t path, uintptr_t obj)
@@ -1560,7 +1579,7 @@ uintptr_t Looks::setup_object(size_t w, std::string *why)
 
 void Looks::car_setup(uintptr_t actor)
 {
-    if (!applied_ || !setup_on_)
+    if (!applied_)
         return;
     uintptr_t cls = r_.class_of(actor);
     int32_t ai = r_.index_of(actor);
@@ -1568,6 +1587,19 @@ void Looks::car_setup(uintptr_t actor)
         return;
     setups_++;
     std::string line;
+    if (setup_logged_ < looks::SETUP_LOG_MAX) {
+        auto da = r_.find_property(cls, looks::CAR_DA);
+        uintptr_t value = 0;
+        if (da && da->size == 8 && p_.get(actor + da->offset, &value))
+            line += std::string("; ") + looks::CAR_DA + " " + (value ? path_name(r_, value) : std::string("(empty)"));
+    }
+    if (!setup_on_) {
+        if (!line.empty()) {
+            setup_logged_++;
+            note("setup: " + r_.object_name(actor) + " (" + r_.object_name(cls) + ")" + line);
+        }
+        return;
+    }
     size_t found = 0;
     for (const auto &prop : r_.object_properties(cls)) {
         if (!prop.inner)
@@ -1892,6 +1924,8 @@ std::string Looks::status_json()
     o["relay"] = relay_on_ ? relay_asset_ : std::string();
     o["relay_loads"] = static_cast<int64_t>(relay_loads_);
     o["relay_fallbacks"] = static_cast<int64_t>(relay_fallbacks_);
+    o["relay_calls"] = static_cast<int64_t>(relay_calls_);
+    o["relay_skips"] = static_cast<int64_t>(relay_skips_);
     o["setup"] = setup_on_;
     o["setup_cars"] = static_cast<int64_t>(setups_);
     o["setup_written"] = static_cast<int64_t>(setup_written_);
