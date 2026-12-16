@@ -28,6 +28,7 @@ using check::has;
 
 static const std::string STEAM = "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356";
 static const std::string EPIC = "e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1";
+static const std::string EPIC_111 = "e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7";
 static const std::string NONCE = "0123456789abcdef0123456789abcdef";
 static const int64_t NOW = 1'800'000'000;
 
@@ -199,6 +200,23 @@ static void build_rows()
     o = resolve_rows(fake, {{".srdata", text.data(), text.size(), 0x1000}});
     expect(has(id(o, "ue.process_event").why, "not the ones it expects"),
            "the bytes at a given target must be the expected ones");
+
+    const uint8_t mapped[] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};
+    std::memcpy(text.data() + 400, mapped, sizeof mapped);
+    SwoftyF1mRowOverride analysed[] = {{{"ue.name_pool", "data", ".udata", "11 22 33 44 55 66", 0, 0, 0, 0, nullptr, 0}, 0}};
+    SwoftyF1mKnownBuild renamed = {"y", "Test 2", map, 1, analysed, 1, nullptr, 0};
+    o = resolve_rows(renamed, {{".srdata", text.data(), text.size(), 0x1000}, {".udata", other.data(), other.size(), 0x9000}});
+    expect(id(o, "ue.name_pool").why.empty() && id(o, "ue.name_pool").address == reinterpret_cast<uintptr_t>(text.data() + 400),
+           "an override's section is the analysed build's name, mapped onto this build's like every row's");
+
+    const auto *epic111 = known_build(EPIC_111);
+    std::vector<uint8_t> code(4096, 0xcc);
+    const uint8_t thunk[] = {0xe9, 0x10, 0x20, 0x30, 0x40, 0x09, 0x3b, 0xc1, 0xbb, 0xac, 0xd9, 0xeb, 0x31};
+    std::memcpy(code.data() + 128, thunk, sizeof thunk);
+    auto on_epic111 = resolve_rows(*epic111, {{".rsrc", code.data(), code.size(), 0x1000}});
+    expect(id(on_epic111, "career.export").why.empty() &&
+               id(on_epic111, "career.export").address == reinterpret_cast<uintptr_t>(code.data() + 128),
+           "on Epic 1.11.0 career.export's thunk is found in .rsrc, the analysed .udata");
 }
 
 static void rows()
