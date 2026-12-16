@@ -271,7 +271,7 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_feeder(&db.conn)? > 0 {
+        if shift::repair_feeder(&db.conn)? + shift::repair_engagement(&db.conn)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -315,7 +315,7 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
         return None;
     }
     Some(format!(
-        "Gave last season's Formula 2 and 3 standings their positions in {}, so the scouting email on 21 April and 13 September no longer hangs the game.",
+        "Gave last season's Formula 2 and 3 standings their positions in {}, and moved the sponsor engagement start off the first of the month, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
         fixed.join(", ")
     ))
 }

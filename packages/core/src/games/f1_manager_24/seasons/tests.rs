@@ -7,8 +7,8 @@ use serde_json::json;
 use super::dates;
 use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with};
 use super::shift::{
-    DAYS, NEVER_DAY, current_season_objectives, delta_table, drop_orphans, previous_season, races, rewrite,
-    validate,
+    DAYS, NEVER_DAY, current_season_objectives, deadline_day, delta_table, drop_orphans, previous_season,
+    races, rewrite, validate,
 };
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
@@ -72,6 +72,33 @@ fn q(c: &Connection, sql: &str) -> i64 {
     c.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))
         .unwrap()
         .unwrap_or_default()
+}
+
+#[test]
+fn engagement_start_never_lands_on_an_anchored_day() {
+    let stock = [
+        dates::serial(2024, 4, 3),
+        dates::serial(2024, 5, 12),
+        dates::serial(2024, 6, 20),
+        dates::serial(2024, 7, 29),
+        dates::serial(2024, 9, 6),
+        dates::serial(2024, 10, 15),
+        dates::serial(2024, 11, 24),
+    ];
+    for year in 2010..=2030 {
+        let delta = dates::delta(2024, year);
+        for day in stock {
+            let moved = deadline_day(16, day, delta, 2024 - year);
+            assert!(
+                !dates::anchored(moved),
+                "{year}: type 16 on an anchored day {moved}"
+            );
+            assert_eq!(
+                deadline_day(14, dates::serial(2024, 4, 1), delta, 2024 - year),
+                dates::serial(year, 4, 1)
+            );
+        }
+    }
 }
 
 #[test]
@@ -2121,4 +2148,48 @@ fn day_probe_rejects_a_trigger_that_breaks_the_day_under_foreign_keys() {
             .unwrap(),
         10
     );
+}
+
+#[test]
+fn repair_moves_an_engagement_start_off_the_first() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (43921);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 14, 43922), (2020, 16, 43961), (2020, 16, 43900);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let q = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        q("SELECT Day FROM Seasons_Deadlines WHERE DeadlineType = 14"),
+        43922
+    );
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = 43924"),
+        1
+    );
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+#[test]
+fn repair_unsticks_a_save_already_on_the_first() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (43922);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 14, 43922), (2020, 3, 43927);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let on_today: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = (SELECT Day FROM Player_State)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(on_today, 0);
 }
