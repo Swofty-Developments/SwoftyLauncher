@@ -356,6 +356,28 @@ fn level_at(data: &[u8], names: &[String], at: usize) -> Result<()> {
     }
 }
 
+/// The track map in `stock` with an entry for each slot of `gaps` it has none for: a whole copy of its base's entry,
+/// the level too, so a weekend there runs on the base's track. `all` is every slot the map has entries added for, which
+/// is how the keys are found. Entries the map has stay as they are.
+pub fn fill(stock: &[u8], all: &[(&Slot, &Slot)], gaps: &[(&Slot, &Slot)]) -> Result<Vec<u8>> {
+    let order = order(all);
+    let mut bytes = stock.to_vec();
+    for (slot, base) in gaps {
+        let zen = Package::parse(&bytes)?;
+        let data = zen.export_data(0)?;
+        let list = entries(data, &zen.names, &order)?;
+        if span(&list, slot.name).is_some() {
+            continue;
+        }
+        let (bs, be) = closed(&list, base.name)?;
+        let mut names = zen.names.clone();
+        let key = name_at(&mut names, key_name(slot.name));
+        let new = add_entry(data, &list, &order, slot, key, &data[bs + 8..be])?;
+        bytes = replaced(&bytes, &zen, &names, &new)?;
+    }
+    Ok(bytes)
+}
+
 /// `RaceTrackDataAsset` with each slot's entry holding its base's race data and the slot's own level, and the slots
 /// in `times` running their sessions at that time of day; a slot past the stock tracks gets an entry, added before
 /// the fallbacks.

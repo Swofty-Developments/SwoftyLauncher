@@ -545,6 +545,9 @@ pub fn start_with(
             note(ClientNote::Log(format!("warning: {line}")));
             risks.push(line);
         }
+        for line in tracks::careers::check(root, &saves) {
+            note(ClientNote::Log(line));
+        }
     }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
