@@ -6,11 +6,14 @@
 // career.humans' filter.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <climits>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
@@ -20,7 +23,9 @@
 
 #include "capabilities.hpp"
 #include "career.hpp"
+#include "core.hpp"
 #include "live.hpp"
+#include "log.hpp"
 #include "queue.hpp"
 #include "race.hpp"
 #include "sites.hpp"
@@ -1885,8 +1890,152 @@ static void puppet_apply()
     expect(l.on_car_update(0), "after the puppet the game refreshes its cars again");
 }
 
+static std::string arm_file(const std::string &caps)
+{
+    return "{\"schema\": 1, \"exe_sha256\": \"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356\", "
+           "\"capabilities\": " +
+           caps + ", \"addons\": {\"swofty.a\": " + caps + "}}";
+}
+
+static void table_recheck()
+{
+    using namespace f1m;
+    bool tick_there = false;
+    TableInputs in;
+    in.build = "Steam 1.11.0";
+    in.arm = arm_of({"career.looks", "career.guard", "track.guard"});
+    in.row_missing = [&](const std::string &row) {
+        if (row == "ue.game_engine_tick")
+            return tick_there ? std::string() : std::string(ROW_NO_MATCH);
+        for (const auto &r : SWOFTY_F1M_SITE_ROWS)
+            if (row == r.id)
+                return r.pattern ? std::string() : std::string("not found yet");
+        return std::string("not in the database");
+    };
+    CapabilityTable t;
+    t.compute(in);
+    expect(t.status("career.looks").reason == "ue.game_engine_tick" && t.status("career.guard").reason == "ue.game_engine_tick" &&
+               t.status("track.guard").ok(),
+           "a row that does not match turns off the capabilities that list it");
+    t.set_unavailable("track.guard", "hook the circuit info builder's TrackDataMap load: x");
+    expect(t.recheck(in).empty() && !t.status("career.looks").ok(), "while the row is still missing nothing is looked at again");
+    tick_there = true;
+    auto looked = t.recheck(in);
+    expect(t.status("career.looks").ok() && t.status("career.guard").ok() && t.status("game").ok() && looked.size() >= 3,
+           "once the row resolves the capabilities that waited on it come on");
+    expect(!t.status("track.guard").ok() && has(t.status("track.guard").reason, "hook "),
+           "a capability a failed hook turned off stays off");
+}
+
+namespace {
+
+struct Run {
+    check::TempDir dir{"retry"};
+    f1m::Env env;
+    std::atomic<int> scans{0};
+    std::vector<std::set<std::string>> asked;
+    std::mutex m;
+    int appears_on = 3;
+    Run(const std::string &caps, f1m::Platform *p)
+    {
+        env.exe = dir.path / "F1Manager24" / "Binaries" / "Win64" / "F1Manager24.exe";
+        env.native_dir = env.exe.parent_path() / "swofty" / "native";
+        env.paks_dir = dir.path / "Paks";
+        env.saved_dir = dir.path / "Saved";
+        env.exe_sha256 = "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356";
+        env.now = 1'800'000'000;
+        env.port_answers = [](uint16_t) { return false; };
+        env.bridge = false;
+        env.platform = p;
+        env.retry_interval_ms = 20;
+        env.retry_limit_ms = 3000;
+        std::filesystem::create_directories(env.paks_dir);
+        check::write(env.native_dir / "arm.json", arm_file(caps));
+        env.scan = [this](const std::set<std::string> *only) {
+            int n = ++scans;
+            {
+                std::lock_guard<std::mutex> lock(m);
+                asked.push_back(only ? *only : std::set<std::string>());
+            }
+            std::vector<f1m::RowResult> out;
+            for (auto &[id, r] : all_rows()) {
+                if (id == "ue.game_engine_tick" && n < appears_on) {
+                    r = {};
+                    r.id = id;
+                    r.why = f1m::ROW_NO_MATCH;
+                }
+                if (!only || only->count(id) || n == 1)
+                    out.push_back(r);
+            }
+            return out;
+        };
+    }
+    bool wait_for(const std::function<bool()> &ok, int ms = 5000)
+    {
+        for (int i = 0; i < ms / 10 && !ok(); i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        return ok();
+    }
+};
+
+} // namespace
+
+static void row_retry()
+{
+    using namespace f1m;
+    table_recheck();
+    {
+        Fake p;
+        Run run("[\"career.looks\", \"career.guard\", \"track.guard\"]", &p);
+        Core c;
+        c.start(run.env);
+        expect(!p.hooked(Hook::engine_tick) && !c.status("career.looks").ok() &&
+                   c.status("career.looks").reason == "ue.game_engine_tick" && c.status("track.guard").ok() &&
+                   p.hooked(Hook::track_guard),
+               "the first scan misses the tick: career.looks is off, the guard that needs no tick is in");
+        expect(run.wait_for([&] { return p.hooked(Hook::engine_tick); }), "the tick hook goes in once the row appears");
+        expect(run.wait_for([&] { return c.status("career.guard").ok() && game_queue().available(); }),
+               "career.looks and career.guard come on and the game queue with them");
+        expect(c.status("career.looks").ok() && p.hooked(Hook::team_data_build) && p.hooked(Hook::team_row_copy),
+               "the hooks career.guard needs go in late too");
+        c.stop();
+        std::string lines = check::read(run.env.saved_dir / "Swofty" / "native.log");
+        expect(has(lines, "row ue.game_engine_tick resolved after 3 retries") &&
+                   has(lines, "hook UGameEngine::Tick: in (after its row resolved late)"),
+               "the log says the row resolved after its retries, and the hook went in");
+        expect(run.scans.load() == 4, "the row is scanned until it has matched twice at one address, then no more");
+        bool only_it = true;
+        for (size_t i = 1; i < run.asked.size(); i++)
+            only_it = only_it && run.asked[i] == std::set<std::string>{"ue.game_engine_tick"};
+        expect(run.asked[0].empty() && only_it, "after the first scan only the row that missed is scanned");
+        size_t ticks = 0;
+        for (const auto &[h, a] : p.hooks)
+            ticks += h == Hook::engine_tick;
+        expect(ticks == 1, "the tick is hooked once");
+        log().close();
+    }
+    {
+        Fake p;
+        Run run("[\"career.looks\"]", &p);
+        run.appears_on = 1000000;
+        run.env.retry_limit_ms = 200;
+        Core c;
+        c.start(run.env);
+        std::string lines;
+        expect(run.wait_for([&] {
+            lines = check::read(run.env.saved_dir / "Swofty" / "native.log");
+            return has(lines, "row ue.game_engine_tick still unresolved after 0.2 s");
+        }),
+               "a row that never appears is given up on, and the log says so");
+        c.stop();
+        expect(!p.hooked(Hook::engine_tick) && !c.status("career.looks").ok(), "its capabilities stay unavailable");
+        log().close();
+    }
+}
+
 int main()
 {
+    row_retry();
     database();
     resolver();
     hooks();

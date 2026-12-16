@@ -67,6 +67,14 @@ constexpr uintptr_t TWIN_WINDOW = 32;
 
 int Core::start(const Env &env)
 {
+    if (retry_.joinable()) {
+        {
+            std::lock_guard<std::mutex> lock(retry_m_);
+            retry_stop_ = true;
+        }
+        retry_cv_.notify_all();
+        retry_.join();
+    }
     env_ = env;
     sha_ = env.exe_sha256;
 
@@ -142,24 +150,30 @@ int Core::start(const Env &env)
         log().line("conflict: %s is installed (%s); every capability is unavailable while it is", conflict_.name.c_str(),
                    conflict_.where.c_str());
 
-    rows_.clear();
+    {
+        std::lock_guard<std::mutex> lock(rows_m_);
+        rows_.clear();
+    }
+    scan_build_ = known ? known : twin;
+    twin_ = twin != nullptr;
+    std::set<std::string> retry_ids;
     if (known || twin) {
         int found = 0, missing = 0;
-        for (auto &r : resolve_rows(known ? *known : *twin, env.sections)) {
-            if (twin && r.why.empty() && r.address) {
-                bool inside = false;
-                for (const auto &s : env.sections) {
-                    auto begin = reinterpret_cast<uintptr_t>(s.start);
-                    inside = inside || (r.address >= begin && r.address + TWIN_WINDOW <= begin + s.size);
-                }
-                if (!inside)
-                    r.why = "the bytes after its site run past the section";
-            }
+        std::map<std::string, RowResult> scanned;
+        for (auto &r : scan_rows(nullptr)) {
+            if (twin_ && r.why.empty() && r.address)
+                r.why = twin_why(r);
             if (r.why.empty())
                 found++;
             else
                 missing++;
-            rows_[r.id] = std::move(r);
+            if (r.why == ROW_NO_MATCH)
+                retry_ids.insert(r.id);
+            scanned[r.id] = std::move(r);
+        }
+        {
+            std::lock_guard<std::mutex> lock(rows_m_);
+            rows_ = std::move(scanned);
         }
         log().line("rows: %d of %d resolve on this build", found, found + missing);
         for (const auto &[id, r] : rows_)
@@ -197,7 +211,8 @@ int Core::start(const Env &env)
         crash::set_text(cc.arm_hash, sizeof cc.arm_hash, arm_text ? hex : "");
     }
 
-    TableInputs in;
+    TableInputs &in = inputs_;
+    in = TableInputs();
     in.build = build_;
     in.twin = twin != nullptr;
     in.conflict = conflict_.name;
@@ -205,6 +220,7 @@ int Core::start(const Env &env)
     if (env.track_slots)
         in.loader["track.slots"] = *env.track_slots;
     in.row_missing = [this](const std::string &row) -> std::string {
+        std::lock_guard<std::mutex> lock(rows_m_);
         auto it = rows_.find(row);
         return it == rows_.end() ? std::string("not in the database") : it->second.why;
     };
@@ -238,6 +254,14 @@ int Core::start(const Env &env)
     else
         log().line("game thread queue: unavailable: %s", game_queue().post(nullptr).reason.c_str());
 
+    if (!retry_ids.empty() && env.retry_interval_ms > 0 && env.retry_limit_ms > 0) {
+        {
+            std::lock_guard<std::mutex> lock(retry_m_);
+            retry_stop_ = false;
+        }
+        retry_ = std::thread([this] { retry_rows(); });
+    }
+
     if (env.bridge) {
         bridge_ = std::make_unique<Bridge>([this](const Call &c, Reply r) { dispatch(c, std::move(r)); },
                                            [this] { return hello_json(); });
@@ -254,9 +278,97 @@ int Core::start(const Env &env)
 
 void Core::stop()
 {
+    {
+        std::lock_guard<std::mutex> lock(retry_m_);
+        retry_stop_ = true;
+    }
+    retry_cv_.notify_all();
+    if (retry_.joinable())
+        retry_.join();
     if (bridge_)
         bridge_->stop();
     bridge_.reset();
+}
+
+std::vector<RowResult> Core::scan_rows(const std::set<std::string> *only)
+{
+    if (env_.scan)
+        return env_.scan(only);
+    return resolve_rows(*scan_build_, env_.sections, only);
+}
+
+std::string Core::twin_why(const RowResult &r) const
+{
+    for (const auto &s : env_.sections) {
+        auto begin = reinterpret_cast<uintptr_t>(s.start);
+        if (r.address >= begin && r.address + TWIN_WINDOW <= begin + s.size)
+            return {};
+    }
+    return "the bytes after its site run past the section";
+}
+
+void Core::retry_rows()
+{
+    using clock = std::chrono::steady_clock;
+    std::set<std::string> pending;
+    {
+        std::lock_guard<std::mutex> lock(rows_m_);
+        for (const auto &[id, r] : rows_)
+            if (r.why == ROW_NO_MATCH)
+                pending.insert(id);
+    }
+    std::map<std::string, uintptr_t> seen;
+    const auto begin = clock::now();
+    int retries = 0;
+    while (!pending.empty()) {
+        {
+            std::unique_lock<std::mutex> lock(retry_m_);
+            if (retry_cv_.wait_for(lock, std::chrono::milliseconds(env_.retry_interval_ms), [this] { return retry_stop_; }))
+                return;
+        }
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - begin).count();
+        if (elapsed >= env_.retry_limit_ms)
+            break;
+        retries++;
+        std::map<std::string, RowResult> adopted;
+        for (auto &r : scan_rows(&pending)) {
+            if (!pending.count(r.id))
+                continue;
+            if (r.why.empty() && r.address)
+                r.why = twin_ ? twin_why(r) : std::string();
+            if (r.why == ROW_NO_MATCH) {
+                seen.erase(r.id);
+            } else if (!r.why.empty()) {
+                log().line("row %s: %s on retry %d; not scanned again", r.id.c_str(), r.why.c_str(), retries);
+                std::lock_guard<std::mutex> lock(rows_m_);
+                rows_[r.id].why = r.why;
+                pending.erase(r.id);
+            } else if (seen.count(r.id) && seen[r.id] == r.address) {
+                log().line("row %s resolved after %d retries", r.id.c_str(), retries);
+                pending.erase(r.id);
+                adopted[r.id] = std::move(r);
+            } else {
+                seen[r.id] = r.address;
+            }
+        }
+        if (adopted.empty())
+            continue;
+        {
+            std::lock_guard<std::mutex> lock(rows_m_);
+            for (const auto &[id, r] : adopted)
+                rows_[id] = r;
+        }
+        auto looked = table_.recheck(inputs_);
+        if (arm_.armed("track.ai_base") && arm_.track_bases.empty())
+            table_.set_unavailable("track.ai_base", "no track_slots entry names a base track");
+        live().rows_resolved(adopted);
+        for (const auto &name : looked)
+            log().line("capability %s: %s (after a row resolved late)", name.c_str(), text(table_.status(name)).c_str());
+        if (game_queue().available())
+            log().line("game thread queue: on (drained on UGameEngine::Tick)");
+    }
+    for (const auto &id : pending)
+        log().line("row %s still unresolved after %g s", id.c_str(), env_.retry_limit_ms / 1000.0);
 }
 
 std::filesystem::path Core::log_path() const { return log().path(); }
