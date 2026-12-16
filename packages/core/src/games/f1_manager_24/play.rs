@@ -441,13 +441,17 @@ fn apply_unless(
             Some(_) => applied::restore(&store, &inputs)?,
             None => Vec::new(),
         };
-        Applied {
-            game_dir: game_dir.to_path_buf(),
-            dir: dir.to_path_buf(),
-            files: Vec::new(),
-            inputs,
+        let kept = Applied::read(&store).unwrap_or_default();
+        if kept.files.is_empty() {
+            Applied {
+                game_dir: game_dir.to_path_buf(),
+                dir: dir.to_path_buf(),
+                files: Vec::new(),
+                inputs,
+                past: kept.past,
+            }
+            .write(&store)?;
         }
-        .write(&store)?;
         return Ok(Some(lines));
     }
     let built = build::run(root, game_dir)?;
