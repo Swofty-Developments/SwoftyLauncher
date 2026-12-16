@@ -3393,3 +3393,31 @@ fn two_pak_addons_with_one_container_id_are_warned_about() {
         built.warnings
     );
 }
+
+struct Standing(Folder);
+
+impl Source for Standing {
+    fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
+        self.0.on()
+    }
+
+    fn standins(&self, _: &Schemas) -> Vec<super::apply::StandIn> {
+        vec![super::apply::StandIn {
+            id: 36,
+            name: "Jerez".to_owned(),
+            base: 5,
+            addon: Some(("pajko.f1m-jerez".to_owned(), "Jerez".to_owned())),
+        }]
+    }
+}
+
+#[test]
+fn a_live_room_session_gives_no_stand_ins_for_the_players_other_saves() {
+    let t = Tree::new("room-standins");
+    let inner = Standing(Folder::new(&t.data()));
+    let schemas = std_of(None).schemas;
+    let solo = super::addons::Bridged::new(&inner, None, None, false);
+    assert_eq!(solo.standins(&schemas).len(), 1);
+    let room = super::addons::Bridged::new(&inner, None, None, true);
+    assert!(room.standins(&schemas).is_empty());
+}
