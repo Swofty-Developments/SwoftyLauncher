@@ -20,6 +20,10 @@ inline constexpr size_t MAX_RECORDS = 4;
 inline constexpr size_t GUARD_SLOTS = 16;
 inline constexpr size_t PEEK_BYTES = 32;
 
+// Windows only (crash_win.cpp): a file the exception handler writes a byte to when it admits a hard fault.
+void arm_fault_flag(const wchar_t *path);
+void disarm_fault_flag(const wchar_t *path);
+
 struct Place {
     uint64_t address = 0;
     uint64_t base = 0;

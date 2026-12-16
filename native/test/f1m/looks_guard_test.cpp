@@ -30,29 +30,32 @@ void text_round_trips()
 
 void rules()
 {
-    Verdict v = at_start(Record{}, 10);
+    Verdict v = at_start(Record{}, false, 10);
     expect(!v.paused && v.next.state == "ok" && v.next.strikes == 0, "a clean marker starts allowed");
+    Verdict quit = at_start(Record{"applied", 0, 0, 5}, false, 15);
+    expect(!quit.paused && quit.next.strikes == 0 && quit.next.state == "ok",
+           "a marker with no fault behind it (a quit) is no strike");
     Record applied{"applied", 0, 0, 5};
-    v = at_start(applied, 20);
+    v = at_start(applied, true, 20);
     expect(v.paused && v.next.strikes == 1 && v.next.state == "cooling" && v.next.cool == cool_for(1) - 1 &&
                has(v.reason, "strike 1"),
            "a marker still set is a strike and pauses this start: " + v.reason);
-    v = at_start(v.next, 30);
+    v = at_start(v.next, false, 30);
     expect(!v.paused && v.next.state == "ok" && v.next.strikes == 1,
            "after the cool-down the path is tried again and the strike stays");
-    Record second = at_start(Record{"applied", 1, 0, 0}, 40).next;
+    Record second = at_start(Record{"applied", 1, 0, 0}, true, 40).next;
     expect(second.strikes == 2 && second.cool + 1 == cool_for(2) && cool_for(2) > cool_for(1),
            "a second strike pauses for longer");
-    Record cap = at_start(Record{"applied", MAX_STRIKES, 0, 0}, 50).next;
+    Record cap = at_start(Record{"applied", MAX_STRIKES, 0, 0}, true, 50).next;
     expect(cap.strikes == MAX_STRIKES, "strikes stop at the cap");
     int paused_starts = 0;
-    Record walk = Record{"applied", 1, 0, 0};
+    Record walk = at_start(Record{"applied", 1, 0, 0}, true, 0).next;
     for (int i = 0; i < 20; i++) {
-        Verdict s = at_start(walk, i);
+        Verdict s = at_start(walk, false, i);
         paused_starts += s.paused ? 1 : 0;
         walk = s.next;
     }
-    expect(paused_starts == cool_for(2) && walk.state == "ok",
+    expect(paused_starts == cool_for(2) - 1 && walk.state == "ok",
            "a strike's pause ends by itself: " + std::to_string(paused_starts));
 }
 
@@ -71,6 +74,13 @@ void guard_between_runs()
     }
     {
         LooksGuard g(saved, wall);
+        expect(g.start(native, "").empty() && g.strikes() == 0 && !g.pending(),
+               "a run that ended with the marker set and no fault is no strike");
+        g.applied();
+        check::write(saved / "looks-fault.flag", "1");
+    }
+    {
+        LooksGuard g(saved, wall);
         std::string why = g.start(native, "");
         expect(g.paused() && !why.empty() && g.strikes() == 1, "the run after an unconfirmed apply is paused: " + why);
         g.applied();
@@ -79,8 +89,13 @@ void guard_between_runs()
     {
         LooksGuard g(saved, wall);
         expect(g.start(native, "").empty() && g.strikes() == 1, "the next run tries again");
+        int armed = 0, disarmed = 0;
+        fault_flag().arm = [&](const std::filesystem::path &) { armed++; };
+        fault_flag().disarm = [&] { disarmed++; };
         g.applied();
         g.trusted();
+        expect(armed == 1 && disarmed == 1, "an apply arms the fault flag and a trusted one disarms it");
+        fault_flag() = {};
         expect(!g.pending() && g.strikes() == 0, "a trusted apply clears the marker and the strikes");
     }
     {

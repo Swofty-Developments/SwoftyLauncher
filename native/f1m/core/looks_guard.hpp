@@ -5,11 +5,13 @@
 #include <string>
 #include <string_view>
 
-// The self-healing switch of career.looks. A look apply leaves a marker (looks-guard.json beside the crash context);
-// a session that stays up TRUST_MS after the apply, or puts the stock look back, clears it. A start that finds the marker
-// still set knows the last session ended close to an apply (a crash, or a quit seconds after the load): it counts a
-// strike and pauses the look path for that start and the next ones (COOL_STARTS per strike), then tries it again. A
-// pause only means the cars keep the stock look; nothing in the game is touched.
+// The self-healing switch of career.looks. A look apply leaves a marker (looks-guard.json beside the crash context) and
+// arms a fault flag (looks-fault.flag): the crash context's exception handler writes to it when the game takes a hard
+// fault. A session that stays up TRUST_MS after the apply, or puts the stock look back, clears both. A start that finds
+// the marker still set and the flag written knows the last session died close to an apply: it counts a strike and
+// pauses the look path for that start and the next ones (COOL_STARTS per strike), then tries it again. A marker without
+// a fault (the player quit) counts nothing. A pause only means the cars keep the stock look; nothing in the game is
+// touched.
 namespace f1m {
 
 namespace looks_guard {
@@ -33,9 +35,20 @@ struct Verdict {
     Record next;
 };
 
-Verdict at_start(const Record &previous, int64_t now_ms);
+Verdict at_start(const Record &previous, bool faulted, int64_t now_ms);
 int cool_for(int strikes);
 } // namespace looks_guard
+
+// Set by the Windows layer: opens the fault flag (empty, kept open) and closes and removes it.
+struct FaultFlag {
+    std::function<void(const std::filesystem::path &)> arm;
+    std::function<void()> disarm;
+};
+inline FaultFlag &fault_flag()
+{
+    static FaultFlag f;
+    return f;
+}
 
 class LooksGuard {
 public:

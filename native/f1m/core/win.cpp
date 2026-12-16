@@ -20,6 +20,7 @@
 #include "guard.hpp"
 #include "guard_veh.hpp"
 #include "live.hpp"
+#include "looks_guard.hpp"
 #include "log.hpp"
 #include "paths.hpp"
 
@@ -437,6 +438,12 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     for (int32_t i = 0; boot->track_slot_list && i < boot->track_slot_count; i++)
         env.track_slot_list.push_back(
             {boot->track_slot_list[i].name ? boot->track_slot_list[i].name : "", boot->track_slot_list[i].id});
+    static std::wstring fault_flag_path;
+    f1m::fault_flag().arm = [](const std::filesystem::path &p) {
+        fault_flag_path = p.wstring();
+        f1m::crash::arm_fault_flag(fault_flag_path.c_str());
+    };
+    f1m::fault_flag().disarm = [] { f1m::crash::disarm_fault_flag(fault_flag_path.empty() ? nullptr : fault_flag_path.c_str()); };
     int started = f1m::core().start(env);
     if (!env.saved_dir.empty()) {
         auto dir = env.saved_dir / L"Swofty";
