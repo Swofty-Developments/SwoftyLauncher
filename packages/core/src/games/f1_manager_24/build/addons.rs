@@ -253,7 +253,12 @@ impl Source for Bridged<'_> {
         self.home.clone()
     }
 
+    /// None in a live room session: the room's addons decide its tracks, and every player's game has to offer the
+    /// same track slots, so stand-ins for this player's other saves would block the others.
     fn standins(&self, schemas: &super::records::Schemas) -> Vec<super::apply::StandIn> {
+        if self.live {
+            return Vec::new();
+        }
         self.source.standins(schemas)
     }
 }
