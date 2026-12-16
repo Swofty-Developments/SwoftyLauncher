@@ -1507,25 +1507,30 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let results = cx
                 .background_executor()
-                .spawn(async move {
-                    paths
-                        .iter()
-                        .flat_map(|p| shelf.install(&root, p))
-                        .collect::<Vec<_>>()
-                })
+                .spawn(async move { shelf.install_many(&root, &paths) })
                 .await;
             this.update_in(cx, |this, window, cx| {
                 for result in results {
                     match result {
-                        Ok(a) => window.notify(
-                            Notification::success(trf!(
-                                "Installed {addon} {version} for {game}; it is on.",
-                                addon = a.manifest.name,
-                                version = a.manifest.version,
-                                game = name
-                            )),
-                            cx,
-                        ),
+                        Ok(a) => {
+                            window.notify(
+                                Notification::success(trf!(
+                                    "Installed {addon} {version} for {game}; it is on.",
+                                    addon = a.manifest.name,
+                                    version = a.manifest.version,
+                                    game = name
+                                )),
+                                cx,
+                            );
+                            if !a.notes.is_empty() {
+                                window.notify(
+                                    Notification::warning(a.notes.join("\n"))
+                                        .title(trf!("{addon}: check this", addon = a.manifest.name))
+                                        .autohide(false),
+                                    cx,
+                                );
+                            }
+                        }
                         Err(e) => window.notify(
                             Notification::error(e.to_string()).title(tr("Couldn't install the addon")),
                             cx,
