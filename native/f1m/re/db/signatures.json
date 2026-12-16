@@ -3618,6 +3618,58 @@
    "used_by": [],
    "capability": "career.looks",
    "match_count": 1
+  },
+  {
+   "id": "track.fallback.trackdata",
+   "section": ".udata",
+   "pattern": "48 8B 81 10 D6 05 00 4C 8B 88 30 04 00 00 41 8B 41 38 41 3B 41 64 74 ?? 44 0F B6 91 DF D5 05 00",
+   "match": "0x14227eb80",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14227eb80",
+   "kind": "func_start",
+   "names": [
+    "RaceSim_GetTrackData"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-17",
+     "by": "f1m-getterguard",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.fallback",
+   "match_count": 1
+  },
+  {
+   "id": "track.fallback.autogen",
+   "section": ".udata",
+   "pattern": "48 8B 81 10 D6 05 00 48 8B 90 30 04 00 00 4C 8B 8A 20 01 00 00 41 8B 41 38 41 3B 41 64 74 ?? 44 0F B6 91 DF D5 05 00",
+   "match": "0x14227ace0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14227ace0",
+   "kind": "func_start",
+   "names": [
+    "RaceSim_GetAutogenData"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-17",
+     "by": "f1m-getterguard",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.fallback",
+   "match_count": 1
   }
  ]
 }

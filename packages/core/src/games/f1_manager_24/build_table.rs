@@ -29,6 +29,6 @@ pub const BUILDS: &[KnownBuild] = &[
         size: 553445376,
         pe_timestamp: 1739474423,
         image_size: 561684480,
-        capabilities: &["game", "career.live", "career.humans", "career.looks", "career.flow", "race.read", "race.control", "race.puppet", "track.slots", "track.ai_base", "career.guard", "track.guard", "heap.guard", "sql.guard", "track.entry"],
+        capabilities: &["game", "career.live", "career.humans", "career.looks", "career.flow", "race.read", "race.control", "race.puppet", "track.slots", "track.ai_base", "career.guard", "track.guard", "heap.guard", "sql.guard", "track.entry", "track.fallback"],
     },
 ];

@@ -20,6 +20,7 @@
 #include "looks_guard.hpp"
 #include "platform.hpp"
 #include "race.hpp"
+#include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
 #include "guard.hpp"
@@ -85,6 +86,10 @@ public:
     uint32_t track_learned() const { return learned_.load(); }
     void on_track_entry_miss(uint8_t track);
     uint32_t track_entry_misses() const { return entry_misses_.load(); }
+    // track.fallback: a sim track data getter answered `miss` for the sim `sim`'s track; the entry to answer instead (the
+    // Hungaroring's), or `miss` again. May run on any thread.
+    uintptr_t on_track_getter_miss(TrackGetter getter, uintptr_t sim, uintptr_t miss);
+    const TrackFallback &track_fallback() const { return fallback_; }
     void on_sql_guard(uintptr_t site);
     uint32_t sql_guard_repairs() const { return sql_repairs_.load(); }
     void on_heap_guard(uintptr_t site, int kind);
@@ -204,6 +209,7 @@ private:
     std::atomic<uint32_t> sql_repairs_{0};
     std::atomic<uint32_t> learned_{0};
     std::atomic<uint32_t> entry_misses_{0};
+    TrackFallback fallback_;
     std::map<uint8_t, Controller> controllers_, applied_;
     TimeScaleFilter pause_;
 

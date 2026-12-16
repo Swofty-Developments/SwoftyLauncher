@@ -61,6 +61,10 @@ enum class Hook {
     sql_guard,
     // track.entry.getter: the TrackDataMap getter (mgr, track) -> entry, detoured so a miss returns the stand-in entry.
     track_entry,
+    // track.fallback.trackdata / track.fallback.autogen: the sim's two track data getters (this) -> entry, detoured so a
+    // miss returns the Hungaroring's entry (Live::on_track_getter_miss).
+    track_fallback_data,
+    track_fallback_autogen,
     heap_pop_rax,
     heap_pop_rsi,
     heap_owner,
