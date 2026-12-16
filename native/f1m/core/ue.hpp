@@ -43,10 +43,30 @@ inline constexpr uintptr_t ITEM_FLAGS = 0x8, ITEM_CLUSTER = 0xc, ITEM_SERIAL = 0
 inline constexpr uintptr_t STRUCT_SUPER = 0x40, STRUCT_CHILD_PROPS = 0x50, STRUCT_PROPS_SIZE = 0x58;
 inline constexpr uintptr_t FIELD_CLASS = 0x8, FIELD_NEXT = 0x20, FIELD_NAME = 0x28;
 inline constexpr uintptr_t PROP_ELEMENT_SIZE = 0x3c, PROP_OFFSET = 0x4c;
-// What follows FProperty (0x78 bytes): an object property's class, a struct property's struct.
-inline constexpr uintptr_t PROP_INNER = 0x78;
+// What follows FProperty (0x78 bytes): an object property's class, a struct property's struct, a map property's key
+// property (its value property after it).
+inline constexpr uintptr_t PROP_INNER = 0x78, PROP_MAP_VALUE = 0x80;
 inline constexpr int MAX_CHAIN = 64, MAX_PROPS = 4096;
+// TMap (a TSet of TPair, 0x50 bytes): its TSparseArray's element data and count, then the allocation bits: inline words,
+// a heap pointer that replaces them when set, the bit count. An element is the pair, then HashNextId and HashIndex.
+inline constexpr uintptr_t MAP_DATA = 0x0, MAP_NUM = 0x8, MAP_BITS_INLINE = 0x10, MAP_BITS_HEAP = 0x20, MAP_BITS_NUM = 0x28;
+inline constexpr uint32_t MAP_SIZE = 0x50, MAP_MAX = 1024, MAP_HASH_TAIL = 8;
+// TSoftObjectPtr: FWeakObjectPtr (index, serial), TagAtLastTest, then its FSoftObjectPath (package and asset FNames, the
+// sub path FString: data, num, max).
+inline constexpr uint32_t SOFT_PTR_SIZE = 48, SOFT_PTR_NAMES = 16, SOFT_PTR_SUBPATH_NUM = 40;
 } // namespace ue
+
+// A TMap<1-byte enum or byte, TSoftObjectPtr> property: where it is in its object, the element stride, where the value
+// is in an element.
+struct SoftMap {
+    std::string name;
+    uint32_t offset = 0, stride = 0, value = 0;
+};
+
+struct MapEntry {
+    uint8_t key = 0;
+    uintptr_t value = 0;
+};
 
 struct Property {
     uintptr_t field = 0;
@@ -97,6 +117,11 @@ public:
     bool derives_from(uintptr_t cls, std::string_view name) const;
     // A property by name on a struct or its parents; nullopt when there is none or the chain does not read.
     std::optional<Property> find_property(uintptr_t structure, std::string_view name) const;
+    // The first TMap<1-byte key, TSoftObjectPtr> property of a struct or its parents (TeamMaterials' TeamsToMaterialsMap).
+    std::optional<SoftMap> find_soft_map(uintptr_t structure) const;
+    // The allocated elements of the map at `at`, by its allocation bits; nullopt when it does not read or holds more than
+    // MAP_MAX elements.
+    std::optional<std::vector<MapEntry>> map_entries(uintptr_t at, const SoftMap &m) const;
     // The classes (objects whose own class is a Class, a BlueprintGeneratedClass or any class named *Class) with this
     // name.
     std::vector<uintptr_t> find_classes(std::string_view name) const;
@@ -108,6 +133,8 @@ public:
     std::optional<uint32_t> find_name(std::string_view text) const;
 
 private:
+    std::string field_type(uintptr_t field) const;
+
     Platform &p_;
     uintptr_t objects_, names_;
 };

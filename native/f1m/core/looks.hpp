@@ -1,7 +1,9 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,7 +32,8 @@
 // "follow": true keeps the set on (see FOLLOW_MS): live instances get the look too, soft paths always and object pointers
 // only with "live_hard": true, and only once an instance has been seen finished (loaded, initialised, not dying) on two
 // passes in a row. An object pointer is never written into a disregard-for-GC holder (see gc_blind) unless the set has
-// "unscanned_hard": true, the old path kept as a fallback. A following set restores itself when the career is unloaded (the game's event manager gone for
+// "unscanned_hard": true, the old path kept as a fallback. A pointer to a team materials data asset is redirected into
+// the stock data asset's map (see redirect) unless the set has "map_redirect": false, which writes the pointers as before. A following set restores itself when the career is unloaded (the game's event manager gone for
 // CAREER_GONE_MS in a row after it was seen). The destructor restores too, but the shipped core never destroys its Looks (Live
 // is a leaked singleton), so teardown does not restore; the restore command works as before.
 namespace f1m {
@@ -113,6 +116,9 @@ private:
         uintptr_t stock_obj = 0;
         int32_t stock_index = -1, stock_serial = 0;
         std::string stock_name, stock_class, stock_path;
+        // A value of a stock data asset's soft map (see redirect), not a property of a holder.
+        bool entry = false;
+        uint8_t key = 0;
     };
 
     struct Census {
@@ -124,11 +130,20 @@ private:
 
     struct Shape {
         bool hard = false, soft_ptr = false;
-        uint32_t size = 0;
+        uint32_t size = 0, offset = 0, prop_size = 0;
+        // An object property's class: a value that is not a live object of it is dangling.
+        uintptr_t want_class = 0;
         uint8_t look[looks::TARGET_MAX] = {};
         uintptr_t loaded = 0;
         int32_t loaded_index = -1, loaded_serial = 0;
         std::string loaded_name, loaded_class;
+        // A redirected write (see redirect): the stock data assets' class, map and paths, and the season asset's soft
+        // path names per key.
+        bool redirect = false;
+        std::string map_class;
+        SoftMap map;
+        std::set<std::string> stock_paths;
+        std::map<uint8_t, std::array<uint8_t, looks::NAMES_SIZE>> entries;
     };
 
     static Status parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars);
@@ -148,12 +163,34 @@ private:
     // alive and dangles once the value's other holders are gone. Such a target gets no hard pointer: the game resolves
     // the soft path of the set itself (ACarActor's setup loads CarDataAssetObject when CarDataAsset is null).
     bool gc_blind(int32_t holder_index, std::string *why = nullptr) const;
+    // An object pointer that is not empty, not the look and not a live object of the property's class: memory the game
+    // freed (a class default that inherited a pointer from one the collector never read). The follow pass clears it.
+    bool dangling(const Shape &s, uintptr_t value) const;
+    // What a follow pass compares between two sightings of a live object: the item serial is 0 for most objects (it is
+    // only set once a weak pointer is made) and a freed address is soon reused, so the class, name and outer count too.
+    uint64_t fingerprint(uintptr_t obj, int32_t index) const;
     Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow, std::string *result);
     // One scan of the object array of a following set: gives every object of a written class that lacks the look the look
     // (a new target, with the stock value it held), writes again a target the game set back, logs what changed.
     void follow_pass(int64_t now_ms);
     bool follow_ready(size_t w);
+    // An object pointer write whose value is a data asset with a TMap<team, TSoftObjectPtr> (TeamMaterials) is redirected
+    // instead of written: the holders keep their stock data asset, and that asset's map values for the keys the season
+    // asset has get the season asset's soft paths. The game's own readers (Map_Find, then an async load of the soft path)
+    // then load the season materials, live cars included; no pointer is written. Fills `shape` and appends one entry
+    // target per value to `out`; false (and `why`) when the write cannot be redirected and is written as a pointer.
+    bool redirect(const Write &w, size_t index, uintptr_t loaded, uintptr_t inner, const std::vector<Target> &holders,
+                  Shape *shape, std::vector<Target> *out, std::string *why);
+    // Gives a stock data asset of a redirected write that holds stock values (a reload after travel) the look again.
+    size_t follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<uintptr_t, size_t> &known, std::vector<Target> *added,
+                           size_t *rewrote);
+    // Every object pointer of a written property in memory: null, the look, another live object, or dangling (a pointer
+    // whose object is not in its slot any more); names the dangling holders. Logged at apply and at the first career state.
+    std::string pointer_check() const;
     void drop(const std::string &why);
+    // Whether two values of a target are the same; a map value compares its path only (the game fills the weak pointer
+    // once it resolves it).
+    static bool same(const Target &t, const uint8_t *a, const uint8_t *b);
     void note(const std::string &line) const;
     bool call(uintptr_t object, uintptr_t function, std::vector<uint8_t> &params);
     bool fname(const std::string &text, uint64_t *out);
@@ -183,7 +220,8 @@ private:
     std::vector<Write> pending_writes_;
     int64_t check_ms_ = looks::CHECK_MS, last_pass_us_ = 0, pending_at_ms_ = 0, last_check_ms_ = 0, last_census_ms_ = 0;
     size_t min_alive_ = 0;
-    bool gate_cars_ = false, pending_gate_ = false, follow_ = false, live_hard_ = false, unscanned_hard_ = false;
+    bool gate_cars_ = false, pending_gate_ = false, follow_ = false, live_hard_ = false, unscanned_hard_ = false,
+         map_redirect_ = true;
     std::vector<Shape> shapes_;
     int64_t follow_ms_ = looks::FOLLOW_MS, last_follow_ms_ = 0, last_follow_log_ms_ = 0, last_follow_us_ = 0;
     size_t follow_added_ = 0, follow_rewritten_ = 0, follow_skipped_ = 0, follow_logged_ = 0, follow_last_logged_ = 0;
@@ -194,10 +232,11 @@ private:
     int64_t last_hitch_ms_ = 0, trust_since_ms_ = 0;
     bool trust_pending_ = false;
     void trust();
-    bool career_seen_ = false;
+    bool career_seen_ = false, career_logged_ = false;
     int64_t career_null_ms_ = 0, last_follow_census_ms_ = 0;
     size_t follow_unfinished_ = 0, follow_waiting_ = 0;
-    std::map<uintptr_t, int32_t> seen_;
+    std::map<uintptr_t, uint64_t> seen_;
+    size_t follow_scrubbed_ = 0;
 };
 
 } // namespace f1m
