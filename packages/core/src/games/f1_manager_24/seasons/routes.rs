@@ -411,7 +411,7 @@ impl Career {
                 json!({
                     "ok": true, "career": s.career, "slot": picked.slot, "mtime": picked.mtime,
                     "picked": ask.slot.as_ref().is_none_or(Value::is_null),
-                    "year": s.year, "day": s.day, "races": s.races, "repairs": s.repairs,
+                    "year": s.year, "day": s.day, "races": s.races, "repairs": s.repairs, "notes": s.notes,
                 }),
             ),
             Err(Refused::Stale(picked)) => failure_with(

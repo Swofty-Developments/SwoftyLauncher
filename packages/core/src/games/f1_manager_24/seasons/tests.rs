@@ -2193,3 +2193,67 @@ fn repair_unsticks_a_save_already_on_the_first() {
         .unwrap();
     assert_eq!(on_today, 0);
 }
+
+fn recheck_with(
+    stock: &[bool],
+    prints: &[Option<(u64, u64)>],
+    game: Vec<u32>,
+) -> (crate::Result<Vec<String>>, usize) {
+    use std::cell::{Cell, RefCell};
+    let reads = RefCell::new(stock.iter().copied().collect::<std::collections::VecDeque<_>>());
+    let seen = RefCell::new(prints.iter().copied().collect::<std::collections::VecDeque<_>>());
+    let redone = Cell::new(0usize);
+    let mut reverted = || Ok(reads.borrow_mut().pop_front().unwrap_or(false));
+    let mut redo = || {
+        redone.set(redone.get() + 1);
+        Ok(())
+    };
+    let out = super::start::recheck(
+        std::time::Duration::from_millis(1),
+        std::time::Duration::from_millis(1),
+        super::start::Recheck {
+            game: &|| game.clone(),
+            reverted: &mut reverted,
+            print: &|| seen.borrow_mut().pop_front().unwrap_or(None),
+            redo: &mut redo,
+        },
+    );
+    (out, redone.get())
+}
+
+#[test]
+fn a_save_that_still_holds_the_season_is_left_alone_and_the_game_pid_is_noted() {
+    let (out, redone) = recheck_with(&[false], &[], vec![4242]);
+    let notes = out.unwrap();
+    assert_eq!(redone, 0);
+    assert!(notes[0].contains("the game is running (pid 4242)"), "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("still holds the season")));
+    let (out, _) = recheck_with(&[false], &[], vec![]);
+    assert!(out.unwrap()[0].contains("the game is not running"));
+}
+
+#[test]
+fn a_save_that_went_back_to_stock_and_stopped_changing_is_rewritten_once() {
+    let p = Some((1, 10));
+    let (out, redone) = recheck_with(&[true, false], &[p, p], vec![]);
+    let notes = out.unwrap();
+    assert_eq!(redone, 1);
+    assert!(notes.iter().any(|n| n.contains("reverted to the stock career")));
+    assert!(notes.iter().any(|n| n.contains("second write held")));
+}
+
+#[test]
+fn a_save_that_is_still_being_written_is_never_overwritten() {
+    let (out, redone) = recheck_with(&[true], &[Some((1, 10)), Some((2, 12))], vec![7]);
+    assert_eq!(redone, 0);
+    let e = out.unwrap_err().to_string();
+    assert!(e.contains("still writing it") && e.contains("pid 7"), "{e}");
+}
+
+#[test]
+fn a_save_that_reverts_twice_is_reported_after_a_single_retry() {
+    let p = Some((1, 10));
+    let (out, redone) = recheck_with(&[true, true], &[p, p], vec![]);
+    assert_eq!(redone, 1);
+    assert!(out.unwrap_err().to_string().contains("twice"));
+}
