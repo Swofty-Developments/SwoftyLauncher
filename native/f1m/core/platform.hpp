@@ -53,6 +53,20 @@ enum class Hook {
     // instruction. Nothing is patched: an access violation there is caught and the load's base register pointed at a
     // zeroed stand-in entry; Live::on_track_guard says it did.
     track_guard,
+    // heap.guard.pop_rax, heap.guard.pop_rsi, heap.guard.owner: the allocator's free-list pops and owner query; `at` is
+    // the load that faults when a freed block's link was overwritten with a small value. Nothing is patched: the fault
+    // is caught and the allocator sent down its own empty-list path (or the owner query answers "not mine").
+    // sql.guard.step_busy: the SQL step loop's load of its statement through a holder pointer; a null holder is caught and
+    // pointed at a zeroed stand-in, as track_guard does.
+    sql_guard,
+    // track.entry.getter: the TrackDataMap getter (mgr, track) -> entry, detoured so a miss returns the stand-in entry.
+    track_entry,
+    heap_pop_rax,
+    heap_pop_rsi,
+    heap_owner,
+    heap_pop_rax2,
+    heap_free_fast,
+    heap_free_slow,
 };
 
 const char *hook_name(Hook h);

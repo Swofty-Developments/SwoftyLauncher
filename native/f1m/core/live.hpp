@@ -77,6 +77,14 @@ public:
     // track.guard: the circuit-info builder's load found no TrackDataMap entry and the guard gave it a stand-in. May run
     // on any thread, inside the exception handler.
     void on_track_guard(uintptr_t site);
+    void on_track_learn(uintptr_t rva);
+    uint32_t track_learned() const { return learned_.load(); }
+    void on_track_entry_miss(uint8_t track);
+    uint32_t track_entry_misses() const { return entry_misses_.load(); }
+    void on_sql_guard(uintptr_t site);
+    uint32_t sql_guard_repairs() const { return sql_repairs_.load(); }
+    void on_heap_guard(uintptr_t site, int kind);
+    uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }
     uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
     void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 
@@ -175,6 +183,10 @@ private:
     std::vector<std::pair<int64_t, int64_t>> track_bases_;
     std::set<uint8_t> track_base_logged_;
     std::atomic<uint32_t> guard_repairs_{0};
+    std::atomic<uint32_t> heap_repairs_{0};
+    std::atomic<uint32_t> sql_repairs_{0};
+    std::atomic<uint32_t> learned_{0};
+    std::atomic<uint32_t> entry_misses_{0};
     std::map<uint8_t, Controller> controllers_, applied_;
     TimeScaleFilter pause_;
 

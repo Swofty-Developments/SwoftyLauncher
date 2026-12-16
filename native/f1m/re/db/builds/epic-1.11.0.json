@@ -562,7 +562,16 @@
    "target": "0x1421128ac"
   }
  },
- "unresolvable": {},
+ "unresolvable": {
+  "heap.guard.pop_rax": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "heap.guard.pop_rsi": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "heap.guard.owner": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "sql.guard.step_busy": "not ported to this Epic build: the Steam exe's SQL statement-step loop only",
+  "heap.guard.pop_rax2": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "heap.guard.free_fast": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "heap.guard.free_slow": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "track.entry.getter": "not ported to this Epic build: the Steam exe's TrackDataMap getter only"
+ },
  "capabilities": {
   "game": true,
   "career.live": true,
@@ -575,6 +584,9 @@
   "track.slots": true,
   "track.ai_base": true,
   "career.guard": true,
-  "track.guard": true
+  "track.guard": true,
+  "heap.guard": false,
+  "sql.guard": false,
+  "track.entry": false
  }
 }

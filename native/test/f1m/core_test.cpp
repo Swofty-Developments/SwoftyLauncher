@@ -94,6 +94,33 @@ static void arm_files()
     expect(none && !none->armed("game"), "no capability arms nothing, game included");
 }
 
+static void twin_builds()
+{
+    using namespace f1m;
+    auto *steam = known_build(STEAM);
+    expect(steam && twin_build(steam->image_size, steam->pe_timestamp) == steam,
+           "a known build is its own twin by image size and timestamp");
+    expect(!twin_build(steam->image_size + 1, steam->pe_timestamp) && !twin_build(steam->image_size, steam->pe_timestamp + 1) &&
+               !twin_build(0, 0),
+           "another image size or timestamp has no twin, and a build with no image size on record never matches");
+    std::string why;
+    auto a = parse_arm(arm_json("[\"track.guard\", \"heap.guard\", \"career.live\", \"career.guard\", \"track.entry\"]"), &why);
+    TableInputs in;
+    in.build = "Steam 1.11.0 (other file)";
+    in.twin = true;
+    in.arm = *a;
+    in.row_missing = [](const std::string &) { return std::string(); };
+    CapabilityTable t;
+    t.compute(in);
+    expect(t.status("track.guard").ok() && t.status("heap.guard").ok(), "on a twin the fault guards are on");
+    expect(!t.status("career.live").ok() && has(t.status("career.live").reason, "known file") && !t.status("career.guard").ok() &&
+               !t.status("track.entry").ok(),
+           "on a twin the features and career.guard are off");
+    in.twin = false;
+    t.compute(in);
+    expect(t.status("career.live").ok(), "the same arm on a known file has career.live");
+}
+
 static void grants()
 {
     using namespace f1m;
@@ -190,7 +217,7 @@ static void build_rows()
         {{"ue.process_event", "func_start", nullptr, nullptr, 0, 0, 0, 0, "40 53 48 83", 0}, 0x1000 + 200},
         {{"ue.name_pool", "data", ".srdata", "AA BB CC DD", 0, 0, 0, 4, nullptr, 0}, 0}};
     SwoftyF1mSectionMap map[] = {{".udata", ".srdata"}};
-    SwoftyF1mKnownBuild fake = {"x", "Test 1", map, 1, ov, 2, nullptr, 0};
+    SwoftyF1mKnownBuild fake = {"x", "Test 1", map, 1, ov, 2, nullptr, 0, 0, 0};
     auto o = resolve_rows(fake, {{".srdata", text.data(), text.size(), 0x1000}});
     expect(id(o, "ue.process_event").why.empty() &&
                id(o, "ue.process_event").address == reinterpret_cast<uintptr_t>(text.data() + 200),
@@ -204,7 +231,7 @@ static void build_rows()
     const uint8_t mapped[] = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66};
     std::memcpy(text.data() + 400, mapped, sizeof mapped);
     SwoftyF1mRowOverride analysed[] = {{{"ue.name_pool", "data", ".udata", "11 22 33 44 55 66", 0, 0, 0, 0, nullptr, 0}, 0}};
-    SwoftyF1mKnownBuild renamed = {"y", "Test 2", map, 1, analysed, 1, nullptr, 0};
+    SwoftyF1mKnownBuild renamed = {"y", "Test 2", map, 1, analysed, 1, nullptr, 0, 0, 0};
     o = resolve_rows(renamed, {{".srdata", text.data(), text.size(), 0x1000}, {".udata", other.data(), other.size(), 0x9000}});
     expect(id(o, "ue.name_pool").why.empty() && id(o, "ue.name_pool").address == reinterpret_cast<uintptr_t>(text.data() + 400),
            "an override's section is the analysed build's name, mapped onto this build's like every row's");
@@ -259,7 +286,8 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 12, "twelve capabilities (std-native 1.0, track.ai_base, career.looks, career.guard and track.guard)");
+    expect(defs.size() == 15, "fifteen capabilities (std-native 1.0, track.ai_base, career.looks, career.guard, track.guard, "
+                              "heap.guard and sql.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");
@@ -828,6 +856,7 @@ int main()
 {
     statuses();
     arm_files();
+    twin_builds();
     grants();
     builds();
     build_rows();

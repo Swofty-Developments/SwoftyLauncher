@@ -225,8 +225,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 12,
-           "twelve capabilities, with career.humans, career.looks, career.guard, track.slots, track.ai_base and track.guard");
+    expect(capability_defs().size() == 15, "fifteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
+                                           "track.ai_base, track.guard, heap.guard and sql.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -383,7 +383,7 @@ static void hooks()
         l.start(&p, rows, t, nullptr, [](const std::string &) {});
         bool none = true;
         for (const auto &[n, s] : t.all())
-            none = none && (!s.ok() || n == "track.guard");
+            none = none && (!s.ok() || n == "track.guard" || n == "heap.guard" || n == "sql.guard" || n == "track.entry");
         expect(none && t.status("track.guard").ok() && !game_queue().available(),
                "without the engine tick nothing runs but the guard, which needs none");
     }
@@ -1426,6 +1426,85 @@ static void track_guard()
     }
 }
 
+static void track_entry()
+{
+    using namespace f1m;
+    auto rows = all_rows();
+    expect(standalone("track.entry") && capability_def("track.entry") &&
+               capability_def("track.entry")->rows == std::vector<std::string>{"track.entry.getter"},
+           "track.entry needs its getter row and nothing of the running game");
+    Fake p;
+    Live l;
+    auto t = table(arm_of({"track.entry"}));
+    std::vector<std::string> lines;
+    l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+    expect(t.status("track.entry").ok() && p.hooks.size() == 1 && p.hooked(Hook::track_entry),
+           "armed alone, only the getter is hooked");
+    lines.clear();
+    for (int i = 0; i < 6; i++)
+        l.on_track_entry_miss(29);
+    expect(l.track_entry_misses() == 6 && lines.size() == 4 && has(lines[0], "track 29"),
+           "every miss is counted, the first four logged");
+}
+
+static void sql_guard()
+{
+    using namespace f1m;
+    auto rows = all_rows();
+    expect(capability_def("sql.guard") && capability_def("sql.guard")->rows == std::vector<std::string>{"sql.guard.step_busy"} &&
+               standalone("sql.guard"),
+           "sql.guard needs its one row and nothing of the running game");
+    Fake p;
+    Live l;
+    auto t = table(arm_of({"sql.guard"}));
+    std::vector<std::string> lines;
+    l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+    expect(t.status("sql.guard").ok() && p.hooks.size() == 1 && p.hooked(Hook::sql_guard),
+           "armed alone, only the statement load is hooked");
+    lines.clear();
+    for (int i = 0; i < 9; i++)
+        l.on_sql_guard(0x14146b2c0);
+    expect(l.sql_guard_repairs() == 9 && lines.size() == 4 && has(lines[3], "not logged again"),
+           "every catch is counted and the first four are logged");
+}
+
+static void heap_guard()
+{
+    using namespace f1m;
+    auto rows = all_rows();
+    expect(capability_def("heap.guard") &&
+               capability_def("heap.guard")->rows == std::vector<std::string>{"heap.guard.pop_rax", "heap.guard.pop_rsi",
+                                                                              "heap.guard.owner", "heap.guard.pop_rax2",
+                                                                              "heap.guard.free_fast", "heap.guard.free_slow"},
+           "heap.guard needs its six rows and nothing of the running game");
+    expect(standalone("heap.guard"), "the allocator guard needs no game");
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"heap.guard"}));
+        std::vector<std::string> lines;
+        l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+        expect(t.status("heap.guard").ok() && !t.status("game").ok(), "armed alone, the guard is on and the game is off");
+        expect(p.hooks.size() == 6 && p.hooked(Hook::heap_pop_rax) && p.hooked(Hook::heap_pop_rsi) &&
+                   p.hooked(Hook::heap_owner) && !p.hooked(Hook::engine_tick),
+               "armed alone, only the six allocator instructions are hooked");
+        lines.clear();
+        for (int i = 0; i < 9; i++)
+            l.on_heap_guard(0x1423cd301, 1);
+        expect(l.heap_guard_repairs() == 9, "every catch is counted");
+        expect(lines.size() == 4 && has(lines[0], "small value") && has(lines[3], "not logged again"),
+               "the first four are logged, the last says so");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::heap_owner};
+        Live l;
+        auto t = table(arm_of({"heap.guard", "race.read"}));
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("heap.guard").ok() && t.status("race.read").ok(), "a guard that does not go in turns off only itself");
+    }
+}
+
 static void humans()
 {
     using namespace f1m;
@@ -1826,6 +1905,9 @@ int main()
     flow();
     ai_base();
     track_guard();
+    heap_guard();
+    sql_guard();
+    track_entry();
     humans();
     humans_handback();
     base64_round_trip();

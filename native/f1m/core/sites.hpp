@@ -18,6 +18,10 @@ const SwoftyF1mKnownBuild *known_build(std::string_view sha256);
 // "Steam 1.11.0, Epic 1.10.0", for the log.
 std::string known_build_names();
 
+// The known build whose image has this SizeOfImage and PE timestamp, or nullptr: the same image in another file (one
+// with no image size on record never matches).
+const SwoftyF1mKnownBuild *twin_build(uint32_t image_size, uint32_t pe_timestamp);
+
 struct Section {
     std::string name;
     const uint8_t *start = nullptr;

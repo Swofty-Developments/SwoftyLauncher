@@ -64,6 +64,14 @@ const std::vector<Need> &needs()
         {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
         {Hook::team_row_copy, "career.guard.team_row_copy", {"career.guard"}},
         {Hook::track_guard, "track.guard.circuit_info", {"track.guard"}},
+        {Hook::track_entry, "track.entry.getter", {"track.entry"}},
+        {Hook::sql_guard, "sql.guard.step_busy", {"sql.guard"}},
+        {Hook::heap_pop_rax, "heap.guard.pop_rax", {"heap.guard"}},
+        {Hook::heap_pop_rsi, "heap.guard.pop_rsi", {"heap.guard"}},
+        {Hook::heap_owner, "heap.guard.owner", {"heap.guard"}},
+        {Hook::heap_pop_rax2, "heap.guard.pop_rax2", {"heap.guard"}},
+        {Hook::heap_free_fast, "heap.guard.free_fast", {"heap.guard"}},
+        {Hook::heap_free_slow, "heap.guard.free_slow", {"heap.guard"}},
     };
     return list;
 }
@@ -107,6 +115,22 @@ const char *hook_name(Hook h)
         return "the team row getter's copy";
     case Hook::track_guard:
         return "the circuit info builder's TrackDataMap load";
+    case Hook::track_entry:
+        return "the TrackDataMap getter";
+    case Hook::sql_guard:
+        return "the SQL step loop's statement holder load";
+    case Hook::heap_pop_rax:
+        return "the allocator's first free-list pop";
+    case Hook::heap_pop_rsi:
+        return "the allocator's second free-list pop";
+    case Hook::heap_owner:
+        return "the allocator's owner query";
+    case Hook::heap_pop_rax2:
+        return "the allocator's refill free-list pop";
+    case Hook::heap_free_fast:
+        return "the allocator's fast free";
+    case Hook::heap_free_slow:
+        return "the allocator's slow free";
     }
     return "?";
 }
@@ -446,6 +470,49 @@ void Live::on_track_guard(uintptr_t site)
     std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
     log_("track.guard: the circuit info builder at " + std::string(at) +
          " found no TrackDataMap entry for a track of the calendar; a default entry stands in" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
+void Live::on_track_learn(uintptr_t rva)
+{
+    ++learned_;
+    if (!log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(rva));
+    log_("track.guard: the game read a missing entry's field at +" + std::string(at) +
+         " (a track with no data); a default entry stood in");
+}
+
+void Live::on_track_entry_miss(uint8_t track)
+{
+    uint32_t n = ++entry_misses_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    log_("track.entry: TrackDataMap has no entry for track " + std::to_string(track) + "; an empty one stands in" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
+void Live::on_sql_guard(uintptr_t site)
+{
+    uint32_t n = ++sql_repairs_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
+    log_("sql.guard: the SQL step loop at " + std::string(at) + " was given no statement holder; the clear was skipped" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
+void Live::on_heap_guard(uintptr_t site, int kind)
+{
+    uint32_t n = ++heap_repairs_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
+    log_("heap.guard: the allocator at " + std::string(at) + " (kind " + std::to_string(kind) +
+         ") met a freed block whose link was overwritten with a small value; it was sent down its empty-list path" +
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 

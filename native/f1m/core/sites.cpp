@@ -118,6 +118,14 @@ const SwoftyF1mKnownBuild *known_build(std::string_view sha256)
     return nullptr;
 }
 
+const SwoftyF1mKnownBuild *twin_build(uint32_t image_size, uint32_t pe_timestamp)
+{
+    for (const auto &b : SWOFTY_F1M_KNOWN_BUILDS)
+        if (b.image_size && b.image_size == image_size && b.pe_timestamp == pe_timestamp)
+            return &b;
+    return nullptr;
+}
+
 std::string known_build_names()
 {
     std::string out;
