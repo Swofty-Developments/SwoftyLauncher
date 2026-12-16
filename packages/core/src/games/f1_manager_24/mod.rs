@@ -229,6 +229,7 @@ impl Launch for Play {
             root,
             &saves::folder_for(Some(game_dir))?,
             native::own_ids_unavailable(game_dir),
+            game_dir,
         )
     }
 

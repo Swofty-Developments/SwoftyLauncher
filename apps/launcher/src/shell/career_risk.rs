@@ -231,6 +231,7 @@ impl Shell {
                     }
                 }
                 this.reload_side(cx);
+                this.rediscover_games(cx);
             })
             .ok();
         })
@@ -263,6 +264,7 @@ impl Shell {
                     }
                 }
                 this.reload_side(cx);
+                this.rediscover_games(cx);
             })
             .ok();
         })
