@@ -757,7 +757,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
                                   "); nothing new is written");
     }
     unscanned_hard_ = in["unscanned_hard"].as_bool();
-    map_redirect_ = in["map_redirect"].is_null() || in["map_redirect"].as_bool();
+    map_redirect_ = !env_no_redirect_ && (in["map_redirect"].is_null() || in["map_redirect"].as_bool());
 
     std::vector<uintptr_t> loaded(writes.size(), 0);
     std::string why;
@@ -904,7 +904,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         std::memcpy(out->data() + 8, &nm, 8);
         return true;
     };
-    if (relay_hook_ && (in["setup_relay"].is_null() || in["setup_relay"].as_bool())) {
+    if (relay_hook_ && !env_no_relay_ && (in["setup_relay"].is_null() || in["setup_relay"].as_bool())) {
         size_t chosen = writes.size();
         std::string why;
         for (size_t w = 0; w < writes.size(); w++) {
@@ -941,7 +941,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
                  " in place of its own " + looks::CAR_DA_PATH);
         }
     }
-    if (setup_hook_ && (in["setup_materials"].is_null() || in["setup_materials"].as_bool()))
+    if (setup_hook_ && !env_no_setup_ && (in["setup_materials"].is_null() || in["setup_materials"].as_bool()))
         for (size_t w = 0; w < writes.size(); w++) {
             if (!plans[w].hard || hooked[w] || redirected[w].redirect ||
                 !r_.derives_from(plans[w].classes[0], looks::COMPONENT_BASE))
@@ -1128,6 +1128,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     o["redirected"] = static_cast<int64_t>(redirects);
     o["relay"] = relay_on_ ? relay_asset_ : std::string();
     o["setup_writes"] = static_cast<int64_t>(std::count(by_setup.begin(), by_setup.end(), 1));
+    o["env"] = env_;
     auto first_gc = r_.first_gc_index();
     o["first_gc_index"] = first_gc ? static_cast<int64_t>(*first_gc) : int64_t(-1);
     o["restored_previous"] = restored_previous;
@@ -1473,6 +1474,23 @@ bool Looks::entry_live(const Target &t, std::map<uintptr_t, std::vector<MapEntry
     }
     return std::any_of(it->second.begin(), it->second.end(),
                        [&](const MapEntry &e) { return e.value == t.address && e.key == t.key; });
+}
+
+void Looks::set_env(std::string_view env)
+{
+    env_ = std::string(env);
+    env_no_redirect_ = env_no_relay_ = env_no_setup_ = false;
+    size_t at = 0;
+    while (at <= env.size()) {
+        size_t end = env.find(',', at);
+        std::string_view token = env.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at);
+        env_no_redirect_ = env_no_redirect_ || token == "noredirect";
+        env_no_relay_ = env_no_relay_ || token == "norelay";
+        env_no_setup_ = env_no_setup_ || token == "nosetup";
+        if (end == std::string_view::npos)
+            break;
+        at = end + 1;
+    }
 }
 
 void Looks::set_setup_hooks(bool relay, bool setup, uintptr_t tryload)

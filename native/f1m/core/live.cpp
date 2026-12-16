@@ -1231,6 +1231,7 @@ Looks *Live::looks()
         looks_ =
             std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
         looks_->set_setup_hooks(car_da_hooked_, car_setup_hooked_, tryload_);
+        looks_->set_env(looks_env_);
         looks_->on_session([this] { return session_running(); });
         looks_->on_career([this] { return event_manager() != 0; });
         if (looks_guard_) {

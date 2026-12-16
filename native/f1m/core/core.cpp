@@ -223,6 +223,7 @@ int Core::start(const Env &env)
         else if (guard->strikes() > 0)
             log().line("career.looks: trying again after %d strike(s)", guard->strikes());
         live().set_looks_guard(std::move(guard));
+        live().set_looks_env(env.looks_env);
     }
     live().start(
         env.platform, rows_, table_, [this](std::string_view event, const std::string &json) { emit(event, json); },

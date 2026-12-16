@@ -1822,6 +1822,32 @@ void moved_maps_are_not_written()
     expect(has(out, "DA_CarTeamMaterial is gone") || has(out, "TeamMaterials is gone"), "and the restore says so: " + out);
 }
 
+void env_turns_parts_off()
+{
+    std::string out;
+    {
+        MapScene m;
+        Scene &s = m.s;
+        Looks l = s.make();
+        l.set_setup_hooks(true, true, TRYLOAD);
+        l.set_env("noredirect,norelay");
+        Status st = l.apply(set_json(), &out);
+        expect(st.ok() && has(out, "\"redirected\":0") && has(out, "\"relay\":\"\"") && has(out, "\"setup_writes\":1") &&
+                   has(out, "\"env\":\"noredirect,norelay\"") && s.soft(s.cdo_car) == CAR && m.stock(s.stock_mat),
+               "SWOFTY_F1M_LOOKS=noredirect,norelay writes no map value and relays nothing; the setup write stays: " + out);
+    }
+    {
+        Scene s;
+        Looks l = s.make();
+        l.set_setup_hooks(true, true, TRYLOAD);
+        l.set_env("nosetup");
+        Status st = l.apply(set_json(), &out);
+        expect(st.ok() && has(out, "\"setup_writes\":0") && s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat &&
+                   has(out, std::string("\"relay\":\"") + CAR + "\""),
+               "SWOFTY_F1M_LOOKS=nosetup writes the controller's class defaults again: " + out);
+    }
+}
+
 void failures_leave_stock()
 {
     Scene s;
@@ -2066,6 +2092,7 @@ int main()
     setup_leaves_redirected_materials_to_the_map();
     setup_takes_materials_the_map_does_not();
     moved_maps_are_not_written();
+    env_turns_parts_off();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

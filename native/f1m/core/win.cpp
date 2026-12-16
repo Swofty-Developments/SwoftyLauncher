@@ -504,7 +504,7 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     env.port_answers = [](uint16_t port) { return f1m::http_answers(port, 300); };
     static WinPlatform platform;
     env.platform = &platform;
-    char looks_env[16] = {};
+    char looks_env[64] = {};
     if (GetEnvironmentVariableA("SWOFTY_F1M_LOOKS", looks_env, sizeof looks_env) < sizeof looks_env)
         env.looks_env = looks_env;
     env.loader_log = boot->loader_log ? boot->loader_log : "";

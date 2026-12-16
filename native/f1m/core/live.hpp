@@ -133,6 +133,8 @@ public:
     Status load_slot(std::string_view name, Done done);
     // The self-healing marker of career.looks (looks_guard.hpp); set before the first look call.
     void set_looks_guard(std::unique_ptr<LooksGuard> guard);
+    // SWOFTY_F1M_LOOKS from the environment, handed to career.looks (Looks::set_env).
+    void set_looks_env(std::string env) { looks_env_ = std::move(env); }
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
@@ -209,6 +211,7 @@ private:
     bool gate_hooked_ = false;
     // career.looks' car setup hooks (car.setup.da_call, car.setup.func) and the game's TryLoad; the engine tick's thread.
     bool car_da_hooked_ = false, car_setup_hooked_ = false;
+    std::string looks_env_;
     uintptr_t tryload_ = 0;
     std::atomic<uint32_t> game_thread_{0};
     bool on_game_thread() const;

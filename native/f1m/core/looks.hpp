@@ -119,6 +119,10 @@ public:
     bool car_da_loaded(uintptr_t path, uintptr_t obj);
     // CarActor_Setup of `actor` returned: its components of a setup write's class get the look.
     void car_setup(uintptr_t actor);
+    // SWOFTY_F1M_LOOKS from the environment, a comma list: "noredirect", "norelay" and "nosetup" turn the team material
+    // redirect, the car data asset relay and the setup write off for every set, whatever the set says (an A/B switch
+    // for a test box; "off" is the guard's).
+    void set_env(std::string_view env);
 
 private:
     struct Write {
@@ -289,6 +293,8 @@ private:
     size_t relay_loads_ = 0, relay_fallbacks_ = 0, setups_ = 0, setup_written_ = 0, setup_logged_ = 0;
     std::vector<SetupWrite> setup_writes_;
     std::set<std::string> setup_classes_logged_;
+    bool env_no_redirect_ = false, env_no_relay_ = false, env_no_setup_ = false;
+    std::string env_;
 };
 
 } // namespace f1m
