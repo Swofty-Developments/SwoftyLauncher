@@ -2689,8 +2689,8 @@ fn the_newest_career_naming_tracks_without_track_slots_is_found_moved_aside_and_
     let file = crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]);
     dir.file("SaveGames/Autosave.sav", &file);
     let root = dir.0.join("data");
-    let found =
-        careers::unloadable(&root, &saves, true).expect("the career races at Hanoi, Hockenheim and Sepang");
+    let found = careers::unloadable(&root, &saves, true, &dir.0)
+        .expect("the career races at Hanoi, Hockenheim and Sepang");
     assert_eq!(found.tracks, ["Hanoi (34)", "Hockenheim (35)", "Sepang (39)"]);
     assert_eq!(found.save, saves.join("Autosave.sav"));
 
@@ -2707,7 +2707,7 @@ fn the_newest_career_naming_tracks_without_track_slots_is_found_moved_aside_and_
             .starts_with(root.join(crate::games::f1_manager_24::saves::BACKUPS))
     );
     assert_eq!(careers::asides(&root), vec![aside.clone()]);
-    assert!(careers::unloadable(&root, &saves, true).is_none());
+    assert!(careers::unloadable(&root, &saves, true, &dir.0).is_none());
 
     std::fs::write(&found.save, b"another save").unwrap();
     assert!(
@@ -2731,7 +2731,9 @@ fn a_career_that_races_only_the_games_own_tracks_is_not_offered_to_move_aside() 
         &crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
     );
     for own_ids_off in [true, false] {
-        assert!(careers::unloadable(&dir.0.join("data"), &dir.0.join("SaveGames"), own_ids_off).is_none());
+        assert!(
+            careers::unloadable(&dir.0.join("data"), &dir.0.join("SaveGames"), own_ids_off, &dir.0).is_none()
+        );
     }
 }
 
@@ -2781,7 +2783,7 @@ fn a_steam_career_naming_tracks_no_addon_takes_is_offered_to_move_aside_and_put_
     );
     let root = dir.0.join("data");
     let schemas = built_in_schemas();
-    let found = careers::unloadable_with(&root, &saves, false, &schemas).expect("no addon is on");
+    let found = careers::unloadable_with(&root, &saves, false, || false, &schemas).expect("no addon is on");
     assert_eq!(found.tracks, ["Hanoi (34)", "Hockenheim (35)", "Sepang (39)"]);
     assert!(
         !found.needs_steam,
@@ -2791,11 +2793,11 @@ fn a_steam_career_naming_tracks_no_addon_takes_is_offered_to_move_aside_and_put_
     let aside = careers::move_aside(&root, &found.save).unwrap();
     assert!(!found.save.exists());
     assert!(aside.backup.is_file(), "backed up first");
-    assert!(careers::unloadable_with(&root, &saves, false, &schemas).is_none());
+    assert!(careers::unloadable_with(&root, &saves, false, || false, &schemas).is_none());
     let said = careers::restore_aside(&aside).unwrap();
     assert!(said.contains("is back in the saves folder"), "{said}");
     assert!(found.save.is_file());
-    assert!(careers::unloadable_with(&root, &saves, false, &schemas).is_some());
+    assert!(careers::unloadable_with(&root, &saves, false, || false, &schemas).is_some());
 }
 
 #[test]
@@ -2810,7 +2812,7 @@ fn a_steam_career_whose_tracks_an_addon_on_takes_is_left_alone_and_a_free_slot_i
     let schemas = built_in_schemas();
     own_id_addon(&dir);
     assert!(
-        careers::unloadable_with(&root, &saves, false, &schemas).is_some(),
+        careers::unloadable_with(&root, &saves, false, || false, &schemas).is_some(),
         "installed but off"
     );
     dir.file(
@@ -2818,17 +2820,26 @@ fn a_steam_career_whose_tracks_an_addon_on_takes_is_left_alone_and_a_free_slot_i
         br#"{"enabled": ["x.tracks"]}"#,
     );
     assert!(
-        careers::unloadable_with(&root, &saves, false, &schemas).is_none(),
+        careers::unloadable_with(&root, &saves, false, || false, &schemas).is_none(),
         "with the addon on, Steam can load all three"
     );
-    let off = careers::unloadable_with(&root, &saves, true, &schemas).expect("an Epic copy can't");
+    let off = careers::unloadable_with(&root, &saves, true, || false, &schemas).expect("an Epic copy can't");
     assert_eq!(off.tracks.len(), 3);
     assert!(off.needs_steam);
 
+    let conflict = careers::unloadable_with(&root, &saves, false, || true, &schemas)
+        .expect("the community multiplayer mod disables native track slots on Steam");
+    assert_eq!(conflict.tracks, ["Hanoi (34)", "Hockenheim (35)", "Sepang (39)"]);
+    assert!(!conflict.needs_steam);
+    assert!(conflict.blocked_by_community_mod);
+
     let dir = Dir::new("steam-free-slot");
     let saves = steam_layout_save(&dir, "UPDATE Races SET TrackID = 8 WHERE RaceID = 151;");
-    let found = careers::unloadable_with(&dir.0.join("data"), &saves, false, &schemas).unwrap();
+    let found = careers::unloadable_with(&dir.0.join("data"), &saves, false, || false, &schemas).unwrap();
     assert_eq!(found.tracks, ["PaulRicard (8)"]);
+    let conflict = careers::unloadable_with(&dir.0.join("data"), &saves, false, || true, &schemas).unwrap();
+    assert_eq!(conflict.tracks, ["PaulRicard (8)"]);
+    assert!(!conflict.blocked_by_community_mod);
 }
 
 #[test]

@@ -369,14 +369,21 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
 }
 
 /// The newest career save in `saves_dir` when it still races, or has a template for, tracks the game can't load: an id
-/// of its own on a copy without `track.slots` (`own_ids_off`), or a track in a free slot that no addon on in the data
-/// folder `root` takes.
+/// of its own when the game build or community multiplayer mod prevents `track.slots`, or a track in a free slot
+/// that no addon on in the data folder `root` takes.
 pub fn unloadable(
     root: &Path,
     saves_dir: &Path,
     own_ids_off: bool,
+    game_dir: &Path,
 ) -> Option<crate::games::UnloadableCareer> {
-    unloadable_with(root, saves_dir, own_ids_off, &Std::find().schemas)
+    unloadable_with(
+        root,
+        saves_dir,
+        own_ids_off,
+        || !super::super::conflicts::find(game_dir).is_empty(),
+        &Std::find().schemas,
+    )
 }
 
 /// [`unloadable`] with the registries' `schemas`.
@@ -384,6 +391,7 @@ pub fn unloadable_with(
     root: &Path,
     saves_dir: &Path,
     own_ids_off: bool,
+    has_community_mod: impl FnOnce() -> bool,
     schemas: &Schemas,
 ) -> Option<crate::games::UnloadableCareer> {
     let save = saves::list(saves_dir).into_iter().next()?;
@@ -394,11 +402,14 @@ pub fn unloadable_with(
         .into_iter()
         .map(|t| t.0)
         .collect();
+    let blocked_by_community_mod =
+        !own_ids_off && found.iter().any(|u| u.slot > super::MAX_ID) && has_community_mod();
+    let own_ids_unavailable = own_ids_off || blocked_by_community_mod;
     let tracks: Vec<String> = found
         .iter()
         .map(|u| u.slot)
         .filter(|id| {
-            if own_ids_off && *id > super::MAX_ID {
+            if own_ids_unavailable && *id > super::MAX_ID {
                 true
             } else {
                 !now.contains(id)
@@ -417,6 +428,7 @@ pub fn unloadable_with(
         save: save.path,
         tracks,
         needs_steam: own_ids_off,
+        blocked_by_community_mod,
     })
 }
 

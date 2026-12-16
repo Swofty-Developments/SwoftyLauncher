@@ -163,7 +163,13 @@ impl Shell {
         };
         let mut out = Vec::new();
         if let Some(c) = side.unloadable.clone() {
-            let text = if c.needs_steam {
+            let text = if c.blocked_by_community_mod {
+                trf!(
+                    "Your newest career, {career}, has races at {tracks}. The community multiplayer mod disables the custom-track loader. Use the warning above to move the mod aside, or back up this career.",
+                    career = c.career,
+                    tracks = c.tracks.join(", ")
+                )
+            } else if c.needs_steam {
                 trf!(
                     "Your newest career, {career}, has races at {tracks}, which this copy of the game can't load, and the game crashes at start with it. Moving it aside keeps it in the launcher's backups; you can put it back.",
                     career = c.career,

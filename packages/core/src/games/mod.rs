@@ -660,6 +660,8 @@ pub struct UnloadableCareer {
     pub tracks: Vec<String>,
     /// The copy can't take tracks of an id of their own, so an addon's tracks need the Steam copy.
     pub needs_steam: bool,
+    /// Whether an installed community multiplayer mod blocks this save's native track slots.
+    pub blocked_by_community_mod: bool,
 }
 
 /// A career save moved into the launcher's backups, which can be put back.
