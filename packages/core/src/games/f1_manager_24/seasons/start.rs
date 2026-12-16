@@ -47,16 +47,13 @@ fn file_print(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
     std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
 }
 
-fn incomplete(path: &Path) -> Option<String> {
+fn incomplete(path: &Path) -> std::result::Result<Save, String> {
     let save = match saves::read(path) {
         Ok(save) => save,
-        Err(e) => return Some(format!("the file can't be read yet ({e})")),
+        Err(e) => return Err(format!("the file can't be read yet ({e})")),
     };
     if save.db.is_empty() {
-        return Some("its main career database is empty".into());
-    }
-    if save.older[0].is_empty() {
-        return Some("its first backup career database is empty".into());
+        return Err("its main career database is empty".into());
     }
     match Db::open(&save.db) {
         Ok(db) => {
@@ -68,13 +65,20 @@ fn incomplete(path: &Path) -> Option<String> {
                     |r| r.get(0),
                 )
                 .unwrap_or(0);
-            (has == 0).then(|| "its career database has no Player_State table".into())
+            match has {
+                0 => Err("its career database has no Player_State table".into()),
+                _ => Ok(save),
+            }
         }
-        Err(e) => Some(format!("its career database can't be opened ({e})")),
+        Err(e) => Err(format!("its career database can't be opened ({e})")),
     }
 }
 
-pub(super) fn wait_complete(path: &Path, wait: std::time::Duration, poll: std::time::Duration) -> Result<()> {
+pub(super) fn wait_complete(
+    path: &Path,
+    wait: std::time::Duration,
+    poll: std::time::Duration,
+) -> Result<Save> {
     let name = path
         .file_stem()
         .map(|n| n.to_string_lossy().into_owned())
@@ -85,12 +89,12 @@ pub(super) fn wait_complete(path: &Path, wait: std::time::Duration, poll: std::t
         std::thread::sleep(poll);
         let after = file_print(path);
         let why = if before.is_none() || before != after {
-            Some("the game is still writing it".to_string())
+            "the game is still writing it".to_string()
         } else {
-            incomplete(path)
-        };
-        let Some(why) = why else {
-            return Ok(());
+            match incomplete(path) {
+                Ok(save) => return Ok(save),
+                Err(why) => why,
+            }
         };
         if std::time::Instant::now() >= until {
             return Err(Error::Other(format!(
@@ -212,8 +216,7 @@ pub fn rewrite_save(save: &Save, season: &Path, volta: &[u8], created: &str) -> 
 /// descriptions and checksums up to date, and restores the copy on any failure. `root` is the data folder (its
 /// save backups). A save that already has a career type is refused.
 pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<Started> {
-    wait_complete(path, COMPLETE_WAIT, COMPLETE_POLL)?;
-    let save = saves::read(path)?;
+    let save = wait_complete(path, COMPLETE_WAIT, COMPLETE_POLL)?;
     if career_of(&save)?.career != "stock" {
         return Err(Error::Other(format!(
             "{} already has a career type",
