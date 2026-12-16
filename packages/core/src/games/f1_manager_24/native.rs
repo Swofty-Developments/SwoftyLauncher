@@ -296,6 +296,12 @@ pub struct Arm {
     pub track_slots: Vec<TrackSlot>,
 }
 
+const CAREER_LOOKS: &str = "career.looks";
+
+/// The id the core's own career script calls the bridge with (games/f1_manager_24/core/core.js); with `career.looks`
+/// armed it is listed too, or the bridge refuses the looks the core applies for a car addon's records.
+const CORE_CAREER_ADDON: &str = "swofty.std.career";
+
 fn asks_for(asks: &[(String, Vec<String>)], capability: &str) -> bool {
     asks.iter()
         .any(|(_, names)| names.iter().any(|n| n == capability))
@@ -314,6 +320,11 @@ pub fn arm_of(asks: &[(String, Vec<String>)], exe_sha256: &str) -> Option<Arm> {
         if !known.is_empty() {
             addons.insert(id.clone(), known);
         }
+    }
+    if addons.values().any(|l| l.iter().any(|n| n == CAREER_LOOKS)) {
+        addons
+            .entry(CORE_CAREER_ADDON.to_owned())
+            .or_insert_with(|| vec![CAREER_LOOKS.to_owned()]);
     }
     let capabilities: Vec<String> = CAPABILITIES
         .iter()

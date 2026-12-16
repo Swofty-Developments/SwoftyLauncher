@@ -1389,6 +1389,21 @@ fn arm_json_lists_the_known_capabilities_each_addon_asked_for() {
 }
 
 #[test]
+fn arm_json_lists_the_core_career_script_when_an_addon_asks_for_career_looks() {
+    let asks = vec![("swofty.f1m-cars-2020".to_owned(), vec!["career.looks".to_owned()])];
+    let arm = native::arm_of(&asks, "abc").unwrap();
+    assert_eq!(arm.addons["swofty.std.career"], ["career.looks"]);
+    assert_eq!(arm.addons["swofty.f1m-cars-2020"], ["career.looks"]);
+    let other = vec![("a".to_owned(), vec!["race.read".to_owned()])];
+    assert!(
+        !native::arm_of(&other, "abc")
+            .unwrap()
+            .addons
+            .contains_key("swofty.std.career")
+    );
+}
+
+#[test]
 fn the_build_arms_the_native_files_only_while_an_addon_asks() {
     let t = Tree::new("native-arm");
     let game = game(&t);

@@ -377,8 +377,15 @@ static void websocket()
     expect(parse_request("GET / HTTP/1.1\r\nno colon\r\n\r\n", r) == -1, "a header with no colon is malformed");
     expect(parse_request(std::string(20000, 'a'), r) == -1, "a head longer than the cap is malformed");
 
-    expect(browser_origin("http://evil.example") && browser_origin("HTTPS://x") && browser_origin(" http://127.0.0.1:3000"),
+    expect(browser_origin("http://evil.example") && browser_origin("HTTPS://x") && browser_origin("https://127.0.0.1"),
            "http and https origins are web pages");
+    expect(!browser_origin("http://127.0.0.1") && !browser_origin(" http://127.0.0.1:3000") && !browser_origin("http://localhost") &&
+               !browser_origin("HTTP://LOCALHOST:8080") && !browser_origin("http://[::1]:5") && loopback_origin("http://[::1]"),
+           "the game's own loopback origins are not");
+    expect(browser_origin("http://127.0.0.1.evil.example") && browser_origin("http://localhost@evil.example") &&
+               browser_origin("http://127.0.0.1:80/x") && browser_origin("http://127.0.0.1:") && browser_origin("http://[::1") &&
+               browser_origin("http://127.0.0.2") && !loopback_origin("https://localhost"),
+           "look-alike and non-loopback hosts stay web pages");
     expect(!browser_origin("") && !browser_origin("null") && !browser_origin("coui://uiresources") && !browser_origin("file://"),
            "no origin, null, coui and file are not");
 
