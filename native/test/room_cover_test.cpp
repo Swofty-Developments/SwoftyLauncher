@@ -36,8 +36,7 @@ int main()
                 [&] { ++revealed; });
         };
         expect(offer("online_services_generic_exception_online_with_code", true) &&
-                   offer("online_services_generic_exception_offline", true) && taken == 2 && answerable == 0 &&
-                   revealed == 0,
+                   offer("online_services_generic_exception_offline", true) && taken == 2 && answerable == 0 && revealed == 0,
                "a room can drop a service error, and its reply and context never reach the listener");
         expect(!offer("online_services_generic_exception_online_with_code", false) && revealed == 1 && answerable == 0,
                "a service error the listener leaves is shown over the cover");
