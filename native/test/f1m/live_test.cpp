@@ -360,6 +360,11 @@ static void hooks()
         }
         expect(da_at == rows.at("car.setup.da_call").site && setup_at == rows.at("car.setup.func").address,
                "career.looks puts in the car data asset relay at its call and the car setup hook");
+        l.rows_resolved({});
+        size_t looks_hooks = 0;
+        for (const auto &[h, a] : p.hooks)
+            looks_hooks += h == Hook::car_da_load || h == Hook::car_setup;
+        expect(looks_hooks == 2, "a later pass over late rows does not put the car setup hooks in a second time");
     }
     {
         Fake p;
