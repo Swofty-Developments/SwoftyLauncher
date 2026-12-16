@@ -2148,7 +2148,9 @@ fn day_probe_rejects_a_trigger_that_breaks_the_day_under_foreign_keys() {
             .unwrap(),
         10
     );
+}
 
+#[test]
 fn repair_moves_an_engagement_start_off_the_first() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
@@ -2169,4 +2171,25 @@ fn repair_moves_an_engagement_start_off_the_first() {
         1
     );
     assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+#[test]
+fn repair_unsticks_a_save_already_on_the_first() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (43922);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 14, 43922), (2020, 3, 43927);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let on_today: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = (SELECT Day FROM Player_State)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(on_today, 0);
 }
