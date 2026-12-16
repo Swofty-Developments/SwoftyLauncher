@@ -5,11 +5,11 @@
 
 // Pure logic of the exit hooks' crash report (capture.cpp on_exit). An exit with a non-zero code gets a report unless
 // the game was asked to close: its window got WM_CLOSE or WM_ENDSESSION shortly before (the launcher's Stop or its
-// restart of the game, the window's close button, a settings restart), or the launcher asked the session to stop
-// after the game started. F1 25 answers WM_CLOSE with TerminateProcess(1). An exit soon after a fatal-class
+// restart of the game, the window's close button, a settings restart), its root flow state exited (its own quit, from
+// its menu; crash.cpp crash_flow), or the launcher asked the session to stop after the game started. F1 25 answers WM_CLOSE with TerminateProcess(1). An exit soon after a fatal-class
 // exception gets a report, unless that exception came after the window was asked to close: F1 25's exit path can fault
-// in its own static destructors (F1_25.exe+0x53804e8) and then end with TerminateProcess(0), and that is still the close
-// the player asked for. No Windows calls, so the unit test runs on the host.
+// in its own static destructors (Steam F1_25.exe+0x53804e8, EA +0x54878b8) and then end with TerminateProcess(0), and
+// that is still the close the player asked for. No Windows calls, so the unit test runs on the host.
 
 namespace exit_logic {
 
