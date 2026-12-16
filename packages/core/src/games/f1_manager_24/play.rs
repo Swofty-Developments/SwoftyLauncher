@@ -109,7 +109,9 @@ pub fn relaunches(game_dir: &Path) -> bool {
 fn followed(pid: u32, game_dir: &Path, known: bool) -> Followed {
     let found = Followed::new(pid, EXE);
     match known || relaunches(game_dir) {
-        true => found.relaunching(Relaunch::new(RELAUNCH_GRACE, hold)),
+        true => found
+            .within(game_dir)
+            .relaunching(Relaunch::new(RELAUNCH_GRACE, hold)),
         false => found,
     }
 }
@@ -707,11 +709,7 @@ pub fn start_with(
         b.log_to(dir.join(BRIDGE_LOG));
     }
     Ok(Started {
-        process: Process::Found(followed(
-            pid,
-            game_dir,
-            matches!(route, Route::Epic(_) | Route::Heroic(_)),
-        )),
+        process: Process::Found(followed(pid, game_dir, !matches!(route, Route::Steam(_)))),
         session: dir,
         exe: game_dir.join(INNER_EXE),
         placed,

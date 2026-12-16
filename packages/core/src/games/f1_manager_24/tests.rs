@@ -2894,3 +2894,17 @@ fn a_copy_with_an_egstore_folder_is_followed_through_the_epic_restart() {
     t.file("Steam/F1Manager2024/F1Manager24.exe", b"MZ");
     assert!(!play::relaunches(&steam));
 }
+
+#[test]
+fn a_restart_counts_only_when_it_runs_from_the_game_folder() {
+    let dir = Path::new(r"E:\Games\F1Manager2024");
+    assert!(crate::games::runs_from(
+        r#""E:\Games\F1Manager2024\F1Manager24\Binaries\Win64\F1Manager24.exe" -EpicPortal"#,
+        dir
+    ));
+    assert!(crate::games::runs_from(
+        "e:/games/f1manager2024/F1Manager24.exe",
+        dir
+    ));
+    assert!(!crate::games::runs_from(r"D:\Other\F1Manager24.exe", dir));
+}
