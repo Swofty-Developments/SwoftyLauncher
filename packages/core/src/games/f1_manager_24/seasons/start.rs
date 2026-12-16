@@ -262,3 +262,60 @@ pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
         backup.display()
     ))
 }
+
+pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
+    let mut save = saves::read(path)?;
+    let mut changed = false;
+    let mut fixed = |bytes: &mut Vec<u8>| -> Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let db = Db::open(bytes)?;
+        if shift::repair_feeder(&db.conn)? > 0 {
+            *bytes = db.bytes()?;
+            changed = true;
+        }
+        Ok(())
+    };
+    fixed(&mut save.db)?;
+    for older in &mut save.older {
+        fixed(older)?;
+    }
+    if !changed {
+        return Ok(false);
+    }
+    let backup = path.with_file_name(format!(
+        "{}.swofty-pre-feeder",
+        path.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    ));
+    if !backup.exists() {
+        std::fs::copy(path, &backup).map_err(io_err(&backup))?;
+    }
+    saves::write(root, path, &save).inspect_err(|_| {
+        std::fs::copy(&backup, path).ok();
+    })?;
+    Ok(true)
+}
+
+pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
+    let fixed: Vec<String> = saves::list(saves_dir)
+        .into_iter()
+        .filter(|s| {
+            saves::read(&s.path)
+                .ok()
+                .and_then(|r| career_of(&r).ok())
+                .is_some_and(|c| c.career != "stock")
+        })
+        .filter(|s| repair_feeder(root, &s.path).unwrap_or(false))
+        .map(|s| s.name)
+        .collect();
+    if fixed.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Gave last season's Formula 2 and 3 standings their positions in {}, so the scouting email on 21 April and 13 September no longer hangs the game.",
+        fixed.join(", ")
+    ))
+}
