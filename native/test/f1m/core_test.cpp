@@ -379,8 +379,9 @@ static void websocket()
 
     expect(browser_origin("http://evil.example") && browser_origin("HTTPS://x") && browser_origin("https://127.0.0.1"),
            "http and https origins are web pages");
-    expect(!browser_origin("http://127.0.0.1") && !browser_origin(" http://127.0.0.1:3000") && !browser_origin("http://localhost") &&
-               !browser_origin("HTTP://LOCALHOST:8080") && !browser_origin("http://[::1]:5") && loopback_origin("http://[::1]"),
+    expect(!browser_origin("http://127.0.0.1") && !browser_origin(" http://127.0.0.1:3000") &&
+               !browser_origin("http://localhost") && !browser_origin("HTTP://LOCALHOST:8080") &&
+               !browser_origin("http://[::1]:5") && loopback_origin("http://[::1]"),
            "the game's own loopback origins are not");
     expect(browser_origin("http://127.0.0.1.evil.example") && browser_origin("http://localhost@evil.example") &&
                browser_origin("http://127.0.0.1:80/x") && browser_origin("http://127.0.0.1:") && browser_origin("http://[::1") &&

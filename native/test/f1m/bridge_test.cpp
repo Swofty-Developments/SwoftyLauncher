@@ -80,11 +80,12 @@ int main()
     web = http_get(port, "/swofty/std/hello HTTP/1.1\r\nOrigin: HTTPS://localhost:3000");
     expect(has(web, "403 Forbidden"), "an https Origin is refused, in any case");
     for (const char *o : {"http://127.0.0.1.evil.example", "http://localhost.evil.example:80", "http://127.0.0.1@evil.example",
-                          "http://127.0.0.1:80/x", "http://127.0.0.1:", "http://127.0.0.1:8a", "http://192.168.0.2", "https://127.0.0.1",
-                          "http://[::1]x"})
+                          "http://127.0.0.1:80/x", "http://127.0.0.1:", "http://127.0.0.1:8a", "http://192.168.0.2",
+                          "https://127.0.0.1", "http://[::1]x"})
         expect(has(http_get(port, std::string("/swofty/std/hello HTTP/1.1\r\nOrigin: ") + o), "403 Forbidden"),
                std::string("the Origin ") + o + " still gets the 403");
-    for (const char *o : {"http://127.0.0.1", "http://127.0.0.1:8080", "http://localhost", "HTTP://LOCALHOST:3000", "http://[::1]:9"})
+    for (const char *o :
+         {"http://127.0.0.1", "http://127.0.0.1:8080", "http://localhost", "HTTP://LOCALHOST:3000", "http://[::1]:9"})
         expect(has(http_get(port, std::string("/swofty/std/hello HTTP/1.1\r\nOrigin: ") + o), "swofty-std-native"),
                std::string("the loopback Origin ") + o + " is answered");
     expect(bridge.refused_pages() == 11 && bridge.logged_refusals() == 1,
@@ -108,7 +109,8 @@ int main()
     }
     {
         Client game_ws;
-        expect(game_ws.open(port, "http://127.0.0.1"), "a WebSocket upgrade with the game's http://127.0.0.1 Origin goes through");
+        expect(game_ws.open(port, "http://127.0.0.1"),
+               "a WebSocket upgrade with the game's http://127.0.0.1 Origin goes through");
     }
 
     Client c;
