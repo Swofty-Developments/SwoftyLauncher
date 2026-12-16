@@ -2881,3 +2881,16 @@ fn heroic_saved_follows_the_configured_wine_or_proton_prefix() {
         assert_eq!(heroic_saved(&app), None);
     }
 }
+
+#[test]
+fn a_copy_with_an_egstore_folder_is_followed_through_the_epic_restart() {
+    let t = Tree::new("egstore");
+    t.file("Epic/F1Manager2024/F1Manager24.exe", b"MZ");
+    let epic = t.0.join("Epic/F1Manager2024");
+    assert!(!play::relaunches(&epic));
+    std::fs::create_dir_all(epic.join(".egstore")).unwrap();
+    assert!(play::relaunches(&epic));
+    let steam = t.0.join("Steam/F1Manager2024");
+    t.file("Steam/F1Manager2024/F1Manager24.exe", b"MZ");
+    assert!(!play::relaunches(&steam));
+}
