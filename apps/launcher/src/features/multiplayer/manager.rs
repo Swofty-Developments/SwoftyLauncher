@@ -325,7 +325,7 @@ impl Shell {
 
     /// Why this computer's game can't manage a team in a live room, from its live-ready check.
     pub(crate) fn manager_live_refusal(&self) -> Option<String> {
-        mp::report::of(self.manager_copy().as_deref()).and_then(|r| r.refusal())
+        mp::report::of(&self.store.root, self.manager_copy().as_deref()).and_then(|r| r.refusal())
     }
 
     pub(crate) fn manager_access(&self) -> Access {
@@ -425,7 +425,7 @@ impl Shell {
         };
         match (
             view.room.is_some(),
-            mp::report::of(self.manager_copy().as_deref()),
+            mp::report::of(&self.store.root, self.manager_copy().as_deref()),
         ) {
             (true, Some(report)) if self.manager.reported.as_ref() != Some(&report) => {
                 self.manager_report_live(report, cx);
@@ -961,7 +961,7 @@ pub(crate) fn before_start(
     if let Some(c) = client
         .as_ref()
         .filter(|c| c.room().is_some_and(|r| r.team.is_some()))
-        && let Some(report) = mp::report::of(Some(copy))
+        && let Some(report) = mp::report::of(root, Some(copy))
     {
         if let Some(why) = report.refusal() {
             return Err(why);

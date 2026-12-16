@@ -502,6 +502,30 @@ fn apply_unless(
     Ok(Some(lines))
 }
 
+/// Whether the native core is placed in the copy in `game_dir` and is the launcher's own: no file the launcher places
+/// for it is another mod's (the check the apply makes, [`applied::foreign`]), and none the launcher placed is gone. A
+/// copy that was never placed passes, since the start places it.
+pub fn native_placed(root: &Path, game_dir: &Path) -> bool {
+    let store = Store::new(root);
+    let record = Applied::read(&store).filter(|a| a.game_dir == game_dir);
+    let mods = record
+        .as_ref()
+        .map_or_else(|| applied::mods_dir(game_dir), Applied::files_dir);
+    let wanted: Vec<Wanted> = native::placed_names()
+        .into_iter()
+        .map(|name| Wanted {
+            name,
+            src: PathBuf::new(),
+        })
+        .collect();
+    let foreign = applied::foreign(&store, game_dir, &mods, &wanted);
+    let lost = record
+        .iter()
+        .flat_map(|a| &a.files)
+        .any(|f| native::is_native(&f.name) && !applied::target(game_dir, &mods, &f.name).is_file());
+    matches!(foreign, Ok(ref f) if f.is_empty()) && !lost
+}
+
 /// Whether the launcher's files in the copy in `game_dir` arm Swofty Std native: the last apply placed `arm.json`.
 pub fn armed(root: &Path, game_dir: &Path) -> bool {
     let arm = native::win64_name(&format!("{}/{}", native::NATIVE_DIR, native::ARM_FILE));
