@@ -638,6 +638,31 @@ pub fn rank_feeder(conn: &Connection, season: i64) -> Result<usize> {
     .map_err(sql)
 }
 
+pub fn repair_engagement(conn: &Connection) -> Result<usize> {
+    if !exists(conn, "main", "Player_State")? || !exists(conn, "main", "Seasons_Deadlines")? {
+        return Ok(0);
+    }
+    let today = one(conn, "SELECT Day FROM main.Player_State")?;
+    let stuck: Vec<i64> = conn
+        .prepare(&format!(
+            "SELECT DISTINCT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day >= ?1"
+        ))
+        .and_then(|mut s| s.query_map([today], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    let mut moved = 0;
+    for day in stuck.into_iter().filter(|d| dates::anchored(*d)) {
+        moved += conn
+            .execute(
+                &format!(
+                    "UPDATE main.Seasons_Deadlines SET Day = ?1 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?2"
+                ),
+                [day + 2, day],
+            )
+            .map_err(sql)?;
+    }
+    Ok(moved)
+}
+
 pub fn repair_feeder(conn: &Connection) -> Result<usize> {
     if !exists(conn, "main", "Player_State")? {
         return Ok(0);

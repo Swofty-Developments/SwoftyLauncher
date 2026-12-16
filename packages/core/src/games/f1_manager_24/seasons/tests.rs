@@ -2148,4 +2148,25 @@ fn day_probe_rejects_a_trigger_that_breaks_the_day_under_foreign_keys() {
             .unwrap(),
         10
     );
+
+fn repair_moves_an_engagement_start_off_the_first() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (43921);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 14, 43922), (2020, 16, 43961), (2020, 16, 43900);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let q = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        q("SELECT Day FROM Seasons_Deadlines WHERE DeadlineType = 14"),
+        43922
+    );
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = 43924"),
+        1
+    );
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
 }
