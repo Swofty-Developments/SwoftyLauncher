@@ -3565,6 +3565,59 @@
    "used_by": [],
    "capability": "career.guard",
    "match_count": 1
+  },
+  {
+   "id": "car.setup.func",
+   "section": ".udata",
+   "pattern": "48 8B C4 55 48 8D A8 B8 FE FF FF 48 81 EC 40 02 00 00",
+   "match": "0x142200ff0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142200ff0",
+   "kind": "func_start",
+   "names": [
+    "CarActor_Setup"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-16",
+     "by": "f1m-looks",
+     "how": "static: unique in .udata (count 1); (ACarActor* this, FCarSetupParams*), every car actor (UICar, CutsceneCar, race and safety car) once at spawn: stores the team byte at +0x579 and, when CarDataAsset (+0xa88) is null, TryLoads CarDataAssetObject (+0x3b0) (re-campaign/cardata.md section 2)"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.looks",
+   "match_count": 1
+  },
+  {
+   "id": "car.setup.da_call",
+   "section": ".udata",
+   "pattern": "49 8D 8E B0 03 00 00 33 D2 E8 ?? ?? ?? ?? 48 8B D8",
+   "match": "0x1422013d9",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 9
+   },
+   "target": "0x142657440",
+   "kind": "func_start",
+   "names": [
+    "FSoftObjectPath_TryLoad"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-16",
+     "by": "f1m-looks",
+     "how": "static: unique in .udata (count 1); the call at 0x1422013e2 in CarActor_Setup that loads the car data asset: rcx = this+0x3b0 (CarDataAssetObject), edx = 0, the UObject* back in rax and cast to UCarDataAsset at 0x2199ca0 before the store at +0xa88 (re-campaign/cardata.md section 4 A)"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.looks",
+   "match_count": 1
   }
  ]
 }
