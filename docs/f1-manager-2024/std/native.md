@@ -59,6 +59,12 @@ native on Epic 1.10.0: race.read will answer unavailable, its rows aren't all fo
 
 Swofty Std native writes `native.log` in the launcher's session folder for a start from Play, and in `Saved/Swofty/` otherwise. [Send Logs](/f1-manager-2024/guide/playing#send-logs) takes them.
 
+Three switches keep a start safe when the game crashes with the native files on. A file beside `arm.json` or an environment variable turns a part off, and the core says so in `native.log`:
+
+- `swofty/native/native.off` arms nothing: no hook goes in, no capability answers.
+- `swofty/native/looks.off`, or `SWOFTY_F1M_LOOKS=off`, keeps `career.looks` from writing anything, so the cars keep the stock look.
+- A season's car look pauses itself after a crash. If a session ends within 90 seconds of a look apply, the next start skips the look (`career.looks: paused: …` in `native.log`) and tries again the start after, with a longer pause for each repeat. `Saved/Swofty/looks-guard.json` holds the count.
+
 ## Builds
 
 | Build | Available |
