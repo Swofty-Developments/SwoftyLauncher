@@ -60,6 +60,25 @@
    },
    "sigcheck": "skipped (not the KB build)",
    "digest": "63fba7c6dbfef7b86e6f5ed823e1fda5a0157da6ae2b1735cb8e61f915bb7d16"
+  },
+  {
+   "by": "WillsB3",
+   "date": "2026-12-16",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x143ecf7bd",
+    "target": "0x143ecf7de"
+   },
+   "sigcheck": "passed",
+   "digest": "adf8675ebe64a3d48936e9389344207a715fd5be78709a2d6bb25ea9a6883c3e"
   }
  ]
 }
