@@ -442,6 +442,7 @@ fn body(
 
 const TEAM_ROWS: &[&str] = &["Races_TeamStandings", "Teams_AI_Records", "Finance_TeamBudget"];
 const MONTH_START: i64 = 14;
+const SPONSOR_ENGAGEMENT_START: i64 = 16;
 const TIGHT_DAYS: i64 = 3;
 const LONG_GAP_DAYS: i64 = 28;
 
@@ -972,6 +973,14 @@ fn same_date(col: &str, yd: i64) -> String {
     )
 }
 
+pub(super) fn deadline_day(kind: i64, day: i64, delta: i64, yd: i64) -> i64 {
+    let shifted = dates::shift_day(day, delta, yd);
+    match kind == SPONSOR_ENGAGEMENT_START && !dates::anchored(day) && dates::anchored(shifted) {
+        true => shifted + 2,
+        false => shifted,
+    }
+}
+
 fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
     let rows: Vec<(i64, i64)> = conn
         .prepare("SELECT DeadlineType, Day FROM Seasons_Deadlines")
@@ -983,7 +992,7 @@ fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
         .map_err(sql)?;
     for (kind, day) in rows {
         insert
-            .execute(rusqlite::params![year, kind, dates::shift_day(day, delta, yd)])
+            .execute(rusqlite::params![year, kind, deadline_day(kind, day, delta, yd)])
             .map_err(sql)?;
     }
     Ok(())
