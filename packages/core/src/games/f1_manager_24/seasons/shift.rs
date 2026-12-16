@@ -651,12 +651,23 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
         .map_err(sql)?;
     let mut moved = 0;
     for day in stuck.into_iter().filter(|d| dates::anchored(*d)) {
+        let target = day + 2;
         moved += conn
             .execute(
                 &format!(
-                    "UPDATE main.Seasons_Deadlines SET Day = ?1 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?2"
+                    "DELETE FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1 \
+                     AND EXISTS (SELECT 1 FROM main.Seasons_Deadlines t WHERE t.SeasonID = Seasons_Deadlines.SeasonID \
+                     AND t.DeadlineType = {SPONSOR_ENGAGEMENT_START} AND t.Day = ?2)"
                 ),
-                [day + 2, day],
+                [day, target],
+            )
+            .map_err(sql)?;
+        moved += conn
+            .execute(
+                &format!(
+                    "UPDATE main.Seasons_Deadlines SET Day = ?2 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1"
+                ),
+                [day, target],
             )
             .map_err(sql)?;
     }
@@ -1006,14 +1017,14 @@ pub(super) fn deadline_day(kind: i64, day: i64, delta: i64, yd: i64) -> i64 {
     }
 }
 
-fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
+pub(super) fn deadlines(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<()> {
     let rows: Vec<(i64, i64)> = conn
-        .prepare("SELECT DeadlineType, Day FROM Seasons_Deadlines")
+        .prepare("SELECT DeadlineType, Day FROM Seasons_Deadlines ORDER BY Day, DeadlineType")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(sql)?;
     conn.execute_batch("DELETE FROM Seasons_Deadlines").map_err(sql)?;
     let mut insert = conn
-        .prepare("INSERT INTO Seasons_Deadlines (SeasonID, DeadlineType, Day) VALUES (?1, ?2, ?3)")
+        .prepare("INSERT INTO Seasons_Deadlines (SeasonID, DeadlineType, Day) VALUES (?1, ?2, ?3) ON CONFLICT (SeasonID, DeadlineType, Day) DO NOTHING")
         .map_err(sql)?;
     for (kind, day) in rows {
         insert
@@ -1027,7 +1038,7 @@ const TESTING_START: i64 = 11;
 const TESTING_END: i64 = 12;
 const SPONSOR_SELECTION: i64 = 15;
 
-fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
+pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
     if !exists(conn, "main", "Seasons_PreSeasonTesting")? {
         return Ok(());
     }
@@ -1056,6 +1067,12 @@ fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
         (TESTING_END, end),
         (SPONSOR_SELECTION, end),
     ] {
+        conn.execute(
+            "DELETE FROM Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2 AND Day > \
+             (SELECT MIN(Day) FROM Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2)",
+            rusqlite::params![year, kind],
+        )
+        .map_err(sql)?;
         conn.execute(
             "UPDATE Seasons_Deadlines SET Day = ?1 WHERE SeasonID = ?2 AND DeadlineType = ?3",
             rusqlite::params![day, year, kind],
