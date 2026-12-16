@@ -2846,6 +2846,25 @@ typedef struct SwoftyGameMem {
     void (*free)(void *allocator, void *p);
 } SwoftyGameMem;
 
+/* Hook memory, from the core export SwoftyCoreHookMemory; not a SwoftyApi field, so SWOFTY_API_VERSION is unchanged
+   and the table carries its own version. Table version 1. A hook's trampoline must sit within 2 GB of the code it
+   patches. By the time addons load, the game has often taken all the address space within 2 GB of its image, and
+   an addon's own hook library (safetyhook, MinHook) searches that space with its own allocator, which never sees
+   the core's, so every hook it installs fails. The loader reserves memory next to the image at attach; the core
+   keeps part of it and hands the rest out here.
+   take: commits size bytes (rounded up to 64 KB) of that memory, readable, writable and executable and within 2 GB
+   of every address in the game exe's image, and returns 1 with *at and *got set; 0 when the loader reserved none
+   or the addons' share is used up. The memory is the caller's for the rest of the run and is never taken back.
+   Hand it to the hook library's allocator before the first hook (safetyhook:
+   Allocator::global()->adopt(at, got), holding on to that shared_ptr so the allocator lives on). The core's
+   loader.log names the addon that took it (the module of the return address). Safe from any thread. */
+#define SWOFTY_HOOK_MEMORY_VERSION 1
+
+typedef struct SwoftyHookMemory {
+    uint32_t version;
+    int (*take)(size_t size, void **at, size_t *got);
+} SwoftyHookMemory;
+
 typedef struct SwoftyApi {
     uint32_t version;
     void (*log)(const char *fmt, ...);
@@ -3145,6 +3164,7 @@ typedef const SwoftyLive *(*SwoftyCoreLiveFn)(void);
 typedef const SwoftyMem *(*SwoftyCoreMemFn)(void);
 typedef const SwoftyGameAssets *(*SwoftyCoreGameAssetsFn)(void);
 typedef const SwoftyGameMem *(*SwoftyCoreGameMemFn)(void);
+typedef const SwoftyHookMemory *(*SwoftyCoreHookMemoryFn)(void);
 typedef const SwoftyLapHost *(*SwoftyCoreLapHostFn)(void);
 typedef const SwoftySessionHost *(*SwoftyCoreSessionHostFn)(void);
 typedef uint32_t (*SwoftyCoreLangVersionFn)(void);
@@ -3185,6 +3205,7 @@ SWOFTY_EXPORT const SwoftyLive *SwoftyCoreLive(void);
 SWOFTY_EXPORT const SwoftyMem *SwoftyCoreMem(void);
 SWOFTY_EXPORT const SwoftyGameAssets *SwoftyCoreGameAssets(void);
 SWOFTY_EXPORT const SwoftyGameMem *SwoftyCoreGameMem(void);
+SWOFTY_EXPORT const SwoftyHookMemory *SwoftyCoreHookMemory(void);
 SWOFTY_EXPORT const SwoftyLapHost *SwoftyCoreLapHost(void);
 SWOFTY_EXPORT const SwoftySessionHost *SwoftyCoreSessionHost(void);
 SWOFTY_EXPORT uint32_t SwoftyCoreLangVersion(void);
