@@ -78,7 +78,7 @@ bool guarded_try_lock(LPCRITICAL_SECTION cs)
 }
 
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
-    g_can_advance, g_stage, g_ai_setup, g_track_entry, g_car_setup;
+    g_can_advance, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data, g_track_fallback_autogen, g_car_setup;
 std::vector<safetyhook::Allocation> g_relays;
 uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0;
 
@@ -250,6 +250,24 @@ uintptr_t track_entry(uintptr_t mgr, uintptr_t track)
     return reinterpret_cast<uintptr_t>(f1m::guard::state().standin) + 8;
 }
 
+uintptr_t track_fallback_data(uintptr_t sim)
+{
+    auto r = g_track_fallback_data.call<uintptr_t>(sim);
+    if (r >= f1m::TRACK_FOUND_MIN)
+        return r;
+    r = f1m::live().on_track_getter_miss(f1m::TrackGetter::data, sim, r);
+    return r >= f1m::TRACK_FOUND_MIN ? r : reinterpret_cast<uintptr_t>(f1m::guard::state().standin) + 8;
+}
+
+uintptr_t track_fallback_autogen(uintptr_t sim)
+{
+    auto r = g_track_fallback_autogen.call<uintptr_t>(sim);
+    if (r >= f1m::TRACK_FOUND_MIN)
+        return r;
+    r = f1m::live().on_track_getter_miss(f1m::TrackGetter::autogen, sim, r);
+    return r >= f1m::TRACK_FOUND_MIN ? r : reinterpret_cast<uintptr_t>(f1m::guard::state().standin) + 8;
+}
+
 std::string hook_error(const safetyhook::InlineHook::Error &e)
 {
     static const char *const NAMES[] = {"no memory near the target for the trampoline",
@@ -386,6 +404,10 @@ public:
             return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_track_guard(site); });
         case f1m::Hook::track_entry:
             return inline_hook(g_track_entry, at, reinterpret_cast<void *>(&track_entry));
+        case f1m::Hook::track_fallback_data:
+            return inline_hook(g_track_fallback_data, at, reinterpret_cast<void *>(&track_fallback_data));
+        case f1m::Hook::track_fallback_autogen:
+            return inline_hook(g_track_fallback_autogen, at, reinterpret_cast<void *>(&track_fallback_autogen));
         case f1m::Hook::sql_guard:
             return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_sql_guard(site); });
         case f1m::Hook::heap_pop_rax:

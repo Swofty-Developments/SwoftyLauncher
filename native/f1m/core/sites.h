@@ -120,6 +120,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"track.entry.getter", "not ported to this Epic build: the Steam exe's TrackDataMap getter only"},
     {"car.setup.func", "not ported to this Epic build: the row came with the car setup relay of career.looks after its port"},
     {"car.setup.da_call", "not ported to this Epic build: the row came with the car setup relay of career.looks after its port"},
+    {"track.fallback.trackdata", "not ported to this Epic build: the Steam exe's sim track data getters only"},
+    {"track.fallback.autogen", "not ported to this Epic build: the Steam exe's sim track data getters only"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B1_SECTIONS[] = {
@@ -160,6 +162,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
     {"track.entry.getter", "not ported to this Epic build: the Steam exe's TrackDataMap getter only"},
     {"car.setup.func", "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it"},
     {"car.setup.da_call", "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it"},
+    {"track.fallback.trackdata", "not ported to this Epic build: the Steam exe's sim track data getters only"},
+    {"track.fallback.autogen", "not ported to this Epic build: the Steam exe's sim track data getters only"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B2_SECTIONS[] = {
@@ -173,8 +177,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 61, 0u, 1732564587u},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 10, 0u, 1739472822u},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 63, 0u, 1732564587u},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 12, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
 
@@ -315,6 +319,8 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.guard.team_data_build", "func_start", ".xtext", "4C 8D 8C 24 A0 00 00 00 48 89 D9 4C 8D 44 24 20 48 8D 94 24 90 02 00 00 E8 ?? ?? ?? ??", 2, 24, 5, 0, NULL, 0},
     {"car.setup.func", "func_start", ".udata", "48 8B C4 55 48 8D A8 B8 FE FF FF 48 81 EC 40 02 00 00", 0, 0, 0, 0, NULL, 0},
     {"car.setup.da_call", "func_start", ".udata", "49 8D 8E B0 03 00 00 33 D2 E8 ?? ?? ?? ?? 48 8B D8", 2, 9, 5, 0, NULL, 0},
+    {"track.fallback.trackdata", "func_start", ".udata", "48 8B 81 10 D6 05 00 4C 8B 88 30 04 00 00 41 8B 41 38 41 3B 41 64 74 ?? 44 0F B6 91 DF D5 05 00", 0, 0, 0, 0, NULL, 0},
+    {"track.fallback.autogen", "func_start", ".udata", "48 8B 81 10 D6 05 00 48 8B 90 30 04 00 00 4C 8B 8A 20 01 00 00 41 8B 41 38 41 3B 41 64 74 ?? 44 0F B6 91 DF D5 05 00", 0, 0, 0, 0, NULL, 0},
     {"career.import_reload", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.puppet.writes", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -341,6 +347,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"heap.guard", "-", "heap.guard.pop_rax,heap.guard.pop_rsi,heap.guard.owner,heap.guard.pop_rax2,heap.guard.free_fast,heap.guard.free_slow"},
     {"sql.guard", "-", "sql.guard.step_busy"},
     {"track.entry", "-", "track.entry.getter"},
+    {"track.fallback", "-", "track.fallback.trackdata,track.fallback.autogen"},
 };
 
 static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {

@@ -230,8 +230,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 15, "fifteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard and sql.guard");
+    expect(capability_defs().size() == 16, "sixteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
+                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry and track.fallback");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -416,7 +416,8 @@ static void hooks()
         l.start(&p, rows, t, nullptr, [](const std::string &) {});
         bool none = true;
         for (const auto &[n, s] : t.all())
-            none = none && (!s.ok() || n == "track.guard" || n == "heap.guard" || n == "sql.guard" || n == "track.entry");
+            none = none && (!s.ok() || n == "track.guard" || n == "heap.guard" || n == "sql.guard" || n == "track.entry" ||
+                   n == "track.fallback");
         expect(none && t.status("track.guard").ok() && !game_queue().available(),
                "without the engine tick nothing runs but the guard, which needs none");
     }
@@ -1495,6 +1496,43 @@ static void track_entry()
            "every miss is counted, the first four logged");
 }
 
+static void track_fallback()
+{
+    using namespace f1m;
+    auto rows = all_rows();
+    expect(standalone("track.fallback") && !file_guard("track.fallback") && capability_def("track.fallback") &&
+               capability_def("track.fallback")->rows ==
+                   std::vector<std::string>{"track.fallback.trackdata", "track.fallback.autogen"},
+           "track.fallback needs its two getter rows and nothing of the running game, and is no fault guard");
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"track.fallback"}));
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(t.status("track.fallback").ok() && p.hooks.size() == 2 && p.hooked(Hook::track_fallback_data) &&
+                   p.hooked(Hook::track_fallback_autogen),
+               "armed alone, only the two getters are hooked");
+        expect(l.on_track_getter_miss(TrackGetter::data, 0, 8) == 8 && l.track_fallback().misses() == 0,
+               "a miss with no sim answers the miss");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::track_fallback_autogen};
+        Live l;
+        auto t = table(arm_of({"track.fallback", "track.guard"}));
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("track.fallback").ok() && has(t.status("track.fallback").reason, "hook") && t.status("track.guard").ok(),
+               "a getter that does not go in turns off only the capability");
+    }
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"track.guard"}));
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("track.fallback").ok() && !p.hooked(Hook::track_fallback_data), "not armed, not hooked");
+    }
+}
+
 static void sql_guard()
 {
     using namespace f1m;
@@ -2100,6 +2138,7 @@ int main()
     heap_guard();
     sql_guard();
     track_entry();
+    track_fallback();
     humans();
     humans_handback();
     base64_round_trip();

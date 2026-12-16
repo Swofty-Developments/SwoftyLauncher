@@ -2219,7 +2219,8 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
             "track.guard",
             "heap.guard",
             "sql.guard",
-            "track.entry"
+            "track.entry",
+            "track.fallback"
         ]
     );
     assert_eq!(
@@ -2229,6 +2230,7 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
             "swofty.heap-guard",
             "swofty.sql-guard",
             "swofty.track-entry",
+            "swofty.track-fallback",
             "swofty.track-guard"
         ]
     );
@@ -2256,7 +2258,8 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
             "track.guard",
             "heap.guard",
             "sql.guard",
-            "track.entry"
+            "track.entry",
+            "track.fallback"
         ]
     );
 

@@ -21,7 +21,7 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 15] = [
+pub const CAPABILITIES: [&str; 16] = [
     "game",
     "career.live",
     "career.humans",
@@ -37,6 +37,7 @@ pub const CAPABILITIES: [&str; 15] = [
     "heap.guard",
     "sql.guard",
     "track.entry",
+    "track.fallback",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
@@ -63,6 +64,9 @@ pub const SQL_GUARD: &str = "sql.guard";
 /// The capability that hooks the game's `TrackDataMap` getter so a track the map has no key for returns an empty entry
 /// instead of the address 8, which every caller then reads a field of. Armed by Play with [`TRACK_GUARD`].
 pub const TRACK_ENTRY: &str = "track.entry";
+/// The capability that hooks the race sim's two track data getters so a track the maps have no key for answers the
+/// Hungaroring's entry (key 28) instead of the address 8. Armed by Play with [`TRACK_GUARD`].
+pub const TRACK_FALLBACK: &str = "track.fallback";
 /// The capabilities that may arm on an exe that is not a known file but has a known build's image (`SizeOfImage` and PE
 /// timestamp): the ones that only act on a fault at a place whose bytes the core checks, and patch nothing.
 pub const FILE_GUARDS: [&str; 3] = [TRACK_GUARD, HEAP_GUARD, SQL_GUARD];
@@ -635,6 +639,7 @@ pub fn arm_with(
         (SQL_GUARD, "swofty.sql-guard"),
         (CAREER_GUARD, "swofty.career-guard"),
         (TRACK_ENTRY, "swofty.track-entry"),
+        (TRACK_FALLBACK, "swofty.track-fallback"),
     ];
     let guard_only = !asks.iter().any(|(_, names)| {
         names

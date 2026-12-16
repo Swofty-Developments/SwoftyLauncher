@@ -572,7 +572,9 @@
   "heap.guard.free_slow": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
   "track.entry.getter": "not ported to this Epic build: the Steam exe's TrackDataMap getter only",
   "car.setup.func": "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it",
-  "car.setup.da_call": "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it"
+  "car.setup.da_call": "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it",
+  "track.fallback.trackdata": "not ported to this Epic build: the Steam exe's sim track data getters only",
+  "track.fallback.autogen": "not ported to this Epic build: the Steam exe's sim track data getters only"
  },
  "capabilities": {
   "game": true,
@@ -589,6 +591,7 @@
   "track.guard": true,
   "heap.guard": false,
   "sql.guard": false,
-  "track.entry": false
+  "track.entry": false,
+  "track.fallback": false
  }
 }
