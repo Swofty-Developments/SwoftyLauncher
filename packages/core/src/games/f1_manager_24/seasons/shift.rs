@@ -300,6 +300,7 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
             by.join(" ")
         )));
     }
+    day_probe(conn)?;
     if one(conn, "PRAGMA main.user_version")? != USER_VERSION {
         return Err(Error::Other(format!(
             "the rewritten database's user_version is not {USER_VERSION}"
@@ -586,6 +587,39 @@ pub(super) fn drop_orphans(conn: &Connection, parent: &str, key: &str) -> Result
 
 const TUTORIAL: &str = "Onboarding_Tutorial_Enum_Sequences";
 const TUTORIAL_GATE: &str = "Onboarding_Tutorial_RestrictedActions";
+
+const PROBE_DAYS: i64 = 120;
+
+pub(super) fn day_probe(conn: &Connection) -> Result<()> {
+    if !exists(conn, "main", "Player_State")? {
+        return Ok(());
+    }
+    let was = one(conn, "PRAGMA foreign_keys")?;
+    conn.execute_batch("PRAGMA foreign_keys = ON; BEGIN")
+        .map_err(sql)?;
+    let mut failed = None;
+    for step in 1..=PROBE_DAYS {
+        if let Err(e) = conn.execute("UPDATE Player_State SET Day = Day + 1", []) {
+            failed = Some(format!("day {step}: {e}"));
+            break;
+        }
+    }
+    if failed.is_none() {
+        let left = one(conn, "SELECT count(*) FROM pragma_foreign_key_check")?;
+        if left > 0 {
+            failed = Some(format!("{left} foreign key violation(s) after {PROBE_DAYS} days"));
+        }
+    }
+    conn.execute_batch("ROLLBACK").map_err(sql)?;
+    conn.execute_batch(&format!("PRAGMA foreign_keys = {was}"))
+        .map_err(sql)?;
+    match failed {
+        Some(why) => Err(Error::Other(format!(
+            "the game cannot advance this career's days with its foreign keys on ({why}); a trigger an addon installs breaks the day, which the game retries forever"
+        ))),
+        None => Ok(()),
+    }
+}
 
 pub fn rank_feeder(conn: &Connection, season: i64) -> Result<usize> {
     if !exists(conn, "main", "Races_DriverStandings")? {

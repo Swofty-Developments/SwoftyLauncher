@@ -2091,3 +2091,34 @@ fn rank_feeder_orders_by_points_then_driver_and_leaves_ranked_rows_alone() {
     assert_eq!(pos(21, 3), 3);
     assert_eq!(pos(1, 1), 0);
 }
+
+#[test]
+fn day_probe_rejects_a_trigger_that_breaks_the_day_under_foreign_keys() {
+    let build = |trigger_rows: &str| {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(&format!(
+            "CREATE TABLE Player_State(Day INTEGER);INSERT INTO Player_State VALUES (10);\
+             CREATE TABLE Drivers(StaffID INTEGER PRIMARY KEY);INSERT INTO Drivers VALUES (1),(2);\
+             CREATE TABLE Standings(DriverID INTEGER PRIMARY KEY REFERENCES Drivers(StaffID));\
+             CREATE TRIGGER OnDay AFTER UPDATE OF Day ON Player_State BEGIN \
+              INSERT OR IGNORE INTO Standings(DriverID) VALUES {trigger_rows}; END;"
+        ))
+        .unwrap();
+        c
+    };
+    let good = build("(1),(2)");
+    super::shift::day_probe(&good).unwrap();
+    assert_eq!(
+        good.query_row("SELECT Day FROM Player_State", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        10
+    );
+    let bad = build("(1),(99)");
+    let why = super::shift::day_probe(&bad).unwrap_err().to_string();
+    assert!(why.contains("day 1"), "{why}");
+    assert_eq!(
+        bad.query_row("SELECT Day FROM Player_State", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        10
+    );
+}
