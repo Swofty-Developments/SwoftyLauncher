@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -59,9 +60,16 @@ inline constexpr const char *NO_GAME_NEEDED = "no capability that needs the game
 
 class CapabilityTable {
 public:
+    CapabilityTable() = default;
+    CapabilityTable(const CapabilityTable &other);
+    CapabilityTable &operator=(const CapabilityTable &other);
     void compute(const TableInputs &in, const std::vector<CapabilityDef> &defs = capability_defs());
+    // Recomputes each capability that is unavailable only because a row of its list did not resolve, once that row
+    // does (row_missing says so); one a hook, the arm, the build or the conflict turned off stays off. Answers the
+    // capabilities it looked at again, whatever they are now.
+    std::vector<std::string> recheck(const TableInputs &in);
     Status status(std::string_view name) const;
-    const std::vector<std::pair<std::string, Status>> &all() const { return statuses_; }
+    std::vector<std::pair<std::string, Status>> all() const;
     // {"<name>": "ok" | "unavailable: <reason>", ...}
     std::string json() const;
     // Turns a capability off on this run, when a hook it needs did not go in.
@@ -74,6 +82,10 @@ public:
                       const Grant *grant) const;
 
 private:
+    static Status compute_one(const CapabilityDef &d, const TableInputs &in);
+    Status status_locked(std::string_view name) const;
+
+    mutable std::mutex m_;
     std::vector<std::pair<std::string, Status>> statuses_;
     std::vector<CapabilityDef> defs_;
     std::function<std::string(const std::string &row)> row_missing_;

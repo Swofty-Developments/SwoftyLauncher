@@ -197,7 +197,7 @@ std::vector<RowResult> resolve_rows(const SwoftyF1mSiteRow *rows, size_t count, 
         if (!searched[r])
             out[r].why = std::string("the exe has no ") + (rows[r].section ? rows[r].section : "section") + " section";
         else if (!hits[r])
-            out[r].why = "no match on this build";
+            out[r].why = ROW_NO_MATCH;
         else if (hits[r] > 1)
             out[r].why = std::to_string(hits[r]) + " matches on this build (needs exactly one)";
         else
@@ -206,7 +206,8 @@ std::vector<RowResult> resolve_rows(const SwoftyF1mSiteRow *rows, size_t count, 
     return out;
 }
 
-std::vector<RowResult> resolve_rows(const SwoftyF1mKnownBuild &build, const std::vector<Section> &sections)
+std::vector<RowResult> resolve_rows(const SwoftyF1mKnownBuild &build, const std::vector<Section> &sections,
+                                    const std::set<std::string> *only)
 {
     const size_t count = site_row_count();
     std::vector<SwoftyF1mSiteRow> rows(SWOFTY_F1M_SITE_ROWS, SWOFTY_F1M_SITE_ROWS + count);
@@ -229,6 +230,8 @@ std::vector<RowResult> resolve_rows(const SwoftyF1mKnownBuild &build, const std:
                 rows[r].pattern = nullptr;
                 known_miss[r] = std::string("does not resolve on this build: ") + build.misses[i].why;
             }
+        if (only && !only->count(rows[r].id) && !targets[r])
+            rows[r].pattern = nullptr;
     }
     auto out = resolve_rows(rows.data(), count, sections);
     uintptr_t image = 0;

@@ -42,6 +42,10 @@ public:
     void start(Platform *platform, const std::map<std::string, RowResult> &rows, CapabilityTable &table, Emit emit,
                const std::function<void(const std::string &)> &log, std::string build = {});
 
+    // Rows that did not resolve at start and have since (core.cpp's retry): puts in the hooks the capabilities that came
+    // on need, once, and turns the queue on with the engine tick. The table is the one given to start.
+    void rows_resolved(const std::map<std::string, RowResult> &rows);
+
     // Hook callbacks, on the game thread.
     void on_engine_tick(float delta = 0);
     void on_race_tick(uintptr_t sim);
@@ -165,8 +169,13 @@ private:
     void finish_advance(const char *why);
 
     Platform *p_ = nullptr;
+    mutable std::mutex rows_m_;
     std::map<std::string, RowResult> rows_;
     const CapabilityTable *table_ = nullptr;
+    CapabilityTable *table_mut_ = nullptr;
+    std::set<Hook> attempted_;
+    bool tick_hooked_ = false, gate_final_ = false;
+    void install_hooks(bool first);
     Emit emit_;
     std::function<void(const std::string &)> log_;
     bool race_read_ = false;
@@ -218,7 +227,7 @@ private:
     TeamGuard team_guard_;
     bool list_built_ = false;
 
-    bool state_on_ = false;
+    std::atomic<bool> state_on_{false};
     StateRows state_rows_;
     std::string build_;
     int64_t last_poll_ms_ = 0;

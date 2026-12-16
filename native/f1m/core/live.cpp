@@ -139,14 +139,41 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
                  const std::function<void(const std::string &)> &log, std::string build)
 {
     p_ = platform;
-    rows_ = rows;
+    attempted_.clear();
+    tick_hooked_ = gate_final_ = false;
+    state_on_ = false;
+    {
+        std::lock_guard<std::mutex> lock(rows_m_);
+        rows_ = rows;
+    }
     table_ = &table;
+    table_mut_ = &table;
     emit_ = std::move(emit);
     log_ = log;
     team_guard_.set_log(log);
     build_ = std::move(build);
-    bool tick = false;
+    install_hooks(true);
+}
+
+void Live::rows_resolved(const std::map<std::string, RowResult> &rows)
+{
+    {
+        std::lock_guard<std::mutex> lock(rows_m_);
+        for (const auto &[id, r] : rows)
+            rows_[id] = r;
+    }
+    if (table_mut_)
+        install_hooks(false);
+}
+
+void Live::install_hooks(bool first)
+{
+    CapabilityTable &table = *table_mut_;
+    if (!tick_hooked_)
+        state_rows_ = {row("ue.guobjectarray"), row("ue.name_pool"), row("ue.gengine"), row("game.db.get_day")};
     for (const auto &n : needs()) {
+        if (attempted_.count(n.hook))
+            continue;
         std::vector<std::string> caps;
         for (const auto &[name, s] : table.all())
             if (n.caps.empty() ? !standalone(name) : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) {
@@ -158,6 +185,7 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
             wanted = wanted || table.status(c).ok();
         if (!wanted)
             continue;
+        attempted_.insert(n.hook);
         auto it = rows_.find(n.row);
         std::string why;
         if (!p_)
@@ -172,35 +200,38 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
         if (why.empty()) {
-            log("hook " + std::string(hook_name(n.hook)) + ": in");
-            tick = tick || n.hook == Hook::engine_tick;
+            log_("hook " + std::string(hook_name(n.hook)) + ": in" + (first ? "" : " (after its row resolved late)"));
+            tick_hooked_ = tick_hooked_ || n.hook == Hook::engine_tick;
             continue;
         }
-        log("hook " + std::string(hook_name(n.hook)) + ": not in (" + why + "); off: the capabilities that need it");
+        log_("hook " + std::string(hook_name(n.hook)) + ": not in (" + why + "); off: the capabilities that need it");
         for (const auto &c : caps)
             if (table.status(c).ok())
                 table.set_unavailable(c, "hook " + std::string(hook_name(n.hook)) + ": " + why);
     }
     race_read_ = table.status("race.read").ok();
-    {
+    if (!gate_final_) {
         auto it = rows_.find("race.gate.stage_proceed");
+        bool control = table.status("race.control").ok();
         std::string gate_why;
         if (!p_)
             gate_why = "no game to hook";
-        else if (!table.status("race.control").ok())
+        else if (!control)
             gate_why = "race.control is off";
         else if (it == rows_.end() || !it->second.why.empty())
             gate_why = "race.gate.stage_proceed";
         else
             gate_why = p_->hook(Hook::stage_proceed, it->second.address, 0, it->second.thunk);
         gate_hooked_ = gate_why.empty();
-        log(gate_hooked_ ? std::string("hook RaceWeekendManager::StageProceed: in (race.gate)")
-                         : "hook RaceWeekendManager::StageProceed: not in (" + gate_why + "); race.gate is unavailable");
+        gate_final_ = control || !p_;
+        if (first || control)
+            log_(gate_hooked_ ? std::string("hook RaceWeekendManager::StageProceed: in (race.gate)")
+                              : "hook RaceWeekendManager::StageProceed: not in (" + gate_why + "); race.gate is unavailable");
     }
     Status game = table.status("game");
-    game_queue().set_available(tick && game.ok(), tick ? std::string() : game.reason);
-    state_rows_ = {row("ue.guobjectarray"), row("ue.name_pool"), row("ue.gengine"), row("game.db.get_day")};
-    state_on_ = tick && game.ok() && p_ && table.check_call(SWOFTY_F1M_CAP_GAME, "state", {}, nullptr, nullptr).ok();
+    game_queue().set_available(tick_hooked_ && game.ok(), tick_hooked_ ? std::string() : game.reason);
+    if (!state_on_)
+        state_on_ = tick_hooked_ && game.ok() && p_ && table.check_call(SWOFTY_F1M_CAP_GAME, "state", {}, nullptr, nullptr).ok();
 }
 
 void Live::poll_state()
@@ -564,6 +595,7 @@ bool Live::on_team_data_build(uintptr_t row) { return team_guard_.skip_build(row
 
 uintptr_t Live::row(const char *id) const
 {
+    std::lock_guard<std::mutex> lock(rows_m_);
     auto it = rows_.find(id);
     return it == rows_.end() || !it->second.why.empty() ? 0 : it->second.address;
 }
