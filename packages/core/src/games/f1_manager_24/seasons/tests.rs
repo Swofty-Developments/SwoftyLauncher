@@ -1928,6 +1928,7 @@ fn validate_fixture() -> Connection {
          CREATE TABLE Races (RaceID INTEGER PRIMARY KEY AUTOINCREMENT, SeasonID INTEGER NOT NULL, Day INTEGER NOT NULL, TrackID INTEGER NOT NULL);\
          CREATE TABLE Races_Results (RaceID INTEGER NOT NULL, Pos INTEGER NOT NULL, FOREIGN KEY (RaceID) REFERENCES Races (RaceID));\
          CREATE TABLE Races_TeamStandings (SeasonID INTEGER NOT NULL, TeamID INTEGER, Points INTEGER);\
+         CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER, Points INTEGER, Position INTEGER, RaceFormula INTEGER);\
          CREATE TABLE Seasons_Deadlines (SeasonID INTEGER NOT NULL, DeadlineType INTEGER NOT NULL, Day INTEGER NOT NULL);\
          INSERT INTO Races_Tracks VALUES (1), (2), (3), (4);\
          INSERT INTO Teams VALUES (1), (2);",
