@@ -541,6 +541,11 @@ pub fn start_with(
             risks.push(line);
         }
     }
+    let found = super::conflicts::find(game_dir);
+    let conflict = (!found.is_empty()).then(|| super::conflicts::line(&found));
+    if let Some(line) = &conflict {
+        note(ClientNote::Log(format!("warning: {line}")));
+    }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
             note(ClientNote::Log(format!("options bridge on 127.0.0.1:{}", b.port)));
@@ -581,6 +586,11 @@ pub fn start_with(
         if let Err(e) = std::fs::write(dir.join("careers.log"), text) {
             note(ClientNote::Log(format!("could not write careers.log: {e}")));
         }
+    }
+    if let Some(line) = &conflict
+        && let Err(e) = std::fs::write(dir.join("conflicts.log"), format!("{line}\n"))
+    {
+        note(ClientNote::Log(format!("could not write conflicts.log: {e}")));
     }
     let session = Session {
         launcher: launcher(),

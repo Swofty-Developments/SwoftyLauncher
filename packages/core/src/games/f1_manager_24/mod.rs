@@ -9,6 +9,7 @@ pub mod build;
 pub mod build_support;
 mod build_table;
 pub mod career;
+pub mod conflicts;
 pub mod elements;
 pub mod home;
 pub mod manifest;
@@ -284,6 +285,43 @@ impl Launch for Play {
 
     fn put_back(&self, root: &Path, risk: &crate::games::CareerAtRisk) -> Result<()> {
         tracks::careers::put_back(root, &risk.save, &risk.races)
+    }
+
+    fn mod_conflict(&self, game_dir: &Path) -> Option<String> {
+        let found = conflicts::find(game_dir);
+        (!found.is_empty()).then(|| conflicts::line(&found))
+    }
+
+    fn move_mod_aside(&self, root: &Path, game_dir: &Path) -> Result<String> {
+        let found = conflicts::find(game_dir);
+        if found.is_empty() {
+            return Err(crate::Error::Other("no conflicting mod is installed".into()));
+        }
+        let mut moved = Vec::new();
+        for c in &found {
+            moved.push(format!(
+                "{} to {}",
+                c.name,
+                conflicts::move_aside(root, c)?.display()
+            ));
+        }
+        Ok(format!(
+            "moved {}; SWOFTY crash protection and custom tracks work again. Put it back returns them",
+            moved.join(" and ")
+        ))
+    }
+
+    fn mod_asides(&self, root: &Path) -> usize {
+        conflicts::asides(root).len()
+    }
+
+    fn restore_mod_aside(&self, root: &Path) -> Result<String> {
+        let mut back = Vec::new();
+        for (kept, from) in conflicts::asides(root) {
+            conflicts::put_back(&kept, &from)?;
+            back.push(from.display().to_string());
+        }
+        Ok(format!("put back {}", back.join(" and ")))
     }
 
     fn stale_look(&self, root: &Path, game_dir: &Path) -> Option<String> {

@@ -223,6 +223,27 @@ pub trait Launch: Sync {
         None
     }
 
+    /// A line about a mod installed in the copy in `game_dir` that makes the game's native core turn every capability
+    /// off, crash protection included; none when there is none.
+    fn mod_conflict(&self, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
+    /// Moves that mod into the launcher's backups, where it can be put back; says where it went.
+    fn move_mod_aside(&self, _root: &Path, _game_dir: &Path) -> crate::Result<String> {
+        Err(crate::Error::Other("this game has no mod to move".into()))
+    }
+
+    /// How many mods moved aside by [`Launch::move_mod_aside`] can still be put back.
+    fn mod_asides(&self, _root: &Path) -> usize {
+        0
+    }
+
+    /// Puts every mod moved aside back where it came from; says what it did.
+    fn restore_mod_aside(&self, _root: &Path) -> crate::Result<String> {
+        Err(crate::Error::Other("this game has no mod to put back".into()))
+    }
+
     /// The installed addons whose tracks the copy in `game_dir` can't take, which need the Steam copy.
     fn needs_steam_copy(&self, _root: &Path, _game_dir: &Path) -> Vec<String> {
         Vec::new()

@@ -100,10 +100,59 @@ impl Shell {
             .chain(look)
             .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
+            .chain(self.side_mod_conflict(cx))
             .chain(self.side_unloadable_career(cx))
             .chain(self.side_career_warnings(cx))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
             .collect()
+    }
+
+    /// The notice for a mod installed in the copy that turns the native core's crash protection off, with Move it
+    /// aside. Not a dialog: Play never waits on it.
+    fn side_mod_conflict(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(side) = self.games.side() else {
+            return Vec::new();
+        };
+        let Some(text) = side.mod_conflict.clone() else {
+            return match side.mod_asides {
+                0 => Vec::new(),
+                _ => vec![
+                    h_flex()
+                        .gap(px(12.))
+                        .items_center()
+                        .child(div().flex_1().min_w_0().child(Callout::info(tr(
+                            "A mod that turns SWOFTY crash protection off was moved aside to the launcher's backups.",
+                        ))))
+                        .child(
+                            Button::new("mod-put-back")
+                                .outline()
+                                .tap_sm()
+                                .label(tr("Put it back"))
+                                .on_click(cx.listener(|this, _, window, cx| this.restore_mod_aside(window, cx))),
+                        )
+                        .into_any_element(),
+                ],
+            };
+        };
+        vec![
+            h_flex()
+                .gap(px(12.))
+                .items_center()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(Callout::warning(text).icon(IconName::TriangleAlert)),
+                )
+                .child(
+                    Button::new("mod-move-aside")
+                        .outline()
+                        .tap_sm()
+                        .label(tr("Move it aside"))
+                        .on_click(cx.listener(|this, _, window, cx| this.move_mod_aside(window, cx))),
+                )
+                .into_any_element(),
+        ]
     }
 
     /// The notice for the newest career save that names tracks this copy can't load, with Move this career aside, and
