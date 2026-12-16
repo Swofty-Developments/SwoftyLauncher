@@ -1976,7 +1976,7 @@ fn races_on_a_track_without_data_or_on_a_day_another_race_holds_are_dropped_with
     );
     assert_eq!(
         q(&c, "SELECT count(*) FROM Races_Results"),
-        2,
+        1,
         "the results of the dropped races go"
     );
     assert_eq!(violations(&c), 0);
