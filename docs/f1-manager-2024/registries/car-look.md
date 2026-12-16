@@ -40,4 +40,6 @@ Each write sets `property` of the game's objects of `class` to `asset`.
 | `exact` | optional | `true` writes only objects of exactly this class, not its subclasses. Default `false` |
 | `class_asset` | optional | A `/Game/` path of the class's own asset, when the class is found by it |
 
+An object property (such as `CarActor.CarDataAsset`) is never written on an object the engine's garbage collector does not scan, such as the native class default `Default__CarActor`: the pointer would keep nothing alive and dangle. The game loads `CarDataAssetObject` itself whenever `CarDataAsset` is empty, so setting the soft path is enough.
+
 An addon that ships a `car.look` record lists `"native": ["career.looks"]` in its `swofty.json`. Without it the build warns and the looks don't apply.
