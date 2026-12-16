@@ -7,6 +7,7 @@
 #include <swofty/json.hpp>
 
 #include "career.hpp"
+#include "crash.hpp"
 #include "queue.hpp"
 #include "ue.hpp"
 #include "ws.hpp"
@@ -318,6 +319,7 @@ bool Live::on_advance_pressed(uintptr_t view)
 
 void Live::on_day_end(int32_t day, uintptr_t manager)
 {
+    crash::note_day(day);
     last_day_ = day;
     if (manager)
         ai_manager_ = manager;
