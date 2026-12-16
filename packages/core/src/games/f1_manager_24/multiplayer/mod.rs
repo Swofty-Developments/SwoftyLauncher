@@ -133,11 +133,11 @@ pub fn load_in_background(data: &Path, token: &str) {
 }
 
 /// Settles a room session that ended while the launcher wasn't watching, once the game is closed: the player's own
-/// addons come back on ([`play_own`]), and, while the module is loaded, the room's career goes into its slot and the
-/// player's own autosave comes back.
+/// addons come back on ([`play_own`]), and the room's career goes into its slot and the player's own autosave comes
+/// back, loading the module with the signed-in token first when it isn't loaded yet.
 pub fn settle(root: &Path) -> Vec<String> {
     let mut lines = play_own(root, false, crate::catalog::now_secs());
-    let Some(client) = loaded() else {
+    let Some(client) = loaded().or_else(|| load_for_settle(root)) else {
         return lines;
     };
     let Some(saves) = super::saves::folder() else {
@@ -145,6 +145,19 @@ pub fn settle(root: &Path) -> Vec<String> {
     };
     lines.extend(client.settle(&Here::read(root, &saves, None)));
     lines
+}
+
+/// The signed-in token a settle loads the module with, unless the server said the account isn't cleared for the game.
+fn settle_token(session: Option<&crate::online::server::sign_in::Session>) -> Option<String> {
+    session
+        .filter(|s| s.allowed_in(GAME) != Some(false))
+        .map(|s| s.token.clone())
+}
+
+/// Loads the module for a settle that finds it not loaded yet (a launcher that restarted after a room session).
+fn load_for_settle(root: &Path) -> Option<Arc<Client>> {
+    let token = settle_token(crate::online::server::sign_in::load(root).as_ref())?;
+    load(root, &token).ok()
 }
 
 /// What this computer brings to a room, as the module reads it: the game's saves folder and game folder, Steam's
