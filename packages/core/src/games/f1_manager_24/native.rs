@@ -776,6 +776,15 @@ pub fn is_native(name: &str) -> bool {
     name.starts_with(WIN64)
 }
 
+/// The files the launcher places for the native core in the copy's exe folder: the loader, the core and `arm.json`.
+pub fn placed_names() -> [String; 3] {
+    [
+        win64_name(LOADER),
+        win64_name(&format!("{NATIVE_DIR}/{CORE}")),
+        win64_name(&format!("{NATIVE_DIR}/{ARM_FILE}")),
+    ]
+}
+
 /// `session.json`, as the core reads it: what one start of the game may do beyond what `arm.json` armed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {

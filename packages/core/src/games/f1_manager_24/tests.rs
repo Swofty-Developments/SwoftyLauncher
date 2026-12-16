@@ -1647,6 +1647,49 @@ fn another_mods_version_dll_is_never_replaced() {
 }
 
 #[test]
+fn native_is_not_placed_while_another_mods_loader_is_in_the_game() {
+    let t = Tree::new("native-placed-foreign");
+    let data = t.0.join("data");
+    let game = game(&t);
+    assert!(
+        play::native_placed(&data, &game),
+        "a copy never placed passes, the start places it"
+    );
+    t.file("game/F1Manager24/Binaries/Win64/version.dll", b"another mod");
+    assert!(!play::native_placed(&data, &game));
+}
+
+#[test]
+fn native_is_not_placed_once_a_file_the_launcher_placed_is_gone() {
+    let t = Tree::new("native-placed-lost");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let want = [wanted(&t, "@win64/version.dll", b"MZ loader")];
+    applied::apply(&store, &game, &mods, &want, "i").unwrap();
+    assert!(play::native_placed(&data, &game));
+    std::fs::remove_file(native::win64_dir(&game).join("version.dll")).unwrap();
+    assert!(!play::native_placed(&data, &game));
+}
+
+#[test]
+fn the_room_report_counts_the_native_core_only_while_this_copys_files_are_ours() {
+    let t = Tree::new("native-report");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let dist = dist(&t);
+    unsafe { std::env::set_var(native::ENV, &dist) };
+    let placed = |report: Option<multiplayer::report::Report>| report.map(|r| r.native);
+    assert_eq!(placed(multiplayer::report::of(&data, Some(&game))), Some(true));
+    t.file("game/F1Manager24/Binaries/Win64/version.dll", b"another mod");
+    let report = multiplayer::report::of(&data, Some(&game)).unwrap();
+    unsafe { std::env::remove_var(native::ENV) };
+    assert!(!report.native);
+    assert!(report.capabilities.values().all(|state| *state == "unavailable"));
+}
+
+#[test]
 fn play_places_native_writes_the_session_file_and_keeps_a_fresh_grant() {
     let t = Tree::new("native-play");
     let data = t.0.join("data");
