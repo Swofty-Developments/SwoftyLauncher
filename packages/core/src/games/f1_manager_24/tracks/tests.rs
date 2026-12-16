@@ -1868,16 +1868,21 @@ fn a_track_in_a_stock_slot_or_with_a_taken_id_is_left_out() {
     b.addon = "swofty.f1m-other".to_owned();
     let mut out = Out::default();
     Tracks.apply(&[a, b], &cx, &mut out);
-    assert_eq!(out.dropped.len(), 2, "{:?}", out.dropped);
-    for d in &out.dropped {
-        assert!(
-            d.text.contains("swofty.f1m-bahrain-reverse:track:a")
-                && d.text.contains("swofty.f1m-other:track:b")
-                && d.text.contains("track id 43"),
-            "{}",
-            d.text
-        );
-    }
+    assert!(
+        out.warnings.iter().any(|w| w.starts_with("swofty.f1m-other:")
+            && w.contains("is refused")
+            && w.contains("swofty.f1m-bahrain-reverse:track:a")
+            && w.contains("track id 43")),
+        "the first takes the id and the second is refused, naming both: {:?}",
+        out.warnings
+    );
+    assert!(
+        out.dropped
+            .iter()
+            .all(|d| !d.text.contains("swofty.f1m-other:track:b")),
+        "{:?}",
+        out.dropped
+    );
 }
 
 fn rows_of(c: &Connection, new: &[u32]) -> std::collections::BTreeMap<String, Vec<String>> {
@@ -3061,4 +3066,70 @@ fn the_built_race_data_has_an_entry_for_count_paul_ricard_and_sochi_and_keeps_ev
             }
         }
     }
+}
+
+#[test]
+fn two_tracks_with_one_id_keep_the_first_and_refuse_the_second_with_a_warning() {
+    let dir = Dir::new("same-id");
+    let on = vec![addon(&dir.0)];
+    let make = |key: &str, order: u32| {
+        Record::new(
+            &on[0],
+            (0, order as usize),
+            "track",
+            key,
+            json!({ "slot": "new", "id": 29, "base": "jeddah", "name": key }),
+            "registry/track.json",
+        )
+    };
+    let (first, second) = (make("first", 0), make("second", 1));
+    let paks = Paks::new(Path::new("/nonexistent"));
+    let resolved = Resolved::default();
+    let cx = Ctx {
+        stock: &paks,
+        on: &on,
+        resolved: &resolved,
+        work: &dir.0,
+        culture: None,
+        own_ids_off: None,
+    };
+    let mut out = Out::default();
+    Tracks.apply(&[first.clone(), second.clone()], &cx, &mut out);
+    let refused: Vec<&String> = out.warnings.iter().filter(|w| w.contains("is refused")).collect();
+    assert_eq!(refused.len(), 1, "{:?}", out.warnings);
+    assert!(
+        refused[0].contains("track second") && refused[0].contains(&first.id),
+        "{refused:?}"
+    );
+    assert!(
+        out.dropped.iter().all(|d| !d.text.contains("refused")),
+        "refusing the second does not stop Play: {:?}",
+        out.dropped
+    );
+}
+
+#[test]
+fn the_loader_takes_a_list_with_a_slot_for_every_own_id_and_no_more() {
+    use crate::games::f1_manager_24::native::{
+        TRACK_SLOT_IDS, TRACK_SLOTS_MAX, TrackSlot, track_slots_problem,
+    };
+    assert_eq!(TRACK_SLOTS_MAX, TRACK_SLOT_IDS.count());
+    let all: Vec<TrackSlot> = TRACK_SLOT_IDS
+        .map(|id| TrackSlot {
+            name: format!("Swofty{id}"),
+            id,
+            base: 2,
+            content: true,
+        })
+        .collect();
+    assert_eq!(all.len(), 99);
+    assert_eq!(track_slots_problem(&all), None);
+    let mut over = all.clone();
+    over.push(TrackSlot {
+        name: "Extra".into(),
+        id: 29,
+        base: 2,
+        content: true,
+    });
+    assert!(track_slots_problem(&over).unwrap().contains("keeps 99"));
 }
