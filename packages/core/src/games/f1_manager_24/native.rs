@@ -142,7 +142,7 @@ pub const COMMUNITY_MOD: &str = "ue4ss/Mods/F1M24OnlineNative";
 /// The longest a session grant lasts.
 pub const GRANT_LIFE: i64 = 12 * 3600;
 /// A grant the start after it keeps: one written this recently, for that start.
-pub const GRANT_PICKUP: i64 = 600;
+pub const GRANT_PICKUP: i64 = 3600;
 
 /// The names of `names` std-native 1.0 doesn't have.
 pub fn unknown(names: &[String]) -> Vec<&str> {

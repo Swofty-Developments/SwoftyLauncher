@@ -1913,6 +1913,21 @@ fn a_session_grant_takes_only_session_scoped_capabilities_and_goes_stale() {
 }
 
 #[test]
+fn a_grant_written_before_a_slow_build_is_still_there_for_the_start() {
+    let t = Tree::new("slow-pickup");
+    let game = game(&t);
+    let now = crate::catalog::now_secs();
+    native::write_grant(&game, &["race.puppet"], Some("room-9"), now, native::GRANT_LIFE).unwrap();
+    let later = now + 1500;
+    assert!(!native::stale_grant(&game, later), "a slow build is not stale");
+    let session = t.0.join("session");
+    native::start_session(&game, &session, later).unwrap();
+    let g = native::read_grant(&game).unwrap();
+    assert_eq!(g.capabilities, ["race.puppet"]);
+    assert_eq!(g.room.as_deref(), Some("room-9"));
+}
+
+#[test]
 fn a_live_grant_is_a_fresh_grant_of_something() {
     let t = Tree::new("native-live-grant");
     let game = game(&t);
