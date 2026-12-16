@@ -476,6 +476,24 @@ pub(super) fn validate(conn: &Connection, year: i64) -> Result<Vec<String>> {
             doubled.join(", ")
         ));
     }
+    let feeder = conn
+        .execute(
+            &format!(
+                "UPDATE main.Races_DriverStandings SET Position = (SELECT count(*) + 1 FROM main.Races_DriverStandings b \
+                 WHERE b.SeasonID = Races_DriverStandings.SeasonID AND b.RaceFormula = Races_DriverStandings.RaceFormula \
+                 AND (b.Points > Races_DriverStandings.Points OR (b.Points = Races_DriverStandings.Points AND b.DriverID < Races_DriverStandings.DriverID))) \
+                 WHERE RaceFormula IN (2, 3) AND SeasonID = {} AND Position = 0",
+                year - 1
+            ),
+            [],
+        )
+        .map_err(sql)?;
+    if feeder > 0 {
+        out.push(format!(
+            "repaired: ranked {feeder} Formula 2 and 3 standing row(s) of {} that had no position, which the scouting email waits on forever",
+            year - 1
+        ));
+    }
     for table in TEAM_ROWS {
         if !exists(conn, "main", table)?
             || !columns(conn, "main", table)?.iter().any(|c| c.0 == "TeamID")
@@ -816,6 +834,7 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
     let first = year.min(base);
     conn.execute_batch(&format!(
         "CREATE TEMP TABLE _ds AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
+         CREATE TEMP TABLE _hs AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID >= {first} AND SeasonID < {year} AND RaceFormula <> 1 AND Position > 0;\
          DELETE FROM main.Races_DriverStandings WHERE SeasonID >= {first};\
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, c.StaffID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, c.TeamID, c.PosInTeam), 0, 0, 1 \
@@ -825,7 +844,9 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
          LEFT JOIN main.Races_DriverStandings p ON p.SeasonID = {year} - 1 AND p.RaceFormula = 1 AND p.DriverID = c.StaffID;\
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, DriverID, 0, 0, 0, 0, RaceFormula FROM _ds;\
-         DROP TABLE _ds;\
+         INSERT OR IGNORE INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
+         SELECT SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula FROM _hs;\
+         DROP TABLE _ds; DROP TABLE _hs;\
          CREATE TEMP TABLE _ts AS SELECT * FROM main.Races_TeamStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
          DELETE FROM main.Races_TeamStandings WHERE SeasonID >= {first};\
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
