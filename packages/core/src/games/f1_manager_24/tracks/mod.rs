@@ -622,6 +622,12 @@ impl Applier for Tracks {
                 return;
             }
         }
+        match round_count(cx) {
+            Ok(package) => out.packages.extend(package),
+            Err(e) => out.warnings.push(format!(
+                "the round count stays the number of calendar templates that are on: {e}"
+            )),
+        }
         match cinematics(&built, cx) {
             Ok(package) => out.packages.extend(package),
             Err(e) => out.warnings.push(format!(
@@ -1013,6 +1019,23 @@ fn race_data(built: &[Planned], stand: &[(&Slot, &Slot)], cx: &Ctx) -> Result<Ve
         }
     }
     Ok(out)
+}
+
+/// The statements asset with the round count the game shows read from the current season's races, so a calendar longer
+/// than the templates that are on (or shorter, with templates a pack turned off) shows its own number of rounds;
+/// `None` when the game's asset already has it.
+fn round_count(cx: &Ctx) -> Result<Option<Package>> {
+    let rel = assets::RACES_PS;
+    let stock = cx.stock.package(rel)?;
+    let data = assets::races_ps(&stock).map_err(|e| Error::Other(format!("{rel}: {e}")))?;
+    if data == stock {
+        return Ok(None);
+    }
+    Ok(Some(Package {
+        path: rel.to_owned(),
+        data,
+        store: Some(cx.stock.store_entry(rel)?),
+    }))
 }
 
 /// The cinematics with each slot past the stock tracks playing its base's, the race intro among them; `None` when no
