@@ -111,6 +111,10 @@ pub(crate) struct Side {
     pub(crate) needs_steam: Vec<String>,
     /// The newest career save, when it names tracks the copy can't load.
     pub(crate) unloadable: Option<swofty_core::games::UnloadableCareer>,
+    /// A mod installed in the copy that turns the native core's crash protection off.
+    pub(crate) mod_conflict: Option<String>,
+    /// How many mods moved aside can be put back.
+    pub(crate) mod_asides: usize,
     /// The careers moved aside, which can be put back.
     pub(crate) asides: Vec<swofty_core::games::AsideCareer>,
     /// Why no native files are placed in the copy, for Settings.
@@ -148,6 +152,8 @@ impl Side {
             addon_options: HashMap::new(),
             needs_steam: Vec::new(),
             unloadable: None,
+            mod_conflict: None,
+            mod_asides: 0,
             asides: Vec::new(),
             native_note: None,
             gave_up: None,
@@ -188,12 +194,15 @@ impl Side {
     pub(crate) fn refresh_copy(&mut self, root: &Path) {
         let (launch, dir) = (self.def.launch, self.copy().map(|c| c.dir.clone()));
         self.asides = launch.map(|l| l.careers_aside(root)).unwrap_or_default();
+        self.mod_asides = launch.map_or(0, |l| l.mod_asides(root));
         match (launch, dir) {
             (Some(l), Some(dir)) => {
+                self.mod_conflict = l.mod_conflict(&dir);
                 self.needs_steam = l.needs_steam_copy(root, &dir);
                 self.native_note = l.native_note(&dir);
             }
             _ => {
+                self.mod_conflict = None;
                 self.needs_steam.clear();
                 self.native_note = None;
             }

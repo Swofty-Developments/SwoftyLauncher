@@ -240,6 +240,13 @@ impl F1Manager24 {
             }
             None => at(&mut out, "Sessions", "none: never started from the launcher"),
         }
+        let found = self
+            .game_dir()
+            .map(|d| game::conflicts::find(&d))
+            .unwrap_or_default();
+        if !found.is_empty() {
+            at(&mut out, "Conflicting mod", &game::conflicts::line(&found));
+        }
         let kept = match applied::Applied::read(&self.store) {
             Some(a) if a.files.is_empty() => "none: restored, or nothing to place (applied.json)".to_owned(),
             Some(a) => {
