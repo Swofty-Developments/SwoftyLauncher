@@ -85,7 +85,7 @@ test("Retry runs /start again and finishes the career start when it works", asyn
     assert.strictEqual(t.requests.filter((r) => r.route === "start").length, 2);
     assert.deepStrictEqual(t.ui.notices[t.ui.notices.length - 1], null, "the notice is cleared");
     assert.deepStrictEqual(t.sent, ["LoadGame:save2"], "then the rewritten save loads");
-    assert.deepStrictEqual(t.getPending(), { career: null, team: null, slot: null, stage: null, since: null });
+    assert.deepStrictEqual(t.getPending(), { career: null, team: null, slot: null, stage: null, since: null, why: null });
 });
 
 test("Resume the stage continues from the stage the bridge holds", async () => {
