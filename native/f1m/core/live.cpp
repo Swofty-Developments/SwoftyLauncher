@@ -1265,6 +1265,7 @@ Status Live::career_export(Done done)
     Status s = game_queue().post([this, done = std::move(done)] {
         CareerSites sites{row("career.export"), row("career.import_step1"), row("career.import_step2"),
                           row("career.import_restore"), row("career.import_step3")};
+        sites.free = row("ue.fmemory_free");
         std::string bytes;
         Status st =
             advancing(event_manager()) ? Status::busy("days are advancing") : export_career(*p_, sites, save_handler(), &bytes);
