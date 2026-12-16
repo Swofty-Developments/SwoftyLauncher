@@ -417,7 +417,7 @@ static void hooks()
         bool none = true;
         for (const auto &[n, s] : t.all())
             none = none && (!s.ok() || n == "track.guard" || n == "heap.guard" || n == "sql.guard" || n == "track.entry" ||
-                   n == "track.fallback");
+                            n == "track.fallback");
         expect(none && t.status("track.guard").ok() && !game_queue().available(),
                "without the engine tick nothing runs but the guard, which needs none");
     }
