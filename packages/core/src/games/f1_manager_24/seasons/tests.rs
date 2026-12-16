@@ -2413,3 +2413,31 @@ fn a_finished_save_passes_and_each_missing_part_is_named() {
         .to_string();
     assert!(why.contains("no Player_State table"), "{why}");
 }
+
+#[test]
+fn repair_locks_the_player_on_an_engagement_start_day() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Player (TeamID INTEGER);
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES (43924);
+         INSERT INTO Player VALUES (2);
+         INSERT INTO Sponsorship_EngagementActivities_Locks VALUES (1), (3);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43924), (2020, 14, 43922);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let locked: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(locked, 1);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+    conn.execute_batch("UPDATE Player_State SET Day = 43925; DELETE FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2").unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}

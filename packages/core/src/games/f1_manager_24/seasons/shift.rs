@@ -671,7 +671,23 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
             )
             .map_err(sql)?;
     }
+    moved += lock_player_engagement(conn, today)?;
     Ok(moved)
+}
+
+fn lock_player_engagement(conn: &Connection, today: i64) -> Result<usize> {
+    if !exists(conn, "main", "Sponsorship_EngagementActivities_Locks")? || !exists(conn, "main", "Player")? {
+        return Ok(0);
+    }
+    conn.execute(
+        &format!(
+            "INSERT INTO main.Sponsorship_EngagementActivities_Locks (TeamID) \
+             SELECT TeamID FROM main.Player WHERE ?1 IN (SELECT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START}) \
+             AND TeamID NOT IN (SELECT TeamID FROM main.Sponsorship_EngagementActivities_Locks)"
+        ),
+        [today],
+    )
+    .map_err(sql)
 }
 
 pub fn repair_feeder(conn: &Connection) -> Result<usize> {
