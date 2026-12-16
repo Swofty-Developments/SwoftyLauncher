@@ -958,12 +958,22 @@ pub(crate) fn before_start(
     token: Option<&str>,
 ) -> Result<(), String> {
     let client = mp::loaded();
-    if client
+    if let Some(c) = client
         .as_ref()
-        .is_some_and(|c| c.room().is_some_and(|r| r.team.is_some()))
-        && let Some(why) = mp::report::of(Some(copy)).and_then(|r| r.refusal())
+        .filter(|c| c.room().is_some_and(|r| r.team.is_some()))
+        && let Some(report) = mp::report::of(Some(copy))
     {
-        return Err(why);
+        if let Some(why) = report.refusal() {
+            return Err(why);
+        }
+        // The room's start waits for every seated game's report, this one's too: it goes now, so a start right
+        // after a room opens doesn't race the page's own report.
+        let here = Here::read(root, &saves_folder()?, Some(copy));
+        if let Err(e) = c.live_report(&here, &report) {
+            note(&format!(
+                "play: F1 Manager 2024: multiplayer: the live-ready check didn't reach the room: {e}"
+            ));
+        }
     }
     if let Some(c) = client.as_ref().filter(|c| c.room().is_some_and(|r| r.host)) {
         let refusals = c
