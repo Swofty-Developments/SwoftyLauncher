@@ -737,7 +737,10 @@ mod tests {
         assert!(restarted.shown().is_none());
         assert_eq!(restarted.view.as_ref().map(|v| &v.dir), Some(&dir));
         let next = root.join("session-two");
-        restarted.took(found(next.to_str().unwrap(), Ok(String::new()), true, true), Plan::Ask);
+        restarted.took(
+            found(next.to_str().unwrap(), Ok(String::new()), true, true),
+            Plan::Ask,
+        );
         assert_eq!(restarted.shown().map(|v| &v.dir), Some(&next));
         std::fs::remove_dir_all(root).unwrap();
     }
