@@ -1893,7 +1893,8 @@ static void puppet_apply()
 static std::string arm_file(const std::string &caps)
 {
     return "{\"schema\": 1, \"exe_sha256\": \"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356\", "
-           "\"capabilities\": " + caps + ", \"addons\": {\"swofty.a\": " + caps + "}}";
+           "\"capabilities\": " +
+           caps + ", \"addons\": {\"swofty.a\": " + caps + "}}";
 }
 
 static void table_recheck()
@@ -1988,8 +1989,9 @@ static void row_retry()
         Run run("[\"career.looks\", \"career.guard\", \"track.guard\"]", &p);
         Core c;
         c.start(run.env);
-        expect(!p.hooked(Hook::engine_tick) && !c.status("career.looks").ok() && c.status("career.looks").reason == "ue.game_engine_tick" &&
-                   c.status("track.guard").ok() && p.hooked(Hook::track_guard),
+        expect(!p.hooked(Hook::engine_tick) && !c.status("career.looks").ok() &&
+                   c.status("career.looks").reason == "ue.game_engine_tick" && c.status("track.guard").ok() &&
+                   p.hooked(Hook::track_guard),
                "the first scan misses the tick: career.looks is off, the guard that needs no tick is in");
         expect(run.wait_for([&] { return p.hooked(Hook::engine_tick); }), "the tick hook goes in once the row appears");
         expect(run.wait_for([&] { return c.status("career.guard").ok() && game_queue().available(); }),
@@ -1998,7 +2000,8 @@ static void row_retry()
                "the hooks career.guard needs go in late too");
         c.stop();
         std::string lines = check::read(run.env.saved_dir / "Swofty" / "native.log");
-        expect(has(lines, "row ue.game_engine_tick resolved after 3 retries") && has(lines, "hook UGameEngine::Tick: in (after its row resolved late)"),
+        expect(has(lines, "row ue.game_engine_tick resolved after 3 retries") &&
+                   has(lines, "hook UGameEngine::Tick: in (after its row resolved late)"),
                "the log says the row resolved after its retries, and the hook went in");
         expect(run.scans.load() == 4, "the row is scanned until it has matched twice at one address, then no more");
         bool only_it = true;
