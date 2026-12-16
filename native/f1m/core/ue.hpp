@@ -117,6 +117,9 @@ public:
     bool derives_from(uintptr_t cls, std::string_view name) const;
     // A property by name on a struct or its parents; nullopt when there is none or the chain does not read.
     std::optional<Property> find_property(uintptr_t structure, std::string_view name) const;
+    // Every 8-byte ObjectProperty of a struct and its parents (an actor's component properties); empty when the chain does
+    // not read.
+    std::vector<Property> object_properties(uintptr_t structure) const;
     // The first TMap<1-byte key, TSoftObjectPtr> property of a struct or its parents (TeamMaterials' TeamsToMaterialsMap).
     std::optional<SoftMap> find_soft_map(uintptr_t structure) const;
     // The allocated elements of the map at `at`, by its allocation bits; nullopt when it does not read or holds more than

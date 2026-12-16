@@ -346,6 +346,29 @@ static void hooks()
             if (h == Hook::controller_for)
                 hooked = a;
         expect(hooked == rows.at("race.control.controller_for").site, "the controller hook goes at the call's site");
+        uintptr_t da_at = 0, setup_at = 0;
+        for (const auto &[h, a] : p.hooks) {
+            if (h == Hook::car_da_load)
+                da_at = a;
+            if (h == Hook::car_setup)
+                setup_at = a;
+        }
+        expect(da_at == rows.at("car.setup.da_call").site && setup_at == rows.at("car.setup.func").address,
+               "career.looks puts in the car data asset relay at its call and the car setup hook");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::car_da_load};
+        Live l;
+        auto t = table();
+        std::vector<std::string> lines;
+        l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+        expect(t.status("career.looks").ok() && !p.hooked(Hook::car_setup) &&
+                   std::any_of(lines.begin(), lines.end(),
+                               [](const std::string &s) {
+                                   return s.find("career.looks writes the class defaults for it instead") != std::string::npos;
+                               }),
+               "a car setup hook that does not go in leaves career.looks on, writing the class defaults: the hooks are optional");
     }
     {
         Fake p;

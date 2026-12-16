@@ -29,7 +29,7 @@ using namespace f1m;
 
 namespace {
 
-constexpr uintptr_t PE = 0x7000;
+constexpr uintptr_t PE = 0x7000, TRYLOAD = 0x7100;
 
 struct World final : Platform {
     std::deque<std::vector<uint8_t>> blobs;
@@ -43,7 +43,7 @@ struct World final : Platform {
     std::map<std::string, uintptr_t> assets;
     std::map<std::string, std::function<void()>> on_load;
     uintptr_t conv = 0, conv_cdo = 0, load = 0, load_cdo = 0;
-    int fail_write_at = -1, writes = 0, calls = 0;
+    int fail_write_at = -1, writes = 0, calls = 0, tryloads = 0;
     std::vector<std::pair<uintptr_t, size_t>> written;
     bool break_load = false;
 
@@ -292,8 +292,14 @@ struct World final : Platform {
     std::string text_of(uint32_t index) { return Reflection(*this, array_addr(), pool_addr()).name(index); }
 };
 
-bool World::call(uintptr_t fn, uintptr_t, uintptr_t func, uintptr_t parms, uintptr_t *ret)
+bool World::call(uintptr_t fn, uintptr_t path, uintptr_t func, uintptr_t parms, uintptr_t *ret)
 {
+    if (fn == TRYLOAD) {
+        tryloads++;
+        auto it = assets.find(text_of(get<uint32_t>(path)) + "." + text_of(get<uint32_t>(path + 8)));
+        *ret = it == assets.end() ? 0 : it->second;
+        return true;
+    }
     if (fn != PE)
         return false;
     calls++;
@@ -340,7 +346,7 @@ struct Scene {
         car_actor = w.cls("CarActor");
         bp_car = w.cls("BP_BaseCar2022_Actor_C", car_actor);
         ui_car = w.cls("UICar_C", car_actor);
-        uintptr_t ctrl = w.cls("CarMaterialController");
+        uintptr_t ctrl = w.cls("CarMaterialController", w.cls("ActorComponent"));
         controller_bp = w.cls("BP_CarMaterialController_C", ctrl);
         wheel_bp = w.cls("BP_WheelFront_A_Right_C");
         cls_tm = w.cls("TeamMaterials");
@@ -349,6 +355,7 @@ struct Scene {
         w.prop(car_actor, "CarDataAssetObject", w.field_struct, 0x100, 32, soft_struct);
         w.prop(car_actor, "CarDataAsset", w.field_object, 0x140, 8, cls_cda);
         w.prop(ctrl, "TeamMaterialData", w.field_object, 0x100, 8, cls_tm);
+        w.prop(bp_car, "BP_CarMaterialController", w.field_object, 0x180, 8, controller_bp);
         w.prop(wheel_bp, "MaterialData", w.field_object, 0x100, 8, cls_tm);
         w.prop(wheel_bp, "Label", w.field_str, 0x120, 16);
         cdo_car = w.cdo(car_actor);
@@ -1611,6 +1618,189 @@ void pointer_checks_are_logged()
     expect(named, "it names the dangling holder and the targets whose object is gone");
 }
 
+uintptr_t spawn_car(Scene &s, const std::string &name)
+{
+    uintptr_t car = s.w.object(s.bp_car, name);
+    s.w.set<uint32_t>(car + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(car + 0x108, s.w.name("DA_CarDataAsset"));
+    uintptr_t comp = s.w.object(s.controller_bp, "BP_CarMaterialController", 0, car);
+    s.w.set<uintptr_t>(comp + 0x100, s.stock_mat);
+    s.w.set<uintptr_t>(car + 0x180, comp);
+    return car;
+}
+
+std::string path_at(Scene &s, uintptr_t path)
+{
+    return s.w.text_of(s.w.get<uint32_t>(path)) + "." + s.w.text_of(s.w.get<uint32_t>(path + 8));
+}
+
+void setup_hooks_serve_car_writes()
+{
+    Scene s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    Status st = l.apply(hard_car_json(), &out);
+    expect(st.ok() && has(out, std::string("\"relay\":\"") + CAR + "\"") && has(out, "\"setup_writes\":1") &&
+               has(out, "\"targets\":1"),
+           "with the setup hooks only the wheel's class default is a target: " + text(st) + " " + out);
+    const std::string stock = "/Game/Cars/DA_CarDataAsset.DA_CarDataAsset";
+    expect(s.soft(s.cdo_car) == stock && s.soft(s.cdo_bp) == stock && s.soft(s.cdo_ui) == stock &&
+               s.w.get<uintptr_t>(s.cdo_bp + 0x140) == 0 && s.w.get<uintptr_t>(s.cdo_ui + 0x140) == 0,
+           "no CarActor class default gets the car data asset, as a soft path or a pointer");
+    expect(s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.stock_mat && s.w.get<uintptr_t>(s.tmpl_ctrl + 0x100) == s.stock_mat,
+           "the material controller's default and archetype keep their stock pointer");
+    expect(s.w.get<uintptr_t>(s.cdo_wheel + 0x100) == s.a_wheel, "a write of a class that is not a component is made as before");
+    expect(log.count("relay: CarActor.CarDataAssetObject is not written") == 1 &&
+               log.count("relay: CarActor.CarDataAsset is not written") == 1 &&
+               log.count("setup: CarMaterialController.TeamMaterialData is not written into class defaults") == 1,
+           "each write a hook serves is logged");
+
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    uintptr_t path = l.car_da_path(car + 0x100);
+    expect(path && path_at(s, path) == CAR && s.w.get<uint64_t>(path + 16) == 0 && s.w.get<uint64_t>(path + 24) == 0,
+           "a car's setup loads the season car data asset's path, with an empty sub path");
+    expect(l.car_da_loaded(car + 0x100, s.a_car), "a car data asset is kept");
+    expect(!l.car_da_loaded(car + 0x100, s.stock_mat) && !l.car_da_loaded(car + 0x100, 0) &&
+               log.count("so it loads its own /Game/Cars/DA_CarDataAsset.DA_CarDataAsset") == 2,
+           "anything else makes the setup load the car's own path, and is logged");
+    expect(l.car_da_path(s.cdo_wheel + 0x100) == 0 && l.car_da_path(0x100) == 0,
+           "a path that is not a car's CarDataAssetObject loads itself");
+
+    uintptr_t comp = s.w.get<uintptr_t>(car + 0x180);
+    l.car_setup(car);
+    expect(s.w.get<uintptr_t>(comp + 0x100) == s.a_mat, "the car's own controller gets the season material after its setup");
+    expect(log.count("setup: BP_BaseCar2022_Actor_C_0 (BP_BaseCar2022_Actor_C); BP_CarMaterialController TeamMaterialData "
+                     "DA_CarTeamMaterial -> DA_CarTeamMaterial") == 1,
+           "the setup write is logged");
+    int writes = s.w.writes;
+    l.car_setup(car);
+    expect(s.w.writes == writes, "a component that already holds the look is not written again");
+    uintptr_t ui = s.w.object(s.ui_car, "UICar_C_0");
+    l.car_setup(ui);
+    l.car_setup(ui);
+    expect(log.count("setup: UICar_C has no component of a setup write's class") == 1, "a car class with no such component is "
+                                                                                       "logged once");
+    std::string status = l.status_json();
+    expect(has(status, "\"relay_loads\":1") && has(status, "\"relay_fallbacks\":2") && has(status, "\"setup_written\":1") &&
+               has(status, "\"setup_cars\":4"),
+           "status counts the relay's loads and the setup writes: " + status);
+
+    st = l.restore(&out);
+    expect(st.ok() && s.stock() && s.w.get<uintptr_t>(comp + 0x100) == s.stock_mat,
+           "restore puts the wheel and the car's component back: " + out);
+    expect(l.car_da_path(car + 0x100) == 0, "after the restore every car loads its own path");
+    l.car_setup(car);
+    expect(s.w.get<uintptr_t>(comp + 0x100) == s.stock_mat, "and no setup is written");
+}
+
+void setup_hooks_keep_the_old_path()
+{
+    std::string out;
+    {
+        Scene s;
+        Looks l = s.make();
+        l.set_setup_hooks(true, true, TRYLOAD);
+        std::string j = set_json();
+        j.replace(1, 0, "\"setup_relay\":false,\"setup_materials\":false,");
+        Status st = l.apply(j, &out);
+        expect(st.ok() && has(out, "\"targets\":6") && has(out, "\"relay\":\"\"") && s.soft(s.cdo_car) == CAR &&
+                   s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat,
+               "\"setup_relay\": false and \"setup_materials\": false write the class defaults as before: " + out);
+        uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+        l.car_setup(car);
+        expect(l.car_da_path(car + 0x100) == 0 && s.w.get<uintptr_t>(s.w.get<uintptr_t>(car + 0x180) + 0x100) == s.stock_mat,
+               "and the hooks do nothing");
+        expect(l.restore(&out).ok() && s.stock(), "restore: " + out);
+    }
+    {
+        Scene s;
+        s.w.set<uintptr_t>(s.a_car + ue::OBJ_CLASS, s.cls_tm);
+        Looks l = s.make();
+        l.set_setup_hooks(true, false, TRYLOAD);
+        Logged log;
+        l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+        Status st = l.apply(set_json(), &out);
+        expect(st.ok() && s.soft(s.cdo_car) == CAR && s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.a_mat &&
+                   log.count("relay: not used (" + std::string(CAR) + " is a TeamMaterials, not a CarDataAsset)") == 1,
+               "a season asset that is not a car data asset is not relayed: the class defaults get the path: " + out);
+    }
+    {
+        Scene s;
+        Looks l = s.make();
+        l.set_setup_hooks(true, true, TRYLOAD);
+        std::string other = "/Game/Swofty/Seasons/2022/Cars/DA_CarDataAsset.DA_CarDataAsset";
+        s.w.asset(other, "DA_CarDataAsset", s.cls_cda);
+        Status st =
+            l.apply(set_json(",{\"class\":\"CarActor\",\"property\":\"CarDataAsset\",\"asset\":\"" + other + "\"}"), &out);
+        expect(st.ok() && has(out, "\"relay\":\"\"") && s.soft(s.cdo_car) == CAR,
+               "a set that names two car data assets is not relayed: " + out);
+    }
+}
+
+void setup_loads_a_gone_material_again()
+{
+    Scene s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out;
+    expect(l.apply(set_json(), &out).ok(), "applies: " + out);
+    s.w.free_object(s.a_mat);
+    uintptr_t again = s.w.asset(MAT, "DA_CarTeamMaterial", s.cls_tm);
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    l.car_setup(car);
+    uintptr_t comp = s.w.get<uintptr_t>(car + 0x180);
+    expect(s.w.get<uintptr_t>(comp + 0x100) == again && s.w.tryloads == 1,
+           "a season material the collector freed is loaded again with TryLoad before the write");
+    uintptr_t car2 = spawn_car(s, "BP_BaseCar2022_Actor_C_1");
+    s.w.free_object(again);
+    s.w.assets.erase(MAT);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    l.car_setup(car2);
+    expect(s.w.get<uintptr_t>(s.w.get<uintptr_t>(car2 + 0x180) + 0x100) == s.stock_mat &&
+               log.count("not written: " + std::string(MAT) + " is gone and TryLoad did not load it again") == 1,
+           "one that does not load again is not written, and logged");
+    l.restore(&out);
+    expect(s.w.get<uintptr_t>(comp + 0x100) == s.stock_mat, "restore puts the first car's component back: " + out);
+}
+
+void setup_leaves_redirected_materials_to_the_map()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out;
+    Status st = l.apply(set_json(), &out);
+    expect(st.ok() && has(out, "\"redirected\":2") && has(out, "\"setup_writes\":0"),
+           "a redirected team material write is not a setup write: " + text(st) + " " + out);
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    l.car_setup(car);
+    expect(s.w.get<uintptr_t>(s.w.get<uintptr_t>(car + 0x180) + 0x100) == s.stock_mat && m.season(s.stock_mat),
+           "the car keeps the stock data asset, whose map names the season materials");
+}
+
+void setup_takes_materials_the_map_does_not()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out;
+    std::string j = set_json();
+    j.replace(1, 0, "\"map_redirect\":false,");
+    Status st = l.apply(j, &out);
+    expect(st.ok() && has(out, "\"setup_writes\":1") && m.stock(s.stock_mat) &&
+               s.w.get<uintptr_t>(s.cdo_ctrl + 0x100) == s.stock_mat,
+           "with \"map_redirect\": false the controller write is made on each car after its setup instead: " + out);
+    uintptr_t car2 = spawn_car(s, "BP_BaseCar2022_Actor_C_1");
+    l.car_setup(car2);
+    expect(s.w.get<uintptr_t>(s.w.get<uintptr_t>(car2 + 0x180) + 0x100) == s.a_mat, "and the new car gets the season asset");
+}
+
 void failures_leave_stock()
 {
     Scene s;
@@ -1849,6 +2039,11 @@ int main()
     follow_clears_dangling_pointers();
     follow_sightings_use_a_fingerprint();
     pointer_checks_are_logged();
+    setup_hooks_serve_car_writes();
+    setup_hooks_keep_the_old_path();
+    setup_loads_a_gone_material_again();
+    setup_leaves_redirected_materials_to_the_map();
+    setup_takes_materials_the_map_does_not();
     failures_leave_stock();
     class_loaded_on_demand();
     drift_and_gone();

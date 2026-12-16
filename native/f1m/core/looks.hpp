@@ -15,7 +15,7 @@
 #include "ue.hpp"
 
 // career.looks: the car look of a season career, written through reflection and put back to stock by the restore command.
-// No hook: assets load through the game's own loader (UKismetSystemLibrary::LoadAsset_Blocking, called through ProcessEvent
+// No hook is needed (two optional ones serve the car writes, see set_setup_hooks): assets load through the game's own loader (UKismetSystemLibrary::LoadAsset_Blocking, called through ProcessEvent
 // on the game thread, once per write when a set is applied, so apply at the confirm dialog, not during a race), names come
 // from UKismetStringLibrary::Conv_StringToName, and the writes are the data of properties found by reflection. A plain set
 // writes class default objects and archetypes only, never a live instance. A set with "follow": true also writes live
@@ -59,6 +59,11 @@ inline constexpr int64_t HITCH_HOLD_MS = 400, TRUST_MS = 90000;
 // menu's placed cutscene cars). Wheels and the material controller do not block; no gate means every live instance of a
 // written class blocks.
 inline constexpr const char *GATE_CARS = "cars", *CAR_BASE = "CarActor", *CAR_EXEMPT = "CutsceneCar_C";
+// The car setup hooks (see Looks::set_setup_hooks): the CarActor properties the relay serves, the class a write's class
+// derives from to be written into each car's own component, how many setups a set logs, how many component writes it
+// keeps for the restore.
+inline constexpr const char *CAR_DA_PATH = "CarDataAssetObject", *CAR_DA = "CarDataAsset", *COMPONENT_BASE = "ActorComponent";
+inline constexpr size_t SETUP_LOG_MAX = 24, SETUP_WRITES_MAX = 512;
 } // namespace looks
 
 class Looks {
@@ -98,6 +103,22 @@ public:
     // value now, read back from the game.
     std::string status_json();
     bool applied() const { return applied_; }
+
+    // Live put the car setup hooks in: `relay` the call in CarActor_Setup that TryLoads the car data asset from the actor's
+    // CarDataAssetObject (car.setup.da_call), `setup` the end of CarActor_Setup (car.setup.func), `tryload`
+    // FSoftObjectPath::TryLoad. With the relay a set's CarActor writes of CarDataAssetObject and CarDataAsset are not
+    // written anywhere: each car's setup loads the set's car data asset in place of its own path, and the stock path when
+    // that is not a CarDataAsset ("setup_relay": false keeps the class default writes). With `setup` an object pointer
+    // write of a component class (BP_CarMaterialController_C.TeamMaterialData) that is not redirected (see redirect) is
+    // written into each new car's own component right after its setup, where the collector traces it, and not into the
+    // class defaults ("setup_materials": false keeps the class default writes).
+    void set_setup_hooks(bool relay, bool setup, uintptr_t tryload);
+    // The FSoftObjectPath CarActor_Setup loads instead of `path` (an actor's CarDataAssetObject), 0 for `path` itself.
+    uintptr_t car_da_path(uintptr_t path);
+    // Whether what that load gave back is a car data asset the setup may keep; false loads `path` after all.
+    bool car_da_loaded(uintptr_t path, uintptr_t obj);
+    // CarActor_Setup of `actor` returned: its components of a setup write's class get the look.
+    void car_setup(uintptr_t actor);
 
 private:
     struct Write {
@@ -144,6 +165,17 @@ private:
         SoftMap map;
         std::set<std::string> stock_paths;
         std::map<uint8_t, std::array<uint8_t, looks::NAMES_SIZE>> entries;
+        // Served by a car setup hook (see set_setup_hooks), so no class default or archetype gets it; `setup` writes it into
+        // each car's own component, loading `path` (the asset's FSoftObjectPath) again when the loaded asset is gone.
+        bool hooked = false, setup = false;
+        std::array<uint8_t, looks::PATH_SIZE> path{};
+    };
+    // A component of a live car the setup hook wrote, with what it held, for the restore.
+    struct SetupWrite {
+        uintptr_t object = 0, address = 0, stock = 0, look = 0;
+        int32_t index = -1;
+        uint64_t print = 0;
+        size_t write = 0;
     };
 
     static Status parse(const swofty::json::Value &in, std::vector<Write> *out, bool *gate_cars);
@@ -188,6 +220,12 @@ private:
     // whose object is not in its slot any more); names the dangling holders. Logged at apply and at the first career state.
     std::string pointer_check() const;
     void drop(const std::string &why);
+    // Whether the relay serves an actor of class `cls`.
+    bool relay_serves(uintptr_t cls) const;
+    // The loaded asset of a setup write, loaded again with TryLoad when it is gone; 0 (and `why`) when it cannot be.
+    uintptr_t setup_object(size_t w, std::string *why);
+    // Puts back what the setup hook wrote into components that are still alive and still hold it.
+    void put_back_setup(std::string *drift);
     // Whether two values of a target are the same; a map value compares its path only (the game fills the weak pointer
     // once it resolves it).
     static bool same(const Target &t, const uint8_t *a, const uint8_t *b);
@@ -237,6 +275,16 @@ private:
     size_t follow_unfinished_ = 0, follow_waiting_ = 0;
     std::map<uintptr_t, uint64_t> seen_;
     size_t follow_scrubbed_ = 0;
+    bool relay_hook_ = false, setup_hook_ = false, relay_on_ = false, setup_on_ = false;
+    uintptr_t tryload_ = 0;
+    uint32_t relay_offset_ = 0;
+    // The relay's FSoftObjectPath: the game reads it while it loads, so it lives here, written only by an apply.
+    alignas(16) std::array<uint8_t, looks::PATH_SIZE> relay_path_{};
+    std::string relay_asset_;
+    std::vector<size_t> relay_writes_;
+    size_t relay_loads_ = 0, relay_fallbacks_ = 0, setups_ = 0, setup_written_ = 0, setup_logged_ = 0;
+    std::vector<SetupWrite> setup_writes_;
+    std::set<std::string> setup_classes_logged_;
 };
 
 } // namespace f1m

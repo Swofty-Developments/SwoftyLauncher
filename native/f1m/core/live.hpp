@@ -86,6 +86,12 @@ public:
     void on_heap_guard(uintptr_t site, int kind);
     uint32_t heap_guard_repairs() const { return heap_repairs_.load(); }
     uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
+    // career.looks: CarActor_Setup's load of the car data asset, `path` the actor's own CarDataAssetObject. The path to
+    // load first (0 for the actor's own), then whether what it gave back may be used (false: the stock path is loaded).
+    uintptr_t on_car_da_path(uintptr_t path);
+    bool on_car_da_loaded(uintptr_t path, uintptr_t obj);
+    // career.looks: CarActor_Setup of `actor` returned.
+    void on_car_setup(uintptr_t actor);
     void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 
     // game.state: a fresh read on the game thread, with the day; and the engine tick's last read, from any thread.
@@ -201,6 +207,11 @@ private:
     std::atomic<uint64_t> gate_passed_{0};
     std::function<void(uintptr_t)> stage_replay_;
     bool gate_hooked_ = false;
+    // career.looks' car setup hooks (car.setup.da_call, car.setup.func) and the game's TryLoad; the engine tick's thread.
+    bool car_da_hooked_ = false, car_setup_hooked_ = false;
+    uintptr_t tryload_ = 0;
+    std::atomic<uint32_t> game_thread_{0};
+    bool on_game_thread() const;
     void gate_log(const std::string &text);
     void release_gate_now(std::string_view why, bool disarm);
     std::string hold_reason_;

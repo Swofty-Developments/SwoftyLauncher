@@ -67,6 +67,11 @@ enum class Hook {
     heap_pop_rax2,
     heap_free_fast,
     heap_free_slow,
+    // car.setup.func: CarActor_Setup(this, params), every car actor once at spawn; Live::on_car_setup after the game's.
+    car_setup,
+    // car.setup.da_call: the rel32 call in CarActor_Setup that TryLoads the car data asset from CarDataAssetObject, pointed
+    // at a relay that loads the path Live::on_car_da_path names first, `target` the game's TryLoad.
+    car_da_load,
 };
 
 const char *hook_name(Hook h);
@@ -92,7 +97,7 @@ public:
     virtual void unlock(uintptr_t cs) = 0;
     // The calling thread's id (GetCurrentThreadId), to compare with the thread a game object says owns it.
     virtual uint32_t thread_id() = 0;
-    // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build and team_row_copy the instruction's site with
+    // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build, team_row_copy and car_da_load the instruction's site with
     // `target` the function it reaches, or for track_guard the instruction it guards); "" once it is in, else why not.
     virtual std::string hook(Hook which, uintptr_t at, uintptr_t target, bool thunk) = 0;
 

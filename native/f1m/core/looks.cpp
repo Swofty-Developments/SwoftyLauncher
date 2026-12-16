@@ -888,6 +888,72 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             stock_log.push_back(swofty::json::Value(std::move(e)));
         }
     }
+    std::vector<char> hooked(writes.size(), 0), by_setup(writes.size(), 0);
+    std::array<uint8_t, looks::PATH_SIZE> relay_path{};
+    std::vector<std::array<uint8_t, looks::PATH_SIZE>> setup_paths(writes.size());
+    std::vector<size_t> relay_writes;
+    std::string relay_asset;
+    uint32_t relay_offset = 0;
+    auto path_of = [&](const std::string &asset, std::array<uint8_t, looks::PATH_SIZE> *out) {
+        std::string package, name;
+        uint64_t pkg = 0, nm = 0;
+        if (!split_path(asset, &package, &name) || !fname(package, &pkg) || !fname(name, &nm))
+            return false;
+        out->fill(0);
+        std::memcpy(out->data(), &pkg, 8);
+        std::memcpy(out->data() + 8, &nm, 8);
+        return true;
+    };
+    if (relay_hook_ && (in["setup_relay"].is_null() || in["setup_relay"].as_bool())) {
+        size_t chosen = writes.size();
+        std::string why;
+        for (size_t w = 0; w < writes.size(); w++) {
+            bool path = writes[w].property == looks::CAR_DA_PATH && !plans[w].hard && !plans[w].soft_ptr;
+            bool hard = writes[w].property == looks::CAR_DA && plans[w].hard;
+            if ((!path && !hard) || !r_.derives_from(plans[w].classes[0], looks::CAR_BASE))
+                continue;
+            relay_writes.push_back(w);
+            if (chosen == writes.size() || (path && writes[chosen].property != looks::CAR_DA_PATH))
+                chosen = w;
+        }
+        for (size_t w : relay_writes)
+            if (writes[w].asset != writes[chosen].asset)
+                why = "the set names two car data assets (" + writes[w].asset + ", " + writes[chosen].asset + ")";
+        if (!relay_writes.empty() && why.empty()) {
+            relay_asset = writes[chosen].asset;
+            auto prop = r_.find_property(plans[chosen].classes[0], looks::CAR_DA_PATH);
+            if (!r_.derives_from(r_.class_of(loaded[chosen]), looks::CAR_DA))
+                why = relay_asset + " is a " + r_.class_name(loaded[chosen]) + ", not a " + looks::CAR_DA;
+            else if (!prop || prop->type != "StructProperty" || prop->size != looks::PATH_SIZE)
+                why = writes[chosen].cls + " has no soft path " + looks::CAR_DA_PATH;
+            else if (!path_of(relay_asset, &relay_path))
+                why = "Conv_StringToName did not answer for " + relay_asset;
+            else
+                relay_offset = prop->offset;
+        }
+        if (!relay_writes.empty() && !why.empty()) {
+            note("relay: not used (" + why + "); the class defaults are written instead");
+            relay_writes.clear();
+        }
+        for (size_t w : relay_writes) {
+            hooked[w] = 1;
+            note("relay: " + writes[w].cls + "." + writes[w].property + " is not written: each car's setup loads " + relay_asset +
+                 " in place of its own " + looks::CAR_DA_PATH);
+        }
+    }
+    if (setup_hook_ && (in["setup_materials"].is_null() || in["setup_materials"].as_bool()))
+        for (size_t w = 0; w < writes.size(); w++) {
+            if (!plans[w].hard || hooked[w] || redirected[w].redirect ||
+                !r_.derives_from(plans[w].classes[0], looks::COMPONENT_BASE))
+                continue;
+            if (!path_of(writes[w].asset, &setup_paths[w]))
+                return Status::failed("Conv_StringToName did not answer for " + writes[w].asset);
+            hooked[w] = by_setup[w] = 1;
+            note("setup: " + writes[w].cls + "." + writes[w].property + " is not written into class defaults: each car's own " +
+                 writes[w].cls + " gets " + writes[w].asset + " after its setup");
+        }
+    targets.erase(std::remove_if(targets.begin(), targets.end(), [&](const Target &t) { return !t.entry && hooked[t.write]; }),
+                  targets.end());
     size_t blind_skipped = 0;
     for (auto &t : targets) {
         if (t.entry)
@@ -1018,6 +1084,9 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         s.prop_size = plans[w].prop->size;
         s.want_class = plans[w].hard ? plans[w].prop->inner : 0;
         s.size = plans[w].hard ? 8 : plans[w].soft_ptr ? looks::SOFT_PTR_PATH + looks::NAMES_SIZE : looks::NAMES_SIZE;
+        s.hooked = hooked[w];
+        s.setup = by_setup[w];
+        s.path = setup_paths[w];
         for (const auto &t : targets_)
             if (t.write == w && !t.entry) {
                 std::memcpy(s.look, t.look, sizeof s.look);
@@ -1033,6 +1102,15 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
             s.loaded_class = r_.class_name(s.loaded);
         }
     }
+    relay_on_ = !relay_writes.empty();
+    relay_writes_ = std::move(relay_writes);
+    relay_path_ = relay_path;
+    relay_asset_ = relay_asset;
+    relay_offset_ = relay_offset;
+    setup_on_ = std::find(by_setup.begin(), by_setup.end(), 1) != by_setup.end();
+    relay_loads_ = relay_fallbacks_ = setups_ = setup_written_ = setup_logged_ = 0;
+    setup_writes_.clear();
+    setup_classes_logged_.clear();
     Census after = census(writes_, gate_cars);
     std::string readback = cutscene_readback(after, writes_);
     note("census after write: " + census_text(after));
@@ -1048,6 +1126,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     o["gc_blind_skipped"] = static_cast<int64_t>(blind_skipped);
     o["unscanned_hard"] = unscanned_hard_;
     o["redirected"] = static_cast<int64_t>(redirects);
+    o["relay"] = relay_on_ ? relay_asset_ : std::string();
+    o["setup_writes"] = static_cast<int64_t>(std::count(by_setup.begin(), by_setup.end(), 1));
     auto first_gc = r_.first_gc_index();
     o["first_gc_index"] = first_gc ? static_cast<int64_t>(*first_gc) : int64_t(-1);
     o["restored_previous"] = restored_previous;
@@ -1170,6 +1250,8 @@ void Looks::follow_pass(int64_t now_ms)
                         m.redirects.push_back(w);
                     continue;
                 }
+                if (s.hooked && !s.hard)
+                    continue;
                 if (writes_[w].exact ? name == writes_[w].cls : r_.derives_from(cls, writes_[w].cls)) {
                     auto prop = r_.find_property(cls, writes_[w].property);
                     if (prop && prop->offset == s.offset && prop->size == s.prop_size) {
@@ -1217,7 +1299,7 @@ void Looks::follow_pass(int64_t now_ms)
                     continue;
                 if (dangling(s, value)) {
                     std::string why;
-                    bool put = (def || live_hard_) && is_ready(w) && !pointer_problem(obj, i, s.loaded, &why);
+                    bool put = !s.hooked && (def || live_hard_) && is_ready(w) && !pointer_problem(obj, i, s.loaded, &why);
                     uintptr_t fix = put ? s.loaded : 0;
                     if (p_.write(at, &fix, 8)) {
                         scrubbed++;
@@ -1231,6 +1313,8 @@ void Looks::follow_pass(int64_t now_ms)
                         continue;
                 }
             }
+            if (s.hooked)
+                continue;
             if ((!def && s.hard && !live_hard_) || (s.hard && gc_blind(i)) || !is_ready(w))
                 continue;
             if (!p_.read(at, now, s.size))
@@ -1324,7 +1408,7 @@ void Looks::follow_pass(int64_t now_ms)
             bool counted = false, looked = true;
             for (size_t w = 0; w < writes_.size(); w++) {
                 const Shape &s = shapes_[w];
-                if (!(m.mask & (uint64_t(1) << w)) || (s.hard && !live_hard_) || ready[w] != 1)
+                if (!(m.mask & (uint64_t(1) << w)) || s.hooked || (s.hard && !live_hard_) || ready[w] != 1)
                     continue;
                 uint8_t now[looks::TARGET_MAX] = {};
                 counted = true;
@@ -1355,7 +1439,12 @@ void Looks::follow_pass(int64_t now_ms)
              std::to_string(live_considered) + " live objects looked, " + std::to_string(values) + " redirected map values, " +
              std::to_string(unfinished_n) + " objects not finished (flags), " + std::to_string(waiting_n) +
              " waiting for a second sighting, skipped " + std::to_string(follow_skipped_) + ", scrubbed " +
-             std::to_string(follow_scrubbed_) + ", pass " + std::to_string(last_follow_us_) + " us");
+             std::to_string(follow_scrubbed_) +
+             (relay_on_ ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock)"
+                        : std::string()) +
+             (setup_on_ ? ", setup " + std::to_string(setup_written_) + " components of " + std::to_string(setups_) + " cars"
+                        : std::string()) +
+             ", pass " + std::to_string(last_follow_us_) + " us");
     }
     last_follow_us_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
     follow_ms_ = last_follow_us_ > looks::SLOW_PASS_US ? looks::FOLLOW_SLOW_MS : looks::FOLLOW_MS;
@@ -1366,6 +1455,158 @@ void Looks::follow_pass(int64_t now_ms)
              " targets, " + std::to_string(live_looked) + " of " + std::to_string(live_considered) +
              " live objects looked, pass " + std::to_string(last_follow_us_) + " us: " + sample);
     }
+}
+
+void Looks::set_setup_hooks(bool relay, bool setup, uintptr_t tryload)
+{
+    relay_hook_ = relay;
+    setup_hook_ = setup && tryload;
+    tryload_ = tryload;
+}
+
+bool Looks::relay_serves(uintptr_t cls) const
+{
+    std::string name = r_.object_name(cls);
+    for (size_t w : relay_writes_)
+        if (writes_[w].exact ? name == writes_[w].cls : r_.derives_from(cls, writes_[w].cls))
+            return true;
+    return false;
+}
+
+uintptr_t Looks::car_da_path(uintptr_t path)
+{
+    if (!applied_ || !relay_on_ || path <= relay_offset_)
+        return 0;
+    uintptr_t actor = path - relay_offset_;
+    int32_t i = r_.index_of(actor);
+    if (i < 0 || r_.object(i) != actor || !relay_serves(r_.class_of(actor)))
+        return 0;
+    return reinterpret_cast<uintptr_t>(relay_path_.data());
+}
+
+bool Looks::car_da_loaded(uintptr_t path, uintptr_t obj)
+{
+    bool ok = relay_on_ && obj && r_.object(r_.index_of(obj)) == obj && r_.derives_from(r_.class_of(obj), looks::CAR_DA);
+    (ok ? relay_loads_ : relay_fallbacks_)++;
+    if (setup_logged_ < looks::SETUP_LOG_MAX || (!ok && relay_fallbacks_ <= looks::SETUP_LOG_MAX)) {
+        setup_logged_++;
+        uintptr_t actor = path - relay_offset_;
+        uint8_t own[looks::NAMES_SIZE] = {};
+        p_.read(path, own, sizeof own);
+        note("relay: " + r_.object_name(actor) + " (" + r_.class_name(actor) + ") " +
+             (ok ? "loads " + relay_asset_ + " (" + r_.object_name(obj) + ", index " + std::to_string(r_.index_of(obj)) + ")"
+                 : "got " + (obj ? r_.class_name(obj) + " " + r_.object_name(obj) : std::string("nothing")) + " for " +
+                       relay_asset_ + ", so it loads its own " + soft_text(r_, own)));
+    }
+    return ok;
+}
+
+uintptr_t Looks::setup_object(size_t w, std::string *why)
+{
+    Shape &s = shapes_[w];
+    if (alive(s.loaded, s.loaded_index, s.loaded_serial, s.loaded_name, s.loaded_class) && !dying(s.loaded, s.loaded_index))
+        return s.loaded;
+    uintptr_t got = 0;
+    if (!tryload_ || !p_.call(tryload_, reinterpret_cast<uintptr_t>(s.path.data()), 0, 0, &got) || !got) {
+        *why = writes_[w].asset + " is gone and TryLoad did not load it again";
+        return 0;
+    }
+    int32_t i = r_.index_of(got);
+    if (r_.object(i) != got || r_.object_name(got) != s.loaded_name || r_.class_name(got) != s.loaded_class) {
+        *why = "TryLoad of " + writes_[w].asset + " gave " + r_.class_name(got) + " " + r_.object_name(got);
+        return 0;
+    }
+    s.loaded = got;
+    s.loaded_index = i;
+    s.loaded_serial = r_.item_serial(i);
+    return got;
+}
+
+void Looks::car_setup(uintptr_t actor)
+{
+    if (!applied_ || !setup_on_)
+        return;
+    uintptr_t cls = r_.class_of(actor);
+    int32_t ai = r_.index_of(actor);
+    if (!cls || ai < 0 || r_.object(ai) != actor || !r_.derives_from(cls, looks::CAR_BASE))
+        return;
+    setups_++;
+    std::string line;
+    size_t found = 0;
+    for (const auto &prop : r_.object_properties(cls)) {
+        if (!prop.inner)
+            continue;
+        std::string inner = r_.object_name(prop.inner);
+        for (size_t w = 0; w < writes_.size(); w++) {
+            const Shape &s = shapes_[w];
+            if (!s.setup || !(writes_[w].exact ? inner == writes_[w].cls : r_.derives_from(prop.inner, writes_[w].cls)))
+                continue;
+            uintptr_t comp = 0;
+            if (!p_.get(actor + prop.offset, &comp) || !comp)
+                continue;
+            int32_t ci = r_.index_of(comp);
+            uintptr_t ccls = r_.class_of(comp);
+            if (ci < 0 || r_.object(ci) != comp || !ccls || dying(comp, ci) ||
+                !(writes_[w].exact ? r_.object_name(ccls) == writes_[w].cls : r_.derives_from(ccls, writes_[w].cls)))
+                continue;
+            auto own = r_.find_property(ccls, writes_[w].property);
+            uintptr_t at = comp + (own ? own->offset : 0), stock = 0;
+            if (!own || own->offset != s.offset || own->size != 8 || !p_.get(at, &stock))
+                continue;
+            found++;
+            std::string why;
+            uintptr_t look = setup_object(w, &why);
+            if (look && stock == look)
+                continue;
+            uintptr_t back = 0;
+            if (look && !gc_blind(ci, &why) && !pointer_problem(comp, ci, look, &why) &&
+                !(p_.write(at, &look, 8) && p_.get(at, &back) && back == look))
+                why = "the write did not read back";
+            if (!why.empty()) {
+                line += "; " + r_.object_name(comp) + " " + writes_[w].property + " not written: " + why;
+                continue;
+            }
+            if (setup_writes_.size() >= looks::SETUP_WRITES_MAX)
+                setup_writes_.erase(std::remove_if(setup_writes_.begin(), setup_writes_.end(),
+                                                   [&](const SetupWrite &x) {
+                                                       return r_.object(x.index) != x.object ||
+                                                              fingerprint(x.object, x.index) != x.print;
+                                                   }),
+                                    setup_writes_.end());
+            if (setup_writes_.size() < looks::SETUP_WRITES_MAX)
+                setup_writes_.push_back({comp, at, stock, look, ci, fingerprint(comp, ci), w});
+            setup_written_++;
+            line += "; " + r_.object_name(comp) + " " + writes_[w].property + " " +
+                    (stock ? r_.object_name(stock) : std::string("(empty)")) + " -> " + r_.object_name(look);
+        }
+    }
+    std::string name = r_.object_name(cls);
+    if (!found && setup_classes_logged_.insert(name).second)
+        note("setup: " + name + " has no component of a setup write's class; its cars keep their own materials");
+    if (!line.empty() && setup_logged_ < looks::SETUP_LOG_MAX) {
+        setup_logged_++;
+        note("setup: " + r_.object_name(actor) + " (" + name + ")" + line);
+    }
+}
+
+void Looks::put_back_setup(std::string *drift)
+{
+    size_t kept = 0;
+    for (const auto &x : setup_writes_) {
+        uintptr_t now = 0;
+        if (r_.object(x.index) != x.object || fingerprint(x.object, x.index) != x.print || dying(x.object, x.index) ||
+            !p_.get(x.address, &now) || now != x.look)
+            continue;
+        int32_t si = x.stock ? r_.index_of(x.stock) : -1;
+        bool stock_ok = !x.stock || (si >= 0 && r_.object(si) == x.stock && !dying(x.stock, si) && x.write < shapes_.size() &&
+                                     r_.is_subclass(r_.class_of(x.stock), shapes_[x.write].want_class));
+        if (!stock_ok || !p_.write(x.address, &x.stock, 8))
+            kept++;
+    }
+    if (kept)
+        *drift += (drift->empty() ? "" : ", ") + std::to_string(kept) +
+                  " car component(s) keep the look (their stock value is gone; the collector traces them)";
+    setup_writes_.clear();
 }
 
 bool Looks::stock_bytes(const Target &t, uint8_t *out, std::map<std::string, uintptr_t> &reloaded, std::string *why)
@@ -1435,6 +1676,8 @@ size_t Looks::sweep(bool fix)
 
 void Looks::put_back(std::string *drift, std::vector<std::string> *failed)
 {
+    relay_on_ = setup_on_ = false;
+    put_back_setup(drift);
     strays_ = sweep(true);
     std::map<std::string, uintptr_t> reloaded;
     std::vector<Target> kept;
@@ -1609,6 +1852,12 @@ std::string Looks::status_json()
         o["follow_unfinished"] = static_cast<int64_t>(follow_unfinished_);
         o["follow_waiting"] = static_cast<int64_t>(follow_waiting_);
     }
+    o["relay"] = relay_on_ ? relay_asset_ : std::string();
+    o["relay_loads"] = static_cast<int64_t>(relay_loads_);
+    o["relay_fallbacks"] = static_cast<int64_t>(relay_fallbacks_);
+    o["setup"] = setup_on_;
+    o["setup_cars"] = static_cast<int64_t>(setups_);
+    o["setup_written"] = static_cast<int64_t>(setup_written_);
     swofty::json::Array arr;
     for (size_t w = 0; w < writes_.size(); w++) {
         int64_t count = 0;

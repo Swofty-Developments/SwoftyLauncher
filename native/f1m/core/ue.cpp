@@ -225,6 +225,29 @@ std::optional<Property> Reflection::find_property(uintptr_t structure, std::stri
     return std::nullopt;
 }
 
+std::vector<Property> Reflection::object_properties(uintptr_t structure) const
+{
+    std::vector<Property> out;
+    for (int depth = 0; structure && depth < ue::MAX_CHAIN; depth++, structure = super_of(structure)) {
+        uintptr_t field = 0;
+        if (!p_.get(structure + ue::STRUCT_CHILD_PROPS, &field))
+            return {};
+        for (int n = 0; field && n < ue::MAX_PROPS; n++) {
+            Property prop;
+            prop.field = field;
+            if (field_type(field) == "ObjectProperty" && p_.get(field + ue::PROP_OFFSET, &prop.offset) &&
+                p_.get(field + ue::PROP_ELEMENT_SIZE, &prop.size) && prop.size == 8 &&
+                p_.get(field + ue::PROP_INNER, &prop.inner)) {
+                prop.type = "ObjectProperty";
+                out.push_back(prop);
+            }
+            if (!p_.get(field + ue::FIELD_NEXT, &field))
+                return {};
+        }
+    }
+    return out;
+}
+
 std::string Reflection::field_type(uintptr_t field) const
 {
     uintptr_t fc = 0;
