@@ -1332,6 +1332,18 @@ impl Shell {
         cx.notify();
     }
 
+    /// Ends the side game's own process at once, for a game that didn't close when asked.
+    pub(crate) fn kill_side(&mut self) {
+        let Some(run) = self.games.side_mut().and_then(|s| s.run.as_mut()) else {
+            return;
+        };
+        let pid = run.started.game_pid();
+        crate::app::app_log::note(&format!("play: ending pid {pid}, which didn't close when asked"));
+        if let Err(e) = swofty_core::platform::process::kill_process(pid) {
+            crate::app::app_log::action("end the game").failed(&e);
+        }
+    }
+
     /// Plays the copy of the side game `game` at `dir` from now on, and looks again at what Play set up for it.
     pub(crate) fn pick_side_copy(&mut self, game: GameId, dir: PathBuf, cx: &mut Context<Self>) {
         let Some(side) = self.games.sides.iter_mut().find(|s| s.game() == game) else {
@@ -1495,25 +1507,30 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let results = cx
                 .background_executor()
-                .spawn(async move {
-                    paths
-                        .iter()
-                        .flat_map(|p| shelf.install(&root, p))
-                        .collect::<Vec<_>>()
-                })
+                .spawn(async move { shelf.install_many(&root, &paths) })
                 .await;
             this.update_in(cx, |this, window, cx| {
                 for result in results {
                     match result {
-                        Ok(a) => window.notify(
-                            Notification::success(trf!(
-                                "Installed {addon} {version} for {game}; it is on.",
-                                addon = a.manifest.name,
-                                version = a.manifest.version,
-                                game = name
-                            )),
-                            cx,
-                        ),
+                        Ok(a) => {
+                            window.notify(
+                                Notification::success(trf!(
+                                    "Installed {addon} {version} for {game}; it is on.",
+                                    addon = a.manifest.name,
+                                    version = a.manifest.version,
+                                    game = name
+                                )),
+                                cx,
+                            );
+                            if !a.notes.is_empty() {
+                                window.notify(
+                                    Notification::warning(a.notes.join("\n"))
+                                        .title(trf!("{addon}: check this", addon = a.manifest.name))
+                                        .autohide(false),
+                                    cx,
+                                );
+                            }
+                        }
                         Err(e) => window.notify(
                             Notification::error(e.to_string()).title(tr("Couldn't install the addon")),
                             cx,

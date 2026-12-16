@@ -148,7 +148,7 @@ pub fn settle(root: &Path) -> Vec<String> {
 }
 
 /// What this computer brings to a room, as the module reads it: the game's saves folder and game folder, Steam's
-/// build of the game, the addons on (by id and version) and whether the game runs.
+/// build of the game (none when Play starts an Epic Games copy), the addons on (by id and version) and whether the game runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Here {
     pub saves: PathBuf,
@@ -165,8 +165,10 @@ impl Here {
     /// This computer for the data folder `root`, with the game's saves in `saves` and the copy Play starts in
     /// `game_dir`.
     pub fn read(root: &Path, saves: &Path, game_dir: Option<&Path>) -> Self {
+        let epic = game_dir.is_some_and(|d| super::build_support::check(&super::native::exe(d)).is_epic());
         let steam_build = swofty_addon::game::F1_MANAGER_24
             .steam_app_id()
+            .filter(|_| !epic)
             .and_then(crate::platform::steam::find_app)
             .and_then(|i| i.build_id);
         let store = super::addons::Store::new(root);
@@ -981,12 +983,15 @@ impl Client {
     /// Gets the room ready before the launcher starts the game for it in the copy `game_dir`: the room's save synced
     /// and in the list the game reads at start, the player's own autosave kept aside, and the in-game page's bridge.
     /// From here to [`Client::session_exited`], a module that runs live sessions may ask `native.grant` for the room.
-    /// Gives a line for anything that went wrong.
-    pub fn session_start(&self, game_dir: &Path) -> Vec<String> {
+    /// Gives a line for anything that went wrong, and refuses the start of a room session the module can't make live.
+    pub fn session_start(&self, game_dir: &Path) -> Result<Vec<String>, String> {
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
-        self.read::<Lines>("session.start", Value::Null)
-            .map_or_else(|e| vec![e], |a| a.lines)
+        match self.read::<Lines>("session.start", Value::Null) {
+            Ok(a) => Ok(a.lines),
+            Err(e) if self.room().is_some() => Err(e),
+            Err(e) => Ok(vec![e]),
+        }
     }
 
     /// After the game the launcher started for the room closed, or a start that didn't start it: the bridge stops,

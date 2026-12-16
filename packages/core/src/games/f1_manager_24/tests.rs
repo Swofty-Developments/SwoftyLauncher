@@ -1437,7 +1437,7 @@ fn the_build_arms_the_native_files_only_while_an_addon_asks() {
         ..build::Built::default()
     };
     let other = t.0.join("build-unknown");
-    native::arm(&other, &game, Some(&dist), &mut unknown).unwrap();
+    native::arm_with(&other, &game, Some(&dist), &mut unknown, build_support::by_sha).unwrap();
     assert!(
         unknown.files.is_empty(),
         "an exe the loader doesn't know gets neither version.dll nor swofty/native"
@@ -2131,6 +2131,80 @@ fn arm_json_carries_track_slots_only_while_an_addon_asks_for_them() {
         bad.warnings.iter().any(|w| w.contains("left stock")),
         "{:?}",
         bad.warnings
+    );
+}
+
+#[test]
+fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not_know() {
+    let t = Tree::new("native-track-guard");
+    let game = game(&t);
+    let build_dir = t.0.join("build");
+    let dist = dist(&t);
+    let staged = build_dir.join("native").join(native::ARM_FILE);
+    let placed = || {
+        vec![build::Placed {
+            name: "zzzz_swofty_P.pak".to_owned(),
+            src: t.0.join("pak"),
+        }]
+    };
+
+    let mut modded = build::Built {
+        files: placed(),
+        ..build::Built::default()
+    };
+    arm_known(&build_dir, &game, Some(&dist), &mut modded).unwrap();
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert_eq!(arm.capabilities, ["track.guard"]);
+    assert_eq!(arm.addons.keys().collect::<Vec<_>>(), ["swofty.track-guard"]);
+    assert!(arm.track_slots.is_empty());
+    assert!(
+        modded
+            .files
+            .iter()
+            .any(|f| f.name == native::win64_name(native::LOADER)),
+        "the loader goes in with the guard"
+    );
+
+    let mut asking = build::Built {
+        files: placed(),
+        native: vec![("swofty.mp".to_owned(), vec!["race.read".to_owned()])],
+        ..build::Built::default()
+    };
+    arm_known(&build_dir, &game, Some(&dist), &mut asking).unwrap();
+    let arm: native::Arm = crate::read_json(&staged).unwrap();
+    assert_eq!(arm.capabilities, ["race.read", "track.guard"]);
+
+    let mut vanilla = build::Built::default();
+    arm_known(&build_dir, &game, Some(&dist), &mut vanilla).unwrap();
+    assert!(
+        !staged.exists(),
+        "a copy with nothing placed gets no native files"
+    );
+
+    let mut no_dist = build::Built {
+        files: placed(),
+        ..build::Built::default()
+    };
+    arm_known(&build_dir, &game, None, &mut no_dist).unwrap();
+    assert!(
+        !staged.exists() && no_dist.warnings.is_empty(),
+        "{:?}",
+        no_dist.warnings
+    );
+
+    let mut unknown = build::Built {
+        files: placed(),
+        ..build::Built::default()
+    };
+    native::arm_with(&build_dir, &game, Some(&dist), &mut unknown, |_| None).unwrap();
+    assert!(!staged.exists());
+    assert!(
+        unknown
+            .warnings
+            .iter()
+            .any(|w| w.contains("the crash guard is not placed")),
+        "{:?}",
+        unknown.warnings
     );
 }
 

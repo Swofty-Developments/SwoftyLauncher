@@ -225,7 +225,8 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 10, "ten capabilities, with career.humans, career.looks, track.slots and track.ai_base");
+    expect(capability_defs().size() == 12,
+           "twelve capabilities, with career.humans, career.looks, career.guard, track.slots, track.ai_base and track.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -326,12 +327,34 @@ static void hooks()
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
+        expect(p.hooked(Hook::team_data_build) && p.hooked(Hook::team_row_copy),
+               "career.guard puts in the team data build and the team row copy");
+        size_t build_at = 0, copy_at = 0, n = 0;
+        for (const auto &[h, a] : p.hooks) {
+            n++;
+            if (h == Hook::team_data_build)
+                build_at = n;
+            if (h == Hook::team_row_copy)
+                copy_at = n;
+        }
+        expect(build_at && copy_at && build_at < copy_at,
+               "the build goes in before the copy, so a zeroed row never reaches the game's build");
+        expect(p.hooked(Hook::track_guard), "track.guard puts its guarded instruction in");
         expect(game_queue().available(), "with the engine tick hooked the queue is on");
         size_t hooked = 0;
         for (const auto &[h, a] : p.hooks)
             if (h == Hook::controller_for)
                 hooked = a;
         expect(hooked == rows.at("race.control.controller_for").site, "the controller hook goes at the call's site");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::team_data_build};
+        Live l;
+        auto t = table();
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("career.guard").ok() && !p.hooked(Hook::team_row_copy) && t.status("race.control").ok(),
+               "without the build hook the copy hook stays out, and only career.guard goes off");
     }
     {
         Fake p;
@@ -360,8 +383,9 @@ static void hooks()
         l.start(&p, rows, t, nullptr, [](const std::string &) {});
         bool none = true;
         for (const auto &[n, s] : t.all())
-            none = none && !s.ok();
-        expect(none && !game_queue().available(), "without the engine tick nothing runs");
+            none = none && (!s.ok() || n == "track.guard");
+        expect(none && t.status("track.guard").ok() && !game_queue().available(),
+               "without the engine tick nothing runs but the guard, which needs none");
     }
     {
         Live l;
@@ -1361,6 +1385,47 @@ static void ai_base()
     expect(lines.size() == 3, "a second sight of an id logs nothing");
 }
 
+static void track_guard()
+{
+    using namespace f1m;
+    auto rows = all_rows();
+    expect(capability_def("track.guard") &&
+               capability_def("track.guard")->rows == std::vector<std::string>{"track.guard.circuit_info"},
+           "track.guard needs its one row and nothing of the running game");
+    expect(standalone("track.guard") && standalone("track.slots") && !standalone("race.read"),
+           "the guard and the loader's capability need no game");
+    {
+        Fake p;
+        Live l;
+        auto t = table(arm_of({"track.guard"}));
+        std::vector<std::string> lines;
+        l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+        expect(t.status("track.guard").ok() && !t.status("game").ok(), "armed alone, the guard is on and the game is off");
+        expect(p.hooks.size() == 1 && p.hooked(Hook::track_guard) && !p.hooked(Hook::engine_tick),
+               "armed alone, only the guard's instruction is hooked: no engine tick, no patch of the game");
+        uintptr_t site = 0;
+        for (const auto &[h, a] : p.hooks)
+            if (h == Hook::track_guard)
+                site = a;
+        expect(site == rows.at("track.guard.circuit_info").address, "the hook is at the row's address");
+        lines.clear();
+        for (int i = 0; i < 9; i++)
+            l.on_track_guard(site);
+        expect(l.track_guard_repairs() == 9, "every catch is counted");
+        expect(lines.size() == 4 && has(lines[0], "found no TrackDataMap entry") && has(lines[3], "not logged again"),
+               "the first four are logged, the last says so");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::track_guard};
+        Live l;
+        auto t = table(arm_of({"track.guard", "race.read"}));
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("track.guard").ok() && has(t.status("track.guard").reason, "hook") && t.status("race.read").ok(),
+               "a guard that does not go in turns off only itself");
+    }
+}
+
 static void humans()
 {
     using namespace f1m;
@@ -1760,6 +1825,7 @@ int main()
     race_incidents();
     flow();
     ai_base();
+    track_guard();
     humans();
     humans_handback();
     base64_round_trip();

@@ -626,6 +626,8 @@ pub struct Installed {
     pub not_ready: Vec<NotReady>,
     /// The native capabilities it asks for (F1 Manager 2024's Swofty Std native), shown like a permission.
     pub native: Vec<String>,
+    /// What importing it left the player to know ([`store::Shelved::notes`]).
+    pub notes: Vec<String>,
 }
 
 /// A career save naming tracks the copy can't load.
@@ -654,6 +656,8 @@ pub enum NotReady {
     StockTrack(String),
     /// Its track has this id of its own, past the game's tracks, which this launcher doesn't add to the game yet.
     NewTrackId(u32),
+    /// A pak file set it holds can't be read or loaded any more, with why.
+    Pak(String),
 }
 
 /// An installed addon folder the store can't read, with why.
@@ -757,6 +761,11 @@ pub trait Addons: Sync {
     fn list(&self, root: &Path) -> Listing;
     /// Installs every addon the folder, zip or rar at `src` holds; each one installed comes back on.
     fn install(&self, root: &Path, src: &Path) -> Vec<crate::Result<Installed>>;
+    /// Installs everything a drop holds: [`Addons::install`] for each path, with loose files that belong together
+    /// made into one addon.
+    fn install_many(&self, root: &Path, srcs: &[PathBuf]) -> Vec<crate::Result<Installed>> {
+        srcs.iter().flat_map(|s| self.install(root, s)).collect()
+    }
     fn set_enabled(&self, root: &Path, id: &str, on: bool) -> crate::Result<()>;
     fn uninstall(&self, root: &Path, id: &str) -> crate::Result<()>;
 

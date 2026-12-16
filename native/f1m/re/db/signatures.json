@@ -3269,6 +3269,87 @@
    "used_by": [],
    "capability": "race.control",
    "match_count": 1
+  },
+  {
+   "id": "track.guard.circuit_info",
+   "section": ".udata",
+   "pattern": "41 0F B6 BD 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C7",
+   "match": "0x1420b97cc",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1420b97cc",
+   "kind": "mid",
+   "names": [
+    "site_CircuitInfo_TrackDataEntryLoad"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-16",
+     "by": "f1m-track-guard",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "track.guard",
+   "match_count": 1,
+   "expect": "41 0F B6 BD 10 01 00 00"
+  },
+  {
+   "id": "career.guard.team_row_copy",
+   "section": ".xtext",
+   "pattern": "48 8D 55 A0 48 89 D9 E8 ?? ?? ?? ??",
+   "match": "0x151b22616",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 7
+   },
+   "target": "0x141f98760",
+   "kind": "func_start",
+   "names": [
+    "TeamRow_CopyOptionalCall"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-16",
+     "by": "f1m-guard",
+     "how": "static: unique in .xtext (count 1); the call in the team row getter (body 0x151b22570, thunk 0x141fa40f0) that copies its TOptional<TeamRow> (storage rbp-0x60, set flag rbp+0x18 = src+0x78) to the caller whether or not the cache query set it"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.guard",
+   "match_count": 1
+  },
+  {
+   "id": "career.guard.team_data_build",
+   "section": ".xtext",
+   "pattern": "4C 8D 8C 24 A0 00 00 00 48 89 D9 4C 8D 44 24 20 48 8D 94 24 90 02 00 00 E8 ?? ?? ?? ??",
+   "match": "0x1527a6c70",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "rel32",
+    "insn": 24
+   },
+   "target": "0x14204d0a0",
+   "kind": "func_start",
+   "names": [
+    "TeamData_BuildFromRow"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-16",
+     "by": "f1m-guard",
+     "how": "static: unique in .xtext (count 1); the call in GetTeamData's body (0x1527a6be0, thunk 0x142043aa0) that fills the FTeamData (r9) from the team row (r8 = rsp+0x20) and the season"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.guard",
+   "match_count": 1
   }
  ]
 }

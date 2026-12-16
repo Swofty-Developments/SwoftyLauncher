@@ -5,9 +5,10 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use super::dates;
-use super::routes::{Career, Place};
+use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with};
 use super::shift::{
     DAYS, NEVER_DAY, current_season_objectives, delta_table, drop_orphans, previous_season, races, rewrite,
+    validate,
 };
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
@@ -1726,6 +1727,13 @@ fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinel
                 ),
             )
         };
+        assert_eq!(
+            q(c, "SELECT count(*) FROM Seasons_Deadlines"),
+            q(
+                &Db::open(&fresh.db).unwrap().conn,
+                "SELECT count(*) FROM Seasons_Deadlines"
+            )
+        );
         assert_eq!(deadline(11), start);
         assert_eq!(deadline(12), start + length - 1);
         assert_eq!(deadline(15), start + length - 1);
@@ -1785,4 +1793,238 @@ fn rows_left_pointing_at_a_removed_season_go() {
     drop_orphans(&c, "Seasons", "SeasonID").unwrap();
     assert_eq!(violations(&c), 0);
     assert_eq!(q(&c, "SELECT count(*) FROM Record"), 2);
+}
+
+fn kept(stage: &str, slot: Option<serde_json::Value>, since: Option<i64>, written: i64) -> Kept {
+    Kept {
+        written,
+        pending: Pending {
+            career: Some("a/2023".into()),
+            team: Some(json!(3)),
+            slot,
+            stage: Some(stage.into()),
+            why: None,
+            since,
+        },
+    }
+}
+
+#[test]
+fn only_a_start_the_game_left_before_the_season_was_applied_is_settled_and_only_while_it_is_recent() {
+    let now = 1_800_000_000;
+    let plan = |k: &Kept| settle_plan(k, now);
+    let got = plan(&kept(
+        "born-quit",
+        Some(json!("save4")),
+        Some(now - 100),
+        now - 50,
+    ))
+    .unwrap();
+    assert_eq!(
+        (got.career.as_str(), got.slot.as_str(), got.since),
+        ("a/2023", "save4", now - 100)
+    );
+    for stage in ["born-start", "quit", "start"] {
+        assert!(
+            plan(&kept(stage, Some(json!("save4")), Some(now - 100), now - 50)).is_some(),
+            "{stage}"
+        );
+    }
+    for stage in ["created", "born-load", "born-loaded", "born-failed", "load"] {
+        assert!(
+            plan(&kept(stage, Some(json!("save4")), Some(now - 100), now - 50)).is_none(),
+            "{stage}"
+        );
+    }
+    assert!(
+        plan(&kept("born-quit", None, Some(now - 100), now - 50)).is_none(),
+        "no slot"
+    );
+    assert!(
+        plan(&kept("born-quit", Some(json!("")), None, now - 50)).is_none(),
+        "empty slot"
+    );
+    assert!(
+        plan(&kept("born-quit", Some(json!("save4")), None, now - 7 * 3600)).is_none(),
+        "too old"
+    );
+    let numbered = plan(&kept("born-start", Some(json!(7)), None, now - 50)).unwrap();
+    assert_eq!(numbered.slot, "save7");
+    assert_eq!(
+        numbered.since,
+        now - 50 - 900,
+        "a start with no since falls back to a little before it was kept"
+    );
+}
+
+#[test]
+fn a_pending_start_is_kept_on_disk_with_its_since_and_cleared_with_the_flow() {
+    let d = Dir::new("pending-kept");
+    let routes = Career::at(
+        &d.0,
+        Place {
+            saves: Some(d.0.join("saves")),
+            volta: None,
+        },
+    );
+    let file = d.0.join(PENDING_FILE);
+    let post = |b: &str| routes.handle("pending", "POST", "", b.as_bytes()).unwrap().0;
+    assert_eq!(
+        post(r#"{"career":"a/2023","team":3,"slot":"save4","stage":"born-quit","since":1700000000}"#),
+        200
+    );
+    let first: Kept = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(first.pending.since, Some(1_700_000_000));
+    assert_eq!(
+        post(r#"{"career":"a/2023","team":3,"slot":"save4","stage":"born-start","since":null}"#),
+        200
+    );
+    let second: Kept = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(
+        (second.pending.stage.as_deref(), second.pending.since),
+        (Some("born-start"), Some(1_700_000_000)),
+        "a later stage keeps the since of the first"
+    );
+    assert_eq!(
+        post(r#"{"career":null,"team":null,"slot":null,"stage":null}"#),
+        200
+    );
+    assert!(!file.exists(), "a finished flow leaves nothing to settle");
+}
+
+#[test]
+fn settling_with_no_build_says_why_and_leaves_nothing_to_settle_again() {
+    let d = Dir::new("pending-settle");
+    std::fs::create_dir_all(d.0.join("saves")).unwrap();
+    let routes = Career::at(
+        &d.0,
+        Place {
+            saves: Some(d.0.join("saves")),
+            volta: None,
+        },
+    );
+    assert!(settle_with(&routes).is_empty(), "nothing kept, nothing done");
+    let now = crate::time::now_secs();
+    let post = format!(r#"{{"career":"a/2023","team":3,"slot":"save4","stage":"born-start","since":{now}}}"#);
+    assert_eq!(
+        routes.handle("pending", "POST", "", post.as_bytes()).unwrap().0,
+        200
+    );
+    let lines = settle_with(&routes);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("could not apply") && lines[0].contains("save4"),
+        "{lines:?}"
+    );
+    assert!(!d.0.join(PENDING_FILE).exists());
+    assert!(settle_with(&routes).is_empty());
+}
+
+fn validate_fixture() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY);\
+         CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);\
+         CREATE TABLE Races (RaceID INTEGER PRIMARY KEY AUTOINCREMENT, SeasonID INTEGER NOT NULL, Day INTEGER NOT NULL, TrackID INTEGER NOT NULL);\
+         CREATE TABLE Races_Results (RaceID INTEGER NOT NULL, Pos INTEGER NOT NULL, FOREIGN KEY (RaceID) REFERENCES Races (RaceID));\
+         CREATE TABLE Races_TeamStandings (SeasonID INTEGER NOT NULL, TeamID INTEGER, Points INTEGER);\
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER NOT NULL, DeadlineType INTEGER NOT NULL, Day INTEGER NOT NULL);\
+         INSERT INTO Races_Tracks VALUES (1), (2), (3), (4);\
+         INSERT INTO Teams VALUES (1), (2);",
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn a_season_that_is_sound_gets_no_repair_and_no_note() {
+    let c = validate_fixture();
+    c.execute_batch(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2026, 46000, 1), (2026, 46014, 2), (2026, 46028, 3);\
+         INSERT INTO Races_TeamStandings VALUES (2026, 1, 0), (2026, 2, 0);\
+         INSERT INTO Seasons_Deadlines VALUES (2026, 1, 45900), (2026, 14, 46000);",
+    )
+    .unwrap();
+    assert_eq!(validate(&c, 2026).unwrap(), Vec::<String>::new());
+    assert_eq!(q(&c, "SELECT count(*) FROM Races"), 3);
+}
+
+#[test]
+fn races_on_a_track_without_data_or_on_a_day_another_race_holds_are_dropped_with_their_results_and_named() {
+    let c = validate_fixture();
+    c.execute_batch(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2026, 46000, 1), (2026, 46014, 99), (2026, 46021, 2), (2026, 46021, 3), (2026, 46035, 4);\
+         INSERT INTO Races_Results VALUES (2, 1), (4, 1), (1, 1);",
+    )
+    .unwrap();
+    let out = validate(&c, 2026).unwrap();
+    assert!(
+        out.iter().any(|l| l.starts_with("repaired:") && l.contains("99")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("repaired:") && l.contains("46021")),
+        "{out:?}"
+    );
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE SeasonID = 2026"), 3);
+    assert_eq!(q(&c, "SELECT count(*) FROM Races WHERE TrackID = 99"), 0);
+    assert_eq!(
+        q(&c, "SELECT RaceID FROM Races WHERE Day = 46021"),
+        3,
+        "the first of the doubled days stays"
+    );
+    assert_eq!(
+        q(&c, "SELECT count(*) FROM Races_Results"),
+        1,
+        "the results of the dropped races go"
+    );
+    assert_eq!(violations(&c), 0);
+}
+
+#[test]
+fn a_team_row_for_no_team_goes_and_a_long_gap_or_a_deadline_on_a_race_day_is_noted_only() {
+    let c = validate_fixture();
+    c.execute_batch(
+        "INSERT INTO Races (SeasonID, Day, TrackID) VALUES (2026, 46000, 1), (2026, 46001, 2), (2026, 46040, 3);\
+         INSERT INTO Races_TeamStandings VALUES (2026, 1, 5), (2026, 0, 5), (2026, NULL, 5), (2025, 0, 5);\
+         INSERT INTO Seasons_Deadlines VALUES (2026, 13, 46040), (2026, 14, 46040);",
+    )
+    .unwrap();
+    let out = validate(&c, 2026).unwrap();
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2026"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2025"
+        ),
+        1,
+        "other seasons are left"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("repaired:") && l.contains("Races_TeamStandings")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("note:") && l.contains("39 days pass")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|l| l.starts_with("note:") && l.contains("1 day(s) apart")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter().any(|l| l.contains("13@46040")) && !out.iter().any(|l| l.contains("14@46040")),
+        "{out:?}"
+    );
+    assert_eq!(q(&c, "SELECT count(*) FROM Races"), 3, "a note changes nothing");
 }

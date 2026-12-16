@@ -1017,6 +1017,36 @@ fn the_folder_source_takes_enabled_addons_in_order_and_leaves_out_broken_ones() 
 }
 
 #[test]
+fn a_season_with_bundled_cars_replaces_only_its_enabled_companion() {
+    let t = Tree::new("bundled-cars");
+    let season = "swofty.f1m-seasons-2022";
+    let companion = "swofty.f1m-cars-2022";
+    let other_year = "swofty.f1m-cars-2023";
+    t.addon(season, "database".into(), Value::Null);
+    t.addon(companion, "pak".into(), Value::Null);
+    t.addon(other_year, "pak".into(), Value::Null);
+    let folder = Folder::new(&t.data());
+    let ids = || folder.on().0.into_iter().map(|a| a.id).collect::<Vec<_>>();
+
+    t.enable(&[companion, season, other_year]);
+    assert_eq!(ids(), [companion, season, other_year]);
+
+    let path = t.addon(
+        season,
+        json!(["database", "pak"]),
+        json!({ "native": [records::CAREER_LOOKS] }),
+    );
+    std::fs::create_dir_all(path.join("paks")).unwrap();
+    std::fs::create_dir_all(path.join("registry")).unwrap();
+    std::fs::write(path.join("registry/cars.json"), br#"{"records":[]}"#).unwrap();
+    assert_eq!(ids(), [season, other_year]);
+    assert_eq!(folder.installed().len(), 3);
+
+    t.enable(&[companion, other_year]);
+    assert_eq!(ids(), [companion, other_year]);
+}
+
+#[test]
 fn pak_addons_keep_their_sets_under_load_order_names() {
     let t = Tree::new("paks");
     t.addon("a.ui", "ui".into(), serde_json::Value::Null);
@@ -3286,4 +3316,80 @@ fn twelve_sets_of_one_addon_keep_their_order_in_their_names_and_a_lone_pak_is_a_
     assert_eq!(names, sorted, "the order of the names is the order of the sets");
     assert_eq!(names[0], "zzzz_swofty_001_y.many_001_P.pak");
     assert_eq!(names[11], "zzzz_swofty_001_y.many_012_P.pak");
+}
+
+fn bulk_set(t: &Tree, addon: &str, set: &str, paths: &[&str]) {
+    let mut writer = swofty_formats::unreal::iostore::ContainerWriter::new(set);
+    for (i, path) in paths.iter().enumerate() {
+        writer.add_file(path, vec![i as u8 + 1; 64]).unwrap();
+    }
+    let out = t.0.join(format!("bulk-{addon}-{set}"));
+    std::fs::create_dir_all(&out).unwrap();
+    let [utoc, ucas, pak] = writer.write_set(&out, &PakWriter::new(MOUNT)).unwrap();
+    for (src, ext) in [(pak, "pak"), (utoc, "utoc"), (ucas, "ucas")] {
+        t.file(
+            &format!("data/games/f1_manager_24/addons/{addon}/paks/{set}.{ext}"),
+            &std::fs::read(src).unwrap(),
+        );
+    }
+}
+
+#[test]
+fn two_pak_addons_with_the_same_game_file_conflict_and_the_later_one_wins() {
+    let t = Tree::new("pak-overlap");
+    let livery = "F1Manager24/Content/Cars/Team/Textures/T_livery.ubulk";
+    let wheel = "F1Manager24/Content/Cars/Team/Textures/T_wheel.ubulk";
+    let other = "F1Manager24/Content/Cars/Team/Textures/T_other.ubulk";
+    for (addon, set, paths) in [
+        ("local.one", "One_P", vec![livery, wheel]),
+        ("local.two", "Two_P", vec![livery, wheel, other]),
+        ("local.three", "Three_P", vec![other]),
+    ] {
+        t.addon(addon, "pak".into(), serde_json::Value::Null);
+        bulk_set(&t, addon, set, &paths);
+    }
+    t.enable(&["local.one", "local.two", "local.three"]);
+    let built = run(&t, &FakeStock::pages(), None);
+    let paks: Vec<&Conflict> = built.conflicts.iter().filter(|c| c.registry == "pak").collect();
+    assert_eq!(paks.len(), 2, "{paks:?}");
+    assert_eq!(paks[0].addons, ["local.one", "local.two"]);
+    assert_eq!(paks[0].winner, "local.two");
+    assert_eq!(paks[0].by, Won::LoadOrder);
+    assert!(paks[0].target.starts_with("2 game file(s)"), "{}", paks[0].target);
+    assert_eq!(paks[1].addons, ["local.two", "local.three"]);
+    assert!(paks[0].lost_by("local.one") && !paks[0].lost_by("local.two"));
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("local.one and local.two both have 2 game file(s)")),
+        "{:?}",
+        built.warnings
+    );
+    t.enable(&["local.one", "local.three"]);
+    let again = run(&t, &FakeStock::pages(), None);
+    assert!(again.conflicts.iter().all(|c| c.registry != "pak"));
+}
+
+#[test]
+fn two_pak_addons_with_one_container_id_are_warned_about() {
+    let t = Tree::new("pak-same-container");
+    for (addon, path) in [
+        ("local.one", "F1Manager24/Content/A/T_a.ubulk"),
+        ("local.two", "F1Manager24/Content/B/T_b.ubulk"),
+    ] {
+        t.addon(addon, "pak".into(), serde_json::Value::Null);
+        bulk_set(&t, addon, "Same_P", &[path]);
+    }
+    t.enable(&["local.one", "local.two"]);
+    let built = run(&t, &FakeStock::pages(), None);
+    assert!(built.conflicts.iter().all(|c| c.registry != "pak"));
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.contains("local.one and local.two have a container with the same id")),
+        "{:?}",
+        built.warnings
+    );
 }

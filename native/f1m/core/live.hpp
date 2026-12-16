@@ -21,6 +21,7 @@
 #include "race.hpp"
 #include "sites.hpp"
 #include "state.hpp"
+#include "guard.hpp"
 #include "status.hpp"
 
 // The core's side of the running game: it puts in the hooks of every capability that is ok (a hook that does not go
@@ -66,6 +67,16 @@ public:
     bool on_ai_team_filter(int64_t team);
     // The track id the AI strategist's setup sees for the sim's `id`: the slot's base track for an own-id slot, else 0.
     uint8_t on_ai_setup_track(uint8_t id);
+    // career.guard: the team row getter found no row for `team` (`row` is the caller's storage for it) / found one.
+    void on_team_row_missing(uintptr_t row, int64_t team);
+    void on_team_row_found(uintptr_t row);
+    // Whether GetTeamData skips building its FTeamData from `row`, which the getter found no team for.
+    bool on_team_data_build(uintptr_t row);
+    const TeamGuard &team_guard() const { return team_guard_; }
+    // track.guard: the circuit-info builder's load found no TrackDataMap entry and the guard gave it a stand-in. May run
+    // on any thread, inside the exception handler.
+    void on_track_guard(uintptr_t site);
+    uint32_t track_guard_repairs() const { return guard_repairs_.load(); }
     void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 
     // game.state: a fresh read on the game thread, with the day; and the engine tick's last read, from any thread.
@@ -160,6 +171,7 @@ private:
     std::mutex m_;
     std::vector<std::pair<int64_t, int64_t>> track_bases_;
     std::set<uint8_t> track_base_logged_;
+    std::atomic<uint32_t> guard_repairs_{0};
     std::map<uint8_t, Controller> controllers_, applied_;
     TimeScaleFilter pause_;
 
@@ -187,6 +199,7 @@ private:
     } advance_;
     std::unique_ptr<Looks> looks_;
     std::set<int64_t> humans_, humans_applied_;
+    TeamGuard team_guard_;
     bool list_built_ = false;
 
     bool state_on_ = false;

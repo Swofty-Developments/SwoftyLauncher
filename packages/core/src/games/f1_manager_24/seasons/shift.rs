@@ -78,6 +78,7 @@ pub struct Done {
     pub delta: i64,
     pub day: i64,
     pub races: i64,
+    pub repairs: Vec<String>,
 }
 
 fn sql(e: rusqlite::Error) -> Error {
@@ -270,14 +271,16 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
     let w1 = dates::week_1_monday(year);
     let before = fk_violations(conn)?.0;
     conn.execute_batch("BEGIN IMMEDIATE").map_err(sql)?;
-    let result = body(conn, base, year, delta, yd, w1, created);
-    match result {
-        Ok(()) => conn.execute_batch("COMMIT").map_err(sql)?,
+    let repairs = match body(conn, base, year, delta, yd, w1, created) {
+        Ok(repairs) => {
+            conn.execute_batch("COMMIT").map_err(sql)?;
+            repairs
+        }
         Err(e) => {
             conn.execute_batch("ROLLBACK").ok();
             return Err(e);
         }
-    }
+    };
     let ok: String = conn
         .query_row("PRAGMA main.integrity_check", [], |r| r.get(0))
         .map_err(sql)?;
@@ -317,6 +320,7 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
             conn,
             &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}"),
         )?,
+        repairs,
     })
 }
 
@@ -357,7 +361,15 @@ pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
     .map_err(sql)
 }
 
-fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, created: &str) -> Result<()> {
+fn body(
+    conn: &Connection,
+    base: i64,
+    year: i64,
+    delta: i64,
+    yd: i64,
+    w1: i64,
+    created: &str,
+) -> Result<Vec<String>> {
     chassis(conn)?;
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
@@ -408,9 +420,10 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
          INSERT INTO Staff_PerformanceStats_StartOfMonth (StaffID, StatID, Val) SELECT StaffID, StatID, Val FROM Staff_PerformanceStats;"
     ))
     .map_err(sql)?;
-    drop_orphans(conn, "Seasons", "SeasonID")?;
     deadlines(conn, year, delta, yd)?;
     testing_deadlines(conn, year, w1)?;
+    drop_orphans(conn, "Seasons", "SeasonID")?;
+    let repairs = validate(conn, year)?;
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
          INSERT INTO {MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER} WHERE Key <> 'created';"
@@ -423,7 +436,109 @@ fn body(conn: &Connection, base: i64, year: i64, delta: i64, yd: i64, w1: i64, c
     .map_err(sql)?;
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
-    Ok(())
+    Ok(repairs)
+}
+
+const TEAM_ROWS: &[&str] = &["Races_TeamStandings", "Teams_AI_Records", "Finance_TeamBudget"];
+const MONTH_START: i64 = 14;
+const TIGHT_DAYS: i64 = 3;
+const LONG_GAP_DAYS: i64 = 28;
+
+pub(super) fn validate(conn: &Connection, year: i64) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    let unknown = format!("SeasonID = {year} AND TrackID NOT IN (SELECT TrackID FROM main.Races_Tracks)");
+    let tracks = names(
+        conn,
+        &format!("SELECT DISTINCT CAST(TrackID AS TEXT) FROM main.Races WHERE {unknown}"),
+    )?;
+    if !tracks.is_empty() {
+        delete_races(conn, &unknown)?;
+        out.push(format!(
+            "repaired: dropped the races on the tracks {} the game has no data for",
+            tracks.join(", ")
+        ));
+    }
+    let doubled = names(
+        conn,
+        &format!(
+            "SELECT CAST(Day AS TEXT) FROM main.Races WHERE SeasonID = {year} GROUP BY Day HAVING count(*) > 1 ORDER BY Day"
+        ),
+    )?;
+    if !doubled.is_empty() {
+        delete_races(
+            conn,
+            &format!(
+                "SeasonID = {year} AND RaceID NOT IN (SELECT MIN(RaceID) FROM main.Races WHERE SeasonID = {year} GROUP BY Day)"
+            ),
+        )?;
+        out.push(format!(
+            "repaired: kept one race of the days {} that held more than one",
+            doubled.join(", ")
+        ));
+    }
+    for table in TEAM_ROWS {
+        if !exists(conn, "main", table)?
+            || !columns(conn, "main", table)?.iter().any(|c| c.0 == "TeamID")
+            || !columns(conn, "main", table)?.iter().any(|c| c.0 == "SeasonID")
+        {
+            continue;
+        }
+        let gone = conn
+            .execute(
+                &format!(
+                    "DELETE FROM main.{t} WHERE SeasonID = {year} AND (TeamID IS NULL OR TeamID NOT IN (SELECT TeamID FROM main.Teams))",
+                    t = quote(table)
+                ),
+                [],
+            )
+            .map_err(sql)?;
+        if gone > 0 {
+            out.push(format!(
+                "repaired: dropped {gone} {table} row(s) of a team the career has not got"
+            ));
+        }
+    }
+    let days: Vec<i64> = conn
+        .prepare(&format!(
+            "SELECT Day FROM main.Races WHERE SeasonID = {year} ORDER BY Day"
+        ))
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    for pair in days.windows(2) {
+        let apart = pair[1] - pair[0];
+        if apart < TIGHT_DAYS {
+            out.push(format!(
+                "note: the races on days {} and {} are {apart} day(s) apart",
+                pair[0], pair[1]
+            ));
+        } else if apart > LONG_GAP_DAYS {
+            out.push(format!(
+                "note: {apart} days pass between the races on days {} and {}",
+                pair[0], pair[1]
+            ));
+        }
+    }
+    let clashes = names(
+        conn,
+        &format!(
+            "SELECT CAST(d.DeadlineType AS TEXT) || '@' || CAST(d.Day AS TEXT) FROM main.Seasons_Deadlines d \
+             JOIN main.Races r ON r.SeasonID = d.SeasonID AND r.Day = d.Day \
+             WHERE d.SeasonID = {year} AND d.DeadlineType <> {MONTH_START} ORDER BY d.Day LIMIT 8"
+        ),
+    )?;
+    if !clashes.is_empty() {
+        out.push(format!(
+            "note: deadlines (type@day) on a race day: {}",
+            clashes.join(", ")
+        ));
+    }
+    Ok(out)
+}
+
+fn delete_races(conn: &Connection, cond: &str) -> Result<()> {
+    delete_race_children(conn, cond)?;
+    conn.execute_batch(&format!("DELETE FROM main.Races WHERE {cond}"))
+        .map_err(sql)
 }
 
 pub(super) fn drop_orphans(conn: &Connection, parent: &str, key: &str) -> Result<()> {
@@ -600,6 +715,10 @@ fn expertise(conn: &Connection) -> Result<()> {
 }
 
 fn drop_race_children(conn: &Connection, first: i64) -> Result<()> {
+    delete_race_children(conn, &format!("SeasonID >= {first}"))
+}
+
+fn delete_race_children(conn: &Connection, cond: &str) -> Result<()> {
     let mut links: Vec<(String, String)> = Vec::new();
     for table in tables(conn, "main")? {
         let found: Vec<(String, String)> = conn
@@ -623,7 +742,7 @@ fn drop_race_children(conn: &Connection, first: i64) -> Result<()> {
     }
     for (table, column) in links {
         conn.execute_batch(&format!(
-            "DELETE FROM main.{} WHERE {} IN (SELECT RaceID FROM main.Races WHERE SeasonID >= {first})",
+            "DELETE FROM main.{} WHERE {} IN (SELECT RaceID FROM main.Races WHERE {cond})",
             quote(&table),
             quote(&column)
         ))

@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <climits>
+#include <cstdio>
 #include <cstring>
 
 #include <swofty/json.hpp>
 
 #include "career.hpp"
+#include "crash.hpp"
 #include "queue.hpp"
 #include "ue.hpp"
 #include "ws.hpp"
@@ -27,6 +29,8 @@ constexpr int64_t STATE_POLL_MS = 500;
 // race.pose at most 30 times a second.
 constexpr int64_t POSE_INTERVAL_MS = 33;
 constexpr int64_t SAVE_TIMEOUT_MS = 60000, LOAD_TIMEOUT_MS = 180000, SLOT_POLL_MS = 250;
+
+constexpr uint32_t TRACK_GUARD_LOGGED = 4;
 
 int64_t now_ms()
 {
@@ -57,6 +61,9 @@ const std::vector<Need> &needs()
         {Hook::can_advance_day, "career.flow.can_advance_day", {"career.flow"}},
         {Hook::ai_team_filter, "career.humans.ai_team_filter_site", {"career.humans"}},
         {Hook::ai_setup, "race.ai_setup", {"track.ai_base"}},
+        {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
+        {Hook::team_row_copy, "career.guard.team_row_copy", {"career.guard"}},
+        {Hook::track_guard, "track.guard.circuit_info", {"track.guard"}},
     };
     return list;
 }
@@ -94,6 +101,12 @@ const char *hook_name(Hook h)
         return "BuildAITeamList's filter";
     case Hook::ai_setup:
         return "RaceAIStrategist::Setup";
+    case Hook::team_data_build:
+        return "GetTeamData's team data build";
+    case Hook::team_row_copy:
+        return "the team row getter's copy";
+    case Hook::track_guard:
+        return "the circuit info builder's TrackDataMap load";
     }
     return "?";
 }
@@ -106,14 +119,15 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     table_ = &table;
     emit_ = std::move(emit);
     log_ = log;
+    team_guard_.set_log(log);
     build_ = std::move(build);
     bool tick = false;
     for (const auto &n : needs()) {
         std::vector<std::string> caps;
         for (const auto &[name, s] : table.all())
-            if (n.caps.empty() ? !loader_applied(name) : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) {
-                                                             return name == c;
-                                                         }) != n.caps.end())
+            if (n.caps.empty() ? !standalone(name) : std::find_if(n.caps.begin(), n.caps.end(), [&](const char *c) {
+                                                         return name == c;
+                                                     }) != n.caps.end())
                 caps.push_back(name);
         bool wanted = false;
         for (const auto &c : caps)
@@ -128,7 +142,8 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
             why = n.row;
         else if (n.hook == Hook::ai_team_filter && it->second.address != row("career.humans.ai_team_filter"))
             why = "the lea does not load career.humans.ai_team_filter";
-        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter)
+        else if (n.hook == Hook::controller_for || n.hook == Hook::ai_team_filter || n.hook == Hook::team_data_build ||
+                 n.hook == Hook::team_row_copy)
             why = p_->hook(n.hook, it->second.site, it->second.address, it->second.thunk);
         else
             why = p_->hook(n.hook, it->second.address, 0, it->second.thunk);
@@ -231,6 +246,8 @@ void Live::on_engine_tick()
     if (state_on_)
         poll_state();
     poll_slot();
+    if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
+        looks_->tick(now_ms());
     bool on;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -308,6 +325,7 @@ bool Live::on_advance_pressed(uintptr_t view)
 
 void Live::on_day_end(int32_t day, uintptr_t manager)
 {
+    crash::note_day(day);
     last_day_ = day;
     if (manager)
         ai_manager_ = manager;
@@ -417,6 +435,18 @@ Status Live::gate_release(bool disarm, std::string_view why, Done done)
     });
 }
 
+void Live::on_track_guard(uintptr_t site)
+{
+    uint32_t n = ++guard_repairs_;
+    if (n > TRACK_GUARD_LOGGED || !log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(site));
+    log_("track.guard: the circuit info builder at " + std::string(at) +
+         " found no TrackDataMap entry for a track of the calendar; a default entry stands in" +
+         (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+}
+
 void Live::set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases)
 {
     std::lock_guard<std::mutex> lock(m_);
@@ -456,6 +486,12 @@ bool Live::on_ai_team_filter(int64_t team)
     humans_applied_.insert(team);
     return false;
 }
+
+void Live::on_team_row_missing(uintptr_t row, int64_t team) { team_guard_.missing(row, team); }
+
+void Live::on_team_row_found(uintptr_t row) { team_guard_.found(row); }
+
+bool Live::on_team_data_build(uintptr_t row) { return team_guard_.skip_build(row); }
 
 uintptr_t Live::row(const char *id) const
 {
@@ -1076,9 +1112,16 @@ Status Live::start_advance(std::optional<int64_t> target_day, Done done)
 
 Looks *Live::looks()
 {
-    if (!looks_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool") && resolved("ue.process_event"))
+    if (!looks_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool") && resolved("ue.process_event")) {
         looks_ =
             std::make_unique<Looks>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"));
+        looks_->on_session([this] { return session_running(); });
+        looks_->on_career([this] { return event_manager() != 0; });
+        looks_->on_log([this](const std::string &line) {
+            if (log_)
+                log_(line);
+        });
+    }
     return looks_.get();
 }
 

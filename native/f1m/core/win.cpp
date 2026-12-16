@@ -16,32 +16,39 @@
 #include "../common/boot.h"
 #include "conflicts.hpp"
 #include "core.hpp"
+#include "crash.hpp"
+#include "guard.hpp"
+#include "guard_veh.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "paths.hpp"
 
 namespace {
 
+template <class F> bool guarded(F body)
+{
+    uint32_t thread = GetCurrentThreadId();
+    f1m::crash::guard_enter(thread);
+    bool ok = true;
+    __try {
+        body();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    f1m::crash::guard_exit(thread);
+    return ok;
+}
+
 bool guarded_copy(void *to, const void *from, size_t n)
 {
-    __try {
-        std::memcpy(to, from, n);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { std::memcpy(to, from, n); });
 }
 
 using GameFn = uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 
 bool guarded_call(GameFn fn, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a, b, c, d);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a, b, c, d); });
 }
 
 using GameFloatFn = uintptr_t (*)(uintptr_t, float);
@@ -50,51 +57,34 @@ using Game6Fn = uintptr_t (*)(uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintpt
 
 bool guarded_call_float3(GameFloat3Fn fn, uintptr_t a, uintptr_t b, float x, uintptr_t d, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a, b, x, d);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a, b, x, d); });
 }
 
 bool guarded_call6(Game6Fn fn, const uintptr_t *a, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a[0], a[1], a[2], a[3], a[4], a[5]);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a[0], a[1], a[2], a[3], a[4], a[5]); });
 }
 
 bool guarded_call_float(GameFloatFn fn, uintptr_t a, float x, uintptr_t *ret)
 {
-    __try {
-        *ret = fn(a, x);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    return guarded([&] { *ret = fn(a, x); });
 }
 
 bool guarded_try_lock(LPCRITICAL_SECTION cs)
 {
-    __try {
-        return TryEnterCriticalSection(cs) != 0;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
+    bool got = false;
+    return guarded([&] { got = TryEnterCriticalSection(cs) != 0; }) && got;
 }
 
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
     g_can_advance, g_stage, g_ai_setup;
 std::vector<safetyhook::Allocation> g_relays;
-uintptr_t g_controller_leaf = 0, g_team_filter = 0;
+uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0;
 
 uintptr_t engine_tick(void *engine, float delta, bool idle)
 {
     auto r = g_engine_tick.call<uintptr_t>(engine, delta, idle);
+    f1m::crash::note_tick();
     f1m::live().on_engine_tick();
     return r;
 }
@@ -175,6 +165,31 @@ uintptr_t ai_team_filter(void *captures, int64_t *team)
     if (guarded_copy(&id, team, sizeof id) && !f1m::live().on_ai_team_filter(id))
         return 0;
     return reinterpret_cast<uintptr_t (*)(void *, int64_t *)>(g_team_filter)(captures, team);
+}
+
+// The team row getter's copy of its optional row to the caller. The optional's set flag follows the row; a row the
+// cache query did not set is stack garbage, which the game's copy would read, so the caller gets a zeroed row instead.
+uintptr_t team_row_copy(void *to, const void *from)
+{
+    uint8_t set = 1;
+    if (guarded_copy(&set, static_cast<const uint8_t *>(from) + f1m::TEAM_ROW_SET, 1) && !set) {
+        int64_t team = 0;
+        guarded_copy(&team, static_cast<const uint8_t *>(from) - f1m::TEAM_ID_BEFORE_ROW, sizeof team);
+        std::memset(to, 0, f1m::TEAM_ROW_SIZE);
+        f1m::live().on_team_row_missing(reinterpret_cast<uintptr_t>(to), team);
+        return reinterpret_cast<uintptr_t>(to);
+    }
+    f1m::live().on_team_row_found(reinterpret_cast<uintptr_t>(to));
+    return reinterpret_cast<uintptr_t (*)(void *, const void *)>(g_team_copy)(to, from);
+}
+
+// GetTeamData's fill of the FTeamData (the out) from the team row and the season; skipped for a row the getter found no
+// team for, which leaves the FTeamData the game default-constructed just before.
+uintptr_t team_data_build(void *dbm, void *season, void *row, void *out)
+{
+    if (f1m::live().on_team_data_build(reinterpret_cast<uintptr_t>(row)))
+        return 0;
+    return reinterpret_cast<uintptr_t (*)(void *, void *, void *, void *)>(g_team_build)(dbm, season, row, out);
 }
 
 uint8_t controller_for(uint8_t car, bool is_player_team)
@@ -316,8 +331,16 @@ public:
         case f1m::Hook::ai_team_filter:
             g_team_filter = target;
             return redirect(at, 3, 7, reinterpret_cast<void *>(&ai_team_filter));
+        case f1m::Hook::team_data_build:
+            g_team_build = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&team_data_build));
+        case f1m::Hook::team_row_copy:
+            g_team_copy = target;
+            return redirect(at, 1, 5, reinterpret_cast<void *>(&team_row_copy));
         case f1m::Hook::ai_setup:
             return inline_hook(g_ai_setup, at, reinterpret_cast<void *>(&ai_setup));
+        case f1m::Hook::track_guard:
+            return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_track_guard(site); });
         }
         return "unknown hook";
     }
@@ -358,19 +381,27 @@ using PluginUnload = void (*)();
 
 int guarded_load(PluginLoad load, const SwoftyF1mHost *host, DWORD *fault)
 {
+    uint32_t thread = GetCurrentThreadId();
+    f1m::crash::guard_enter(thread);
+    int rc = -1;
     __try {
-        return load(host);
+        rc = load(host);
     } __except (*fault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
-        return -1;
+        rc = -1;
     }
+    f1m::crash::guard_exit(thread);
+    return rc;
 }
 
 void guarded_unload(PluginUnload unload, DWORD *fault)
 {
+    uint32_t thread = GetCurrentThreadId();
+    f1m::crash::guard_enter(thread);
     __try {
         unload();
     } __except (*fault = GetExceptionCode(), EXCEPTION_EXECUTE_HANDLER) {
     }
+    f1m::crash::guard_exit(thread);
 }
 
 } // namespace
@@ -403,7 +434,19 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
     for (int32_t i = 0; boot->track_slot_list && i < boot->track_slot_count; i++)
         env.track_slot_list.push_back(
             {boot->track_slot_list[i].name ? boot->track_slot_list[i].name : "", boot->track_slot_list[i].id});
-    return f1m::core().start(env);
+    int started = f1m::core().start(env);
+    if (!env.saved_dir.empty()) {
+        auto dir = env.saved_dir / L"Swofty";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        auto file = (dir / L"crash-context.log").wstring();
+        auto previous = (dir / L"crash-context.1.log").wstring();
+        if (f1m::crash::install(file.c_str(), previous.c_str()))
+            f1m::log().line("crash context: on (%s)", f1m::utf8(dir / L"crash-context.log").c_str());
+        else
+            f1m::log().line("crash context: off (the file or the exception filter did not go in)");
+    }
+    return started;
 }
 
 SWOFTY_F1M_EXPORT int SwoftyF1mCoreLoadPlugin(const wchar_t *path)

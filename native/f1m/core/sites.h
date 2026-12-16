@@ -54,6 +54,7 @@ static const SwoftyF1mSectionMap SWOFTY_F1M_B0_SECTIONS[] = {
 };
 static const SwoftyF1mRowOverride SWOFTY_F1M_B0_OVERRIDES[] = {
     {{"track.slots.enum_params", "data", NULL, NULL, 0, 0, 0, 0, "10 42 F0 41 01 00 00 00 00 00 00 00 00 00 00 00", 0}, 122669752u},
+    {{"track.guard.circuit_info", "mid", ".udata", "0F B6 9F 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C3", 0, 0, 0, 0, "0F B6 9F 10 01 00 00", 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"game.db.get_day", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
@@ -115,54 +116,29 @@ static const SwoftyF1mSectionMap SWOFTY_F1M_B1_SECTIONS[] = {
 };
 static const SwoftyF1mRowOverride SWOFTY_F1M_B1_OVERRIDES[] = {
     {{"track.slots.enum_params", "data", NULL, NULL, 0, 0, 0, 0, "80 92 F0 41 01 00 00 00 00 00 00 00 00 00 00 00", 0}, 122855624u},
+    {{"career.db.current_season", "func_start", ".udata", "E9 ?? ?? ?? ?? 0B 2F 80 EE C5 83 E9 A8", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.engine.set_choice_for_season", "func_start", ".udata", "E9 ?? ?? ?? ?? D0 E9 F7 56 53 00 0F 87", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.export", "func_start", ".udata", "E9 ?? ?? ?? ?? 09 3B C1 BB AC D9 EB 31", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.flow.advance_days", "func_start", ".udata", "E9 ?? ?? ?? ?? AA AE 17 CC A4 7E 0F 84", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.flow.close_fanfare", "func_start", ".udata", "E9 ?? ?? ?? ?? 0F 8D 9A 89 CA 00 0A B2", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.flow.mail_registrar", "func_start", ".udata", "E9 ?? ?? ?? ?? A8 E9 46 CA 26 01 51 7A", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.gui.fanfares_class", "func_start", ".udata", "E9 ?? ?? ?? ?? 5E 1A E9 57 60 25 01 CC", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.gui.mail_class", "func_start", ".udata", "E9 ?? ?? ?? ?? 2E 57 E9 29 FD 7D 00 0F", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.humans.ai_teams_dayend", "func_start", ".udata", "E9 ?? ?? ?? ?? 0C E9 26 6F 52 FE 13 0F", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"game.db.get_day", "func_start", ".udata", "E9 ?? ?? ?? ?? 9A 26 73 E9 B8 22 A1 00", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.comms_registrar", "func_start", ".udata", "E9 ?? ?? ?? ?? 3E EB CC 97 DF E9 8A B1", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.ers", "func_start", ".udata", "E9 ?? ?? ?? ?? E9 75 F0 A6 FE 83 E9 D6", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.lift_coast", "func_start", ".udata", "E9 ?? ?? ?? ?? CC E3 17 0F 87 28 BA 06", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.pace", "func_start", ".udata", "E9 ?? ?? ?? ?? 7C 36 E9 34 F6 7F 00 CC", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.pit_call_in", "func_start", ".udata", "48 8B 49 40 E9 ?? ?? ?? ?? CC CC CC CC CC CC CC E9 ?? ?? ?? ?? A1 89", 0, 0, 0, 0, NULL, 0}, 0u},
+    {{"race.cmd.pit_release", "func_start", ".udata", "E9 ?? ?? ?? ?? A1 89 13 9C E9 B6 7D 19", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.pit_request", "func_start", ".udata", "E9 ?? ?? ?? ?? F0 E9 36 CF 61 FD 35 21", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.setup_submit", "func_start", ".udata", "E9 ?? ?? ?? ?? 06 88 56 95 75 5A 73 0D", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.cmd.tyre_select", "func_start", ".udata", "E9 ?? ?? ?? ?? 4A CC E3 E9 68 0D 99 01", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.time_scale_pop", "func_start", ".udata", "E9 ?? ?? ?? ?? 39 BA 9A E9 C8 59 12 FE", 0, 0, 0, 0, NULL, 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
-    {"career.export", "no match in .rsrc"},
-    {"race.cmd.pit_release", "no match in .rsrc"},
-    {"race.cmd.pit_request", "no match in .rsrc"},
-    {"race.cmd.pit_call_in", "no match in .rsrc"},
-    {"race.cmd.pace", "no match in .rsrc"},
-    {"race.cmd.ers", "no match in .rsrc"},
-    {"race.cmd.lift_coast", "no match in .rsrc"},
-    {"race.cmd.setup_submit", "no match in .rsrc"},
-    {"race.cmd.tyre_select", "no match in .rsrc"},
-    {"race.time_scale_pop", "no match in .rsrc"},
-    {"career.humans.ai_teams_dayend", "no match in .rsrc"},
-    {"career.flow.advance_days", "no match in .rsrc"},
-    {"career.flow.close_fanfare", "no match in .rsrc"},
-    {"career.engine.set_choice_for_season", "no match in .rsrc"},
-    {"career.db.current_season", "no match in .rsrc"},
-    {"career.gui.fanfares_class", "no match in .rsrc"},
-    {"career.gui.mail_class", "no match in .rsrc"},
-    {"career.flow.mail_registrar", "no match in .rsrc"},
-    {"race.cmd.comms_registrar", "no match in .rsrc"},
-    {"race.manager_tick", "race offsets are not verified on this build"},
-    {"race.sim_step", "race offsets are not verified on this build"},
-    {"game.db.get_day", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.db.owner_thread", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.player.cache", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.player.row", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.weekend.stage_getter", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.weekend.stages", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.sim.session_state", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"game.save.lock", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"race.read.get_car_data", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"race.read.car_actor_array", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"race.read.car_actor_update", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"race.read.car_actor_tick", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.save_event", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.get_game_instance", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.handler_class", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.get_subsystem", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.save", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.save_body", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.load_event", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.load_event_race", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.load_params", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.start_game", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.name_autosave", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"career.slots.name_save_prefix", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
-    {"race.gate.stage_proceed", "not ported to this Epic build: the row came with the multiplayer capabilities after its port"},
+    {NULL, NULL},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B2_SECTIONS[] = {
@@ -176,8 +152,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 1, SWOFTY_F1M_B0_MISSES, 51},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 1, SWOFTY_F1M_B1_MISSES, 46},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 51},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 0},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0},
 };
 
@@ -305,6 +281,9 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.slots.name_autosave", "data", ".udata", "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 83 C4 28 E9 ?? ?? ?? ?? CC CC CC CC CC CC CC CC CC 48 83 EC 28 48 8D 05", 1, 0, 7, 3, NULL, 0},
     {"career.slots.name_save_prefix", "data", ".udata", "48 8B 57 08 E8 ?? ?? ?? ?? 41 B8 01 00 00 00 48 8D 15", 1, 15, 7, 18, NULL, 0},
     {"race.gate.stage_proceed", "func_start", ".xtext", "40 53 48 83 EC 20 80 B9 F2 00 00 00 00 48 89 CB", 0, 0, 0, 0, NULL, 0},
+    {"track.guard.circuit_info", "mid", ".udata", "41 0F B6 BD 10 01 00 00 E8 ?? ?? ?? ?? 44 8B C7", 0, 0, 0, 0, "41 0F B6 BD 10 01 00 00", 0},
+    {"career.guard.team_row_copy", "func_start", ".xtext", "48 8D 55 A0 48 89 D9 E8 ?? ?? ?? ??", 2, 7, 5, 0, NULL, 0},
+    {"career.guard.team_data_build", "func_start", ".xtext", "4C 8D 8C 24 A0 00 00 00 48 89 D9 4C 8D 44 24 20 48 8D 94 24 90 02 00 00 E8 ?? ?? ?? ??", 2, 24, 5, 0, NULL, 0},
     {"career.import_reload", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.puppet.writes", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -326,6 +305,8 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"race.puppet", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update"},
     {"track.slots", "-", "track.slots.enum_params"},
     {"track.ai_base", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.ai_setup"},
+    {"career.guard", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.guard.team_data_build,career.guard.team_row_copy"},
+    {"track.guard", "-", "track.guard.circuit_info"},
 };
 
 static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {

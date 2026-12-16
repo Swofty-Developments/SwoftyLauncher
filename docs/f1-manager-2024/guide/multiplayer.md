@@ -7,13 +7,15 @@ description: A Multiplayer Career is one F1 Manager 2024 career that up to ten p
 
 A Multiplayer Career needs the Multiplayer Access role on the Swofty Developments Discord.
 
+It works with F1 Manager 2024 1.11.0 from Steam or the Epic Games Store, and players on either store can share a room.
+
 Up to ten players share one career, each managing one Formula 1 team. Everyone plays in their own game, live, and the room page on the launcher's **Multiplayer** page shows where the career is and who it waits for.
 
 ## Host a room
 
 **Create room** opens **New multiplayer career**: career type, team, manager name, first-time guidance, AI and development difficulty, room name, and **Private** (invite code) or **Public** (listed for every player). The game must be closed to create or join a room: the launcher starts F1 Manager 2024 to make the career.
 
-The room gets an invite code to share. Your own saves are never used for it.
+Once the career is made, the launcher closes the game and starts it again for the room, so your game plays the room live. The room gets an invite code to share. Your own saves are never used for it.
 
 ## Join a room
 
@@ -26,7 +28,8 @@ The launcher then starts the game. The room's career goes into a free save slot,
 ## Playing live
 
 - Keep your game open. The room plays in it.
-- Each day waits for every player. Press **Continue** in the game when you are done. The page and the game show who the day waits for.
+- Each day waits for every player, the host included. Press **Continue** in the game when you are done. The page and the top of the game screen show who the day waits for; the host's **Continue** moves everyone to the next day once the others are ready.
+- If the host's game isn't playing the room live yet, the page and the game say so, and your **Continue** waits until it does.
 - Race weekends run the same way: each player calls their own cars in their own game. A session starts when every player is ready. If it waits for someone, the page says who, and counts down.
 - Before the room starts, every player's game is checked: the game build, the std-native core and the six live capabilities. The host can't start until every check passes, and the page names each player and what is missing.
 - If a player's game loses a capability during play, the room pauses for everyone and names the player and the capability. It resumes when that game passes again.

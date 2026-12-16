@@ -43,6 +43,8 @@ pub struct Started {
     pub day: i64,
     pub races: i64,
     pub backup: PathBuf,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub repairs: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -95,6 +97,7 @@ pub fn already(path: &Path, career_ids: &[&str]) -> Option<Started> {
         day: save.meta()?.day,
         races: races_in_season(&db, RACES_IN_SEASON).ok()?,
         backup: backup_path(path),
+        repairs: Vec::new(),
     })
 }
 
@@ -179,6 +182,7 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         day: done.day,
         races: done.races,
         backup,
+        repairs: done.repairs,
     })
 }
 

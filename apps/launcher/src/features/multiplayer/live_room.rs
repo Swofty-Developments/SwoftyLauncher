@@ -2,7 +2,7 @@
 //! the host's controls, the entry points for deals and Race Control, and the room's log. The games play the room; the
 //! page shows where it is and who it waits for.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -15,10 +15,14 @@ use swofty_i18n::{tr, trf};
 use super::manager::{SEATS, Work, ago};
 use super::manager_page::hint;
 use super::manager_shown::team_colour;
+use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, SeatCard, fit_columns, rail_card, rail_note, team_mark};
+
+/// How long the launcher waits to send its live-ready check again after it didn't reach the room.
+const REPORT_RETRY: Duration = Duration::from_secs(15);
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -156,6 +160,19 @@ impl Shell {
             )
             .child(v_flex().p(px(18.)).gap(px(14.)).child(head).children(stop));
         if let Some(g) = page {
+            if let Some(why) = g.not_live.as_ref().or(g.blocked.as_ref()) {
+                let text = match room.host {
+                    true => trf!(
+                        "Your game isn't playing the room live yet ({why}). Close the game and press Play here.",
+                        why = why
+                    ),
+                    false => trf!(
+                        "Waiting for the host's game to play the room live ({why}). Continue in your game waits until it does.",
+                        why = why
+                    ),
+                };
+                card = card.child(Callout::warning(text).icon(IconName::TriangleAlert));
+            }
             if let Some(paused) = g.paused.as_ref() {
                 let member = paused.member.clone();
                 let skip = room.host.then(|| {
@@ -182,9 +199,17 @@ impl Shell {
             if let Some(day) = g.day.as_ref().filter(|d| !d.waiting_for.is_empty()) {
                 let me_waited = day.waiting_for.contains(&g.me);
                 let names_line = g.names(&day.waiting_for).join(", ");
-                let text = match me_waited {
-                    true => tr("The day waits for you: press Continue in the game.").to_owned(),
-                    false => trf!("The day waits for {names}", names = names_line),
+                let host_waited = g
+                    .members
+                    .iter()
+                    .any(|m| m.host && m.id != g.me && day.waiting_for.contains(&m.id));
+                let text = match (me_waited, host_waited) {
+                    (true, _) => tr("The day waits for you: press Continue in the game.").to_owned(),
+                    (false, true) => trf!(
+                        "The day waits for {names}. The host's Continue moves everyone to the next day.",
+                        names = names_line
+                    ),
+                    (false, false) => trf!("The day waits for {names}", names = names_line),
                 };
                 let advance = (room.host && day.can_advance_without).then(|| {
                     let ids = day.waiting_for.clone();
@@ -529,10 +554,19 @@ impl Shell {
             return;
         };
         self.manager.reported = Some(report.clone());
-        cx.background_executor()
-            .spawn(async move {
-                let _ = ask.with(|here| client.live_report(here, &report));
-            })
-            .detach();
+        cx.spawn(async move |this, cx| {
+            let sent = cx
+                .background_executor()
+                .spawn(async move { ask.with(|here| client.live_report(here, &report)) })
+                .await;
+            if let Err(e) = sent {
+                note(&format!(
+                    "play: F1 Manager 2024: multiplayer: the live-ready check didn't reach the room: {e}"
+                ));
+                cx.background_executor().timer(REPORT_RETRY).await;
+                this.update(cx, |this, _| this.manager.reported = None).ok();
+            }
+        })
+        .detach();
     }
 }

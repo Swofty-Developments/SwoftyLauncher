@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard } = addon();
+const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine } = addon();
 
 test("only the Escape key counts as Escape in the chat field", () => {
     assert.equal(isEscape({ keyCode: 27 }), true);
@@ -85,4 +85,14 @@ test("Escape in the field is refused while it has the focus, and the hold covers
     assert.equal(g.blocks(true, false), true);
     t += 1000;
     assert.equal(g.blocks(true, false), false);
+});
+
+test("a room that isn't live yet says who it waits for and why", () => {
+    const members = [{ id: "h", host: true }, { id: "m", host: false }];
+    const why = "the host's game hasn't started the room's live session yet";
+    const member = notLiveLine({ me: "m", members, not_live: why });
+    assert.match(member, /^Waiting for the host's game to play the room live \(the host's game hasn't started/);
+    assert.match(member, /Continue waits/);
+    const host = notLiveLine({ me: "h", members, not_live: "the room has no key yet" });
+    assert.equal(host, "Your game isn't playing the room live yet (the room has no key yet). Close the game and press Play on the room page.");
 });

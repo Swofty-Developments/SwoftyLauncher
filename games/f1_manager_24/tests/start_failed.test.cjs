@@ -32,6 +32,11 @@ function load(opts) {
         request: (method, url, body) => {
             const route = url.split("?")[0].replace(/^.*\//, "");
             requests.push({ method, route, body: body ? JSON.parse(body) : null });
+            if (route === "pending" && method === "POST" && opts && opts.pendingPosts && opts.pendingPosts.length) {
+                const status = opts.pendingPosts.shift();
+                if (status !== 200)
+                    return Promise.resolve({ status, json: null });
+            }
             if (route === "pending" && method === "POST") {
                 pending = JSON.parse(body);
                 return Promise.resolve({ status: 200, json: pending });
@@ -113,6 +118,28 @@ test("a failed removal throws and leaves the saved stage so the player can still
     await assert.rejects(t.career.runStart(type, { team: 3, slot: "save1", from: 1 }));
     await assert.rejects(t.career.discardStock(), /no save save1/);
     assert.strictEqual(t.getPending().stage, "start");
+});
+
+test("Dismiss clears the saved stage, the failure and the pending type so the next launch does not run the start again", async () => {
+    const t = load({ answers: { start: FAIL } });
+    const type = t.career.find("a/2023");
+    await assert.rejects(t.career.runStart(type, { team: 3, slot: "save2", from: 1 }));
+    assert.strictEqual(t.getPending().stage, "start");
+    assert.ok(t.career.isPending());
+    await t.career.abandonStart();
+    assert.strictEqual(t.getPending().stage, null, "the stage is gone");
+    assert.ok(!t.career.isPending());
+    assert.strictEqual(t.career.current().stock, true);
+    assert.deepStrictEqual(t.ui.notices[t.ui.notices.length - 1], null, "the notice is cleared");
+    assert.ok(!t.requests.some((r) => r.route === "discard"), "no save is touched");
+    await assert.rejects(t.career.retryStart(), /no failed start to retry/);
+});
+
+test("Retry and Resume refuse cleanly when nothing is left to run, so the picker can offer Dismiss again", async () => {
+    const t = load({ answers: { start: FAIL } });
+    await assert.rejects(t.career.retryStart(), /no failed start to retry/);
+    await assert.rejects(t.career.resumeStage(), /no saved stage to resume/);
+    assert.deepStrictEqual(t.ui.notices, [], "neither touches the notice before it can run");
 });
 
 test("a failure in another step still uses the blocking overlay, unchanged", async () => {
@@ -218,4 +245,30 @@ test("an error overlay is refused once the hub is reached and no flow runs", asy
     const before = t.ui.overlays.length;
     assert.ok(t.ui.overlays[before - 1] === null);
     assert.ok(!t.ui.overlays.some((o) => o && o.error));
+});
+
+test("a new career asks the bridge again when the first answers are 404 and goes on once it answers", async () => {
+    const t = load({ pendingPosts: [404, 404, 200] });
+    await t.career.beginCreate(t.career.find("a/2023"), 3);
+    assert.strictEqual(t.requests.filter((r) => r.method === "POST" && r.route === "pending").length, 3);
+    assert.strictEqual(t.getPending().stage, "created");
+});
+
+test("a new career names the address and what to do when the bridge never answers", async () => {
+    const t = load({ pendingPosts: [404, 404, 404] });
+    await assert.rejects(t.career.beginCreate(t.career.find("a/2023"), 3), (e) => {
+        assert.match(e.message, /did not answer at 127\.0\.0\.1:1 \(404\)/);
+        assert.match(e.message, /Keep Swofty Launcher open/);
+        return true;
+    });
+    assert.strictEqual(t.requests.filter((r) => r.method === "POST" && r.route === "pending").length, 3);
+});
+
+test("a stage the game saves keeps the since of the start so the launcher can finish it when the game closes", async () => {
+    const t = load();
+    await t.career.runStart(t.career.find("a/2023"), { team: 3, slot: "save3", since: 1234, from: 1, born: true });
+    const puts = t.requests.filter((r) => r.method === "POST" && r.route === "pending" && (r.body.stage === "born-start" || r.body.stage === "born-load"));
+    assert.strictEqual(puts.length, 2);
+    for (const p of puts)
+        assert.strictEqual(p.body.since, 1234, p.body.stage);
 });

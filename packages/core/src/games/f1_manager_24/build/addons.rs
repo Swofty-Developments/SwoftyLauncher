@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::records::Dropped;
+use super::records::{CAREER_LOOKS, Dropped};
 use crate::Result;
 
 pub const GAME_DIR: &str = "games/f1_manager_24";
@@ -408,6 +408,21 @@ impl Source for Folder {
                 Err(e) => left.push(Dropped::of(&id, format!("{id} is left out: {e}"))),
             }
         }
+        // The official 2020–2023 Cars releases moved into their matching season packs.
+        // Keep the installed companion for older seasons and avoid mounting it twice with a bundle.
+        let bundled: Vec<_> = on
+            .iter()
+            .filter_map(|a| {
+                let year = a.id.strip_prefix("swofty.f1m-seasons-")?;
+                (matches!(year, "2020" | "2021" | "2022" | "2023")
+                    && a.kinds.contains(&Kind::Pak)
+                    && a.native.iter().any(|cap| cap == CAREER_LOOKS)
+                    && a.dir.join("paks").is_dir()
+                    && a.dir.join("registry/cars.json").is_file())
+                .then(|| format!("swofty.f1m-cars-{year}"))
+            })
+            .collect();
+        on.retain(|addon| !bundled.contains(&addon.id));
         (on, left)
     }
 
