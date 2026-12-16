@@ -2193,3 +2193,75 @@ fn repair_unsticks_a_save_already_on_the_first() {
         .unwrap();
     assert_eq!(on_today, 0);
 }
+
+#[test]
+fn a_save_the_game_has_not_finished_is_refused_with_the_failing_check_named() {
+    let d = Dir::new("incomplete");
+    let wait = std::time::Duration::from_millis(30);
+    let poll = std::time::Duration::from_millis(5);
+    let missing = d.0.join("save1.sav");
+    let why = super::start::wait_complete(&missing, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("save1") && why.contains("still writing") && why.contains("untouched"),
+        "{why}"
+    );
+
+    let empty = d.0.join("save2.sav");
+    std::fs::write(&empty, b"").unwrap();
+    let why = super::start::wait_complete(&empty, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("save2") && why.contains("can't be read yet"),
+        "{why}"
+    );
+
+    let cut = d.0.join("save3.sav");
+    std::fs::write(&cut, b"GVAS\x03\x00\x00\x00truncated").unwrap();
+    let why = super::start::wait_complete(&cut, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("save3") && why.contains("can't be read yet"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_finished_save_passes_and_each_missing_part_is_named() {
+    let Some(fx) = fixtures() else { return };
+    let d = Dir::new("complete");
+    let wait = std::time::Duration::from_millis(30);
+    let poll = std::time::Duration::from_millis(5);
+    let path = d.0.join("save1.sav");
+    std::fs::copy(fx.join("fresh.sav"), &path).unwrap();
+    super::start::wait_complete(&path, wait, poll).unwrap();
+
+    let mut save = saves::read(&path).unwrap();
+    save.older[0].clear();
+    saves::write(&d.0, &path, &save).unwrap();
+    let why = super::start::wait_complete(&path, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("first backup career database is empty"), "{why}");
+
+    let mut save = saves::read(&fx.join("fresh.sav")).unwrap();
+    save.db.clear();
+    saves::write(&d.0, &path, &save).unwrap();
+    let why = super::start::wait_complete(&path, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("main career database is empty"), "{why}");
+
+    let mut save = saves::read(&fx.join("fresh.sav")).unwrap();
+    let db = Db::open(&save.db).unwrap();
+    db.conn.execute_batch("DROP TABLE Player_State").unwrap();
+    save.db = db.bytes().unwrap();
+    saves::write(&d.0, &path, &save).unwrap();
+    let why = super::start::wait_complete(&path, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("no Player_State table"), "{why}");
+}
