@@ -391,22 +391,26 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return Object.keys(slotKeys());
     }
 
-    function stamp(value) {
-        const n = Array.isArray(value) ? Number(value[0]) : Number(value);
-        return Number.isFinite(n) ? n : 0;
+    function saveModifiedAt(value) {
+        if (!Array.isArray(value) || value.length < 7)
+            return NaN;
+        // The save list exposes a local calendar date, with milliseconds first.
+        const [ms, second, minute, hour, day, month, year] = value;
+        return new Date(year, month - 1, day, hour, minute, second, ms).getTime();
     }
 
-    function waitFreshSlot(before) {
+    function waitFreshSlot(before, since) {
         const until = Date.now() + SLOT_WAIT_MS;
         const look = () => {
             const now = slotKeys();
-            const newest = (names) => names.slice().sort((a, b) => stamp(now[b]) - stamp(now[a]))[0];
-            const fresh = Object.keys(now).filter((n) => !(n in before));
-            if (fresh.length)
-                return Promise.resolve(newest(fresh));
-            const changed = Object.keys(now).filter((n) => JSON.stringify(now[n]) !== JSON.stringify(before[n]));
-            if (changed.length)
-                return Promise.resolve(newest(changed));
+            const changed = Object.entries(now)
+                .filter(([slot, value]) => JSON.stringify(value) !== JSON.stringify(before[slot]))
+                .map(([slot, value]) => ({ slot, modifiedAt: saveModifiedAt(value) }))
+                .filter(({ modifiedAt }) => modifiedAt >= since * 1000)
+                .sort((a, b) => b.modifiedAt - a.modifiedAt);
+            const picked = changed.find(({ slot }) => !(slot in before)) || changed[0];
+            if (picked)
+                return Promise.resolve(picked.slot);
             if (Date.now() > until)
                 return Promise.resolve(null);
             return pause(250).then(look);
@@ -581,12 +585,12 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return look();
     }
 
-    function saveFresh(M) {
+    function saveFresh(M, since) {
         const attempt = (n) => {
             const before = slotKeys();
             const began = Date.now();
             sendRaw(M, "NewSave");
-            return pause(SAVE_SETTLE_MS).then(() => waitFreshSlot(before)).then((slot) => {
+            return pause(SAVE_SETTLE_MS).then(() => waitFreshSlot(before, since)).then((slot) => {
                 log.core.info("career created: NewSave try " + n + ", " + Object.keys(before).length + " save(s) before, " + (slot ? "found " + slot : "no new save") + " after " + (Date.now() - began) + " ms");
                 if (slot || n >= SAVE_TRIES)
                     return slot;
@@ -753,7 +757,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 if (!live)
                     log.core.warn("career created: the hub never reported the team, saving anyway");
                 return pause(HUB_SETTLE_MS);
-            }).then(() => saveFresh(M)).then((slot) => {
+            }).then(() => saveFresh(M, since)).then((slot) => {
                 if (!slot) {
                     log.core.error("career created: no new save appeared");
                     const failure = new Error("Couldn't find the saved career after " + SAVE_TRIES + " tries. Your saves are untouched, try again.");

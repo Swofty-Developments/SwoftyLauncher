@@ -6,6 +6,17 @@ const path = require("node:path");
 
 const TYPE = { id: "swofty.f1m-seasons-2021/2021", addon: "swofty.f1m-seasons-2021", addonName: "Seasons 2021", key: "2021", name: "2021 Season", year: 2021 };
 
+function saveSlot(slotName, modifiedAt = new Date()) {
+    return {
+        slotName,
+        modificationTime: [
+            modifiedAt.getMilliseconds(), modifiedAt.getSeconds(), modifiedAt.getMinutes(),
+            modifiedAt.getHours(), modifiedAt.getDate(), modifiedAt.getMonth() + 1,
+            modifiedAt.getFullYear(),
+        ],
+    };
+}
+
 function rig(over) {
     const o = over || {};
     const state = { pending: null, saves: {}, of: {}, events: [], puts: [], playerTeam: 3, newSave: true };
@@ -39,8 +50,12 @@ function rig(over) {
     const Engine = {
         sendEvent: (name, arg) => {
             state.events.push(arg === undefined ? name : [name, arg]);
-            if (name === "NewSave" && state.newSave)
-                state.saves.save9 = { slotName: "save9", modificationTime: 1 };
+            if (name === "NewSave" && state.newSave) {
+                if (o.onNewSave)
+                    o.onNewSave(state.saves);
+                else
+                    state.saves.save9 = saveSlot("save9");
+            }
         },
     };
     const game = { loadAll: () => Promise.resolve({ "common/core/Engine": Engine, "project/utils/FrontendNavigation": null, "project/data/FrontendScreens": null }) };
@@ -76,6 +91,19 @@ test("a season career saved at the first hub reports the slot as not yet seasone
     for (let i = 0; i < 120 && !state.events.includes("QuitGame"); i++)
         await new Promise((resolve) => setTimeout(resolve, 100));
     assert.ok(state.events.includes("QuitGame"));
+});
+
+test("a season career waits for a new save when an old slot reappears first", async () => {
+    const { career, state } = rig({
+        onNewSave(saves) {
+            saves.save56 = saveSlot("save56", new Date(Date.now() - 32000));
+            setTimeout(() => { saves.save60 = saveSlot("save60"); }, 3500);
+        },
+    });
+    state.pending = { career: TYPE.id, team: 3, slot: null, stage: "created" };
+    await career.resumeCreated();
+    assert.deepStrictEqual(await career.created(), { slot: "save60", career: TYPE.id, seasoned: false });
+    assert.strictEqual(state.pending.slot, "save60");
 });
 
 test("a stock career saved at the hub is final at once", async () => {
