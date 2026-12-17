@@ -2492,3 +2492,75 @@ fn one_repair_on_the_third_of_april_without_a_lock_locks_the_player() {
     assert_eq!(engagement_state(&conn), (third, 1));
     assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
 }
+
+fn calendar_db(today: i64, first_race: i64, deadlines: &str) -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE}
+         CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);
+         CREATE TABLE Seasons_PreSeasonTesting (PeriodID INTEGER, WeeksBeforeFirstRace INTEGER, FirstDayOfWeek INTEGER, Length INTEGER);
+         CREATE TABLE Races (SeasonID INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (2020, {today});
+         INSERT INTO Seasons_PreSeasonTesting VALUES (1, 1, 3, 3);
+         INSERT INTO Races VALUES (2020, {first_race}), (2020, {first_race} + 14);
+         INSERT INTO Seasons_Deadlines VALUES {deadlines};"
+    ))
+    .unwrap();
+    conn
+}
+
+fn testing_days_for(first_race: i64) -> (i64, i64) {
+    let race_week = first_race - (first_race - dates::week_1_monday(2020)).rem_euclid(7);
+    let start = race_week - 7 + 3;
+    (start, start + 2)
+}
+
+#[test]
+fn a_pre_covid_calendar_pulls_testing_and_sponsor_selection_to_march() {
+    let first = dates::serial(2020, 3, 15);
+    let today = dates::serial(2020, 2, 16);
+    let june = dates::serial(2020, 6, 28);
+    let conn = calendar_db(
+        today,
+        first,
+        &format!(
+            "(2020, 11, {june}), (2020, 12, {}), (2020, 15, {}), (2020, 16, 43924), (2020, 2, 44200), (2020, 3, 43927)",
+            june + 2,
+            june + 2
+        ),
+    );
+    let (start, end) = testing_days_for(first);
+    assert_eq!(super::shift::realign_testing(&conn).unwrap(), 3);
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![
+            (2020, 2, 44200),
+            (2020, 3, 43927),
+            (2020, 11, start),
+            (2020, 12, end),
+            (2020, 15, end),
+            (2020, 16, 43924),
+        ]
+    );
+    assert!(end < first);
+    assert_eq!(super::shift::realign_testing(&conn).unwrap(), 0);
+}
+
+#[test]
+fn realigning_leaves_started_testing_and_missing_kinds_alone() {
+    let first = dates::serial(2020, 3, 15);
+    let (start, end) = testing_days_for(first);
+    let conn = calendar_db(
+        end + 1,
+        first,
+        &format!("(2020, 11, {start}), (2020, 12, {end}), (2020, 15, 44010)"),
+    );
+    assert_eq!(super::shift::realign_testing(&conn).unwrap(), 0);
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![(2020, 11, start), (2020, 12, end), (2020, 15, 44010)]
+    );
+    let none = calendar_db(dates::serial(2020, 2, 16), first, "(2020, 3, 43927)");
+    assert_eq!(super::shift::realign_testing(&none).unwrap(), 0);
+    assert_eq!(deadline_rows(&none), vec![(2020, 3, 43927)]);
+}
