@@ -112,6 +112,11 @@ fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<(String, 
         .map_err(sql)
 }
 
+const GUARDED_FOREIGN_COLUMNS: &[(&str, &str)] = &[
+    ("Staff_DriverNumbers", "CurrentHolder"),
+    ("Races_Templates", "WeekendType"),
+];
+
 fn foreign_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String, String)>> {
     conn.prepare(&format!("PRAGMA main.foreign_key_list({})", quote(table)))
         .and_then(|mut s| {
@@ -207,7 +212,10 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             .join(" AND ")
     };
     let numeric = |a: &str, c: &str| format!("typeof({a}.{c}) IN ('integer', 'real')");
-    let links = foreign_columns(conn, table)?;
+    let links: Vec<_> = foreign_columns(conn, table)?
+        .into_iter()
+        .filter(|l| GUARDED_FOREIGN_COLUMNS.contains(&(table, l.0.as_str())))
+        .collect();
     let mut touched = 1;
     for c in names.iter().filter(|n| !key.contains(*n)) {
         if let Some((parent, parent_key)) = links
