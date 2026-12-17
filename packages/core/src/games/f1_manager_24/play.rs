@@ -617,6 +617,9 @@ pub fn start_with(
             "the game's pak folders also have files the launcher leaves alone: {}",
             players.join(", ")
         )));
+        if let Some(line) = applied::database_override_note(&players) {
+            note(ClientNote::Log(line));
+        }
     }
     let store = Store::new(root);
     let now = crate::catalog::now_secs();
