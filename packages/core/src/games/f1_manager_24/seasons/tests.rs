@@ -1649,6 +1649,17 @@ fn the_tutorial_release_sets_the_experienced_values_and_leaves_other_saves_alone
     let done = tutorial_db(1, 3, None);
     assert!(!super::shift::release_tutorial(&done, true).unwrap());
 
+    let second = tutorial_db(1, 2, Some("TM1-02"));
+    assert!(super::shift::release_tutorial(&second, true).unwrap());
+    assert_eq!(
+        tutorial_rows(&second),
+        [
+            (0, 0, None, Some(1), 0),
+            (1, 0, None, None, 43882),
+            (2, 0, None, None, 0)
+        ]
+    );
+
     let moved_on = tutorial_db(1, 2, Some("TM1-05"));
     let before = tutorial_rows(&moved_on);
     assert!(!super::shift::release_tutorial(&moved_on, true).unwrap());
@@ -1814,7 +1825,7 @@ fn a_start_after_the_career_year_moves_every_day_forward_and_leaves_the_sentinel
 }
 
 #[test]
-fn play_fixes_only_the_newest_season_save_that_is_still_at_its_first_tutorial_dialog() {
+fn play_fixes_every_season_save_that_is_still_at_its_first_tutorial_dialog() {
     let Some(fx) = fixtures() else { return };
     let Some(stuck) = Some(fx.join("stuck2020.sav")).filter(|p| p.is_file()) else {
         return;
@@ -1835,18 +1846,13 @@ fn play_fixes_only_the_newest_season_save_that_is_still_at_its_first_tutorial_di
     set(&older, 1_000_000);
     set(&newest, 2_000_000);
     let before = std::fs::read(&older).unwrap();
-    assert!(super::start::release_newest(&d.0, &d.0).is_none());
-    assert_eq!(std::fs::read(&older).unwrap(), before);
-    assert!(!super::start::release_backup(&older).exists());
-
-    set(&older, 3_000_000);
-    let said = super::start::release_newest(&d.0, &d.0).unwrap();
-    assert!(said.contains("save1"));
+    let said = super::start::release_stuck(&d.0, &d.0).unwrap();
+    assert!(said.contains("save1") && !said.contains("save2"));
     assert_eq!(
         std::fs::read(super::start::release_backup(&older)).unwrap(),
         before
     );
-    assert!(super::start::release_newest(&d.0, &d.0).is_none());
+    assert!(super::start::release_stuck(&d.0, &d.0).is_none());
     let plain = std::fs::read(&newest).unwrap();
     assert_eq!(plain, std::fs::read(fx.join("fresh.sav")).unwrap());
 }

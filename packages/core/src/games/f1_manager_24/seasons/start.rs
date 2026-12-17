@@ -427,19 +427,25 @@ pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
     })
 }
 
-pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
-    let newest = saves::list(saves_dir).into_iter().next()?;
-    let save = saves::read(&newest.path).ok()?;
-    if career_of(&save).ok()?.career == "stock" {
-        return None;
+pub fn release_stuck(root: &Path, saves_dir: &Path) -> Option<String> {
+    let mut freed: Vec<(String, PathBuf)> = Vec::new();
+    for save in saves::list(saves_dir) {
+        let Some(read) = saves::read(&save.path).ok() else {
+            continue;
+        };
+        if career_of(&read).ok().is_none_or(|of| of.career == "stock") {
+            continue;
+        }
+        if let Some(backup) = release(root, &save.path, true).ok().and_then(|r| r.backup) {
+            freed.push((save.name.clone(), backup));
+        }
     }
-    let released = release(root, &newest.path, true).ok()?;
-    let backup = released.backup?;
-    Some(format!(
-        "Turned off the first-time tutorial that was stuck in {}. The save before is {}.",
-        newest.name,
-        backup.display()
-    ))
+    (!freed.is_empty()).then(|| {
+        format!(
+            "Turned off the first-time tutorial that was stuck in {}. Each save before is kept next to it as .swofty-pre-release.",
+            freed.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>().join(", ")
+        )
+    })
 }
 
 pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
