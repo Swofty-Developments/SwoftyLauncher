@@ -1111,9 +1111,9 @@ const TESTING_START: i64 = 11;
 const TESTING_END: i64 = 12;
 const SPONSOR_SELECTION: i64 = 15;
 
-pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
+fn testing_days(conn: &Connection, year: i64, w1: i64) -> Result<Option<[(i64, i64); 3]>> {
     if !exists(conn, "main", "Seasons_PreSeasonTesting")? {
-        return Ok(());
+        return Ok(None);
     }
     let testing: Option<(i64, i64, i64)> = conn
         .query_row(
@@ -1130,16 +1130,23 @@ pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result
         )
         .map_err(sql)?;
     let (Some((weeks, first_day, length)), Some(first)) = (testing, first) else {
-        return Ok(());
+        return Ok(None);
     };
     let race_week = first - (first - w1).rem_euclid(7);
     let start = race_week - 7 * weeks + first_day;
     let end = start + (length - 1).max(0);
-    for (kind, day) in [
+    Ok(Some([
         (TESTING_START, start),
         (TESTING_END, end),
         (SPONSOR_SELECTION, end),
-    ] {
+    ]))
+}
+
+pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
+    let Some(days) = testing_days(conn, year, w1)? else {
+        return Ok(());
+    };
+    for (kind, day) in days {
         conn.execute(
             "DELETE FROM Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2 AND Day > \
              (SELECT MIN(Day) FROM Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2)",
@@ -1153,4 +1160,65 @@ pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result
         .map_err(sql)?;
     }
     Ok(())
+}
+
+pub fn repair_save(conn: &Connection) -> Result<usize> {
+    repair_save_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_save_noted(conn: &Connection, skipped: &mut Vec<String>) -> Result<usize> {
+    let mut changed = repair_feeder(conn)? + repair_engagement(conn)?;
+    conn.execute_batch("SAVEPOINT realign").map_err(sql)?;
+    match realign_testing(conn) {
+        Ok(n) => {
+            conn.execute_batch("RELEASE realign").map_err(sql)?;
+            changed += n;
+        }
+        Err(e) => {
+            conn.execute_batch("ROLLBACK TO realign; RELEASE realign")
+                .map_err(sql)?;
+            skipped.push(e.to_string());
+        }
+    }
+    Ok(changed)
+}
+
+pub fn realign_testing(conn: &Connection) -> Result<usize> {
+    if !exists(conn, "main", "Player_State")?
+        || !exists(conn, "main", "Seasons_Deadlines")?
+        || !exists(conn, "main", "Races")?
+    {
+        return Ok(0);
+    }
+    let (season, today): (i64, i64) = conn
+        .query_row("SELECT CurrentSeason, Day FROM main.Player_State", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(sql)?;
+    let Some(days) = testing_days(conn, season, dates::week_1_monday(season))? else {
+        return Ok(0);
+    };
+    let mut changed = 0;
+    for (kind, day) in days {
+        let held: Vec<i64> = conn
+            .prepare("SELECT Day FROM main.Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2 ORDER BY Day")
+            .and_then(|mut s| s.query_map(rusqlite::params![season, kind], |r| r.get(0))?.collect())
+            .map_err(sql)?;
+        if held.is_empty() || held == [day] || day < today || held.iter().any(|d| *d < today) {
+            continue;
+        }
+        conn.execute(
+            "DELETE FROM main.Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2",
+            rusqlite::params![season, kind],
+        )
+        .map_err(sql)?;
+        conn.execute(
+            "INSERT INTO main.Seasons_Deadlines (SeasonID, DeadlineType, Day) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (SeasonID, DeadlineType, Day) DO NOTHING",
+            rusqlite::params![season, kind, day],
+        )
+        .map_err(sql)?;
+        changed += 1;
+    }
+    Ok(changed)
 }
