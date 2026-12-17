@@ -245,7 +245,8 @@ impl F1Manager24 {
             None => at(&mut out, "Sessions", "none: never started from the launcher"),
         }
         if let Some(newest) = self.sessions.first() {
-            let silent = game::native::core_not_started_in(newest);
+            let silent =
+                game::modules::copy_notice_in(newest).or_else(|| game::native::core_not_started_in(newest));
             let layer = match (
                 newest.join("native.log").is_file(),
                 game::native::looks_paused(newest),
