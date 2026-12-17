@@ -391,28 +391,25 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return Object.keys(slotKeys());
     }
 
-    function saveModifiedAt(value) {
-        if (!Array.isArray(value) || value.length < 7)
-            return NaN;
-        // The save list exposes a local calendar date, with milliseconds first.
-        const [ms, second, minute, hour, day, month, year] = value;
-        return new Date(year, month - 1, day, hour, minute, second, ms).getTime();
-    }
-
     function waitFreshSlot(before, since) {
         const until = Date.now() + SLOT_WAIT_MS;
-        const look = () => {
+        const look = async () => {
             const now = slotKeys();
             const changed = Object.entries(now)
-                .filter(([slot, value]) => JSON.stringify(value) !== JSON.stringify(before[slot]))
-                .map(([slot, value]) => ({ slot, modifiedAt: saveModifiedAt(value) }))
-                .filter(({ modifiedAt }) => modifiedAt >= since * 1000)
-                .sort((a, b) => b.modifiedAt - a.modifiedAt);
-            const picked = changed.find(({ slot }) => !(slot in before)) || changed[0];
+                .filter(([slot, value]) => !(slot in before) || JSON.stringify(value) !== JSON.stringify(before[slot]));
+            // Save-list rows can reappear during a refresh. Check the file clock
+            // that the Launcher uses to validate the season conversion.
+            const checked = await Promise.all(changed.map(async ([slot]) => {
+                const answer = await ask("/mtime?slot=" + encodeURIComponent(slot));
+                return { slot, mtime: answer?.mtime };
+            }));
+            const fresh = checked.filter(({ mtime }) => Number.isFinite(mtime) && mtime >= since)
+                .sort((a, b) => b.mtime - a.mtime);
+            const picked = fresh.find(({ slot }) => !(slot in before)) || fresh[0];
             if (picked)
-                return Promise.resolve(picked.slot);
+                return picked.slot;
             if (Date.now() > until)
-                return Promise.resolve(null);
+                return null;
             return pause(250).then(look);
         };
         return look();
