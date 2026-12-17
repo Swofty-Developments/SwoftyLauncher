@@ -112,6 +112,39 @@ fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<(String, 
         .map_err(sql)
 }
 
+const GUARDED_FOREIGN_COLUMNS: &[(&str, &str)] = &[
+    ("Staff_DriverNumbers", "CurrentHolder"),
+    ("Races_Templates", "WeekendType"),
+];
+
+fn foreign_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String, String)>> {
+    conn.prepare(&format!("PRAGMA main.foreign_key_list({})", quote(table)))
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(sql)?
+        .into_iter()
+        .map(|(from, to, to_key)| {
+            let key = match to_key {
+                Some(k) => Some(k),
+                None => columns(conn, "main", &to)?
+                    .into_iter()
+                    .find(|c| c.1 == 1)
+                    .map(|c| c.0),
+            };
+            Ok(key.map(|k| (from, to, k)))
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(|all| all.into_iter().flatten().collect())
+}
+
 fn tables(conn: &Connection, schema: &str) -> Result<Vec<String>> {
     conn.prepare(&format!(
         "SELECT name FROM {schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -179,8 +212,31 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             .join(" AND ")
     };
     let numeric = |a: &str, c: &str| format!("typeof({a}.{c}) IN ('integer', 'real')");
+    let links: Vec<_> = foreign_columns(conn, table)?
+        .into_iter()
+        .filter(|l| GUARDED_FOREIGN_COLUMNS.contains(&(table, l.0.as_str())))
+        .collect();
     let mut touched = 1;
     for c in names.iter().filter(|n| !key.contains(*n)) {
+        if let Some((parent, parent_key)) = links
+            .iter()
+            .find(|l| &l.0 == c)
+            .map(|l| (l.1.clone(), l.2.clone()))
+        {
+            let c = quote(c);
+            conn.execute_batch(&format!(
+                "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} AND (ss.{c} IS NULL OR ss.{c} IN \
+                 (SELECT {} FROM main.{})) THEN ss.{c} ELSE m.{c} END \
+                 FROM v.{q} AS vv, s.{q} AS ss WHERE {} AND {} AND ss.{c} IS NOT vv.{c}",
+                quote(&parent_key),
+                quote(&parent),
+                on("m", "ss"),
+                on("vv", "ss"),
+            ))
+            .map_err(sql)?;
+            touched += 1;
+            continue;
+        }
         let c = quote(c);
         conn.execute_batch(&format!(
             "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} \
@@ -638,21 +694,33 @@ pub fn rank_feeder(conn: &Connection, season: i64) -> Result<usize> {
     .map_err(sql)
 }
 
+const LOCK_AHEAD_DAYS: i64 = 3;
+
+fn engagement_days(conn: &Connection, today: i64) -> Result<Vec<i64>> {
+    conn.prepare(&format!(
+        "SELECT DISTINCT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day >= ?1 ORDER BY Day"
+    ))
+    .and_then(|mut s| s.query_map([today], |r| r.get(0))?.collect())
+    .map_err(sql)
+}
+
 pub fn repair_engagement(conn: &Connection) -> Result<usize> {
+    repair_engagement_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_engagement_noted(conn: &Connection, facts: &mut Vec<String>) -> Result<usize> {
     if !exists(conn, "main", "Player_State")? || !exists(conn, "main", "Seasons_Deadlines")? {
+        facts.push("no Player_State or Seasons_Deadlines table".into());
         return Ok(0);
     }
     let today = one(conn, "SELECT Day FROM main.Player_State")?;
-    let stuck: Vec<i64> = conn
-        .prepare(&format!(
-            "SELECT DISTINCT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day >= ?1"
-        ))
-        .and_then(|mut s| s.query_map([today], |r| r.get(0))?.collect())
-        .map_err(sql)?;
+    let stuck = engagement_days(conn, today)?;
+    let on_start_day = stuck.contains(&today);
     let mut moved = 0;
-    for day in stuck.into_iter().filter(|d| dates::anchored(*d)) {
+    let mut moves: Vec<(i64, i64)> = Vec::new();
+    for day in stuck.iter().copied().filter(|d| dates::anchored(*d)) {
         let target = day + 2;
-        moved += conn
+        let mut here = conn
             .execute(
                 &format!(
                     "DELETE FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1 \
@@ -662,7 +730,7 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
                 [day, target],
             )
             .map_err(sql)?;
-        moved += conn
+        here += conn
             .execute(
                 &format!(
                     "UPDATE main.Seasons_Deadlines SET Day = ?2 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1"
@@ -670,8 +738,77 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
                 [day, target],
             )
             .map_err(sql)?;
+        if here > 0 {
+            moves.push((day, target));
+        }
+        moved += here;
     }
-    Ok(moved)
+    let ahead = engagement_days(conn, today)?;
+    let (locked, lock) = lock_player_engagement(conn, today, on_start_day, &ahead)?;
+    let mut parts = vec![format!("day {today}"), format!("type 16 on {stuck:?}")];
+    if !moves.is_empty() {
+        let list: Vec<String> = moves.iter().map(|(a, b)| format!("{a} to {b}")).collect();
+        parts.push(format!("moved {}", list.join(", ")));
+    }
+    parts.push(lock);
+    if moved + locked == 0 {
+        parts.push(match stuck.contains(&today) {
+            true => format!("nothing to repair on day {today}"),
+            false => format!("nothing to repair on day {today} (no type-16 today)"),
+        });
+    }
+    facts.push(parts.join("; "));
+    Ok(moved + locked)
+}
+
+fn lock_player_engagement(
+    conn: &Connection,
+    today: i64,
+    on_start_day: bool,
+    ahead: &[i64],
+) -> Result<(usize, String)> {
+    if !exists(conn, "main", "Sponsorship_EngagementActivities_Locks")? || !exists(conn, "main", "Player")? {
+        return Ok((0, "no lock table or Player table".into()));
+    }
+    let teams: Vec<i64> = conn
+        .prepare("SELECT TeamID FROM main.Player WHERE TeamID IS NOT NULL")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    let team = format!("team {teams:?}");
+    let next = ahead.first().copied();
+    let near = next.filter(|d| d - today <= LOCK_AHEAD_DAYS);
+    if !on_start_day && near.is_none() {
+        return Ok((
+            0,
+            match next {
+                Some(d) => format!(
+                    "{team} lock not written (not a type-16 day; the next type-16 day {d} is {} days ahead)",
+                    d - today
+                ),
+                None => format!("{team} lock not written (no type-16 day ahead)"),
+            },
+        ));
+    }
+    let inserted = conn
+        .execute(
+            "INSERT OR IGNORE INTO main.Sponsorship_EngagementActivities_Locks (TeamID) \
+             SELECT TeamID FROM main.Player WHERE TeamID IS NOT NULL \
+             AND TeamID NOT IN (SELECT TeamID FROM main.Sponsorship_EngagementActivities_Locks WHERE TeamID IS NOT NULL)",
+            [],
+        )
+        .map_err(sql)?;
+    let why = match near {
+        Some(d) if d == today => "type-16 today".to_string(),
+        Some(d) => format!("type-16 day {d} is {} days ahead", d - today),
+        None => "the start day was moved".to_string(),
+    };
+    Ok((
+        inserted,
+        match inserted {
+            0 => format!("{team} lock already there ({why})"),
+            _ => format!("{team} lock inserted ({why})"),
+        },
+    ))
 }
 
 pub fn repair_feeder(conn: &Connection) -> Result<usize> {
@@ -1038,9 +1175,9 @@ const TESTING_START: i64 = 11;
 const TESTING_END: i64 = 12;
 const SPONSOR_SELECTION: i64 = 15;
 
-pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
+fn testing_days(conn: &Connection, year: i64, w1: i64) -> Result<Option<[(i64, i64); 3]>> {
     if !exists(conn, "main", "Seasons_PreSeasonTesting")? {
-        return Ok(());
+        return Ok(None);
     }
     let testing: Option<(i64, i64, i64)> = conn
         .query_row(
@@ -1057,16 +1194,23 @@ pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result
         )
         .map_err(sql)?;
     let (Some((weeks, first_day, length)), Some(first)) = (testing, first) else {
-        return Ok(());
+        return Ok(None);
     };
     let race_week = first - (first - w1).rem_euclid(7);
     let start = race_week - 7 * weeks + first_day;
     let end = start + (length - 1).max(0);
-    for (kind, day) in [
+    Ok(Some([
         (TESTING_START, start),
         (TESTING_END, end),
         (SPONSOR_SELECTION, end),
-    ] {
+    ]))
+}
+
+pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result<()> {
+    let Some(days) = testing_days(conn, year, w1)? else {
+        return Ok(());
+    };
+    for (kind, day) in days {
         conn.execute(
             "DELETE FROM Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2 AND Day > \
              (SELECT MIN(Day) FROM Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2)",
@@ -1080,4 +1224,213 @@ pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result
         .map_err(sql)?;
     }
     Ok(())
+}
+
+pub fn repair_save(conn: &Connection) -> Result<usize> {
+    repair_save_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_save_noted(conn: &Connection, skipped: &mut Vec<String>) -> Result<usize> {
+    repair_save_done(conn, skipped, &mut Vec::new())
+}
+
+pub const FEEDER: &str = "feeder";
+pub const ENGAGEMENT: &str = "engagement";
+pub const REALIGN: &str = "realign";
+pub const POWERTRAINS: &str = "powertrains";
+
+pub fn repair_save_done(
+    conn: &Connection,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+) -> Result<usize> {
+    repair_save_facts(conn, skipped, done, &mut Vec::new())
+}
+
+pub fn repair_save_facts(
+    conn: &Connection,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+    facts: &mut Vec<String>,
+) -> Result<usize> {
+    let mut changed = 0;
+    for (name, n) in [
+        (FEEDER, repair_feeder(conn)?),
+        (ENGAGEMENT, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, ENGAGEMENT, skipped, |c| {
+                repair_engagement_noted(c, &mut seen)
+            })?;
+            facts.extend(seen);
+            n
+        }),
+        (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
+        (POWERTRAINS, {
+            let mut left = Vec::new();
+            let n = guarded(conn, POWERTRAINS, skipped, |c| {
+                repair_powertrains_noted(c, &mut left)
+            })?;
+            skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
+            n
+        }),
+    ] {
+        if n > 0 {
+            done.push(name);
+        }
+        changed += n;
+    }
+    Ok(changed)
+}
+
+fn guarded(
+    conn: &Connection,
+    name: &str,
+    skipped: &mut Vec<String>,
+    repair: impl FnOnce(&Connection) -> Result<usize>,
+) -> Result<usize> {
+    conn.execute_batch(&format!("SAVEPOINT {name}")).map_err(sql)?;
+    match repair(conn) {
+        Ok(n) => {
+            conn.execute_batch(&format!("RELEASE {name}")).map_err(sql)?;
+            Ok(n)
+        }
+        Err(e) => {
+            conn.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))
+                .map_err(sql)?;
+            skipped.push(format!("{name}: {e}"));
+            Ok(0)
+        }
+    }
+}
+
+const ALPINE: i64 = 5;
+const ASTON_MARTIN: i64 = 10;
+const CUSTOMER_UNITS: i64 = 82;
+const WORKS_UNITS: i64 = 10;
+
+pub const POWERTRAIN_CAREER: &str = "swofty.f1m-seasons-2026/2026";
+
+pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
+    repair_powertrains_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Result<usize> {
+    for t in ["Parts_Designs", "Parts_CarLoadout", "Parts_Items", MARKER] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let career: Option<String> = conn
+        .query_row(
+            &format!("SELECT Value FROM main.{MARKER} WHERE Key = 'career'"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    let owned = |first: i64| {
+        one(
+            conn,
+            &format!(
+                "SELECT count(*) FROM main.Parts_Designs WHERE DesignID IN ({first}, {first} + 1, {first} + 2) \
+                 AND TeamID = {ASTON_MARTIN} AND PartType = DesignID - {first}"
+            ),
+        )
+    };
+    let blank = one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.Parts_CarLoadout WHERE TeamID = {ALPINE} AND PartType IN (0, 1, 2) AND DesignID IS NULL"
+        ),
+    )?;
+    if blank == 0 || owned(CUSTOMER_UNITS)? != 3 || owned(WORKS_UNITS)? != 3 {
+        return Ok(0);
+    }
+    let mut changed = conn
+        .execute(
+            &format!(
+                "UPDATE main.Parts_Designs SET TeamID = {ALPINE} WHERE DesignID IN ({CUSTOMER_UNITS}, {CUSTOMER_UNITS} + 1, {CUSTOMER_UNITS} + 2) \
+                 AND TeamID = {ASTON_MARTIN}"
+            ),
+            [],
+        )
+        .map_err(sql)?;
+    let mut unfitted = Vec::new();
+    for (team, first) in [(ALPINE, CUSTOMER_UNITS), (ASTON_MARTIN, WORKS_UNITS)] {
+        let pick = format!(
+            "CASE WHEN (SELECT c.DesignID FROM main.Parts_Items c WHERE c.ItemID = Parts_CarLoadout.ItemID) = {first} + Parts_CarLoadout.PartType \
+             THEN Parts_CarLoadout.ItemID ELSE (SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
+             AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID) END"
+        );
+        let missing: Vec<(i64, i64)> = conn
+            .prepare(&format!(
+                "SELECT LoadoutID, PartType FROM main.Parts_CarLoadout WHERE TeamID = {team} AND PartType IN (0, 1, 2) \
+                 AND ({pick}) IS NULL ORDER BY LoadoutID, PartType"
+            ))
+            .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(sql)?;
+        unfitted.extend(
+            missing
+                .into_iter()
+                .map(|(car, part)| format!("team {team} car {car} part {part}")),
+        );
+        changed += conn
+            .execute(
+                &format!(
+                    "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, ItemID = {pick} \
+                     WHERE TeamID = {team} AND PartType IN (0, 1, 2) AND ({pick}) IS NOT NULL"
+                ),
+                [],
+            )
+            .map_err(sql)?;
+    }
+    if !unfitted.is_empty() {
+        left.push(format!(
+            "left {} as it was because no matching power unit is fitted to that car",
+            unfitted.join(", ")
+        ));
+    }
+    Ok(changed)
+}
+
+pub fn realign_testing(conn: &Connection) -> Result<usize> {
+    if !exists(conn, "main", "Player_State")?
+        || !exists(conn, "main", "Seasons_Deadlines")?
+        || !exists(conn, "main", "Races")?
+    {
+        return Ok(0);
+    }
+    let (season, today): (i64, i64) = conn
+        .query_row("SELECT CurrentSeason, Day FROM main.Player_State", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(sql)?;
+    let Some(days) = testing_days(conn, season, dates::week_1_monday(season))? else {
+        return Ok(0);
+    };
+    let mut changed = 0;
+    for (kind, day) in days {
+        let held: Vec<i64> = conn
+            .prepare("SELECT Day FROM main.Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2 ORDER BY Day")
+            .and_then(|mut s| s.query_map(rusqlite::params![season, kind], |r| r.get(0))?.collect())
+            .map_err(sql)?;
+        if held.is_empty() || held == [day] || day < today || held.iter().any(|d| *d < today) {
+            continue;
+        }
+        conn.execute(
+            "DELETE FROM main.Seasons_Deadlines WHERE SeasonID = ?1 AND DeadlineType = ?2",
+            rusqlite::params![season, kind],
+        )
+        .map_err(sql)?;
+        conn.execute(
+            "INSERT INTO main.Seasons_Deadlines (SeasonID, DeadlineType, Day) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (SeasonID, DeadlineType, Day) DO NOTHING",
+            rusqlite::params![season, kind, day],
+        )
+        .map_err(sql)?;
+        changed += 1;
+    }
+    Ok(changed)
 }
