@@ -115,6 +115,86 @@ pub struct Started {
     pub backup: PathBuf,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub repairs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+#[cfg(not(test))]
+const REREAD_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+#[cfg(test)]
+const REREAD_WAIT: std::time::Duration = std::time::Duration::from_millis(20);
+#[cfg(not(test))]
+const REREAD_GAP: std::time::Duration = std::time::Duration::from_millis(500);
+#[cfg(test)]
+const REREAD_GAP: std::time::Duration = std::time::Duration::from_millis(5);
+
+pub(super) struct Recheck<'a> {
+    pub game: &'a dyn Fn() -> Vec<u32>,
+    pub reverted: &'a mut dyn FnMut() -> Result<bool>,
+    pub print: &'a dyn Fn() -> Option<(u64, u64)>,
+    pub redo: &'a mut dyn FnMut() -> Result<()>,
+}
+
+fn pids(pids: &[u32]) -> String {
+    if pids.is_empty() {
+        "the game is not running".into()
+    } else {
+        format!(
+            "the game is running (pid {})",
+            pids.iter().map(u32::to_string).collect::<Vec<_>>().join(", ")
+        )
+    }
+}
+
+pub(super) fn recheck(
+    wait: std::time::Duration,
+    gap: std::time::Duration,
+    r: Recheck,
+) -> Result<Vec<String>> {
+    let mut notes = Vec::new();
+    std::thread::sleep(wait);
+    notes.push(format!(
+        "re-read {} ms after the write: {}",
+        wait.as_millis(),
+        pids(&(r.game)())
+    ));
+    if !(r.reverted)()? {
+        notes.push("the save still holds the season".into());
+        return Ok(notes);
+    }
+    let first = (r.print)();
+    std::thread::sleep(gap);
+    if (r.print)() != first {
+        return Err(Error::Other(format!(
+            "the save went back to the stock career after it was written and something is still writing it ({}). Your save was not overwritten again; close the game, then press Play again",
+            pids(&(r.game)())
+        )));
+    }
+    notes.push(format!(
+        "the save reverted to the stock career after the write and is no longer changing ({}), writing the season once more",
+        pids(&(r.game)())
+    ));
+    (r.redo)()?;
+    std::thread::sleep(wait);
+    if (r.reverted)()? {
+        return Err(Error::Other(format!(
+            "the save went back to the stock career twice ({}). Close the game, then press Play again",
+            pids(&(r.game)())
+        )));
+    }
+    notes.push("the second write held".into());
+    Ok(notes)
+}
+
+fn print_of(path: &Path) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(path).ok()?;
+    let t = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos() as u64;
+    Some((t, m.len()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -168,6 +248,7 @@ pub fn already(path: &Path, career_ids: &[&str]) -> Option<Started> {
         races: races_in_season(&db, RACES_IN_SEASON).ok()?,
         backup: backup_path(path),
         repairs: Vec::new(),
+        notes: Vec::new(),
     })
 }
 
@@ -257,6 +338,22 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         Ok(())
     };
     check().map_err(&restore)?;
+    let mut redo = || -> Result<()> {
+        let again = saves::read(path)?;
+        let (bytes, _) = rewrite_save(&again, season, volta, &dates::iso(crate::time::now_secs()))?;
+        saves::write(root, path, &bytes)?;
+        check()
+    };
+    let notes = recheck(
+        REREAD_WAIT,
+        REREAD_GAP,
+        Recheck {
+            game: &|| super::super::play::running().into_iter().map(|r| r.pid).collect(),
+            reverted: &mut || Ok(career_of(&saves::read(path)?)?.career == "stock"),
+            print: &|| print_of(path),
+            redo: &mut redo,
+        },
+    )?;
     Ok(Started {
         career: done.career,
         year: done.year,
@@ -264,6 +361,7 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         races: done.races,
         backup,
         repairs: done.repairs,
+        notes,
     })
 }
 

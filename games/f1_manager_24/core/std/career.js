@@ -204,6 +204,9 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             if (reply.json && Array.isArray(reply.json.repairs))
                 for (const line of reply.json.repairs)
                     log.core.warn("career start: the launcher's check of the season: " + line);
+            if (reply.json && Array.isArray(reply.json.notes))
+                for (const line of reply.json.notes)
+                    log.core.info("career start: launcher: " + line);
             return reply.json;
         });
     }
@@ -636,6 +639,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const DRAIN_CAP_MS = 5000;
     const QUIET_TICK_MS = 250;
     const QUIT_DELAY_MS = 400;
+    const START_SETTLE_MS = 1000;
+    const START_SETTLE_CAP_MS = 15000;
 
     function slotPrint(slot) {
         const v = data.getMany(["Save", "Saves", slot], ["modificationTime", "dataSize"]);
@@ -694,6 +699,17 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             }
         };
         M.Nav.onChange.add(watch);
+    }
+
+    function settleBeforeStart(slot) {
+        if (!slot)
+            return Promise.resolve();
+        const idle = () => data.get(["Save"], "isBusy", false) !== true;
+        return stable(() => slotPrint(slot) + savePrint(), START_SETTLE_MS, START_SETTLE_CAP_MS, idle).then((r) => {
+            log.core.info(r.ok ? "career start: save settled after " + r.ms + " ms (" + slot + " " + slotPrint(slot) + ")" : "career start: settle capped after " + r.ms + " ms (" + slot + " " + slotPrint(slot) + " " + savePrint() + "), starting anyway");
+        }).catch((e) => {
+            log.core.warn("career start: the post-quit settle failed, starting anyway", e);
+        });
     }
 
     function settleThenQuit(M, slot) {
@@ -821,7 +837,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         const flow = { slot: o.slot === undefined ? null : o.slot };
         const stages = o.born ? BORN_STEPS : STEPS;
         const steps = [
-            ["Returning to the main menu", (M) => (calls.quitToMenu ? calls.quitToMenu(type) : quitToMenu(M))],
+            ["Returning to the main menu", (M) => Promise.resolve(calls.quitToMenu ? calls.quitToMenu(type) : quitToMenu(M)).then(() => settleBeforeStart(flow.slot))],
             ["Building the " + type.year + " season", () => {
                 if (!flow.slot)
                     return Promise.reject(notApplied("the saved career could not be found; your saves are untouched, try again", "Couldn't find the saved career"));
@@ -1044,6 +1060,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.beginCreate = beginCreate;
     exports.resumeCreated = resumeCreated;
     exports.settleThenQuit = settleThenQuit;
+    exports.settleBeforeStart = settleBeforeStart;
     exports.created = created;
     exports.seasonFlow = seasonFlow;
     exports.BORN = Object.freeze({ QUIT: BORN_QUIT, START: BORN_START, LOAD: BORN_LOAD, LOADED: BORN_LOADED, FAILED: BORN_FAILED });
