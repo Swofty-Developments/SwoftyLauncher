@@ -477,6 +477,30 @@ pub(crate) fn stock_pak(name: &str) -> bool {
     lower.starts_with("global.") || (lower.starts_with("pakchunk") && lower.contains("-windows."))
 }
 
+/// The hand-placed pak files (from [`players_paks`]) whose names say they replace the game's databases or base data:
+/// a `Database`, `DataBase` or `Modular` folder or file. A season shift is built on the game's own database, so a
+/// changed one can break a new career.
+pub fn database_overrides(players: &[String]) -> Vec<&String> {
+    players
+        .iter()
+        .filter(|p| {
+            let lower = p.to_ascii_lowercase();
+            lower.contains("database") || lower.contains("modular")
+        })
+        .collect()
+}
+
+pub fn database_override_note(players: &[String]) -> Option<String> {
+    let found = database_overrides(players);
+    if found.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "These files in the game's Paks folders change its databases, which can make a new career or a season start fail: {}. They are not from the launcher; remove them to play SWOFTY seasons.",
+        found.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(", ")
+    ))
+}
+
 /// The files in the folders the copy loads paks from (its `Content/Paks/` and `Paks/` in its `Saved` folder) that
 /// are neither the game's own nor ones the launcher placed (`ours`): mods the player put there by hand, which the
 /// launcher leaves alone. Paths relative to `Content/Paks/`, or starting `Saved/Paks/`, sorted.

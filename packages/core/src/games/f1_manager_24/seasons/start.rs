@@ -345,14 +345,25 @@ pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
 }
 
 pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
+    repair_feeder_noted(root, path, &mut Vec::new(), &mut Vec::new())
+}
+
+fn repair_feeder_noted(
+    root: &Path,
+    path: &Path,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+) -> Result<bool> {
     let mut save = saves::read(path)?;
+    let before = std::fs::read(path).map_err(io_err(path))?;
     let mut changed = false;
+    let mut ran: Vec<&'static str> = Vec::new();
     let mut fixed = |bytes: &mut Vec<u8>| -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_feeder(&db.conn)? + shift::repair_engagement(&db.conn)? > 0 {
+        if shift::repair_save_done(&db.conn, skipped, &mut ran)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -372,31 +383,67 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
             .unwrap_or_default()
     ));
     if !backup.exists() {
-        std::fs::copy(path, &backup).map_err(io_err(&backup))?;
+        std::fs::write(&backup, &before).map_err(io_err(&backup))?;
     }
     saves::write(root, path, &save).inspect_err(|_| {
-        std::fs::copy(&backup, path).ok();
+        std::fs::write(path, &before).ok();
     })?;
+    ran.dedup();
+    for what in ran {
+        if !done.contains(&what) {
+            done.push(what);
+        }
+    }
     Ok(true)
 }
 
 pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
-    let fixed: Vec<String> = saves::list(saves_dir)
-        .into_iter()
-        .filter(|s| {
-            saves::read(&s.path)
-                .ok()
-                .and_then(|r| career_of(&r).ok())
-                .is_some_and(|c| c.career != "stock")
-        })
-        .filter(|s| repair_feeder(root, &s.path).unwrap_or(false))
-        .map(|s| s.name)
-        .collect();
-    if fixed.is_empty() {
-        return None;
+    let mut skipped: Vec<String> = Vec::new();
+    let mut by_repair: Vec<(&'static str, Vec<String>)> = Vec::new();
+    for s in saves::list(saves_dir).into_iter().filter(|s| {
+        saves::read(&s.path)
+            .ok()
+            .and_then(|r| career_of(&r).ok())
+            .is_some_and(|c| c.career != "stock")
+    }) {
+        let mut notes = Vec::new();
+        let mut done = Vec::new();
+        let saved = repair_feeder_noted(root, &s.path, &mut notes, &mut done);
+        skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
+        if let Err(e) = saved {
+            skipped.push(format!("{}: not saved, left as it was ({e})", s.name));
+            continue;
+        }
+        for what in done {
+            match by_repair.iter_mut().find(|(w, _)| *w == what) {
+                Some((_, names)) => names.push(s.name.clone()),
+                None => by_repair.push((what, vec![s.name.clone()])),
+            }
+        }
     }
-    Some(format!(
-        "Gave last season's Formula 2 and 3 standings their positions in {}, and moved the sponsor engagement start off the first of the month, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
-        fixed.join(", ")
-    ))
+    let describe = |what: &str| match what {
+        shift::FEEDER => {
+            "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"
+        }
+        shift::ENGAGEMENT => {
+            "moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the Continue button on 1 April no longer hangs the game"
+        }
+        shift::REALIGN => "lined the pre-season testing and sponsor selection up with the calendar",
+        _ => {
+            "gave the Alpine and Aston Martin cars the power units the 2026 season expects, so a missing engine, ERS or gearbox no longer blocks the game"
+        }
+    };
+    let mut notice = by_repair
+        .iter()
+        .map(|(what, names)| format!("Repaired {}: {}.", names.join(", "), describe(what)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if !skipped.is_empty() {
+        notice.push_str(&format!(
+            " Could not finish every repair ({}).",
+            skipped.join("; ")
+        ));
+    }
+    let notice = notice.trim().to_owned();
+    (!notice.is_empty()).then_some(notice)
 }

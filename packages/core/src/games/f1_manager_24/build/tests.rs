@@ -2826,6 +2826,50 @@ fn a_pak_set_scoped_to_a_career_is_mounted_only_for_the_newest_careers_look() {
     assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
 }
 
+fn year_sets() -> Value {
+    json!([
+        { "set": "RS" },
+        { "set": "RT", "when": { "career": "2025" } },
+        { "set": "SS", "when": { "career": "2026" } }
+    ])
+}
+
+#[test]
+fn each_years_car_sets_mount_only_for_that_years_career_and_the_log_says_which() {
+    let t = Tree::new("pak-career-years");
+    more_action_paks(&t, year_sets());
+    let id = |y: &str| format!("a.more-action/{y}");
+    assert_eq!(mounted(&run_looking(&t, &id("2025"))), ["RS", "RT"]);
+    let b26 = run_looking(&t, &id("2026"));
+    assert_eq!(mounted(&b26), ["RS", "SS"]);
+    let line = b26.lines.iter().find(|l| l.starts_with("career look ")).unwrap();
+    assert!(
+        line.contains("a.more-action/2026")
+            && line.contains("mounts [SS]")
+            && line.contains("leaves out [RT]"),
+        "{line}"
+    );
+    assert_eq!(mounted(&run_looking(&t, "swofty.f1m-seasons-2021/2021")), ["RS"]);
+    assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
+    assert_eq!(mounted(&run_looking(&t, "")), ["RS"]);
+    let again = run_looking(&t, &id("2025"));
+    assert_eq!(
+        mounted(&again),
+        ["RS", "RT"],
+        "a second Play after another year's rebuilds for this one"
+    );
+    let reused = run_looking(&t, &id("2025"));
+    assert!(reused.reused);
+    assert_eq!(
+        reused
+            .lines
+            .iter()
+            .filter(|l| l.starts_with("career look "))
+            .count(),
+        1
+    );
+}
+
 #[test]
 fn an_addon_with_no_career_scoped_set_builds_the_same_whatever_the_look() {
     let t = Tree::new("pak-career-look-none");
