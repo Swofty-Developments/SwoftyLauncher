@@ -64,6 +64,10 @@ inline constexpr const char *GATE_CARS = "cars", *CAR_BASE = "CarActor", *CAR_EX
 // keeps for the restore.
 inline constexpr const char *CAR_DA_PATH = "CarDataAssetObject", *CAR_DA = "CarDataAsset", *COMPONENT_BASE = "ActorComponent";
 inline constexpr size_t SETUP_LOG_MAX = 24, SETUP_WRITES_MAX = 512;
+// Each car's mesh materials are logged once, SLOT_DELAY_MS after its setup (the car's own controller sets its livery after
+// the setup returns), for at most SLOT_LOG_MAX cars per set, SLOT_WATCH_MAX waiting, SLOT_ARRAY_MAX slots per component.
+inline constexpr int64_t SLOT_DELAY_MS = 3000;
+inline constexpr size_t SLOT_LOG_MAX = 48, SLOT_WATCH_MAX = 256, SLOT_ARRAY_MAX = 16;
 } // namespace looks
 
 class Looks {
@@ -294,6 +298,16 @@ private:
            setup_logged_ = 0;
     std::vector<SetupWrite> setup_writes_;
     std::set<std::string> setup_classes_logged_;
+    struct SlotWatch {
+        uintptr_t actor = 0;
+        int32_t index = -1, serial = 0;
+        int64_t due_ms = 0;
+    };
+    std::vector<SlotWatch> slot_watch_;
+    size_t slots_logged_ = 0;
+    void log_slots(int64_t now_ms);
+    std::string car_slots(uintptr_t actor) const;
+    std::string material_text(uintptr_t material) const;
     // The stock data assets of redirected writes the last follow pass saw, and how many map values it kept.
     std::set<uintptr_t> follow_assets_seen_;
     size_t follow_values_ = 0, follow_values_logged_ = 0;
