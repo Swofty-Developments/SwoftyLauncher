@@ -345,6 +345,10 @@ pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
 }
 
 pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
+    repair_feeder_noted(root, path, &mut Vec::new())
+}
+
+fn repair_feeder_noted(root: &Path, path: &Path, skipped: &mut Vec<String>) -> Result<bool> {
     let mut save = saves::read(path)?;
     let mut changed = false;
     let mut fixed = |bytes: &mut Vec<u8>| -> Result<()> {
@@ -352,7 +356,7 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_feeder(&db.conn)? + shift::repair_engagement(&db.conn)? > 0 {
+        if shift::repair_save_noted(&db.conn, skipped)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -381,6 +385,7 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
 }
 
 pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
+    let mut skipped: Vec<String> = Vec::new();
     let fixed: Vec<String> = saves::list(saves_dir)
         .into_iter()
         .filter(|s| {
@@ -389,14 +394,27 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
                 .and_then(|r| career_of(&r).ok())
                 .is_some_and(|c| c.career != "stock")
         })
-        .filter(|s| repair_feeder(root, &s.path).unwrap_or(false))
+        .filter(|s| {
+            let mut notes = Vec::new();
+            let changed = repair_feeder_noted(root, &s.path, &mut notes).unwrap_or(false);
+            skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
+            changed
+        })
         .map(|s| s.name)
         .collect();
-    if fixed.is_empty() {
-        return None;
+    let mut notice = match fixed.is_empty() {
+        true => String::new(),
+        false => format!(
+            "Gave last season's Formula 2 and 3 standings their positions in {}, moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
+            fixed.join(", ")
+        ),
+    };
+    if !skipped.is_empty() {
+        notice.push_str(&format!(
+            " Could not line the pre-season testing and sponsor selection up with the calendar ({}).",
+            skipped.join("; ")
+        ));
     }
-    Some(format!(
-        "Gave last season's Formula 2 and 3 standings their positions in {}, moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
-        fixed.join(", ")
-    ))
+    let notice = notice.trim().to_owned();
+    (!notice.is_empty()).then_some(notice)
 }
