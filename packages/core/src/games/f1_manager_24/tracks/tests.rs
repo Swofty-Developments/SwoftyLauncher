@@ -2403,6 +2403,7 @@ fn own_id_track_over_more_action(game_dir: &Path, utoc: &Path) {
         "zzzz_swofty_2_a_P",
         &out,
         &[assets::TRACK_DATA.to_owned()],
+        false,
     )
     .unwrap()
     .expect("the set holds the race track table");
