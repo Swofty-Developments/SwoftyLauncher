@@ -137,11 +137,12 @@ pub fn processes_line(procs: &[(u32, String)]) -> String {
 }
 
 /// What the player is told when an F1Manager24.exe runs from another folder than the one the launcher staged into
-/// (`win64`); none when every running one is in it, or when none could be read.
+/// (`win64`); none when every running one is in it, or when none could be read. The stock root exe, in a folder
+/// above `win64` (Steam's bootstrap that starts the nested exe), is the same install, not another copy.
 pub fn copy_notice(procs: &[(u32, String)], win64: &str) -> Option<String> {
     let elsewhere: Vec<&(u32, String)> = procs
         .iter()
-        .filter(|(_, p)| !p.is_empty() && !under(p, win64))
+        .filter(|(_, p)| !p.is_empty() && !under(p, win64) && !under(win64, folder(p)))
         .collect();
     let first = elsewhere.first()?;
     let also = procs.iter().any(|(_, p)| under(p, win64));
@@ -382,6 +383,25 @@ mod tests {
         assert!(copy_notice(&child, STAGED).unwrap().contains("pid 11"));
         let only_other = vec![(11, format!(r"{OTHER}\F1Manager24.exe"))];
         assert!(!copy_notice(&only_other, STAGED).unwrap().contains("also runs"));
+    }
+
+    #[test]
+    fn the_steam_root_exe_above_the_staged_folder_is_the_same_install_not_another_copy() {
+        let root = r"C:\Program Files (x86)\Steam\steamapps\common\F1 Manager 2024";
+        let nested = format!(r"{root}\F1Manager24\Binaries\Win64");
+        let both = vec![
+            (9044, format!(r"{root}\F1Manager24.exe")),
+            (7924, format!(r"{nested}\F1Manager24.exe")),
+        ];
+        assert_eq!(copy_notice(&both, &nested), None);
+        let root_only = vec![(9044, format!(r"{root}\F1Manager24.exe"))];
+        assert_eq!(copy_notice(&root_only, &nested), None);
+        let with_other = vec![
+            (9044, format!(r"{root}\F1Manager24.exe")),
+            (7924, format!(r"{nested}\F1Manager24.exe")),
+            (11, format!(r"{OTHER}\F1Manager24.exe")),
+        ];
+        assert!(copy_notice(&with_other, &nested).unwrap().contains("pid 11"));
     }
 
     #[test]
