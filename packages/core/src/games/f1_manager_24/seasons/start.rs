@@ -352,11 +352,7 @@ pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_feeder(&db.conn)?
-            + shift::repair_engagement(&db.conn)?
-            + shift::realign_testing(&db.conn)?
-            > 0
-        {
+        if shift::repair_save(&db.conn)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }

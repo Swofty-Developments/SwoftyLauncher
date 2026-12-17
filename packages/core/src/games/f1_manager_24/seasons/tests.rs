@@ -2564,3 +2564,21 @@ fn realigning_leaves_started_testing_and_missing_kinds_alone() {
     assert_eq!(super::shift::realign_testing(&none).unwrap(), 0);
     assert_eq!(deadline_rows(&none), vec![(2020, 3, 43927)]);
 }
+
+#[test]
+fn a_failing_realign_cannot_stop_the_engagement_repair() {
+    let conn = calendar_db(
+        dates::serial(2020, 2, 16),
+        dates::serial(2020, 3, 15),
+        "(2020, 11, 44000), (2020, 16, 43922), (2020, 14, 43922)",
+    );
+    conn.execute_batch(
+        "CREATE TRIGGER boom BEFORE INSERT ON Seasons_Deadlines BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_save(&conn).unwrap(), 1);
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![(2020, 11, 44000), (2020, 14, 43922), (2020, 16, 43924)]
+    );
+}

@@ -1106,6 +1106,22 @@ pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result
     Ok(())
 }
 
+pub fn repair_save(conn: &Connection) -> Result<usize> {
+    let mut changed = repair_feeder(conn)? + repair_engagement(conn)?;
+    conn.execute_batch("SAVEPOINT realign").map_err(sql)?;
+    match realign_testing(conn) {
+        Ok(n) => {
+            conn.execute_batch("RELEASE realign").map_err(sql)?;
+            changed += n;
+        }
+        Err(_) => {
+            conn.execute_batch("ROLLBACK TO realign; RELEASE realign")
+                .map_err(sql)?;
+        }
+    }
+    Ok(changed)
+}
+
 pub fn realign_testing(conn: &Connection) -> Result<usize> {
     if !exists(conn, "main", "Player_State")?
         || !exists(conn, "main", "Seasons_Deadlines")?
