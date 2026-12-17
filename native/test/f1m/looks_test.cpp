@@ -1791,6 +1791,30 @@ void setup_leaves_redirected_materials_to_the_map()
            "each car setup logs the car data asset the car got");
 }
 
+void setup_logs_the_map_state()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out, j = set_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set applies: " + out);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    l.tick(1000);
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    s.w.set<uintptr_t>(car + 0x140, s.a_car);
+    l.car_setup(car);
+    expect(log.count("state at setup: BP_BaseCar2022_Actor_C_0") == 1 && log.count("DA_CarTeamMaterial 2/2") == 1,
+           "a setup logs how many season values the stock data asset's map holds");
+    m.stock_values(s.stock_mat);
+    uintptr_t other = spawn_car(s, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uintptr_t>(other + 0x140, s.a_car);
+    l.car_setup(other);
+    expect(log.count("DA_CarTeamMaterial 0/2") == 1, "a map the game rebuilt with stock values is counted as not held");
+}
+
 void setup_takes_materials_the_map_does_not()
 {
     MapScene m;
@@ -2156,6 +2180,7 @@ int main()
     setup_hooks_keep_the_old_path();
     setup_loads_a_gone_material_again();
     setup_leaves_redirected_materials_to_the_map();
+    setup_logs_the_map_state();
     setup_takes_materials_the_map_does_not();
     moved_maps_are_not_written();
     env_turns_parts_off();

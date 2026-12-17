@@ -1110,7 +1110,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_asset_ = relay_asset;
     relay_offset_ = relay_offset;
     setup_on_ = std::find(by_setup.begin(), by_setup.end(), 1) != by_setup.end();
-    relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ = 0;
+    relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
+        states_logged_ = 0;
     slot_watch_.clear();
     setup_writes_.clear();
     setup_classes_logged_.clear();
@@ -1191,6 +1192,7 @@ void Looks::follow_pass(int64_t now_ms)
     if (last_hitch_ms_ && now_ms - last_hitch_ms_ < looks::HITCH_HOLD_MS)
         return;
     last_follow_ms_ = now_ms;
+    last_follow_steady_ms_ = steady_ms();
     const auto began = std::chrono::steady_clock::now();
     if (career_) {
         if (career_()) {
@@ -1540,8 +1542,10 @@ uintptr_t Looks::car_da_path(uintptr_t path)
               ") is not an object in its slot";
     else if (!relay_serves(r_.class_of(actor)))
         why = r_.object_name(actor) + " is a " + r_.class_name(actor) + ", which no relayed write names";
-    if (why.empty())
+    if (why.empty()) {
+        log_state("relay", actor);
         return reinterpret_cast<uintptr_t>(relay_path_.data());
+    }
     if (relay_skips_++ < looks::SETUP_LOG_MAX)
         note("relay: a car data asset load at 0x" + hex(path) + " loads its own path: " + why);
     return 0;
@@ -1594,6 +1598,7 @@ void Looks::car_setup(uintptr_t actor)
     if (!cls || ai < 0 || r_.object(ai) != actor || !r_.derives_from(cls, looks::CAR_BASE))
         return;
     setups_++;
+    log_state("setup", actor);
     if (slot_watch_.size() < looks::SLOT_WATCH_MAX && slots_logged_ < looks::SLOT_LOG_MAX)
         slot_watch_.push_back({actor, ai, r_.item_serial(ai), 0});
     std::string line;
@@ -1665,6 +1670,53 @@ void Looks::car_setup(uintptr_t actor)
         setup_logged_++;
         note("setup: " + r_.object_name(actor) + " (" + name + ")" + line);
     }
+}
+
+int64_t Looks::steady_ms()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::string Looks::map_state() const
+{
+    std::string text;
+    size_t gone = 0;
+    for (uintptr_t a : follow_assets_seen_) {
+        int32_t ai = r_.index_of(a);
+        if (ai < 0 || r_.object(ai) != a || dying(a, ai)) {
+            gone++;
+            continue;
+        }
+        std::string path = path_name(r_, a);
+        for (size_t w = 0; w < shapes_.size(); w++) {
+            const Shape &s = shapes_[w];
+            if (!s.redirect || !s.stock_paths.count(path))
+                continue;
+            auto values = r_.map_entries(a + s.map.offset, s.map);
+            size_t held = 0, total = 0;
+            for (const auto &e : values ? *values : std::vector<MapEntry>{}) {
+                auto it = s.entries.find(e.key);
+                if (it == s.entries.end())
+                    continue;
+                uint8_t now[looks::NAMES_SIZE] = {};
+                total++;
+                held += p_.read(e.value + looks::SOFT_PTR_PATH, now, sizeof now) &&
+                        std::memcmp(now, it->second.data(), sizeof now) == 0;
+            }
+            text += (text.empty() ? "" : ", ") + r_.object_name(a) + " " + std::to_string(held) + "/" + std::to_string(total);
+        }
+    }
+    return (text.empty() ? std::string("no stock data asset known") : text) + (gone ? ", " + std::to_string(gone) + " gone" : "");
+}
+
+void Looks::log_state(const char *at, uintptr_t actor)
+{
+    if (states_logged_ >= looks::STATE_LOG_MAX)
+        return;
+    states_logged_++;
+    int64_t since = last_follow_steady_ms_ ? steady_ms() - last_follow_steady_ms_ : -1;
+    note(std::string("state at ") + at + ": " + r_.object_name(actor) + " (" + r_.class_name(actor) +
+         "), season values held: " + map_state() + "; " + std::to_string(since) + " ms since the last follow pass");
 }
 
 std::string Looks::material_text(uintptr_t material) const
