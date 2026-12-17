@@ -630,7 +630,8 @@ void Live::on_track_entry_miss(uint8_t track)
     uint32_t n = ++entry_misses_;
     if (n > TRACK_GUARD_LOGGED || !log_)
         return;
-    log_("track.entry: TrackDataMap has no entry for track " + std::to_string(track) + "; an empty one stands in" +
+    log_("track.entry: TrackDataMap has no entry for track " + std::to_string(track) +
+         "; the Hungaroring's entry stands in (an empty one if it has none)" +
          (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
 }
 
