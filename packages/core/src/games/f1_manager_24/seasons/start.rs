@@ -345,10 +345,15 @@ pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
 }
 
 pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
-    repair_feeder_noted(root, path, &mut Vec::new())
+    repair_feeder_noted(root, path, &mut Vec::new(), &mut Vec::new())
 }
 
-fn repair_feeder_noted(root: &Path, path: &Path, skipped: &mut Vec<String>) -> Result<bool> {
+fn repair_feeder_noted(
+    root: &Path,
+    path: &Path,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+) -> Result<bool> {
     let mut save = saves::read(path)?;
     let mut changed = false;
     let mut fixed = |bytes: &mut Vec<u8>| -> Result<()> {
@@ -356,7 +361,7 @@ fn repair_feeder_noted(root: &Path, path: &Path, skipped: &mut Vec<String>) -> R
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_save_noted(&db.conn, skipped)? > 0 {
+        if shift::repair_save_done(&db.conn, skipped, done)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -386,29 +391,41 @@ fn repair_feeder_noted(root: &Path, path: &Path, skipped: &mut Vec<String>) -> R
 
 pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
     let mut skipped: Vec<String> = Vec::new();
-    let fixed: Vec<String> = saves::list(saves_dir)
-        .into_iter()
-        .filter(|s| {
-            saves::read(&s.path)
-                .ok()
-                .and_then(|r| career_of(&r).ok())
-                .is_some_and(|c| c.career != "stock")
-        })
-        .filter(|s| {
-            let mut notes = Vec::new();
-            let changed = repair_feeder_noted(root, &s.path, &mut notes).unwrap_or(false);
-            skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
-            changed
-        })
-        .map(|s| s.name)
-        .collect();
-    let mut notice = match fixed.is_empty() {
-        true => String::new(),
-        false => format!(
-            "Repaired {}: gave last season's Formula 2 and 3 standings their positions, moved the sponsor engagement start off the first of the month, gave you its engagement lock and gave the Alpine and Aston Martin cars the power units the 2026 season expects, so the scouting email on 21 April, 13 September, the Continue button on 1 April and a missing engine, ERS or gearbox no longer hang or block the game.",
-            fixed.join(", ")
-        ),
+    let mut by_repair: Vec<(&'static str, Vec<String>)> = Vec::new();
+    for s in saves::list(saves_dir).into_iter().filter(|s| {
+        saves::read(&s.path)
+            .ok()
+            .and_then(|r| career_of(&r).ok())
+            .is_some_and(|c| c.career != "stock")
+    }) {
+        let mut notes = Vec::new();
+        let mut done = Vec::new();
+        repair_feeder_noted(root, &s.path, &mut notes, &mut done).unwrap_or(false);
+        skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
+        for what in done {
+            match by_repair.iter_mut().find(|(w, _)| *w == what) {
+                Some((_, names)) => names.push(s.name.clone()),
+                None => by_repair.push((what, vec![s.name.clone()])),
+            }
+        }
+    }
+    let describe = |what: &str| match what {
+        shift::FEEDER => {
+            "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"
+        }
+        shift::ENGAGEMENT => {
+            "moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the Continue button on 1 April no longer hangs the game"
+        }
+        shift::REALIGN => "lined the pre-season testing and sponsor selection up with the calendar",
+        _ => {
+            "gave the Alpine and Aston Martin cars the power units the 2026 season expects, so a missing engine, ERS or gearbox no longer blocks the game"
+        }
     };
+    let mut notice = by_repair
+        .iter()
+        .map(|(what, names)| format!("Repaired {}: {}.", names.join(", "), describe(what)))
+        .collect::<Vec<_>>()
+        .join(" ");
     if !skipped.is_empty() {
         notice.push_str(&format!(
             " Could not finish every repair ({}).",

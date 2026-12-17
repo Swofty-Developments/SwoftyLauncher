@@ -2805,3 +2805,46 @@ fn a_failing_power_unit_repair_is_reported_and_rolled_back() {
         0
     );
 }
+
+#[test]
+fn a_power_unit_repair_keeps_the_unit_already_fitted_and_never_picks_a_spare_over_it() {
+    let c = powertrain_db(true);
+    c.execute_batch(
+        "INSERT INTO Parts_Items VALUES (150, 10, 1, 1);
+         UPDATE Parts_CarLoadout SET ItemID = 194 WHERE TeamID = 10 AND LoadoutID = 1 AND PartType = 0;",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 15);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT ItemID FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 1 AND PartType = 0"
+        ),
+        194
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT ItemID FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND PartType = 0"
+        ),
+        195
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID WHERE i.DesignID <> l.DesignID"
+        ),
+        0
+    );
+}
+
+#[test]
+fn the_repair_report_names_only_the_repairs_that_ran() {
+    let c = powertrain_db(true);
+    let (mut skipped, mut done) = (Vec::new(), Vec::new());
+    super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
+    assert_eq!(done, vec![super::shift::POWERTRAINS], "{skipped:?}");
+    done.clear();
+    super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
+    assert!(done.is_empty());
+}

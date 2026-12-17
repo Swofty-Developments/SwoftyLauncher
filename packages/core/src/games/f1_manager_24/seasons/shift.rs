@@ -1167,9 +1167,34 @@ pub fn repair_save(conn: &Connection) -> Result<usize> {
 }
 
 pub fn repair_save_noted(conn: &Connection, skipped: &mut Vec<String>) -> Result<usize> {
-    let mut changed = repair_feeder(conn)? + repair_engagement(conn)?;
-    changed += guarded(conn, "realign", skipped, realign_testing)?;
-    changed += guarded(conn, "powertrains", skipped, repair_powertrains)?;
+    repair_save_done(conn, skipped, &mut Vec::new())
+}
+
+pub const FEEDER: &str = "feeder";
+pub const ENGAGEMENT: &str = "engagement";
+pub const REALIGN: &str = "realign";
+pub const POWERTRAINS: &str = "powertrains";
+
+pub fn repair_save_done(
+    conn: &Connection,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+) -> Result<usize> {
+    let mut changed = 0;
+    for (name, n) in [
+        (FEEDER, repair_feeder(conn)?),
+        (ENGAGEMENT, repair_engagement(conn)?),
+        (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
+        (
+            POWERTRAINS,
+            guarded(conn, POWERTRAINS, skipped, repair_powertrains)?,
+        ),
+    ] {
+        if n > 0 {
+            done.push(name);
+        }
+        changed += n;
+    }
     Ok(changed)
 }
 
@@ -1237,8 +1262,9 @@ pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
             .execute(
                 &format!(
                     "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, \
-                     ItemID = COALESCE((SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
-                     AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID), ItemID) \
+                     ItemID = CASE WHEN (SELECT c.DesignID FROM main.Parts_Items c WHERE c.ItemID = Parts_CarLoadout.ItemID) = {first} + Parts_CarLoadout.PartType \
+                     THEN ItemID ELSE COALESCE((SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
+                     AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID), ItemID) END \
                      WHERE TeamID = {team} AND PartType IN (0, 1, 2)"
                 ),
                 [],
