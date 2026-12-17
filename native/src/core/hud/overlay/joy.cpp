@@ -153,20 +153,9 @@ std::string module_of(void *fn, uintptr_t &offset)
     return base;
 }
 
-void setup()
+void install_hooks(void *const (&fns)[HOOKS])
 {
-    HMODULE m = GetModuleHandleW(L"dinput8.dll");
-    auto create = m ? reinterpret_cast<CreateFn>(reinterpret_cast<void *>(GetProcAddress(m, "DirectInput8Create"))) : nullptr;
-    if (!create) {
-        swofty::log("[overlay] input: dinput8.dll is not loaded; no wheel or joystick buttons");
-        return;
-    }
     State &st = state();
-    auto get_class = reinterpret_cast<ClassObjectFn>(reinterpret_cast<void *>(GetProcAddress(m, "DllGetClassObject")));
-    void *fns[HOOKS] = {device_read_fn(create_direct_input(create, IID_DI8W), "W"),
-                        device_read_fn(create_direct_input(create, IID_DI8A), "A"),
-                        device_read_fn(create_native_direct_input(get_class, IID_DI8W), "W native"),
-                        device_read_fn(create_native_direct_input(get_class, IID_DI8A), "A native")};
     const char *names[HOOKS] = {"W", "A", "W native", "A native"};
     for (int i = 0; i < HOOKS; i++) {
         bool duplicate = false;
@@ -194,6 +183,22 @@ void setup()
                     "joystick buttons from the game's own reads",
                     names[i], mod.c_str(), static_cast<unsigned long long>(offset));
     }
+}
+
+void setup()
+{
+    HMODULE m = GetModuleHandleW(L"dinput8.dll");
+    auto create = m ? reinterpret_cast<CreateFn>(reinterpret_cast<void *>(GetProcAddress(m, "DirectInput8Create"))) : nullptr;
+    if (!create) {
+        swofty::log("[overlay] input: dinput8.dll is not loaded; no wheel or joystick buttons");
+        return;
+    }
+    auto get_class = reinterpret_cast<ClassObjectFn>(reinterpret_cast<void *>(GetProcAddress(m, "DllGetClassObject")));
+    void *fns[HOOKS] = {device_read_fn(create_direct_input(create, IID_DI8W), "W"),
+                        device_read_fn(create_direct_input(create, IID_DI8A), "A"),
+                        device_read_fn(create_native_direct_input(get_class, IID_DI8W), "W native"),
+                        device_read_fn(create_native_direct_input(get_class, IID_DI8A), "A native")};
+    install_hooks(fns);
 }
 
 }
