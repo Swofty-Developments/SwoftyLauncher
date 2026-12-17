@@ -1629,6 +1629,26 @@ fn the_tutorial_release_sets_the_experienced_values_and_leaves_other_saves_alone
     assert!(!super::shift::release_tutorial(&experienced, false).unwrap());
     assert_eq!(tutorial_rows(&experienced), before);
 
+    for state in [0, 1] {
+        let not_started = tutorial_db(1, state, None);
+        assert!(
+            super::shift::release_tutorial(&not_started, true).unwrap(),
+            "state {state}"
+        );
+        assert_eq!(
+            tutorial_rows(&not_started),
+            [
+                (0, 0, None, Some(1), 0),
+                (1, 0, None, None, 43882),
+                (2, 0, None, None, 0)
+            ]
+        );
+    }
+    let off = tutorial_db(0, 1, None);
+    assert!(!super::shift::release_tutorial(&off, true).unwrap());
+    let done = tutorial_db(1, 3, None);
+    assert!(!super::shift::release_tutorial(&done, true).unwrap());
+
     let moved_on = tutorial_db(1, 2, Some("TM1-05"));
     let before = tutorial_rows(&moved_on);
     assert!(!super::shift::release_tutorial(&moved_on, true).unwrap());
@@ -3162,4 +3182,15 @@ fn a_failing_engagement_repair_is_reported_and_rolled_back_without_stopping_the_
     );
     assert!(done.is_empty() && facts.is_empty(), "{done:?} {facts:?}");
     assert_eq!(engagement_state(&conn), (first, 0));
+}
+
+#[test]
+fn the_checked_facts_name_the_tutorial_gate_and_the_first_two_sequences() {
+    let c = tutorial_db(1, 1, None);
+    assert_eq!(
+        super::shift::tutorial_fact(&c).unwrap(),
+        "tutorial setting 1; TM1_Introduction state 1 step - unlock 0; TM2_Emails state 0 step - unlock 98537"
+    );
+    let bare = Connection::open_in_memory().unwrap();
+    assert!(super::shift::tutorial_fact(&bare).is_none());
 }

@@ -819,6 +819,40 @@ pub fn repair_feeder(conn: &Connection) -> Result<usize> {
     rank_feeder(conn, season - 1)
 }
 
+pub fn tutorial_fact(conn: &Connection) -> Option<String> {
+    if !exists(conn, "main", TUTORIAL).ok()? || !exists(conn, "main", TUTORIAL_GATE).ok()? {
+        return None;
+    }
+    let setting: Option<i64> = conn
+        .query_row(
+            &format!("SELECT TutorialIsActiveSetting FROM {TUTORIAL_GATE} LIMIT 1"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    let row = |name: &str| -> String {
+        conn.query_row(
+            &format!("SELECT State, CurrentStep, UnlockDay FROM {TUTORIAL} WHERE Name = ?1"),
+            [name],
+            |r| {
+                Ok(format!(
+                    "{name} state {} step {} unlock {}",
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?.unwrap_or_else(|| "-".into()),
+                    r.get::<_, Option<i64>>(2)?.map_or("-".into(), |d| d.to_string())
+                ))
+            },
+        )
+        .unwrap_or_else(|_| format!("{name} none"))
+    };
+    Some(format!(
+        "tutorial setting {}; {}; {}",
+        setting.map_or("-".into(), |v| v.to_string()),
+        row("TM1_Introduction"),
+        row("TM2_Emails")
+    ))
+}
+
 pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
     if !exists(conn, "main", TUTORIAL)? || !exists(conn, "main", TUTORIAL_GATE)? {
         return Ok(false);
@@ -830,7 +864,8 @@ pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
     let fresh = one(
         conn,
         &format!(
-            "SELECT count(*) FROM {TUTORIAL} WHERE Name = 'TM1_Introduction' AND State = 2 AND CurrentStep = 'TM1-01'"
+            "SELECT count(*) FROM {TUTORIAL} WHERE Name = 'TM1_Introduction' \
+             AND ((State = 2 AND CurrentStep = 'TM1-01') OR (State IN (0, 1) AND CurrentStep IS NULL))"
         ),
     )? > 0;
     if !on || (fresh_only && !fresh) {
@@ -1254,6 +1289,7 @@ pub fn repair_save_facts(
     facts: &mut Vec<String>,
 ) -> Result<usize> {
     let mut changed = 0;
+    facts.extend(tutorial_fact(conn));
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),
         (ENGAGEMENT, {
