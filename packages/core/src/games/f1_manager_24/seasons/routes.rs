@@ -32,7 +32,7 @@ pub struct Pending {
 pub const PENDING_FILE: &str = "games/f1_manager_24/career-pending.json";
 
 const SETTLE_STAGES: &[&str] = &["born-quit", "born-start", "quit", "start"];
-const SETTLE_WITHIN_SECS: i64 = 6 * 3600;
+pub const SETTLE_WITHIN_SECS: i64 = 6 * 3600;
 const SETTLE_SLACK_SECS: i64 = 900;
 const PLAYED_AFTER_SECS: i64 = 120;
 
@@ -71,7 +71,7 @@ fn pending_file(root: &Path) -> PathBuf {
     root.join(PENDING_FILE)
 }
 
-fn read_kept(root: &Path) -> Option<Kept> {
+pub fn kept(root: &Path) -> Option<Kept> {
     crate::read_json(&pending_file(root)).ok()
 }
 
@@ -83,7 +83,7 @@ fn keep(root: &Path, pending: &Pending) {
     }
     let mut pending = pending.clone();
     if pending.since.is_none() {
-        pending.since = read_kept(root)
+        pending.since = kept(root)
             .filter(|k| k.pending.career == pending.career)
             .and_then(|k| k.pending.since);
     }
@@ -108,7 +108,7 @@ pub fn settle(root: &Path) -> Vec<String> {
 
 pub fn settle_with(career: &Career) -> Vec<String> {
     let root = career.root.as_path();
-    let Some(kept) = read_kept(root) else {
+    let Some(kept) = kept(root) else {
         return Vec::new();
     };
     let file = pending_file(root);

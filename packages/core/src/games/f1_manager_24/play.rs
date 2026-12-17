@@ -606,6 +606,9 @@ pub fn start_with(
         }
     };
     let held = applying();
+    for line in super::seasons::routes::settle(root) {
+        note(ClientNote::Log(line));
+    }
     for line in apply_now(root, game_dir)? {
         note(ClientNote::Log(line));
     }
@@ -974,8 +977,8 @@ pub fn stale_look(root: &Path, game_dir: &Path) -> Option<String> {
         return None;
     }
     let mounted = super::build::saved(&super::build::build_dir(root))?.look?;
-    let newest = super::saves::career_type::newest_career(root, &super::saves::folder_for(Some(game_dir))?)?;
-    (newest.id != mounted).then_some(newest.name)
+    let want = super::saves::look::current(root, &super::saves::folder_for(Some(game_dir))?);
+    (want.id_or_stock() != mounted).then_some(want.name)
 }
 
 /// Takes every file the launcher placed back out of the copy it placed them in, once no F1 Manager 2024 runs;

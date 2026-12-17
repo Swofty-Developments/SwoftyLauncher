@@ -95,6 +95,16 @@ impl OnAddon {
         self.paks.iter().any(|p| p.when.contains_key(CAREER))
     }
 
+    /// The sets scoped to a career type that this addon mounts, and those it leaves out.
+    pub fn career_sets(&self) -> (Vec<&str>, Vec<&str>) {
+        let on = self.mounted_sets().unwrap_or_default();
+        self.paks
+            .iter()
+            .filter(|p| p.when.contains_key(CAREER))
+            .map(|p| p.set.as_str())
+            .partition(|set| on.contains(set))
+    }
+
     fn looks_like(&self, want: &str) -> bool {
         self.career_look
             .as_deref()
@@ -159,6 +169,11 @@ pub trait Source {
 
     /// The career type id of the newest save, which a pak set scoped to a career is mounted for.
     fn career_look(&self) -> Option<String> {
+        None
+    }
+
+    /// Why [`Source::career_look`] says what it does, for the log.
+    fn career_why(&self) -> Option<String> {
         None
     }
 
@@ -243,6 +258,10 @@ impl Source for Bridged<'_> {
 
     fn career_look(&self) -> Option<String> {
         self.source.career_look()
+    }
+
+    fn career_why(&self) -> Option<String> {
+        self.source.career_why()
     }
 
     fn bridge(&self) -> Option<String> {
@@ -344,6 +363,12 @@ impl Folder {
         }
     }
 
+    fn look(&self) -> Option<crate::games::f1_manager_24::saves::look::Look> {
+        let root = self.dir.ancestors().nth(2)?;
+        let saves = crate::games::f1_manager_24::saves::folder()?;
+        Some(crate::games::f1_manager_24::saves::look::current(root, &saves))
+    }
+
     fn enabled(&self) -> Vec<String> {
         crate::read_json::<Enabled>(&self.dir.join(ENABLED_FILE))
             .map(|e| e.enabled)
@@ -436,9 +461,11 @@ impl Source for Folder {
     }
 
     fn career_look(&self) -> Option<String> {
-        let root = self.dir.ancestors().nth(2)?;
-        let saves = crate::games::f1_manager_24::saves::folder()?;
-        crate::games::f1_manager_24::saves::career_type::newest_career(root, &saves).map(|c| c.id)
+        self.look().and_then(|l| l.id)
+    }
+
+    fn career_why(&self) -> Option<String> {
+        self.look().map(|l| l.why)
     }
 
     fn strings(&self) -> Vec<super::records::Record> {
