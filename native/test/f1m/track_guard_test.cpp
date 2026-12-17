@@ -167,6 +167,20 @@ static void learn()
            "a fault that is not base + index + displacement is not answered");
     r.reg[0] = 0x7ff600000000;
     expect(!swofty_f1m_learn_repair(&r, cinematics, sizeof cinematics, 0x32, STANDIN), "a real index is not answered");
+    const uint8_t store[] = {0xf3, 0x0f, 0x11, 0x40, 0x04, 0x8b, 0x45, 0xaf};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[0] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, store, sizeof store, 4) == 5, "movss [rax+4],xmm0 through a null rax is skipped");
+    expect(swofty_f1m_learn_store_skip(&r, store, sizeof store, 8) == 0, "a store whose fault is not base + displacement stays");
+    r.reg[0] = 0x7ff600000000;
+    expect(swofty_f1m_learn_store_skip(&r, store, sizeof store, 4) == 0, "a store through a real base stays");
+    const uint8_t mov[] = {0x4c, 0x89, 0x41, 0x08};
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, mov, sizeof mov, 8) == 4, "mov [rcx+8],r8 through a null rcx is skipped");
+    const uint8_t load[] = {0xf3, 0x0f, 0x10, 0x40, 0x04};
+    r.reg[0] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, load, sizeof load, 4) == 0, "a load is not a store");
 }
 
 int main()

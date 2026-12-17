@@ -204,3 +204,48 @@ static inline int swofty_f1m_learn_repair(SwoftyF1mGuardRegs *regs, const uint8_
     regs->reg[base] += standin;
     return 1;
 }
+
+/* Whether the write of `fault` at `code` is a store of a game struct field through a null or near-null pointer: movss or
+   movups to memory (0F 11) or mov to memory (88 or 89), with a base register, no index and a displacement, base +
+   displacement being the address that faulted. Returns the instruction's length, which the handler steps over (the
+   store is dropped), or 0. */
+static inline size_t swofty_f1m_learn_store_skip(const SwoftyF1mGuardRegs *regs, const uint8_t *code, size_t n, uint64_t fault)
+{
+    size_t i = 0;
+    int rex = 0;
+    if (fault >= SWOFTY_F1M_LEARN_FAULT_MAX)
+        return 0;
+    if (i < n && code[i] == 0xf3)
+        i++;
+    if (i < n && code[i] >= 0x40 && code[i] <= 0x4f)
+        rex = code[i++];
+    if (i + 2 > n)
+        return 0;
+    if (code[i] == 0x0f && code[i + 1] == 0x11)
+        i += 2;
+    else if (code[i] == 0x88 || code[i] == 0x89)
+        i += 1;
+    else
+        return 0;
+    if (i >= n)
+        return 0;
+    int modrm = code[i++];
+    int mod = modrm >> 6, rm = modrm & 7;
+    if (mod == 3 || rm == 4 || (mod == 0 && rm == 5))
+        return 0;
+    int32_t d = 0;
+    if (mod == 1) {
+        if (i + 1 > n)
+            return 0;
+        d = (int8_t)code[i++];
+    } else if (mod == 2) {
+        if (i + 4 > n)
+            return 0;
+        memcpy(&d, code + i, 4);
+        i += 4;
+    }
+    uint64_t base = regs->reg[rm | ((rex & 1) << 3)];
+    if (base >= SWOFTY_F1M_LEARN_BASE_MAX || base + (uint64_t)(int64_t)d != fault)
+        return 0;
+    return i;
+}
