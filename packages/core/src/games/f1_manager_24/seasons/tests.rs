@@ -837,6 +837,32 @@ fn routes_with_a_build_of(d: &Dir, volta: Option<PathBuf>, id: &str) -> Career {
 }
 
 #[test]
+fn slot_mtime_looks_up_only_the_named_save_without_reading_its_contents() {
+    let d = Dir::new("slot-mtime");
+    let saves_dir = d.0.join("saves");
+    std::fs::create_dir_all(&saves_dir).unwrap();
+    let slot = saves_dir.join("save4.sav");
+    std::fs::write(&slot, b"not a save").unwrap();
+    let mtime = std::fs::metadata(&slot)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let routes = routes_with_a_build(&d, None);
+
+    let (status, body) = routes.handle("mtime", "GET", "slot=Save4", b"").unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(body["mtime"].as_u64(), Some(mtime));
+    let (status, body) = routes.handle("mtime", "GET", "slot=save5", b"").unwrap();
+    assert_eq!(status, 200);
+    assert!(body["mtime"].is_null());
+    assert_eq!(routes.handle("mtime", "GET", "", b"").unwrap().0, 400);
+    assert_eq!(std::fs::read(&slot).unwrap(), b"not a save");
+}
+
+#[test]
 fn a_start_older_than_its_since_is_refused_without_touching_the_file_and_the_error_names_the_picked_save() {
     let Some(fx) = fixtures() else {
         eprintln!(
