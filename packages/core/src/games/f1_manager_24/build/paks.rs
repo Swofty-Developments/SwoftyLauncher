@@ -65,6 +65,14 @@ pub fn containers(on: &[OnAddon]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The game files the `pak` addons on leave out of their sets: the shared track data a track pack replaced whole.
+pub fn dropped(on: &[OnAddon]) -> Vec<String> {
+    on.iter()
+        .filter(|a| a.carries(Kind::Pak))
+        .flat_map(|a| pak_import::dropped(&a.dir))
+        .collect()
+}
+
 /// `utoc`'s container without the packages in `drop` (cooked file paths) and their bulk data, written as the set
 /// `base` into `dir` with the original companion pak. `None` when the container holds none of them.
 pub fn without(utoc: &Path, base: &str, dir: &Path, drop: &[String]) -> Result<Option<[PathBuf; 3]>> {
@@ -125,10 +133,12 @@ pub fn placed(on: &[OnAddon], dir: &Path, rewritten: &[String]) -> (Vec<Placed>,
                 true => format!("zzzz_swofty_{:03}_{}_{:03}_P", n + 1, name_part(&addon.id), m + 1),
                 false => format!("zzzz_swofty_{:03}_{}_P", n + 1, name_part(&addon.id)),
             };
-            if !rewritten.is_empty()
+            let mut leave = rewritten.to_vec();
+            leave.extend(pak_import::dropped(&addon.dir));
+            if !leave.is_empty()
                 && let Some((_, utoc)) = files.iter().find(|(ext, _)| ext == "utoc")
             {
-                match without(utoc, &base, dir, rewritten) {
+                match without(utoc, &base, dir, &leave) {
                     Ok(Some(paths)) => {
                         lines.push(format!(
                             "{}: paks/{stem} placed without the packages the build writes",
@@ -180,7 +190,16 @@ pub fn overlaps(on: &[OnAddon]) -> (Vec<Conflict>, Vec<String>) {
             let Ok(info) = pak_import::inspect(&set) else {
                 continue;
             };
-            mine.extend(info.files.iter().map(|f| f.to_ascii_lowercase()));
+            let left: Vec<String> = pak_import::dropped(&addon.dir)
+                .iter()
+                .filter_map(|f| iostore::package_name(f))
+                .collect();
+            mine.extend(
+                info.files
+                    .iter()
+                    .filter(|f| !iostore::package_name(f).is_some_and(|n| left.contains(&n)))
+                    .map(|f| f.to_ascii_lowercase()),
+            );
             if let Some(id) = info.container_id {
                 let at = containers.entry(id).or_default();
                 if !at.contains(&n) {

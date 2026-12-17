@@ -1146,7 +1146,11 @@ impl Shell {
                         ),
                         false => Ok(()),
                     };
-                    let fixed = launch.fix_stuck_career(&root, &copy);
+                    let fix = launch.fix_stuck_career(&root, &copy);
+                    for line in &fix.log {
+                        crate::app::app_log::note(&format!("play: {name}: {line}"));
+                    }
+                    let fixed = fix.notice;
                     if let Some(line) = &fixed {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
