@@ -2903,3 +2903,80 @@ fn a_loadout_with_no_matching_unit_is_left_as_it_was_and_reported() {
         0
     );
 }
+
+fn engagement_facts(conn: &Connection) -> String {
+    let mut facts = Vec::new();
+    super::shift::repair_engagement_noted(conn, &mut facts).unwrap();
+    assert_eq!(facts.len(), 1, "{facts:?}");
+    facts.remove(0)
+}
+
+#[test]
+fn the_engagement_report_says_why_no_lock_was_written_before_the_start_day() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first - 1, first);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains(&format!("day {}", first - 1)) && facts.contains(&format!("type 16 on [{first}]")),
+        "{facts}"
+    );
+    assert!(
+        facts.contains(&format!("moved {first} to {}", first + 2)),
+        "{facts}"
+    );
+    assert!(facts.contains("team [2]"), "{facts}");
+    assert!(
+        facts.contains(&format!(
+            "lock not written (not a type-16 day; the next type-16 day {} is 3 days ahead)",
+            first + 2
+        )),
+        "{facts}"
+    );
+    let third = first + 2;
+    let conn = engagement_save(third - 1, third);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains("lock not written (not a type-16 day; the next type-16 day")
+            && facts.contains("is 1 days ahead")
+            && !facts.contains("moved"),
+        "{facts}"
+    );
+}
+
+#[test]
+fn the_engagement_report_says_what_it_did_on_the_start_days_and_when_there_is_nothing_to_do() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains(&format!("moved {first} to {}", first + 2))
+            && facts.contains("lock inserted (the start day was moved)"),
+        "{facts}"
+    );
+    let third = first + 2;
+    let conn = engagement_save(third, third);
+    assert!(engagement_facts(&conn).contains("lock inserted (type-16 today)"));
+    assert!(engagement_facts(&conn).contains("lock already there (type-16 today)"));
+    assert!(engagement_facts(&conn).contains(&format!("nothing to repair on day {third}")));
+    conn.execute_batch("DELETE FROM Seasons_Deadlines").unwrap();
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains("nothing to repair on day")
+            && facts.contains("(no type-16 today)")
+            && facts.contains("no type-16 day ahead"),
+        "{facts}"
+    );
+}
+
+#[test]
+fn the_save_report_carries_the_engagement_facts() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    let (mut skipped, mut done, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+    super::shift::repair_save_facts(&conn, &mut skipped, &mut done, &mut facts).unwrap();
+    assert_eq!(done, vec![super::shift::ENGAGEMENT], "{skipped:?}");
+    assert!(
+        facts.iter().any(|f| f.contains("lock inserted (type-16 today)")),
+        "{facts:?}"
+    );
+}

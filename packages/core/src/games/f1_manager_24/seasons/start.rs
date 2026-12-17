@@ -345,7 +345,7 @@ pub fn release_newest(root: &Path, saves_dir: &Path) -> Option<String> {
 }
 
 pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
-    repair_feeder_noted(root, path, &mut Vec::new(), &mut Vec::new())
+    repair_feeder_noted(root, path, &mut Vec::new(), &mut Vec::new(), &mut Vec::new())
 }
 
 fn repair_feeder_noted(
@@ -353,25 +353,26 @@ fn repair_feeder_noted(
     path: &Path,
     skipped: &mut Vec<String>,
     done: &mut Vec<&'static str>,
+    facts: &mut Vec<String>,
 ) -> Result<bool> {
     let mut save = saves::read(path)?;
     let before = std::fs::read(path).map_err(io_err(path))?;
     let mut changed = false;
     let mut ran: Vec<&'static str> = Vec::new();
-    let mut fixed = |bytes: &mut Vec<u8>| -> Result<()> {
+    let mut fixed = |bytes: &mut Vec<u8>, facts: &mut Vec<String>| -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_save_done(&db.conn, skipped, &mut ran)? > 0 {
+        if shift::repair_save_facts(&db.conn, skipped, &mut ran, facts)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
         Ok(())
     };
-    fixed(&mut save.db)?;
+    fixed(&mut save.db, facts)?;
     for older in &mut save.older {
-        fixed(older)?;
+        fixed(older, &mut Vec::new())?;
     }
     if !changed {
         return Ok(false);
@@ -400,15 +401,16 @@ fn repair_feeder_noted(
 pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
     let mut skipped: Vec<String> = Vec::new();
     let mut by_repair: Vec<(&'static str, Vec<String>)> = Vec::new();
-    for s in saves::list(saves_dir).into_iter().filter(|s| {
-        saves::read(&s.path)
-            .ok()
-            .and_then(|r| career_of(&r).ok())
-            .is_some_and(|c| c.career != "stock")
+    let mut seen: Vec<String> = Vec::new();
+    for (s, of) in saves::list(saves_dir).into_iter().filter_map(|s| {
+        let of = saves::read(&s.path).ok().and_then(|r| career_of(&r).ok())?;
+        (of.career != "stock").then_some((s, of))
     }) {
         let mut notes = Vec::new();
         let mut done = Vec::new();
-        let saved = repair_feeder_noted(root, &s.path, &mut notes, &mut done);
+        let mut facts = Vec::new();
+        let saved = repair_feeder_noted(root, &s.path, &mut notes, &mut done, &mut facts);
+        seen.push(format!("{} ({}): {}", s.name, of.career, facts.join(" | ")));
         skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
         if let Err(e) = saved {
             skipped.push(format!("{}: not saved, left as it was ({e})", s.name));
@@ -443,6 +445,9 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
             " Could not finish every repair ({}).",
             skipped.join("; ")
         ));
+    }
+    if !seen.is_empty() {
+        notice.push_str(&format!(" Checked {}.", seen.join("; ")));
     }
     let notice = notice.trim().to_owned();
     (!notice.is_empty()).then_some(notice)

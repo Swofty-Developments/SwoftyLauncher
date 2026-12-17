@@ -694,22 +694,33 @@ pub fn rank_feeder(conn: &Connection, season: i64) -> Result<usize> {
     .map_err(sql)
 }
 
+const LOCK_AHEAD_DAYS: i64 = 0;
+
+fn engagement_days(conn: &Connection, today: i64) -> Result<Vec<i64>> {
+    conn.prepare(&format!(
+        "SELECT DISTINCT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day >= ?1 ORDER BY Day"
+    ))
+    .and_then(|mut s| s.query_map([today], |r| r.get(0))?.collect())
+    .map_err(sql)
+}
+
 pub fn repair_engagement(conn: &Connection) -> Result<usize> {
+    repair_engagement_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_engagement_noted(conn: &Connection, facts: &mut Vec<String>) -> Result<usize> {
     if !exists(conn, "main", "Player_State")? || !exists(conn, "main", "Seasons_Deadlines")? {
+        facts.push("no Player_State or Seasons_Deadlines table".into());
         return Ok(0);
     }
     let today = one(conn, "SELECT Day FROM main.Player_State")?;
-    let stuck: Vec<i64> = conn
-        .prepare(&format!(
-            "SELECT DISTINCT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day >= ?1"
-        ))
-        .and_then(|mut s| s.query_map([today], |r| r.get(0))?.collect())
-        .map_err(sql)?;
+    let stuck = engagement_days(conn, today)?;
     let on_start_day = stuck.contains(&today);
     let mut moved = 0;
-    for day in stuck.into_iter().filter(|d| dates::anchored(*d)) {
+    let mut moves: Vec<(i64, i64)> = Vec::new();
+    for day in stuck.iter().copied().filter(|d| dates::anchored(*d)) {
         let target = day + 2;
-        moved += conn
+        let mut here = conn
             .execute(
                 &format!(
                     "DELETE FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1 \
@@ -719,7 +730,7 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
                 [day, target],
             )
             .map_err(sql)?;
-        moved += conn
+        here += conn
             .execute(
                 &format!(
                     "UPDATE main.Seasons_Deadlines SET Day = ?2 WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START} AND Day = ?1"
@@ -727,24 +738,75 @@ pub fn repair_engagement(conn: &Connection) -> Result<usize> {
                 [day, target],
             )
             .map_err(sql)?;
+        if here > 0 {
+            moves.push((day, target));
+        }
+        moved += here;
     }
-    moved += lock_player_engagement(conn, today, on_start_day)?;
-    Ok(moved)
+    let ahead = engagement_days(conn, today)?;
+    let (locked, lock) = lock_player_engagement(conn, today, on_start_day, &ahead)?;
+    let mut parts = vec![format!("day {today}"), format!("type 16 on {stuck:?}")];
+    if !moves.is_empty() {
+        let list: Vec<String> = moves.iter().map(|(a, b)| format!("{a} to {b}")).collect();
+        parts.push(format!("moved {}", list.join(", ")));
+    }
+    parts.push(lock);
+    if moved + locked == 0 {
+        parts.push(match stuck.contains(&today) {
+            true => format!("nothing to repair on day {today}"),
+            false => format!("nothing to repair on day {today} (no type-16 today)"),
+        });
+    }
+    facts.push(parts.join("; "));
+    Ok(moved + locked)
 }
 
-fn lock_player_engagement(conn: &Connection, today: i64, on_start_day: bool) -> Result<usize> {
+fn lock_player_engagement(
+    conn: &Connection,
+    today: i64,
+    on_start_day: bool,
+    ahead: &[i64],
+) -> Result<(usize, String)> {
     if !exists(conn, "main", "Sponsorship_EngagementActivities_Locks")? || !exists(conn, "main", "Player")? {
-        return Ok(0);
+        return Ok((0, "no lock table or Player table".into()));
     }
-    conn.execute(
-        &format!(
-            "INSERT INTO main.Sponsorship_EngagementActivities_Locks (TeamID) \
-             SELECT TeamID FROM main.Player WHERE (?2 OR ?1 IN (SELECT Day FROM main.Seasons_Deadlines WHERE DeadlineType = {SPONSOR_ENGAGEMENT_START})) \
-             AND TeamID NOT IN (SELECT TeamID FROM main.Sponsorship_EngagementActivities_Locks)"
-        ),
-        rusqlite::params![today, on_start_day],
-    )
-    .map_err(sql)
+    let teams: Vec<i64> = conn
+        .prepare("SELECT TeamID FROM main.Player")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    let team = format!("team {teams:?}");
+    let next = ahead.first().copied();
+    let near = next.filter(|d| d - today <= LOCK_AHEAD_DAYS);
+    if !on_start_day && near.is_none() {
+        return Ok((
+            0,
+            match next {
+                Some(d) => format!(
+                    "{team} lock not written (not a type-16 day; the next type-16 day {d} is {} days ahead)",
+                    d - today
+                ),
+                None => format!("{team} lock not written (no type-16 day ahead)"),
+            },
+        ));
+    }
+    let inserted = conn
+        .execute(
+            "INSERT OR IGNORE INTO main.Sponsorship_EngagementActivities_Locks (TeamID) SELECT TeamID FROM main.Player",
+            [],
+        )
+        .map_err(sql)?;
+    let why = match near {
+        Some(d) if d == today => "type-16 today".to_string(),
+        Some(d) => format!("type-16 day {d} is {} days ahead", d - today),
+        None => "the start day was moved".to_string(),
+    };
+    Ok((
+        inserted,
+        match inserted {
+            0 => format!("{team} lock already there ({why})"),
+            _ => format!("{team} lock inserted ({why})"),
+        },
+    ))
 }
 
 pub fn repair_feeder(conn: &Connection) -> Result<usize> {
@@ -1180,10 +1242,19 @@ pub fn repair_save_done(
     skipped: &mut Vec<String>,
     done: &mut Vec<&'static str>,
 ) -> Result<usize> {
+    repair_save_facts(conn, skipped, done, &mut Vec::new())
+}
+
+pub fn repair_save_facts(
+    conn: &Connection,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+    facts: &mut Vec<String>,
+) -> Result<usize> {
     let mut changed = 0;
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),
-        (ENGAGEMENT, repair_engagement(conn)?),
+        (ENGAGEMENT, repair_engagement_noted(conn, facts)?),
         (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
         (POWERTRAINS, {
             let mut left = Vec::new();
