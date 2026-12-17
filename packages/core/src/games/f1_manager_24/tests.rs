@@ -3108,3 +3108,16 @@ fn paks_that_replace_the_database_are_named_and_others_are_not() {
     assert!(!note.contains("helmets"));
     assert_eq!(applied::database_override_note(&players[1..]), None);
 }
+
+#[test]
+fn other_launcher_processes_are_found_without_this_one_and_named_in_the_notice() {
+    assert_eq!(play::other_launchers_among(&[12, 7, 12, 99], 99), vec![7, 12]);
+    assert!(play::other_launchers_among(&[5], 5).is_empty());
+    assert_eq!(play::other_launchers_line(&[]), None);
+    let line = play::other_launchers_line(&[7, 12]).unwrap();
+    assert!(
+        line.starts_with("Another Swofty Launcher is running (pid 7, 12)")
+            && line.contains("close every launcher window"),
+        "{line}"
+    );
+}

@@ -504,7 +504,8 @@ pub fn core_not_started(session: &Path, ran: i64) -> Option<String> {
     Some(format!(
         "Std core did not start: the options bridge was up for {ran} s and the game's UI never asked it for anything, \
          so the car looks were not applied and the cars are stock. Merged pak {MERGED_PAK} {sha}; addons on: {addons}. \
-         Close the game and press Play again; if it repeats, send the logs."
+         Close the game and every Swofty Launcher window (an older one still open can replace the files), then press Play \
+         again; if it repeats, send the logs."
     ))
 }
 

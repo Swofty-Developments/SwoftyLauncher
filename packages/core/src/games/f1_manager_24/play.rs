@@ -90,11 +90,42 @@ fn mark_starting(root: &Path, now: i64) {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    std::fs::write(
-        &path,
-        format!("{} {}", std::process::id(), now + STARTING_SPAN.as_secs() as i64),
-    )
-    .ok();
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let text = format!("{} {}", std::process::id(), now + STARTING_SPAN.as_secs() as i64);
+    if std::fs::write(&temp, text).is_ok() && std::fs::rename(&temp, &path).is_err() {
+        std::fs::remove_file(&temp).ok();
+    }
+}
+
+const LAUNCHER_EXES: &[&str] = &["swofty-launcher", "swofty-launcher.exe"];
+
+/// The pids of the Swofty Launcher windows running on this computer other than `me`, from `found`.
+pub fn other_launchers_among(found: &[u32], me: u32) -> Vec<u32> {
+    let mut others: Vec<u32> = found.iter().copied().filter(|p| *p != me).collect();
+    others.sort_unstable();
+    others.dedup();
+    others
+}
+
+/// The other Swofty Launcher processes running now, whichever build and data folder: an older build cannot read the
+/// starting marker, so only closing it protects the start.
+pub fn other_launchers() -> Vec<u32> {
+    let found: Vec<u32> = LAUNCHER_EXES
+        .iter()
+        .flat_map(|name| crate::platform::process::running_named(name))
+        .collect();
+    other_launchers_among(&found, std::process::id())
+}
+
+pub fn other_launchers_line(others: &[u32]) -> Option<String> {
+    if others.is_empty() {
+        return None;
+    }
+    let pids = others.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+    Some(format!(
+        "Another Swofty Launcher is running (pid {pids}): close every launcher window, then press Play. An open launcher \
+         can replace the files this start placed and leave the cars stock."
+    ))
 }
 
 /// Whether another launcher process started the game a moment ago and it may not be running yet.
@@ -539,6 +570,9 @@ fn apply_unless(
                 .join(", ")
         ));
     }
+    if busy() {
+        return Ok(None);
+    }
     lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
     Ok(Some(lines))
 }
@@ -642,6 +676,9 @@ pub fn start_with(
             None
         }
     };
+    if let Some(line) = other_launchers_line(&other_launchers()) {
+        note(ClientNote::Log(format!("warning: {line}")));
+    }
     mark_starting(root, crate::catalog::now_secs());
     let _holding = Holding(starting_path(root));
     let held = applying();
