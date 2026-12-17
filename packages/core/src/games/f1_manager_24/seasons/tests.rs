@@ -2445,11 +2445,11 @@ fn repair_locks_the_player_on_an_engagement_start_day() {
 fn engagement_save(day: i64, deadline_day: i64) -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(&format!(
-        "CREATE TABLE Player_State (Day INTEGER);
+        "CREATE TABLE Player_State (Day INTEGER, CurrentSeason INTEGER);
          CREATE TABLE Player (TeamID INTEGER);
          CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
          CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
-         INSERT INTO Player_State VALUES ({day});
+         INSERT INTO Player_State VALUES ({day}, 2020);
          INSERT INTO Player VALUES (2);
          INSERT INTO Seasons_Deadlines VALUES (2020, 16, {deadline_day});"
     ))
@@ -2963,7 +2963,10 @@ fn the_engagement_report_says_what_it_did_on_the_start_days_and_when_there_is_no
     let facts = engagement_facts(&conn);
     assert!(
         facts.contains(&format!("moved {first} to {}", first + 2))
-            && facts.contains("lock inserted (the start day was moved)"),
+            && facts.contains(&format!(
+                "lock inserted (type-16 day {} is 2 days ahead)",
+                first + 2
+            )),
         "{facts}"
     );
     let third = first + 2;
