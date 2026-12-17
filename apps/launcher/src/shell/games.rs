@@ -284,6 +284,11 @@ impl Side {
             }) {
                 crate::app::app_log::note(&format!("games: {why}"));
                 self.notice = Some(why);
+            } else if let Some(why) =
+                swofty_core::games::f1_manager_24::native::core_not_started(&run.started.session, ran)
+            {
+                crate::app::app_log::note(&format!("games: {why}"));
+                self.notice = Some(why);
             }
         }
         run.started.finish();

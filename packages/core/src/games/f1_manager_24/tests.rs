@@ -987,6 +987,30 @@ fn tidy_applies_when_the_addons_change_and_waits_while_the_game_runs() {
 }
 
 #[test]
+fn tidy_leaves_the_files_while_another_launcher_process_starts_the_game() {
+    let t = Tree::new("tidy-starting");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let store = addons::Store::new(&data);
+    let file = data.join(addons::GAME_DIR).join(play::STARTING_FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let now = crate::catalog::now_secs();
+    let other = std::process::id() + 1;
+    std::fs::write(&file, format!("{other} {}", now + 60)).unwrap();
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+    assert!(
+        applied::Applied::read(&store).is_none(),
+        "nothing was placed under a live marker"
+    );
+    std::fs::write(&file, format!("{other} {}", now - 5)).unwrap();
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(
+        applied::Applied::read(&store).is_some(),
+        "an expired marker no longer holds it back"
+    );
+}
+
+#[test]
 fn the_cores_startup_intro_is_placed_with_no_addon_on_whatever_an_old_setting_says() {
     let t = Tree::new("core-alone");
     let data = t.0.join("data");
@@ -3083,4 +3107,17 @@ fn paks_that_replace_the_database_are_named_and_others_are_not() {
     assert!(note.contains("Sector33DatabaseLite_P.pak") && note.contains("remove them"));
     assert!(!note.contains("helmets"));
     assert_eq!(applied::database_override_note(&players[1..]), None);
+}
+
+#[test]
+fn other_launcher_processes_are_found_without_this_one_and_named_in_the_notice() {
+    assert_eq!(play::other_launchers_among(&[12, 7, 12, 99], 99), vec![7, 12]);
+    assert!(play::other_launchers_among(&[5], 5).is_empty());
+    assert_eq!(play::other_launchers_line(&[]), None);
+    let line = play::other_launchers_line(&[7, 12]).unwrap();
+    assert!(
+        line.starts_with("Another Swofty Launcher is running (pid 7, 12)")
+            && line.contains("close every launcher window"),
+        "{line}"
+    );
 }
