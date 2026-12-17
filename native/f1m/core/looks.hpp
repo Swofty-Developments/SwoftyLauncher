@@ -70,6 +70,9 @@ inline constexpr int64_t SLOT_DELAY_MS = 3000;
 inline constexpr size_t SLOT_LOG_MAX = 48, SLOT_WATCH_MAX = 256, SLOT_ARRAY_MAX = 16;
 // Each car's map state is logged when its setup loads its car data asset, for at most STATE_LOG_MAX setups per set.
 inline constexpr size_t STATE_LOG_MAX = 48;
+// A car's setup gives the stock data assets of redirected writes the season paths again at once (see Looks::resync_known);
+// the first RESYNC_LOG_MAX that had to write are logged.
+inline constexpr size_t RESYNC_LOG_MAX = 24;
 } // namespace looks
 
 class Looks {
@@ -310,6 +313,9 @@ private:
     int64_t last_follow_steady_ms_ = 0;
     static int64_t steady_ms();
     std::string map_state() const;
+    void resync_known(const char *at);
+    bool follow_due_ = false;
+    size_t resyncs_ = 0, resync_logged_ = 0;
     void log_state(const char *at, uintptr_t actor);
     void log_slots(int64_t now_ms);
     std::string car_slots(uintptr_t actor) const;
