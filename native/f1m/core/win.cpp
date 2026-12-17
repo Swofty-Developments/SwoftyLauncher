@@ -213,6 +213,7 @@ uintptr_t car_da_load(void *path, void *context)
 
 uintptr_t car_setup(void *actor, void *params)
 {
+    f1m::live().on_car_setup_pre(reinterpret_cast<uintptr_t>(actor));
     auto r = g_car_setup.call<uintptr_t>(actor, params);
     f1m::live().on_car_setup(reinterpret_cast<uintptr_t>(actor));
     return r;

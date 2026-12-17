@@ -589,6 +589,12 @@ bool Live::on_car_da_loaded(uintptr_t path, uintptr_t obj)
     return looks_ && on_game_thread() && looks_->car_da_loaded(path, obj);
 }
 
+void Live::on_car_setup_pre(uintptr_t actor)
+{
+    if (looks_ && on_game_thread())
+        looks_->car_setup_pre(actor);
+}
+
 void Live::on_car_setup(uintptr_t actor)
 {
     if (car_setups_++ == 0 && log_)

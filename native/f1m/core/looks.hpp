@@ -129,6 +129,7 @@ public:
     bool car_da_loaded(uintptr_t path, uintptr_t obj);
     // CarActor_Setup of `actor` returned: its components of a setup write's class get the look.
     void car_setup(uintptr_t actor);
+    void car_setup_pre(uintptr_t actor);
     // A car's data asset load is about to be served: the first of a burst runs one follow pass at once (no hitch hold, no
     // cadence wait) so the stock team material maps hold the season paths before the cars' controllers read them.
     void repair_now(int64_t now_ms);
@@ -308,6 +309,8 @@ private:
     alignas(16) std::array<uint8_t, looks::PATH_SIZE> relay_path_{};
     std::string relay_asset_;
     std::vector<size_t> relay_writes_;
+    uintptr_t relay_object_ = 0;
+    size_t relay_cleared_ = 0;
     size_t relay_loads_ = 0, relay_fallbacks_ = 0, relay_calls_ = 0, relay_skips_ = 0, setups_ = 0, setup_written_ = 0,
            setup_logged_ = 0;
     std::vector<SetupWrite> setup_writes_;

@@ -1670,6 +1670,14 @@ void setup_hooks_serve_car_writes()
            "a path that is not a car's CarDataAssetObject loads itself");
 
     uintptr_t comp = s.w.get<uintptr_t>(car + 0x180);
+    s.w.set<uintptr_t>(car + 0x140, s.stock_mat);
+    l.car_setup_pre(car);
+    expect(s.w.get<uintptr_t>(car + 0x140) == 0 && log.count("from an earlier setup") == 1,
+           "a car that kept a car data asset from an earlier setup has it cleared, so its setup loads the season's");
+    s.w.set<uintptr_t>(car + 0x140, s.a_car);
+    l.car_setup_pre(car);
+    expect(s.w.get<uintptr_t>(car + 0x140) == s.a_car, "the season's own car data asset is left in place");
+    s.w.set<uintptr_t>(car + 0x140, 0);
     l.car_setup(car);
     expect(s.w.get<uintptr_t>(comp + 0x100) == s.a_mat, "the car's own controller gets the season material after its setup");
     expect(log.count("setup: BP_BaseCar2022_Actor_C_0 (BP_BaseCar2022_Actor_C); CarDataAsset (empty); BP_CarMaterialController "
