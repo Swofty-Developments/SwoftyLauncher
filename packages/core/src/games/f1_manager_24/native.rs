@@ -438,10 +438,29 @@ pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
 /// What the player is told when Windows has a compatibility layer on the game's exe: it loads the system
 /// `version.dll` before the game's own folder is searched, so the native layer never starts. None without one.
 pub fn layers_notice(found: &[crate::platform::run_as_admin::AdminLayer]) -> Option<String> {
+    let mut flags: Vec<String> = Vec::new();
+    for l in found {
+        for f in l.layers.split_whitespace().filter(|f| *f != "~") {
+            let f = f.to_ascii_uppercase();
+            if !flags.contains(&f) {
+                flags.push(f);
+            }
+        }
+    }
     (!found.is_empty()).then(|| {
-        "Windows compatibility mode is set on F1Manager24.exe: it stops Swofty mods from loading. Right-click the \
-         exe > Properties > Compatibility, untick everything (and Change settings for all users), then Play."
-            .to_owned()
+        let admin = flags.iter().any(|f| f == "RUNASADMIN");
+        format!(
+            "Windows compatibility flags are set on F1Manager24.exe ({}): they stop Swofty mods from loading{}. Clear \
+             them on both F1Manager24.exe files, the one in the game folder and the one in F1Manager24\\Binaries\\Win64: \
+             right-click each > Properties > Compatibility, untick everything (and Change settings for all users), then \
+             Play.",
+            flags.join(", "),
+            if admin {
+                ", and run as administrator stops the launcher reaching the game"
+            } else {
+                ""
+            }
+        )
     })
 }
 
@@ -483,8 +502,9 @@ fn not_loaded_with(
             "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
         }
         (true, true, false) if guarded => {
-            "the game never started its loader, and Windows refused the launcher access to the game process: security \
-             software that guards programs is the likeliest block on version.dll"
+            "the game never started its loader, and Windows refused the launcher access to the game process: the game is \
+             set to run as administrator (F1Manager24.exe > Properties > Compatibility), or security software that \
+             guards programs is the likeliest block on version.dll"
         }
         (true, true, false) => {
             "the game never started its loader: another version.dll in the game's Win64 folder, or an antivirus \
@@ -1194,7 +1214,11 @@ mod not_loaded_tests {
         )
         .unwrap();
         let text = not_loaded(&dir, &session, 300).unwrap();
-        assert!(text.contains("security software that guards programs"), "{text}");
+        assert!(
+            text.contains("set to run as administrator")
+                && text.contains("security software that guards programs"),
+            "{text}"
+        );
         std::fs::write(
             session.join(super::super::modules::FILE),
             "running exe: D:\\g\\F1Manager24.exe\n",
@@ -1314,12 +1338,21 @@ mod not_loaded_tests {
             exe: r"D:\Games\F1Manager24.exe".into(),
             layers: "~ WIN8RTM".into(),
         };
-        let text = not_loaded_with(&dir, &dir.join("session"), 300, &[layer]).unwrap();
+        let text = not_loaded_with(&dir, &dir.join("session"), 300, std::slice::from_ref(&layer)).unwrap();
         assert!(text.starts_with(
-            "SWOFTY native layer did not load: Windows compatibility mode is set on F1Manager24.exe"
+            "SWOFTY native layer did not load: Windows compatibility flags are set on F1Manager24.exe (WIN8RTM)"
         ));
-        assert!(text.contains("Properties > Compatibility"));
-        assert!(!text.contains("antivirus"));
+        assert!(text.contains("Properties > Compatibility") && text.contains("Binaries\\Win64"));
+        assert!(!text.contains("antivirus") && !text.contains("run as administrator"));
+        let admin = AdminLayer {
+            layers: "~ WIN8RTM RUNASADMIN".into(),
+            ..layer
+        };
+        let both = layers_notice(&[admin]).unwrap();
+        assert!(
+            both.contains("(WIN8RTM, RUNASADMIN)")
+                && both.contains("run as administrator stops the launcher")
+        );
         assert!(layers_notice(&[]).is_none());
         let plain = not_loaded_with(&dir, &dir.join("session"), 300, &[]).unwrap();
         assert!(plain.contains("compatibility layer on F1Manager24.exe, an antivirus block"));
