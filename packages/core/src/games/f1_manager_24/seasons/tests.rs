@@ -2867,7 +2867,7 @@ fn the_power_unit_repair_only_runs_on_the_2026_season_career() {
 #[test]
 fn a_loadout_with_no_matching_unit_is_left_as_it_was_and_reported() {
     let c = powertrain_db(true);
-    c.execute_batch("DELETE FROM Parts_Items WHERE DesignID = 10 AND AssociatedCar = 2")
+    c.execute_batch("DELETE FROM Parts_Items WHERE DesignID IN (10, 12) AND AssociatedCar = 2")
         .unwrap();
     let mut left = Vec::new();
     super::shift::repair_powertrains_noted(&c, &mut left).unwrap();
@@ -2879,7 +2879,14 @@ fn a_loadout_with_no_matching_unit_is_left_as_it_was_and_reported() {
             &c,
             "SELECT count(*) FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND DesignID >= 82"
         ),
-        3
+        2
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT DesignID FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND PartType = 1"
+        ),
+        11
     );
     assert_eq!(
         q(
