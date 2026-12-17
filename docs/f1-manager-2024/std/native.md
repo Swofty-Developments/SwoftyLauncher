@@ -76,7 +76,7 @@ Three switches keep a start safe when the game crashes with the native files on.
 |---|---|
 | Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
 | Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
-| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `career.advance_lock` |
+| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
 
 Steam 1.11.0 and Epic 1.11.0 have every capability, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
 

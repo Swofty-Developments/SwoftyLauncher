@@ -406,8 +406,14 @@ public:
             learn_image();
             learn_image();
             return f1m::guard::add_site(at, [](uintptr_t site) { f1m::live().on_track_guard(site); });
-        case f1m::Hook::track_entry:
+        case f1m::Hook::track_entry: {
+            static const uint8_t PROLOGUE[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C,
+                                               0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57};
+            if (IsBadReadPtr(reinterpret_cast<const void *>(at), sizeof PROLOGUE) ||
+                std::memcmp(reinterpret_cast<const void *>(at), PROLOGUE, sizeof PROLOGUE) != 0)
+                return "the TrackDataMap getter does not start with the expected bytes; left disarmed";
             return inline_hook(g_track_entry, at, reinterpret_cast<void *>(&track_entry));
+        }
         case f1m::Hook::track_fallback_data:
             return inline_hook(g_track_fallback_data, at, reinterpret_cast<void *>(&track_fallback_data));
         case f1m::Hook::track_fallback_autogen:
