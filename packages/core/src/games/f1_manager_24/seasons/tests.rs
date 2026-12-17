@@ -2912,12 +2912,12 @@ fn engagement_facts(conn: &Connection) -> String {
 }
 
 #[test]
-fn the_engagement_report_says_why_no_lock_was_written_before_the_start_day() {
+fn the_engagement_report_says_why_no_lock_was_written_when_the_start_day_is_far_off() {
     let first = dates::serial(2020, 4, 1);
-    let conn = engagement_save(first - 1, first);
+    let conn = engagement_save(first - 2, first);
     let facts = engagement_facts(&conn);
     assert!(
-        facts.contains(&format!("day {}", first - 1)) && facts.contains(&format!("type 16 on [{first}]")),
+        facts.contains(&format!("day {}", first - 2)) && facts.contains(&format!("type 16 on [{first}]")),
         "{facts}"
     );
     assert!(
@@ -2927,19 +2927,32 @@ fn the_engagement_report_says_why_no_lock_was_written_before_the_start_day() {
     assert!(facts.contains("team [2]"), "{facts}");
     assert!(
         facts.contains(&format!(
-            "lock not written (not a type-16 day; the next type-16 day {} is 3 days ahead)",
+            "lock not written (not a type-16 day; the next type-16 day {} is 4 days ahead)",
             first + 2
         )),
         "{facts}"
     );
+    assert_eq!(engagement_state(&conn), (first + 2, 0));
+}
+
+#[test]
+fn the_player_is_locked_up_to_three_days_before_a_type_16_day() {
+    let first = dates::serial(2020, 4, 1);
     let third = first + 2;
+    for today in [first - 1, first, third - 1, third] {
+        let conn = engagement_save(today, if today <= first { first } else { third });
+        let facts = engagement_facts(&conn);
+        assert!(facts.contains("lock inserted"), "{today}: {facts}");
+        assert_eq!(engagement_state(&conn), (third, 1), "{today}");
+        assert!(engagement_facts(&conn).contains("lock already there"), "{today}");
+        assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0, "{today}");
+    }
     let conn = engagement_save(third - 1, third);
-    let facts = engagement_facts(&conn);
+    assert!(engagement_facts(&conn).contains("is 1 days ahead"));
+    let conn = engagement_save(first - 1, first);
     assert!(
-        facts.contains("lock not written (not a type-16 day; the next type-16 day")
-            && facts.contains("is 1 days ahead")
-            && !facts.contains("moved"),
-        "{facts}"
+        engagement_facts(&conn).contains(&format!("type-16 day {third} is 3 days ahead")),
+        "31 March"
     );
 }
 

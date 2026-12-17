@@ -694,7 +694,7 @@ pub fn rank_feeder(conn: &Connection, season: i64) -> Result<usize> {
     .map_err(sql)
 }
 
-const LOCK_AHEAD_DAYS: i64 = 0;
+const LOCK_AHEAD_DAYS: i64 = 3;
 
 fn engagement_days(conn: &Connection, today: i64) -> Result<Vec<i64>> {
     conn.prepare(&format!(
