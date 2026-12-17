@@ -1480,8 +1480,7 @@ static void advance_lock()
 {
     using namespace f1m;
     auto rows = all_rows();
-    expect(standalone("career.advance_lock") && capability_def("career.advance_lock") &&
-               !file_guard("career.advance_lock"),
+    expect(standalone("career.advance_lock") && capability_def("career.advance_lock") && !file_guard("career.advance_lock"),
            "career.advance_lock needs rows of the game and nothing of the running game, and is no file guard");
     constexpr uintptr_t DBM = 0x7000;
     int64_t player = 8;
@@ -1532,14 +1531,12 @@ static void advance_lock()
     expect(l.on_can_advance_refused(DBM, body, recheck) && writes == 1 && written_team == 8 && again == 1 &&
                l.advance_lock_inserts() == 1,
            "the lock row is written for the player team through the game's writer, and the check asked again");
-    expect(lines.size() == 1 &&
-               lines[0] == "can_advance refused: engagement lock missing for player team 8, day 44000: inserted",
+    expect(lines.size() == 1 && lines[0] == "can_advance refused: engagement lock missing for player team 8, day 44000: inserted",
            "the refusal is logged once, with the player team and the day");
     locked = false;
     unlocks_on_write = false;
     lines.clear();
-    expect(!l.on_can_advance_refused(DBM, body, recheck) && writes == 2 && lines.size() == 1 &&
-               has(lines[0], "still refused"),
+    expect(!l.on_can_advance_refused(DBM, body, recheck) && writes == 2 && lines.size() == 1 && has(lines[0], "still refused"),
            "when another term still refuses, the answer stays false and the line says so");
     player = 0;
     expect(!l.on_can_advance_refused(DBM, body, recheck) && writes == 2, "no player team, nothing is written");

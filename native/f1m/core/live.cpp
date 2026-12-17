@@ -479,7 +479,10 @@ bool Live::on_can_advance_refused(uintptr_t dbm, uintptr_t caller, const std::fu
     uint32_t n = ++lock_inserts_;
     if (n <= TRACK_GUARD_LOGGED && log_)
         log_("can_advance refused: engagement lock missing for player team " + std::to_string(team) + ", day " +
-             std::to_string(day) + ": " + (!wrote ? "insert failed" : now ? "inserted" : "inserted, still refused (another term)") +
+             std::to_string(day) + ": " +
+             (!wrote ? "insert failed"
+              : now  ? "inserted"
+                     : "inserted, still refused (another term)") +
              (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
     return now;
 }
