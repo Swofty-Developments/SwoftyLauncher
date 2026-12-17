@@ -463,6 +463,67 @@ pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
     ))
 }
 
+/// How long a session with the options bridge up must have run, in seconds, for an unanswered bridge to mean the core
+/// in the game's UI did not start: its first request comes from the menu, about half a minute in.
+pub const CORE_SILENT_AFTER: i64 = 90;
+
+/// The merged pak's name in the session's applied list.
+const MERGED_PAK: &str = "zzzz_swofty_P.pak";
+
+/// What the notice and the log say when the session's native layer armed the car looks, the options bridge was up and
+/// no request of the in-game core (the Gameface JS) ever reached it in `ran` seconds: the cars are stock because the
+/// core did not run, which is not a crash of the looks. Names the merged pak's hash and the addons on, from
+/// `session.json`, so the logs can tell a pak that was changed after the start from one that was never loaded.
+pub fn core_not_started(session: &Path, ran: i64) -> Option<String> {
+    if ran < CORE_SILENT_AFTER {
+        return None;
+    }
+    let read = |name: &str| std::fs::read_to_string(session.join(name)).ok();
+    let bridge = read(super::play::BRIDGE_LOG)?;
+    if !bridge.contains("options bridge on") || bridge.contains("first GET answered") {
+        return None;
+    }
+    if !read(NATIVE_LOG)?.contains("asks for career.looks") {
+        return None;
+    }
+    let info: serde_json::Value = serde_json::from_str(&read(super::play::SESSION_FILE)?).ok()?;
+    let sha = info["applied"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|f| f["name"] == MERGED_PAK)
+        .and_then(|f| f["sha256"].as_str())
+        .map_or("none", |h| h.get(..12).unwrap_or(h));
+    let addons = info["addons"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "Std core did not start: the options bridge was up for {ran} s and the game's UI never asked it for anything, \
+         so the car looks were not applied and the cars are stock. Merged pak {MERGED_PAK} {sha}; addons on: {addons}. \
+         Close the game and press Play again; if it repeats, send the logs."
+    ))
+}
+
+/// [`core_not_started`] for a finished session read back from its folder, as Send Logs does: the session ran from
+/// `started` in `session.json` until the core last wrote `native.log`.
+pub fn core_not_started_in(session: &Path) -> Option<String> {
+    let info: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(session.join(super::play::SESSION_FILE)).ok()?).ok()?;
+    let started = info["started"].as_i64()?;
+    let last = std::fs::metadata(session.join(NATIVE_LOG))
+        .ok()?
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs() as i64;
+    core_not_started(session, last - started)
+}
+
 /// The core's own line for a pause of the car looks: they were paused because the last session ended within seconds of
 /// a car look apply, so the cars keep the stock look.
 const LOOKS_PAUSED: &str = "career.looks: paused:";
@@ -1128,6 +1189,41 @@ mod not_loaded_tests {
         std::fs::create_dir_all(native_dir(&dir)).unwrap();
         std::fs::create_dir_all(dir.join("session")).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_silent_bridge_in_a_long_session_names_the_pak_and_the_addons() {
+        let dir = game("silent");
+        let session = dir.join("session");
+        std::fs::write(
+            session.join(super::super::play::BRIDGE_LOG),
+            "+1.3s options bridge on 127.0.0.1:47990\n",
+        )
+        .unwrap();
+        std::fs::write(
+            session.join(NATIVE_LOG),
+            "arm.json: career.looks\n  a.b asks for career.looks\n",
+        )
+        .unwrap();
+        std::fs::write(
+            session.join(super::super::play::SESSION_FILE),
+            r#"{"addons":["a.b 1.0","c.d 2.0"],"applied":[{"name":"zzzz_swofty_P.pak","sha256":"2be09d3a85df1234"}]}"#,
+        )
+        .unwrap();
+        assert!(core_not_started(&session, CORE_SILENT_AFTER - 1).is_none());
+        let text = core_not_started(&session, CORE_SILENT_AFTER).unwrap();
+        assert!(text.starts_with("Std core did not start"), "{text}");
+        assert!(
+            text.contains("2be09d3a85df") && text.contains("a.b 1.0, c.d 2.0"),
+            "{text}"
+        );
+        std::fs::write(
+            session.join(super::super::play::BRIDGE_LOG),
+            "+1.3s options bridge on x\n+30.9s first GET answered\n",
+        )
+        .unwrap();
+        assert!(core_not_started(&session, 600).is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
