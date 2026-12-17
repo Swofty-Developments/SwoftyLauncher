@@ -427,6 +427,30 @@ const LOADER_LOG: &str = "loader.log";
 /// copy: the core writes `native.log` in the session folder as it starts, the loader writes `loader.log` in the game's
 /// `Saved/Swofty` when the game loads it. None while the session is young or the core wrote its log.
 pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
+    not_loaded_with(
+        game_dir,
+        session,
+        ran,
+        &crate::platform::run_as_admin::layers_named(super::modules::GAME_EXE),
+    )
+}
+
+/// What the player is told when Windows has a compatibility layer on the game's exe: it loads the system
+/// `version.dll` before the game's own folder is searched, so the native layer never starts. None without one.
+pub fn layers_notice(found: &[crate::platform::run_as_admin::AdminLayer]) -> Option<String> {
+    (!found.is_empty()).then(|| {
+        "Windows compatibility mode is set on F1Manager24.exe: it stops Swofty mods from loading. Right-click the \
+         exe > Properties > Compatibility, untick everything (and Change settings for all users), then Play."
+            .to_owned()
+    })
+}
+
+fn not_loaded_with(
+    game_dir: &Path,
+    session: &Path,
+    ran: i64,
+    layers: &[crate::platform::run_as_admin::AdminLayer],
+) -> Option<String> {
     if ran < NOT_LOADED_AFTER || session.join(NATIVE_LOG).is_file() {
         return None;
     }
@@ -440,6 +464,9 @@ pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
     let control = smart_app_control_line()
         .map(|l| format!(" {l}"))
         .unwrap_or_default();
+    if let Some(notice) = layers_notice(layers) {
+        return Some(format!("SWOFTY native layer did not load: {notice}{control}"));
+    }
     let system_proxy = std::fs::read_to_string(session.join(super::modules::FILE))
         .is_ok_and(|m| m.contains("version.dll:") && m.contains(super::modules::SYSTEM_PROXY));
     if system_proxy {
@@ -449,9 +476,15 @@ pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
              modules.log in Send Logs lists what Windows has set."
         ));
     }
+    let guarded = std::fs::read_to_string(session.join(super::modules::FILE))
+        .is_ok_and(|m| m.contains("process not opened (access denied)"));
     let why = match (loader, core, loader_ran) {
         (false, _, _) | (_, false, _) => {
             "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
+        }
+        (true, true, false) if guarded => {
+            "the game never started its loader, and Windows refused the launcher access to the game process: security \
+             software that guards programs is the likeliest block on version.dll"
         }
         (true, true, false) => {
             "the game never started its loader: another version.dll in the game's Win64 folder, or an antivirus \
@@ -462,8 +495,8 @@ pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
         }
     };
     Some(format!(
-        "SWOFTY native layer did not load (antivirus block? another version.dll in Win64?): {why}. Send Logs lists \
-         the game's Win64 folder.{control}"
+        "SWOFTY native layer did not load (a Windows compatibility layer on F1Manager24.exe, an antivirus block or \
+         another version.dll in Win64?): {why}. Send Logs lists the game's Win64 folder.{control}"
     ))
 }
 
@@ -1150,6 +1183,32 @@ mod not_loaded_tests {
     }
 
     #[test]
+    fn a_refused_process_open_in_the_modules_log_points_at_security_software() {
+        let dir = game("guarded");
+        let session = dir.join("session");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"x").unwrap();
+        std::fs::write(native_dir(&dir).join(CORE), b"x").unwrap();
+        std::fs::write(
+            session.join(super::super::modules::FILE),
+            "modules not listed: could not open the game process (error 5)\nrunning exe: process not opened (access denied)\n",
+        )
+        .unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(text.contains("security software that guards programs"), "{text}");
+        std::fs::write(
+            session.join(super::super::modules::FILE),
+            "running exe: D:\\g\\F1Manager24.exe\n",
+        )
+        .unwrap();
+        assert!(
+            !not_loaded(&dir, &session, 300)
+                .unwrap()
+                .contains("security software")
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn a_crash_exit_writes_only_an_armed_look_fault_flag() {
         let saved = std::env::temp_dir().join(format!("swofty-f1m-look-fault-{}", std::process::id()));
         let flag = saved.join("Swofty").join(super::LOOKS_FAULT_FLAG);
@@ -1241,6 +1300,29 @@ mod not_loaded_tests {
         assert!(not_loaded(&dir, &dir.join("session"), 300).is_some());
         std::fs::write(dir.join("session").join(NATIVE_LOG), b"x").unwrap();
         assert!(not_loaded(&dir, &dir.join("session"), 300).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_compatibility_layer_on_the_exe_is_named_first() {
+        use crate::platform::run_as_admin::AdminLayer;
+        let dir = game("layers");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"x").unwrap();
+        let layer = AdminLayer {
+            all_users: false,
+            name: "F1Manager24.exe".into(),
+            exe: r"D:\Games\F1Manager24.exe".into(),
+            layers: "~ WIN8RTM".into(),
+        };
+        let text = not_loaded_with(&dir, &dir.join("session"), 300, &[layer]).unwrap();
+        assert!(text.starts_with(
+            "SWOFTY native layer did not load: Windows compatibility mode is set on F1Manager24.exe"
+        ));
+        assert!(text.contains("Properties > Compatibility"));
+        assert!(!text.contains("antivirus"));
+        assert!(layers_notice(&[]).is_none());
+        let plain = not_loaded_with(&dir, &dir.join("session"), 300, &[]).unwrap();
+        assert!(plain.contains("compatibility layer on F1Manager24.exe, an antivirus block"));
         std::fs::remove_dir_all(&dir).ok();
     }
 
