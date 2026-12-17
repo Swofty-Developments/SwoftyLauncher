@@ -105,6 +105,7 @@ public:
     uintptr_t on_car_da_path(uintptr_t path);
     bool on_car_da_loaded(uintptr_t path, uintptr_t obj);
     // career.looks: CarActor_Setup of `actor` returned.
+    void on_car_setup_pre(uintptr_t actor);
     void on_car_setup(uintptr_t actor);
     void set_track_bases(std::vector<std::pair<int64_t, int64_t>> bases);
 

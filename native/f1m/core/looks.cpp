@@ -1110,6 +1110,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_asset_ = relay_asset;
     relay_offset_ = relay_offset;
     setup_on_ = std::find(by_setup.begin(), by_setup.end(), 1) != by_setup.end();
+    relay_object_ = 0;
+    relay_cleared_ = 0;
     relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
         states_logged_ = resyncs_ = resync_logged_ = 0;
     follow_due_ = false;
@@ -1607,6 +1609,8 @@ bool Looks::car_da_loaded(uintptr_t path, uintptr_t obj)
 {
     bool ok = relay_on_ && obj && r_.object(r_.index_of(obj)) == obj && r_.derives_from(r_.class_of(obj), looks::CAR_DA);
     (ok ? relay_loads_ : relay_fallbacks_)++;
+    if (ok)
+        relay_object_ = obj;
     if (setup_logged_ < looks::SETUP_LOG_MAX || (!ok && relay_fallbacks_ <= looks::SETUP_LOG_MAX)) {
         setup_logged_++;
         uintptr_t actor = path - relay_offset_;
@@ -1639,6 +1643,26 @@ uintptr_t Looks::setup_object(size_t w, std::string *why)
     s.loaded_index = i;
     s.loaded_serial = r_.item_serial(i);
     return got;
+}
+
+void Looks::car_setup_pre(uintptr_t actor)
+{
+    if (!applied_ || !relay_on_)
+        return;
+    uintptr_t cls = r_.class_of(actor);
+    int32_t ai = r_.index_of(actor);
+    if (!cls || ai < 0 || r_.object(ai) != actor || !relay_serves(cls))
+        return;
+    auto da = r_.find_property(cls, looks::CAR_DA);
+    uintptr_t value = 0;
+    if (!da || da->size != 8 || !p_.get(actor + da->offset, &value) || !value || value == relay_object_)
+        return;
+    uintptr_t none = 0;
+    if (!p_.write(actor + da->offset, &none, 8))
+        return;
+    if (relay_cleared_++ < looks::SETUP_LOG_MAX)
+        note("relay: " + r_.object_name(actor) + " (" + r_.class_name(actor) + ") had " + path_name(r_, value) +
+             " from an earlier setup; cleared so this setup loads " + relay_asset_);
 }
 
 void Looks::car_setup(uintptr_t actor)
