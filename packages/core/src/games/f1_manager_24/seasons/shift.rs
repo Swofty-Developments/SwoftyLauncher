@@ -1167,18 +1167,150 @@ pub fn repair_save(conn: &Connection) -> Result<usize> {
 }
 
 pub fn repair_save_noted(conn: &Connection, skipped: &mut Vec<String>) -> Result<usize> {
-    let mut changed = repair_feeder(conn)? + repair_engagement(conn)?;
-    conn.execute_batch("SAVEPOINT realign").map_err(sql)?;
-    match realign_testing(conn) {
+    repair_save_done(conn, skipped, &mut Vec::new())
+}
+
+pub const FEEDER: &str = "feeder";
+pub const ENGAGEMENT: &str = "engagement";
+pub const REALIGN: &str = "realign";
+pub const POWERTRAINS: &str = "powertrains";
+
+pub fn repair_save_done(
+    conn: &Connection,
+    skipped: &mut Vec<String>,
+    done: &mut Vec<&'static str>,
+) -> Result<usize> {
+    let mut changed = 0;
+    for (name, n) in [
+        (FEEDER, repair_feeder(conn)?),
+        (ENGAGEMENT, repair_engagement(conn)?),
+        (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
+        (POWERTRAINS, {
+            let mut left = Vec::new();
+            let n = guarded(conn, POWERTRAINS, skipped, |c| {
+                repair_powertrains_noted(c, &mut left)
+            })?;
+            skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
+            n
+        }),
+    ] {
+        if n > 0 {
+            done.push(name);
+        }
+        changed += n;
+    }
+    Ok(changed)
+}
+
+fn guarded(
+    conn: &Connection,
+    name: &str,
+    skipped: &mut Vec<String>,
+    repair: impl FnOnce(&Connection) -> Result<usize>,
+) -> Result<usize> {
+    conn.execute_batch(&format!("SAVEPOINT {name}")).map_err(sql)?;
+    match repair(conn) {
         Ok(n) => {
-            conn.execute_batch("RELEASE realign").map_err(sql)?;
-            changed += n;
+            conn.execute_batch(&format!("RELEASE {name}")).map_err(sql)?;
+            Ok(n)
         }
         Err(e) => {
-            conn.execute_batch("ROLLBACK TO realign; RELEASE realign")
+            conn.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))
                 .map_err(sql)?;
-            skipped.push(e.to_string());
+            skipped.push(format!("{name}: {e}"));
+            Ok(0)
         }
+    }
+}
+
+const ALPINE: i64 = 5;
+const ASTON_MARTIN: i64 = 10;
+const CUSTOMER_UNITS: i64 = 82;
+const WORKS_UNITS: i64 = 10;
+
+pub const POWERTRAIN_CAREER: &str = "swofty.f1m-seasons-2026/2026";
+
+pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
+    repair_powertrains_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Result<usize> {
+    for t in ["Parts_Designs", "Parts_CarLoadout", "Parts_Items", MARKER] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let career: Option<String> = conn
+        .query_row(
+            &format!("SELECT Value FROM main.{MARKER} WHERE Key = 'career'"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    let owned = |first: i64| {
+        one(
+            conn,
+            &format!(
+                "SELECT count(*) FROM main.Parts_Designs WHERE DesignID IN ({first}, {first} + 1, {first} + 2) \
+                 AND TeamID = {ASTON_MARTIN} AND PartType = DesignID - {first}"
+            ),
+        )
+    };
+    let blank = one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.Parts_CarLoadout WHERE TeamID = {ALPINE} AND PartType IN (0, 1, 2) AND DesignID IS NULL"
+        ),
+    )?;
+    if blank == 0 || owned(CUSTOMER_UNITS)? != 3 || owned(WORKS_UNITS)? != 3 {
+        return Ok(0);
+    }
+    let mut changed = conn
+        .execute(
+            &format!(
+                "UPDATE main.Parts_Designs SET TeamID = {ALPINE} WHERE DesignID IN ({CUSTOMER_UNITS}, {CUSTOMER_UNITS} + 1, {CUSTOMER_UNITS} + 2) \
+                 AND TeamID = {ASTON_MARTIN}"
+            ),
+            [],
+        )
+        .map_err(sql)?;
+    let mut unfitted = Vec::new();
+    for (team, first) in [(ALPINE, CUSTOMER_UNITS), (ASTON_MARTIN, WORKS_UNITS)] {
+        let pick = format!(
+            "CASE WHEN (SELECT c.DesignID FROM main.Parts_Items c WHERE c.ItemID = Parts_CarLoadout.ItemID) = {first} + Parts_CarLoadout.PartType \
+             THEN Parts_CarLoadout.ItemID ELSE (SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
+             AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID) END"
+        );
+        let missing: Vec<(i64, i64)> = conn
+            .prepare(&format!(
+                "SELECT LoadoutID, PartType FROM main.Parts_CarLoadout WHERE TeamID = {team} AND PartType IN (0, 1, 2) \
+                 AND ({pick}) IS NULL ORDER BY LoadoutID, PartType"
+            ))
+            .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(sql)?;
+        unfitted.extend(
+            missing
+                .into_iter()
+                .map(|(car, part)| format!("team {team} car {car} part {part}")),
+        );
+        changed += conn
+            .execute(
+                &format!(
+                    "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, ItemID = {pick} \
+                     WHERE TeamID = {team} AND PartType IN (0, 1, 2) AND ({pick}) IS NOT NULL"
+                ),
+                [],
+            )
+            .map_err(sql)?;
+    }
+    if !unfitted.is_empty() {
+        left.push(format!(
+            "left {} as it was because no matching power unit is fitted to that car",
+            unfitted.join(", ")
+        ));
     }
     Ok(changed)
 }
