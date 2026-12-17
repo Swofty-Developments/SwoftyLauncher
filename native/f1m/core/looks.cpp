@@ -1215,8 +1215,8 @@ void Looks::repair_now(int64_t now_ms)
     note("setup repair: before the first car setup of a burst the season paths were held by " + std::to_string(before.held) +
          " of " + std::to_string(before.total) + " redirected map values (" + std::to_string(before.stale) + " stock, " +
          std::to_string(before.gone) + " gone), after one pass " + std::to_string(after.held) + " of " +
-         std::to_string(after.total) + " (" + std::to_string(after.stale) + " stock, " + std::to_string(after.gone) +
-         " gone); " + std::to_string(since_pass) + " ms since the last pass, " + std::to_string(since_hitch) +
+         std::to_string(after.total) + " (" + std::to_string(after.stale) + " stock, " + std::to_string(after.gone) + " gone); " +
+         std::to_string(since_pass) + " ms since the last pass, " + std::to_string(since_hitch) +
          " ms since a hitch (-1 none), pass " + std::to_string(last_follow_us_) + " us");
 }
 
