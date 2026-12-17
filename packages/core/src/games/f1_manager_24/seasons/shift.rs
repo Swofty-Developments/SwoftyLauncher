@@ -1168,17 +1168,82 @@ pub fn repair_save(conn: &Connection) -> Result<usize> {
 
 pub fn repair_save_noted(conn: &Connection, skipped: &mut Vec<String>) -> Result<usize> {
     let mut changed = repair_feeder(conn)? + repair_engagement(conn)?;
-    conn.execute_batch("SAVEPOINT realign").map_err(sql)?;
-    match realign_testing(conn) {
+    changed += guarded(conn, "realign", skipped, realign_testing)?;
+    changed += guarded(conn, "powertrains", skipped, repair_powertrains)?;
+    Ok(changed)
+}
+
+fn guarded(
+    conn: &Connection,
+    name: &str,
+    skipped: &mut Vec<String>,
+    repair: fn(&Connection) -> Result<usize>,
+) -> Result<usize> {
+    conn.execute_batch(&format!("SAVEPOINT {name}")).map_err(sql)?;
+    match repair(conn) {
         Ok(n) => {
-            conn.execute_batch("RELEASE realign").map_err(sql)?;
-            changed += n;
+            conn.execute_batch(&format!("RELEASE {name}")).map_err(sql)?;
+            Ok(n)
         }
         Err(e) => {
-            conn.execute_batch("ROLLBACK TO realign; RELEASE realign")
+            conn.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"))
                 .map_err(sql)?;
-            skipped.push(e.to_string());
+            skipped.push(format!("{name}: {e}"));
+            Ok(0)
         }
+    }
+}
+
+const ALPINE: i64 = 5;
+const ASTON_MARTIN: i64 = 10;
+const CUSTOMER_UNITS: i64 = 82;
+const WORKS_UNITS: i64 = 10;
+
+pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
+    for t in ["Parts_Designs", "Parts_CarLoadout", "Parts_Items"] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let owned = |first: i64| {
+        one(
+            conn,
+            &format!(
+                "SELECT count(*) FROM main.Parts_Designs WHERE DesignID IN ({first}, {first} + 1, {first} + 2) \
+                 AND TeamID = {ASTON_MARTIN} AND PartType = DesignID - {first}"
+            ),
+        )
+    };
+    let blank = one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.Parts_CarLoadout WHERE TeamID = {ALPINE} AND PartType IN (0, 1, 2) AND DesignID IS NULL"
+        ),
+    )?;
+    if blank == 0 || owned(CUSTOMER_UNITS)? != 3 || owned(WORKS_UNITS)? != 3 {
+        return Ok(0);
+    }
+    let mut changed = conn
+        .execute(
+            &format!(
+                "UPDATE main.Parts_Designs SET TeamID = {ALPINE} WHERE DesignID IN ({CUSTOMER_UNITS}, {CUSTOMER_UNITS} + 1, {CUSTOMER_UNITS} + 2) \
+                 AND TeamID = {ASTON_MARTIN}"
+            ),
+            [],
+        )
+        .map_err(sql)?;
+    for (team, first) in [(ALPINE, CUSTOMER_UNITS), (ASTON_MARTIN, WORKS_UNITS)] {
+        changed += conn
+            .execute(
+                &format!(
+                    "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, \
+                     ItemID = COALESCE((SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
+                     AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID), ItemID) \
+                     WHERE TeamID = {team} AND PartType IN (0, 1, 2)"
+                ),
+                [],
+            )
+            .map_err(sql)?;
     }
     Ok(changed)
 }

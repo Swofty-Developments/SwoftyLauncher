@@ -405,13 +405,13 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
     let mut notice = match fixed.is_empty() {
         true => String::new(),
         false => format!(
-            "Gave last season's Formula 2 and 3 standings their positions in {}, moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the scouting email on 21 April, 13 September and the Continue button on 1 April no longer hang the game.",
+            "Repaired {}: gave last season's Formula 2 and 3 standings their positions, moved the sponsor engagement start off the first of the month, gave you its engagement lock and gave the Alpine and Aston Martin cars the power units the 2026 season expects, so the scouting email on 21 April, 13 September, the Continue button on 1 April and a missing engine, ERS or gearbox no longer hang or block the game.",
             fixed.join(", ")
         ),
     };
     if !skipped.is_empty() {
         notice.push_str(&format!(
-            " Could not line the pre-season testing and sponsor selection up with the calendar ({}).",
+            " Could not finish every repair ({}).",
             skipped.join("; ")
         ));
     }

@@ -2579,7 +2579,10 @@ fn a_failing_realign_cannot_stop_the_engagement_repair() {
     let mut skipped = Vec::new();
     assert_eq!(super::shift::repair_save_noted(&conn, &mut skipped).unwrap(), 1);
     assert_eq!(skipped.len(), 1);
-    assert!(skipped[0].contains("boom"), "{skipped:?}");
+    assert!(
+        skipped[0].starts_with("realign:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
     assert_eq!(
         deadline_rows(&conn),
         vec![(2020, 11, 44000), (2020, 14, 43922), (2020, 16, 43924)]
@@ -2670,4 +2673,135 @@ fn foreign_keys_outside_the_allowlist_keep_the_plain_shift() {
     let one = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
     assert_eq!(one("SELECT Ref FROM main.Early_Child"), 2);
     assert_eq!(one("SELECT A * 10 + B FROM main.Pair_Child"), 55);
+}
+
+fn powertrain_db(broken: bool) -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);
+         INSERT INTO Teams VALUES (5), (10);
+         CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, PartType INTEGER NOT NULL, TeamID INTEGER NOT NULL REFERENCES Teams (TeamID));
+         CREATE TABLE Parts_Items (ItemID INTEGER PRIMARY KEY, DesignID INTEGER NOT NULL REFERENCES Parts_Designs (DesignID), AssociatedCar INTEGER, LastEquippedCar INTEGER);
+         CREATE TABLE Parts_CarLoadout (TeamID INTEGER NOT NULL REFERENCES Teams (TeamID), LoadoutID INTEGER NOT NULL, PartType INTEGER NOT NULL, DesignID INTEGER REFERENCES Parts_Designs (DesignID) ON DELETE SET NULL ON UPDATE CASCADE, ItemID INTEGER REFERENCES Parts_Items (ItemID) ON DELETE SET NULL, PRIMARY KEY (TeamID, LoadoutID, PartType));
+         INSERT INTO Parts_Designs VALUES (10, 0, 10), (11, 1, 10), (12, 2, 10), (82, 0, 10), (83, 1, 10), (84, 2, 10);",
+    )
+    .unwrap();
+    if !broken {
+        c.execute_batch("UPDATE Parts_Designs SET TeamID = 5 WHERE DesignID >= 82")
+            .unwrap();
+    }
+    for (design, first_item) in [(10, 193), (11, 201), (12, 205), (82, 433), (83, 441), (84, 445)] {
+        for car in [1, 2] {
+            c.execute(
+                "INSERT INTO Parts_Items VALUES (?1, ?2, ?3, ?3)",
+                rusqlite::params![first_item + car, design, car],
+            )
+            .unwrap();
+        }
+    }
+    for car in [1, 2] {
+        for part in 0..3 {
+            let works = [193, 201, 205][part as usize] + car;
+            let customer = [433, 441, 445][part as usize] + car;
+            let alpine = match broken {
+                true => format!("NULL, {works}"),
+                false => format!("{}, {customer}", 82 + part),
+            };
+            c.execute_batch(&format!(
+                "INSERT INTO Parts_CarLoadout VALUES (5, {car}, {part}, {alpine});
+                 INSERT INTO Parts_CarLoadout VALUES (10, {car}, {part}, {}, {});",
+                if broken { 82 + part } else { 10 + part },
+                if broken { customer } else { works },
+            ))
+            .unwrap();
+        }
+    }
+    c
+}
+
+fn loadouts(c: &Connection) -> Vec<(i64, i64, i64, Option<i64>)> {
+    c.prepare("SELECT TeamID, LoadoutID, PartType, DesignID FROM Parts_CarLoadout ORDER BY 1, 2, 3")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn a_career_with_the_power_units_swapped_wrong_gets_alpine_and_aston_their_units_back() {
+    let c = powertrain_db(true);
+    assert!(loadouts(&c).iter().any(|r| r.0 == 5 && r.3.is_none()));
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 15);
+    let after = loadouts(&c);
+    for (team, _, part, design) in &after {
+        let expect = if *team == 5 { 82 + part } else { 10 + part };
+        assert_eq!(*design, Some(expect), "{after:?}");
+    }
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs WHERE DesignID >= 82 AND TeamID = 5"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID WHERE i.DesignID <> l.DesignID"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID JOIN Parts_Designs d ON d.DesignID = i.DesignID WHERE d.TeamID <> l.TeamID"
+        ),
+        0
+    );
+    assert_eq!(
+        c.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query_map([], |_| Ok(()))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0);
+}
+
+#[test]
+fn a_healthy_career_keeps_its_power_units() {
+    let c = powertrain_db(false);
+    let before = loadouts(&c);
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0);
+    assert_eq!(loadouts(&c), before);
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_powertrains(&bare).unwrap(), 0);
+}
+
+#[test]
+fn a_failing_power_unit_repair_is_reported_and_rolled_back() {
+    let c = powertrain_db(true);
+    c.execute_batch(
+        "CREATE TRIGGER boom BEFORE UPDATE ON Parts_CarLoadout BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let before = loadouts(&c);
+    let mut skipped = Vec::new();
+    assert_eq!(super::shift::repair_save_noted(&c, &mut skipped).unwrap(), 0);
+    assert_eq!(skipped.len(), 1);
+    assert!(
+        skipped[0].starts_with("powertrains:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
+    assert_eq!(loadouts(&c), before);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs WHERE DesignID >= 82 AND TeamID = 5"
+        ),
+        0
+    );
 }
