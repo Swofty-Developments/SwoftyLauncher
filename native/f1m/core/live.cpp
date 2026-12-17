@@ -58,7 +58,7 @@ const std::vector<Need> &needs()
         {Hook::registrar, "race.cmd_registrar", {"race.control"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
-        {Hook::can_advance_day, "career.flow.can_advance_day", {"career.flow"}},
+        {Hook::can_advance_day, "career.flow.can_advance_day", {"career.flow", "career.advance_lock"}},
         {Hook::ai_team_filter, "career.humans.ai_team_filter_site", {"career.humans"}},
         {Hook::ai_setup, "race.ai_setup", {"track.ai_base"}},
         {Hook::team_data_build, "career.guard.team_data_build", {"career.guard"}},
@@ -447,6 +447,44 @@ void Live::on_can_advance_day(bool can)
     std::lock_guard<std::mutex> lock(m_);
     if (!can && advance_.on && advance_.stopped_by.empty())
         advance_.stopped_by = "blocker";
+}
+
+bool Live::on_can_advance_refused(uintptr_t dbm, uintptr_t caller, const std::function<bool()> &again)
+{
+    constexpr uint8_t SPONSOR_PERIOD_DEADLINE = 0x10;
+    if (!p_ || !dbm || !table_ || !table_->status("career.advance_lock").ok())
+        return false;
+    uintptr_t body = row("career.advance.day_body");
+    if (!body || caller != body)
+        return false;
+    uintptr_t player_team = row("career.advance.player_team"), deadline = row("career.advance.deadline_today"),
+              locked = row("career.advance.lock_check"), writer = row("career.advance.lock_write");
+    if (!player_team || !deadline || !locked || !writer)
+        return false;
+    uintptr_t ret = 0;
+    int64_t team = 0;
+    if (!p_->call(player_team, reinterpret_cast<uintptr_t>(&team), dbm, 0, &ret) || team <= 0)
+        return false;
+    if (!p_->call(deadline, dbm, SPONSOR_PERIOD_DEADLINE, 0, &ret) || !(ret & 0xff))
+        return false;
+    if (!p_->call(locked, dbm, static_cast<uintptr_t>(team), 0, &ret) || (ret & 0xff))
+        return false;
+    int64_t day = -1;
+    if (uintptr_t get_day = row("game.db.get_day")) {
+        if (p_->call(get_day, dbm, 0, 0, &ret))
+            day = static_cast<int32_t>(ret);
+    }
+    bool wrote = p_->call(writer, dbm, static_cast<uintptr_t>(team), 0, &ret);
+    bool now = wrote && again && again();
+    uint32_t n = ++lock_inserts_;
+    if (n <= TRACK_GUARD_LOGGED && log_)
+        log_("can_advance refused: engagement lock missing for player team " + std::to_string(team) + ", day " +
+             std::to_string(day) + ": " +
+             (!wrote ? "insert failed"
+              : now  ? "inserted"
+                     : "inserted, still refused (another term)") +
+             (n == TRACK_GUARD_LOGGED ? " (not logged again)" : ""));
+    return now;
 }
 
 bool Live::on_stage_proceed(uintptr_t weekend)
