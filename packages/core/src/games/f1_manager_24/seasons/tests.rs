@@ -2677,6 +2677,7 @@ fn foreign_keys_outside_the_allowlist_keep_the_plain_shift() {
 
 fn powertrain_db(broken: bool) -> Connection {
     let c = Connection::open_in_memory().unwrap();
+    stamp(&c, &[("career", super::shift::POWERTRAIN_CAREER.into())]).unwrap();
     c.execute_batch(
         "PRAGMA foreign_keys = ON;
          CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);
@@ -2847,4 +2848,51 @@ fn the_repair_report_names_only_the_repairs_that_ran() {
     done.clear();
     super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
     assert!(done.is_empty());
+}
+
+#[test]
+fn the_power_unit_repair_only_runs_on_the_2026_season_career() {
+    for marker in [Some("swofty.f1m-seasons-2025/2025"), Some("stock"), None] {
+        let c = powertrain_db(true);
+        match marker {
+            Some(m) => stamp(&c, &[("career", m.into())]).unwrap(),
+            None => c.execute_batch("DROP TABLE Swofty_Career").unwrap(),
+        }
+        let before = loadouts(&c);
+        assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0, "{marker:?}");
+        assert_eq!(loadouts(&c), before);
+    }
+}
+
+#[test]
+fn a_loadout_with_no_matching_unit_is_left_as_it_was_and_reported() {
+    let c = powertrain_db(true);
+    c.execute_batch("DELETE FROM Parts_Items WHERE DesignID = 10 AND AssociatedCar = 2")
+        .unwrap();
+    let mut left = Vec::new();
+    super::shift::repair_powertrains_noted(&c, &mut left).unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].contains("team 10 car 2 part 0"), "{left:?}");
+    assert!(left[0].contains("team 10 car 2 part 2"), "{left:?}");
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND DesignID >= 82"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 1 AND DesignID < 82"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID WHERE i.DesignID <> l.DesignID"
+        ),
+        0
+    );
 }

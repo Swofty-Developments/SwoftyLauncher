@@ -355,13 +355,15 @@ fn repair_feeder_noted(
     done: &mut Vec<&'static str>,
 ) -> Result<bool> {
     let mut save = saves::read(path)?;
+    let before = std::fs::read(path).map_err(io_err(path))?;
     let mut changed = false;
+    let mut ran: Vec<&'static str> = Vec::new();
     let mut fixed = |bytes: &mut Vec<u8>| -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
         let db = Db::open(bytes)?;
-        if shift::repair_save_done(&db.conn, skipped, done)? > 0 {
+        if shift::repair_save_done(&db.conn, skipped, &mut ran)? > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -381,11 +383,17 @@ fn repair_feeder_noted(
             .unwrap_or_default()
     ));
     if !backup.exists() {
-        std::fs::copy(path, &backup).map_err(io_err(&backup))?;
+        std::fs::write(&backup, &before).map_err(io_err(&backup))?;
     }
     saves::write(root, path, &save).inspect_err(|_| {
-        std::fs::copy(&backup, path).ok();
+        std::fs::write(path, &before).ok();
     })?;
+    ran.dedup();
+    for what in ran {
+        if !done.contains(&what) {
+            done.push(what);
+        }
+    }
     Ok(true)
 }
 
@@ -400,8 +408,12 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
     }) {
         let mut notes = Vec::new();
         let mut done = Vec::new();
-        repair_feeder_noted(root, &s.path, &mut notes, &mut done).unwrap_or(false);
+        let saved = repair_feeder_noted(root, &s.path, &mut notes, &mut done);
         skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
+        if let Err(e) = saved {
+            skipped.push(format!("{}: not saved, left as it was ({e})", s.name));
+            continue;
+        }
         for what in done {
             match by_repair.iter_mut().find(|(w, _)| *w == what) {
                 Some((_, names)) => names.push(s.name.clone()),

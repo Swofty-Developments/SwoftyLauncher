@@ -1185,10 +1185,14 @@ pub fn repair_save_done(
         (FEEDER, repair_feeder(conn)?),
         (ENGAGEMENT, repair_engagement(conn)?),
         (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
-        (
-            POWERTRAINS,
-            guarded(conn, POWERTRAINS, skipped, repair_powertrains)?,
-        ),
+        (POWERTRAINS, {
+            let mut left = Vec::new();
+            let n = guarded(conn, POWERTRAINS, skipped, |c| {
+                repair_powertrains_noted(c, &mut left)
+            })?;
+            skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
+            n
+        }),
     ] {
         if n > 0 {
             done.push(name);
@@ -1202,7 +1206,7 @@ fn guarded(
     conn: &Connection,
     name: &str,
     skipped: &mut Vec<String>,
-    repair: fn(&Connection) -> Result<usize>,
+    repair: impl FnOnce(&Connection) -> Result<usize>,
 ) -> Result<usize> {
     conn.execute_batch(&format!("SAVEPOINT {name}")).map_err(sql)?;
     match repair(conn) {
@@ -1224,11 +1228,27 @@ const ASTON_MARTIN: i64 = 10;
 const CUSTOMER_UNITS: i64 = 82;
 const WORKS_UNITS: i64 = 10;
 
+pub const POWERTRAIN_CAREER: &str = "swofty.f1m-seasons-2026/2026";
+
 pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
-    for t in ["Parts_Designs", "Parts_CarLoadout", "Parts_Items"] {
+    repair_powertrains_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Result<usize> {
+    for t in ["Parts_Designs", "Parts_CarLoadout", "Parts_Items", MARKER] {
         if !exists(conn, "main", t)? {
             return Ok(0);
         }
+    }
+    let career: Option<String> = conn
+        .query_row(
+            &format!("SELECT Value FROM main.{MARKER} WHERE Key = 'career'"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
     }
     let owned = |first: i64| {
         one(
@@ -1257,19 +1277,40 @@ pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
             [],
         )
         .map_err(sql)?;
+    let mut unfitted = Vec::new();
     for (team, first) in [(ALPINE, CUSTOMER_UNITS), (ASTON_MARTIN, WORKS_UNITS)] {
+        let pick = format!(
+            "CASE WHEN (SELECT c.DesignID FROM main.Parts_Items c WHERE c.ItemID = Parts_CarLoadout.ItemID) = {first} + Parts_CarLoadout.PartType \
+             THEN Parts_CarLoadout.ItemID ELSE (SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
+             AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID) END"
+        );
+        let missing: Vec<(i64, i64)> = conn
+            .prepare(&format!(
+                "SELECT LoadoutID, PartType FROM main.Parts_CarLoadout WHERE TeamID = {team} AND PartType IN (0, 1, 2) \
+                 AND ({pick}) IS NULL ORDER BY LoadoutID, PartType"
+            ))
+            .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(sql)?;
+        unfitted.extend(
+            missing
+                .into_iter()
+                .map(|(car, part)| format!("team {team} car {car} part {part}")),
+        );
         changed += conn
             .execute(
                 &format!(
-                    "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, \
-                     ItemID = CASE WHEN (SELECT c.DesignID FROM main.Parts_Items c WHERE c.ItemID = Parts_CarLoadout.ItemID) = {first} + Parts_CarLoadout.PartType \
-                     THEN ItemID ELSE COALESCE((SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
-                     AND i.AssociatedCar = Parts_CarLoadout.LoadoutID AND i.LastEquippedCar = Parts_CarLoadout.LoadoutID), ItemID) END \
-                     WHERE TeamID = {team} AND PartType IN (0, 1, 2)"
+                    "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, ItemID = {pick} \
+                     WHERE TeamID = {team} AND PartType IN (0, 1, 2) AND ({pick}) IS NOT NULL"
                 ),
                 [],
             )
             .map_err(sql)?;
+    }
+    if !unfitted.is_empty() {
+        left.push(format!(
+            "left {} as it was because no matching power unit is fitted to that car",
+            unfitted.join(", ")
+        ));
     }
     Ok(changed)
 }
