@@ -164,9 +164,9 @@ void setup()
     State &st = state();
     auto get_class = reinterpret_cast<ClassObjectFn>(reinterpret_cast<void *>(GetProcAddress(m, "DllGetClassObject")));
     void *fns[HOOKS] = {device_read_fn(create_direct_input(create, IID_DI8W), "W"),
-                       device_read_fn(create_direct_input(create, IID_DI8A), "A"),
-                       device_read_fn(create_native_direct_input(get_class, IID_DI8W), "W native"),
-                       device_read_fn(create_native_direct_input(get_class, IID_DI8A), "A native")};
+                        device_read_fn(create_direct_input(create, IID_DI8A), "A"),
+                        device_read_fn(create_native_direct_input(get_class, IID_DI8W), "W native"),
+                        device_read_fn(create_native_direct_input(get_class, IID_DI8A), "A native")};
     const char *names[HOOKS] = {"W", "A", "W native", "A native"};
     for (int i = 0; i < HOOKS; i++) {
         bool duplicate = false;
