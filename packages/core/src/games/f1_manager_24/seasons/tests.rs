@@ -2576,7 +2576,10 @@ fn a_failing_realign_cannot_stop_the_engagement_repair() {
         "CREATE TRIGGER boom BEFORE INSERT ON Seasons_Deadlines BEGIN SELECT RAISE(ABORT, 'boom'); END;",
     )
     .unwrap();
-    assert_eq!(super::shift::repair_save(&conn).unwrap(), 1);
+    let mut skipped = Vec::new();
+    assert_eq!(super::shift::repair_save_noted(&conn, &mut skipped).unwrap(), 1);
+    assert_eq!(skipped.len(), 1);
+    assert!(skipped[0].contains("boom"), "{skipped:?}");
     assert_eq!(
         deadline_rows(&conn),
         vec![(2020, 11, 44000), (2020, 14, 43922), (2020, 16, 43924)]

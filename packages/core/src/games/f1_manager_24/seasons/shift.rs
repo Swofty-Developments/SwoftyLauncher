@@ -1107,6 +1107,10 @@ pub(super) fn testing_deadlines(conn: &Connection, year: i64, w1: i64) -> Result
 }
 
 pub fn repair_save(conn: &Connection) -> Result<usize> {
+    repair_save_noted(conn, &mut Vec::new())
+}
+
+pub fn repair_save_noted(conn: &Connection, skipped: &mut Vec<String>) -> Result<usize> {
     let mut changed = repair_feeder(conn)? + repair_engagement(conn)?;
     conn.execute_batch("SAVEPOINT realign").map_err(sql)?;
     match realign_testing(conn) {
@@ -1114,9 +1118,10 @@ pub fn repair_save(conn: &Connection) -> Result<usize> {
             conn.execute_batch("RELEASE realign").map_err(sql)?;
             changed += n;
         }
-        Err(_) => {
+        Err(e) => {
             conn.execute_batch("ROLLBACK TO realign; RELEASE realign")
                 .map_err(sql)?;
+            skipped.push(e.to_string());
         }
     }
     Ok(changed)
