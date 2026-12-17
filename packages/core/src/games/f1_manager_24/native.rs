@@ -472,9 +472,15 @@ fn not_loaded_with(
              modules.log in Send Logs lists what Windows has set."
         ));
     }
+    let guarded = std::fs::read_to_string(session.join(super::modules::FILE))
+        .is_ok_and(|m| m.contains("process not opened (access denied)"));
     let why = match (loader, core, loader_ran) {
         (false, _, _) | (_, false, _) => {
             "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
+        }
+        (true, true, false) if guarded => {
+            "the game never started its loader, and Windows refused the launcher access to the game process: security \
+             software that guards programs is the likeliest block on version.dll"
         }
         (true, true, false) => {
             "the game never started its loader: another version.dll in the game's Win64 folder, or an antivirus \
@@ -1167,6 +1173,32 @@ mod not_loaded_tests {
         assert!(
             text.contains("system version.dll") && text.contains("KnownDLLs"),
             "{text}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_refused_process_open_in_the_modules_log_points_at_security_software() {
+        let dir = game("guarded");
+        let session = dir.join("session");
+        std::fs::write(win64_dir(&dir).join(LOADER), b"x").unwrap();
+        std::fs::write(native_dir(&dir).join(CORE), b"x").unwrap();
+        std::fs::write(
+            session.join(super::super::modules::FILE),
+            "modules not listed: could not open the game process (error 5)\nrunning exe: process not opened (access denied)\n",
+        )
+        .unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(text.contains("security software that guards programs"), "{text}");
+        std::fs::write(
+            session.join(super::super::modules::FILE),
+            "running exe: D:\\g\\F1Manager24.exe\n",
+        )
+        .unwrap();
+        assert!(
+            !not_loaded(&dir, &session, 300)
+                .unwrap()
+                .contains("security software")
         );
         std::fs::remove_dir_all(&dir).ok();
     }
