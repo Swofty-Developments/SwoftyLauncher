@@ -63,7 +63,8 @@ inline constexpr const char *GATE_CARS = "cars", *CAR_BASE = "CarActor", *CAR_EX
 // derives from to be written into each car's own component, how many setups a set logs, how many component writes it
 // keeps for the restore.
 inline constexpr const char *CAR_DA_PATH = "CarDataAssetObject", *CAR_DA = "CarDataAsset", *COMPONENT_BASE = "ActorComponent";
-inline constexpr size_t SETUP_LOG_MAX = 24, SETUP_WRITES_MAX = 512, REPAIR_MIN_MS = 300;
+inline constexpr size_t SETUP_LOG_MAX = 24, SETUP_WRITES_MAX = 512;
+inline constexpr int64_t REPAIR_MIN_MS = 300;
 // Each car's mesh materials are logged once, SLOT_DELAY_MS after its setup (the car's own controller sets its livery after
 // the setup returns), for at most SLOT_LOG_MAX cars per set, SLOT_WATCH_MAX waiting, SLOT_ARRAY_MAX slots per component.
 inline constexpr int64_t SLOT_DELAY_MS = 3000;
