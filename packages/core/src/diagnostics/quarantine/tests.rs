@@ -503,7 +503,7 @@ fn names_what_kept_the_loader_out_when_the_session_found_it() {
     r.removed = true;
     assert!(
         r.text()
-            .starts_with("F1 25 is running without mods: version.dll was removed")
+            .starts_with("F1 25 is running without mods. version.dll is missing from the game folder.")
     );
     r.cause = None;
     r.removed = false;
