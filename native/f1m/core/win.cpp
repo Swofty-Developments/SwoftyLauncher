@@ -252,6 +252,11 @@ uintptr_t track_entry(uintptr_t mgr, uintptr_t track)
     if (r >= 0x10)
         return r;
     f1m::live().on_track_entry_miss(static_cast<uint8_t>(track));
+    if (static_cast<uint8_t>(track) != f1m::TRACK_FALLBACK_ID) {
+        auto h = g_track_entry.call<uintptr_t>(mgr, f1m::TRACK_FALLBACK_ID);
+        if (h >= f1m::TRACK_FOUND_MIN)
+            return h;
+    }
     return reinterpret_cast<uintptr_t>(f1m::guard::state().standin) + 8;
 }
 

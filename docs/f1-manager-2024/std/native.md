@@ -22,7 +22,7 @@ An addon lists the capabilities it uses in `swofty.json`:
 | `track.ai_base` | Has the game's AI read a base track's tables for a track with an id of its own. Armed whenever `track.slots` adds a track |
 | `track.guard` | Keeps the game from closing at startup when a track on the calendar has no data. Armed by Play on every modded copy, whether or not an addon asks for it |
 | `heap.guard` | Keeps the game from closing on a damaged allocator list: a freed block whose link was overwritten with a small number (reads of `0x66` or `0x3`) is dropped instead of reused. Steam 1.11.0 only. Armed by Play on every modded copy |
-| `track.entry` | Has the game's track data lookup return an empty entry for a track it has no data for, so the race weekend card, the cinematics and the circuit pages show it with no data instead of closing the game. Steam 1.11.0 only. Armed by Play on every modded copy |
+| `track.entry` | Has the game's track data lookup return the Hungaroring's entry (an empty one if that is missing too) for a track it has no data for, so the race weekend card, the cinematics and the circuit pages show it with no data instead of closing the game. Steam 1.11.0 only. Armed by Play on every modded copy |
 | `track.fallback` | Has the race sim's own track data lookups answer the Hungaroring's entry for a track id the data has no key for, so a race on such a track runs on the Hungaroring instead of closing the game. Steam 1.11.0 only. Armed by Play on every modded copy |
 | `career.advance_lock` | Stops the silent Stop on the day a sponsor engagement period starts: when the game refuses to advance that day for want of the player team's row in `Sponsorship_EngagementActivities_Locks`, writes the row through the game's own writer and asks again. On both 1.11.0 builds. Armed by Play on every modded copy |
 | `sql.guard` | Keeps the game from closing on a day or season advance when its save-table clear has no statement to run (a null read at `+146b2c0`); the clear is skipped. Steam 1.11.0 only. Armed by Play on every modded copy |
@@ -102,7 +102,7 @@ When a day or a season advances the game empties its save-weekend tables through
 
 ## track.entry
 
-Every reader of a track's data goes through one getter, which returns the address 8 (not null) for a track the data map has no key for; the reader then reads a field of it and ends the game (`+2121d4a` on the race weekend card, `+21f4455` in the cinematics). `track.entry` detours the getter and returns an empty stand-in entry for a miss. A track the map has is returned untouched. The first four misses are logged as `track.entry:` lines.
+Every reader of a track's data goes through one getter, which returns the address 8 (not null) for a track the data map has no key for; the reader then reads a field of it and ends the game (`+2121d4a` on the race weekend card, `+21f4455` in the cinematics). `track.entry` detours the getter and, for a miss, asks it again for the Hungaroring's key (28) and returns that entry, so the screens show a valid track; if the Hungaroring has none either, an empty stand-in is returned. A track the map has is returned untouched. The first four misses are logged as `track.entry:` lines.
 
 ## track.fallback
 
