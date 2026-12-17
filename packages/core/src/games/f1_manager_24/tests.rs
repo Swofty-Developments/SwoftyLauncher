@@ -2955,6 +2955,23 @@ fn a_folder_added_by_hand_is_a_copy_when_it_holds_the_game_exe() {
 }
 
 #[test]
+fn the_games_nested_folder_is_added_as_the_install_folder_around_it() {
+    let t = Tree::new("added-nested");
+    let root = t.0.join("Epic/F1Manager2024");
+    t.file("Epic/F1Manager2024/F1Manager24.exe", b"MZ");
+    t.file(
+        "Epic/F1Manager2024/F1Manager24/Binaries/Win64/F1Manager24.exe",
+        b"MZ",
+    );
+    let mut config = Config::default();
+    crate::games::detect::add_folder(&mut config, DEF.info, &root.join("F1Manager24")).unwrap();
+    assert_eq!(config.game_copies.get("f1_manager_24"), Some(&root));
+    assert_eq!(config.game_folders["f1_manager_24"], vec![root.clone()]);
+    crate::games::detect::add_folder(&mut config, DEF.info, &root).unwrap();
+    assert_eq!(config.game_folders["f1_manager_24"].len(), 1);
+}
+
+#[test]
 fn a_folder_without_the_game_exe_is_refused_naming_the_exe() {
     let t = Tree::new("added-bad");
     let dir = t.0.join("Mine/Other");
