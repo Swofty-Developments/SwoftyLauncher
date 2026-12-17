@@ -3067,3 +3067,20 @@ fn a_restart_counts_only_when_it_runs_from_the_game_folder() {
     ));
     assert!(!crate::games::runs_from(r"D:\Other\F1Manager24.exe", dir));
 }
+
+#[test]
+fn paks_that_replace_the_database_are_named_and_others_are_not() {
+    let players: Vec<String> = [
+        "Saved/Paks/F1 Manager 2026 [Modular]/DataBase/Lite Version/Sector33DatabaseLite_P.pak",
+        "Saved/Paks/CMDesigns 2026 My Team/cars_P.pak",
+        "Content/Paks/zz_helmets_P.pak",
+    ]
+    .map(String::from)
+    .to_vec();
+    let found = applied::database_overrides(&players);
+    assert_eq!(found, vec![&players[0]]);
+    let note = applied::database_override_note(&players).unwrap();
+    assert!(note.contains("Sector33DatabaseLite_P.pak") && note.contains("remove them"));
+    assert!(!note.contains("helmets"));
+    assert_eq!(applied::database_override_note(&players[1..]), None);
+}
