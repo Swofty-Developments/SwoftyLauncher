@@ -1111,7 +1111,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_offset_ = relay_offset;
     setup_on_ = std::find(by_setup.begin(), by_setup.end(), 1) != by_setup.end();
     relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
-        states_logged_ = 0;
+        states_logged_ = resyncs_ = resync_logged_ = 0;
+    follow_due_ = false;
     slot_watch_.clear();
     setup_writes_.clear();
     setup_classes_logged_.clear();
@@ -1181,7 +1182,7 @@ void Looks::trust()
 
 void Looks::follow_pass(int64_t now_ms)
 {
-    if (last_follow_ms_ && now_ms - last_follow_ms_ < follow_ms_)
+    if (last_follow_ms_ && now_ms - last_follow_ms_ < follow_ms_ && !follow_due_)
         return;
     if (trust_pending_) {
         if (!trust_since_ms_)
@@ -1191,6 +1192,7 @@ void Looks::follow_pass(int64_t now_ms)
     }
     if (last_hitch_ms_ && now_ms - last_hitch_ms_ < looks::HITCH_HOLD_MS)
         return;
+    follow_due_ = false;
     last_follow_ms_ = now_ms;
     last_follow_steady_ms_ = steady_ms();
     const auto began = std::chrono::steady_clock::now();
@@ -1544,6 +1546,7 @@ uintptr_t Looks::car_da_path(uintptr_t path)
         why = r_.object_name(actor) + " is a " + r_.class_name(actor) + ", which no relayed write names";
     if (why.empty()) {
         log_state("relay", actor);
+        resync_known("relay");
         return reinterpret_cast<uintptr_t>(relay_path_.data());
     }
     if (relay_skips_++ < looks::SETUP_LOG_MAX)
@@ -1599,6 +1602,7 @@ void Looks::car_setup(uintptr_t actor)
         return;
     setups_++;
     log_state("setup", actor);
+    resync_known("setup");
     if (slot_watch_.size() < looks::SLOT_WATCH_MAX && slots_logged_ < looks::SLOT_LOG_MAX)
         slot_watch_.push_back({actor, ai, r_.item_serial(ai), 0});
     std::string line;
@@ -1717,6 +1721,39 @@ void Looks::log_state(const char *at, uintptr_t actor)
     int64_t since = last_follow_steady_ms_ ? steady_ms() - last_follow_steady_ms_ : -1;
     note(std::string("state at ") + at + ": " + r_.object_name(actor) + " (" + r_.class_name(actor) +
          "), season values held: " + map_state() + "; " + std::to_string(since) + " ms since the last follow pass");
+}
+
+void Looks::resync_known(const char *at)
+{
+    if (!applied_)
+        return;
+    std::map<uintptr_t, size_t> known;
+    for (size_t i = 0; i < targets_.size(); i++)
+        known[targets_[i].address] = i;
+    std::vector<Target> added;
+    size_t rewrote = 0, gone = 0;
+    std::vector<uintptr_t> assets(follow_assets_seen_.begin(), follow_assets_seen_.end());
+    for (uintptr_t a : assets) {
+        int32_t ai = r_.index_of(a);
+        if (ai < 0 || r_.object(ai) != a || dying(a, ai)) {
+            gone++;
+            continue;
+        }
+        for (size_t w = 0; w < shapes_.size(); w++)
+            if (shapes_[w].redirect)
+                follow_redirect(w, a, ai, known, &added, &rewrote);
+    }
+    size_t wrote = added.size();
+    for (auto &t : added)
+        targets_.push_back(std::move(t));
+    follow_added_ += wrote;
+    if (gone)
+        follow_due_ = true;
+    if ((wrote || rewrote || gone) && resync_logged_++ < looks::RESYNC_LOG_MAX)
+        note(std::string("resync at ") + at + ": wrote " + std::to_string(wrote) + " new map value(s), " +
+             std::to_string(rewrote) + " again; " + std::to_string(gone) + " stock data asset(s) gone" +
+             (gone ? ", the next follow pass looks for them" : ""));
+    resyncs_ += wrote + rewrote;
 }
 
 std::string Looks::material_text(uintptr_t material) const
