@@ -76,11 +76,48 @@ fn held() -> bool {
         .is_some_and(|h| h > Instant::now())
 }
 
-struct Holding;
+pub const STARTING_FILE: &str = "starting";
+const STARTING_SPAN: Duration = Duration::from_secs(180);
+
+fn starting_path(root: &Path) -> PathBuf {
+    root.join(addons::GAME_DIR).join(STARTING_FILE)
+}
+
+/// Tells every launcher process on this data folder that a Play is starting the game: its tidy leaves the files as
+/// they are until the game runs and closes, or until [`STARTING_SPAN`] has passed.
+fn mark_starting(root: &Path, now: i64) {
+    let path = starting_path(root);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).ok();
+    }
+    std::fs::write(
+        &path,
+        format!("{} {}", std::process::id(), now + STARTING_SPAN.as_secs() as i64),
+    )
+    .ok();
+}
+
+/// Whether another launcher process started the game a moment ago and it may not be running yet.
+fn starting_elsewhere(root: &Path, now: i64) -> bool {
+    let Ok(text) = std::fs::read_to_string(starting_path(root)) else {
+        return false;
+    };
+    let mut parts = text.split_whitespace();
+    let pid = parts.next().and_then(|p| p.parse::<u32>().ok());
+    let until = parts.next().and_then(|u| u.parse::<i64>().ok());
+    pid != Some(std::process::id()) && until.is_some_and(|u| u > now)
+}
+
+struct Holding(PathBuf);
 
 impl Drop for Holding {
     fn drop(&mut self) {
         release();
+        let ours = std::fs::read_to_string(&self.0)
+            .is_ok_and(|t| t.split_whitespace().next() == Some(&std::process::id().to_string()));
+        if ours {
+            std::fs::remove_file(&self.0).ok();
+        }
     }
 }
 
@@ -605,6 +642,8 @@ pub fn start_with(
             None
         }
     };
+    mark_starting(root, crate::catalog::now_secs());
+    let _holding = Holding(starting_path(root));
     let held = applying();
     for line in super::seasons::routes::settle(root) {
         note(ClientNote::Log(line));
@@ -668,7 +707,6 @@ pub fn start_with(
         placed.push(grant);
     }
     let since = SystemTime::now();
-    let _holding = Holding;
     match route {
         Route::Steam(install) => {
             host.bring_up(install, start_store, note)?;
@@ -896,7 +934,7 @@ pub fn tidy_with(
     place: super::Place,
 ) -> Vec<String> {
     let store = Store::new(root);
-    if !running().is_empty() {
+    if !running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs()) {
         return Vec::new();
     }
     let mut lines = settle_room(root);
@@ -927,7 +965,8 @@ pub fn tidy_with(
             return lines;
         }
     };
-    match apply_unless(root, copy, &dir, &|| !running().is_empty()) {
+    let busy = || !running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs());
+    match apply_unless(root, copy, &dir, &busy) {
         Ok(Some(done)) => lines.extend(done),
         Ok(None) => lines.push(WAITS.to_owned()),
         Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),
@@ -970,7 +1009,7 @@ pub fn waits_with(
     place: super::Place,
 ) -> bool {
     copy.is_some_and(|copy| matches!(stale(&Store::new(root), copy, place), Ok(Some(_))))
-        && !running().is_empty()
+        && (!running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs()))
 }
 
 /// While F1 Manager 2024 runs: the name of the newest career's type when its look is not the one the build mounted
