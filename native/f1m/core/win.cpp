@@ -438,11 +438,20 @@ public:
         case f1m::Hook::heap_owner:
             return f1m::guard::add_heap_site(at, SWOFTY_F1M_HEAP_OWNER,
                                              [](uintptr_t site, int kind) { f1m::live().on_heap_guard(site, kind); });
-        case f1m::Hook::car_setup:
+        case f1m::Hook::car_setup: {
+            static const uint8_t PROLOGUE[] = {0x48, 0x8B, 0xC4, 0x55, 0x48, 0x8D, 0xA8, 0xB8, 0xFE,
+                                               0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x40, 0x02, 0x00, 0x00};
+            if (IsBadReadPtr(reinterpret_cast<const void *>(at), sizeof PROLOGUE) ||
+                std::memcmp(reinterpret_cast<const void *>(at), PROLOGUE, sizeof PROLOGUE) != 0)
+                return "CarActor_Setup does not start with the expected bytes; left disarmed";
             return inline_hook(g_car_setup, at, reinterpret_cast<void *>(&car_setup));
-        case f1m::Hook::car_da_load:
+        }
+        case f1m::Hook::car_da_load: {
+            if (IsBadReadPtr(reinterpret_cast<const void *>(at), 5) || *reinterpret_cast<const uint8_t *>(at) != 0xE8)
+                return "the car data asset load in CarActor_Setup is not a call as expected; left disarmed";
             g_tryload = target;
             return redirect(at, 1, 5, reinterpret_cast<void *>(&car_da_load));
+        }
         }
         return "unknown hook";
     }

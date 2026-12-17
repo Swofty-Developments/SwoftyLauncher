@@ -592,6 +592,14 @@
   "track.fallback.autogen": {
    "match": "0x1422d3b70",
    "target": "0x1422d3b70"
+  },
+  "car.setup.func": {
+   "match": "0x14225a070",
+   "target": "0x14225a070"
+  },
+  "car.setup.da_call": {
+   "match": "0x14225a459",
+   "target": "0x1426b0400"
   }
  },
  "unresolvable": {
@@ -601,9 +609,7 @@
   "sql.guard.step_busy": "not ported to this Epic build: the Steam exe's SQL statement-step loop only",
   "heap.guard.pop_rax2": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
   "heap.guard.free_fast": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
-  "heap.guard.free_slow": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
-  "car.setup.func": "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it",
-  "car.setup.da_call": "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it"
+  "heap.guard.free_slow": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)"
  },
  "capabilities": {
   "game": true,

@@ -164,8 +164,6 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
     {"heap.guard.pop_rax2", "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)"},
     {"heap.guard.free_fast", "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)"},
     {"heap.guard.free_slow", "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)"},
-    {"car.setup.func", "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it"},
-    {"car.setup.da_call", "not ported to this Epic build yet: the row came with the car setup relay of career.looks; career.looks works without it"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B2_SECTIONS[] = {
@@ -180,7 +178,7 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
     {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 68, 0u, 1732564587u},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 9, 0u, 1739472822u},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 7, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
 
