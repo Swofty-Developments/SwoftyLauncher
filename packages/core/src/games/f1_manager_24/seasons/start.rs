@@ -398,7 +398,7 @@ fn repair_feeder_noted(
     Ok(true)
 }
 
-pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
+pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> (Option<String>, Vec<String>) {
     let mut skipped: Vec<String> = Vec::new();
     let mut by_repair: Vec<(&'static str, Vec<String>)> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -423,6 +423,13 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
             }
         }
     }
+    (
+        repair_notice(&by_repair, &skipped),
+        seen.into_iter().map(|line| format!("checked {line}")).collect(),
+    )
+}
+
+pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: &[String]) -> Option<String> {
     let describe = |what: &str| match what {
         shift::FEEDER => {
             "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"
@@ -445,9 +452,6 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> Option<String> {
             " Could not finish every repair ({}).",
             skipped.join("; ")
         ));
-    }
-    if !seen.is_empty() {
-        notice.push_str(&format!(" Checked {}.", seen.join("; ")));
     }
     let notice = notice.trim().to_owned();
     (!notice.is_empty()).then_some(notice)

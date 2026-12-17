@@ -771,7 +771,7 @@ fn lock_player_engagement(
         return Ok((0, "no lock table or Player table".into()));
     }
     let teams: Vec<i64> = conn
-        .prepare("SELECT TeamID FROM main.Player")
+        .prepare("SELECT TeamID FROM main.Player WHERE TeamID IS NOT NULL")
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .map_err(sql)?;
     let team = format!("team {teams:?}");
@@ -791,7 +791,9 @@ fn lock_player_engagement(
     }
     let inserted = conn
         .execute(
-            "INSERT OR IGNORE INTO main.Sponsorship_EngagementActivities_Locks (TeamID) SELECT TeamID FROM main.Player",
+            "INSERT OR IGNORE INTO main.Sponsorship_EngagementActivities_Locks (TeamID) \
+             SELECT TeamID FROM main.Player WHERE TeamID IS NOT NULL \
+             AND TeamID NOT IN (SELECT TeamID FROM main.Sponsorship_EngagementActivities_Locks WHERE TeamID IS NOT NULL)",
             [],
         )
         .map_err(sql)?;
@@ -1254,7 +1256,14 @@ pub fn repair_save_facts(
     let mut changed = 0;
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),
-        (ENGAGEMENT, repair_engagement_noted(conn, facts)?),
+        (ENGAGEMENT, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, ENGAGEMENT, skipped, |c| {
+                repair_engagement_noted(c, &mut seen)
+            })?;
+            facts.extend(seen);
+            n
+        }),
         (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
         (POWERTRAINS, {
             let mut left = Vec::new();

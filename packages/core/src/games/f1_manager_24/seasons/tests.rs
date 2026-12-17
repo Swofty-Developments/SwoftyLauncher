@@ -2993,3 +2993,80 @@ fn the_save_report_carries_the_engagement_facts() {
         "{facts:?}"
     );
 }
+
+#[test]
+fn nothing_repaired_gives_no_notice_and_a_repair_gives_only_what_was_done() {
+    assert_eq!(super::start::repair_notice(&[], &[]), None);
+    let notice =
+        super::start::repair_notice(&[(super::shift::ENGAGEMENT, vec!["save3".into()])], &[]).unwrap();
+    assert!(
+        notice.starts_with("Repaired save3:") && !notice.contains("Checked") && !notice.contains("day "),
+        "{notice}"
+    );
+}
+
+#[test]
+fn a_locks_table_without_a_key_never_gets_the_player_twice() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    conn.execute_batch(
+        "DROP TABLE Sponsorship_EngagementActivities_Locks;
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER);
+         INSERT INTO Sponsorship_EngagementActivities_Locks VALUES (1), (3);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks"
+        ),
+        3
+    );
+}
+
+#[test]
+fn a_player_row_without_a_team_is_skipped_not_fatal() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    conn.execute_batch("INSERT INTO Player VALUES (NULL)").unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(engagement_state(&conn), (third, 1));
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_failing_engagement_repair_is_reported_and_rolled_back_without_stopping_the_others() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    conn.execute_batch(
+        "CREATE TRIGGER boom BEFORE INSERT ON Sponsorship_EngagementActivities_Locks BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let (mut skipped, mut done, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+    assert_eq!(
+        super::shift::repair_save_facts(&conn, &mut skipped, &mut done, &mut facts).unwrap(),
+        0
+    );
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(
+        skipped[0].starts_with("engagement:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
+    assert!(done.is_empty() && facts.is_empty(), "{done:?} {facts:?}");
+    assert_eq!(engagement_state(&conn), (first, 0));
+}
