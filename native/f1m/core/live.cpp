@@ -541,6 +541,8 @@ uintptr_t Live::on_car_da_path(uintptr_t path)
         car_off_thread_++;
         return 0;
     }
+    if (looks_)
+        looks_->repair_now(now_ms());
     return looks_ ? looks_->car_da_path(path) : 0;
 }
 

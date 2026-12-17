@@ -1180,8 +1180,57 @@ void Looks::trust()
         trusted_cb_();
 }
 
+Looks::EntryState Looks::entry_state() const
+{
+    EntryState s;
+    for (const auto &t : targets_) {
+        if (!t.entry)
+            continue;
+        s.total++;
+        uint8_t now[looks::TARGET_MAX] = {};
+        if (!t.address || t.index < 0 || r_.object(t.index) != t.object || r_.item_serial(t.index) != t.serial ||
+            !p_.read(t.address, now, t.size)) {
+            s.gone++;
+            continue;
+        }
+        (std::memcmp(now + looks::SOFT_PTR_PATH, t.look + looks::SOFT_PTR_PATH, looks::NAMES_SIZE) == 0 ? s.held : s.stale)++;
+    }
+    return s;
+}
+
+void Looks::repair_now(int64_t now_ms)
+{
+    if (!following() || in_follow_ || (repair_ms_ && now_ms - repair_ms_ < looks::REPAIR_MIN_MS))
+        return;
+    if (career_ && !career_())
+        return;
+    repair_ms_ = now_ms;
+    const EntryState before = entry_state();
+    const int64_t since_pass = last_follow_ms_ ? now_ms - last_follow_ms_ : -1;
+    const int64_t since_hitch = last_hitch_ms_ ? now_ms - last_hitch_ms_ : -1;
+    const int64_t keep_hitch = last_hitch_ms_;
+    last_hitch_ms_ = 0;
+    last_follow_ms_ = 0;
+    follow_pass(now_ms);
+    last_hitch_ms_ = keep_hitch;
+    const EntryState after = entry_state();
+    note("setup repair: before the first car setup of a burst the season paths were held by " + std::to_string(before.held) +
+         " of " + std::to_string(before.total) + " redirected map values (" + std::to_string(before.stale) + " stock, " +
+         std::to_string(before.gone) + " gone), after one pass " + std::to_string(after.held) + " of " +
+         std::to_string(after.total) + " (" + std::to_string(after.stale) + " stock, " + std::to_string(after.gone) + " gone); " +
+         std::to_string(since_pass) + " ms since the last pass, " + std::to_string(since_hitch) +
+         " ms since a hitch (-1 none), pass " + std::to_string(last_follow_us_) + " us");
+}
+
 void Looks::follow_pass(int64_t now_ms)
 {
+    if (in_follow_)
+        return;
+    struct Busy {
+        bool &f;
+        explicit Busy(bool &x) : f(x) { f = true; }
+        ~Busy() { f = false; }
+    } busy(in_follow_);
     if (last_follow_ms_ && now_ms - last_follow_ms_ < follow_ms_ && !follow_due_)
         return;
     if (trust_pending_) {
@@ -1611,6 +1660,11 @@ void Looks::car_setup(uintptr_t actor)
         uintptr_t value = 0;
         if (da && da->size == 8 && p_.get(actor + da->offset, &value))
             line += std::string("; ") + looks::CAR_DA + " " + (value ? path_name(r_, value) : std::string("(empty)"));
+        if (follow_) {
+            const EntryState s = entry_state();
+            line += "; livery maps at setup: " + std::to_string(s.held) + " season, " + std::to_string(s.stale) + " stock, " +
+                    std::to_string(s.gone) + " gone of " + std::to_string(s.total);
+        }
     }
     if (!setup_on_) {
         if (!line.empty()) {

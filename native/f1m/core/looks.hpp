@@ -64,6 +64,7 @@ inline constexpr const char *GATE_CARS = "cars", *CAR_BASE = "CarActor", *CAR_EX
 // keeps for the restore.
 inline constexpr const char *CAR_DA_PATH = "CarDataAssetObject", *CAR_DA = "CarDataAsset", *COMPONENT_BASE = "ActorComponent";
 inline constexpr size_t SETUP_LOG_MAX = 24, SETUP_WRITES_MAX = 512;
+inline constexpr int64_t REPAIR_MIN_MS = 300;
 // Each car's mesh materials are logged once, SLOT_DELAY_MS after its setup (the car's own controller sets its livery after
 // the setup returns), for at most SLOT_LOG_MAX cars per set, SLOT_WATCH_MAX waiting, SLOT_ARRAY_MAX slots per component.
 inline constexpr int64_t SLOT_DELAY_MS = 3000;
@@ -128,6 +129,9 @@ public:
     bool car_da_loaded(uintptr_t path, uintptr_t obj);
     // CarActor_Setup of `actor` returned: its components of a setup write's class get the look.
     void car_setup(uintptr_t actor);
+    // A car's data asset load is about to be served: the first of a burst runs one follow pass at once (no hitch hold, no
+    // cadence wait) so the stock team material maps hold the season paths before the cars' controllers read them.
+    void repair_now(int64_t now_ms);
     // SWOFTY_F1M_LOOKS from the environment, a comma list: "noredirect", "norelay" and "nosetup" turn the team material
     // redirect, the car data asset relay and the setup write off for every set, whatever the set says (an A/B switch
     // for a test box; "off" is the guard's).
@@ -284,7 +288,12 @@ private:
     std::function<bool()> session_, career_;
     std::function<std::string()> pause_;
     std::function<void()> applied_cb_, trusted_cb_;
-    int64_t last_hitch_ms_ = 0, trust_since_ms_ = 0;
+    int64_t last_hitch_ms_ = 0, trust_since_ms_ = 0, repair_ms_ = 0;
+    bool in_follow_ = false;
+    struct EntryState {
+        size_t held = 0, stale = 0, gone = 0, total = 0;
+    };
+    EntryState entry_state() const;
     bool trust_pending_ = false;
     void trust();
     bool career_seen_ = false, career_logged_ = false;
