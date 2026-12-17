@@ -222,10 +222,10 @@ impl Launch for Play {
         let folder = saves::folder_for(Some(game_dir))?;
         let feeder = seasons::start::repair_feeder_all(root, &folder);
         let tutorial = seasons::start::release_newest(root, &folder);
-        match (feeder, tutorial) {
-            (Some(a), Some(b)) => Some(format!("{a} {b}")),
-            (a, b) => a.or(b),
-        }
+        let ours = applied::Applied::read(&addons::Store::new(root));
+        let overrides = applied::database_override_note(&applied::players_paks(game_dir, ours.as_ref()));
+        let parts: Vec<String> = [feeder, tutorial, overrides].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join(" "))
     }
 
     fn careers_at_risk(&self, root: &Path) -> Vec<crate::games::CareerAtRisk> {

@@ -1,4 +1,4 @@
-//! The launcher's career routes, `<bridge>/career/{start,of,pending,discard}`, which the in-game std calls while a career of
+//! The launcher's career routes, `<bridge>/career/{start,of,mtime,pending,discard,release}`, which the in-game std calls while a career of
 //! a season type is made and loaded.
 
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ pub struct Pending {
 pub const PENDING_FILE: &str = "games/f1_manager_24/career-pending.json";
 
 const SETTLE_STAGES: &[&str] = &["born-quit", "born-start", "quit", "start"];
-const SETTLE_WITHIN_SECS: i64 = 6 * 3600;
+pub const SETTLE_WITHIN_SECS: i64 = 6 * 3600;
 const SETTLE_SLACK_SECS: i64 = 900;
 const PLAYED_AFTER_SECS: i64 = 120;
 
@@ -71,7 +71,7 @@ fn pending_file(root: &Path) -> PathBuf {
     root.join(PENDING_FILE)
 }
 
-fn read_kept(root: &Path) -> Option<Kept> {
+pub fn kept(root: &Path) -> Option<Kept> {
     crate::read_json(&pending_file(root)).ok()
 }
 
@@ -83,7 +83,7 @@ fn keep(root: &Path, pending: &Pending) {
     }
     let mut pending = pending.clone();
     if pending.since.is_none() {
-        pending.since = read_kept(root)
+        pending.since = kept(root)
             .filter(|k| k.pending.career == pending.career)
             .and_then(|k| k.pending.since);
     }
@@ -108,7 +108,7 @@ pub fn settle(root: &Path) -> Vec<String> {
 
 pub fn settle_with(career: &Career) -> Vec<String> {
     let root = career.root.as_path();
-    let Some(kept) = read_kept(root) else {
+    let Some(kept) = kept(root) else {
         return Vec::new();
     };
     let file = pending_file(root);
@@ -310,6 +310,16 @@ impl Career {
         Some(match (route, method) {
             ("start", "POST") => self.start(body),
             ("of", "GET") => self.of(query_value(query, "slot").map(Value::String).as_ref()),
+            ("mtime", "GET") => {
+                let Some(slot) = query_value(query, "slot").filter(|slot| !slot.is_empty()) else {
+                    return Some(failure(400, "a save slot is required"));
+                };
+                let mtime = self
+                    .slot(Some(&Value::String(slot)))
+                    .ok()
+                    .map(|path| mtime_of(&path));
+                (200, json!({ "mtime": mtime }))
+            }
             ("pending", "GET") => {
                 let p = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
                 match p.career {
@@ -330,7 +340,7 @@ impl Career {
             },
             ("discard", "POST") => self.discard(body),
             ("release", "POST") => self.release(body),
-            ("start" | "of" | "pending" | "discard" | "release", _) => {
+            ("start" | "of" | "mtime" | "pending" | "discard" | "release", _) => {
                 failure(405, "the career routes answer GET and POST")
             }
             _ => return None,
