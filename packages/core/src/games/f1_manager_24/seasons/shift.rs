@@ -865,7 +865,7 @@ pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
         conn,
         &format!(
             "SELECT count(*) FROM {TUTORIAL} WHERE Name = 'TM1_Introduction' \
-             AND ((State = 2 AND CurrentStep = 'TM1-01') OR (State IN (0, 1) AND CurrentStep IS NULL))"
+             AND ((State = 2 AND CurrentStep IN ('TM1-01', 'TM1-02')) OR (State IN (0, 1) AND CurrentStep IS NULL))"
         ),
     )? > 0;
     if !on || (fresh_only && !fresh) {
