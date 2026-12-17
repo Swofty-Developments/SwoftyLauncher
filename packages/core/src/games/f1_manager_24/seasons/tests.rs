@@ -837,6 +837,32 @@ fn routes_with_a_build_of(d: &Dir, volta: Option<PathBuf>, id: &str) -> Career {
 }
 
 #[test]
+fn slot_mtime_looks_up_only_the_named_save_without_reading_its_contents() {
+    let d = Dir::new("slot-mtime");
+    let saves_dir = d.0.join("saves");
+    std::fs::create_dir_all(&saves_dir).unwrap();
+    let slot = saves_dir.join("save4.sav");
+    std::fs::write(&slot, b"not a save").unwrap();
+    let mtime = std::fs::metadata(&slot)
+        .unwrap()
+        .modified()
+        .unwrap()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let routes = routes_with_a_build(&d, None);
+
+    let (status, body) = routes.handle("mtime", "GET", "slot=Save4", b"").unwrap();
+    assert_eq!(status, 200);
+    assert_eq!(body["mtime"].as_u64(), Some(mtime));
+    let (status, body) = routes.handle("mtime", "GET", "slot=save5", b"").unwrap();
+    assert_eq!(status, 200);
+    assert!(body["mtime"].is_null());
+    assert_eq!(routes.handle("mtime", "GET", "", b"").unwrap().0, 400);
+    assert_eq!(std::fs::read(&slot).unwrap(), b"not a save");
+}
+
+#[test]
 fn a_start_older_than_its_since_is_refused_without_touching_the_file_and_the_error_names_the_picked_save() {
     let Some(fx) = fixtures() else {
         eprintln!(
@@ -2256,4 +2282,884 @@ fn a_save_that_reverts_twice_is_reported_after_a_single_retry() {
     let (out, redone) = recheck_with(&[true, true], &[p, p], vec![]);
     assert_eq!(redone, 1);
     assert!(out.unwrap_err().to_string().contains("twice"));
+}
+
+#[test]
+fn deadlines_that_shift_onto_one_day_keep_a_single_row() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, UNIQUE (SeasonID, DeadlineType, Day));
+         INSERT INTO Seasons_Deadlines VALUES (2024, 13, 45292), (2024, 13, 45294), (2024, 4, 45292), (2024, 16, 45385), (2024, 16, 45383);",
+    )
+    .unwrap();
+    let delta = dates::delta(2024, 2020);
+    super::shift::deadlines(&conn, 2020, delta, 4).unwrap();
+    let q = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 13"),
+        1
+    );
+    assert_eq!(
+        q("SELECT Day FROM Seasons_Deadlines WHERE DeadlineType = 13"),
+        dates::serial(2020, 1, 1)
+    );
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 4"),
+        1
+    );
+    assert!(q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16") >= 1);
+}
+
+#[test]
+fn testing_deadlines_collapse_a_kind_held_on_two_days() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Seasons_PreSeasonTesting (PeriodID INTEGER, WeeksBeforeFirstRace INTEGER, FirstDayOfWeek INTEGER, Length INTEGER);
+         CREATE TABLE Races (SeasonID INTEGER, Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, UNIQUE (SeasonID, DeadlineType, Day));
+         INSERT INTO Seasons_PreSeasonTesting VALUES (1, 1, 3, 3);
+         INSERT INTO Races VALUES (2020, 44017);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 11, 43900), (2020, 11, 43901), (2020, 12, 43902), (2020, 15, 43902), (2020, 3, 43927);",
+    )
+    .unwrap();
+    super::shift::testing_deadlines(&conn, 2020, dates::week_1_monday(2020)).unwrap();
+    let q = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 11"),
+        1
+    );
+    assert_eq!(
+        q("SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 3 AND Day = 43927"),
+        1
+    );
+}
+
+#[test]
+fn repair_does_not_collide_with_an_engagement_start_two_days_on() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, UNIQUE (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES (43921);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43922), (2020, 16, 43924);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(deadline_rows(&conn), vec![(2020, 16, 43924)]);
+    let n: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Seasons_Deadlines WHERE DeadlineType = 16 AND Day = 43924",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(n, 1);
+}
+
+fn deadline_rows(conn: &Connection) -> Vec<(i64, i64, i64)> {
+    let mut st = conn
+        .prepare(
+            "SELECT SeasonID, DeadlineType, Day FROM Seasons_Deadlines ORDER BY SeasonID, DeadlineType, Day",
+        )
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect()
+}
+
+const DEADLINES_TABLE: &str = "CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));";
+
+#[test]
+fn a_2024_base_that_collapses_two_type_13_rows_keeps_the_rest() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE} INSERT INTO Seasons_Deadlines VALUES (2024, 13, 45292), (2024, 13, 45294), (2024, 13, 45295), (2024, 14, 45292);"
+    ))
+    .unwrap();
+    super::shift::deadlines(&conn, 2020, 1463, 4).unwrap();
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![(2020, 13, 43831), (2020, 13, 43832), (2020, 14, 43831)]
+    );
+}
+
+#[test]
+fn a_2026_base_that_collapses_two_type_13_rows_keeps_one() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE} INSERT INTO Seasons_Deadlines VALUES (2026, 13, 46053), (2026, 13, 46054);"
+    ))
+    .unwrap();
+    super::shift::deadlines(&conn, 2020, 2191, 6).unwrap();
+    assert_eq!(deadline_rows(&conn), vec![(2020, 13, 43862)]);
+}
+
+#[test]
+fn testing_alignment_collapses_a_kind_on_two_days_and_leaves_others() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE}
+         CREATE TABLE Seasons_PreSeasonTesting (PeriodID INTEGER, WeeksBeforeFirstRace INTEGER, FirstDayOfWeek INTEGER, Length INTEGER);
+         CREATE TABLE Races (SeasonID INTEGER, Day INTEGER);
+         INSERT INTO Seasons_PreSeasonTesting VALUES (1, 1, 2, 3);
+         INSERT INTO Races VALUES (2020, 43865);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 11, 43850), (2020, 11, 43851), (2020, 12, 43852), (2020, 15, 43852), (2020, 13, 43851), (2019, 11, 43484);"
+    ))
+    .unwrap();
+    super::shift::testing_deadlines(&conn, 2020, 43829).unwrap();
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![
+            (2019, 11, 43484),
+            (2020, 11, 43859),
+            (2020, 12, 43861),
+            (2020, 13, 43851),
+            (2020, 15, 43861)
+        ]
+    );
+}
+
+#[test]
+fn a_2024_base_shifted_to_2026_keeps_one_row_when_two_days_meet() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE} INSERT INTO Seasons_Deadlines VALUES (2024, 13, 45323), (2024, 13, 45326), (2024, 16, 45385);"
+    ))
+    .unwrap();
+    super::shift::deadlines(&conn, 2026, dates::delta(2024, 2026), -2).unwrap();
+    let rows = deadline_rows(&conn);
+    assert_eq!(rows.iter().filter(|r| r.1 == 13).count(), 1);
+    assert_eq!(rows.iter().filter(|r| r.1 == 16).count(), 1);
+    assert!(rows.iter().all(|r| r.0 == 2026));
+}
+
+#[test]
+fn a_save_the_game_has_not_finished_is_refused_with_the_failing_check_named() {
+    let d = Dir::new("incomplete");
+    let wait = std::time::Duration::from_millis(30);
+    let poll = std::time::Duration::from_millis(5);
+    let missing = d.0.join("save1.sav");
+    let why = super::start::wait_complete(&missing, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("save1") && why.contains("still writing") && why.contains("untouched"),
+        "{why}"
+    );
+
+    let empty = d.0.join("save2.sav");
+    std::fs::write(&empty, b"").unwrap();
+    let why = super::start::wait_complete(&empty, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("save2") && why.contains("can't be read yet"),
+        "{why}"
+    );
+
+    let cut = d.0.join("save3.sav");
+    std::fs::write(&cut, b"GVAS\x03\x00\x00\x00truncated").unwrap();
+    let why = super::start::wait_complete(&cut, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        why.contains("save3") && why.contains("can't be read yet"),
+        "{why}"
+    );
+}
+
+#[test]
+fn a_finished_save_passes_and_each_missing_part_is_named() {
+    let Some(fx) = fixtures() else { return };
+    let d = Dir::new("complete");
+    let wait = std::time::Duration::from_millis(30);
+    let poll = std::time::Duration::from_millis(5);
+    let path = d.0.join("save1.sav");
+    std::fs::copy(fx.join("fresh.sav"), &path).unwrap();
+    super::start::wait_complete(&path, wait, poll).unwrap();
+
+    let mut save = saves::read(&path).unwrap();
+    save.older[0].clear();
+    saves::write(&d.0, &path, &save).unwrap();
+    let passed = super::start::wait_complete(&path, wait, poll).unwrap();
+    assert!(!passed.db.is_empty() && passed.older[0].is_empty());
+
+    let mut save = saves::read(&fx.join("fresh.sav")).unwrap();
+    save.db.clear();
+    saves::write(&d.0, &path, &save).unwrap();
+    let why = super::start::wait_complete(&path, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("main career database is empty"), "{why}");
+
+    let mut save = saves::read(&fx.join("fresh.sav")).unwrap();
+    let db = Db::open(&save.db).unwrap();
+    db.conn.execute_batch("DROP TABLE Player_State").unwrap();
+    save.db = db.bytes().unwrap();
+    saves::write(&d.0, &path, &save).unwrap();
+    let why = super::start::wait_complete(&path, wait, poll)
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("no Player_State table"), "{why}");
+}
+
+#[test]
+fn repair_locks_the_player_on_an_engagement_start_day() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER);
+         CREATE TABLE Player (TeamID INTEGER);
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES (43924);
+         INSERT INTO Player VALUES (2);
+         INSERT INTO Sponsorship_EngagementActivities_Locks VALUES (1), (3);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, 43924), (2020, 14, 43922);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    let locked: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(locked, 1);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+    conn.execute_batch("UPDATE Player_State SET Day = 43925; DELETE FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2").unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+fn engagement_save(day: i64, deadline_day: i64) -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "CREATE TABLE Player_State (Day INTEGER, CurrentSeason INTEGER);
+         CREATE TABLE Player (TeamID INTEGER);
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
+         CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
+         INSERT INTO Player_State VALUES ({day}, 2020);
+         INSERT INTO Player VALUES (2);
+         INSERT INTO Seasons_Deadlines VALUES (2020, 16, {deadline_day});"
+    ))
+    .unwrap();
+    conn
+}
+
+fn engagement_state(conn: &Connection) -> (i64, i64) {
+    let day = conn
+        .query_row(
+            "SELECT Day FROM Seasons_Deadlines WHERE DeadlineType = 16",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let locks = conn
+        .query_row(
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    (day, locks)
+}
+
+#[test]
+fn one_repair_on_the_first_of_april_moves_the_row_and_locks_the_player() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    assert!(super::shift::repair_engagement(&conn).unwrap() >= 1);
+    assert_eq!(engagement_state(&conn), (first + 2, 1));
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+#[test]
+fn one_repair_on_the_third_of_april_without_a_lock_locks_the_player() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(engagement_state(&conn), (third, 1));
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+}
+
+fn calendar_db(today: i64, first_race: i64, deadlines: &str) -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "{DEADLINES_TABLE}
+         CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);
+         CREATE TABLE Seasons_PreSeasonTesting (PeriodID INTEGER, WeeksBeforeFirstRace INTEGER, FirstDayOfWeek INTEGER, Length INTEGER);
+         CREATE TABLE Races (SeasonID INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (2020, {today});
+         INSERT INTO Seasons_PreSeasonTesting VALUES (1, 1, 3, 3);
+         INSERT INTO Races VALUES (2020, {first_race}), (2020, {first_race} + 14);
+         INSERT INTO Seasons_Deadlines VALUES {deadlines};"
+    ))
+    .unwrap();
+    conn
+}
+
+fn testing_days_for(first_race: i64) -> (i64, i64) {
+    let race_week = first_race - (first_race - dates::week_1_monday(2020)).rem_euclid(7);
+    let start = race_week - 7 + 3;
+    (start, start + 2)
+}
+
+#[test]
+fn a_pre_covid_calendar_pulls_testing_and_sponsor_selection_to_march() {
+    let first = dates::serial(2020, 3, 15);
+    let today = dates::serial(2020, 2, 16);
+    let june = dates::serial(2020, 6, 28);
+    let conn = calendar_db(
+        today,
+        first,
+        &format!(
+            "(2020, 11, {june}), (2020, 12, {}), (2020, 15, {}), (2020, 16, 43924), (2020, 2, 44200), (2020, 3, 43927)",
+            june + 2,
+            june + 2
+        ),
+    );
+    let (start, end) = testing_days_for(first);
+    assert_eq!(super::shift::realign_testing(&conn).unwrap(), 3);
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![
+            (2020, 2, 44200),
+            (2020, 3, 43927),
+            (2020, 11, start),
+            (2020, 12, end),
+            (2020, 15, end),
+            (2020, 16, 43924),
+        ]
+    );
+    assert!(end < first);
+    assert_eq!(super::shift::realign_testing(&conn).unwrap(), 0);
+}
+
+#[test]
+fn realigning_leaves_started_testing_and_missing_kinds_alone() {
+    let first = dates::serial(2020, 3, 15);
+    let (start, end) = testing_days_for(first);
+    let conn = calendar_db(
+        end + 1,
+        first,
+        &format!("(2020, 11, {start}), (2020, 12, {end}), (2020, 15, 44010)"),
+    );
+    assert_eq!(super::shift::realign_testing(&conn).unwrap(), 0);
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![(2020, 11, start), (2020, 12, end), (2020, 15, 44010)]
+    );
+    let none = calendar_db(dates::serial(2020, 2, 16), first, "(2020, 3, 43927)");
+    assert_eq!(super::shift::realign_testing(&none).unwrap(), 0);
+    assert_eq!(deadline_rows(&none), vec![(2020, 3, 43927)]);
+}
+
+#[test]
+fn a_failing_realign_cannot_stop_the_engagement_repair() {
+    let conn = calendar_db(
+        dates::serial(2020, 2, 16),
+        dates::serial(2020, 3, 15),
+        "(2020, 11, 44000), (2020, 16, 43922), (2020, 14, 43922)",
+    );
+    conn.execute_batch(
+        "CREATE TRIGGER boom BEFORE INSERT ON Seasons_Deadlines BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let mut skipped = Vec::new();
+    assert_eq!(super::shift::repair_save_noted(&conn, &mut skipped).unwrap(), 1);
+    assert_eq!(skipped.len(), 1);
+    assert!(
+        skipped[0].starts_with("realign:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
+    assert_eq!(
+        deadline_rows(&conn),
+        vec![(2020, 11, 44000), (2020, 14, 43922), (2020, 16, 43924)]
+    );
+}
+
+#[test]
+fn a_foreign_key_column_is_never_shifted_into_an_id_that_does_not_exist() {
+    let d = Dir::new("fkdelta");
+    let make = |name: &str, drivers: &str, numbers: &str| {
+        let p = d.0.join(name);
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(&format!(
+            "CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY);
+             CREATE TABLE Staff_DriverNumbers (Number INTEGER PRIMARY KEY, CurrentHolder INTEGER, FOREIGN KEY (CurrentHolder) REFERENCES Staff_DriverData (StaffID));
+             INSERT INTO Staff_DriverData VALUES {drivers};
+             INSERT INTO Staff_DriverNumbers VALUES {numbers};"
+        ))
+        .unwrap();
+        p
+    };
+    let v = make("v.db", "(1), (2), (3)", "(5, 1), (6, 1), (7, 1)");
+    let s = make("s.db", "(1), (2), (3), (99)", "(5, 3), (6, 99), (7, 3)");
+    let m = make("m.db", "(1), (2), (3), (50)", "(5, 1), (6, 1), (7, 50)");
+    let c = Connection::open(&m).unwrap();
+    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()])
+        .unwrap();
+    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()])
+        .unwrap();
+    delta_table(&c, "Staff_DriverNumbers").unwrap();
+    let holders: Vec<(i64, i64)> = c
+        .prepare("SELECT Number, CurrentHolder FROM main.Staff_DriverNumbers ORDER BY Number")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(holders, vec![(5, 3), (6, 1), (7, 50)]);
+    let bad: i64 = c
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(bad, 0);
+}
+
+#[test]
+fn foreign_keys_outside_the_allowlist_keep_the_plain_shift() {
+    let d = Dir::new("fkscope");
+    let make = |name: &str, parents: &str, rows: &str| {
+        let p = d.0.join(name);
+        let c = Connection::open(&p).unwrap();
+        c.execute_batch(&format!(
+            "CREATE TABLE Later_Parent (Id INTEGER PRIMARY KEY);
+             CREATE TABLE Pair_Parent (A INTEGER, B INTEGER, PRIMARY KEY (A, B));
+             CREATE TABLE Early_Child (Id INTEGER PRIMARY KEY, Ref INTEGER, FOREIGN KEY (Ref) REFERENCES Later_Parent (Id));
+             CREATE TABLE Pair_Child (Id INTEGER PRIMARY KEY, A INTEGER, B INTEGER, FOREIGN KEY (A, B) REFERENCES Pair_Parent (A, B));
+             PRAGMA foreign_keys = OFF;
+             INSERT INTO Later_Parent VALUES {parents};
+             INSERT INTO Pair_Parent VALUES (1, 1) {};
+             {rows}",
+            if parents.contains('2') { ", (5, 5)" } else { "" }
+        ))
+        .unwrap();
+        p
+    };
+    let v = make(
+        "v.db",
+        "(1)",
+        "INSERT INTO Early_Child VALUES (1, 1); INSERT INTO Pair_Child VALUES (1, 1, 1);",
+    );
+    let s = make(
+        "s.db",
+        "(1), (2)",
+        "INSERT INTO Early_Child VALUES (1, 2); INSERT INTO Pair_Child VALUES (1, 5, 5);",
+    );
+    let m = make(
+        "m.db",
+        "(1)",
+        "INSERT INTO Early_Child VALUES (1, 1); INSERT INTO Pair_Child VALUES (1, 1, 1);",
+    );
+    let c = Connection::open(&m).unwrap();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    c.execute("ATTACH DATABASE ?1 AS s", [s.to_str().unwrap()])
+        .unwrap();
+    c.execute("ATTACH DATABASE ?1 AS v", [v.to_str().unwrap()])
+        .unwrap();
+    delta_table(&c, "Early_Child").unwrap();
+    delta_table(&c, "Pair_Child").unwrap();
+    let one = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(one("SELECT Ref FROM main.Early_Child"), 2);
+    assert_eq!(one("SELECT A * 10 + B FROM main.Pair_Child"), 55);
+}
+
+fn powertrain_db(broken: bool) -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    stamp(&c, &[("career", super::shift::POWERTRAIN_CAREER.into())]).unwrap();
+    c.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);
+         INSERT INTO Teams VALUES (5), (10);
+         CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, PartType INTEGER NOT NULL, TeamID INTEGER NOT NULL REFERENCES Teams (TeamID));
+         CREATE TABLE Parts_Items (ItemID INTEGER PRIMARY KEY, DesignID INTEGER NOT NULL REFERENCES Parts_Designs (DesignID), AssociatedCar INTEGER, LastEquippedCar INTEGER);
+         CREATE TABLE Parts_CarLoadout (TeamID INTEGER NOT NULL REFERENCES Teams (TeamID), LoadoutID INTEGER NOT NULL, PartType INTEGER NOT NULL, DesignID INTEGER REFERENCES Parts_Designs (DesignID) ON DELETE SET NULL ON UPDATE CASCADE, ItemID INTEGER REFERENCES Parts_Items (ItemID) ON DELETE SET NULL, PRIMARY KEY (TeamID, LoadoutID, PartType));
+         INSERT INTO Parts_Designs VALUES (10, 0, 10), (11, 1, 10), (12, 2, 10), (82, 0, 10), (83, 1, 10), (84, 2, 10);",
+    )
+    .unwrap();
+    if !broken {
+        c.execute_batch("UPDATE Parts_Designs SET TeamID = 5 WHERE DesignID >= 82")
+            .unwrap();
+    }
+    for (design, first_item) in [(10, 193), (11, 201), (12, 205), (82, 433), (83, 441), (84, 445)] {
+        for car in [1, 2] {
+            c.execute(
+                "INSERT INTO Parts_Items VALUES (?1, ?2, ?3, ?3)",
+                rusqlite::params![first_item + car, design, car],
+            )
+            .unwrap();
+        }
+    }
+    for car in [1, 2] {
+        for part in 0..3 {
+            let works = [193, 201, 205][part as usize] + car;
+            let customer = [433, 441, 445][part as usize] + car;
+            let alpine = match broken {
+                true => format!("NULL, {works}"),
+                false => format!("{}, {customer}", 82 + part),
+            };
+            c.execute_batch(&format!(
+                "INSERT INTO Parts_CarLoadout VALUES (5, {car}, {part}, {alpine});
+                 INSERT INTO Parts_CarLoadout VALUES (10, {car}, {part}, {}, {});",
+                if broken { 82 + part } else { 10 + part },
+                if broken { customer } else { works },
+            ))
+            .unwrap();
+        }
+    }
+    c
+}
+
+fn loadouts(c: &Connection) -> Vec<(i64, i64, i64, Option<i64>)> {
+    c.prepare("SELECT TeamID, LoadoutID, PartType, DesignID FROM Parts_CarLoadout ORDER BY 1, 2, 3")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn a_career_with_the_power_units_swapped_wrong_gets_alpine_and_aston_their_units_back() {
+    let c = powertrain_db(true);
+    assert!(loadouts(&c).iter().any(|r| r.0 == 5 && r.3.is_none()));
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 15);
+    let after = loadouts(&c);
+    for (team, _, part, design) in &after {
+        let expect = if *team == 5 { 82 + part } else { 10 + part };
+        assert_eq!(*design, Some(expect), "{after:?}");
+    }
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs WHERE DesignID >= 82 AND TeamID = 5"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID WHERE i.DesignID <> l.DesignID"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID JOIN Parts_Designs d ON d.DesignID = i.DesignID WHERE d.TeamID <> l.TeamID"
+        ),
+        0
+    );
+    assert_eq!(
+        c.prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query_map([], |_| Ok(()))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0);
+}
+
+#[test]
+fn a_healthy_career_keeps_its_power_units() {
+    let c = powertrain_db(false);
+    let before = loadouts(&c);
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0);
+    assert_eq!(loadouts(&c), before);
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_powertrains(&bare).unwrap(), 0);
+}
+
+#[test]
+fn a_failing_power_unit_repair_is_reported_and_rolled_back() {
+    let c = powertrain_db(true);
+    c.execute_batch(
+        "CREATE TRIGGER boom BEFORE UPDATE ON Parts_CarLoadout BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let before = loadouts(&c);
+    let mut skipped = Vec::new();
+    assert_eq!(super::shift::repair_save_noted(&c, &mut skipped).unwrap(), 0);
+    assert_eq!(skipped.len(), 1);
+    assert!(
+        skipped[0].starts_with("powertrains:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
+    assert_eq!(loadouts(&c), before);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs WHERE DesignID >= 82 AND TeamID = 5"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_power_unit_repair_keeps_the_unit_already_fitted_and_never_picks_a_spare_over_it() {
+    let c = powertrain_db(true);
+    c.execute_batch(
+        "INSERT INTO Parts_Items VALUES (150, 10, 1, 1);
+         UPDATE Parts_CarLoadout SET ItemID = 194 WHERE TeamID = 10 AND LoadoutID = 1 AND PartType = 0;",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 15);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT ItemID FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 1 AND PartType = 0"
+        ),
+        194
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT ItemID FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND PartType = 0"
+        ),
+        195
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID WHERE i.DesignID <> l.DesignID"
+        ),
+        0
+    );
+}
+
+#[test]
+fn the_repair_report_names_only_the_repairs_that_ran() {
+    let c = powertrain_db(true);
+    let (mut skipped, mut done) = (Vec::new(), Vec::new());
+    super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
+    assert_eq!(done, vec![super::shift::POWERTRAINS], "{skipped:?}");
+    done.clear();
+    super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
+    assert!(done.is_empty());
+}
+
+#[test]
+fn the_power_unit_repair_only_runs_on_the_2026_season_career() {
+    for marker in [Some("swofty.f1m-seasons-2025/2025"), Some("stock"), None] {
+        let c = powertrain_db(true);
+        match marker {
+            Some(m) => stamp(&c, &[("career", m.into())]).unwrap(),
+            None => c.execute_batch("DROP TABLE Swofty_Career").unwrap(),
+        }
+        let before = loadouts(&c);
+        assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0, "{marker:?}");
+        assert_eq!(loadouts(&c), before);
+    }
+}
+
+#[test]
+fn a_loadout_with_no_matching_unit_is_left_as_it_was_and_reported() {
+    let c = powertrain_db(true);
+    c.execute_batch("DELETE FROM Parts_Items WHERE DesignID IN (10, 12) AND AssociatedCar = 2")
+        .unwrap();
+    let mut left = Vec::new();
+    super::shift::repair_powertrains_noted(&c, &mut left).unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].contains("team 10 car 2 part 0"), "{left:?}");
+    assert!(left[0].contains("team 10 car 2 part 2"), "{left:?}");
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND DesignID >= 82"
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT DesignID FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 2 AND PartType = 1"
+        ),
+        11
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout WHERE TeamID = 10 AND LoadoutID = 1 AND DesignID < 82"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_CarLoadout l JOIN Parts_Items i ON i.ItemID = l.ItemID WHERE i.DesignID <> l.DesignID"
+        ),
+        0
+    );
+}
+
+fn engagement_facts(conn: &Connection) -> String {
+    let mut facts = Vec::new();
+    super::shift::repair_engagement_noted(conn, &mut facts).unwrap();
+    assert_eq!(facts.len(), 1, "{facts:?}");
+    facts.remove(0)
+}
+
+#[test]
+fn the_engagement_report_says_why_no_lock_was_written_when_the_start_day_is_far_off() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first - 2, first);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains(&format!("day {}", first - 2)) && facts.contains(&format!("type 16 on [{first}]")),
+        "{facts}"
+    );
+    assert!(
+        facts.contains(&format!("moved {first} to {}", first + 2)),
+        "{facts}"
+    );
+    assert!(facts.contains("team [2]"), "{facts}");
+    assert!(
+        facts.contains(&format!(
+            "lock not written (not a type-16 day; the next type-16 day {} is 4 days ahead)",
+            first + 2
+        )),
+        "{facts}"
+    );
+    assert_eq!(engagement_state(&conn), (first + 2, 0));
+}
+
+#[test]
+fn the_player_is_locked_up_to_three_days_before_a_type_16_day() {
+    let first = dates::serial(2020, 4, 1);
+    let third = first + 2;
+    for today in [first - 1, first, third - 1, third] {
+        let conn = engagement_save(today, if today <= first { first } else { third });
+        let facts = engagement_facts(&conn);
+        assert!(facts.contains("lock inserted"), "{today}: {facts}");
+        assert_eq!(engagement_state(&conn), (third, 1), "{today}");
+        assert!(engagement_facts(&conn).contains("lock already there"), "{today}");
+        assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0, "{today}");
+    }
+    let conn = engagement_save(third - 1, third);
+    assert!(engagement_facts(&conn).contains("is 1 days ahead"));
+    let conn = engagement_save(first - 1, first);
+    assert!(
+        engagement_facts(&conn).contains(&format!("type-16 day {third} is 3 days ahead")),
+        "31 March"
+    );
+}
+
+#[test]
+fn the_engagement_report_says_what_it_did_on_the_start_days_and_when_there_is_nothing_to_do() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains(&format!("moved {first} to {}", first + 2))
+            && facts.contains(&format!(
+                "lock inserted (type-16 day {} is 2 days ahead)",
+                first + 2
+            )),
+        "{facts}"
+    );
+    let third = first + 2;
+    let conn = engagement_save(third, third);
+    assert!(engagement_facts(&conn).contains("lock inserted (type-16 today)"));
+    assert!(engagement_facts(&conn).contains("lock already there (type-16 today)"));
+    assert!(engagement_facts(&conn).contains(&format!("nothing to repair on day {third}")));
+    conn.execute_batch("DELETE FROM Seasons_Deadlines").unwrap();
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains("nothing to repair on day")
+            && facts.contains("(no type-16 today)")
+            && facts.contains("no type-16 day ahead"),
+        "{facts}"
+    );
+}
+
+#[test]
+fn the_save_report_carries_the_engagement_facts() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    let (mut skipped, mut done, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+    super::shift::repair_save_facts(&conn, &mut skipped, &mut done, &mut facts).unwrap();
+    assert_eq!(done, vec![super::shift::ENGAGEMENT], "{skipped:?}");
+    assert!(
+        facts.iter().any(|f| f.contains("lock inserted (type-16 today)")),
+        "{facts:?}"
+    );
+}
+
+#[test]
+fn nothing_repaired_gives_no_notice_and_a_repair_gives_only_what_was_done() {
+    assert_eq!(super::start::repair_notice(&[], &[]), None);
+    let notice =
+        super::start::repair_notice(&[(super::shift::ENGAGEMENT, vec!["save3".into()])], &[]).unwrap();
+    assert!(
+        notice.starts_with("Repaired save3:") && !notice.contains("Checked") && !notice.contains("day "),
+        "{notice}"
+    );
+}
+
+#[test]
+fn a_locks_table_without_a_key_never_gets_the_player_twice() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    conn.execute_batch(
+        "DROP TABLE Sponsorship_EngagementActivities_Locks;
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER);
+         INSERT INTO Sponsorship_EngagementActivities_Locks VALUES (1), (3);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks"
+        ),
+        3
+    );
+}
+
+#[test]
+fn a_player_row_without_a_team_is_skipped_not_fatal() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    conn.execute_batch("INSERT INTO Player VALUES (NULL)").unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(engagement_state(&conn), (third, 1));
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_failing_engagement_repair_is_reported_and_rolled_back_without_stopping_the_others() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    conn.execute_batch(
+        "CREATE TRIGGER boom BEFORE INSERT ON Sponsorship_EngagementActivities_Locks BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let (mut skipped, mut done, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+    assert_eq!(
+        super::shift::repair_save_facts(&conn, &mut skipped, &mut done, &mut facts).unwrap(),
+        0
+    );
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(
+        skipped[0].starts_with("engagement:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
+    assert!(done.is_empty() && facts.is_empty(), "{done:?} {facts:?}");
+    assert_eq!(engagement_state(&conn), (first, 0));
 }
