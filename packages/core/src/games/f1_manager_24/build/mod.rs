@@ -389,6 +389,28 @@ pub fn run_with(root: &Path, game_dir: &Path, source: &dyn Source, std_lib: &Std
     )
 }
 
+const LOOK_LINE: &str = "career look ";
+
+/// The log line for each addon with sets scoped to a career: the look chosen, why, and which of its sets mount.
+fn look_lines(on: &[OnAddon], look: Option<&str>, why: Option<String>) -> Vec<String> {
+    let Some(look) = look else {
+        return Vec::new();
+    };
+    let why = why.unwrap_or_else(|| "no career information, treated as stock".to_owned());
+    on.iter()
+        .filter(|a| a.career_scoped())
+        .map(|a| {
+            let (mounted, left) = a.career_sets();
+            format!(
+                "{LOOK_LINE}{look}: {why}; {} mounts [{}], leaves out [{}]",
+                a.id,
+                mounted.join(", "),
+                left.join(", ")
+            )
+        })
+        .collect()
+}
+
 /// Builds into `dir` unless its last build had the same inputs.
 pub fn build(
     dir: &Path,
@@ -421,6 +443,7 @@ pub fn build(
             a.career_look = Some(look.clone());
         }
     }
+    let look_lines = look_lines(&on, look.as_deref(), source.career_why());
     let layered = stock::Layered::new(stock, &paks::containers(&on));
     let stock: &dyn Stock = &layered;
     let picks = source.picks();
@@ -459,6 +482,8 @@ pub fn build(
     };
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
+        saved.lines.retain(|l| !l.starts_with(LOOK_LINE));
+        saved.lines.extend(look_lines);
         saved.reused = true;
         return Ok(saved);
     }
@@ -482,6 +507,7 @@ pub fn build(
     };
     built.warnings.extend(std_lib.warnings.iter().cloned());
     built.lines.extend(off_lines);
+    built.lines.extend(look_lines);
 
     let mut tree = Tree::default();
     let versions = core.map(CoreDir::versions).unwrap_or_default();
