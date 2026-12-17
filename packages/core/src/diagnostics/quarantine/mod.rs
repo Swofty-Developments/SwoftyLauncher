@@ -175,7 +175,7 @@ fn names(files: &[String]) -> String {
     }
 }
 
-/// The folder the launcher is installed in, for the exclusion.
+/// The folder the launcher is installed in, for the missing-folder report.
 fn launcher_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     Some(exe.parent()?.to_path_buf())
@@ -187,13 +187,8 @@ pub(crate) fn copy_error(rel: &str, path: &Path, e: std::io::Error) -> crate::Er
     if !is_virus_error(&e) {
         return io_err(path)(e);
     }
-    let game = path
-        .ancestors()
-        .nth(rel.split(['/', '\\']).count())
-        .unwrap_or(path);
     crate::Error::Other(format!(
-        "Windows blocked {} as a threat ({e}). {}",
-        names(&[rel.to_owned()]),
-        Report::new(Stage::BeforeLaunch, vec![rel.to_owned()], game).fix()
+        "Windows blocked {} as a threat ({e}). {CHECK_SECURITY}",
+        names(&[rel.to_owned()])
     ))
 }
