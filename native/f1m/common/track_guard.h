@@ -90,8 +90,8 @@ static inline int swofty_f1m_learn_modrm_ok(int op, int modrm)
    rip-relative operand) of the forms a null read of a game struct takes: movzx, movsx, mov, movsxd, cmp, test and the
    arithmetic forms with a memory source, movss/movups/movaps. `index` is -1 and `scale` 1 without a SIB byte; a SIB
    operand is read only when `allow_sib` is set. Returns the length up to and including the displacement, or 0. */
-static inline size_t swofty_f1m_learn_decode_any(const uint8_t *code, size_t n, int *base, int *index, int *scale,
-                                                 int32_t *disp, int allow_sib)
+static inline size_t swofty_f1m_learn_decode_any(const uint8_t *code, size_t n, int *base, int *index, int *scale, int32_t *disp,
+                                                 int allow_sib)
 {
     size_t i = 0;
     int rex = 0, op = 0;
@@ -188,8 +188,7 @@ static inline int swofty_f1m_learn_repair(SwoftyF1mGuardRegs *regs, const uint8_
 {
     int base = 0, index = -1, scale = 1;
     int32_t disp = 0;
-    if (fault >= SWOFTY_F1M_LEARN_FAULT_MAX ||
-        !swofty_f1m_learn_decode_any(code, n, &base, &index, &scale, &disp, 1))
+    if (fault >= SWOFTY_F1M_LEARN_FAULT_MAX || !swofty_f1m_learn_decode_any(code, n, &base, &index, &scale, &disp, 1))
         return 0;
     uint64_t reach = regs->reg[base];
     if (reach >= SWOFTY_F1M_LEARN_BASE_MAX)
