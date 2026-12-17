@@ -2471,11 +2471,11 @@ fn repair_locks_the_player_on_an_engagement_start_day() {
 fn engagement_save(day: i64, deadline_day: i64) -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(&format!(
-        "CREATE TABLE Player_State (Day INTEGER);
+        "CREATE TABLE Player_State (Day INTEGER, CurrentSeason INTEGER);
          CREATE TABLE Player (TeamID INTEGER);
          CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER PRIMARY KEY);
          CREATE TABLE Seasons_Deadlines (SeasonID INTEGER, DeadlineType INTEGER, Day INTEGER, PRIMARY KEY (SeasonID, DeadlineType, Day));
-         INSERT INTO Player_State VALUES ({day});
+         INSERT INTO Player_State VALUES ({day}, 2020);
          INSERT INTO Player VALUES (2);
          INSERT INTO Seasons_Deadlines VALUES (2020, 16, {deadline_day});"
     ))
@@ -2928,4 +2928,174 @@ fn a_loadout_with_no_matching_unit_is_left_as_it_was_and_reported() {
         ),
         0
     );
+}
+
+fn engagement_facts(conn: &Connection) -> String {
+    let mut facts = Vec::new();
+    super::shift::repair_engagement_noted(conn, &mut facts).unwrap();
+    assert_eq!(facts.len(), 1, "{facts:?}");
+    facts.remove(0)
+}
+
+#[test]
+fn the_engagement_report_says_why_no_lock_was_written_when_the_start_day_is_far_off() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first - 2, first);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains(&format!("day {}", first - 2)) && facts.contains(&format!("type 16 on [{first}]")),
+        "{facts}"
+    );
+    assert!(
+        facts.contains(&format!("moved {first} to {}", first + 2)),
+        "{facts}"
+    );
+    assert!(facts.contains("team [2]"), "{facts}");
+    assert!(
+        facts.contains(&format!(
+            "lock not written (not a type-16 day; the next type-16 day {} is 4 days ahead)",
+            first + 2
+        )),
+        "{facts}"
+    );
+    assert_eq!(engagement_state(&conn), (first + 2, 0));
+}
+
+#[test]
+fn the_player_is_locked_up_to_three_days_before_a_type_16_day() {
+    let first = dates::serial(2020, 4, 1);
+    let third = first + 2;
+    for today in [first - 1, first, third - 1, third] {
+        let conn = engagement_save(today, if today <= first { first } else { third });
+        let facts = engagement_facts(&conn);
+        assert!(facts.contains("lock inserted"), "{today}: {facts}");
+        assert_eq!(engagement_state(&conn), (third, 1), "{today}");
+        assert!(engagement_facts(&conn).contains("lock already there"), "{today}");
+        assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0, "{today}");
+    }
+    let conn = engagement_save(third - 1, third);
+    assert!(engagement_facts(&conn).contains("is 1 days ahead"));
+    let conn = engagement_save(first - 1, first);
+    assert!(
+        engagement_facts(&conn).contains(&format!("type-16 day {third} is 3 days ahead")),
+        "31 March"
+    );
+}
+
+#[test]
+fn the_engagement_report_says_what_it_did_on_the_start_days_and_when_there_is_nothing_to_do() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains(&format!("moved {first} to {}", first + 2))
+            && facts.contains(&format!(
+                "lock inserted (type-16 day {} is 2 days ahead)",
+                first + 2
+            )),
+        "{facts}"
+    );
+    let third = first + 2;
+    let conn = engagement_save(third, third);
+    assert!(engagement_facts(&conn).contains("lock inserted (type-16 today)"));
+    assert!(engagement_facts(&conn).contains("lock already there (type-16 today)"));
+    assert!(engagement_facts(&conn).contains(&format!("nothing to repair on day {third}")));
+    conn.execute_batch("DELETE FROM Seasons_Deadlines").unwrap();
+    let facts = engagement_facts(&conn);
+    assert!(
+        facts.contains("nothing to repair on day")
+            && facts.contains("(no type-16 today)")
+            && facts.contains("no type-16 day ahead"),
+        "{facts}"
+    );
+}
+
+#[test]
+fn the_save_report_carries_the_engagement_facts() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    let (mut skipped, mut done, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+    super::shift::repair_save_facts(&conn, &mut skipped, &mut done, &mut facts).unwrap();
+    assert_eq!(done, vec![super::shift::ENGAGEMENT], "{skipped:?}");
+    assert!(
+        facts.iter().any(|f| f.contains("lock inserted (type-16 today)")),
+        "{facts:?}"
+    );
+}
+
+#[test]
+fn nothing_repaired_gives_no_notice_and_a_repair_gives_only_what_was_done() {
+    assert_eq!(super::start::repair_notice(&[], &[]), None);
+    let notice =
+        super::start::repair_notice(&[(super::shift::ENGAGEMENT, vec!["save3".into()])], &[]).unwrap();
+    assert!(
+        notice.starts_with("Repaired save3:") && !notice.contains("Checked") && !notice.contains("day "),
+        "{notice}"
+    );
+}
+
+#[test]
+fn a_locks_table_without_a_key_never_gets_the_player_twice() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    conn.execute_batch(
+        "DROP TABLE Sponsorship_EngagementActivities_Locks;
+         CREATE TABLE Sponsorship_EngagementActivities_Locks (TeamID INTEGER);
+         INSERT INTO Sponsorship_EngagementActivities_Locks VALUES (1), (3);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 0);
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks WHERE TeamID = 2"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks"
+        ),
+        3
+    );
+}
+
+#[test]
+fn a_player_row_without_a_team_is_skipped_not_fatal() {
+    let third = dates::serial(2020, 4, 3);
+    let conn = engagement_save(third, third);
+    conn.execute_batch("INSERT INTO Player VALUES (NULL)").unwrap();
+    assert_eq!(super::shift::repair_engagement(&conn).unwrap(), 1);
+    assert_eq!(engagement_state(&conn), (third, 1));
+    assert_eq!(
+        q(
+            &conn,
+            "SELECT count(*) FROM Sponsorship_EngagementActivities_Locks"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_failing_engagement_repair_is_reported_and_rolled_back_without_stopping_the_others() {
+    let first = dates::serial(2020, 4, 1);
+    let conn = engagement_save(first, first);
+    conn.execute_batch(
+        "CREATE TRIGGER boom BEFORE INSERT ON Sponsorship_EngagementActivities_Locks BEGIN SELECT RAISE(ABORT, 'boom'); END;",
+    )
+    .unwrap();
+    let (mut skipped, mut done, mut facts) = (Vec::new(), Vec::new(), Vec::new());
+    assert_eq!(
+        super::shift::repair_save_facts(&conn, &mut skipped, &mut done, &mut facts).unwrap(),
+        0
+    );
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(
+        skipped[0].starts_with("engagement:") && skipped[0].contains("boom"),
+        "{skipped:?}"
+    );
+    assert!(done.is_empty() && facts.is_empty(), "{done:?} {facts:?}");
+    assert_eq!(engagement_state(&conn), (first, 0));
 }
