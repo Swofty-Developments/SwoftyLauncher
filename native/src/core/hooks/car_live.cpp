@@ -12,7 +12,6 @@
 #include <cstring>
 #include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -605,20 +604,6 @@ void check_within(const std::vector<car_profile::Entry> &entries)
 
 car_profile::Memo g_profiled;
 
-struct FrameProfiles {
-    uint64_t generation = 0;
-    std::optional<std::vector<car_profile::Entry>> entries;
-
-    const std::vector<car_profile::Entry> &get(uint64_t current_generation)
-    {
-        if (!entries || generation != current_generation) {
-            entries = profile_entries();
-            generation = current_generation;
-        }
-        return *entries;
-    }
-};
-
 car_profile::Memo::Key profile_key(bool ai)
 {
     car_profile::Memo::Key k;
@@ -631,7 +616,7 @@ car_profile::Memo::Key profile_key(bool ai)
     return k;
 }
 
-void apply_profiles(FrameProfiles &profiles, uint32_t index, bool force = false)
+void apply_profiles(car_profile::FrameProfiles &profiles, uint32_t index, bool force = false)
 {
     static const uint32_t probe = perf::probe("core", "car_live profiles");
     perf::Scope scope(probe);
@@ -644,7 +629,7 @@ void apply_profiles(FrameProfiles &profiles, uint32_t index, bool force = false)
     if (g_profiled.fresh(index, key))
         return;
     g_profiled.note(index, key);
-    const auto &entries = profiles.get(key.store);
+    const auto &entries = profiles.get(key.store, profile_entries);
     check_within(entries);
     bool wants = std::any_of(entries.begin(), entries.end(),
                              [](const car_profile::Entry &e) { return car_identity::needs(e.profile.cars); });
@@ -686,7 +671,7 @@ void apply_profiles(FrameProfiles &profiles, uint32_t index, bool force = false)
     }
 }
 
-void retry_waiting(FrameProfiles &profiles)
+void retry_waiting(car_profile::FrameProfiles &profiles)
 {
     if (!g_waiting)
         return;
@@ -805,7 +790,7 @@ void frame(double, void *)
     static const uint32_t unlock_probe = perf::probe("core", "car_live unlock_tick");
     static const uint32_t apply_probe = perf::probe("core", "car_live apply_car");
     static const uint32_t flush_probe = perf::probe("core", "car_live flush");
-    FrameProfiles profiles;
+    car_profile::FrameProfiles profiles;
     sync_players();
     auto facts = core().current();
     bool changed = facts && facts->epoch != g_epoch;
