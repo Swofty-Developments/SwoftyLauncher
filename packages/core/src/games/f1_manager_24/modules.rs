@@ -75,7 +75,7 @@ pub fn report(paths: &[String], win64: &str, windows: Option<&str>) -> String {
 
 /// The file `watch` writes in the session when the game that started is not the copy the launcher staged into.
 pub const COPY_FILE: &str = "copy.log";
-const GAME_EXE: &str = "F1Manager24.exe";
+pub(super) const GAME_EXE: &str = "F1Manager24.exe";
 
 fn running_exe(evidence: &[String]) -> Option<&str> {
     let path = evidence.iter().find_map(|l| l.strip_prefix("running exe: "))?;

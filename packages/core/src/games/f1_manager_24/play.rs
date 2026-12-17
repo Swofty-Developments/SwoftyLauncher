@@ -658,6 +658,13 @@ pub fn start_with(
     {
         note(ClientNote::Log(format!("warning: {line}")));
     }
+    if armed(root, game_dir)
+        && let Some(line) = native::layers_notice(&crate::platform::run_as_admin::layers_named(
+            super::modules::GAME_EXE,
+        ))
+    {
+        note(ClientNote::Log(format!("warning: {line}")));
+    }
     let bridge = match bridge::serve(root) {
         Some(Ok(b)) => {
             note(ClientNote::Log(format!("options bridge on 127.0.0.1:{}", b.port)));
