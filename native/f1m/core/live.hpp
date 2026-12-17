@@ -64,6 +64,11 @@ public:
     // `manager` is the UAITeamsManager the game ran the day end on (0 when a caller has none).
     void on_day_end(int32_t day, uintptr_t manager = 0);
     void on_can_advance_day(bool can);
+    // career.advance_lock: CanAdvanceDay answered false to the day body (`caller` is its return address). When the day
+    // is one a sponsor engagement period starts and the player team has no row in the engagement lock table, writes the
+    // row through the game's own writer and asks again through `again`; answers what the game's check says in the end.
+    bool on_can_advance_refused(uintptr_t dbm, uintptr_t caller, const std::function<bool()> &again);
+    uint32_t advance_lock_inserts() const { return lock_inserts_.load(); }
     // race.gate: the weekend stage proceed. Holds the pre-session stage (inner step 2, PreStageUI) while armed; any other
     // proceed runs. Answers whether the game's proceed runs now.
     bool on_stage_proceed(uintptr_t weekend);
@@ -209,6 +214,7 @@ private:
     std::atomic<uint32_t> sql_repairs_{0};
     std::atomic<uint32_t> learned_{0};
     std::atomic<uint32_t> entry_misses_{0};
+    std::atomic<uint32_t> lock_inserts_{0};
     TrackFallback fallback_;
     std::map<uint8_t, Controller> controllers_, applied_;
     TimeScaleFilter pause_;

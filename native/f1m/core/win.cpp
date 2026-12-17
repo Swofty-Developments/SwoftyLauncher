@@ -155,7 +155,11 @@ uintptr_t day_end(void *manager, int32_t day)
 
 bool can_advance_day(void *dbm)
 {
+    uintptr_t caller = reinterpret_cast<uintptr_t>(__builtin_return_address(0));
     bool r = g_can_advance.call<bool>(dbm);
+    if (!r)
+        r = f1m::live().on_can_advance_refused(reinterpret_cast<uintptr_t>(dbm), caller,
+                                               [dbm] { return g_can_advance.call<bool>(dbm); });
     f1m::live().on_can_advance_day(r);
     return r;
 }

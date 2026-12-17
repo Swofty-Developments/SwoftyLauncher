@@ -2329,12 +2329,14 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
             "heap.guard",
             "sql.guard",
             "track.entry",
-            "track.fallback"
+            "track.fallback",
+            "career.advance_lock"
         ]
     );
     assert_eq!(
         arm.addons.keys().collect::<Vec<_>>(),
         [
+            "swofty.advance-lock",
             "swofty.career-guard",
             "swofty.heap-guard",
             "swofty.sql-guard",
@@ -2368,7 +2370,8 @@ fn a_placed_build_arms_the_track_guard_by_itself_and_warns_on_an_exe_it_does_not
             "heap.guard",
             "sql.guard",
             "track.entry",
-            "track.fallback"
+            "track.fallback",
+            "career.advance_lock"
         ]
     );
 

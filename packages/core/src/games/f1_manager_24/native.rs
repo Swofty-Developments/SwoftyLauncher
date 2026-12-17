@@ -38,6 +38,7 @@ pub const CAPABILITIES: [&str; 16] = [
     "sql.guard",
     "track.entry",
     "track.fallback",
+    "career.advance_lock",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
@@ -67,6 +68,9 @@ pub const TRACK_ENTRY: &str = "track.entry";
 /// The capability that hooks the race sim's two track data getters so a track the maps have no key for answers the
 /// Hungaroring's entry (key 28) instead of the address 8. Armed by Play with [`TRACK_GUARD`].
 pub const TRACK_FALLBACK: &str = "track.fallback";
+/// The capability that writes the player team's engagement lock row, through the game's own writer, when the day body's
+/// CanAdvanceDay refuses the day a sponsor period starts for want of it. Armed by Play with [`TRACK_GUARD`].
+pub const ADVANCE_LOCK: &str = "career.advance_lock";
 /// The capabilities that may arm on an exe that is not a known file but has a known build's image (`SizeOfImage` and PE
 /// timestamp): the ones that only act on a fault at a place whose bytes the core checks, and patch nothing.
 pub const FILE_GUARDS: [&str; 3] = [TRACK_GUARD, HEAP_GUARD, SQL_GUARD];
@@ -702,6 +706,7 @@ pub fn arm_with(
         (CAREER_GUARD, "swofty.career-guard"),
         (TRACK_ENTRY, "swofty.track-entry"),
         (TRACK_FALLBACK, "swofty.track-fallback"),
+        (ADVANCE_LOCK, "swofty.advance-lock"),
     ];
     let guard_only = !asks.iter().any(|(_, names)| {
         names
