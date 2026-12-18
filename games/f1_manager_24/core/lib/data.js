@@ -197,8 +197,10 @@ define(["require", "exports", "./log"], function (require, exports, log) {
     }
 
     function poll() {
-        for (const entry of Array.from(polled))
-            pollEntry(entry);
+        for (const entry of Array.from(polled)) {
+            if (polled.has(entry))
+                pollEntry(entry);
+        }
     }
 
     function safe(callback, value) {
