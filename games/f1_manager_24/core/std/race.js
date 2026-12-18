@@ -497,6 +497,8 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         const stage = data.get(["Weekend"], "currentStage", null);
         if (stage !== session.stage)
             onStage(stage, emit);
+        else if (session.inWeekend && session.trackId === null)
+            readTrack();
         if (!session.inWeekend)
             return;
         const sim = data.getMany(["RaceSim"], SIM_PROPS);
