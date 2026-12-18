@@ -15,7 +15,7 @@ define(["require", "exports"], function (require, exports) {
 
     const TIMEOUT_MS = 5000;
     const QUEUE_CAP = 8;
-    const LOOPBACK = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost)(:\d+)?\//i;
+    const LOOPBACK = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost)(:\d+)?(?:[/?#]|$)/i;
     const waiting = [];
     let active = null;
     let own = false;
