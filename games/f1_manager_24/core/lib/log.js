@@ -95,8 +95,11 @@ define(["require", "exports", "./http"], function (require, exports, http) {
                 flushing = true;
                 http.request("POST", sink, sent.join("\n") + "\n").then(() => null, (err) => err).then((err) => {
                     flushing = false;
-                    if (err && err.dropped)
+                    if (err && err.dropped) {
                         pending = sent.concat(pending);
+                        setTimeout(again, 50);
+                        return;
+                    }
                     again();
                 });
             };
