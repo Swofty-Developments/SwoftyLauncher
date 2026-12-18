@@ -345,6 +345,10 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         let changed = false;
         const out = list.map((car) => {
             const s = scored(car, res);
+            if (s.points === null)
+                s.points = car.points;
+            if (s.raceTime === null)
+                s.raceTime = car.raceTime;
             if (s.points === car.points && s.raceTime === car.raceTime)
                 return car;
             changed = true;
