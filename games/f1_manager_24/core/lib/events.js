@@ -39,6 +39,8 @@ define(["require", "exports", "./log"], function (require, exports, log) {
             if (!list || !list.length)
                 return;
             for (const entry of list.slice()) {
+                if (!list.includes(entry))
+                    continue;
                 try {
                     entry.callback(payload);
                 }
