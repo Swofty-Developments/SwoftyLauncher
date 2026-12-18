@@ -197,7 +197,8 @@ fn prune(game_dir: &Path, name: &str) {
 }
 
 /// The files of `wanted` that a file the launcher didn't place stands in the way of, for the copy in `game_dir` with
-/// its files in `mods`: one there now that holds other bytes than the launcher's record of it.
+/// its files in `mods`: one there now that holds other bytes than the launcher's record of it, and isn't one of the
+/// launcher's own native files ([`native::is_launchers`]).
 pub fn foreign(store: &Store, game_dir: &Path, mods: &Path, wanted: &[Wanted]) -> Result<Vec<PathBuf>> {
     let before = Applied::read(store).filter(|a| a.game_dir == game_dir && a.files_dir() == mods);
     let mut out = Vec::new();
@@ -205,6 +206,7 @@ pub fn foreign(store: &Store, game_dir: &Path, mods: &Path, wanted: &[Wanted]) -
         let path = target(game_dir, mods, &w.name);
         if let Some(d) = sha256_opt(&path)?
             && !before.as_ref().is_some_and(|b| b.holds(&w.name, &d))
+            && !native::is_launchers(&w.name, &path)
         {
             out.push(path);
         }
@@ -315,7 +317,7 @@ pub fn apply(
                 name: w.name.clone(),
                 sha256: sha,
             }),
-            Some(d) if !before.holds(&w.name, &d) => {
+            Some(d) if !before.holds(&w.name, &d) && !native::is_launchers(&w.name, &path) => {
                 return Err(Error::Other(format!(
                     "{} isn't a file the launcher placed; move it out of {} and press Play again",
                     path.display(),

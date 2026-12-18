@@ -1741,6 +1741,66 @@ fn another_mods_version_dll_is_never_replaced() {
 }
 
 #[test]
+fn the_launchers_own_native_files_left_by_a_lost_record_are_replaced_not_called_foreign() {
+    let t = Tree::new("native-own-lost-record");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let loader = t.file(
+        "game/F1Manager24/Binaries/Win64/version.dll",
+        b"MZ old\0swofty std native loader (version.dll proxy), pid %lu\0",
+    );
+    let core = t.file(
+        "game/F1Manager24/Binaries/Win64/swofty/native/swofty_std.dll",
+        b"MZ old core",
+    );
+    let arm = t.file(
+        "game/F1Manager24/Binaries/Win64/swofty/native/arm.json",
+        b"{\"old\":true}",
+    );
+    let want = [
+        wanted(&t, "@win64/version.dll", b"MZ new loader"),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ new core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"new\":true}"),
+    ];
+    assert!(applied::foreign(&store, &game, &mods, &want).unwrap().is_empty());
+    assert!(play::native_placed(&data, &game));
+    applied::apply(&store, &game, &mods, &want, "i").unwrap();
+    assert_eq!(std::fs::read(&loader).unwrap(), b"MZ new loader");
+    assert_eq!(std::fs::read(&core).unwrap(), b"MZ new core");
+    assert_eq!(std::fs::read(&arm).unwrap(), b"{\"new\":true}");
+}
+
+#[test]
+fn a_version_dll_without_the_loaders_words_stays_another_mods_beside_our_core_folder() {
+    let t = Tree::new("native-own-other-loader");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let theirs = t.file(
+        "game/F1Manager24/Binaries/Win64/version.dll",
+        b"MZ swofty std native",
+    );
+    t.file(
+        "game/F1Manager24/Binaries/Win64/swofty/native/swofty_std.dll",
+        b"MZ old core",
+    );
+    let want = [
+        wanted(&t, "@win64/version.dll", b"MZ new loader"),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ new core"),
+    ];
+    assert_eq!(
+        applied::foreign(&store, &game, &mods, &want).unwrap(),
+        std::slice::from_ref(&theirs)
+    );
+    assert!(applied::apply(&store, &game, &mods, &want, "i").is_err());
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"MZ swofty std native");
+    assert!(!native::is_launchers("@win64/swofty/nativeother/x.dll", &theirs));
+    assert!(!native::is_launchers("zzzz_swofty_P.pak", &theirs));
+}
+
+#[test]
 fn native_is_not_placed_while_another_mods_loader_is_in_the_game() {
     let t = Tree::new("native-placed-foreign");
     let data = t.0.join("data");
