@@ -215,3 +215,34 @@ Replace images with [`image`](/f1-manager-2024/registries/image) records and sto
 Every line goes to the **Log** page of the **SWOFTY** menu, which shows the last 200, and to the Gameface console as `[swofty] INFO swofty.hello-weekend: loaded in RaceWeekend, box in weekend.top-right`. `window.swofty` holds `{ version, std, status, stdFor, setOption, open, close, log }` for the Gameface inspector.
 
 <!-- TODO(docs): the registry's log.url (core POSTs its lines to the launcher) is not written by the build yet; document where the launcher keeps the core's log once it is, and whether the UE log in Saved/Logs has the console lines. -->
+
+## Gameface DataStore readiness and listener ownership
+
+The shipped JavaScript in **Steam 1.11.0, build 17356935** establishes these contracts:
+
+- Loading `common/core/DataStore` does not make the native store ready. `attachToEngineReadyForSystem` waits for engine initialisation, then `CppImpl` obtains the native store asynchronously with `GetDataStore`. Its calls can throw before that completes.
+- `getContextChildrenListener` returns a listener ID. Child callbacks use `Added`, `Removed` and `Complete`, with child context paths. The final path segment is the child key. Keys need not be consecutive integers.
+- A successful subscription is owned until `releaseListener(id)`. An ID of zero is valid. `DataStore` retains both the engine callback and its native listener until release.
+- `DataStoreHelper.addPropertyListener` registers immediately and retains the ID. `getAllPropertiesNow` reads the initial values separately. If that read throws, the registered listener still belongs to the helper and needs `clear()`.
+
+Swofty Core's `lib/data.js` therefore retries failed child subscriptions on later reads, caches only successful subscriptions, and clears a property helper before falling back to polling after an initial read fails. These helpers back `std.race` and the `std.game.data` escape hatch. A failed read may temporarily produce an empty list or a fallback value, then recover when the native store becomes available.
+
+### Evidence and reproduction
+
+The files were extracted locally from `F1Manager24/Content/Paks/pakchunk0-Windows.pak`, without changing the installation. Their original paths and SHA-256 digests are:
+
+| Member under `F1Manager24/Content/UIGameface/js/` | SHA-256 |
+|---|---|
+| `common/core/DataStore.js` | `d818bf864325dbbfc524f19dea1d595c83b04632b20ca3d086de076cf8cba475` |
+| `common/util/DataStoreHelper.js` | `6a0760eb521d1fdee5390d39345b3ff502c765f5872730c9e42d1169096574a3` |
+
+REA 6.8.0 inspected both as inert JavaScript, retained as evidence `ev_2be7ea6ed2571d6788c84748126173ec4717fecacb8f5621cb0c0d5904a39611`. The graph has incomplete dynamic-call coverage. The contracts above come from reading those implementations and a controlled Node replay of the actual modules against a fake engine/native store. This does not establish the frequency of either failure in a running game, or the native store's internal implementation.
+
+`games/f1_manager_24/tests/data.test.cjs` tests delayed readiness, sparse child keys, listener ID zero, failed initial reads, polling recovery and removal. CI uses small stand-ins for the game's interfaces. To run the same tests against an owned installation's extracted modules, put the two files above in a local folder as `DataStore.js` and `DataStoreHelper.js`, then run from the checkout in PowerShell:
+
+```powershell
+$env:SWOFTY_F1M_UI = 'C:/path/to/extracted-modules'
+node --test games/f1_manager_24/tests/data.test.cjs
+```
+
+The game files stay outside the repository. Without that environment variable, only the three stock-module replay tests are skipped.
