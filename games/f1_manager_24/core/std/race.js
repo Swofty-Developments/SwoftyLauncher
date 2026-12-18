@@ -69,7 +69,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     let sender = null;
     let teamImage = null;
     let textOf = (raw) => ({ value: typeof raw === "string" && raw !== "" ? raw : null, ok: true });
-    const session = {
+    const initialSession = {
         stage: null,
         stageName: null,
         label: null,
@@ -106,6 +106,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         wetness: null,
         playerTeamId: null,
     };
+    const session = Object.assign({}, initialSession);
     let cars = [];
     let carsFrom = null;
     let player = [];
@@ -456,6 +457,8 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
         }
         if (session.inWeekend)
             readTrack();
+        else
+            Object.assign(session, initialSession);
         emit("stage", { stage, name: session.stageName, kind: session.kind, previous, previousName });
         if (previousKind)
             emit("session:end", { stage: previous, name: previousName, kind: previousKind });
