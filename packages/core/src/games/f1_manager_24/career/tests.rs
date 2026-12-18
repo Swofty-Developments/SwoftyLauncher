@@ -502,6 +502,11 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
         "Lewis Hamilton: a line in the standings"
     );
 
+    career
+        .db()
+        .conn
+        .execute("UPDATE Staff_GameData SET Retired = 1 WHERE StaffID = 5", [])
+        .unwrap();
     career.swap_seats(5, 1).unwrap();
     assert_eq!(
         cell(&career.view("drivers").unwrap(), 5, "number").value,
@@ -513,6 +518,10 @@ fn a_new_person_is_a_free_agent_who_takes_a_seat_and_can_go_again() {
             .cell("Staff_DriverData", 5, "HasSuperLicense")
             .unwrap(),
         Cell::Int(1)
+    );
+    assert_eq!(
+        career.db().cell("Staff_GameData", 5, "Retired").unwrap(),
+        Cell::Int(0)
     );
     let err = career.swap_seats(3, 1).unwrap_err().to_string();
     assert!(err.contains("neither"), "{err}");
