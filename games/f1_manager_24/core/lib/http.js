@@ -214,7 +214,7 @@ define(["require", "exports"], function (require, exports) {
     }
 
     function readText(url) {
-        return request("GET", url, undefined, 0).then((reply) => {
+        return request("GET", url, undefined, TIMEOUT_MS).then((reply) => {
             if ((reply.status === 0 || (reply.status >= 200 && reply.status < 300)) && reply.text)
                 return reply.text;
             throw new Error("status " + reply.status);
