@@ -249,6 +249,31 @@ fn find_app_in_finds_what_find_game_in_found() {
 }
 
 #[test]
+fn find_app_in_takes_the_prefix_from_the_steam_root_or_another_library() {
+    let t = Tree::new("find-app-prefix");
+    let lib = t.0.join("lib2");
+    let other = t.0.join("lib3");
+    let root = t.steam_root(&[&lib, &other]);
+    t.app("lib2", 3_059_520, "F1 25", "25251167", &["F1_25.exe"]);
+    assert_eq!(find_app_in(&root, 3_059_520).unwrap().compatdata, None);
+    std::fs::create_dir_all(other.join("steamapps/compatdata/3059520")).unwrap();
+    assert_eq!(
+        find_app_in(&root, 3_059_520).unwrap().compatdata,
+        Some(other.join("steamapps/compatdata/3059520"))
+    );
+    std::fs::create_dir_all(root.join("steamapps/compatdata/3059520")).unwrap();
+    assert_eq!(
+        find_app_in(&root, 3_059_520).unwrap().compatdata,
+        Some(root.join("steamapps/compatdata/3059520"))
+    );
+    std::fs::create_dir_all(lib.join("steamapps/compatdata/3059520")).unwrap();
+    assert_eq!(
+        find_app_in(&root, 3_059_520).unwrap().compatdata,
+        Some(lib.join("steamapps/compatdata/3059520"))
+    );
+}
+
+#[test]
 fn f1_25_is_found_through_its_def_as_the_copies_list_finds_it() {
     let t = Tree::new("f1-def");
     let lib = t.0.join("lib2");
