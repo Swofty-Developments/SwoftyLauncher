@@ -224,7 +224,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             colourHex: colourHex(tid),
             className: "team" + tid,
             formula: num(v.formula),
-            driverIds: [num(v.driver1ID), num(v.driver2ID)].filter((x) => x !== null),
+            driverIds: Object.freeze([num(v.driver1ID), num(v.driver2ID)].filter((x) => x !== null)),
             logo: logos.medium || null,
             logoSmall: logos.small || null,
             logoLarge: logos.large || null,
