@@ -419,7 +419,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
 
     function setFlag(type, sector, emit) {
         const flag = Number(type) || 0;
-        if (flag === session.flag.type)
+        if (flag === session.flag.type && sector === session.flag.sector)
             return;
         const previous = session.flag;
         session.flag = flagOf(flag, sector);
