@@ -27,8 +27,10 @@ int main()
     expect(swofty_f1m_string_ok(SWOFTY_F1M_STRING_MAX, 0x1000, readable) && asked == (size_t)SWOFTY_F1M_STRING_MAX * 2,
            "the largest length allowed is checked at 2 bytes per character");
     asked = 0;
-    expect(!swofty_f1m_string_ok(SWOFTY_F1M_STRING_MAX + 1, 0x1000, readable) && asked == 0, "a length past the limit is refused without a read");
-    expect(!swofty_f1m_string_ok((int32_t)0xb121ab00, 0x3b1234980ull, readable), "the George_37 length 0xb121ab00 (negative) is refused");
+    expect(!swofty_f1m_string_ok(SWOFTY_F1M_STRING_MAX + 1, 0x1000, readable) && asked == 0,
+           "a length past the limit is refused without a read");
+    expect(!swofty_f1m_string_ok((int32_t)0xb121ab00, 0x3b1234980ull, readable),
+           "the George_37 length 0xb121ab00 (negative) is refused");
     expect(!swofty_f1m_string_ok(-1, 0x1000, readable), "a length of -1 is refused");
     expect(!swofty_f1m_string_ok(3, 0, readable), "a null pointer with a length is refused");
     answer = 0;
@@ -41,6 +43,7 @@ int main()
     bool zero = true;
     for (int i = 4; i < 0x18; i++)
         zero = zero && v[i] == 0;
-    expect(type == 4 && zero && v[0x18] == 0xee, "the empty variant is type 4 with the first 0x18 bytes otherwise zero, nothing past");
+    expect(type == 4 && zero && v[0x18] == 0xee,
+           "the empty variant is type 4 with the first 0x18 bytes otherwise zero, nothing past");
     return check::done("f1m string guard");
 }

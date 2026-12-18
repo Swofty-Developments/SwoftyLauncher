@@ -1581,7 +1581,8 @@ static void string_guard()
     lines.clear();
     for (int i = 0; i < 6; i++)
         l.on_string_guard(-1313891584);
-    expect(l.string_guard_repairs() == 6 && lines.size() == 4 && has(lines[0], "-1313891584") && has(lines[3], "not logged again"),
+    expect(l.string_guard_repairs() == 6 && lines.size() == 4 && has(lines[0], "-1313891584") &&
+               has(lines[3], "not logged again"),
            "every repair is counted, the first four logged");
 }
 
