@@ -378,25 +378,13 @@ fn a_file_in_mods_the_launcher_did_not_place_is_never_replaced_and_one_the_playe
     let store = addons::Store::new(&t.0.join("data"));
     let game = game(&t);
     let mods = applied::mods_dir(&game);
-    t.file(
-        "game/F1Manager24/Content/Paks/~mods/zzzz_swofty_P.pak",
-        b"someone else's",
-    );
-    let e = applied::apply(
-        &store,
-        &game,
-        &mods,
-        &[wanted(&t, "zzzz_swofty_P.pak", b"ours")],
-        "i",
-    )
-    .unwrap_err()
-    .to_string();
+    t.file("game/F1Manager24/Content/Paks/~mods/mod_P.pak", b"someone else's");
+    let e = applied::apply(&store, &game, &mods, &[wanted(&t, "mod_P.pak", b"ours")], "i")
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("isn't a file the launcher placed"), "{e}");
-    assert_eq!(
-        std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(),
-        b"someone else's"
-    );
-    std::fs::remove_file(mods.join("zzzz_swofty_P.pak")).unwrap();
+    assert_eq!(std::fs::read(mods.join("mod_P.pak")).unwrap(), b"someone else's");
+    std::fs::remove_file(mods.join("mod_P.pak")).unwrap();
 
     applied::apply(
         &store,
@@ -1798,6 +1786,62 @@ fn a_version_dll_without_the_loaders_words_stays_another_mods_beside_our_core_fo
     assert_eq!(std::fs::read(&theirs).unwrap(), b"MZ swofty std native");
     assert!(!native::is_launchers("@win64/swofty/nativeother/x.dll", &theirs));
     assert!(!native::is_launchers("zzzz_swofty_P.pak", &theirs));
+}
+
+#[test]
+fn the_launchers_paks_left_by_a_lost_record_are_replaced_or_taken_out_and_the_players_stay() {
+    let t = Tree::new("paks-own-lost-record");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    t.file(
+        "game/F1Manager24/Content/Paks/~mods/zzzz_swofty_P.pak",
+        b"old merged",
+    );
+    t.file(
+        "game/F1Manager24/Content/Paks/~mods/zzzz_swofty_001_a.b_001_P.pak",
+        b"old a.b",
+    );
+    t.file("game/F1Manager24/Content/Paks/~mods/mod_P.pak", b"the player's");
+    let want = [
+        wanted(&t, "zzzz_swofty_P.pak", b"new merged"),
+        wanted(&t, "zzzz_swofty_001_c.d_P.pak", b"new c.d"),
+    ];
+    assert!(applied::foreign(&store, &game, &mods, &want).unwrap().is_empty());
+    let lines = applied::apply(&store, &game, &mods, &want, "i").unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("took") && l.contains("zzzz_swofty_001_a.b_001_P.pak")),
+        "{lines:?}"
+    );
+    assert_eq!(
+        std::fs::read(mods.join("zzzz_swofty_P.pak")).unwrap(),
+        b"new merged"
+    );
+    let mut names: Vec<String> = std::fs::read_dir(&mods)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        ["mod_P.pak", "zzzz_swofty_001_c.d_P.pak", "zzzz_swofty_P.pak"]
+    );
+    assert_eq!(applied::Applied::read(&store).unwrap().files.len(), 2);
+
+    t.file(
+        "game/F1Manager24/Content/Paks/~mods/zzzz_swofty_009_e.f_P.utoc",
+        b"another old one",
+    );
+    applied::restore(&store, "i").unwrap();
+    let names: Vec<String> = std::fs::read_dir(&mods)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["mod_P.pak"]);
 }
 
 #[test]
