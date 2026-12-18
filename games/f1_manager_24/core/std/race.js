@@ -327,18 +327,23 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
 
     const stints = new Map();
 
-    function tyreAge(car, prev) {
+    function tyreAge(car) {
         if (car.carId === null || car.lap === null)
             return null;
-        if (!prev) {
-            if (!stints.has(car.carId))
-                stints.set(car.carId, car.stops === 0 && (session.kind === "race" || session.kind === "sprint") ? 0 : null);
+        let stint = stints.get(car.carId);
+        if (!stint) {
+            const fromGrid = car.stops === 0 && (session.kind === "race" || session.kind === "sprint");
+            stint = { start: fromGrid ? 0 : null, stops: null, tyre: null };
+            stints.set(car.carId, stint);
         }
-        else if (car.stops !== prev.stops || car.tyre !== prev.tyre) {
-            stints.set(car.carId, car.lap);
-        }
-        const start = stints.get(car.carId);
-        return start === null || start === undefined ? null : Math.max(0, car.lap - start);
+        if ((car.stops !== null && stint.stops !== null && car.stops !== stint.stops) ||
+            (car.tyre !== null && stint.tyre !== null && car.tyre !== stint.tyre))
+            stint.start = car.lap;
+        if (car.stops !== null)
+            stint.stops = car.stops;
+        if (car.tyre !== null)
+            stint.tyre = car.tyre;
+        return stint.start === null ? null : Math.max(0, car.lap - stint.start);
     }
 
     function rescore(list, res) {
@@ -362,11 +367,10 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
                 out.push(car);
         }
         out.sort((a, b) => (a.position === null ? 999 : a.position) - (b.position === null ? 999 : b.position));
-        const before = new Map(cars.map((c) => [c.carId, c]));
         const res = results();
         for (let i = 0; i < out.length; ++i) {
             const car = out[i];
-            car.tyreAge = tyreAge(car, before.get(car.carId));
+            car.tyreAge = tyreAge(car);
             Object.assign(car, scored(car, res));
             const ahead = out[i - 1];
             if (ahead && car.gap !== null && ahead.gap !== null && !car.lapsBehind && !ahead.lapsBehind)
