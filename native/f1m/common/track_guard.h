@@ -218,6 +218,43 @@ static inline int swofty_f1m_learn_repair(SwoftyF1mGuardRegs *regs, const uint8_
     return 1;
 }
 
+#define SWOFTY_F1M_LOOP_FILL 256
+#define SWOFTY_F1M_LOOP_GIVE_UP 512
+#define SWOFTY_F1M_LOOP_WINDOW_MS 500
+#define SWOFTY_F1M_LOOP_NONE 0
+#define SWOFTY_F1M_LOOP_FILL_ONES 1
+#define SWOFTY_F1M_LOOP_ABANDON 2
+
+/* What a learned instruction's last fault looked like. A chain walk that ends on an entry of -1 never ends on a zeroed
+   stand-in: its next index reads 0, so it walks the stand-in again and faults again with the very registers it just had. */
+typedef struct {
+    SwoftyF1mGuardRegs regs;
+    uint64_t tid;
+    uint64_t since;
+    uint32_t same;
+} SwoftyF1mLearnLoop;
+
+/* Notes one more fault of a learned instruction on thread `tid` at `now_ms`, with the registers the game had when it
+   faulted. A fault with the registers of the one before it, again and again within the window, is a loop that the
+   stand-in feeds: at SWOFTY_F1M_LOOP_FILL of them the stand-in should become all ones (an end-of-chain index, a
+   not-found key) and at SWOFTY_F1M_LOOP_GIVE_UP the fault should be left to the game. */
+static inline int swofty_f1m_learn_loop(SwoftyF1mLearnLoop *l, uint64_t tid, uint64_t now_ms, const SwoftyF1mGuardRegs *regs)
+{
+    if (l->same && l->tid == tid && now_ms - l->since <= SWOFTY_F1M_LOOP_WINDOW_MS && memcmp(&l->regs, regs, sizeof *regs) == 0) {
+        l->same++;
+    } else {
+        l->regs = *regs;
+        l->tid = tid;
+        l->since = now_ms;
+        l->same = 1;
+    }
+    if (l->same >= SWOFTY_F1M_LOOP_GIVE_UP)
+        return SWOFTY_F1M_LOOP_ABANDON;
+    if (l->same == SWOFTY_F1M_LOOP_FILL)
+        return SWOFTY_F1M_LOOP_FILL_ONES;
+    return SWOFTY_F1M_LOOP_NONE;
+}
+
 /* Whether the write of `fault` at `code` is a store of a game struct field through a null or near-null pointer: movss or
    movups to memory (0F 11) or mov to memory (88 or 89), with a base register, no index and a displacement, base +
    displacement being the address that faulted. Returns the instruction's length, which the handler steps over (the

@@ -88,6 +88,7 @@ public:
     // on any thread, inside the exception handler.
     void on_track_guard(uintptr_t site);
     void on_track_learn(uintptr_t rva);
+    void on_track_loop(uintptr_t rva, bool gave_up);
     uint32_t track_learned() const { return learned_.load(); }
     void on_track_entry_miss(uint8_t track);
     uint32_t track_entry_misses() const { return entry_misses_.load(); }
