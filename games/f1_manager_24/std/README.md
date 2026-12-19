@@ -442,12 +442,8 @@ std lib feature instead.
 | `std.game.hide(selector, { screen, mode })`, `std.game.cssText(css)` | A raw hide rule or stylesheet |
 | `std.game.elements()`, `std.game.registry()` | Which stock elements are replaced or hidden and by whom; a copy of the resolved registry |
 
-The game's native DataStore becomes ready asynchronously. A read can temporarily return its fallback or an empty
-child list during startup. Failed child subscriptions retry on later reads, so sparse child keys become available
-once the store is ready. Property watches release any listener allocated before a failed initial read, then poll
-until removed. Keep and remove watch handles when their owner no longer needs them. The observed game contracts,
-build identity and optional tests against extracted game modules are in
-[`Gameface DataStore readiness and listener ownership`](../../../docs/f1-manager-2024/internals.md#gameface-datastore-readiness-and-listener-ownership).
+The game's DataStore becomes ready a little after the screen loads: until then a read returns its fallback and
+`children` an empty list, and the std lib subscribes again on a later read.
 
 ## Internals
 
