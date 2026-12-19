@@ -893,7 +893,7 @@ fn the_mount_order_is_the_exes_folder_base_plus_100_per_chunk_version() {
     assert_eq!(order(Folder::Content, "mod_-3_P.pak"), 103);
     assert_eq!(order(Folder::Content, "mod_1.5_P.pak"), 203);
     assert_eq!(order(Folder::Content, "mod__P.pak"), 103);
-    assert_eq!(order(Folder::Saved, "zzzz_swofty_001_a.b_002_P.pak"), 301);
+    assert_eq!(order(Folder::Saved, "zzzz_swofty_a.b_2_P.pak"), 301);
     assert_eq!(order(Folder::Saved, &format!("{}.pak", hook::LOADER)), 1_000_001);
     assert_eq!(
         order(Folder::Content, &format!("~mods/{}.pak", hook::LOADER)),
@@ -1090,11 +1090,11 @@ fn the_loader_merges_once_and_a_pak_addons_config_counts_by_its_placed_name() {
         config: Some(b"a".to_vec()),
         ..hook::Rival::default()
     }];
-    let own = [(201, "zzzz_swofty_001_x_001_P.pak".to_owned(), b"x".to_vec())];
+    let own = [(201, "zzzz_swofty_x_1_P.pak".to_owned(), b"x".to_vec())];
     let (pak, order, config) = hook::winning(&rivals, &own).unwrap();
     assert_eq!(
         (pak.as_str(), order, config),
-        ("zzzz_swofty_001_x_001_P.pak", 201, &b"x"[..])
+        ("zzzz_swofty_x_1_P.pak", 201, &b"x"[..])
     );
     let (pak, _, _) = hook::winning(&rivals, &[]).unwrap();
     assert_eq!(pak, "a_P.pak");
@@ -1319,11 +1319,11 @@ fn pak_addons_keep_their_sets_under_load_order_names() {
         names,
         [
             "zzzz_swofty_P.pak",
-            "zzzz_swofty_002_x-track.one_P.pak",
-            "zzzz_swofty_002_x-track.one_P.ucas",
-            "zzzz_swofty_002_x-track.one_P.utoc",
-            "zzzz_swofty_003_y.two_001_P.pak",
-            "zzzz_swofty_003_y.two_002_P.pak",
+            "zzzz_swofty_x-track.one_1_P.pak",
+            "zzzz_swofty_x-track.one_1_P.ucas",
+            "zzzz_swofty_x-track.one_1_P.utoc",
+            "zzzz_swofty_y.two_2_P.pak",
+            "zzzz_swofty_y.two_3_P.pak",
         ]
     );
     assert_eq!(built.files[1].src, one.join("paks/Track_P.pak"));
@@ -2968,10 +2968,7 @@ fn a_pak_addon_mounts_only_the_set_its_options_name() {
     let by_default = run(&t, &stock, None);
     assert_eq!(mounted(&by_default), ["RS"]);
     let names: Vec<_> = by_default.files.iter().map(|f| f.name.as_str()).collect();
-    assert!(
-        names.contains(&"zzzz_swofty_001_a.more-action_P.utoc"),
-        "{names:?}"
-    );
+    assert!(names.contains(&"zzzz_swofty_a.more-action_1_P.utoc"), "{names:?}");
     assert!(!by_default.files.iter().any(|f| f.name.contains("_2_")));
 
     set_options(&t, "a.more-action", json!({ "intensity": "spicy" }));
@@ -2996,7 +2993,7 @@ fn a_pak_addon_mounts_only_the_set_its_options_name() {
     assert!(
         back.lines
             .iter()
-            .any(|l| l == "a.more-action: paks/RT as zzzz_swofty_001_a.more-action_P"),
+            .any(|l| l == "a.more-action: paks/RT as zzzz_swofty_a.more-action_1_P"),
         "{:?}",
         back.lines
     );
@@ -3223,7 +3220,7 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
     let placed = built
         .files
         .iter()
-        .find(|f| f.name == "zzzz_swofty_001_a.more-action_P.utoc")
+        .find(|f| f.name == "zzzz_swofty_a.more-action_1_P.utoc")
         .unwrap();
     let kept = Container::open(&placed.src, None).unwrap();
     assert!(
@@ -3241,7 +3238,7 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
         built
             .files
             .iter()
-            .any(|f| f.name == "zzzz_swofty_001_a.more-action_P.pak"),
+            .any(|f| f.name == "zzzz_swofty_a.more-action_1_P.pak"),
         "{:?}",
         built.files
     );
@@ -3604,14 +3601,80 @@ fn twelve_sets_of_one_addon_keep_their_order_in_their_names_and_a_lone_pak_is_a_
         .files
         .iter()
         .map(|f| f.name.clone())
-        .filter(|n| n.starts_with("zzzz_swofty_001_"))
+        .filter(|n| n.starts_with("zzzz_swofty_y.many_"))
         .collect();
     assert_eq!(names.len(), 12, "each lone .pak is placed: {names:?}");
-    let mut sorted = names.clone();
-    sorted.sort();
-    assert_eq!(names, sorted, "the order of the names is the order of the sets");
-    assert_eq!(names[0], "zzzz_swofty_001_y.many_001_P.pak");
-    assert_eq!(names[11], "zzzz_swofty_001_y.many_012_P.pak");
+    assert_eq!(names[0], "zzzz_swofty_y.many_1_P.pak");
+    assert_eq!(names[11], "zzzz_swofty_y.many_12_P.pak");
+    let orders: Vec<u64> = names
+        .iter()
+        .map(|n| mount::order(mount::Folder::Saved, n))
+        .collect();
+    assert!(
+        orders.windows(2).all(|w| w[0] < w[1]),
+        "the mount order is the order of the sets: {orders:?}"
+    );
+}
+
+#[test]
+fn single_and_multi_set_pak_addons_mount_in_load_order_under_the_generated_set_and_the_loader() {
+    let t = Tree::new("mount-order");
+    for (id, sets) in [
+        ("a.one", 1),
+        ("b.many", 12),
+        ("c.two", 1),
+        ("d.few", 3),
+        ("e.last", 1),
+    ] {
+        t.addon(id, "pak".into(), serde_json::Value::Null);
+        for i in 0..sets {
+            t.file(
+                &format!("data/games/f1_manager_24/addons/{id}/paks/S{i:02}.pak"),
+                b"p",
+            );
+        }
+    }
+    t.enable(&["a.one", "b.many", "c.two", "d.few", "e.last"]);
+    let built = run(&t, &FakeStock::pages(), None);
+    let ours: Vec<&str> = built
+        .files
+        .iter()
+        .map(|f| f.name.as_str())
+        .filter(|n| n.ends_with(".pak"))
+        .collect();
+    let order = |n: &str| mount::order(mount::Folder::Saved, n);
+    let generated = order("zzzz_swofty_P.pak");
+    let loader = order(&format!("{}.pak", hook::LOADER));
+    let addons: Vec<&str> = ours
+        .iter()
+        .copied()
+        .filter(|n| *n != "zzzz_swofty_P.pak" && !n.contains("loader"))
+        .collect();
+    assert_eq!(addons.len(), 18);
+    let orders: Vec<u64> = addons.iter().map(|n| order(n)).collect();
+    assert!(
+        orders.windows(2).all(|w| w[0] < w[1]),
+        "mount order follows the load order: {addons:?} {orders:?}"
+    );
+    assert!(generated < orders[0] && *orders.last().unwrap() < loader);
+    let id_at = |n: &str| {
+        n.trim_start_matches("zzzz_swofty_")
+            .rsplitn(3, '_')
+            .nth(2)
+            .unwrap()
+            .to_owned()
+    };
+    let ids: Vec<String> = addons.iter().map(|n| id_at(n)).collect();
+    let mut by_load = ids.clone();
+    by_load.sort_by_key(|i| {
+        ["a.one", "b.many", "c.two", "d.few", "e.last"]
+            .iter()
+            .position(|x| x == i)
+    });
+    assert_eq!(
+        ids, by_load,
+        "addons come in load order, each addon's sets together"
+    );
 }
 
 fn bulk_set(t: &Tree, addon: &str, set: &str, paths: &[&str]) {
@@ -3683,8 +3746,8 @@ fn two_pak_addons_with_one_container_id_each_get_their_own() {
         let f = built.files.iter().find(|f| f.name == name).unwrap();
         Container::open(&f.src, None).unwrap().container_id
     };
-    let one = id_of("zzzz_swofty_001_local.one_P.utoc");
-    let two = id_of("zzzz_swofty_002_local.two_P.utoc");
+    let one = id_of("zzzz_swofty_local.one_1_P.utoc");
+    let two = id_of("zzzz_swofty_local.two_2_P.utoc");
     assert_ne!(one, two);
     assert!(
         built

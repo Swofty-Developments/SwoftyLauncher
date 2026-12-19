@@ -93,9 +93,9 @@ While the game runs, the launcher also holds the addons' option values for it, s
 std 1.0.0 (core 0.2.0)
 1 addons on: swofty.launch-proof 1.0.0
 ui: 23 files, 1 over the game's own
-swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
+swofty.launch-proof: paks/launchproof_P as zzzz_swofty_swofty.launch-proof_1_P
 placed …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (7ca6d9a51c53)
-placed …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (8932d1fa1083)
+placed …/F1Manager24/Saved/Paks/zzzz_swofty_swofty.launch-proof_1_P.pak (8932d1fa1083)
 detected: ready (pid 88347, loginusers.vdf written since it started)
 asking Steam to start F1 Manager 2024 for the session …/games/f1_manager_24/sessions/20261212-123832
 Waiting for Steam to start F1 Manager 2024…
@@ -130,9 +130,9 @@ copy …/steamapps/common/F1 Manager 2024
 std 1.0.0 (core 0.2.0)
 1 addons on: swofty.launch-proof 1.0.0
 ui: 23 files, 1 over the game's own
-swofty.launch-proof: paks/launchproof_P as zzzz_swofty_1_swofty.launch-proof_P
+swofty.launch-proof: paks/launchproof_P as zzzz_swofty_swofty.launch-proof_1_P
 keep …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak (placed before)
-keep …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak (placed before)
+keep …/F1Manager24/Saved/Paks/zzzz_swofty_swofty.launch-proof_1_P.pak (placed before)
 start steam -applaunch 2591280 -dx12 (…/.steam/steam)
 ```
 
@@ -152,7 +152,7 @@ Saved/Paks/                                   the launcher's files
 ├── zzzz_swofty_P.pak                         Swofty Std, the addons' interface files, swofty/registry.json
 ├── zzzz_swofty_P.utoc                        the merged database, when an addon changes it
 ├── zzzz_swofty_P.ucas
-└── zzzz_swofty_3_yourname.livery-pack_P.pak  a pak addon's own files
+└── zzzz_swofty_yourname.livery-pack_1_P.pak  a pak addon's own files
 ```
 
 The game folder is never changed. A mod you put in the game's `F1Manager24/Content/Paks/` folder or in `Saved/Paks` yourself, such as `SepangReplaceBahrain_P.pak`, stays: the launcher leaves it alone and names it in the log.
@@ -211,7 +211,7 @@ swofty --game f1_manager_24 restore
 
 ```text
 restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_P.pak out
-restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_1_swofty.launch-proof_P.pak out
+restored: took …/F1Manager24/Saved/Paks/zzzz_swofty_swofty.launch-proof_1_P.pak out
 restored: removed the empty …/F1Manager24/Saved/Paks
 ```
 
