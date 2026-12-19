@@ -239,6 +239,13 @@
 [log engine/param_studio_slots_guard.cpp]
 [vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
 
+[log engine/phys_list_guard.cpp]
+[physics] %s
+[physics] list guard: the hook failed: %s
+[physics] list guard off (SWOFTY_PHYS_LIST_GUARD=%s)
+[physics] list guard off: %s is not found on this build
+[physics] list guard armed: a contact with one body on both ends merges as a one-body contact, and a physics body list with a cycle is cut where it closes instead of hanging the step
+
 [log engine/phys_nonfinite_guard.cpp]
 %s
 %s
