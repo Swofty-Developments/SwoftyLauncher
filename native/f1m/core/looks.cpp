@@ -559,6 +559,7 @@ size_t Looks::follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<u
     if (!s.stock_paths.count(path_name(r_, obj)))
         return 0;
     follow_assets_seen_.insert(obj);
+    cyc_.assets.insert(obj);
     auto values = r_.map_entries(obj + s.map.offset, s.map);
     if (!values)
         return 0;
@@ -1067,6 +1068,9 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     career_null_ms_ = last_follow_census_ms_ = 0;
     follow_unfinished_ = follow_waiting_ = 0;
     seen_.clear();
+    slice_.reset();
+    cyc_ = Cycle();
+    cycle_looked_ = cycle_considered_ = 0;
     follow_added_ = follow_rewritten_ = follow_skipped_ = follow_logged_ = follow_last_logged_ = follow_scrubbed_ = 0;
     follow_values_ = follow_values_logged_ = 0;
     last_follow_ms_ = last_follow_log_ms_ = 0;
@@ -1218,7 +1222,7 @@ void Looks::repair_now(int64_t now_ms)
     const int64_t keep_hitch = last_hitch_ms_;
     last_hitch_ms_ = 0;
     last_follow_ms_ = 0;
-    follow_pass(now_ms);
+    follow_pass(now_ms, true);
     last_hitch_ms_ = keep_hitch;
     const EntryState after = entry_state();
     note("setup repair: before the first car setup of a burst the season paths were held by " + std::to_string(before.held) +
@@ -1229,7 +1233,7 @@ void Looks::repair_now(int64_t now_ms)
          " ms since a hitch (-1 none), pass " + std::to_string(last_follow_us_) + " us");
 }
 
-void Looks::follow_pass(int64_t now_ms)
+void Looks::follow_pass(int64_t now_ms, bool full)
 {
     if (in_follow_)
         return;
@@ -1248,6 +1252,7 @@ void Looks::follow_pass(int64_t now_ms)
     }
     if (last_hitch_ms_ && now_ms - last_hitch_ms_ < looks::HITCH_HOLD_MS)
         return;
+    full = full || follow_due_;
     follow_due_ = false;
     last_follow_ms_ = now_ms;
     last_follow_steady_ms_ = steady_ms();
@@ -1285,21 +1290,20 @@ void Looks::follow_pass(int64_t now_ms)
         return ready[w] == 1;
     };
 
-    struct Match {
-        uint64_t mask = 0;
-        bool exempt = false, car = false;
-        std::map<size_t, Property> props;
-        std::vector<size_t> redirects;
-    };
-    std::map<uintptr_t, Match> classes;
     std::vector<Target> added;
-    std::map<uintptr_t, uint64_t> seen_now;
-    size_t live_new = 0, rewrote = 0, skipped = 0, unfinished_n = 0, waiting_n = 0, scrubbed = 0, values_new = 0;
-    follow_assets_seen_.clear();
-    size_t live_looked = 0, live_considered = 0;
+    size_t live_new = 0, rewrote = 0, skipped = 0, scrubbed = 0, values_new = 0;
     std::string sample;
     int32_t n = r_.count();
-    for (int32_t i = 0; i < n; i++) {
+    if (full)
+        slice_.reset();
+    const auto range = slice_.next(n, full);
+    if (range.first)
+        cyc_ = Cycle();
+    auto &classes = cyc_.classes;
+    size_t &unfinished_n = cyc_.unfinished, &waiting_n = cyc_.waiting;
+    size_t &live_looked = cyc_.looked, &live_considered = cyc_.considered;
+    auto &seen_now = cyc_.seen_now;
+    for (int32_t i = range.begin; i < range.end; i++) {
         uintptr_t obj = r_.object(i);
         uintptr_t cls = r_.class_of(obj);
         if (!obj || !cls)
@@ -1486,20 +1490,26 @@ void Looks::follow_pass(int64_t now_ms)
             live_looked += counted && looked;
         }
     }
-    seen_ = std::move(seen_now);
+    const auto scanned = std::chrono::steady_clock::now();
     for (auto &t : added)
         targets_.push_back(std::move(t));
-    std::map<uintptr_t, std::vector<MapEntry>> maps;
-    targets_.erase(std::remove_if(targets_.begin(), targets_.end(),
-                                  [&](const Target &t) {
-                                      return !t.address ||
-                                             (r_.object(t.index) != t.object || r_.item_serial(t.index) != t.serial) ||
-                                             (t.entry && !entry_live(t, &maps));
-                                  }),
-                   targets_.end());
     follow_added_ += added.size();
-    follow_unfinished_ = unfinished_n;
-    follow_waiting_ = waiting_n;
+    if (range.last) {
+        seen_ = std::move(cyc_.seen_now);
+        follow_assets_seen_ = cyc_.assets;
+        std::map<uintptr_t, std::vector<MapEntry>> maps;
+        targets_.erase(std::remove_if(targets_.begin(), targets_.end(),
+                                      [&](const Target &t) {
+                                          return !t.address ||
+                                                 (r_.object(t.index) != t.object || r_.item_serial(t.index) != t.serial) ||
+                                                 (t.entry && !entry_live(t, &maps));
+                                      }),
+                       targets_.end());
+        follow_unfinished_ = unfinished_n;
+        follow_waiting_ = waiting_n;
+        cycle_looked_ = live_looked;
+        cycle_considered_ = live_considered;
+    }
     auto live_assets = [&] {
         std::string text;
         for (uintptr_t a : follow_assets_seen_)
@@ -1509,20 +1519,21 @@ void Looks::follow_pass(int64_t now_ms)
     size_t values = 0;
     for (const auto &t : targets_)
         values += t.entry;
-    if (values < follow_values_ && follow_values_logged_++ < 8)
+    if (range.last && values < follow_values_ && follow_values_logged_++ < 8)
         note("follow: " + std::to_string(follow_values_ - values) +
              " redirected map value(s) dropped: their stock data asset is gone or built its map again; one the game loads " +
              "again gets the season paths again; live stock data assets now: " + live_assets());
-    follow_values_ = values;
+    if (range.last)
+        follow_values_ = values;
     log_slots(now_ms);
     log_wheels(now_ms);
     livery_pass(now_ms);
     if (!last_follow_census_ms_ || now_ms - last_follow_census_ms_ >= looks::FOLLOW_LOG_MS) {
         last_follow_census_ms_ = now_ms;
-        note("follow: census: " + std::to_string(targets_.size()) + " targets, " + std::to_string(live_looked) + " of " +
-             std::to_string(live_considered) + " live objects looked, " + std::to_string(values) + " redirected map values in " +
-             std::to_string(follow_assets_seen_.size()) + " stock data assets, " + std::to_string(unfinished_n) +
-             " objects not finished (flags), " + std::to_string(waiting_n) + " waiting for a second sighting, skipped " +
+        note("follow: census: " + std::to_string(targets_.size()) + " targets, " + std::to_string(cycle_looked_) + " of " +
+             std::to_string(cycle_considered_) + " live objects looked, " + std::to_string(values) + " redirected map values in " +
+             std::to_string(follow_assets_seen_.size()) + " stock data assets, " + std::to_string(follow_unfinished_) +
+             " objects not finished (flags), " + std::to_string(follow_waiting_) + " waiting for a second sighting, skipped " +
              std::to_string(follow_skipped_) + ", scrubbed " + std::to_string(follow_scrubbed_) +
              (relay_on_
                   ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock) of " +
@@ -1531,15 +1542,19 @@ void Looks::follow_pass(int64_t now_ms)
              ", " + std::to_string(setups_) + " car setups, " + std::to_string(liveries_) + " livery copies, " +
              std::to_string(parts_) + " part toggles off" +
              (setup_on_ ? ", " + std::to_string(setup_written_) + " components written" : std::string()) + ", pass " +
-             std::to_string(last_follow_us_) + " us");
+             std::to_string(last_follow_us_) + " us, sweep " +
+             std::to_string(slice_.sweep_us()) + " us in " + std::to_string(slice_.sweep_slices()) + " slice(s) of " +
+             std::to_string(slice_.chunk()) + " objects, " + std::to_string(n) + " objects");
     }
-    last_follow_us_ = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
-    follow_ms_ = last_follow_us_ > looks::SLOW_PASS_US ? looks::FOLLOW_SLOW_MS : looks::FOLLOW_MS;
+    const auto finished = std::chrono::steady_clock::now();
+    last_follow_us_ = std::chrono::duration_cast<std::chrono::microseconds>(finished - began).count();
+    slice_.done(range, std::chrono::duration_cast<std::chrono::microseconds>(scanned - began).count(), last_follow_us_);
+    follow_ms_ = slice_.interval_ms(range, last_follow_us_);
     if (!sample.empty() || rewrote || scrubbed || values_new) {
         note("follow: wrote " + std::to_string(added.size()) + " new target(s) (" + std::to_string(live_new) + " live, " +
              std::to_string(values_new) + " map values), wrote " + std::to_string(rewrote) + " again, skipped " +
              std::to_string(skipped) + ", scrubbed " + std::to_string(scrubbed) + ", " + std::to_string(targets_.size()) +
-             " targets, " + std::to_string(live_looked) + " of " + std::to_string(live_considered) +
+             " targets, " + std::to_string(cycle_looked_) + " of " + std::to_string(cycle_considered_) +
              " live objects looked, pass " + std::to_string(last_follow_us_) + " us: " + sample);
     }
 }

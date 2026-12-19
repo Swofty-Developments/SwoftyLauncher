@@ -1011,6 +1011,45 @@ void follow_set()
     expect(s.soft(live_car) != CAR, "no pass after the restore");
 }
 
+void follow_set_sliced()
+{
+    GateScene g;
+    Scene &s = g.s;
+    Looks l = s.make();
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    std::string out;
+    uintptr_t filler = s.w.cls("FillerActor");
+    for (int i = 0; i < 3000; i++)
+        s.w.object(filler, "Filler");
+    l.tune_follow_slice(1, 512);
+    uintptr_t live_car = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uint32_t>(live_car + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(live_car + 0x108, s.w.name("DA_CarDataAsset"));
+    std::string j = gated_json();
+    j.replace(1, 0, "\"follow\":true,\"live_hard\":true,");
+    Status st = l.apply(j, &out);
+    expect(st.ok() && l.following(), "a following set applies over a large object array: " + text(st) + " " + out);
+    int64_t t = 1000;
+    int ticks = 0;
+    for (; ticks < 400 && s.soft(live_car) != CAR; ticks++)
+        l.tick(t += 30);
+    expect(s.soft(live_car) == CAR && ticks < 400, "a live car gets the look through sliced passes after " + std::to_string(ticks) + " ticks");
+    uintptr_t later = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_2");
+    s.w.set<uint32_t>(later + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
+    s.w.set<uint32_t>(later + 0x108, s.w.name("DA_CarDataAsset"));
+    int64_t began = t;
+    for (ticks = 0; ticks < 400 && s.soft(later) != CAR; ticks++)
+        l.tick(t += 30);
+    expect(s.soft(later) == CAR, "a car spawned later still gets the look");
+    expect(t - began < 4000, "within a few seconds: " + std::to_string(t - began) + " ms");
+    bool sliced = false;
+    for (const auto &x : log.lines)
+        sliced = sliced || (has(x, "follow: census") && has(x, " slice(s) of "));
+    expect(sliced, "the census line reports the sweep cost and its slices");
+    expect(l.restore(&out).ok() && s.soft(live_car) != CAR, "restore still puts the stock value back");
+}
+
 void follow_waits_for_finished_objects()
 {
     GateScene g;
@@ -2198,6 +2237,7 @@ int main()
     failed_apply_at_zero_is_failed();
     gate_only_cutscene_cars();
     follow_set();
+    follow_set_sliced();
     follow_waits_for_finished_objects();
     follow_restores_with_the_career();
     follow_leaves_live_hard_pointers();

@@ -10,6 +10,7 @@
 
 #include <swofty/json.hpp>
 
+#include "follow_slice_logic.hpp"
 #include "platform.hpp"
 #include "status.hpp"
 #include "ue.hpp"
@@ -177,6 +178,7 @@ public:
     // A car's data asset load is about to be served: the first of a burst runs one follow pass at once (no hitch hold, no
     // cadence wait) so the stock team material maps hold the season paths before the cars' controllers read them.
     void repair_now(int64_t now_ms);
+    void tune_follow_slice(int64_t budget_us, int32_t min_chunk) { slice_.tune(budget_us, min_chunk); }
     // SWOFTY_F1M_LOOKS from the environment, a comma list: "noredirect", "norelay" and "nosetup" turn the team material
     // redirect, the car data asset relay and the setup write off for every set, whatever the set says (an A/B switch
     // for a test box; "off" is the guard's).
@@ -266,7 +268,9 @@ private:
     Status apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow, std::string *result);
     // One scan of the object array of a following set: gives every object of a written class that lacks the look the look
     // (a new target, with the stock value it held), writes again a target the game set back, logs what changed.
-    void follow_pass(int64_t now_ms);
+    // The scan covers a slice of the array per call (follow_slice_logic.hpp) so no tick pays for the whole array; `full`
+    // (and a due pass) scans it all at once.
+    void follow_pass(int64_t now_ms, bool full = false);
     bool follow_ready(size_t w);
     // An object pointer write whose value is a data asset with a TMap<team, TSoftObjectPtr> (TeamMaterials) is redirected
     // instead of written: the holders keep their stock data asset, and that asset's map values for the keys the season
@@ -423,6 +427,21 @@ private:
     std::string map_state() const;
     void resync_known(const char *at);
     bool follow_due_ = false;
+    struct Match {
+        uint64_t mask = 0;
+        bool exempt = false, car = false;
+        std::map<size_t, Property> props;
+        std::vector<size_t> redirects;
+    };
+    struct Cycle {
+        std::map<uintptr_t, Match> classes;
+        std::map<uintptr_t, uint64_t> seen_now;
+        std::set<uintptr_t> assets;
+        size_t unfinished = 0, waiting = 0, looked = 0, considered = 0;
+    };
+    Cycle cyc_;
+    f1m::follow_slice::Scheduler slice_;
+    size_t cycle_looked_ = 0, cycle_considered_ = 0;
     size_t resyncs_ = 0, resync_logged_ = 0;
     void log_state(const char *at, uintptr_t actor);
     void log_slots(int64_t now_ms);
