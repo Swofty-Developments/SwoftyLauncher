@@ -207,8 +207,17 @@ bool live_file_size(const std::string &rel, uint64_t *size)
 
 const char SNAPSHOT_ROOT[] = "2025_asset_groups/";
 constexpr DWORD SNAPSHOT_WAIT_MS = 30000;
-runtime::fs_snapshot::Snapshot snapshot;
-runtime::fs_snapshot::Sizes sizes(snapshot, live_file_size);
+struct SnapshotState {
+    runtime::fs_snapshot::Snapshot snapshot;
+    runtime::fs_snapshot::Sizes sizes;
+    SnapshotState() : sizes(snapshot, live_file_size) {}
+};
+
+SnapshotState &snapshot_state()
+{
+    static SnapshotState state;
+    return state;
+}
 HANDLE snapshot_done;
 DWORD snapshot_ms;
 
@@ -235,7 +244,7 @@ bool list_dir(const std::string &rel, std::vector<runtime::fs_snapshot::DirEntry
 DWORD WINAPI snapshot_thread(LPVOID)
 {
     DWORD t0 = GetTickCount();
-    snapshot.scan(SNAPSHOT_ROOT, list_dir);
+    snapshot_state().snapshot.scan(SNAPSHOT_ROOT, list_dir);
     snapshot_ms = GetTickCount() - t0;
     SetEvent(snapshot_done);
     return 0;
@@ -251,20 +260,23 @@ void snapshot_start()
 
 void snapshot_await()
 {
-    if (!snapshot_done || snapshot.ready())
+    if (!snapshot_done || snapshot_state().snapshot.ready())
         return;
     DWORD t0 = GetTickCount();
     bool done = WaitForSingleObject(snapshot_done, SNAPSHOT_WAIT_MS) == WAIT_OBJECT_0;
     if (done)
         swofty::log("[assets] fs snapshot: %zu file(s) under %s listed in %lu ms with %zu directory call(s) on a worker "
                     "thread; the manifest parse waited %lu ms for it",
-                    snapshot.files(), SNAPSHOT_ROOT, (unsigned long)snapshot_ms, snapshot.lists(),
-                    (unsigned long)(GetTickCount() - t0));
+                    snapshot_state().snapshot.files(), SNAPSHOT_ROOT, (unsigned long)snapshot_ms,
+                    snapshot_state().snapshot.lists(), (unsigned long)(GetTickCount() - t0));
     else
         swofty::log("[assets] fs snapshot: not ready after %lu ms; the parse asks the file system directly", SNAPSHOT_WAIT_MS);
 }
 
-bool file_size(const std::string &rel, uint64_t *size, bool live_on_miss = true) { return sizes.size(rel, size, live_on_miss); }
+bool file_size(const std::string &rel, uint64_t *size, bool live_on_miss = true)
+{
+    return snapshot_state().sizes.size(rel, size, live_on_miss);
+}
 
 bool file_size_routed(const std::string &rel, uint64_t *size)
 {
@@ -732,8 +744,8 @@ void add_auto(const Manifest &mf, std::vector<Entry> &entries)
         std::wstring dir = game_root + wide(rel);
         std::replace(dir.begin(), dir.end(), L'/', L'\\');
         std::vector<std::string> files;
-        if (snapshot.ready())
-            files = snapshot.under(rel, ".erp", 8);
+        if (snapshot_state().snapshot.ready())
+            files = snapshot_state().snapshot.under(rel, ".erp", 8);
         else
             scan_dir(dir, rel, files, 0);
         size_t added = 0;
@@ -1395,7 +1407,7 @@ void apply(uint8_t *m, const char *when, const runtime::Overlay *ov)
         }
     swofty::log("[assets] fs snapshot: %zu size(s) answered from the listing, %zu live file system call(s) on the manifest "
                 "parse",
-                sizes.from_snapshot(), sizes.live_calls());
+                snapshot_state().sizes.from_snapshot(), snapshot_state().sizes.live_calls());
     swofty::log("[assets] registered %zu group(s), skipped %zu; manifest now %llu group(s), %u ERP reference(s), %llu "
                 "name(s)",
                 done, skipped, (unsigned long long)mf.groups.count(), mf.array_count(M_ERPS),
