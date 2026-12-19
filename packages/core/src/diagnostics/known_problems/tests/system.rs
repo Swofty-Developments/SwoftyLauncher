@@ -64,7 +64,7 @@ fn a_startup_abort_with_no_documents_folder_is_named_in_both_frame_forms() {
         let d = diagnose(&e).expect("a diagnosis");
         assert_eq!(d.id, "no_documents_folder");
         assert!(d.what.contains("couldn't find Windows' Documents folder"));
-        assert_eq!(d.steps.len(), 2);
+        assert_eq!(d.steps.len(), 3);
     }
 }
 

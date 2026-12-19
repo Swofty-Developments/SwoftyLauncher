@@ -113,9 +113,11 @@ fn no_documents() -> Diagnosis {
                while starting."
             .to_owned(),
         steps: vec![
-            "In File Explorer, right-click Documents, choose Properties, open the Location tab, click Restore Default, then OK. Restart Windows and press Play."
+            "Open your user folder (type %USERPROFILE% in File Explorer's address bar) and recreate the folder Documents points to, usually OneDrive\\Documents, if OneDrive was removed or unlinked and took it away."
                 .to_owned(),
-            "If Documents is on a drive that's no longer connected, reconnect that drive or restore the default location the same way."
+            "Or restore the default: right-click Documents, choose Properties, open the Location tab, click Restore Default, then OK. If Documents is on a drive that's no longer connected, reconnect that drive instead."
+                .to_owned(),
+            "Restart Windows and press Play. F1 25 makes its graphics settings again at their defaults; your saves are in Steam and aren't affected."
                 .to_owned(),
         ],
     }
