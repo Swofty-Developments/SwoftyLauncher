@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::super::addons::{Store, startup_intro};
 use super::records::{CAREER_LOOKS, Dropped};
 use crate::Result;
 
@@ -159,6 +160,10 @@ impl OnAddon {
 
 /// Where a build finds the addons on.
 pub trait Source {
+    fn startup_intro(&self) -> bool {
+        true
+    }
+
     /// The addons on, installed and whole, in load order; and each one left out.
     fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>);
 
@@ -233,6 +238,10 @@ impl<'a> Bridged<'a> {
 }
 
 impl Source for Bridged<'_> {
+    fn startup_intro(&self) -> bool {
+        self.source.startup_intro()
+    }
+
     fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
         let (mut on, dropped) = self.source.on();
         let mut held = Vec::new();
@@ -426,6 +435,10 @@ impl Folder {
 }
 
 impl Source for Folder {
+    fn startup_intro(&self) -> bool {
+        startup_intro(&Store::at(self.dir.clone()))
+    }
+
     fn on(&self) -> (Vec<OnAddon>, Vec<Dropped>) {
         let mut on = Vec::new();
         let mut left = Vec::new();

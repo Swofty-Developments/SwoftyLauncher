@@ -471,7 +471,8 @@ pub fn build(
         serde_json::to_string(&strings).unwrap_or_default()
     );
     let standins = source.standins(&std_lib.schemas);
-    let extra = format!("{extra}\nstandins {standins:?}");
+    let startup_intro = source.startup_intro();
+    let extra = format!("{extra}\nstandins {standins:?}\nstartup_intro {startup_intro}");
     let bridge = source.bridge();
     let extra = match &bridge {
         Some(url) => format!("{extra}\nbridge {url}"),
@@ -554,6 +555,7 @@ pub fn build(
     ));
 
     let mut resolved = records::resolve(&on, &std_lib.schemas, &picks);
+    resolved.skip_core_intro = !startup_intro;
     built.warnings.append(&mut resolved.warnings);
     built
         .problems

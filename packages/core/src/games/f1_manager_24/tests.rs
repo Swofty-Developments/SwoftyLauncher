@@ -1026,13 +1026,12 @@ fn tidy_leaves_the_files_while_another_launcher_process_starts_the_game() {
 }
 
 #[test]
-fn the_cores_startup_intro_is_placed_with_no_addon_on_whatever_an_old_setting_says() {
+fn the_cores_startup_intro_is_placed_by_default_with_no_addons() {
     let t = Tree::new("core-alone");
     let data = t.0.join("data");
     let game = game(&t);
     let stock = snapshot(&game);
     let store = addons::Store::new(&data);
-    addons::set_option(&store, swofty_addon::CORE_ID, "startup_intro", false.into()).unwrap();
     assert!(store.on().is_empty());
     let mods = applied::mods_dir(&game);
     let dry = play::dry_run(&data, &game, Default::default()).unwrap();
@@ -1048,29 +1047,51 @@ fn the_cores_startup_intro_is_placed_with_no_addon_on_whatever_an_old_setting_sa
     assert!(!placed.files.is_empty() && placed.files.iter().all(|f| mods.join(&f.name).is_file()));
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
 
+    use crate::games::Addons;
+    SHELF
+        .set_core_option(&data, "startup_intro", false.into())
+        .unwrap();
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(!lines.iter().any(|l| l.contains("Swofty startup intro")));
+    let updated = applied::Applied::read(&store).unwrap();
+    assert_ne!(placed.inputs, updated.inputs);
+    let pak = updated.files.iter().find(|f| f.name.ends_with(".pak")).unwrap();
+    let file = std::fs::File::open(mods.join(&pak.name)).unwrap();
+    let reader = swofty_formats::unreal::pak::PakReader::new(file, None).unwrap();
+    assert!(
+        !reader
+            .entries()
+            .iter()
+            .any(|e| e.path.starts_with("F1Manager24/Content/Movies/Title/"))
+    );
+    drop(reader);
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+
     applied::restore(&store, "i").unwrap();
     assert!(applied::Applied::read(&store).unwrap().files.is_empty());
     assert_eq!(snapshot(&game), stock);
 }
 
 #[test]
-fn the_core_has_no_options_and_refuses_to_set_one() {
+fn the_core_exposes_and_validates_the_startup_intro_toggle() {
     use crate::games::Addons;
     let t = Tree::new("core-options");
     let data = t.0.join("data");
-    addons::set_option(
-        &addons::Store::new(&data),
-        swofty_addon::CORE_ID,
-        "startup_intro",
-        false.into(),
-    )
-    .unwrap();
-    assert!(SHELF.core_options(&data).is_empty());
-    let e = SHELF
-        .set_core_option(&data, "startup_intro", true.into())
-        .unwrap_err()
-        .to_string();
-    assert!(e.contains("no option startup_intro"), "{e}");
+    let options = SHELF.core_options(&data);
+    let intro = options.iter().find(|o| o.id == "startup_intro").unwrap();
+    assert!(!intro.hidden);
+    assert_eq!(intro.value, true);
+    assert_eq!(intro.default, true);
+    SHELF
+        .set_core_option(&data, "startup_intro", false.into())
+        .unwrap();
+    assert!(
+        SHELF
+            .set_core_option(&data, "startup_intro", "yes".into())
+            .is_err()
+    );
+    assert!(SHELF.set_core_option(&data, "unknown", true.into()).is_err());
+    assert_eq!(SHELF.core_options(&data)[0].value, false);
 }
 
 #[test]
