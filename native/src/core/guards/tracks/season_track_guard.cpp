@@ -52,8 +52,7 @@ void zero_event_track(SwoftyContext *c)
     uint8_t stored = 0;
     if (!swofty::mem::object_like(c->rax) || !swofty::mem::read(c->rax + st::EVENTS_BEGIN, begin) ||
         !swofty::mem::read(c->rax + st::EVENTS_END, end) || !st::event_slot(begin, end, c->rbp, slot) ||
-        !swofty::mem::read(slot, event) || !swofty::mem::read(event + st::EVENT_TRACK, stored) ||
-        !st::owns_track(stored, c->r8))
+        !swofty::mem::read(slot, event) || !swofty::mem::read(event + st::EVENT_TRACK, stored) || !st::owns_track(stored, c->r8))
         return;
     *reinterpret_cast<uint8_t *>(event + st::EVENT_TRACK) = 0;
 }
