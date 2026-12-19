@@ -612,6 +612,7 @@ struct FakeHost {
     shows_after: std::time::Duration,
     launching: bool,
     launched: Option<std::time::Instant>,
+    heroic_open: bool,
 }
 
 impl play::Host for FakeHost {
@@ -624,6 +625,10 @@ impl play::Host for FakeHost {
 
     fn launching(&mut self) -> bool {
         self.launching
+    }
+
+    fn heroic_open(&mut self) -> bool {
+        self.heroic_open
     }
 
     fn bring_up(
@@ -2792,6 +2797,104 @@ fn a_heroic_start_opens_the_heroic_uri_with_the_dx12_argument_on_linux() {
             "open heroic://launch?appName=abc123&runner=legendary{dx}"
         )]
     );
+}
+
+#[test]
+fn a_heroic_start_with_native_on_has_heroic_give_wine_the_version_override() {
+    let t = Tree::new("heroic-native");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let dist = dist(&t);
+    addons::Store::new(&data)
+        .install_folder(
+            &native_addon(&t, "src/mp", "swofty.mp", serde_json::json!(["race.control"])),
+            None,
+        )
+        .unwrap();
+    // SAFETY: the tests that set these variables hold the tree lock.
+    unsafe {
+        std::env::set_var(native::ENV, &dist);
+        std::env::set_var("SWOFTY_TEST_ANY_BUILD", "1");
+    }
+    let theirs = serde_json::json!({
+        "abc123": {
+            "winePrefix": "/home/p/Games/Heroic/Prefixes/F1M",
+            "enviromentOptions": [{ "key": "WINEDLLOVERRIDES", "value": "dxgi=n" }],
+        },
+        "version": "v0",
+        "explicit": true,
+    });
+    let settings = t.file(
+        "heroic/GamesConfig/abc123.json",
+        serde_json::to_vec_pretty(&theirs).unwrap().as_slice(),
+    );
+    let app = crate::games::heroic::HeroicApp {
+        app_name: "abc123".into(),
+        dir: game.clone(),
+        config_root: Some(t.0.join("heroic")),
+    };
+    let route = play::Route::Heroic(app);
+    let host = |open| FakeHost {
+        starts: vec![play::Running {
+            pid: 9,
+            inner: true,
+            started: None,
+        }],
+        heroic_open: open,
+        ..FakeHost::default()
+    };
+    let mut ours = theirs.clone();
+    ours["abc123"]["enviromentOptions"] =
+        serde_json::json!([{ "key": "WINEDLLOVERRIDES", "value": "dxgi=n;version=n,b" }]);
+    let read = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&settings).unwrap()).unwrap();
+    let set = "native: set WINEDLLOVERRIDES=dxgi=n;version=n,b in Heroic's settings for F1 Manager 2024";
+
+    let mut open = host(true);
+    let mut notes = Vec::new();
+    let err = play::start_with(&data, &game, &route, true, &mut open, &mut |n| {
+        notes.push(format!("{n:?}"))
+    })
+    .unwrap_err();
+    assert!(err.to_string().starts_with(play::HEROIC_OPEN), "{err}");
+    assert!(
+        open.asked.is_empty(),
+        "an open Heroic would start the game without the change"
+    );
+    assert_eq!(read(), ours);
+    assert!(notes.iter().any(|n| n.contains(set)), "{notes:?}");
+
+    std::fs::write(&settings, serde_json::to_vec_pretty(&theirs).unwrap()).unwrap();
+    let mut closed = host(false);
+    let mut notes = Vec::new();
+    let started = play::start_with(&data, &game, &route, true, &mut closed, &mut |n| {
+        notes.push(format!("{n:?}"))
+    })
+    .unwrap();
+    assert_eq!(closed.asked.len(), 1);
+    assert!(closed.asked[0].starts_with("open heroic://launch?appName=abc123"));
+    assert_eq!(read(), ours, "Heroic, started by the link, reads the change");
+    assert!(notes.iter().any(|n| n.contains(set)), "{notes:?}");
+    started.finish();
+
+    let written = std::fs::read(&settings).unwrap();
+    let mut notes = Vec::new();
+    let started = play::start_with(&data, &game, &route, true, &mut host(true), &mut |n| {
+        notes.push(format!("{n:?}"))
+    })
+    .unwrap();
+    unsafe { std::env::remove_var(native::ENV) };
+    assert_eq!(
+        std::fs::read(&settings).unwrap(),
+        written,
+        "settings that have it stay as they are"
+    );
+    assert!(
+        notes.iter().any(|n| n.contains(
+            "native: Heroic's settings for F1 Manager 2024 already have WINEDLLOVERRIDES with version=n,b"
+        )),
+        "{notes:?}"
+    );
+    started.finish();
 }
 
 #[cfg(target_os = "linux")]
