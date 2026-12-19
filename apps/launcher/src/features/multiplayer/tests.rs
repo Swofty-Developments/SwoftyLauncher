@@ -2808,9 +2808,17 @@ mod career_sets {
         assert_eq!(Owns::read(&data, &dir), Owns::Yes);
         std::fs::remove_file(&game_file).unwrap();
         say(&data_file, r#"{"f1_2026": true}"#, 10);
-        assert_eq!(Owns::read(&data, &dir), Owns::Yes, "a game folder the game can't write has only the data copy");
+        assert_eq!(
+            Owns::read(&data, &dir),
+            Owns::Yes,
+            "a game folder the game can't write has only the data copy"
+        );
         say(&game_file, r#"{"f1_2026": false}"#, 100);
-        assert_eq!(Owns::read(&data, &dir), Owns::Yes, "a stale game folder file never hides a newer data one");
+        assert_eq!(
+            Owns::read(&data, &dir),
+            Owns::Yes,
+            "a stale game folder file never hides a newer data one"
+        );
         say(&game_file, r#"{"f1_2026": false}"#, 1);
         assert_eq!(Owns::read(&data, &dir), Owns::No, "a newer game folder file wins");
         std::fs::remove_dir_all(&root).ok();

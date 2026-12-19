@@ -2378,7 +2378,10 @@ fn bundles_the_entitlements_from_the_game_folder_and_the_data_folder() {
     let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261028-120000");
     let zip = bundle.zip().unwrap();
     assert_eq!(entry(&zip, "game/entitlements.json"), "{\"f1_2026\": false}\n");
-    assert_eq!(entry(&zip, "game/state/entitlements.json"), "{\"f1_2026\": true}\n");
+    assert_eq!(
+        entry(&zip, "game/state/entitlements.json"),
+        "{\"f1_2026\": true}\n"
+    );
 }
 
 #[test]

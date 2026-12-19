@@ -88,13 +88,13 @@ inline std::string json(int state)
 
 inline const char *word(int state) { return state == OWNED ? "owned" : state == NOT_OWNED ? "not owned" : "unknown"; }
 
-
 enum class Where { NONE, GAME, STATE };
 
 // swofty\entitlements.json in the game folder is the file the launcher and the rest of the core read. A game folder
 // the game can't write (an EA app copy under Program Files) refuses it, so the answer goes to the state folder (the
 // launcher's data folder, state_root) instead. Both readers take the newer of the two files (prefer_second).
-template <class Write> Where write_answer(const std::string &body, const std::wstring &game, const std::wstring &state, Write &&write)
+template <class Write>
+Where write_answer(const std::string &body, const std::wstring &game, const std::wstring &state, Write &&write)
 {
     if (body.empty())
         return Where::NONE;

@@ -103,8 +103,10 @@ int main()
         CHECK(ent::write_answer(body, L"game\\", L"state\\", refuse_game) == ent::Where::STATE);
         CHECK(tried.size() == 2 && tried[0] == L"game\\" && tried[1] == L"state\\");
         tried.clear();
-        CHECK(ent::write_answer(body, L"game\\", L"state\\", [&](const std::wstring &r) { tried.push_back(r); return true; }) ==
-              ent::Where::GAME);
+        CHECK(ent::write_answer(body, L"game\\", L"state\\", [&](const std::wstring &r) {
+                  tried.push_back(r);
+                  return true;
+              }) == ent::Where::GAME);
         CHECK(tried.size() == 1);
         CHECK(ent::write_answer(body, L"game\\", L"", [](const std::wstring &) { return false; }) == ent::Where::NONE);
         CHECK(ent::write_answer(body, L"", L"state\\", [](const std::wstring &) { return true; }) == ent::Where::STATE);
