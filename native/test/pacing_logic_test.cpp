@@ -256,11 +256,13 @@ static void display_lines()
     CHECK(pc::display_line(w, c).find("driven by") == std::string::npos);
     w.output.known = true, w.output.owner = 1, w.output.owner_name = "AMD Radeon(TM) Graphics", w.output.render = 0,
     w.output.render_name = "AMD Radeon RX 6800";
-    CHECK(contains(pc::display_line(w, c), "; the display is driven by gpu 1 (AMD Radeon(TM) Graphics), the game's own gpu; swapchain"));
-    w.output.cross = true;
     CHECK(contains(pc::display_line(w, c),
-                   "; the display is driven by gpu 1 (AMD Radeon(TM) Graphics) but the game renders on gpu 0 (AMD Radeon RX 6800), "
-                   "so every present is copied across adapters; swapchain 2560x1440"));
+                   "; the display is driven by gpu 1 (AMD Radeon(TM) Graphics), the game's own gpu; swapchain"));
+    w.output.cross = true;
+    CHECK(
+        contains(pc::display_line(w, c),
+                 "; the display is driven by gpu 1 (AMD Radeon(TM) Graphics) but the game renders on gpu 0 (AMD Radeon RX 6800), "
+                 "so every present is copied across adapters; swapchain 2560x1440"));
     w.output = pc::Output();
     w.covers = false;
     c.windowed = false, c.flags = 0, c.effect = 0;
