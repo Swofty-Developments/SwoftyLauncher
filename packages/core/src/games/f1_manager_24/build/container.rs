@@ -21,9 +21,22 @@ pub struct Package {
     pub store: Option<StoreEntry>,
 }
 
+/// A container of its own beside the generated one, such as a season's car data assets: its name without extension and
+/// the packages it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Set {
+    pub name: String,
+    pub packages: Vec<Package>,
+}
+
 /// Writes `packages` and the companion `pak` into `dir` as the generated set; gives the files written.
 pub fn write(dir: &Path, packages: &[Package], pak: &PakWriter) -> Result<Vec<PathBuf>> {
-    let mut writer = ContainerWriter::new(GENERATED);
+    write_named(dir, GENERATED, packages, pak)
+}
+
+/// Writes `packages` and the companion `pak` into `dir` as the set `name`; gives the files written.
+pub fn write_named(dir: &Path, name: &str, packages: &[Package], pak: &PakWriter) -> Result<Vec<PathBuf>> {
+    let mut writer = ContainerWriter::new(name);
     for p in packages {
         match &p.store {
             Some(store) => writer.add_package(&p.path, p.data.clone(), store.clone())?,
