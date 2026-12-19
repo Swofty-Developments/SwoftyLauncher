@@ -52,10 +52,22 @@ pub struct Registry {
     /// career a player loads; none when no addon has such a set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<String>,
+    /// The pak sets an addon mounts for one career type only, which the in-game core compares to tell whether a
+    /// loaded career needs a set other than the mounted ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub look_sets: Vec<LookSet>,
     /// The own ids the game reads without a track built for them (an installed addon's track while it is off, or a
     /// track a save races that no installed addon has), which the in-game core names when the next race is at one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub off_tracks: Vec<OffTrack>,
+}
+
+/// A pak set mounted only for the career type `career` of `addon`, a bare key or the full career type id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LookSet {
+    pub addon: String,
+    pub set: String,
+    pub career: String,
 }
 
 /// An own id with no level on: see [`super::apply::StandIn`].
@@ -207,6 +219,7 @@ impl Registry {
             home: None,
             careers: Vec::new(),
             look: None,
+            look_sets: Vec::new(),
             off_tracks: Vec::new(),
         }
     }

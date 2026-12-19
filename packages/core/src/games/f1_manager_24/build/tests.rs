@@ -3081,6 +3081,17 @@ fn a_pak_set_scoped_to_a_career_is_mounted_only_for_the_newest_careers_look() {
         Some("a.more-action/season-2026"),
         "the registry names the look for the in-game core to compare with a loaded career"
     );
+    let mut scoped: Vec<_> = registry
+        .look_sets
+        .iter()
+        .map(|l| (l.set.as_str(), l.career.as_str()))
+        .collect();
+    scoped.sort();
+    assert_eq!(
+        scoped,
+        [("RT", "season-2025"), ("SS", "season-2026")],
+        "and lists the sets that only one career type mounts"
+    );
     assert_eq!(mounted(&run_looking(&t, "other.addon/season-2025")), ["RS"]);
     assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
 }

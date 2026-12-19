@@ -14,6 +14,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let bridge = null;
     let looks = [];
     let mountedLook = null;
+    let lookSets = [];
     let nativeApi = null;
     let current = { type: STOCK, pending: false };
     let stringRecs = [];
@@ -25,6 +26,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         bridge = registry && registry.bridge && typeof registry.bridge.career === "string" ? registry.bridge.career.replace(/\/+$/, "") : null;
         const lr = registry && registry.records && registry.records["car.look"];
         looks = Array.isArray(lr) ? lr : [];
+        lookSets = registry && Array.isArray(registry.look_sets) ? registry.look_sets : [];
         mountedLook = registry && typeof registry.look === "string" && registry.look ? registry.look : null;
         const sr = registry && registry.records && registry.records.string;
         stringRecs = Array.isArray(sr) ? sr : [];
@@ -324,11 +326,18 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const LOAD_QUIET_MS = 15000;
     const LOOK_TITLE = "Season cars";
 
+    function scopedSets(id) {
+        return lookSets.filter((l) => l.career === id || l.addon + "/" + l.career === id).map((l) => l.addon + "/" + l.set).sort().join(",");
+    }
+
     function lookMismatch(type) {
-        if (mountedLook === null || !type || type.id === mountedLook)
+        if (mountedLook === null || !lookSets.length || !type)
             return null;
-        const mounted = find(mountedLook);
-        return "This career uses the " + type.name + " cars, but the " + (mounted ? mounted.name : mountedLook) + " cars were loaded when you pressed Play. Save, close the game and press Play again to load them.";
+        const mounted = scopedSets(mountedLook);
+        if (scopedSets(type.id) === mounted)
+            return null;
+        const was = mounted ? find(mountedLook) : STOCK;
+        return "This career uses the " + type.name + " cars, but the " + (was ? was.name : mountedLook) + " cars were loaded when you pressed Play. Save, close the game and press Play again to load them.";
     }
 
     const STUCK_TITLE = "Season cars";

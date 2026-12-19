@@ -660,6 +660,18 @@ pub fn build(
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
         look: built.look.clone(),
+        look_sets: on
+            .iter()
+            .flat_map(|a| {
+                a.paks.iter().filter_map(|p| {
+                    Some(registry::LookSet {
+                        addon: a.id.clone(),
+                        set: p.set.clone(),
+                        career: p.when.get(addons::CAREER)?.clone(),
+                    })
+                })
+            })
+            .collect(),
         off_tracks: standins
             .iter()
             .map(|s| registry::OffTrack {
