@@ -42,7 +42,9 @@ define(["require", "exports", "./log"], function (require, exports, log) {
                 if (!list.includes(entry))
                     continue;
                 try {
-                    entry.callback(payload);
+                    const result = entry.callback(payload);
+                    if (result && typeof result.then === "function")
+                        Promise.resolve(result).catch((e) => log.scoped(entry.owner).error("listener for " + name + " failed", e));
                 }
                 catch (e) {
                     log.scoped(entry.owner).error("listener for " + name + " failed", e);
