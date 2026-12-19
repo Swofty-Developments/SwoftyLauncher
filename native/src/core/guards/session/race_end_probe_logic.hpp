@@ -138,10 +138,7 @@ public:
         return due(now_ms);
     }
 
-    bool due(uint64_t now_ms) const
-    {
-        return first_finished_ms_ && !dumped_ && now_ms - first_finished_ms_ >= DUMP_AFTER_MS;
-    }
+    bool due(uint64_t now_ms) const { return first_finished_ms_ && !dumped_ && now_ms - first_finished_ms_ >= DUMP_AFTER_MS; }
 
     void dumped() { dumped_ = true; }
     bool dumped_already() const { return dumped_; }

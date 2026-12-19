@@ -109,9 +109,8 @@ void note_change(uint8_t *row, double time, float laps, void *caller)
         return;
     std::string stack = stack_of(caller);
     swofty::log("[race-end] vehicle %u is given status %u (reason %u) from status %u, time %.3f s, progress %.2f, called from %s",
-                (unsigned)bytes[re::OFF_ID], (unsigned)bytes[re::OFF_REQUEST_STATUS],
-                (unsigned)bytes[re::OFF_REQUEST_REASON], (unsigned)bytes[re::OFF_STATUS], time, (double)laps,
-                stack.c_str());
+                (unsigned)bytes[re::OFF_ID], (unsigned)bytes[re::OFF_REQUEST_STATUS], (unsigned)bytes[re::OFF_REQUEST_REASON],
+                (unsigned)bytes[re::OFF_STATUS], time, (double)laps, stack.c_str());
 }
 
 void change_status(uint8_t *row, double time, float laps, uint8_t flag, uint32_t extra_a, uint32_t extra_b)
@@ -198,7 +197,8 @@ guards::SiteGuard guard{guards::CoreSetId::race_end_probe,
                             .needs = {CHANGE_STATUS, COMPARE},
                             .mixins = {{CHANGE_STATUS, SWOFTY_MIXIN_WRAP, 100, (void *)&change_status, (void **)&orig_change},
                                        {COMPARE, SWOFTY_MIXIN_WRAP, 100, (void *)&compare, (void **)&orig_compare}},
-                            .armed = "a car's finish is logged with its callers, and the sort at the flag with each car's status, progress, race time and penalty",
+                            .armed = "a car's finish is logged with its callers, and the sort at the flag with each car's "
+                                     "status, progress, race time and penalty",
                         }};
 
 }
