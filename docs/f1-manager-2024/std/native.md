@@ -59,7 +59,12 @@ With no addon asking, Play takes them out again, and so does [**Remove addon fil
 the game's exe (e1bee7f15ce2) is not a build Swofty Std native knows (Steam 1.11.0, Epic 1.10.0, Epic 1.11.0); every native capability will be unavailable: build
 native on Epic 1.10.0: race.read will answer unavailable, its rows aren't all found on this build yet
 ```
-- **Linux.** For a copy Steam installed, Proton loads its own `version.dll` unless told otherwise. Play first sets the game's Steam launch option `WINEDLLOVERRIDES="version=n,b" %command%`. Steam restarts once if it is running. A copy Heroic starts gets no launch option from Play.
+- **Linux.** Proton and Wine load their own `version.dll` unless told otherwise. For a copy Steam installed, Play first sets the game's Steam launch option `WINEDLLOVERRIDES="version=n,b" %command%`. Steam restarts once if it is running. For a copy Heroic starts, Play adds `version=n,b` to the `WINEDLLOVERRIDES` environment variable in Heroic's settings for the game, `GamesConfig/<app name>.json` in `~/.config/heroic` or, for its Flatpak, `~/.var/app/com.heroicgameslauncher.hgl/config/heroic`. A value already there stays (`dxgi=n` becomes `dxgi=n;version=n,b`), and so does every other setting. Heroic reads a game's settings once and keeps them until it closes, so a change made while Heroic is open stops that start: `Heroic is open and keeps the game settings it read until it closes: quit Heroic, from its tray icon too, then press Play again`. A settings file the launcher can't read stays as it is, with a warning, and the game starts without the native layer.
+
+```text
+native: set WINEDLLOVERRIDES=version=n,b in Heroic's settings for F1 Manager 2024 (…/heroic/GamesConfig/<app name>.json), so Wine loads version.dll from the game folder
+native: Heroic's settings for F1 Manager 2024 already have WINEDLLOVERRIDES with version=n,b (…/heroic/GamesConfig/<app name>.json)
+```
 - **Another mod's `version.dll`.** The launcher never replaces it: `warning: native capabilities are off: … in the game's exe folder belongs to another mod, and the launcher never replaces another mod's files`.
 - **The community multiplayer mod.** While it is installed, every capability is unavailable.
 
@@ -81,7 +86,7 @@ Three switches keep a start safe when the game crashes with the native files on.
 
 Steam 1.11.0 and Epic 1.11.0 have every capability, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
 
-<!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, the foreign version.dll line), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
+<!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, heroic_override, the foreign version.dll line), games/heroic.rs (with_override, set_override; Heroic's src/backend/game_config.ts for the settings file and its in-memory copy), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
 
 ## A copy of the exe with another hash
 
