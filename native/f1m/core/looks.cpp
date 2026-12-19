@@ -1119,7 +1119,8 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_object_ = 0;
     relay_cleared_ = 0;
     relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
-        states_logged_ = resyncs_ = resync_logged_ = dropped_ = reloaded_ = reload_failed_ = wheels_logged_ = liveries_ = liveries_logged_ = parts_ = parts_logged_ = 0;
+        states_logged_ = resyncs_ = resync_logged_ = dropped_ = reloaded_ = reload_failed_ = wheels_logged_ = liveries_ =
+            liveries_logged_ = parts_ = parts_logged_ = 0;
     wheel_watch_.clear();
     livery_watch_.clear();
     livery_materials_.clear();
@@ -1919,7 +1920,8 @@ void Looks::drop_stock()
     follow_values_ = 0;
     dropped_++;
     if (dropped_ <= looks::SETUP_LOG_MAX)
-        note("dropstock: " + std::to_string(put) + " redirected map value(s) given their stock paths back and the stock data "
+        note("dropstock: " + std::to_string(put) +
+             " redirected map value(s) given their stock paths back and the stock data "
              "assets forgotten before this car's setup, as if the game had loaded them again");
 }
 
