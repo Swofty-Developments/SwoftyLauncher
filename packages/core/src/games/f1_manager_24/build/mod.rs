@@ -659,6 +659,7 @@ pub fn build(
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
+        look: built.look.clone(),
         off_tracks: standins
             .iter()
             .map(|s| registry::OffTrack {

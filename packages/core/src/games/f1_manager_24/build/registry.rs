@@ -48,6 +48,10 @@ pub struct Registry {
     /// The career types of the addons on, for the New Career picker; the stock career is not listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub careers: Vec<super::careers::Career>,
+    /// The career type the build mounted its career-scoped pak sets for, which the in-game core compares with the
+    /// career a player loads; none when no addon has such a set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<String>,
     /// The own ids the game reads without a track built for them (an installed addon's track while it is off, or a
     /// track a save races that no installed addon has), which the in-game core names when the next race is at one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -202,6 +206,7 @@ impl Registry {
             bridge: None,
             home: None,
             careers: Vec::new(),
+            look: None,
             off_tracks: Vec::new(),
         }
     }

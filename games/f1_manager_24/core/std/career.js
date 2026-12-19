@@ -13,6 +13,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let types = [];
     let bridge = null;
     let looks = [];
+    let mountedLook = null;
     let nativeApi = null;
     let current = { type: STOCK, pending: false };
     let stringRecs = [];
@@ -24,6 +25,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         bridge = registry && registry.bridge && typeof registry.bridge.career === "string" ? registry.bridge.career.replace(/\/+$/, "") : null;
         const lr = registry && registry.records && registry.records["car.look"];
         looks = Array.isArray(lr) ? lr : [];
+        mountedLook = registry && typeof registry.look === "string" && registry.look ? registry.look : null;
         const sr = registry && registry.records && registry.records.string;
         stringRecs = Array.isArray(sr) ? sr : [];
         const ir = registry && registry.records && registry.records.image;
@@ -320,6 +322,15 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const MENU_WAIT_MS = 20000;
     const LOAD_WAIT_MS = 5000;
     const LOAD_QUIET_MS = 15000;
+    const LOOK_TITLE = "Season cars";
+
+    function lookMismatch(type) {
+        if (mountedLook === null || !type || type.id === mountedLook)
+            return null;
+        const mounted = find(mountedLook);
+        return "This career uses the " + type.name + " cars, but the " + (mounted ? mounted.name : mountedLook) + " cars were loaded when you pressed Play. Save, close the game and press Play again to load them.";
+    }
+
     const STUCK_TITLE = "Season cars";
     const STUCK_MESSAGE = "Season cars couldn't be switched back. Restart the game to play a stock career.";
     const DIFFICULTY = { veryeasy: 0, easy: 1, medium: 2, hard: 3, veryhard: 4 };
@@ -1074,7 +1085,14 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                         ui.blocked(STUCK_TITLE, STUCK_MESSAGE);
                     throw new Error(STUCK_MESSAGE);
                 }
-                sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
+                const go = () => sendRaw(M, named === null ? "ContinueGame" : "LoadGame", named === null ? undefined : named);
+                const wrong = lookMismatch(current.type);
+                if (wrong)
+                    log.core.warn("career: " + current.type.id + " loads with the cars of " + mountedLook + ", which Play mounted");
+                if (wrong && show && ui && ui.blocked)
+                    ui.blocked(LOOK_TITLE, wrong, go);
+                else
+                    go();
             }).catch((e) => {
                 quiet.release("career load");
                 throw e;
@@ -1148,6 +1166,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.teamShort = teamShort;
     exports.teamLogo = teamLogo;
     exports.blocksStock = blocksStock;
+    exports.lookMismatch = lookMismatch;
+    exports.LOOK_TITLE = LOOK_TITLE;
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;
     exports.lookup = lookup;

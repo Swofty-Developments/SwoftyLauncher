@@ -49,3 +49,30 @@ test("the stock career gets no look set", async () => {
     assert.strictEqual(await t.career.applyLooks(t.career.find("stock")), false);
     assert.strictEqual(t.calls.length, 0);
 });
+
+function loadMounted(mounted) {
+    const t = load();
+    t.career.setup({ look: mounted, bridge: { career: "http://127.0.0.1:1/career" }, careers: [{ id: "a/2023", addon: "a", key: "2023", name: "2023 season", year: 2023 }, { id: "a/2025", addon: "a", key: "2025", name: "2025 season", year: 2025 }], records: { "car.look": [] } }, { emit() {} });
+    return t.career;
+}
+
+test("a career whose look is not the one Play mounted names both seasons", () => {
+    const career = loadMounted("a/2025");
+    const text = career.lookMismatch(career.find("a/2023"));
+    assert.ok(text.includes("2023 season cars") && text.includes("2025 season cars were loaded when you pressed Play"), text);
+    assert.ok(text.includes("press Play again"), text);
+});
+
+test("the stock career against a mounted season look is a mismatch, a season against a stock look too", () => {
+    assert.ok(loadMounted("a/2025").lookMismatch(loadMounted("a/2025").find("stock")).includes("F1 Manager 2024 cars"));
+    const career = loadMounted("stock");
+    assert.ok(career.lookMismatch(career.find("a/2023")).includes("F1 Manager 2024 cars were loaded"));
+});
+
+test("the look Play mounted raises nothing, and nothing mounted means nothing to compare", () => {
+    const career = loadMounted("a/2023");
+    assert.strictEqual(career.lookMismatch(career.find("a/2023")), null);
+    assert.strictEqual(loadMounted("stock").lookMismatch(loadMounted("stock").find("stock")), null);
+    const none = loadMounted(undefined);
+    assert.strictEqual(none.lookMismatch(none.find("a/2023")), null);
+});
