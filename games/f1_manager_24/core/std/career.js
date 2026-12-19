@@ -419,11 +419,10 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     }
 
     function quitToMenu(M) {
-        if (!M.Nav || !M.Screens) {
-            sendRaw(M, "QuitGame");
-            return Promise.resolve();
-        }
-        return new Promise((resolve, reject) => {
+        const step = (what) => { log.core.info("quit to menu: " + what); };
+        if (!M.Nav || !M.Screens)
+            return dayDone(M, step).then(() => { sendRaw(M, "QuitGame"); });
+        return dayDone(M, step).then(() => new Promise((resolve, reject) => {
             quiet.hold("quit to menu");
             const timer = setTimeout(() => { M.Nav.onChange.remove(watch); quiet.release("quit to menu"); reject(new Error("the game did not return to the main menu")); }, MENU_WAIT_MS);
             const watch = (change) => {
@@ -436,6 +435,63 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             };
             M.Nav.onChange.add(watch);
             M.Engine.sendEvent("QuitGame");
+        }));
+    }
+
+    const DAY_END_QUIET_MS = 1000;
+    const DAY_END_CAP_MS = 60000;
+    const DAY_STATE_MS = 1000;
+
+    function hudAdvancing() {
+        return data.get(["MainHud"], "advancing", false) === true;
+    }
+
+    function nativeAdvancing() {
+        if (!nativeApi)
+            return Promise.resolve(false);
+        return Promise.race([
+            Promise.resolve().then(() => nativeApi.call("game", "state", null)).then(
+                (reply) => !!(reply && reply.status === "ok" && reply.result && reply.result.advancing === true), () => false),
+            new Promise((resolve) => setTimeout(() => resolve(false), DAY_STATE_MS)),
+        ]);
+    }
+
+    function advancingNow() {
+        return hudAdvancing() ? Promise.resolve(true) : nativeAdvancing();
+    }
+
+    // QuitGame while days advance tears the career down under the day the game is simulating on a pool thread, which
+    // holds the database: the AI manager's end of play reads the day off its owner thread (a null statement at
+    // +146d9d4) and the day's DayEnd pass then calls into AI objects the teardown freed (+235c3d9). Press Stop and
+    // let the day in progress end first, as the game's own Stop does.
+    function dayDone(M, step) {
+        const started = Date.now();
+        let stopped = false;
+        let clearSince = null;
+        const look = () => advancingNow().then((busy) => {
+            const now = Date.now();
+            if (!busy && !stopped)
+                return { ok: true, ms: now - started };
+            if (busy) {
+                clearSince = null;
+                if (!stopped) {
+                    stopped = true;
+                    step("days are advancing, pressing Stop and waiting for the day in progress to end (cap " + DAY_END_CAP_MS + " ms)");
+                    sendRaw(M, "AdvanceToNextEvent");
+                }
+            }
+            else if (clearSince === null)
+                clearSince = now;
+            if (clearSince !== null && now - clearSince >= DAY_END_QUIET_MS)
+                return { ok: true, ms: now - started };
+            if (now - started >= DAY_END_CAP_MS)
+                return { ok: false, ms: now - started };
+            return pause(QUIET_TICK_MS).then(look);
+        });
+        return look().then((r) => {
+            if (stopped)
+                step(r.ok ? "the day ended after " + r.ms + " ms" : "days still advance after " + r.ms + " ms, quitting anyway");
+            return r;
         });
     }
 
@@ -653,7 +709,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     }
 
     function hubPrint(slot) {
-        return JSON.stringify([savePrint(), slotPrint(slot), data.get(["Teams"], "playerTeamID", 0)]);
+        return JSON.stringify([savePrint(), slotPrint(slot), data.get(["Teams"], "playerTeamID", 0), hudAdvancing()]);
     }
 
     function stable(read, quietMs, capMs, idle) {
@@ -729,10 +785,26 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             step(r.ok ? "hub quiet after " + r.ms + " ms" : "hub never went quiet in " + r.ms + " ms, quitting anyway");
         }).catch((e) => {
             log.core.warn("career quit: the settle failed, quitting anyway", e);
+        }).then(() => quitAfterDay(M, step, QUIT_ROUNDS));
+    }
+
+    const QUIT_ROUNDS = 3;
+
+    function quitAfterDay(M, step, rounds) {
+        let capped = false;
+        return dayDone(M, step).then((r) => {
+            capped = !r.ok;
+        }, (e) => {
+            log.core.warn("career quit: the day check failed, quitting anyway", e);
         }).then(() => {
             step("sending QuitGame from a fresh timer in " + QUIT_DELAY_MS + " ms");
             return log.flush ? log.flush() : null;
         }).then(() => new Promise((resolve) => setTimeout(() => {
+            if (rounds > 1 && !capped && hudAdvancing()) {
+                step("days started advancing again before QuitGame went out");
+                resolve(quitAfterDay(M, step, rounds - 1));
+                return;
+            }
             releaseAtMenu(M, "career quit");
             try {
                 sendRaw(M, "QuitGame");

@@ -631,7 +631,7 @@ void Live::on_track_learn(uintptr_t rva)
     char at[32];
     std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(rva));
     log_("track.guard: the game read a missing entry's field at +" + std::string(at) +
-         " (a track with no data); a default entry stood in");
+         " (a row or map entry it did not find); an empty entry of this instruction's own stood in");
 }
 
 void Live::on_track_entry_miss(uint8_t track)

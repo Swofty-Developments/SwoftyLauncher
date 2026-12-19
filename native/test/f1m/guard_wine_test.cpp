@@ -18,6 +18,8 @@ uint32_t heap_pop_rsi(uint64_t *list);
 uint32_t heap_owner(uint64_t ptr);
 uint32_t sql_load(uint64_t *holder);
 uint32_t learn_load(uint64_t base);
+uint32_t learn_grow(uint64_t entry);
+uint32_t learn_bits(uint64_t entry);
 uint32_t heap_free_fast(uint64_t a, uint64_t ptr);
 uint32_t heap_free_slow(uint64_t a, uint64_t ptr);
 void heap_free_fast_site(void);
@@ -143,6 +145,20 @@ __asm__(".text\n"
         "  mov %rcx, %rdi\n"
         "  movzbl -1(%rdi), %eax\n"
         "  pop %rdi\n"
+        "  ret\n"
+        ".globl learn_grow\n"
+        "learn_grow:\n"
+        "  movslq 0x30(%rcx), %rax\n"
+        "  lea 1(%rax), %edx\n"
+        "  mov %edx, 0x30(%rcx)\n"
+        "  movl $0x23f8aa40, 0x28(%rcx)\n"
+        "  ret\n"
+        ".globl learn_bits\n"
+        "learn_bits:\n"
+        "  push %rsi\n"
+        "  mov %rcx, %rsi\n"
+        "  mov 0x28(%rsi), %eax\n"
+        "  pop %rsi\n"
         "  ret\n"
         ".globl sql_load\n"
         "sql_load:\n"
@@ -270,12 +286,21 @@ int main()
             reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + reinterpret_cast<const IMAGE_DOS_HEADER *>(base)->e_lfanew);
         f1m::guard::learn(base, nt->OptionalHeader.SizeOfImage, [](uintptr_t) { ++*lc; });
     }
-    got = 0;
-    check(faults_at(0x29, &got) == 0 && got == 0x5c && learned == 1,
-          "with learning on, a near-null read by the program's own code reads the stand-in and is reported once");
-    got = 0;
-    check(faults_at(0x29, &got) == 0 && got == 0x5c && learned == 1, "the same instruction is not reported again");
+    got = 0xff;
+    check(faults_at(0x29, &got) == 0 && got == 0 && learned == 1,
+          "with learning on, a near-null read by the program's own code reads an empty entry of its own and is reported "
+          "once");
+    got = 0xff;
+    check(faults_at(0x29, &got) == 0 && got == 0 && learned == 1, "the same instruction is not reported again");
     check(faults_at(0x7ff600000000ull, &got) == EXCEPTION_ACCESS_VIOLATION, "a real address is the game's own crash");
+    check(learn_grow(0) == 0 && learned == 2,
+          "an Add to the array of an entry the game did not find (the pit stop loader, +11a1cf88) grows an entry of its own");
+    check(learn_grow(0) == 1 && learned == 2, "that instruction keeps its entry and what it wrote to it");
+    check(learn_bits(0) == 0 && learned == 3,
+          "another instruction's missing entry (the part design effects map, +1f0b30b) is still empty, so its map has no "
+          "bits to walk");
+    check(f1m::guard::state().standin[0x28] == 0x5c && f1m::guard::state().standin[0x30] == 0,
+          "the circuit info stand-in is not written through either");
     int sql_caught = 0;
     static int *sc;
     sc = &sql_caught;

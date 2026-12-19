@@ -200,6 +200,34 @@ static void learn()
            "a fault that is not base + index * 8 + 4 is refused");
     expect(SWOFTY_F1M_GUARD_STANDIN_BYTES >= SWOFTY_F1M_LEARN_FAULT_MAX + 0x10,
            "the stand-in covers every offset the learn guard accepts");
+    const uint8_t map_bits[] = {0x44, 0x8b, 0x56, 0x28, 0x48, 0x8d, 0x7e, 0x10};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[6] = 0;
+    auto before = r;
+    expect(swofty_f1m_learn_match(&r, map_bits, sizeof map_bits, 0x28) == 6 && std::memcmp(&r, &before, sizeof r) == 0,
+           "mov r10d,[rsi+0x28] through a null rsi (the part design effects map, +1f0b30b) matches rsi and changes nothing");
+    expect(swofty_f1m_learn_match(&r, map_bits, sizeof map_bits, 0x30) == -1, "a fault that is not base + displacement does not");
+    const uint8_t effects_sum[] = {0xf3, 0x0f, 0x58, 0x7c, 0xc8, 0x04, 0x8b, 0x44};
+    r.reg[0] = 0;
+    r.reg[1] = 0x1a;
+    expect(swofty_f1m_learn_match(&r, effects_sum, sizeof effects_sum, 0xd4) == 0,
+           "addss xmm7,[rax+rcx*8+4] (+1f0b4ae) through a null base decodes and matches rax");
+    r.reg[1] = 0x202;
+    expect(swofty_f1m_learn_match(&r, effects_sum, sizeof effects_sum, 0x1014) == -1,
+           "its race-end read of 0x1014, a walk of a stand-in another instruction had written, is not answered");
+    expect(swofty_f1m_learn_repair(&r, map_bits, sizeof map_bits, 0x28, STANDIN + 0x2000) && r.reg[6] == STANDIN + 0x2000,
+           "the repair moves the base onto the stand-in it is given");
+    const uint8_t stmt_step[] = {0x48, 0x8b, 0x09, 0x48, 0x85, 0xc9, 0x75, 0x07};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_repair(&r, stmt_step, sizeof stmt_step, 0, STANDIN) && r.reg[1] == STANDIN,
+           "mov rcx,[rcx] in Stmt_Step (+146d9d4) on the null statement GetDay gets off the database's thread is answered");
+    const uint8_t stmt_column[] = {0x48, 0x83, 0x39, 0x00, 0x48, 0x8b, 0xd8};
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_repair(&r, stmt_column, sizeof stmt_column, 0, STANDIN + 0x2000) && r.reg[1] == STANDIN + 0x2000,
+           "cmp qword [rcx],0 in its column read (+146b72f) is answered with an entry of its own");
 }
 
 int main()
