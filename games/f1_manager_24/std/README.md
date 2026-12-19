@@ -442,6 +442,9 @@ std lib feature instead.
 | `std.game.hide(selector, { screen, mode })`, `std.game.cssText(css)` | A raw hide rule or stylesheet |
 | `std.game.elements()`, `std.game.registry()` | Which stock elements are replaced or hidden and by whom; a copy of the resolved registry |
 
+The game's DataStore becomes ready a little after the screen loads: until then a read returns its fallback and
+`children` an empty list, and the std lib subscribes again on a later read.
+
 ## Internals
 
 **The game's Preact is pure by default.** `js/common/lib/preact.js` is a Preact 8 fork. A component with no
