@@ -138,11 +138,22 @@ fn ui_path(rel: &str) -> String {
     format!("{}/{rel}", ui::UI_ROOT)
 }
 
+/// The loader pak a build placed.
+fn loader_of(built: &Built) -> PathBuf {
+    built
+        .files
+        .iter()
+        .find(|f| f.name == format!("{}.pak", hook::LOADER))
+        .map(|f| f.src.clone())
+        .expect("the build placed the loader pak")
+}
+
 fn game(stamp: &str) -> Game {
     Game {
         stamp: stamp.into(),
         build: Some("17356935".into()),
         culture: None,
+        ..Game::default()
     }
 }
 
@@ -696,8 +707,10 @@ fn the_generated_pak_holds_the_core_its_loader_the_addons_and_the_registry() {
     t.enable(&["swofty.hello"]);
     let built = run(&t, &FakeStock::pages(), Some(&core));
 
-    assert_eq!(built.files.len(), 1);
-    assert_eq!(built.files[0].name, "zzzz_swofty_P.pak");
+    assert_eq!(
+        built.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+        ["zzzz_swofty_P.pak", "zzzz_swofty_loader_9999_P.pak"]
+    );
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     let pak = read_pak(&built.files[0].src);
     assert_eq!(
@@ -720,11 +733,14 @@ fn the_generated_pak_holds_the_core_its_loader_the_addons_and_the_registry() {
     assert_eq!(entry.options["corner"], "bottom-right");
     assert_eq!(entry.kind, ["ui"]);
 
+    assert!(!pak.contains_key(&ui_path(hook::TARGET)));
+    assert!(!pak.keys().any(|k| k.contains("swofty/hook")));
+    let loader = read_pak(&built.files[1].src);
+    assert_eq!(loader.len(), 1);
     assert_eq!(
-        pak[&ui_path(hook::TARGET)],
+        loader[&ui_path(hook::TARGET)],
         std::fs::read(core.0.join("hook/RequireConfig.js")).unwrap()
     );
-    assert!(!pak.keys().any(|k| k.contains("swofty/hook")));
 }
 
 #[test]
@@ -815,7 +831,8 @@ fn the_cores_loader_wins_over_an_addons_and_a_changed_stock_config_is_a_warning(
     let built = run(&t, &stock, Some(&core));
 
     let pak = read_pak(&built.files[0].src);
-    assert!(pak[&ui_path(hook::TARGET)].starts_with(b"var require = { baseUrl"));
+    assert!(!pak.contains_key(&ui_path(hook::TARGET)));
+    assert!(read_pak(&loader_of(&built))[&ui_path(hook::TARGET)].starts_with(b"var require = { baseUrl"));
     assert_eq!(pak[&ui_path("js/config/FontConfig.js")], b"fonts");
     assert!(
         built
@@ -847,6 +864,241 @@ fn a_core_without_its_loader_is_a_warning() {
         built.warnings,
         ["the core has no hook/RequireConfig.js, so the game won't load it"]
     );
+}
+
+/// A pak at `rel` below `t` with `files` (paths below `/Game/UIGameface/`), the way a player's UI mod is made.
+fn ui_mod(t: &Tree, rel: &str, files: &[(&str, &[u8])]) -> PathBuf {
+    let mut w = swofty_formats::unreal::pak::PakWriter::new(MOUNT);
+    for (path, bytes) in files {
+        w.add(ui_path(path), bytes.to_vec());
+    }
+    t.file(rel, &w.to_bytes().unwrap())
+}
+
+#[test]
+fn the_mount_order_is_the_exes_folder_base_plus_100_per_chunk_version() {
+    use mount::{Folder, order};
+    assert_eq!(order(Folder::Content, "pakchunk0-Windows.pak"), 3);
+    assert_eq!(order(Folder::Content, "pakchunk10-ModernUI_P.pak"), 103);
+    assert_eq!(order(Folder::Content, "paks/CarData2020_P.pak"), 103);
+    assert_eq!(
+        order(Folder::Content, "~mods/UI_Driver Attributes (Mentality)_P.pak"),
+        103
+    );
+    assert_eq!(order(Folder::Content, "F1Manager24-Patch_P.pak"), 104);
+    assert_eq!(order(Folder::Saved, "zzzz_swofty_P.pak"), 101);
+    assert_eq!(order(Folder::Saved, "plain.pak"), 1);
+    assert_eq!(order(Folder::Content, "mod_2_P.pak"), 303);
+    assert_eq!(order(Folder::Content, "mod_0_P.pak"), 103);
+    assert_eq!(order(Folder::Content, "mod_-3_P.pak"), 103);
+    assert_eq!(order(Folder::Content, "mod_1.5_P.pak"), 203);
+    assert_eq!(order(Folder::Content, "mod__P.pak"), 103);
+    assert_eq!(order(Folder::Saved, "zzzz_swofty_001_a.b_002_P.pak"), 301);
+    assert_eq!(order(Folder::Saved, &format!("{}.pak", hook::LOADER)), 1_000_001);
+    assert_eq!(
+        order(Folder::Content, &format!("~mods/{}.pak", hook::LOADER)),
+        1_000_003
+    );
+    assert!(order(Folder::Saved, &format!("{}.pak", hook::LOADER)) > order(Folder::Content, "x_9998_P.pak"));
+}
+
+#[test]
+fn a_players_ui_mod_with_its_own_loader_config_goes_in_front_of_the_cores_in_the_loader_pak() {
+    let t = Tree::new("rival");
+    let core = t.core();
+    t.enable(&[]);
+    let theirs: &[u8] = b"var require = {\r\n    baseUrl: 'js/',\r\n    paths: { swap: '../swap' },\r\n    deps: ['swap/main']\r\n};\r\n";
+    ui_mod(
+        &t,
+        "game/Content/Paks/SwapDrivers_UI_P.pak",
+        &[(hook::TARGET, theirs), ("swap/main.js", b"define([], 1);")],
+    );
+    ui_mod(
+        &t,
+        "game/Content/Paks/a_mod_P.pak",
+        &[(hook::TARGET, b"var require = { paths: {} };")],
+    );
+    ui_mod(
+        &t,
+        "game/Content/Paks/paks/Pages_P.pak",
+        &[("Frontend.html", b"<html></html>")],
+    );
+    ui_mod(
+        &t,
+        "game/Content/Paks/Logos_P.pak",
+        &[("img/logo.svg", b"<svg/>")],
+    );
+    ui_mod(
+        &t,
+        "game/Content/Paks/pakchunk0-Windows.pak",
+        &[(hook::TARGET, b"stock")],
+    );
+    t.file("game/Content/Paks/Broken_P.pak", b"not a pak");
+    ui_mod(
+        &t,
+        "saved/Paks/zzzz_swofty_P.pak",
+        &[(hook::TARGET, b"ours from before")],
+    );
+
+    let (rivals, unread) = hook::rivals_in(&t.0.join("game/Content/Paks"), Some(&t.0.join("saved/Paks")));
+    assert_eq!(
+        rivals
+            .iter()
+            .map(|r| (r.pak.as_str(), r.order))
+            .collect::<Vec<_>>(),
+        [
+            ("SwapDrivers_UI_P.pak", 103),
+            ("paks/Pages_P.pak", 103),
+            ("a_mod_P.pak", 103)
+        ]
+    );
+    assert_eq!(rivals[1].files, ["Frontend.html"]);
+    assert_eq!(rivals[0].config.as_deref(), Some(theirs));
+    assert_eq!(
+        unread,
+        ["Broken_P.pak can't be read to check it for the files Swofty Std needs"]
+    );
+
+    let with = |rivals: Vec<hook::Rival>| {
+        let game = Game {
+            rivals,
+            ..game("stock 1")
+        };
+        build(
+            &build_dir(&t.data()),
+            &Folder::new(&t.data()),
+            &FakeStock::pages(),
+            &game,
+            &std_of(Some(&core)),
+        )
+        .unwrap()
+    };
+    let built = with(rivals.clone());
+    let ours = std::fs::read(core.0.join("hook/RequireConfig.js")).unwrap();
+    let loader = read_pak(&loader_of(&built));
+    let mut want = theirs.to_vec();
+    want.extend_from_slice(b"\n;\n");
+    want.extend_from_slice(&ours);
+    assert_eq!(loader[&ui_path(hook::TARGET)], want);
+    assert!(
+        built.lines.iter().any(|l| l
+            == "loader: behind the js/config/RequireConfig.js of SwapDrivers_UI_P.pak (mount order 103), which the game would use without it; the core keeps its settings"),
+        "{:?}",
+        built.lines
+    );
+    assert!(
+        built.lines.iter().any(|l| l
+            == "loader: zzzz_swofty_loader_9999_P.pak (mount order 1000003) holds the core's js/config/RequireConfig.js"),
+        "{:?}",
+        built.lines
+    );
+    assert_eq!(
+        built.warnings,
+        [
+            "paks/Pages_P.pak (mount order 103) replaces the game's Frontend.html, which load Swofty Core in every view; if SWOFTY doesn't show in game, take it out of the Paks folder"
+        ]
+    );
+
+    let gone = with(Vec::new());
+    assert!(!gone.reused);
+    assert_eq!(read_pak(&loader_of(&gone))[&ui_path(hook::TARGET)], ours);
+    assert!(with(Vec::new()).reused);
+}
+
+#[test]
+fn the_highest_mount_order_picks_the_players_config_and_one_over_the_loader_is_a_warning() {
+    let t = Tree::new("rival-order");
+    let core = t.core();
+    t.enable(&[]);
+    ui_mod(
+        &t,
+        "game/Content/Paks/zz_low_P.pak",
+        &[(hook::TARGET, b"var require = { low: 1 };")],
+    );
+    ui_mod(
+        &t,
+        "game/Content/Paks/mod_4_P.pak",
+        &[(hook::TARGET, b"var require = { high: 1 };")],
+    );
+    ui_mod(
+        &t,
+        "game/Content/Paks/top_99999_P.pak",
+        &[(hook::TARGET, b"var require = { top: 1 };")],
+    );
+    let (rivals, _) = hook::rivals_in(&t.0.join("game/Content/Paks"), None);
+    assert_eq!(
+        rivals
+            .iter()
+            .map(|r| (r.pak.as_str(), r.order))
+            .collect::<Vec<_>>(),
+        [
+            ("top_99999_P.pak", 10_000_003),
+            ("mod_4_P.pak", 503),
+            ("zz_low_P.pak", 103)
+        ]
+    );
+    let lower = Game {
+        rivals: rivals[1..].to_vec(),
+        ..game("stock 1")
+    };
+    let built = build(
+        &build_dir(&t.data()),
+        &Folder::new(&t.data()),
+        &FakeStock::pages(),
+        &lower,
+        &std_of(Some(&core)),
+    )
+    .unwrap();
+    assert!(
+        read_pak(&loader_of(&built))[&ui_path(hook::TARGET)].starts_with(b"var require = { high: 1 };\n;\n")
+    );
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+
+    let all = Game {
+        rivals,
+        ..game("stock 1")
+    };
+    let built = build(
+        &build_dir(&t.data()),
+        &Folder::new(&t.data()),
+        &FakeStock::pages(),
+        &all,
+        &std_of(Some(&core)),
+    )
+    .unwrap();
+    assert!(read_pak(&loader_of(&built))[&ui_path(hook::TARGET)].starts_with(b"var require = { top: 1 };"));
+    assert_eq!(
+        built.warnings,
+        [
+            "top_99999_P.pak (mount order 10000003) outranks Swofty Std's loader zzzz_swofty_loader_9999_P.pak (mount order 1000003) with its own js/config/RequireConfig.js: SWOFTY won't start in game while it is in the Paks folder"
+        ]
+    );
+}
+
+#[test]
+fn the_loader_merges_once_and_a_pak_addons_config_counts_by_its_placed_name() {
+    let ours = b"var require = (function () { return { deps: ['swofty/core'] }; })();";
+    assert_eq!(hook::merged(ours, None), ours);
+    assert_eq!(hook::merged(ours, Some(ours)), ours);
+    assert_eq!(
+        hook::merged(b"\xEF\xBB\xBFours", Some(b"\xEF\xBB\xBFtheirs")),
+        b"\xEF\xBB\xBFtheirs\n;\nours"
+    );
+    let rivals = [hook::Rival {
+        pak: "a_P.pak".into(),
+        order: 103,
+        config: Some(b"a".to_vec()),
+        ..hook::Rival::default()
+    }];
+    let own = [(201, "zzzz_swofty_001_x_001_P.pak".to_owned(), b"x".to_vec())];
+    let (pak, order, config) = hook::winning(&rivals, &own).unwrap();
+    assert_eq!(
+        (pak.as_str(), order, config),
+        ("zzzz_swofty_001_x_001_P.pak", 201, &b"x"[..])
+    );
+    let (pak, _, _) = hook::winning(&rivals, &[]).unwrap();
+    assert_eq!(pak, "a_P.pak");
+    assert!(hook::winning(&[], &[]).is_none());
 }
 
 #[test]
@@ -1358,7 +1610,7 @@ fn the_repos_core_and_example_addon_build_into_a_pak_the_core_can_start() {
     let pak = read_pak(&built.files[0].src);
     assert!(pak.contains_key(&ui_path("swofty/core.js")));
     assert!(!pak.contains_key(&ui_path("swofty/README.md")));
-    let loader = String::from_utf8(pak[&ui_path(hook::TARGET)].clone()).unwrap();
+    let loader = String::from_utf8(read_pak(&loader_of(&built))[&ui_path(hook::TARGET)].clone()).unwrap();
     assert!(loader.contains("swofty/core"), "{loader}");
     let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
     let entry = registry.addons[0].entry.clone().unwrap();
