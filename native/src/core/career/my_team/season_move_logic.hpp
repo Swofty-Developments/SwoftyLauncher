@@ -170,8 +170,7 @@ template <class Read> bool reserve_teams(uintptr_t component, Read &&read, std::
         Reserves r;
         r.bucket = bucket;
         if (!read(bucket, &r.team, sizeof r.team) || !read(bucket + RESERVE_VECTOR_BEGIN, &r.begin, sizeof r.begin) ||
-            !read(bucket + RESERVE_VECTOR_END, &r.end, sizeof r.end) || r.end < r.begin ||
-            (r.end - r.begin) % sizeof(uint16_t))
+            !read(bucket + RESERVE_VECTOR_END, &r.end, sizeof r.end) || r.end < r.begin || (r.end - r.begin) % sizeof(uint16_t))
             return false;
         teams.push_back(r);
     }
