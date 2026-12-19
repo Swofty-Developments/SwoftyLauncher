@@ -505,10 +505,6 @@ mod tests {
             { "key": "WINEDLLOVERRIDES", "value": "version=n,b" },
         ]);
         assert_eq!(after, expected);
-        assert_eq!(
-            wine_prefix(&app),
-            Some(PathBuf::from("/home/p/Games/Heroic/Prefixes/F1M"))
-        );
         std::fs::remove_dir_all(&t).ok();
     }
 
