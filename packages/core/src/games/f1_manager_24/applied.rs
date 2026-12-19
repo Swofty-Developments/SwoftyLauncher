@@ -30,10 +30,9 @@ pub const APPLIED_FILE: &str = "applied.json";
 pub const APPLYING_FILE: &str = "applying.json";
 /// The ending of a file being written, before it is renamed to its own name.
 pub const PART: &str = ".swofty-part";
-/// How the name of every pak file Play places in the folder starts ([`super::build`]).
 /// The digests of the files an apply read, kept with their sizes and times so the next apply reads only what changed.
 const HASHES_FILE: &str = "hashes.json";
-
+/// How the name of every pak file Play places in the folder starts ([`super::build`]).
 const PAK_PREFIX: &str = "zzzz_swofty_";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
