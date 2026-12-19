@@ -35,9 +35,9 @@ enum class HookGuardId : uint8_t {
 constexpr size_t HOOK_GUARD_COUNT = size_t(HookGuardId::count);
 
 constexpr std::array<std::string_view, HOOK_GUARD_COUNT> HOOK_GUARD_NAMES = {
-    "phys_list",       "driver_head_miss", "team_move_sort",  "myteam_partrates",  "pit_garage_state",
-    "gp_weekend_track", "rnd_suppliers",   "replay_read",       "ai_curves",         "ai_ers",
-    "calendar_track",  "teamhq_track",     "setup_vm",          "teammate_pairs",    "race_retirement",
+    "phys_list",         "driver_head_miss", "team_move_sort", "myteam_partrates", "pit_garage_state",
+    "gp_weekend_track",  "rnd_suppliers",    "replay_read",    "ai_curves",        "ai_ers",
+    "calendar_track",    "teamhq_track",     "setup_vm",       "teammate_pairs",   "race_retirement",
     "sequencer_records", "activity_resume",
 };
 
