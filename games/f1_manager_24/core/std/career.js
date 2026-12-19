@@ -139,14 +139,20 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         });
     }
 
+    const LOOKUP_TRIES = 3;
+    const LOOKUP_RETRY_MS = 700;
+
     function resolveLoaded(slot) {
         if (!hasTypes())
             return Promise.resolve();
         const started = generation;
         const path = slot === undefined || slot === null ? "/of" : "/of?slot=" + encodeURIComponent(String(slot));
-        return ask(path).then((answer) => {
+        const attempt = (n) => ask(path).then((answer) => (answer || n >= LOOKUP_TRIES ? answer : new Promise((resolve) => setTimeout(resolve, LOOKUP_RETRY_MS)).then(() => attempt(n + 1))));
+        return attempt(1).then((answer) => {
             if (started !== generation && current.pending)
                 return;
+            if (!answer)
+                log.core.warn("career: the launcher gave no answer for " + path + " after " + LOOKUP_TRIES + " tries, so the career is taken as stock");
             const id = answer && typeof answer.career === "string" ? answer.career : "stock";
             set(find(id) ? id : "stock", false);
         });
