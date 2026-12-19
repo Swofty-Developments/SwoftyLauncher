@@ -3409,3 +3409,144 @@ fn the_cadillac_repair_leaves_a_manager_of_cadillac_and_a_correct_grid_alone() {
     stamp(&other, &[("career", "stock".into())]).unwrap();
     assert_eq!(super::shift::repair_cadillac(&other).unwrap(), 0);
 }
+
+fn cadillac_gaps_db() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    stamp(&c, &[("career", super::shift::POWERTRAIN_CAREER.into())]).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);
+         INSERT INTO Teams VALUES (2), (7), (32);
+         CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, TeamID INTEGER, PartType INTEGER);
+         INSERT INTO Parts_Designs VALUES (500, 7, 3), (501, 7, 4), (502, 2, 3), (90003, 32, 3), (90004, 32, 4), (90000, 32, 0);
+         CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, PRIMARY KEY (DesignID, PartStat));
+         INSERT INTO Parts_Designs_StatValues VALUES (90003, 3), (90003, 5), (90004, 3);
+         CREATE TABLE Parts_Designs_BuildingEffects (DesignID INTEGER, PartStat INTEGER, BuildingType INTEGER, Value REAL, PRIMARY KEY (DesignID, PartStat, BuildingType));
+         CREATE TABLE Parts_Designs_StaffEffects (DesignID INTEGER, PartStat INTEGER, StaffType INTEGER, Value REAL, PRIMARY KEY (DesignID, PartStat, StaffType));
+         INSERT INTO Parts_Designs_BuildingEffects VALUES (500, 3, 2, 0.5), (500, 5, 2, 0.25), (501, 3, 9, 1.0), (502, 3, 2, 7.0);
+         INSERT INTO Parts_Designs_StaffEffects VALUES (500, 3, 1, 0.4), (501, 3, 2, 0.1), (502, 3, 1, 9.0);
+         CREATE TABLE Races_PitCrewStandings (SeasonID INTEGER, TeamID INTEGER, Points INTEGER, Position INTEGER, LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, TeamID));
+         INSERT INTO Races_PitCrewStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1);
+         CREATE TABLE Teams_Colours (ColourID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, TeamID INTEGER NOT NULL, Colour INTEGER NOT NULL);
+         INSERT INTO Teams_Colours (ColourID, TeamID, Colour) VALUES (3, 2, 1), (4, 7, 2);",
+    )
+    .unwrap();
+    c
+}
+
+fn cadillac_gaps_state(c: &Connection) -> (i64, i64, i64, i64, i64) {
+    (
+        q(c, "SELECT count(*) FROM Races_PitCrewStandings WHERE TeamID = 32"),
+        q(c, "SELECT count(*) FROM Teams_Colours WHERE TeamID = 32"),
+        q(
+            c,
+            "SELECT count(*) FROM Parts_Designs_BuildingEffects WHERE DesignID IN (90003, 90004)",
+        ),
+        q(
+            c,
+            "SELECT count(*) FROM Parts_Designs_StaffEffects WHERE DesignID IN (90003, 90004)",
+        ),
+        q(c, "SELECT count(*) FROM Races_PitCrewStandings"),
+    )
+}
+
+#[test]
+fn a_2026_save_missing_the_cadillac_rows_gets_exactly_those_rows_once() {
+    let c = cadillac_gaps_db();
+    assert_eq!(cadillac_gaps_state(&c), (0, 0, 0, 0, 2));
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 1 + 3 + 3 + 2);
+    assert_eq!(cadillac_gaps_state(&c), (1, 3, 3, 2, 3));
+    assert_eq!(
+        q(
+            &c,
+            "SELECT Position FROM Races_PitCrewStandings WHERE TeamID = 32"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Teams_Colours WHERE TeamID = 32 AND ColourID IN (0, 1, 2)"
+        ),
+        3
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs_BuildingEffects WHERE DesignID = 90003 AND PartStat = 5 AND Value = 0.25"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs_BuildingEffects WHERE DesignID = 90004 AND BuildingType = 9"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs_BuildingEffects WHERE Value = 7.0 AND DesignID >= 90000"
+        ),
+        0
+    );
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 0);
+    assert_eq!(cadillac_gaps_state(&c), (1, 3, 3, 2, 3));
+}
+
+#[test]
+fn the_cadillac_gaps_repair_leaves_a_complete_save_a_non_2026_save_and_a_bare_db_alone() {
+    let done = cadillac_gaps_db();
+    super::shift::repair_cadillac_gaps(&done).unwrap();
+    let state = cadillac_gaps_state(&done);
+    assert_eq!(super::shift::repair_cadillac_gaps(&done).unwrap(), 0);
+    assert_eq!(cadillac_gaps_state(&done), state);
+
+    let other = cadillac_gaps_db();
+    stamp(&other, &[("career", "stock".into())]).unwrap();
+    assert_eq!(super::shift::repair_cadillac_gaps(&other).unwrap(), 0);
+    assert_eq!(cadillac_gaps_state(&other), (0, 0, 0, 0, 2));
+
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_cadillac_gaps(&bare).unwrap(), 0);
+}
+
+#[test]
+fn the_cadillac_gaps_repair_keeps_rows_the_save_already_has_and_runs_inside_the_save_repair() {
+    let c = cadillac_gaps_db();
+    c.execute_batch(
+        "INSERT INTO Races_PitCrewStandings VALUES (2026, 32, 4, 9, 0, 0, 1);
+         INSERT INTO Teams_Colours (TeamID, Colour) VALUES (32, 77);
+         INSERT INTO Parts_Designs_BuildingEffects VALUES (90003, 3, 2, 9.5);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 2 + 2 + 2);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT Position FROM Races_PitCrewStandings WHERE TeamID = 32"
+        ),
+        9
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT Colour FROM Teams_Colours WHERE TeamID = 32 ORDER BY ColourID LIMIT 1"
+        ),
+        77
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT CAST(Value * 10 AS INTEGER) FROM Parts_Designs_BuildingEffects WHERE DesignID = 90003 AND PartStat = 3 AND BuildingType = 2"
+        ),
+        95
+    );
+
+    let fresh = cadillac_gaps_db();
+    let mut skipped = Vec::new();
+    let mut done = Vec::new();
+    super::shift::repair_save_done(&fresh, &mut skipped, &mut done).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    assert!(done.contains(&super::shift::CADILLAC_GAPS), "{done:?}");
+}
