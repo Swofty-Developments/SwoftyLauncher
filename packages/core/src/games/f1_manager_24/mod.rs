@@ -319,13 +319,8 @@ impl Launch for Play {
                 conflicts::move_aside(root, c)?.display()
             ));
         }
-        let what = if found.iter().all(|c| c.ue4ss) {
-            "multiplayer can run live again"
-        } else {
-            "SWOFTY crash protection and custom tracks work again"
-        };
         Ok(format!(
-            "moved {}; {what}. Put it back returns them",
+            "moved {}; SWOFTY crash protection and custom tracks work again. Put it back returns them",
             moved.join(" and ")
         ))
     }

@@ -20,7 +20,6 @@ pub struct Conflict {
     pub name: String,
     pub path: PathBuf,
     pub folder: bool,
-    pub ue4ss: bool,
 }
 
 impl Conflict {
@@ -32,31 +31,11 @@ impl Conflict {
 
 /// The line Play, the page and the summary show for `found`, which names each folder or pak.
 pub fn line(found: &[Conflict]) -> String {
-    let (ue4ss, community): (Vec<&Conflict>, Vec<&Conflict>) = found.iter().partition(|c| c.ue4ss);
-    let names = |list: &[&Conflict]| list.iter().map(|c| c.what()).collect::<Vec<_>>().join(" and ");
-    let mut parts = Vec::new();
-    if !community.is_empty() {
-        parts.push(format!(
-            "{} installed: SWOFTY crash protection and custom tracks are OFF while it is installed, so the game can \
-             crash at start with a career that races a track it has no data for. Move it aside to turn them back on",
-            names(&community)
-        ));
-    }
-    if !ue4ss.is_empty() {
-        parts.push(format!(
-            "UE4SS is installed ({}). It hooks the game's engine tick; multiplayer can't run live with it installed. \
-             Move them out of the Win64 folder",
-            names(&ue4ss)
-        ));
-    }
-    parts.join(". ")
-}
-
-/// The mod the core stops every capability for, which is the community multiplayer mod and not UE4SS.
-pub fn find_community(game_dir: &Path) -> Vec<Conflict> {
-    let mut found = find(game_dir);
-    found.retain(|c| !c.ue4ss);
-    found
+    format!(
+        "{} installed: SWOFTY crash protection and custom tracks are OFF while it is installed, so the game can crash \
+         at start with a career that races a track it has no data for. Move it aside to turn them back on",
+        found.iter().map(Conflict::what).collect::<Vec<_>>().join(" and ")
+    )
 }
 
 fn is_ours_or_stock(name: &str) -> bool {
@@ -97,25 +76,7 @@ pub fn find(game_dir: &Path) -> Vec<Conflict> {
                 name: MOD_NAME.to_owned(),
                 path: dir,
                 folder: true,
-                ue4ss: false,
             });
-        }
-    }
-    let ue4ss_dir = exe_dir.join("ue4ss");
-    let proxy = exe_dir.join("dwmapi.dll");
-    let engine = [exe_dir.join("UE4SS.dll"), ue4ss_dir.join("UE4SS.dll")];
-    if engine.iter().any(|p| p.is_file()) || (ue4ss_dir.is_dir() && proxy.is_file()) {
-        for (path, folder) in [(proxy, false), (ue4ss_dir, true), (engine[0].clone(), false)] {
-            if path.exists() {
-                out.push(Conflict {
-                    name: path
-                        .file_name()
-                        .map_or_else(|| "UE4SS".to_owned(), |n| n.to_string_lossy().into_owned()),
-                    path,
-                    folder,
-                    ue4ss: true,
-                });
-            }
         }
     }
     let Some(paks) = exe_dir
@@ -147,7 +108,6 @@ pub fn find(game_dir: &Path) -> Vec<Conflict> {
                     .map_or_else(|| MOD_NAME.to_owned(), |n| n.to_string_lossy().into_owned()),
                 path: pak,
                 folder: false,
-                ue4ss: false,
             });
         }
     }
@@ -287,65 +247,6 @@ mod tests {
         assert!(
             text.contains(MOD_NAME) && text.contains("f1mp_P.pak") && text.contains("custom tracks are OFF")
         );
-    }
-
-    #[test]
-    fn ue4ss_with_its_proxy_is_a_conflict_that_the_community_check_ignores() {
-        let dir = temp("t");
-        let game = game(&dir);
-        let win64 = game.join(INNER_EXE).parent().unwrap().to_path_buf();
-        std::fs::write(win64.join("dwmapi.dll"), b"x").unwrap();
-        assert!(find(&game).is_empty(), "the proxy alone is not UE4SS");
-        std::fs::create_dir_all(win64.join("ue4ss/Mods/keybinds")).unwrap();
-        let found = find(&game);
-        assert_eq!(found.len(), 2);
-        assert!(found.iter().all(|c| c.ue4ss));
-        assert!(find_community(&game).is_empty());
-        let text = line(&found);
-        assert!(
-            text.contains("hooks the game's engine tick")
-                && text.contains("Move them out of the Win64 folder")
-        );
-        assert!(!text.contains("crash protection"));
-        let root = dir.join("data");
-        for c in &found {
-            move_aside(&root, c).unwrap();
-        }
-        assert!(!win64.join("dwmapi.dll").exists() && !win64.join("ue4ss").exists());
-        assert!(find(&game).is_empty());
-        for (kept, from) in asides(&root) {
-            put_back(&kept, &from).unwrap();
-        }
-        assert_eq!(find(&game).len(), 2);
-    }
-
-    #[test]
-    fn ue4ss_dll_alone_next_to_the_exe_is_a_conflict() {
-        let dir = temp("t");
-        let game = game(&dir);
-        let win64 = game.join(INNER_EXE).parent().unwrap().to_path_buf();
-        std::fs::write(win64.join("UE4SS.dll"), b"x").unwrap();
-        let found = find(&game);
-        assert_eq!(found.len(), 1);
-        assert!(found[0].ue4ss && found[0].name == "UE4SS.dll");
-    }
-
-    #[test]
-    fn the_community_mod_and_ue4ss_together_are_moved_aside_in_order() {
-        let dir = temp("t");
-        let game = game(&dir);
-        let win64 = game.join(INNER_EXE).parent().unwrap().to_path_buf();
-        std::fs::write(win64.join("dwmapi.dll"), b"x").unwrap();
-        std::fs::create_dir_all(win64.join("ue4ss/Mods").join(MOD_NAME)).unwrap();
-        let found = find(&game);
-        assert_eq!(found.len(), 3);
-        assert!(!found[0].ue4ss && found.iter().filter(|c| c.ue4ss).count() == 2);
-        assert_eq!(find_community(&game).len(), 1);
-        let root = dir.join("data");
-        for c in &found {
-            move_aside(&root, c).unwrap();
-        }
-        assert!(find(&game).is_empty());
     }
 
     #[test]
