@@ -75,6 +75,31 @@ inline constexpr size_t SLOT_LOG_MAX = 48, SLOT_WATCH_MAX = 256, SLOT_ARRAY_MAX 
 inline constexpr int64_t WHEEL_DELAY_SHORT_MS = 1000;
 inline constexpr size_t WHEEL_LOG_MAX = 96, WHEEL_MAX = 8;
 inline constexpr const char *CAR_WHEELS = "WheelActors";
+// A race car does not take its livery from its team materials data asset as the menu and cutscene cars do: its material
+// controller makes the damageable instances of its livery slots from the materials of its merged body mesh, so a season
+// body that carries a placeholder (2021's shared body) or no material (2020, 2022, 2023, where the merge keeps a stock 2024
+// part's) gives the race cars that livery. For each car a following set sees (its setup, or the follow pass on a build
+// without the setup hook), every LIVERY_CHECK_MS while it lives (a part change makes new instances), each dynamic
+// instance in a LIVERY_SLOTS slot of a car whose controller holds a redirected data asset write gets the parameters
+// (CopyParameterOverrides) of the season material: the one the controller loaded for that slot when it is a season
+// asset, else the data asset's material for the controller's CurrentTeam (a race car's controller leaves both unset, so
+// its team is the car's CarData.TeamName); a team whose season value is a stock path
+// keeps its material. A race car's controller keeps the class default body slot name (Team_MaterialMask), which the
+// merged body meshes do not carry; their livery slot has the name the cutscene cars' controllers use (LiverySlot.also),
+// so a slot of either name counts. A slot that holds a constant instance instead (a menu or headquarters car built before the look
+// applied) gets the season material set (SetMaterial). The first LIVERY_LOG_MAX copies are logged.
+inline constexpr const char *LIVERY_TEAM = "CurrentTeam", *LIVERY_CAR_DATA = "CarData", *LIVERY_CAR_TEAM = "TeamName",
+                            *LIVERY_COPY = "CopyParameterOverrides", *LIVERY_COPY_ARG = "MaterialInstance",
+                            *LIVERY_DYNAMIC = "MaterialInstanceDynamic", *LIVERY_PRIMITIVE = "PrimitiveComponent",
+                            *LIVERY_SET = "SetMaterial", *LIVERY_SET_INDEX = "ElementIndex", *LIVERY_SET_ARG = "Material";
+struct LiverySlot {
+    const char *data, *slot, *held, *also;
+};
+inline constexpr LiverySlot LIVERY_SLOTS[] = {
+    {"TeamMaterialData", "MaterialSlotNameCarBody", "MaterialCarBody", "Team_Livery_Twill"},
+    {"TeamMaterialCockpitData", "MaterialSlotNameCarCockpit", "MaterialCarCockpit", nullptr}};
+inline constexpr int64_t LIVERY_CHECK_MS = 500;
+inline constexpr size_t LIVERY_WATCH_MAX = 128, LIVERY_LOG_MAX = 48, LIVERY_DONE_MAX = 2048;
 // Each car's map state is logged when its setup loads its car data asset, for at most STATE_LOG_MAX setups per set.
 inline constexpr size_t STATE_LOG_MAX = 48;
 // A car's setup gives the stock data assets of redirected writes the season paths again at once (see Looks::resync_known);
@@ -334,6 +359,37 @@ private:
     };
     std::vector<WheelWatch> wheel_watch_;
     size_t wheels_logged_ = 0;
+    struct Slot {
+        uint32_t name[2] = {};
+        bool named = false;
+        uintptr_t mesh = 0, set = 0;
+    };
+    std::vector<Slot> mesh_slots(uintptr_t comp, uintptr_t ccls) const;
+    struct LiveryWatch {
+        uintptr_t actor = 0;
+        int32_t index = -1, serial = 0;
+        uint64_t print = 0;
+        int64_t due_ms = 0;
+    };
+    struct LiveryMaterial {
+        uintptr_t object = 0;
+        int32_t index = -1;
+        uint64_t print = 0;
+    };
+    std::vector<LiveryWatch> livery_watch_;
+    std::map<std::pair<size_t, uint8_t>, LiveryMaterial> livery_materials_;
+    std::map<uintptr_t, uint64_t> livery_done_;
+    std::set<std::string> livery_missing_;
+    size_t liveries_ = 0, liveries_logged_ = 0;
+    uintptr_t livery_copy_ = 0, livery_set_ = 0;
+    void livery_watch(uintptr_t actor, int32_t index);
+    void livery_pass(int64_t now_ms);
+    size_t livery_car(uintptr_t actor, std::string *line);
+    uintptr_t livery_material(size_t w, uint8_t team, std::string *why);
+    uintptr_t livery_held(uintptr_t ctl, uintptr_t ccls, const char *name) const;
+    uint8_t livery_car_team(uintptr_t actor, uintptr_t cls) const;
+    bool livery_copy(uintptr_t dynamic, uintptr_t season);
+    bool livery_set(uintptr_t comp, size_t slot, uintptr_t season);
     std::string component_slots(uintptr_t comp, uintptr_t ccls) const;
     std::string bool_text(uintptr_t obj, uintptr_t cls, const char *name) const;
     std::string vector_text(uintptr_t at) const;
