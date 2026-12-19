@@ -4,6 +4,7 @@
 //! and pictures become `string` and `image` records for the runtime. Records come in settled: one per slot.
 
 pub mod assets;
+pub mod audio;
 pub mod cameras;
 pub mod careers;
 pub mod component;
@@ -651,6 +652,12 @@ impl Applier for Tracks {
                 "tracks with an id of their own go from the weekend to the race without the race intro: {e}"
             )),
         }
+        match scene_audio(&built, &stand, cx) {
+            Ok(package) => out.packages.extend(package),
+            Err(e) => out.warnings.push(format!(
+                "tracks with an id of their own have no sound from the cars on the trackside and TV cameras: {e}"
+            )),
+        }
         if let Ok(known) = strings::cultures(cx.stock) {
             for p in &mut built {
                 let id = &p.record.id;
@@ -1110,6 +1117,35 @@ fn cinematics(built: &[Planned], cx: &Ctx) -> Result<Option<Package>> {
     let rel = assets::CINEMATICS;
     let stock = cx.stock.package(rel)?;
     let data = assets::cinematics(&stock, &filmed).map_err(|e| Error::Other(format!("{rel}: {e}")))?;
+    if data == stock {
+        return Ok(None);
+    }
+    Ok(Some(Package {
+        path: rel.to_owned(),
+        data,
+        store: Some(cx.stock.store_entry(rel)?),
+    }))
+}
+
+/// The audio scene manager with each slot's base's pass-by banks, which the cars on the trackside and TV cameras play
+/// from, and its level known to the manager; `None` when nothing changes.
+fn scene_audio(built: &[Planned], stand: &[(&Slot, &Slot)], cx: &Ctx) -> Result<Option<Package>> {
+    let pairs: Vec<(&Slot, &Slot)> = built
+        .iter()
+        .map(|p| (p.slot, p.base))
+        .chain(stand.iter().copied().filter(|(s, _)| s.native()))
+        .filter(|(s, b)| s.is_new() && s != b)
+        .collect();
+    if pairs.is_empty() {
+        return Ok(None);
+    }
+    let own: Vec<(&Slot, &str)> = built
+        .iter()
+        .filter_map(|p| Some((p.slot, p.track.own_level()?)))
+        .collect();
+    let rel = audio::SCENE_MANAGER;
+    let stock = cx.stock.package(rel)?;
+    let data = audio::scene_manager(&stock, &pairs, &own).map_err(|e| Error::Other(format!("{rel}: {e}")))?;
     if data == stock {
         return Ok(None);
     }
