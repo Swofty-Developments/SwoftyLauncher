@@ -5,7 +5,9 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <string>
 
+#include "crash.hpp"
 #include "guard_veh.hpp"
 
 extern "C" {
@@ -198,6 +200,20 @@ static void check(bool ok, const char *what)
         fails++;
 }
 
+static int answered = 0;
+
+static uint64_t flag_bytes(const std::wstring &path)
+{
+    HANDLE h = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES | FILE_READ_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return ~0ull;
+    LARGE_INTEGER size = {};
+    GetFileSizeEx(h, &size);
+    CloseHandle(h);
+    return static_cast<uint64_t>(size.QuadPart);
+}
+
 static DWORD faults_at(uint64_t base, uint32_t *out)
 {
     DWORD code = 0;
@@ -277,6 +293,7 @@ int main()
     check(heap_pop_rax(list) == 2 && list[1] == 0, "a damaged list's count is reset with its head");
     int learned = 0;
     static int *lc;
+    f1m::guard::on_answered([] { ++answered; });
     lc = &learned;
     f1m::guard::state().standin[0x28] = 0x5c;
     check(faults_at(0x29, &got) == EXCEPTION_ACCESS_VIOLATION, "before learning is on, a null+0x29 read is the game's own crash");
@@ -292,6 +309,10 @@ int main()
           "once");
     got = 0xff;
     check(faults_at(0x29, &got) == 0 && got == 0 && learned == 1, "the same instruction is not reported again");
+    check(answered >= 2, "every fault the handler answers tells the crash context to take its flag byte back");
+    check(!f1m::guard::is_site(0, 0x29) && !f1m::guard::is_site(reinterpret_cast<uintptr_t>(&guarded_site), 0x1000) &&
+              f1m::guard::is_site(reinterpret_cast<uintptr_t>(&guarded_site), 0x110),
+          "a guarded site is one in the first page, and no other address is");
     check(faults_at(0x7ff600000000ull, &got) == EXCEPTION_ACCESS_VIOLATION, "a real address is the game's own crash");
     check(learn_grow(0) == 0 && learned == 2,
           "an Add to the array of an entry the game did not find (the pit stop loader, +11a1cf88) grows an entry of its own");
@@ -313,6 +334,28 @@ int main()
     got = 0;
     check(faults(guarded_load, &got) == 0 && got == 0x5a && sql_caught == 1 && caught_count == 3,
           "each site reports to its own callback");
+    wchar_t tmp[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmp);
+    std::wstring dir = std::wstring(tmp) + L"swofty-guard-wine-" + std::to_wstring(GetCurrentProcessId());
+    CreateDirectoryW(dir.c_str(), nullptr);
+    std::wstring flag = dir + L"\\looks-fault.flag";
+    check(f1m::crash::install((dir + L"\\crash-context.log").c_str(), nullptr), "the crash context installs ahead of the guard");
+    f1m::guard::on_answered([] { f1m::crash::retract_fault_flag(); });
+    f1m::crash::arm_fault_flag(flag.c_str());
+    check(flag_bytes(flag) == 0, "the fault flag starts empty");
+    got = 0xff;
+    check(faults_at(0x29, &got) == 0 && got == 0 && flag_bytes(flag) == 0,
+          "a fault the guard answers leaves the fault flag empty");
+    check(faults_at(0x2000ull, &got) == EXCEPTION_ACCESS_VIOLATION && flag_bytes(flag) == 1,
+          "a fault nothing answers writes the fault flag");
+    f1m::crash::arm_fault_flag(flag.c_str());
+    f1m::crash::set_blame_exempt([](uint64_t, uint64_t target) { return target >= 0x1000; });
+    check(faults_at(0x2000ull, &got) == EXCEPTION_ACCESS_VIOLATION && flag_bytes(flag) == 0,
+          "a fault the blame filter exempts is left off the fault flag");
+    f1m::crash::set_blame_exempt([](uint64_t, uint64_t) { return false; });
+    check(faults_at(0x2000ull, &got) == EXCEPTION_ACCESS_VIOLATION && flag_bytes(flag) == 1,
+          "and one it does not exempt is written");
+    f1m::crash::disarm_fault_flag(flag.c_str());
     std::printf("f1m track guard (wine): %s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;
 }

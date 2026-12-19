@@ -137,6 +137,17 @@ static void learn()
     expect(!swofty_f1m_learn_repair(&r, neg, sizeof neg, 0x1000, STANDIN), "a fault past the stand-in is not answered");
     r.reg[0] = 0x8;
     expect(swofty_f1m_learn_repair(&r, cmp, sizeof cmp, 0xb, STANDIN) && r.reg[0] == STANDIN + 8, "a base of 8 and offset 3 is");
+    const uint8_t mid_race_load[] = {0x48, 0x8b, 0x39};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[1] = 0x106;
+    expect(swofty_f1m_learn_repair(&r, mid_race_load, sizeof mid_race_load, 0x106, STANDIN) && r.reg[1] == STANDIN + 0x106,
+           "mov rdi,[rcx] through a mid-race array element base of 0x106 (the Steam 1.11.0 +268002a crash) is answered");
+    r.reg[1] = SWOFTY_F1M_LEARN_BASE_MAX;
+    expect(!swofty_f1m_learn_repair(&r, mid_race_load, sizeof mid_race_load, SWOFTY_F1M_LEARN_BASE_MAX, STANDIN),
+           "a base at the first page's end is refused");
+    r.reg[1] = 0x106;
+    expect(!swofty_f1m_learn_repair(&r, mid_race_load, sizeof mid_race_load, 0x108, STANDIN), "a fault that is not the base is refused");
     int index = -1, scale = 0;
     const uint8_t cinematics[] = {0x44, 0x38, 0x64, 0x01, 0x32, 0x74, 0x0e};
     expect(swofty_f1m_learn_decode_any(cinematics, sizeof cinematics, &base, &index, &scale, &disp, 1) == 5 && base == 1 &&

@@ -42,6 +42,9 @@ constexpr int MODULE_WALK_CAP = 1024;
 HANDLE g_file = INVALID_HANDLE_VALUE;
 std::atomic<HANDLE> g_flag{INVALID_HANDLE_VALUE};
 std::atomic<bool> g_busy{false};
+std::atomic<f1m::crash::BlameExempt> g_exempt{nullptr};
+std::atomic<int> g_flagged{0};
+thread_local bool t_flagged = false;
 f1m::crash::Fault g_fault;
 char g_text[f1m::crash::TEXT_CAP];
 
@@ -165,9 +168,16 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
             DWORD wrote = 0;
             WriteFile(g_file, g_text, static_cast<DWORD>(n), &wrote, nullptr);
         }
-        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId())) {
+        f1m::crash::BlameExempt exempt = g_exempt.load();
+        if (HANDLE flag = g_flag.load();
+            flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId()) &&
+            !(exempt && exempt(g_fault.rip.address, g_fault.target))) {
             DWORD wrote = 0;
+            LARGE_INTEGER start = {};
+            SetFilePointerEx(flag, start, nullptr, FILE_BEGIN);
             WriteFile(flag, "1", 1, &wrote, nullptr);
+            t_flagged = true;
+            g_flagged.fetch_add(1);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
@@ -181,11 +191,27 @@ namespace f1m::crash {
 
 void arm_fault_flag(const wchar_t *path)
 {
-    HANDLE h = CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
+    HANDLE h = CreateFileW(path, FILE_WRITE_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
+    g_flagged.store(0);
     HANDLE old = g_flag.exchange(h);
     if (old != INVALID_HANDLE_VALUE)
         CloseHandle(old);
+}
+
+void set_blame_exempt(BlameExempt exempt) { g_exempt.store(exempt); }
+
+void retract_fault_flag()
+{
+    if (!t_flagged)
+        return;
+    t_flagged = false;
+    if (g_flagged.fetch_sub(1) != 1)
+        return;
+    HANDLE flag = g_flag.load();
+    LARGE_INTEGER start = {};
+    if (flag != INVALID_HANDLE_VALUE && SetFilePointerEx(flag, start, nullptr, FILE_BEGIN))
+        SetEndOfFile(flag);
 }
 
 void disarm_fault_flag(const wchar_t *path)

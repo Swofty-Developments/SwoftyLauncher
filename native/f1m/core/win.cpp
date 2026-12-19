@@ -344,6 +344,8 @@ void learn_image()
     auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
     auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
+    f1m::guard::on_answered([] { f1m::crash::retract_fault_flag(); });
+    f1m::crash::set_blame_exempt([](uint64_t rip, uint64_t target) { return f1m::guard::is_site(static_cast<uintptr_t>(rip), target); });
     f1m::guard::learn(base, nt->OptionalHeader.SizeOfImage, [](uintptr_t at) {
         f1m::live().on_track_learn(at - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
     });
