@@ -286,3 +286,4 @@ src/core/guards/cars/tow_pass.cpp
 src/core/capacity/plans_vehicle_system.cpp
 src/core/hooks/pit_hold.cpp
 src/core/guards/tracks/season_track_guard.cpp
+src/core/guards/session/camera_target_key_guard.cpp

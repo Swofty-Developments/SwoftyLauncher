@@ -25403,6 +25403,26 @@ pub mod bindings {
         kind: "call",
         status: Status::Experimental,
     };
+    pub const site_Game_CameraTargetKeyReadA: Binding = Binding {
+        id: "site_Game_CameraTargetKeyReadA",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CameraTargetKeyReadB: Binding = Binding {
+        id: "site_Game_CameraTargetKeyReadB",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CameraTargetKeyReadC: Binding = Binding {
+        id: "site_Game_CameraTargetKeyReadC",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_CameraTargetKeyReadD: Binding = Binding {
+        id: "site_Game_CameraTargetKeyReadD",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CareerContinue_DriverSlotTitle: Binding = Binding {
         id: "site_Game_CareerContinue_DriverSlotTitle",
         kind: "call",
