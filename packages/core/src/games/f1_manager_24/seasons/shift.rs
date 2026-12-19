@@ -430,6 +430,7 @@ pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
     .map_err(sql)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn body(
     conn: &Connection,
     base: i64,
