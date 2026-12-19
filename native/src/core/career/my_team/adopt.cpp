@@ -131,7 +131,9 @@
 // teams that hold a race seat (a team set, no position or one of 0 and 1) and puts each pending move's driver on its new
 // team, aborting with "key not found" when the new team is not on that map. A My Team career races at most 11 teams, so
 // a team that has only reserves (positions 2 and 3) can still take a move from the game's own driver market. The wrap on
-// Career_Assign_EntrantTeamSlot leaves such a driver where he is, and logs it. SWOFTY_MYTEAM_SEASON_MOVE=0 turns it off.
+// Career_Assign_EntrantTeamSlot looks the move's team up in the pass's own seat map (the context's first field) and
+// leaves the driver where he is when the team is not on it, and logs it. Only when that map doesn't read does it decide
+// from the entrant rows. SWOFTY_MYTEAM_SEASON_MOVE=0 turns it off.
 //
 // SWOFTY_MYTEAM_ADOPT=0 turns the adoption off. SWOFTY_TEST_MYTEAM_ADOPT=<team>[,<teammate>] adopts that team (database labels or
 // stat ids) for a career created with no adoption pending (tests).
@@ -1185,11 +1187,62 @@ void driver_kit(void *self, uint32_t key)
     }
 }
 
+std::string mover(void *entrant)
+{
+    uint32_t driver = 0;
+    if (entrant && mem::read(reinterpret_cast<uintptr_t>(entrant) + ENTRANT_DRIVER, driver) && !live::none(driver))
+        return label(live::stat_of(driver), false);
+    return entrant ? "an entrant" : "no entrant";
+}
+
+bool seat_map(uintptr_t ctx, std::vector<uint16_t> &keys)
+{
+    uintptr_t map = 0;
+    auto read = [](uintptr_t at, void *out, size_t n) {
+        if (!mem::readable(at, n))
+            return false;
+        std::memcpy(out, reinterpret_cast<const void *>(at), n);
+        return true;
+    };
+    return mem::read(ctx + sm::MOVES_CONTEXT_MAP, map) && sm::seat_keys(map, read, keys);
+}
+
+void assign_by_map(void *ctx, void *entrant, uint32_t team, const std::vector<uint16_t> &keys)
+{
+    bool began = false;
+    {
+        static std::mutex pass_lock;
+        static sm::Pass pass;
+        std::lock_guard<std::mutex> g(pass_lock);
+        began = sm::starts(pass, reinterpret_cast<uintptr_t>(ctx), GetTickCount64());
+    }
+    if (began) {
+        std::string held;
+        for (uint16_t k : keys)
+            held += (held.empty() ? "" : ", ") + team_tag(sm::team_key_of(k));
+        swofty::log("[career] season change: the moves pass's seat map holds %zu team(s): %s", keys.size(),
+                    held.empty() ? "none" : held.c_str());
+    }
+    std::string who = mover(entrant);
+    if (!sm::skip_by_map(keys, team)) {
+        swofty::log("[career] season change: move of %s to %s", who.c_str(), team_tag(team).c_str());
+        return orig_assign_slot(ctx, entrant, team);
+    }
+    swofty::log("[career] season change: %s not moved to %s: the team is not in the moves pass's seat map (skipped)", who.c_str(),
+                team_tag(team).c_str());
+}
+
 void assign_slot(void *ctx, void *entrant, uint32_t team)
 {
     if (!move_armed.load() || !ctx)
         return orig_assign_slot(ctx, entrant, team);
     uintptr_t c = reinterpret_cast<uintptr_t>(ctx), comp = 0, e = 0;
+    std::vector<uint16_t> keys;
+    if (seat_map(c, keys))
+        return assign_by_map(ctx, entrant, team, keys);
+    static std::atomic<bool> told_unread{false};
+    if (!told_unread.exchange(true))
+        swofty::log("[career] season change: the moves pass's seat map at %p does not read; the entrant rows decide", ctx);
     std::vector<live::Row> rows;
     if (!mem::read(c + MOVES_CONTEXT_COMPONENT, comp) || !comp || !mem::read(comp + COMPONENT_ENTITY, e) || !e ||
         !live::entrant_rows(e, rows))
@@ -1217,10 +1270,7 @@ void assign_slot(void *ctx, void *entrant, uint32_t team)
         }
         return orig_assign_slot(ctx, entrant, team);
     }
-    uint32_t driver = 0;
-    std::string who = entrant ? "an entrant" : "no entrant";
-    if (entrant && mem::read(reinterpret_cast<uintptr_t>(entrant) + ENTRANT_DRIVER, driver) && !live::none(driver))
-        who = label(live::stat_of(driver), false);
+    std::string who = mover(entrant);
     if (!sm::skip(seats, team)) {
         swofty::log("[career] season change: move of %s to %s", who.c_str(), team_tag(team).c_str());
         return orig_assign_slot(ctx, entrant, team);
