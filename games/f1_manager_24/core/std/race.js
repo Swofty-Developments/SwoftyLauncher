@@ -571,11 +571,10 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     }
 
     function follow(carId) {
-        if (!sender || typeof carId !== "number")
+        if (!sender || !Number.isInteger(carId) || carId < 0)
             return false;
         try {
-            sender("SetCameraTarget", carId);
-            return true;
+            return sender("SetCameraTarget", carId) !== false;
         }
         catch (e) {
             return false;
