@@ -67117,8 +67117,8 @@ addr	name
 0x144f9b660	Ne_Ossl_Whirlpool_UpdateWrap
 0x144f9b6a0	Ne_Ossl_Whirlpool_FinalWrap
 0x144f9b6e0	Ne_Openssl_Sm3_Init
-0x144f9b700	Ne_Sha256_UpdateWrap
-0x144f9b740	Ne_Sha256_FinalWrap
+0x144f9b700	Ne_Sm3_UpdateWrap
+0x144f9b740	Ne_Sm3_FinalWrap
 0x144f9b780	Ne_Openssl_EVP_PBE_CipherInit_ex
 0x144f9bad0	Ne_Openssl_EvpPbe_Find
 0x144f9bba0	Ne_Openssl_EvpPbe_FindEx
@@ -68725,8 +68725,8 @@ addr	name
 0x145184010	Ne_Ossl_Whirlpool_Update
 0x1451842b0	Ne_Openssl_Whirlpool_UpdateBits
 0x145184550	Ne_Ossl_Whirlpool_Final
-0x145184710	Ne_Sha256_Update_45184710
-0x145184850	Ne_Sha256_Final
+0x145184710	Ne_Sm3_Update
+0x145184850	Ne_Sm3_Final
 0x145184a30	Ne_Sha256_BlockDataOrder
 0x1451888a0	Ne_Openssl_PKCS12_PBE_keyivgen
 0x1451888f0	Ne_Openssl_PKCS12_PBE_keyivgen_ex
