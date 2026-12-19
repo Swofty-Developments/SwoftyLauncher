@@ -425,6 +425,78 @@ fn epic_items_find_overcooked_2_by_its_exe() {
 }
 
 #[test]
+fn eglv2_installations_jsonl_finds_latest_complete_entry() {
+    let t = Tree::new("eglv2");
+    let old_dir = t.0.join("Epic/OldF1M");
+    let new_dir = t.0.join("Epic/F1Manager2024");
+    let incomplete_dir = t.0.join("Epic/IncompleteF1M");
+    t.file("Epic/OldF1M/F1Manager24.exe", "MZ");
+    t.file("Epic/F1Manager2024/F1Manager24.exe", "MZ");
+    t.file("Epic/IncompleteF1M/F1Manager24.exe", "MZ");
+
+    let lines = [
+        serde_json::json!({ "version": 1, "writtenAt": "2026-12-18T04:37:51Z", "entries": 3 }).to_string(),
+        serde_json::json!({
+            "installationId": "14F650C0103275FEE6796278DF07F91E",
+            "complete": true,
+            "dir": old_dir,
+            "namespace": "53ea1f0a585f4fbc9c8adc6b76af1165",
+            "itemId": "93bae60779234528837028190b8495ff",
+            "artifactId": "03c9fe3b2869452ba8433ee7708a3e93",
+            "launchExecutable": "F1Manager24.exe"
+        })
+        .to_string(),
+        serde_json::json!({
+            "installationId": "14F650C0103275FEE6796278DF07F91E",
+            "complete": true,
+            "dir": new_dir,
+            "namespace": "53ea1f0a585f4fbc9c8adc6b76af1165",
+            "itemId": "93bae60779234528837028190b8495ff",
+            "artifactId": "03c9fe3b2869452ba8433ee7708a3e93",
+            "launchExecutable": "F1Manager24.exe"
+        })
+        .to_string(),
+        serde_json::json!({
+            "installationId": "INCOMPLETE",
+            "complete": false,
+            "dir": incomplete_dir,
+            "namespace": "ns",
+            "itemId": "item",
+            "artifactId": "app",
+            "launchExecutable": "F1Manager24.exe"
+        })
+        .to_string(),
+        "not json".to_owned(),
+    ]
+    .join("\n");
+    t.file("com.epicgames.eglv2/installations.jsonl", &lines);
+
+    let eglv2_dir = [t.0.join("com.epicgames.eglv2")];
+    let apps = crate::games::detect::epic_apps(&eglv2_dir, "F1Manager24.exe");
+    assert_eq!(apps.len(), 1);
+    assert_eq!(apps[0].dir, new_dir);
+    assert_eq!(
+        apps[0].launch_uri().as_deref(),
+        Some(
+            "com.epicgames.launcher://apps/53ea1f0a585f4fbc9c8adc6b76af1165%3A93bae60779234528837028190b8495ff%3A03c9fe3b2869452ba8433ee7708a3e93?action=launch&silent=true"
+        )
+    );
+
+    let config = Config::default();
+    assert_eq!(
+        def(GameId::F1Manager24).find(&probe(&config, &[], &eglv2_dir)),
+        vec![Found {
+            game: GameId::F1Manager24,
+            dir: new_dir,
+            store: Some(StoreId::Epic {
+                exe: "F1Manager24.exe"
+            }),
+            build_id: None,
+        }]
+    );
+}
+
+#[test]
 fn detection_writes_nothing() {
     let t = Tree::new("writes");
     let lib = t.0.join("lib2");

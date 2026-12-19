@@ -609,7 +609,8 @@
   "sql.guard.step_busy": "not ported to this Epic build: the Steam exe's SQL statement-step loop only",
   "heap.guard.pop_rax2": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
   "heap.guard.free_fast": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
-  "heap.guard.free_slow": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)"
+  "heap.guard.free_slow": "allocator sites not ported to this Epic build yet (found on Steam 1.11.0 only)",
+  "string.guard.variant_fstring": "not ported to this Epic build: the Steam exe's string variant constructor only"
  },
  "capabilities": {
   "game": true,
@@ -628,6 +629,7 @@
   "sql.guard": false,
   "track.entry": true,
   "track.fallback": true,
-  "career.advance_lock": true
+  "career.advance_lock": true,
+  "string.guard": false
  }
 }

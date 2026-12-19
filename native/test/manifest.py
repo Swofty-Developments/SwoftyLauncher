@@ -370,6 +370,7 @@ F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
     Program('f1m_track_guard_test', [Objects(['test/f1m/track_guard_test.cpp'], F1M_FLAGS)]),
+    Program('f1m_string_guard_test', [Objects(['test/f1m/string_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_track_fallback_test', [Objects(['test/f1m/track_fallback_test.cpp'], F1M_FLAGS)]),
     Program('f1m_heap_guard_test', [Objects(['test/f1m/heap_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_core_test', [Objects(['test/f1m/core_test.cpp'], F1M_FLAGS), F1M_CORE]),
@@ -483,6 +484,8 @@ SCRIPTS = [
     Script('lang_override', 'String override Wine test', ['bash', 'native/test/run_lang_override_test.sh'], wine=True),
     Script('toolkit', 'Overlay toolkit Wine test', ['bash', 'native/test/run_toolkit_test.sh'], wine=True),
     Script('hud', 'Overlay draw-list unit test', ['bash', 'native/test/run_hud_test.sh']),
+    Script('directinput_observer', 'DirectInput observer Wine test', ['bash', 'native/test/run_directinput_observer_test.sh'],
+           wine=True),
     Script('pit_hold', 'Extra pit-box hold, crew timing and replay host test', ['{out}/pit_hold_test'],
            cwd='test', programs=[Program('pit_hold_test', [Objects(['test/pit_hold_test.cpp'], HOOK_FLAGS)])]),
     Script('hud_slots', 'HUD slot reader and placement host test', ['bash', 'native/test/run_hud_slots_test.sh']),

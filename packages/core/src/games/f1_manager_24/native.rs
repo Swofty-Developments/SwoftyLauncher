@@ -21,7 +21,7 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 17] = [
+pub const CAPABILITIES: [&str; 18] = [
     "game",
     "career.live",
     "career.humans",
@@ -39,6 +39,7 @@ pub const CAPABILITIES: [&str; 17] = [
     "track.entry",
     "track.fallback",
     "career.advance_lock",
+    "string.guard",
 ];
 /// The capability that adds names past the game's stock track ids, which the loader applies before the game starts.
 pub const TRACK_SLOTS: &str = "track.slots";
@@ -71,6 +72,10 @@ pub const TRACK_FALLBACK: &str = "track.fallback";
 /// The capability that writes the player team's engagement lock row, through the game's own writer, when the day body's
 /// CanAdvanceDay refuses the day a sponsor period starts for want of it. Armed by Play with [`TRACK_GUARD`].
 pub const ADVANCE_LOCK: &str = "career.advance_lock";
+/// The capability that hooks the game's string variant constructor so a source string that cannot be copied (a dangling
+/// one with a negative length, which ended the game at the end of a race weekend) gives an empty string instead of a
+/// copy of about 4 GB. Armed by Play with [`TRACK_GUARD`]; Steam 1.11.0 only.
+pub const STRING_GUARD: &str = "string.guard";
 /// The capabilities that may arm on an exe that is not a known file but has a known build's image (`SizeOfImage` and PE
 /// timestamp): the ones that only act on a fault at a place whose bytes the core checks, and patch nothing.
 pub const FILE_GUARDS: [&str; 3] = [TRACK_GUARD, HEAP_GUARD, SQL_GUARD];
@@ -760,6 +765,7 @@ pub fn arm_with(
         (TRACK_ENTRY, "swofty.track-entry"),
         (TRACK_FALLBACK, "swofty.track-fallback"),
         (ADVANCE_LOCK, "swofty.advance-lock"),
+        (STRING_GUARD, "swofty.string-guard"),
     ];
     let guard_only = !asks.iter().any(|(_, names)| {
         names
@@ -923,6 +929,26 @@ pub fn arm_with(
 /// Whether a name of the apply journal is one of the native files.
 pub fn is_native(name: &str) -> bool {
     name.starts_with(WIN64)
+}
+
+/// Words of the loader's first log line, in every build of it; no other mod's `version.dll` holds them.
+const LOADER_MARK: &[u8] = b"swofty std native loader";
+
+/// Whether the native file `name` at `path` is the launcher's own, whichever record placed it: a file in the core's
+/// own folder, or a loader that holds [`LOADER_MARK`]. A record lost to a new data folder or a reinstall leaves these
+/// in the game folder, and they are replaced like any copy the launcher placed.
+pub fn is_launchers(name: &str, path: &Path) -> bool {
+    let Some(rel) = name.strip_prefix(WIN64) else {
+        return false;
+    };
+    if rel
+        .strip_prefix(NATIVE_DIR)
+        .is_some_and(|rest| rest.starts_with('/'))
+    {
+        return true;
+    }
+    rel == LOADER
+        && std::fs::read(path).is_ok_and(|bytes| bytes.windows(LOADER_MARK.len()).any(|w| w == LOADER_MARK))
 }
 
 /// The files the launcher places for the native core in the copy's exe folder: the loader, the core and `arm.json`.
