@@ -631,6 +631,7 @@ pub fn build(
         .extend(out.warnings.drain(..).chain(merged.warnings));
     let mut packages: Vec<Package> = merged.package.into_iter().collect();
     packages.append(&mut out.packages);
+    let sets = std::mem::take(&mut out.sets);
     for (rel, bytes) in out.ui.drain(..) {
         tree.put(&rel, bytes);
     }
@@ -737,15 +738,31 @@ pub fn build(
         std::fs::write(&pak, writer.to_bytes()?).map_err(io_err(&pak))?;
         written.push(pak);
     }
+    for set in &sets {
+        match container::write_named(dir, &set.name, &set.packages, &PakWriter::new(MOUNT)) {
+            Ok(files) => written.extend(files),
+            Err(e) => {
+                built.problems.push(Problem {
+                    text: format!("the container {} couldn't be written: {e}", set.name),
+                    turn_off: Vec::new(),
+                    late: true,
+                });
+            }
+        }
+    }
     built.files.extend(written.into_iter().map(|src| Placed {
         name: src.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         src,
     }));
 
-    let rewritten: Vec<String> = match dir.join(format!("{GENERATED}.utoc")).is_file() {
+    let mut rewritten: Vec<String> = match dir.join(format!("{GENERATED}.utoc")).is_file() {
         true => packages.iter().map(|p| p.path.clone()).collect(),
         false => Vec::new(),
     };
+    rewritten.extend(
+        sets.iter()
+            .flat_map(|s| s.packages.iter().map(|p| p.path.clone())),
+    );
     let (placed, lines, warnings) = paks::placed(&on, dir, &rewritten);
     let (overlapping, overlap_warnings) = paks::overlaps(&on);
     built.conflicts.extend(overlapping);
@@ -860,6 +877,16 @@ fn clear(dir: &Path) -> Result<()> {
         let path = dir.join(name);
         if path.exists() {
             std::fs::remove_file(&path).map_err(io_err(&path))?;
+        }
+    }
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ours = name.starts_with(super::car_data::SET_PREFIX)
+            && paks::EXTENSIONS
+                .iter()
+                .any(|ext| name.ends_with(&format!("_P.{ext}")));
+        if ours {
+            std::fs::remove_file(entry.path()).map_err(io_err(&entry.path()))?;
         }
     }
     let saved = dir.join(SAVED_FILE);
