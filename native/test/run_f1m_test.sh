@@ -24,6 +24,7 @@ if ! cmp -s "$OUT/build_table.rs" ../packages/core/src/games/f1_manager_24/build
 fi
 echo "f1m: build_table.rs matches native/f1m/re/db"
 python3 f1m/tools/test_builds.py
+python3 -I f1m/tools/test_kepler_def.py
 "$OUT/f1m_gate_test"
 "$OUT/f1m_track_guard_test"
 "$OUT/f1m_track_fallback_test"
