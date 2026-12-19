@@ -507,7 +507,7 @@ pub fn unloadable(
         root,
         saves_dir,
         own_ids_off,
-        || !super::super::conflicts::find(game_dir).is_empty(),
+        || !super::super::conflicts::find_community(game_dir).is_empty(),
         &Std::find().schemas,
     )
 }
