@@ -365,7 +365,12 @@ impl Career {
                 }
                 (200, out)
             }
-            Err(e) => failure(404, e),
+            Err(e) => {
+                crate::diagnostics::phases::note(format!(
+                    "career type: the game asked what a save is and it can't be read: {e}"
+                ));
+                failure(404, e)
+            }
         }
     }
 

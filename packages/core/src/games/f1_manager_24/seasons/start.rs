@@ -205,14 +205,27 @@ pub struct Of {
 
 pub fn career_of(save: &Save) -> Result<Of> {
     let db = Db::open(&save.db)?;
-    let marker = |key: &str| -> Option<String> {
-        db.conn
-            .query_row(
-                &format!("SELECT Value FROM {MARKER} WHERE Key = ?1"),
-                [key],
-                |r| r.get(0),
-            )
-            .ok()
+    let has: i64 = db
+        .conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+            [MARKER],
+            |r| r.get(0),
+        )
+        .map_err(|e| Error::Other(format!("the save's database: {e}")))?;
+    let marker = |key: &str| -> Result<Option<String>> {
+        if has == 0 {
+            return Ok(None);
+        }
+        match db.conn.query_row(
+            &format!("SELECT Value FROM {MARKER} WHERE Key = ?1"),
+            [key],
+            |r| r.get::<_, Option<String>>(0),
+        ) {
+            Ok(v) => Ok(v),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(Error::Other(format!("the save's career marker: {e}"))),
+        }
     };
     let season: i64 = db
         .conn
@@ -222,9 +235,9 @@ pub fn career_of(save: &Save) -> Result<Of> {
         .ok()
         .flatten()
         .unwrap_or_default();
-    Ok(match marker("career") {
+    Ok(match marker("career")? {
         Some(career) => Of {
-            year: marker("year").and_then(|y| y.parse().ok()).unwrap_or(season),
+            year: marker("year")?.and_then(|y| y.parse().ok()).unwrap_or(season),
             career,
         },
         None => Of {
@@ -338,6 +351,12 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         Ok(())
     };
     check().map_err(&restore)?;
+    if let Err(e) = saves::read(path).and_then(|back| saves::career_type::index_save(root, &back)) {
+        crate::diagnostics::phases::note(format!(
+            "career type: {} isn't in the careers index: {e}",
+            path.display()
+        ));
+    }
     let mut redo = || -> Result<()> {
         let again = saves::read(path)?;
         let (bytes, _) = rewrite_save(&again, season, volta, &dates::iso(crate::time::now_secs()))?;
