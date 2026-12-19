@@ -230,10 +230,85 @@ static void learn()
            "cmp qword [rcx],0 in its column read (+146b72f) is answered with an entry of its own");
 }
 
+static uint32_t chain_next(const uint8_t *standin, uint64_t entry)
+{
+    uint32_t next;
+    std::memcpy(&next, standin + (entry - reinterpret_cast<uint64_t>(standin)) + 8, 4);
+    return next;
+}
+
+static void loop()
+{
+    const uint8_t chain_cmp[] = {0x4d, 0x39, 0x18};
+    static uint8_t standin[SWOFTY_F1M_GUARD_STANDIN_BYTES];
+    std::memset(standin, 0, sizeof standin);
+    SwoftyF1mGuardRegs r;
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    const uint64_t elements = 0x66;
+    SwoftyF1mLearnLoop l = {};
+    uint64_t now = 1000;
+    int fills = 0, abandoned = 0;
+    bool answered = true;
+    uint64_t first_fill = 0;
+    uint64_t index = 2;
+    for (int fault = 1; fault <= 4000 && !abandoned; fault++) {
+        r.reg[8] = elements + (index << 4);
+        r.reg[2] = index;
+        SwoftyF1mGuardRegs before = r;
+        int verdict = swofty_f1m_learn_loop(&l, 7, now, &before);
+        if (verdict == SWOFTY_F1M_LOOP_ABANDON) {
+            abandoned = 1;
+            break;
+        }
+        if (verdict == SWOFTY_F1M_LOOP_FILL_ONES) {
+            std::memset(standin, 0xff, sizeof standin);
+            fills++;
+            first_fill = static_cast<uint64_t>(fault);
+        }
+        answered =
+            answered && swofty_f1m_learn_repair(&r, chain_cmp, sizeof chain_cmp, r.reg[8], reinterpret_cast<uint64_t>(standin));
+        uint32_t next = chain_next(standin, r.reg[8]);
+        if (next == 0xffffffffu)
+            break;
+        index = next;
+    }
+    expect(answered, "cmp [r8],r11 through the chain's small element address is answered every time");
+    expect(fills == 1 && !abandoned, "a zeroed stand-in that never ends the chain walk is filled with ones once");
+    expect(first_fill == SWOFTY_F1M_LOOP_FILL + 1, "the chain walk is given the all-ones entry after the loop is certain");
+
+    SwoftyF1mLearnLoop k = {};
+    SwoftyF1mGuardRegs a = regs_with(8, 0x66);
+    int last = SWOFTY_F1M_LOOP_NONE;
+    for (int i = 0; i < SWOFTY_F1M_LOOP_GIVE_UP; i++)
+        last = swofty_f1m_learn_loop(&k, 7, 5, &a);
+    expect(last == SWOFTY_F1M_LOOP_ABANDON, "an all-ones entry that does not end it either is left to the game");
+
+    SwoftyF1mLearnLoop m = {};
+    SwoftyF1mGuardRegs b = regs_with(8, 0x66), c = regs_with(8, 0x86);
+    bool quiet = true;
+    for (int i = 0; i < 2000; i++)
+        quiet = quiet && swofty_f1m_learn_loop(&m, 7, 5, i & 1 ? &b : &c) == SWOFTY_F1M_LOOP_NONE;
+    expect(quiet, "faults that change the registers are not a loop");
+
+    SwoftyF1mLearnLoop slow = {};
+    quiet = true;
+    for (int i = 0; i < 2000; i++)
+        quiet = quiet && swofty_f1m_learn_loop(&slow, 7, 1000 + static_cast<uint64_t>(i) * 100, &a) == SWOFTY_F1M_LOOP_NONE;
+    expect(quiet, "the same registers, spread over seconds (a frame's own fault), are not a loop");
+
+    SwoftyF1mLearnLoop other = {};
+    quiet = true;
+    for (int i = 0; i < 2000; i++)
+        quiet = quiet && swofty_f1m_learn_loop(&other, static_cast<uint64_t>(i & 1), 5, &a) == SWOFTY_F1M_LOOP_NONE;
+    expect(quiet, "two threads taking turns are not a loop");
+}
+
 int main()
 {
     decode();
     repair();
     learn();
+    loop();
     return check::done("f1m track guard");
 }

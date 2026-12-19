@@ -634,6 +634,17 @@ void Live::on_track_learn(uintptr_t rva)
          " (a row or map entry it did not find); an empty entry of this instruction's own stood in");
 }
 
+void Live::on_track_loop(uintptr_t rva, bool gave_up)
+{
+    if (!log_)
+        return;
+    char at[32];
+    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(rva));
+    log_("track.guard: the game faulted at +" + std::string(at) + " hundreds of times in a row with the same registers, " +
+         (gave_up ? "an all-ones entry did not end it either; the fault is left to the game"
+                  : "an empty entry did not end it; an all-ones entry (no next index, no key) stands in"));
+}
+
 void Live::on_track_entry_miss(uint8_t track)
 {
     uint32_t n = ++entry_misses_;

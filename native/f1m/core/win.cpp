@@ -344,9 +344,12 @@ void learn_image()
     auto base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
     auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
     auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS64 *>(base + dos->e_lfanew);
-    f1m::guard::learn(base, nt->OptionalHeader.SizeOfImage, [](uintptr_t at) {
-        f1m::live().on_track_learn(at - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
-    });
+    f1m::guard::learn(
+        base, nt->OptionalHeader.SizeOfImage,
+        [](uintptr_t at) { f1m::live().on_track_learn(at - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))); },
+        [](uintptr_t at, bool gave_up) {
+            f1m::live().on_track_loop(at - reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)), gave_up);
+        });
 }
 
 class WinPlatform final : public f1m::Platform {
