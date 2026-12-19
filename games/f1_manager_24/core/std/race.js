@@ -479,6 +479,7 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
     }
 
     function compare(before, after, emit) {
+        const onTrack = (car) => car && !car.inPit && !car.inGarage && !car.finished && car.status === "running";
         const old = new Map();
         for (const car of before)
             old.set(car.carId, car);
@@ -495,8 +496,12 @@ define(["require", "exports", "../lib/data"], function (require, exports, data) 
             if (car.status === "dnf" && prev.status !== "dnf")
                 emit("retirement", { carId: car.carId, driverId: car.driverId, lap: car.lap });
             if (session.kind === "race" || session.kind === "sprint") {
-                if (car.position !== null && prev.position !== null && car.position < prev.position && !car.inPit) {
-                    const passed = after.filter((o) => o !== car && o.position !== null && o.position > car.position && old.get(o.carId) && old.get(o.carId).position !== null && old.get(o.carId).position < prev.position && !o.inPit && o.status === "running");
+                if (car.position !== null && prev.position !== null && car.position < prev.position && onTrack(car) && onTrack(prev)) {
+                    const passed = after.filter((o) => {
+                        const prior = old.get(o.carId);
+                        return onTrack(o) && onTrack(prior) && o.position !== null && o.position > car.position &&
+                            prior.position !== null && prior.position < prev.position;
+                    });
                     for (const o of passed)
                         emit("overtake", { carId: car.carId, driverId: car.driverId, position: car.position, passedCarId: o.carId, passedDriverId: o.driverId });
                 }
