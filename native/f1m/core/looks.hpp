@@ -69,6 +69,12 @@ inline constexpr int64_t REPAIR_MIN_MS = 300;
 // the setup returns), for at most SLOT_LOG_MAX cars per set, SLOT_WATCH_MAX waiting, SLOT_ARRAY_MAX slots per component.
 inline constexpr int64_t SLOT_DELAY_MS = 3000;
 inline constexpr size_t SLOT_LOG_MAX = 48, SLOT_WATCH_MAX = 256, SLOT_ARRAY_MAX = 16;
+// Each car's wheel actors (CarActor.WheelActors) are logged WHEEL_DELAY_SHORT_MS and SLOT_DELAY_MS after its setup: a driver
+// switch sets up a new car, so the short line is the one right after a switch. At most WHEEL_LOG_MAX lines per set,
+// WHEEL_MAX wheel actors per car.
+inline constexpr int64_t WHEEL_DELAY_SHORT_MS = 1000;
+inline constexpr size_t WHEEL_LOG_MAX = 96, WHEEL_MAX = 8;
+inline constexpr const char *CAR_WHEELS = "WheelActors";
 // Each car's map state is logged when its setup loads its car data asset, for at most STATE_LOG_MAX setups per set.
 inline constexpr size_t STATE_LOG_MAX = 48;
 // A car's setup gives the stock data assets of redirected writes the season paths again at once (see Looks::resync_known);
@@ -321,6 +327,18 @@ private:
         int64_t due_ms = 0;
     };
     std::vector<SlotWatch> slot_watch_;
+    struct WheelWatch {
+        uintptr_t actor = 0;
+        int32_t index = -1, serial = 0;
+        int64_t due_ms = 0, delay_ms = 0;
+    };
+    std::vector<WheelWatch> wheel_watch_;
+    size_t wheels_logged_ = 0;
+    std::string component_slots(uintptr_t comp, uintptr_t ccls) const;
+    std::string bool_text(uintptr_t obj, uintptr_t cls, const char *name) const;
+    std::string vector_text(uintptr_t at) const;
+    std::string wheel_state(uintptr_t actor) const;
+    void log_wheels(int64_t now_ms);
     size_t slots_logged_ = 0, states_logged_ = 0;
     int64_t last_follow_steady_ms_ = 0;
     static int64_t steady_ms();
