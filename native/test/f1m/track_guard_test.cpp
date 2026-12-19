@@ -230,7 +230,6 @@ static void learn()
            "cmp qword [rcx],0 in its column read (+146b72f) is answered with an entry of its own");
 }
 
-
 static uint32_t chain_next(const uint8_t *standin, uint64_t entry)
 {
     uint32_t next;
@@ -267,7 +266,8 @@ static void loop()
             fills++;
             first_fill = static_cast<uint64_t>(fault);
         }
-        answered = answered && swofty_f1m_learn_repair(&r, chain_cmp, sizeof chain_cmp, r.reg[8], reinterpret_cast<uint64_t>(standin));
+        answered =
+            answered && swofty_f1m_learn_repair(&r, chain_cmp, sizeof chain_cmp, r.reg[8], reinterpret_cast<uint64_t>(standin));
         uint32_t next = chain_next(standin, r.reg[8]);
         if (next == 0xffffffffu)
             break;
