@@ -1536,6 +1536,29 @@ fn md5_of(bytes: &[u8]) -> [u8; 16] {
 }
 
 #[test]
+fn describing_a_save_the_game_wrote_without_a_day_gives_it_the_database_day() {
+    let db = fixture_db();
+    let mut save = Save::parse(&career_file([&db, b"older", b"oldest"])).unwrap();
+    for name in ["MetaData", "m_metadataBackup"] {
+        if let Some(Value::Struct(props)) = save.gvas.get_mut(name, 0).map(|p| &mut p.value) {
+            props.retain(|p| p.name != "Day");
+        }
+    }
+    assert_eq!(save.meta().unwrap().day, 0);
+    let career = Db::open(&db).unwrap();
+    career
+        .conn
+        .execute_batch("UPDATE Player_State SET Day = 46069")
+        .unwrap();
+    describe(&career, &mut save).unwrap();
+    save.mirror_meta();
+    let back = Save::parse(&save.to_bytes()).unwrap();
+    assert_eq!(back.meta().unwrap().day, 46069);
+    let older = back.gvas.get("m_metadataBackup", 0).unwrap();
+    assert_eq!(older.field("Day"), Some(&Value::Int64(46069)));
+}
+
+#[test]
 fn bad_edits_are_refused_and_change_nothing() {
     let (root, path) = fixture("refuse");
     let mut career = Career::open(&path).unwrap();

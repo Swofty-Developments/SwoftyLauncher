@@ -18,6 +18,16 @@ fn detail_fits_beside(width: f32, needed: f32, row: usize, row_h: f32, viewport:
     width >= needed + DETAIL_W + GAP && viewport > 0. && (row + 1) as f32 * row_h <= viewport
 }
 
+fn row_range(n: usize, height: Pixels, from: f32, view_h: f32) -> std::ops::Range<usize> {
+    const OVERSCAN: usize = 8;
+    let row_h = f32::from(height);
+    let first = ((from / row_h).floor().max(0.) as usize)
+        .saturating_sub(OVERSCAN)
+        .min(n);
+    let last = (((from + view_h) / row_h).ceil().max(0.) as usize + OVERSCAN).min(n);
+    first..last.max(first)
+}
+
 pub(super) fn column_drag_width(start_width: f32, start_x: f32, current_x: f32) -> f32 {
     (start_width + (current_x - start_x)).max(COLUMN_MIN_W)
 }
@@ -488,7 +498,6 @@ impl Shell {
         row_h: f32,
         varied: bool,
     ) -> std::ops::Range<usize> {
-        const OVERSCAN: usize = 8;
         if varied || n <= LONG_TABLE {
             return 0..n;
         }
@@ -508,11 +517,8 @@ impl Shell {
         }
         // The view's top, from the rows' top.
         let from = -f32::from(scroll.offset().y) - top;
-        let first = ((from / row_h).floor().max(0.) as usize)
-            .saturating_sub(OVERSCAN)
-            .min(n);
-        let last = (((from + view_h) / row_h).ceil().max(0.) as usize + OVERSCAN).min(n);
-        first..last.max(first)
+        // Scroll bounds and offsets are already in pixels, just like the rendered row height.
+        row_range(n, px(row_h), from, view_h)
     }
 
     /// An empty element over a table's rows that notes where they start in the page's scrolled
@@ -629,6 +635,17 @@ mod tests {
         assert!(detail_fits_beside(1100., 600., 2, 30., 550.));
         assert!(!detail_fits_beside(1100., 600., 20, 30., 550.));
         assert!(!detail_fits_beside(800., 600., 2, 30., 550.));
+    }
+
+    #[test]
+    fn visible_rows_use_the_rendered_height_at_each_scale() {
+        // Logical row 96 at the top, twenty rows visible and eight extra on each side.
+        for scale in [0.8, 1., 1.25, 1.5] {
+            let h = 30. * scale;
+            assert_eq!(super::row_range(200, gpui_kit::px(h), 96. * h, 20. * h), 88..124);
+        }
+        assert_eq!(super::row_range(200, gpui_kit::px(37.5), 3600., 720.), 88..124);
+        assert_eq!(super::row_range(100, gpui_kit::px(37.5), 3600., 720.), 88..100);
     }
 
     #[test]

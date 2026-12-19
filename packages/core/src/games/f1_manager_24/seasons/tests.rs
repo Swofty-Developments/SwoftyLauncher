@@ -725,6 +725,26 @@ fn starting_a_save_backs_it_up_writes_it_and_refuses_a_second_start() {
 }
 
 #[test]
+fn a_fresh_save_the_game_wrote_without_a_header_day_starts_and_reads_back_the_seasons_day() {
+    let Some(fx) = fixtures() else { return };
+    let d = Dir::new("no-day");
+    let season = season_db(&fx, &d.0, 2023);
+    let volta = std::fs::read(fx.join("volta.db")).unwrap();
+    let mut fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+    for name in ["MetaData", "m_metadataBackup"] {
+        if let Some(saves::gvas::Value::Struct(props)) = fresh.gvas.get_mut(name, 0).map(|p| &mut p.value) {
+            props.retain(|p| p.name != "Day");
+        }
+    }
+    let path = d.0.join("save3.sav");
+    std::fs::write(&path, fresh.to_bytes()).unwrap();
+    assert_eq!(saves::peek_meta(&path).unwrap().unwrap().day, 0);
+    let started = start(&d.0, &path, &season, &volta).unwrap();
+    assert_eq!((started.year, started.day), (2023, 44976));
+    assert_eq!(saves::peek_meta(&path).unwrap().unwrap().day, 44976);
+}
+
+#[test]
 fn a_rewrite_that_fails_leaves_the_database_as_it_was() {
     let Some(fx) = fixtures() else { return };
     let d = Dir::new("fail");
