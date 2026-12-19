@@ -1113,7 +1113,12 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_object_ = 0;
     relay_cleared_ = 0;
     relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
-        states_logged_ = resyncs_ = resync_logged_ = 0;
+        states_logged_ = resyncs_ = resync_logged_ = wheels_logged_ = liveries_ = liveries_logged_ = 0;
+    wheel_watch_.clear();
+    livery_watch_.clear();
+    livery_materials_.clear();
+    livery_done_.clear();
+    livery_missing_.clear();
     follow_due_ = false;
     slot_watch_.clear();
     setup_writes_.clear();
@@ -1282,7 +1287,7 @@ void Looks::follow_pass(int64_t now_ms)
 
     struct Match {
         uint64_t mask = 0;
-        bool exempt = false;
+        bool exempt = false, car = false;
         std::map<size_t, Property> props;
         std::vector<size_t> redirects;
     };
@@ -1321,11 +1326,14 @@ void Looks::follow_pass(int64_t now_ms)
                 }
             }
             m.exempt = gate_cars_ && name == looks::CAR_EXEMPT;
+            m.car = r_.derives_from(cls, looks::CAR_BASE);
             it = classes.emplace(cls, std::move(m)).first;
         }
         const Match &m = it->second;
         uint32_t flags = r_.object_flags(obj);
         bool def = flags & (ue::RF_CLASS_DEFAULT | ue::RF_ARCHETYPE);
+        if (m.car && !def && !dying(obj, i) && !unfinished(obj))
+            livery_watch(obj, i);
         if (!m.redirects.empty() && !def && !dying(obj, i) && !unfinished(obj))
             for (size_t w : m.redirects)
                 values_new += follow_redirect(w, obj, i, known, &added, &rewrote);
@@ -1507,6 +1515,8 @@ void Looks::follow_pass(int64_t now_ms)
              "again gets the season paths again; live stock data assets now: " + live_assets());
     follow_values_ = values;
     log_slots(now_ms);
+    log_wheels(now_ms);
+    livery_pass(now_ms);
     if (!last_follow_census_ms_ || now_ms - last_follow_census_ms_ >= looks::FOLLOW_LOG_MS) {
         last_follow_census_ms_ = now_ms;
         note("follow: census: " + std::to_string(targets_.size()) + " targets, " + std::to_string(live_looked) + " of " +
@@ -1518,7 +1528,7 @@ void Looks::follow_pass(int64_t now_ms)
                   ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock) of " +
                         std::to_string(relay_calls_) + " calls, " + std::to_string(relay_skips_) + " not served"
                   : std::string()) +
-             ", " + std::to_string(setups_) + " car setups" +
+             ", " + std::to_string(setups_) + " car setups, " + std::to_string(liveries_) + " livery copies" +
              (setup_on_ ? ", " + std::to_string(setup_written_) + " components written" : std::string()) + ", pass " +
              std::to_string(last_follow_us_) + " us");
     }
@@ -1678,6 +1688,10 @@ void Looks::car_setup(uintptr_t actor)
     resync_known("setup");
     if (slot_watch_.size() < looks::SLOT_WATCH_MAX && slots_logged_ < looks::SLOT_LOG_MAX)
         slot_watch_.push_back({actor, ai, r_.item_serial(ai), 0});
+    if (wheel_watch_.size() < looks::SLOT_WATCH_MAX && wheels_logged_ < looks::WHEEL_LOG_MAX)
+        for (int64_t delay : {looks::WHEEL_DELAY_SHORT_MS, looks::SLOT_DELAY_MS})
+            wheel_watch_.push_back({actor, ai, r_.item_serial(ai), 0, delay});
+    livery_watch(actor, ai);
     std::string line;
     if (setup_logged_ < looks::SETUP_LOG_MAX) {
         auto da = r_.find_property(cls, looks::CAR_DA);
@@ -1868,6 +1882,62 @@ std::string Looks::material_text(uintptr_t material) const
     return text + " [" + kind + "]";
 }
 
+std::vector<Looks::Slot> Looks::mesh_slots(uintptr_t comp, uintptr_t ccls) const
+{
+    std::vector<Slot> slots;
+    for (const char *mesh_prop : {"SkeletalMesh", "SkinnedAsset", "StaticMesh"}) {
+        auto mp = r_.find_property(ccls, mesh_prop);
+        uintptr_t mesh = 0;
+        if (!mp || mp->size != 8 || !p_.get(comp + mp->offset, &mesh) || !mesh)
+            continue;
+        int32_t mei = r_.index_of(mesh);
+        if (mei < 0 || r_.object(mei) != mesh)
+            continue;
+        auto ms = r_.find_property(r_.class_of(mesh), "Materials");
+        if (!ms)
+            ms = r_.find_property(r_.class_of(mesh), "StaticMaterials");
+        uint32_t stride = 0;
+        if (ms && ms->size == 16 && ms->inner)
+            p_.get(ms->inner + ue::PROP_ELEMENT_SIZE, &stride);
+        uintptr_t data = 0;
+        int32_t num = 0;
+        if (stride >= 16 && stride <= 256 && p_.get(mesh + ms->offset, &data) && p_.get(mesh + ms->offset + 8, &num) && data)
+            for (int32_t k = 0; k < num && k < int32_t(looks::SLOT_ARRAY_MAX); k++) {
+                Slot slot;
+                p_.get(data + uintptr_t(stride) * k, &slot.mesh);
+                slot.named = p_.read(data + uintptr_t(stride) * k + 8, reinterpret_cast<uint8_t *>(slot.name), sizeof slot.name);
+                slots.push_back(slot);
+            }
+        break;
+    }
+    if (auto o = r_.find_property(ccls, "OverrideMaterials"); o && o->size == 16) {
+        uintptr_t data = 0;
+        int32_t num = 0;
+        if (p_.get(comp + o->offset, &data) && p_.get(comp + o->offset + 8, &num) && data && num > 0)
+            for (int32_t k = 0; k < num && k < int32_t(looks::SLOT_ARRAY_MAX); k++) {
+                if (size_t(k) >= slots.size())
+                    slots.emplace_back();
+                p_.get(data + 8 * k, &slots[k].set);
+            }
+    }
+    return slots;
+}
+
+std::string Looks::component_slots(uintptr_t comp, uintptr_t ccls) const
+{
+    std::string out;
+    auto slots = mesh_slots(comp, ccls);
+    for (size_t k = 0; k < slots.size(); k++) {
+        const Slot &s = slots[k];
+        out += "; " + r_.object_name(comp) + " slot " + std::to_string(k) + " " +
+               (s.named ? r_.name(s.name[0], s.name[1]) : std::to_string(k)) + (s.set ? " set " : " mesh ") +
+               material_text(s.set ? s.set : s.mesh);
+    }
+    if (slots.empty())
+        out += "; " + r_.object_name(comp) + " has no material slots that read";
+    return out;
+}
+
 std::string Looks::car_slots(uintptr_t actor) const
 {
     std::string out;
@@ -1879,53 +1949,340 @@ std::string Looks::car_slots(uintptr_t actor) const
         uintptr_t ccls = r_.class_of(comp);
         if (ci < 0 || r_.object(ci) != comp || !ccls || !r_.derives_from(ccls, "MeshComponent"))
             continue;
-        std::vector<uintptr_t> overrides;
-        if (auto o = r_.find_property(ccls, "OverrideMaterials"); o && o->size == 16) {
-            uintptr_t data = 0;
-            int32_t num = 0;
-            if (p_.get(comp + o->offset, &data) && p_.get(comp + o->offset + 8, &num) && data && num > 0)
-                for (int32_t k = 0; k < num && k < int32_t(looks::SLOT_ARRAY_MAX); k++) {
-                    uintptr_t m = 0;
-                    overrides.push_back(p_.get(data + 8 * k, &m) ? m : 0);
-                }
-        }
-        std::vector<std::pair<std::string, uintptr_t>> slots;
-        for (const char *mesh_prop : {"SkeletalMesh", "SkinnedAsset"}) {
-            auto mp = r_.find_property(ccls, mesh_prop);
-            uintptr_t mesh = 0;
-            if (!mp || mp->size != 8 || !p_.get(comp + mp->offset, &mesh) || !mesh)
-                continue;
-            int32_t mei = r_.index_of(mesh);
-            if (mei < 0 || r_.object(mei) != mesh)
-                continue;
-            auto ms = r_.find_property(r_.class_of(mesh), "Materials");
-            uint32_t stride = 0;
-            if (ms && ms->size == 16 && ms->inner)
-                p_.get(ms->inner + ue::PROP_ELEMENT_SIZE, &stride);
-            uintptr_t data = 0;
-            int32_t num = 0;
-            if (stride >= 16 && stride <= 256 && p_.get(mesh + ms->offset, &data) && p_.get(mesh + ms->offset + 8, &num) && data)
-                for (int32_t k = 0; k < num && k < int32_t(looks::SLOT_ARRAY_MAX); k++) {
-                    uintptr_t m = 0;
-                    uint32_t nm[2] = {};
-                    p_.get(data + uintptr_t(stride) * k, &m);
-                    p_.read(data + uintptr_t(stride) * k + 8, reinterpret_cast<uint8_t *>(nm), sizeof nm);
-                    slots.emplace_back(r_.name(nm[0], nm[1]), m);
-                }
-            break;
-        }
-        size_t count = std::max(slots.size(), overrides.size());
-        for (size_t k = 0; k < count; k++) {
-            uintptr_t m = k < overrides.size() && overrides[k] ? overrides[k] : (k < slots.size() ? slots[k].second : 0);
-            std::string slot = k < slots.size() ? slots[k].first : std::to_string(k);
-            bool over = k < overrides.size() && overrides[k];
-            out += "; " + r_.object_name(comp) + " slot " + std::to_string(k) + " " + slot + (over ? " set " : " mesh ") +
-                   material_text(m);
-        }
-        if (!count)
-            out += "; " + r_.object_name(comp) + " has no material slots that read";
+        out += component_slots(comp, ccls);
     }
     return out;
+}
+
+std::string Looks::bool_text(uintptr_t obj, uintptr_t cls, const char *name) const
+{
+    auto prop = r_.find_property(cls, name);
+    if (!prop || !prop->field)
+        return std::string(name) + "=?";
+    uint8_t layout[4] = {};
+    uint8_t byte = 0;
+    if (!p_.read(prop->field + 0x78, layout, sizeof layout) || !p_.read(obj + prop->offset + layout[1], &byte, 1))
+        return std::string(name) + "=?";
+    char raw[16];
+    std::snprintf(raw, sizeof raw, "%02x/%02x", byte, layout[3]);
+    return std::string(name) + "=" + (layout[3] ? ((byte & layout[3]) ? "1" : "0") : "?") + " (byte/mask " + raw + ")";
+}
+
+std::string Looks::vector_text(uintptr_t at) const
+{
+    double v[3] = {};
+    if (!p_.read(at, reinterpret_cast<uint8_t *>(v), sizeof v))
+        return "(unread)";
+    char text[96];
+    std::snprintf(text, sizeof text, "(%.1f, %.1f, %.1f)", v[0], v[1], v[2]);
+    return text;
+}
+
+std::string Looks::wheel_state(uintptr_t actor) const
+{
+    uintptr_t cls = r_.class_of(actor);
+    auto wp = r_.find_property(cls, looks::CAR_WHEELS);
+    if (!wp || wp->size != 16)
+        return "; no " + std::string(looks::CAR_WHEELS) + " array on " + r_.class_name(actor);
+    uintptr_t data = 0;
+    int32_t num = 0;
+    if (!p_.get(actor + wp->offset, &data) || !p_.get(actor + wp->offset + 8, &num) || !data || num <= 0)
+        return "; " + std::string(looks::CAR_WHEELS) + " is empty (num " + std::to_string(num) + ")";
+    std::string out = "; " + std::to_string(num) + " wheel actor(s)";
+    for (int32_t k = 0; k < num && k < int32_t(looks::WHEEL_MAX); k++) {
+        uintptr_t w = 0;
+        if (!p_.get(data + 8 * k, &w) || !w) {
+            out += "; wheel " + std::to_string(k) + " null";
+            continue;
+        }
+        int32_t wi = r_.index_of(w);
+        uintptr_t wcls = r_.class_of(w);
+        if (wi < 0 || r_.object(wi) != w || !wcls || dying(w, wi)) {
+            out += "; wheel " + std::to_string(k) + " dangling";
+            continue;
+        }
+        out += "; wheel " + std::to_string(k) + " " + r_.object_name(w) + " (" + r_.class_name(w) + ") " +
+               bool_text(w, wcls, "bHidden");
+        if (auto root = r_.find_property(wcls, "RootComponent"); root && root->size == 8) {
+            uintptr_t rc = 0;
+            if (p_.get(w + root->offset, &rc) && rc) {
+                uintptr_t rcls = r_.class_of(rc);
+                auto loc = r_.find_property(rcls, "RelativeLocation");
+                auto parent = r_.find_property(rcls, "AttachParent");
+                uintptr_t pp = 0;
+                if (parent && parent->size == 8)
+                    p_.get(rc + parent->offset, &pp);
+                out += std::string(" root ") + r_.object_name(rc) + " " +
+                       (loc ? "RelativeLocation " + vector_text(rc + loc->offset) : "no RelativeLocation") +
+                       (pp ? " attached to " + r_.object_name(pp) : " not attached") + " " + bool_text(rc, rcls, "bVisible");
+            } else
+                out += " no root";
+        }
+        for (const char *name : {"TyreMeshComponent", "BlurMeshComponent"}) {
+            auto cp = r_.find_property(wcls, name);
+            uintptr_t comp = 0;
+            if (!cp || cp->size != 8 || !p_.get(w + cp->offset, &comp) || !comp) {
+                out += std::string("; ") + name + " null";
+                continue;
+            }
+            int32_t ci = r_.index_of(comp);
+            uintptr_t ccls = r_.class_of(comp);
+            if (ci < 0 || r_.object(ci) != comp || !ccls) {
+                out += std::string("; ") + name + " dangling";
+                continue;
+            }
+            out += std::string("; ") + name + " " + bool_text(comp, ccls, "bVisible") + " " +
+                   bool_text(comp, ccls, "bHiddenInGame") + component_slots(comp, ccls);
+        }
+        if (auto tm = r_.find_property(wcls, "TeamTyreMaterialInstance"); tm && tm->size == 8) {
+            uintptr_t m = 0;
+            p_.get(w + tm->offset, &m);
+            out += "; TeamTyreMaterialInstance " + material_text(m);
+        }
+    }
+    return out;
+}
+
+void Looks::log_wheels(int64_t now_ms)
+{
+    if (wheel_watch_.empty())
+        return;
+    std::vector<WheelWatch> keep;
+    for (auto &w : wheel_watch_) {
+        if (!w.due_ms)
+            w.due_ms = now_ms + w.delay_ms;
+        if (now_ms < w.due_ms) {
+            keep.push_back(w);
+            continue;
+        }
+        if (wheels_logged_ >= looks::WHEEL_LOG_MAX || r_.object(w.index) != w.actor || r_.item_serial(w.index) != w.serial ||
+            dying(w.actor, w.index))
+            continue;
+        wheels_logged_++;
+        std::string root;
+        if (auto rp = r_.find_property(r_.class_of(w.actor), "RootComponent"); rp && rp->size == 8) {
+            uintptr_t rc = 0;
+            if (p_.get(w.actor + rp->offset, &rc) && rc)
+                if (auto loc = r_.find_property(r_.class_of(rc), "RelativeLocation"))
+                    root = "; car root " + vector_text(rc + loc->offset);
+        }
+        note("wheels +" + std::to_string(w.delay_ms) + " ms: " + r_.object_name(w.actor) + " (" + r_.class_name(w.actor) + ")" +
+             root + wheel_state(w.actor));
+    }
+    wheel_watch_ = std::move(keep);
+}
+
+void Looks::livery_watch(uintptr_t actor, int32_t index)
+{
+    if (!follow_ || livery_watch_.size() >= looks::LIVERY_WATCH_MAX)
+        return;
+    uint64_t print = fingerprint(actor, index);
+    if (std::none_of(livery_watch_.begin(), livery_watch_.end(),
+                     [&](const LiveryWatch &w) { return w.actor == actor && w.print == print; }))
+        livery_watch_.push_back({actor, index, r_.item_serial(index), print, 0});
+}
+
+uint8_t Looks::livery_car_team(uintptr_t actor, uintptr_t cls) const
+{
+    uint8_t team = 0xff;
+    auto data = r_.find_property(cls, looks::LIVERY_CAR_DATA);
+    auto field = data && data->inner ? r_.find_property(data->inner, looks::LIVERY_CAR_TEAM) : std::nullopt;
+    if (field && field->size == 1 && field->offset < data->size)
+        p_.get(actor + data->offset + field->offset, &team);
+    return team;
+}
+
+uintptr_t Looks::livery_held(uintptr_t ctl, uintptr_t ccls, const char *name) const
+{
+    auto prop = r_.find_property(ccls, name);
+    uintptr_t held = 0;
+    if (!prop || prop->size != 8 || !p_.get(ctl + prop->offset, &held) || !held)
+        return 0;
+    int32_t hi = r_.index_of(held);
+    uintptr_t outer = r_.outer_of(held);
+    if (hi < 0 || r_.object(hi) != held || dying(held, hi) || !outer || !r_.derives_from(r_.class_of(held), "MaterialInstance") ||
+        r_.object_name(outer).rfind(looks::ASSET_ROOT, 0) != 0)
+        return 0;
+    return held;
+}
+
+uintptr_t Looks::livery_material(size_t w, uint8_t team, std::string *why)
+{
+    auto &cached = livery_materials_[{w, team}];
+    if (cached.object && r_.object(cached.index) == cached.object && fingerprint(cached.object, cached.index) == cached.print &&
+        !dying(cached.object, cached.index))
+        return cached.object;
+    cached = {};
+    auto it = shapes_[w].entries.find(team);
+    if (it == shapes_[w].entries.end()) {
+        *why = writes_[w].asset + " has no material for team " + std::to_string(team);
+        return 0;
+    }
+    std::string path = soft_text(r_, it->second.data());
+    if (path.rfind(looks::ASSET_ROOT, 0) != 0)
+        return 0;
+    uintptr_t obj = load(path, why);
+    if (!obj)
+        return 0;
+    if (!r_.derives_from(r_.class_of(obj), "MaterialInstance")) {
+        *why = path + " is a " + r_.class_name(obj) + ", not a material instance";
+        return 0;
+    }
+    int32_t oi = r_.index_of(obj);
+    cached = {obj, oi, fingerprint(obj, oi)};
+    return obj;
+}
+
+bool Looks::livery_copy(uintptr_t dynamic, uintptr_t season)
+{
+    if (!livery_copy_)
+        livery_copy_ = r_.find_function(looks::LIVERY_DYNAMIC, looks::LIVERY_COPY);
+    auto arg = livery_copy_ ? r_.find_property(livery_copy_, looks::LIVERY_COPY_ARG) : std::nullopt;
+    uint32_t total = 0;
+    if (!arg || arg->size != 8 || !p_.get(livery_copy_ + ue::STRUCT_PROPS_SIZE, &total) || total < 8 || total > 64)
+        return false;
+    std::vector<uint8_t> params(total, 0);
+    std::memcpy(params.data() + arg->offset, &season, 8);
+    return call(dynamic, livery_copy_, params);
+}
+
+bool Looks::livery_set(uintptr_t comp, size_t slot, uintptr_t season)
+{
+    if (!livery_set_)
+        livery_set_ = r_.find_function(looks::LIVERY_PRIMITIVE, looks::LIVERY_SET);
+    auto index = livery_set_ ? r_.find_property(livery_set_, looks::LIVERY_SET_INDEX) : std::nullopt;
+    auto arg = livery_set_ ? r_.find_property(livery_set_, looks::LIVERY_SET_ARG) : std::nullopt;
+    uint32_t total = 0;
+    if (!index || index->size != 4 || !arg || arg->size != 8 || !p_.get(livery_set_ + ue::STRUCT_PROPS_SIZE, &total) ||
+        total < 16 || total > 64)
+        return false;
+    std::vector<uint8_t> params(total, 0);
+    int32_t at = int32_t(slot);
+    std::memcpy(params.data() + index->offset, &at, 4);
+    std::memcpy(params.data() + arg->offset, &season, 8);
+    return call(comp, livery_set_, params);
+}
+
+size_t Looks::livery_car(uintptr_t actor, std::string *line)
+{
+    size_t copied = 0;
+    uintptr_t cls = r_.class_of(actor);
+    auto props = r_.object_properties(cls);
+    for (const auto &prop : props) {
+        uintptr_t ctl = 0;
+        if (!p_.get(actor + prop.offset, &ctl) || !ctl)
+            continue;
+        int32_t ci = r_.index_of(ctl);
+        uintptr_t ccls = r_.class_of(ctl);
+        if (ci < 0 || r_.object(ci) != ctl || !ccls || dying(ctl, ci))
+            continue;
+        for (size_t w = 0; w < writes_.size(); w++) {
+            if (!shapes_[w].redirect ||
+                !(writes_[w].exact ? r_.object_name(ccls) == writes_[w].cls : r_.derives_from(ccls, writes_[w].cls)))
+                continue;
+            const looks::LiverySlot *ls = nullptr;
+            for (const auto &x : looks::LIVERY_SLOTS)
+                if (writes_[w].property == x.data)
+                    ls = &x;
+            auto slot_p = ls ? r_.find_property(ccls, ls->slot) : std::nullopt;
+            uint32_t want[2] = {};
+            if (!slot_p || slot_p->size != 8 || !p_.read(ctl + slot_p->offset, reinterpret_cast<uint8_t *>(want), sizeof want))
+                continue;
+            uint8_t team = 0xff;
+            if (auto team_p = r_.find_property(ccls, looks::LIVERY_TEAM); team_p && team_p->size == 1)
+                p_.get(ctl + team_p->offset, &team);
+            if (!shapes_[w].entries.count(team))
+                team = livery_car_team(actor, cls);
+            std::string why;
+            uintptr_t season = livery_held(ctl, ccls, ls->held);
+            if (!season && shapes_[w].entries.count(team))
+                season = livery_material(w, team, &why);
+            if (!season) {
+                if (!why.empty() && livery_missing_.insert(writes_[w].property + "/" + std::to_string(team)).second)
+                    note("livery: " + r_.object_name(actor) + " team " + std::to_string(team) + " keeps its " + ls->slot +
+                         " material: " + why);
+                continue;
+            }
+            for (const auto &mp : props) {
+                uintptr_t comp = 0;
+                if (!p_.get(actor + mp.offset, &comp) || !comp)
+                    continue;
+                int32_t mi = r_.index_of(comp);
+                uintptr_t mcls = r_.class_of(comp);
+                if (mi < 0 || r_.object(mi) != comp || !mcls || dying(comp, mi) || !r_.derives_from(mcls, "MeshComponent"))
+                    continue;
+                auto slots = mesh_slots(comp, mcls);
+                for (size_t k = 0; k < slots.size(); k++) {
+                    const Slot &s = slots[k];
+                    if (!s.named || !s.set ||
+                        ((s.name[0] != want[0] || s.name[1] != want[1]) &&
+                         (!ls->also || r_.name(s.name[0], s.name[1]) != ls->also)))
+                        continue;
+                    int32_t di = r_.index_of(s.set);
+                    if (di < 0 || r_.object(di) != s.set || dying(s.set, di) || s.set == season)
+                        continue;
+                    if (!r_.derives_from(r_.class_of(s.set), looks::LIVERY_DYNAMIC)) {
+                        if (!r_.derives_from(r_.class_of(s.set), "MaterialInstance") || !livery_set(comp, k, season))
+                            continue;
+                        copied++;
+                        *line += "; " + r_.object_name(comp) + " slot " + std::to_string(k) + " " +
+                                 r_.name(s.name[0], s.name[1]) + " " + r_.object_name(s.set) + " gives way to " +
+                                 r_.object_name(season) + " (team " + std::to_string(team) + ")";
+                        continue;
+                    }
+                    uint64_t print = fingerprint(s.set, di);
+                    auto done = livery_done_.find(s.set);
+                    if (done != livery_done_.end() && done->second == print)
+                        continue;
+                    auto parent_p = r_.find_property(r_.class_of(s.set), "Parent");
+                    uintptr_t parent = 0;
+                    if (parent_p && parent_p->size == 8)
+                        p_.get(s.set + parent_p->offset, &parent);
+                    if (parent != season && !livery_copy(s.set, season))
+                        continue;
+                    if (livery_done_.size() >= looks::LIVERY_DONE_MAX)
+                        livery_done_.clear();
+                    livery_done_[s.set] = print;
+                    if (parent == season)
+                        continue;
+                    copied++;
+                    *line += "; " + r_.object_name(comp) + " slot " + std::to_string(k) + " " + r_.name(s.name[0], s.name[1]) +
+                             " " + r_.object_name(s.set) + " (from " +
+                             (parent ? r_.object_name(parent) : std::string("nothing")) + ") takes " + r_.object_name(season) +
+                             " (team " + std::to_string(team) + ")";
+                }
+            }
+        }
+    }
+    return copied;
+}
+
+void Looks::livery_pass(int64_t now_ms)
+{
+    if (livery_watch_.empty())
+        return;
+    std::vector<LiveryWatch> watch, keep;
+    watch.swap(livery_watch_);
+    for (auto &w : watch) {
+        if (r_.object(w.index) != w.actor || fingerprint(w.actor, w.index) != w.print || dying(w.actor, w.index))
+            continue;
+        keep.push_back(w);
+        if (now_ms < w.due_ms)
+            continue;
+        keep.back().due_ms = now_ms + looks::LIVERY_CHECK_MS;
+        std::string line;
+        size_t copied = livery_car(w.actor, &line);
+        liveries_ += copied;
+        if (copied && liveries_logged_ < looks::LIVERY_LOG_MAX) {
+            liveries_logged_++;
+            note("livery: " + r_.object_name(w.actor) + " (" + r_.class_name(w.actor) + ")" + line);
+        }
+    }
+    for (const auto &w : livery_watch_)
+        if (std::none_of(keep.begin(), keep.end(),
+                         [&](const LiveryWatch &k) { return k.actor == w.actor && k.print == w.print; }))
+            keep.push_back(w);
+    livery_watch_ = std::move(keep);
 }
 
 void Looks::log_slots(int64_t now_ms)
