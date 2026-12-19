@@ -80,6 +80,7 @@ impl Data {
             stamp: "stock 1".into(),
             build: None,
             culture: None,
+            ..Game::default()
         };
         let mut built = build::build(
             &build::build_dir(&self.0),

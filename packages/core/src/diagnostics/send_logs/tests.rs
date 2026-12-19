@@ -3592,10 +3592,16 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
         &copy_dir.join("F1Manager24/Content/Paks/~mods/zzzz_swofty_1_t.livery_livery_P.pak"),
         "pak",
     );
-    put(
-        &copy_dir.join("F1Manager24/Content/Paks/~mods/community_P.pak"),
-        "theirs",
+    let mut community = swofty_formats::unreal::pak::PakWriter::new("../../../");
+    community.add(
+        "F1Manager24/Content/UIGameface/js/config/RequireConfig.js",
+        b"var require = { baseUrl: 'js/', paths: { mod: '../mod' } };".to_vec(),
     );
+    std::fs::write(
+        copy_dir.join("F1Manager24/Content/Paks/~mods/community_P.pak"),
+        community.to_bytes().unwrap(),
+    )
+    .unwrap();
     let saved = root
         .join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved");
     put(
@@ -3690,6 +3696,9 @@ fn bundles_f1_manager_24_addons_kept_files_sessions_and_the_unreal_log() {
         "\n  Files kept       1 in F1Manager24/Content/Paks/~mods (applied.json): zzzz_swofty_1_t.livery_livery_P.pak\n"
             .to_owned(),
         "\n  Player's paks    1: ~mods/community_P.pak\n".to_owned(),
+        "\n  Over Std's files ~mods/community_P.pak (mount order 103) has js/config/RequireConfig.js; Swofty Std's loader \
+         zzzz_swofty_loader_9999_P.pak is mount order 1000001 in Saved/Paks, older launchers put it in zzzz_swofty_P.pak at 101\n"
+            .to_owned(),
         "\n  Installed        1 addon(s), 1 on (enabled.json): Livery 1.2.0 (t.livery)\n".to_owned(),
     ];
     if cfg!(not(windows)) {

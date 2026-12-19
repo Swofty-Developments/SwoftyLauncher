@@ -1,7 +1,8 @@
 //! The build a Play places: ONE generated set `zzzz_swofty_P.{pak,utoc,ucas}` in `<data>/games/f1_manager_24/build/`
-//! holding the std lib with the loader that replaces the game's `RequireConfig.js`, every addon's `ui/` files,
+//! holding the std lib, every addon's `ui/` files,
 //! `swofty/registry.json` with the records that won, the movies that replace the game's, and the packages the build
-//! changes, such as the merged game database; and each `pak` addon's own containers under names that keep the load order. Records go through
+//! changes, such as the merged game database; the loader that replaces the game's `RequireConfig.js` in a pak of its
+//! own ([`hook::LOADER`]); and each `pak` addon's own containers under names that keep the load order. Records go through
 //! [`records::resolve`] (schemas, layers, conflicts), then the appliers of the build-time registries, the `db` one
 //! last. Nothing here touches the game folder: Play places [`Built::files`] in `Content/Paks/~mods/`.
 
@@ -13,6 +14,7 @@ pub mod container;
 pub mod core_dir;
 pub mod database;
 pub mod hook;
+pub mod mount;
 pub mod paks;
 pub mod records;
 pub mod registry;
@@ -138,21 +140,28 @@ impl Problem {
     }
 }
 
-/// The copy of the game a build is for: what tells its base files apart, its Steam build when known, and the
-/// culture its text shows in when it isn't English.
+/// The copy of the game a build is for: what tells its base files apart, its Steam build when known, the
+/// culture its text shows in when it isn't English, and the player's paks that hold files Swofty Std needs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Game {
     pub stamp: String,
     pub build: Option<String>,
     pub culture: Option<String>,
+    /// The player's paks with files Swofty Std needs ([`hook::rivals`]), the one that wins first.
+    pub rivals: Vec<hook::Rival>,
+    /// The player's paks that couldn't be read to look for them.
+    pub unread: Vec<String>,
 }
 
 impl Game {
     pub fn of(game_dir: &Path) -> Self {
+        let (rivals, unread) = hook::rivals(game_dir);
         Self {
             stamp: Paks::new(game_dir).stamp(),
             build: stock::game_build(game_dir),
             culture: stock::game_culture(game_dir),
+            rivals,
+            unread,
         }
     }
 }
@@ -480,6 +489,7 @@ pub fn build(
         Some(look) => format!("{extra}\ncareer look {look}"),
         None => extra,
     };
+    let extra = format!("{extra}\n{}", hook::fingerprint(&game.rivals));
     let hash = cache::inputs(&stamp, core.map(|c| c.0.as_path()), &extra, &on);
     if let Some(mut saved) = saved(dir).filter(|s| s.hash == hash) {
         saved.lines.retain(|l| !l.starts_with(LOOK_LINE));
@@ -533,6 +543,7 @@ pub fn build(
     if core.is_some() {
         built.warnings.extend(hook::check(stock));
     }
+    built.warnings.extend(game.unread.iter().cloned());
     built.lines.push(format!(
         "{} addons on: {}",
         on.len(),
@@ -742,6 +753,17 @@ pub fn build(
     built.files.extend(placed);
     built.lines.extend(lines);
     built.warnings.extend(warnings);
+    if let Some(loader) = &tree.loader {
+        let placed = loader_pak(
+            dir,
+            loader,
+            &built.files,
+            game,
+            &mut built.lines,
+            &mut built.warnings,
+        )?;
+        built.files.push(placed);
+    }
     let layers = layered.used();
     if !layers.is_empty() {
         built
@@ -750,6 +772,75 @@ pub fn build(
     }
     crate::write_json(&dir.join(SAVED_FILE), &built)?;
     Ok(built)
+}
+
+/// Writes the core's `loader` into [`hook::LOADER`] in `dir`, behind the `RequireConfig.js` the game would use
+/// without it: the one in the player's paks or the pak addons' sets (`files`) with the highest mount order. Says which
+/// in `lines`, and in `warnings` each player's pak with other files the core needs or one that outranks the loader.
+fn loader_pak(
+    dir: &Path,
+    loader: &Path,
+    files: &[Placed],
+    game: &Game,
+    lines: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) -> Result<Placed> {
+    let folder = match super::Place::current() {
+        super::Place::Mods => mount::Folder::Content,
+        super::Place::SavedPaks => mount::Folder::Saved,
+    };
+    let at = |name: &str| match folder {
+        mount::Folder::Content => format!("{}/{name}", stock::MODS_DIR),
+        mount::Folder::Saved => name.to_owned(),
+    };
+    let key = stock::key();
+    let own: Vec<(u64, String, Vec<u8>)> = files
+        .iter()
+        .filter(|f| f.name.to_ascii_lowercase().ends_with(".pak"))
+        .filter_map(|f| {
+            let reader = swofty_formats::unreal::pak::PakReader::open(&f.src, Some(&key)).ok()?;
+            let config = reader.read(&format!("{UI_ROOT}/{}", hook::TARGET)).ok()?;
+            Some((mount::order(folder, &at(&f.name)), f.name.clone(), config))
+        })
+        .collect();
+    let ours = std::fs::read(loader).map_err(io_err(loader))?;
+    let name = format!("{}.pak", hook::LOADER);
+    let order = mount::order(folder, &at(&name));
+    let winner = hook::winning(&game.rivals, &own);
+    lines.push(format!(
+        "loader: {name} (mount order {order}) holds the core's {}",
+        hook::TARGET
+    ));
+    if let Some((pak, theirs, _)) = &winner {
+        lines.push(format!(
+            "loader: behind the {} of {pak} (mount order {theirs}), which the game would use without it; the core keeps its settings",
+            hook::TARGET
+        ));
+    }
+    for r in &game.rivals {
+        if r.order >= order && r.config.is_some() {
+            warnings.push(format!(
+                "{} outranks Swofty Std's loader {name} (mount order {order}) with its own {}: SWOFTY won't start in game while it is in the Paks folder",
+                r.named(),
+                hook::TARGET
+            ));
+        }
+        let pages: Vec<&str> = r
+            .files
+            .iter()
+            .map(String::as_str)
+            .filter(|f| *f != hook::TARGET)
+            .collect();
+        if !pages.is_empty() {
+            warnings.push(format!(
+                "{} replaces the game's {}, which load Swofty Core in every view; if SWOFTY doesn't show in game, take it out of the Paks folder",
+                r.named(),
+                pages.join(", ")
+            ));
+        }
+    }
+    let src = hook::write(dir, hook::merged(&ours, winner.map(|w| w.2)))?;
+    Ok(Placed { name, src })
 }
 
 /// The last build in `dir`, when all its files are still there.
@@ -761,8 +852,12 @@ pub fn saved(dir: &Path) -> Option<Built> {
 
 /// Takes the last build's generated files out of `dir`.
 fn clear(dir: &Path) -> Result<()> {
-    for ext in paks::EXTENSIONS {
-        let path = dir.join(format!("{GENERATED}.{ext}"));
+    for name in paks::EXTENSIONS
+        .iter()
+        .map(|ext| format!("{GENERATED}.{ext}"))
+        .chain([format!("{}.pak", hook::LOADER)])
+    {
+        let path = dir.join(name);
         if path.exists() {
             std::fs::remove_file(&path).map_err(io_err(&path))?;
         }
