@@ -32,16 +32,16 @@ fn meta(db: &[u8], day: i64, first: &str) -> Value {
 /// A career save holding `dbs` (the career's database, then the two older copies), packed the way the game packs
 /// them.
 pub(crate) fn career_file(dbs: [&[u8]; 3]) -> Vec<u8> {
+    described(dbs, meta(dbs[0], 45737, "Test"), meta(dbs[1], 45705, "Test"))
+}
+
+/// A career save like [`career_file`]'s whose description and first older description are `main` and `older`.
+pub(crate) fn described(dbs: [&[u8]; 3], main: Value, older: Value) -> Vec<u8> {
     let mut out = file(
         CAREER_CLASS,
         &[
-            prop("MetaData", meta(dbs[0], 45737, "Test")),
-            prop_at(
-                "m_metadataBackup",
-                0,
-                "StructProperty",
-                meta(dbs[1], 45705, "Test"),
-            ),
+            prop("MetaData", main),
+            prop_at("m_metadataBackup", 0, "StructProperty", older),
             prop_at(
                 "m_metadataBackup",
                 1,
@@ -111,11 +111,156 @@ fn the_load_screen_description_can_change() {
     let mut save = Save::parse(&career_file([b"a", b"b", b"c"])).unwrap();
     assert!(save.set_meta("FirstName", Value::Str(Text::new("Oscar"))));
     assert!(save.set_meta("TeamID", Value::Int8(5)));
-    assert!(!save.set_meta("TeamID", Value::Int64(5)));
+    assert!(save.set_meta("TrackID", Value::Int64(7)));
+    assert!(!save.set_meta("TeamID", Value::Int64(300)));
+    assert!(!save.set_meta("TeamID", Value::Str(Text::new("5"))));
+    assert!(!save.set_meta("FirstName", Value::Int8(3)));
     let again = Save::parse(&save.to_bytes()).unwrap();
     let meta = again.meta().unwrap();
-    assert_eq!((meta.first_name.as_str(), meta.team_id), ("Oscar", 5));
+    assert_eq!(
+        (meta.first_name.as_str(), meta.team_id, meta.track_id),
+        ("Oscar", 5, 7)
+    );
+    let block = again.gvas.get(META, 0).unwrap();
+    assert_eq!(block.field("TrackID"), Some(&Value::Int8(7)));
     assert_eq!(again.db, b"a");
+}
+
+fn without(meta: Value, gone: &[&str]) -> Value {
+    let Value::Struct(props) = meta else {
+        unreachable!()
+    };
+    Value::Struct(
+        props
+            .into_iter()
+            .filter(|p| !gone.contains(&p.name.as_str()))
+            .collect(),
+    )
+}
+
+fn with_day(meta: Value, day: gvas::Property) -> Value {
+    let Value::Struct(mut props) = meta else {
+        unreachable!()
+    };
+    let at = props.iter().position(|p| p.name == "Day").unwrap();
+    props[at] = day;
+    Value::Struct(props)
+}
+
+#[test]
+fn a_description_the_game_wrote_without_a_day_gets_the_day_where_the_game_writes_it() {
+    let dbs: [&[u8]; 3] = [b"a", b"b", b"c"];
+    let fresh = described(
+        dbs,
+        without(meta(dbs[0], 0, "Test"), &["Day"]),
+        without(meta(dbs[1], 0, "Test"), &["Day"]),
+    );
+    let mut save = Save::parse(&fresh).unwrap();
+    assert_eq!(save.meta().unwrap().day, 0);
+    assert!(save.gvas.get(META, 0).unwrap().field("Day").is_none());
+    assert!(save.set_meta("Day", Value::Int64(46069)));
+    save.mirror_meta();
+    assert_eq!(
+        save.to_bytes(),
+        described(dbs, meta(dbs[0], 46069, "Test"), meta(dbs[1], 46069, "Test")),
+        "Day is added as the Int64 field the game writes, after Checksum, in both descriptions"
+    );
+    assert_eq!(Save::parse(&save.to_bytes()).unwrap().meta().unwrap().day, 46069);
+}
+
+#[test]
+fn a_description_leaves_out_a_default_field_and_never_gains_a_field_the_game_does_not_declare() {
+    let dbs: [&[u8]; 3] = [b"a", b"b", b"c"];
+    let bytes = described(
+        dbs,
+        without(
+            meta(dbs[0], 45340, "Test"),
+            &["TrackID", "CurrentRace", "LastName"],
+        ),
+        meta(dbs[1], 45340, "Test"),
+    );
+    let mut save = Save::parse(&bytes).unwrap();
+    assert!(save.set_meta("CurrentRace", Value::Int8(0)));
+    assert!(save.set_meta("LastName", Value::Str(Text::new(""))));
+    assert!(!save.set_meta("Season", Value::Int64(2026)));
+    assert!(!save.set_meta("ExternallyModified", Value::Int8(1)));
+    assert_eq!(
+        save.to_bytes(),
+        bytes,
+        "a default stays out, as the game writes it"
+    );
+    assert!(save.set_meta("CurrentRace", Value::Int8(1)));
+    assert!(save.set_meta("TrackID", Value::Int64(2)));
+    let names: Vec<String> = match &save.gvas.get(META, 0).unwrap().value {
+        Value::Struct(props) => props.iter().map(|p| p.name.clone()).collect(),
+        _ => unreachable!(),
+    };
+    assert_eq!(
+        names,
+        [
+            "Checksum",
+            "Day",
+            "Team",
+            "TeamID",
+            "TrackID",
+            "CurrentRace",
+            "RacesInSeason",
+            "FirstName",
+            "CareerID"
+        ]
+    );
+    let meta = Save::parse(&save.to_bytes()).unwrap().meta().unwrap();
+    assert_eq!((meta.track_id, meta.current_race), (2, 1));
+}
+
+#[test]
+fn a_day_of_another_integer_kind_is_read_and_written_in_its_own_kind() {
+    let dbs: [&[u8]; 3] = [b"a", b"b", b"c"];
+    let int = with_day(meta(dbs[0], 0, "Test"), prop("Day", Value::Int(45340)));
+    let mut save = Save::parse(&described(dbs, int, meta(dbs[1], 45340, "Test"))).unwrap();
+    assert_eq!(save.meta().unwrap().day, 45340);
+    assert!(save.set_meta("Day", Value::Int64(46069)));
+    let again = Save::parse(&save.to_bytes()).unwrap();
+    assert_eq!(again.meta().unwrap().day, 46069);
+    let day = again.gvas.get(META, 0).unwrap().field_property("Day").unwrap();
+    assert_eq!(
+        (day.kind.as_str(), &day.value),
+        ("IntProperty", &Value::Int(46069))
+    );
+
+    let unsigned = with_day(
+        meta(dbs[0], 0, "Test"),
+        prop_at(
+            "Day",
+            0,
+            "UInt32Property",
+            Value::Raw(45340u32.to_le_bytes().to_vec()),
+        ),
+    );
+    let mut save = Save::parse(&described(dbs, unsigned, meta(dbs[1], 45340, "Test"))).unwrap();
+    assert_eq!(save.meta().unwrap().day, 45340);
+    assert!(save.set_meta("Day", Value::Int64(46069)));
+    assert!(!save.set_meta("Day", Value::Int64(-1)));
+    let again = Save::parse(&save.to_bytes()).unwrap();
+    assert_eq!(again.meta().unwrap().day, 46069);
+    let day = again.gvas.get(META, 0).unwrap().field_property("Day").unwrap();
+    assert_eq!(day.value, Value::Raw(46069u32.to_le_bytes().to_vec()));
+
+    let float = with_day(
+        meta(dbs[0], 0, "Test"),
+        prop_at(
+            "Day",
+            0,
+            "FloatProperty",
+            Value::Raw(45340f32.to_le_bytes().to_vec()),
+        ),
+    );
+    let mut save = Save::parse(&described(dbs, float, meta(dbs[1], 45340, "Test"))).unwrap();
+    assert_eq!(save.meta().unwrap().day, 0);
+    assert!(
+        !save.set_meta("Day", Value::Int64(46069)),
+        "a Day that is not an integer is not overwritten, so the read-back check still fails"
+    );
 }
 
 #[test]
