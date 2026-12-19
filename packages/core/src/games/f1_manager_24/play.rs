@@ -291,6 +291,10 @@ pub trait Host {
     fn launching(&mut self) -> bool {
         false
     }
+    /// Whether Heroic runs, and so keeps the game settings it already read ([`heroic::open`]).
+    fn heroic_open(&mut self) -> bool {
+        false
+    }
     fn wait(&self) -> client::Wait {
         client::Wait {
             timeout: FIND_TIMEOUT,
@@ -357,6 +361,10 @@ impl Host for Here {
 
     fn launching(&mut self) -> bool {
         client::running_app() == Some(APP_ID)
+    }
+
+    fn heroic_open(&mut self) -> bool {
+        heroic::open()
     }
 
     fn saves(&self) -> Option<PathBuf> {
@@ -707,6 +715,11 @@ pub fn start_with(
             note(ClientNote::Log(line));
         }
     }
+    if let Route::Heroic(app) = route
+        && armed(root, game_dir)
+    {
+        heroic_override(app, host, note)?;
+    }
     let store = Store::new(root);
     let now = crate::catalog::now_secs();
     let dir = store.next_session_dir(now);
@@ -857,6 +870,45 @@ pub fn start_with(
         serving: bridge.map(Serving::new),
     })
 }
+
+/// Has Heroic start the game with Wine loading the native loader, `version.dll`, from the game folder, as the Steam
+/// launch option does for a Steam copy ([`heroic::set_override`]), and says what it did. Heroic keeps the settings
+/// it read for a game until it closes, so a change made while it is open stops the start until Heroic is closed. A
+/// change that fails is a warning: the game starts without the native layer.
+fn heroic_override(app: &HeroicApp, host: &mut dyn Host, note: Note<'_>) -> Result<()> {
+    let path = app.config_path().unwrap_or_default();
+    let key = heroic::ENV_KEY;
+    match heroic::set_override(app) {
+        Ok(None) => note(ClientNote::Log(format!(
+            "native: Heroic's settings for F1 Manager 2024 already have {key} with version=n,b ({})",
+            path.display()
+        ))),
+        Ok(Some(value)) => {
+            note(ClientNote::Log(format!(
+                "native: set {key}={value} in Heroic's settings for F1 Manager 2024 ({}), so Wine loads \
+                 version.dll from the game folder",
+                path.display()
+            )));
+            if host.heroic_open() {
+                return Err(Error::Other(format!(
+                    "{HEROIC_OPEN} (Play set {key}={value} in its settings for F1 Manager 2024 so the native \
+                     layer loads)"
+                )));
+            }
+        }
+        Err(e) => note(ClientNote::Log(format!(
+            "warning: native: could not set {key} with version=n,b in Heroic's settings for F1 Manager 2024 \
+             ({}): {e}; without it Wine loads its own version.dll and every native capability is unavailable. Add \
+             it in Heroic: the game's Settings > Advanced > environment variables",
+            path.display()
+        ))),
+    }
+    Ok(())
+}
+
+/// Why a start stops after it changed the settings of a running Heroic.
+pub const HEROIC_OPEN: &str = "Heroic is open and keeps the game settings it read until it closes: quit Heroic, \
+    from its tray icon too, then press Play again";
 
 /// F1 Manager 2024 as a launch option change names it.
 pub const APP: steam::options::App = steam::options::App {
@@ -1153,7 +1205,19 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
             native::grant_path(game_dir).display()
         ));
     }
-    lines.push(match route(game_dir, how) {
+    let way = route(game_dir, how);
+    if let Ok(Route::Heroic(app)) = &way
+        && on
+        && built.files.iter().any(|p| native::is_native(&p.name))
+        && !heroic::has_override(app)
+    {
+        lines.push(format!(
+            "set {}=version=n,b in {}",
+            heroic::ENV_KEY,
+            app.config_path().unwrap_or_default().display()
+        ));
+    }
+    lines.push(match way {
         Ok(Route::Steam(install)) => {
             let args = steam_args(cfg!(target_os = "linux"), &player_options(&install));
             let args: String = args.iter().map(|a| format!(" {a}")).collect();
