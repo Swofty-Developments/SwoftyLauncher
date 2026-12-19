@@ -133,7 +133,8 @@
 // a team that has only reserves (positions 2 and 3) can still take a move from the game's own driver market. The wrap on
 // Career_Assign_EntrantTeamSlot looks the move's team up in the pass's own seat map (the context's first field) and
 // leaves the driver where he is when the team is not on it, and logs it. Only when that map doesn't read does it decide
-// from the entrant rows. SWOFTY_MYTEAM_SEASON_MOVE=0 turns it off.
+// from the entrant rows. The pass then looks each reserve team up in the same map, so at the pass's start the reserves of
+// a team that is not on it are dropped from the game's reserve list and logged. SWOFTY_MYTEAM_SEASON_MOVE=0 turns it off.
 //
 // SWOFTY_MYTEAM_ADOPT=0 turns the adoption off. SWOFTY_TEST_MYTEAM_ADOPT=<team>[,<teammate>] adopts that team (database labels or
 // stat ids) for a career created with no adoption pending (tests).
@@ -1191,7 +1192,7 @@ std::string mover(void *entrant)
 {
     uint32_t driver = 0;
     if (entrant && mem::read(reinterpret_cast<uintptr_t>(entrant) + ENTRANT_DRIVER, driver) && !live::none(driver))
-        return label(live::stat_of(driver), false);
+        return label(live::stat_of(sm::team_key_of(driver)), false);
     return entrant ? "an entrant" : "no entrant";
 }
 
@@ -1205,6 +1206,36 @@ bool seat_map(uintptr_t ctx, std::vector<uint16_t> &keys)
         return true;
     };
     return mem::read(ctx + sm::MOVES_CONTEXT_MAP, map) && sm::seat_keys(map, read, keys);
+}
+
+void release_stranded_reserves(void *ctx, const std::vector<uint16_t> &keys)
+{
+    uintptr_t component = 0;
+    auto read = [](uintptr_t at, void *out, size_t n) {
+        if (!mem::readable(at, n))
+            return false;
+        std::memcpy(out, reinterpret_cast<const void *>(at), n);
+        return true;
+    };
+    std::vector<sm::Reserves> teams;
+    if (!mem::read(reinterpret_cast<uintptr_t>(ctx) + MOVES_CONTEXT_COMPONENT, component) || !component ||
+        !sm::reserve_teams(component, read, teams)) {
+        swofty::log("[career] season change: the reserve drivers map does not read; the reserve teams are left as they are");
+        return;
+    }
+    for (const sm::Reserves &r : teams) {
+        if (!sm::strands_reserves(keys, r) || !mem::readable(r.bucket, sm::RESERVE_BUCKET))
+            continue;
+        std::string who;
+        for (uintptr_t at = r.begin; at < r.end; at += sizeof(uint16_t)) {
+            uint16_t driver = 0;
+            if (read(at, &driver, sizeof driver))
+                who += (who.empty() ? "" : ", ") + label(live::stat_of(sm::team_key_of(driver)), false);
+        }
+        *reinterpret_cast<uintptr_t *>(r.bucket + sm::RESERVE_VECTOR_END) = r.begin;
+        swofty::log("[career] season change: reserves of %s not created: the team is not in the moves pass's seat map (%s)",
+                    team_tag(sm::team_key_of(r.team)).c_str(), who.c_str());
+    }
 }
 
 void assign_by_map(void *ctx, void *entrant, uint32_t team, const std::vector<uint16_t> &keys)
@@ -1222,6 +1253,7 @@ void assign_by_map(void *ctx, void *entrant, uint32_t team, const std::vector<ui
             held += (held.empty() ? "" : ", ") + team_tag(sm::team_key_of(k));
         swofty::log("[career] season change: the moves pass's seat map holds %zu team(s): %s", keys.size(),
                     held.empty() ? "none" : held.c_str());
+        release_stranded_reserves(ctx, keys);
     }
     std::string who = mover(entrant);
     if (!sm::skip_by_map(keys, team)) {

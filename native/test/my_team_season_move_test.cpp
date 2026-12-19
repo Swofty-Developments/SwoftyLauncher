@@ -181,5 +181,48 @@ int main()
         CHECK(starts(pass, 0x6000, 200 + PASS_GAP_MS + 2), "another context starts a new pass");
     }
 
+    {
+        constexpr size_t N = 8;
+        std::vector<unsigned char> store(N * RESERVE_BUCKET + N + 16, 0);
+        std::vector<uint16_t> drivers = {11, 12};
+        alignas(16) unsigned char head[0x40 + RESERVE_MAP] = {};
+        auto put = [&](size_t slot, uint16_t team, uintptr_t b, uintptr_t e) {
+            std::memcpy(&store[slot * RESERVE_BUCKET], &team, sizeof team);
+            std::memcpy(&store[slot * RESERVE_BUCKET + RESERVE_VECTOR_BEGIN], &b, sizeof b);
+            std::memcpy(&store[slot * RESERVE_BUCKET + RESERVE_VECTOR_END], &e, sizeof e);
+            store[N * RESERVE_BUCKET + slot] = 1;
+        };
+        uintptr_t d = reinterpret_cast<uintptr_t>(drivers.data());
+        put(1, map_key(476u << 16), d, d + 4);
+        put(5, map_key(486u << 16), d, d + 4);
+        put(6, map_key(12u << 16), d, d);
+        uintptr_t buckets = reinterpret_cast<uintptr_t>(store.data()), info = buckets + N * RESERVE_BUCKET;
+        uint64_t count = 3, mask = N - 1;
+        uintptr_t map = reinterpret_cast<uintptr_t>(head) + RESERVE_MAP;
+        std::memcpy(head + RESERVE_MAP + MAP_BUCKETS, &buckets, sizeof buckets);
+        std::memcpy(head + RESERVE_MAP + MAP_INFO, &info, sizeof info);
+        std::memcpy(head + RESERVE_MAP + MAP_COUNT, &count, sizeof count);
+        std::memcpy(head + RESERVE_MAP + MAP_MASK, &mask, sizeof mask);
+        auto read = [](uintptr_t at, void *out, size_t n) {
+            std::memcpy(out, reinterpret_cast<const void *>(at), n);
+            return true;
+        };
+        std::vector<Reserves> teams;
+        CHECK(reserve_teams(map - RESERVE_MAP, read, teams) && teams.size() == 3, "the reserve map's three teams read");
+        std::vector<uint16_t> seats = {map_key(476u << 16), map_key(12u << 16)};
+        size_t stranded = 0;
+        uint16_t who = 0;
+        for (const Reserves &r : teams)
+            if (strands_reserves(seats, r)) {
+                ++stranded;
+                who = r.team;
+            }
+        CHECK(stranded == 1 && who == map_key(486u << 16), "only the team with reserves and no seat in the map is stranded");
+        CHECK(strands_reserves({}, teams[0]), "with an empty seat map a team's reserves are stranded");
+        count = 2;
+        std::memcpy(head + RESERVE_MAP + MAP_COUNT, &count, sizeof count);
+        CHECK(!reserve_teams(map - RESERVE_MAP, read, teams), "a reserve map whose count disagrees does not read");
+    }
+
     return failures ? 1 : 0;
 }
