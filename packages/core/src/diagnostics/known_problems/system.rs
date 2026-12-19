@@ -87,20 +87,44 @@ pub(super) fn hardware_settings_line(loader: &str) -> Option<&str> {
         .find_map(|l| l.find("[hwsettings] ").map(|at| &l[at..]))
 }
 
+const NO_DOCUMENTS: &str = "(no Documents folder)";
+
 /// Whether the game aborted in its startup sequence, right after reading its hardware settings file, before
-/// any window, with the core's line saying that file is a OneDrive file or cloud-only.
+/// any window, with the core's line saying that file is a OneDrive file or cloud-only, or that Windows has no
+/// Documents folder to find it in.
 pub(super) fn hardware_settings_crash(e: &Evidence, f: &Fatal) -> bool {
     let at_abort = f
         .frames
         .iter()
-        .any(|l| l.contains("Game_Startup_InitSequence+0x291"));
+        .any(|l| l.contains("Game_Startup_InitSequence+0x291") || l.contains(" fn base+0x43c2b30+0x291"));
     let line = hardware_settings_line(&e.loader);
     at_abort
         && e.loader.contains("before the game's window")
-        && line.is_some_and(|l| l.contains("cloud-only=yes") || l.contains("onedrive=yes"))
+        && line.is_some_and(|l| {
+            l.contains("cloud-only=yes") || l.contains("onedrive=yes") || l.contains(NO_DOCUMENTS)
+        })
+}
+
+fn no_documents() -> Diagnosis {
+    Diagnosis {
+        id: "no_documents_folder",
+        title: "F1 25 couldn't find your Documents folder".to_owned(),
+        what: "The game couldn't find Windows' Documents folder, where it keeps its graphics settings, so it closed \
+               while starting."
+            .to_owned(),
+        steps: vec![
+            "In File Explorer, right-click Documents, choose Properties, open the Location tab, click Restore Default, then OK. Restart Windows and press Play."
+                .to_owned(),
+            "If Documents is on a drive that's no longer connected, reconnect that drive or restore the default location the same way."
+                .to_owned(),
+        ],
+    }
 }
 
 pub(super) fn hardware_settings(e: &Evidence) -> Diagnosis {
+    if hardware_settings_line(&e.loader).is_some_and(|l| l.contains(NO_DOCUMENTS)) {
+        return no_documents();
+    }
     let cloud = hardware_settings_line(&e.loader).is_some_and(|l| l.contains("cloud-only=yes"));
     let what = if cloud {
         "F1 25 closed while it started up because it could not read its graphics settings file, \
