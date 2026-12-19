@@ -218,6 +218,16 @@ static void learn()
            "its race-end read of 0x1014, a walk of a stand-in another instruction had written, is not answered");
     expect(swofty_f1m_learn_repair(&r, map_bits, sizeof map_bits, 0x28, STANDIN + 0x2000) && r.reg[6] == STANDIN + 0x2000,
            "the repair moves the base onto the stand-in it is given");
+    const uint8_t stmt_step[] = {0x48, 0x8b, 0x09, 0x48, 0x85, 0xc9, 0x75, 0x07};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_repair(&r, stmt_step, sizeof stmt_step, 0, STANDIN) && r.reg[1] == STANDIN,
+           "mov rcx,[rcx] in Stmt_Step (+146d9d4) on the null statement GetDay gets off the database's thread is answered");
+    const uint8_t stmt_column[] = {0x48, 0x83, 0x39, 0x00, 0x48, 0x8b, 0xd8};
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_repair(&r, stmt_column, sizeof stmt_column, 0, STANDIN + 0x2000) && r.reg[1] == STANDIN + 0x2000,
+           "cmp qword [rcx],0 in its column read (+146b72f) is answered with an entry of its own");
 }
 
 int main()
