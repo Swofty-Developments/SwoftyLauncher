@@ -210,10 +210,7 @@ inline bool is_site(uintptr_t at, uint64_t target)
     return false;
 }
 
-inline void on_answered(void (*answered)())
-{
-    state().answered = answered;
-}
+inline void on_answered(void (*answered)()) { state().answered = answered; }
 
 inline LONG CALLBACK fault(EXCEPTION_POINTERS *info)
 {

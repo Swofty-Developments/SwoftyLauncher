@@ -169,9 +169,8 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
             WriteFile(g_file, g_text, static_cast<DWORD>(n), &wrote, nullptr);
         }
         f1m::crash::BlameExempt exempt = g_exempt.load();
-        if (HANDLE flag = g_flag.load();
-            flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId()) &&
-            !(exempt && exempt(g_fault.rip.address, g_fault.target))) {
+        if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId()) &&
+                                         !(exempt && exempt(g_fault.rip.address, g_fault.target))) {
             DWORD wrote = 0;
             LARGE_INTEGER start = {};
             SetFilePointerEx(flag, start, nullptr, FILE_BEGIN);
