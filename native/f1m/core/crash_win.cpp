@@ -161,22 +161,27 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS *p)
     if (!p || !p->ExceptionRecord || !p->ContextRecord || !watched(p->ExceptionRecord->ExceptionCode) || g_busy.exchange(true))
         return EXCEPTION_CONTINUE_SEARCH;
     __try {
-        capture(p, &g_fault);
-        size_t seq = 0;
-        if (f1m::crash::admit(g_fault, f1m::crash::guarded(g_fault.thread), &seq) && g_file != INVALID_HANDLE_VALUE) {
-            size_t n = f1m::crash::format(g_fault, f1m::crash::context(), seq, GetTickCount64(), g_text, sizeof g_text);
-            DWORD wrote = 0;
-            WriteFile(g_file, g_text, static_cast<DWORD>(n), &wrote, nullptr);
-        }
+        const EXCEPTION_RECORD *rec = p->ExceptionRecord;
+        uint64_t target = rec->NumberParameters >= 2 ? rec->ExceptionInformation[1] : 0;
         f1m::crash::BlameExempt exempt = g_exempt.load();
         if (HANDLE flag = g_flag.load(); flag != INVALID_HANDLE_VALUE && !f1m::crash::guarded(GetCurrentThreadId()) &&
-                                         !(exempt && exempt(g_fault.rip.address, g_fault.target))) {
+                                         !(exempt && exempt(reinterpret_cast<uint64_t>(rec->ExceptionAddress), target))) {
             DWORD wrote = 0;
             LARGE_INTEGER start = {};
             SetFilePointerEx(flag, start, nullptr, FILE_BEGIN);
             WriteFile(flag, "1", 1, &wrote, nullptr);
             t_flagged = true;
             g_flagged.fetch_add(1);
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    __try {
+        capture(p, &g_fault);
+        size_t seq = 0;
+        if (f1m::crash::admit(g_fault, f1m::crash::guarded(g_fault.thread), &seq) && g_file != INVALID_HANDLE_VALUE) {
+            size_t n = f1m::crash::format(g_fault, f1m::crash::context(), seq, GetTickCount64(), g_text, sizeof g_text);
+            DWORD wrote = 0;
+            WriteFile(g_file, g_text, static_cast<DWORD>(n), &wrote, nullptr);
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {
     }
