@@ -232,6 +232,7 @@ UNITS = [
     Unit('marshal_lights', 'Marshal lights guard unit test'),
     Unit('anim_packet_time', 'Anim packet time guard unit test'),
     Unit('phys_nonfinite', 'Physics non-finite log unit test'),
+    Unit('race_end_probe', 'Race end probe unit test'),
     Unit('car_contacts', 'Car contacts unit test'),
     Unit('physics_tuning', 'Physics tuning unit test'),
     Unit('tyre_models', 'Tyre model check unit test'),
