@@ -483,6 +483,8 @@ SCRIPTS = [
     Script('lang_override', 'String override Wine test', ['bash', 'native/test/run_lang_override_test.sh'], wine=True),
     Script('toolkit', 'Overlay toolkit Wine test', ['bash', 'native/test/run_toolkit_test.sh'], wine=True),
     Script('hud', 'Overlay draw-list unit test', ['bash', 'native/test/run_hud_test.sh']),
+    Script('directinput_observer', 'DirectInput observer Wine test', ['bash', 'native/test/run_directinput_observer_test.sh'],
+           wine=True),
     Script('pit_hold', 'Extra pit-box hold, crew timing and replay host test', ['{out}/pit_hold_test'],
            cwd='test', programs=[Program('pit_hold_test', [Objects(['test/pit_hold_test.cpp'], HOOK_FLAGS)])]),
     Script('hud_slots', 'HUD slot reader and placement host test', ['bash', 'native/test/run_hud_slots_test.sh']),
