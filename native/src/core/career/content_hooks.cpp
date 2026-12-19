@@ -179,7 +179,8 @@ constexpr uintptr_t ITEM_WIZARD_FROM = 0x140, ITEM_WIZARD_TO = 0x1c0;
 
 void note_tile_wizard(HomeItem *item, const std::string &group)
 {
-    if (!item || group.empty() || !mem::readable(reinterpret_cast<uint8_t *>(item) + ITEM_WIZARD_FROM, ITEM_WIZARD_TO - ITEM_WIZARD_FROM))
+    if (!item || group.empty() ||
+        !mem::readable(reinterpret_cast<uint8_t *>(item) + ITEM_WIZARD_FROM, ITEM_WIZARD_TO - ITEM_WIZARD_FROM))
         return;
     std::vector<uintptr_t> words;
     for (uintptr_t at = ITEM_WIZARD_FROM; at < ITEM_WIZARD_TO; at += 8)

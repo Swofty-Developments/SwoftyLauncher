@@ -60,7 +60,8 @@ inline bool group_needs_write(std::string_view want, std::string_view current) {
 // The index of the first candidate word whose wizard state carries `group`, or -1. `group_at(word)` gives the data group of the
 // state a word points at (empty when the word is not a readable state). A tile press finds the wizard its route wrote the
 // tile's group to this way, so a list row press has a state to write the row's group to when no wizard screen ran.
-template <class Words, class GroupAt> inline int wizard_word_with_group(const Words &words, std::string_view group, GroupAt &&group_at)
+template <class Words, class GroupAt>
+inline int wizard_word_with_group(const Words &words, std::string_view group, GroupAt &&group_at)
 {
     if (group.empty())
         return -1;
