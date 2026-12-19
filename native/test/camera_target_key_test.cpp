@@ -81,7 +81,8 @@ int main()
     std::vector<Entry> all_null(9, Entry{0x7000, 0});
     expect(w.find_entry(all_null, {5, 5}, false) == -2 && w.faulted, "the unguarded walk of a table of null keys faults");
     w.faulted = false;
-    expect(w.find_entry(all_null, {5, 5}, true) == -1 && !w.faulted, "the guarded walk of a table of null keys finds nothing and does not fault");
+    expect(w.find_entry(all_null, {5, 5}, true) == -1 && !w.faulted,
+           "the guarded walk of a table of null keys finds nothing and does not fault");
 
     std::vector<Entry> mixed = {{0x7000, 0}, {0x7001, 0x100}, {0x7002, 0}, {0x7003, 0x200}};
     expect(w.find_entry(mixed, {2, 2}, true) == 3 && !w.faulted, "a bound entry after null keys is still found");
@@ -89,7 +90,8 @@ int main()
     expect(w.find_entry(mixed, {9, 9}, true) == -1, "an unknown GUID finds nothing");
 
     std::vector<Entry> bound = {{0x7001, 0x100}, {0x7003, 0x200}};
-    expect(w.find_entry(bound, {2, 2}, true) == w.find_entry(bound, {2, 2}, false), "a fully bound table walks as the game's code does");
+    expect(w.find_entry(bound, {2, 2}, true) == w.find_entry(bound, {2, 2}, false),
+           "a fully bound table walks as the game's code does");
 
     expect(w.find_entry({}, {1, 1}, true) == -1, "an empty table finds nothing");
     return failed ? 1 : 0;
