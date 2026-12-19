@@ -27,6 +27,10 @@ impl Shelved for Manifest {
         Manifest::load(dir)
     }
 
+    fn changing_addons() -> Option<Box<dyn std::any::Any>> {
+        Some(Box::new(super::play::applying()))
+    }
+
     fn id(&self) -> &str {
         &self.id
     }

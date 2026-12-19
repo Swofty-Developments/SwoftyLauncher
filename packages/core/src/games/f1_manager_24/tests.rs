@@ -3351,3 +3351,31 @@ fn other_launcher_processes_are_found_without_this_one_and_named_in_the_notice()
         "{line}"
     );
 }
+
+#[test]
+fn an_addon_update_and_removal_wait_for_the_apply_that_reads_the_addons() {
+    let t = Tree::new("update-waits");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/one", "a.wait", "f1_manager_24"), None)
+        .unwrap();
+    let held = play::applying();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let again = addons::Store::new(&data);
+            again
+                .install_folder(&ui_addon(&t, "src/two", "a.wait", "f1_manager_24"), None)
+                .unwrap();
+            again.uninstall("a.wait").unwrap();
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!done.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(store.addons_dir().join("a.wait").is_dir());
+        drop(held);
+    });
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!store.addons_dir().join("a.wait").exists());
+}

@@ -45,7 +45,7 @@ pub const WAITS: &str =
 /// One apply at a time in this process: the launcher's tidy, Play and a restore all change the journal and `~mods/`.
 static APPLYING: Mutex<()> = Mutex::new(());
 
-fn applying() -> MutexGuard<'static, ()> {
+pub(super) fn applying() -> MutexGuard<'static, ()> {
     APPLYING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 /// A game found by its start time must have started this close to the request or after it.
