@@ -15,6 +15,17 @@ pub fn data_path(data: &Path) -> PathBuf {
     data.join(FILE)
 }
 
+/// The copies Send Logs bundles, by their name in the bundle: the game folder's and the data folder's, each when it exists.
+pub fn sent(data: &Path, game: Option<&Path>) -> Vec<(&'static str, PathBuf)> {
+    [
+        ("game/entitlements.json", game.map(game_path)),
+        ("game/state/entitlements.json", Some(data_path(data))),
+    ]
+    .into_iter()
+    .filter_map(|(name, file)| Some((name, file.filter(|f| f.is_file())?)))
+    .collect()
+}
+
 /// The file to read: whichever of the game folder's and the data folder's was written last, the game
 /// folder's on a tie.
 pub fn found(data: Option<&Path>, game: Option<&Path>) -> Option<PathBuf> {

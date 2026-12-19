@@ -471,28 +471,8 @@ impl Bundle {
                 }
             }
         }
-        for name in crate::stdlib::reports::SENT {
-            if let Some(file) = crate::stdlib::reports::found(&store.root, report.game.dir.as_deref(), name) {
-                c.file(format!("game/registry/{name}"), &file, None);
-            }
-        }
-        for (name, file) in [
-            (
-                "game/entitlements.json",
-                report
-                    .game
-                    .dir
-                    .as_deref()
-                    .map(crate::stdlib::entitlements::game_path),
-            ),
-            (
-                "game/state/entitlements.json",
-                Some(crate::stdlib::entitlements::data_path(&store.root)),
-            ),
-        ] {
-            if let Some(file) = file.filter(|f| f.is_file()) {
-                c.file(name.into(), &file, None);
-            }
+        for (name, file) in crate::stdlib::reports::sent(&store.root, report.game.dir.as_deref()) {
+            c.file(name, &file, None);
         }
         let careers = crate::stdlib::careers::data_path(&store.root);
         let careers = if careers.is_file() {
