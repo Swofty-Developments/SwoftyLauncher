@@ -351,12 +351,6 @@ pub fn start(root: &Path, path: &Path, season: &Path, volta: &[u8]) -> Result<St
         Ok(())
     };
     check().map_err(&restore)?;
-    if let Err(e) = saves::read(path).and_then(|back| saves::career_type::index_save(root, &back)) {
-        crate::diagnostics::phases::note(format!(
-            "career type: {} isn't in the careers index: {e}",
-            path.display()
-        ));
-    }
     let mut redo = || -> Result<()> {
         let again = saves::read(path)?;
         let (bytes, _) = rewrite_save(&again, season, volta, &dates::iso(crate::time::now_secs()))?;

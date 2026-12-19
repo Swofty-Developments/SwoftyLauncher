@@ -574,7 +574,7 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
 }
 
 #[test]
-fn a_season_career_keeps_its_type_when_a_save_of_it_loses_the_marker_or_can_t_be_read() {
+fn a_save_that_lost_its_marker_stays_stock_and_an_unreadable_one_is_noted_and_not_cached() {
     let t = temp("career-type-kept");
     let dir = t.join("SaveGames");
     let root = t.join("data");
@@ -583,11 +583,6 @@ fn a_season_career_keeps_its_type_when_a_save_of_it_loses_the_marker_or_can_t_be
     let marked = sqlite(&t, "marked.db", true);
     let season = career_file_of([&marked, &plain, &plain], "SEASON");
     std::fs::write(dir.join("autosave.sav"), &season).unwrap();
-    std::fs::write(
-        dir.join("other.sav"),
-        career_file_of([&plain, &plain, &plain], "OTHER"),
-    )
-    .unwrap();
     let ids = |root: &Path| -> BTreeMap<String, (String, career_type::Origin)> {
         career_type::typed(root, list(&dir))
             .into_iter()
@@ -597,32 +592,28 @@ fn a_season_career_keeps_its_type_when_a_save_of_it_loses_the_marker_or_can_t_be
             })
             .collect()
     };
-    let first = ids(&root);
     assert_eq!(
-        first["autosave"],
+        ids(&root)["autosave"],
         ("s.season/2021".to_owned(), career_type::Origin::Marker)
     );
-    assert_eq!(first["other"].1, career_type::Origin::Stock);
 
     std::fs::write(
         dir.join("autosave.sav"),
         career_file_of([&plain, &plain, &plain], "SEASON"),
     )
     .unwrap();
-    let dropped = ids(&root);
     assert_eq!(
-        dropped["autosave"],
-        ("s.season/2021".to_owned(), career_type::Origin::Index)
+        ids(&root)["autosave"].1,
+        career_type::Origin::Stock,
+        "a save whose database has no marker is a stock career, not the season of an earlier save with its CareerID"
     );
-    assert_eq!(dropped["other"].1, career_type::Origin::Stock);
+    assert!(
+        !root.join(career_type::DIR).join("index.json").exists(),
+        "reading a marker doesn't write the careers index"
+    );
 
-    let cut = season.len() - 40;
-    std::fs::write(dir.join("autosave.sav"), &season[..cut]).unwrap();
-    let broken = ids(&root);
-    assert_eq!(
-        broken["autosave"],
-        ("s.season/2021".to_owned(), career_type::Origin::Index)
-    );
+    std::fs::write(dir.join("autosave.sav"), &season[..season.len() - 40]).unwrap();
+    assert_eq!(ids(&root)["autosave"].1, career_type::Origin::Stock);
     let cache: BTreeMap<String, serde_json::Value> =
         crate::read_json(&root.join(career_type::DIR).join("marker-cache.json")).unwrap();
     assert!(

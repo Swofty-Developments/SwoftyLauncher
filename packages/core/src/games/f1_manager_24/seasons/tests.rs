@@ -2012,11 +2012,64 @@ fn settling_with_no_build_says_why_and_leaves_nothing_to_settle_again() {
     let lines = settle_with(&routes);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
-        lines[0].contains("could not apply") && lines[0].contains("save4"),
+        lines[0].starts_with("warning: ")
+            && lines[0].contains("did not finish")
+            && lines[0].contains("save4"),
         "{lines:?}"
     );
     assert!(!d.0.join(PENDING_FILE).exists());
     assert!(settle_with(&routes).is_empty());
+}
+
+#[test]
+fn a_season_start_the_player_played_past_is_told_as_unfinished_and_the_career_is_a_normal_one() {
+    let d = Dir::new("pending-played");
+    let saves = d.0.join("saves");
+    std::fs::create_dir_all(&saves).unwrap();
+    let db = {
+        let p = d.0.join("plain.db");
+        rusqlite::Connection::open(&p)
+            .unwrap()
+            .execute_batch("CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);")
+            .unwrap();
+        std::fs::read(&p).unwrap()
+    };
+    std::fs::write(
+        saves.join("save17.sav"),
+        crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    )
+    .unwrap();
+    let routes = Career::at(
+        &d.0,
+        Place {
+            saves: Some(saves),
+            volta: None,
+        },
+    );
+    let now = crate::time::now_secs();
+    let kept = Kept {
+        written: now - 1200,
+        pending: Pending {
+            career: Some("a/2022".into()),
+            team: None,
+            slot: Some(serde_json::json!("save17")),
+            stage: Some("born-start".into()),
+            why: None,
+            since: Some(now - 1200),
+        },
+    };
+    std::fs::create_dir_all(d.0.join(PENDING_FILE).parent().unwrap()).unwrap();
+    crate::write_json(&d.0.join(PENDING_FILE), &kept).unwrap();
+    let lines = settle_with(&routes);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("warning: ")
+            && lines[0].contains("did not finish")
+            && lines[0].contains("save17")
+            && lines[0].contains("normal F1 Manager 2024 career"),
+        "{lines:?}"
+    );
+    assert!(!d.0.join(PENDING_FILE).exists());
 }
 
 fn validate_fixture() -> Connection {
