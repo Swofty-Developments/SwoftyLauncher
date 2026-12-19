@@ -3038,7 +3038,13 @@ impl Source for Looking<'_> {
     }
 
     fn career_look(&self) -> Option<String> {
-        Some(self.1).filter(|l| !l.is_empty()).map(str::to_owned)
+        Some(self.1.trim_end_matches("+cat"))
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+    }
+
+    fn career_custom_team(&self) -> bool {
+        self.1.ends_with("+cat")
     }
 }
 
@@ -3075,6 +3081,26 @@ fn a_pak_set_scoped_to_a_career_is_mounted_only_for_the_newest_careers_look() {
     let b = run_looking(&t, "a.more-action/season-2026");
     assert_eq!(mounted(&b), ["RS", "SS"]);
     assert_eq!(mounted(&run_looking(&t, "other.addon/season-2025")), ["RS"]);
+    assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
+}
+
+#[test]
+fn a_pak_set_scoped_to_custom_team_mounts_only_for_a_create_a_team_career_and_a_rebuild_follows_the_switch() {
+    let t = Tree::new("pak-custom-team");
+    more_action_paks(
+        &t,
+        json!([
+            { "set": "RS" },
+            { "set": "RT", "when": { "career": "2026", "custom_team": "off" } },
+            { "set": "SS", "when": { "custom_team": "on" } }
+        ]),
+    );
+    let id = "a.more-action/2026";
+    let team = run_looking(&t, &format!("{id}+cat"));
+    assert_eq!(mounted(&team), ["RS", "SS"]);
+    let normal = run_looking(&t, id);
+    assert!(!normal.reused, "the same career type made another way rebuilds");
+    assert_eq!(mounted(&normal), ["RS", "RT"]);
     assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
 }
 

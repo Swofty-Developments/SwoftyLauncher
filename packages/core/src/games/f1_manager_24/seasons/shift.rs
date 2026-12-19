@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::dates;
+use super::{custom_team, dates};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -79,9 +79,10 @@ pub struct Done {
     pub day: i64,
     pub races: i64,
     pub repairs: Vec<String>,
+    pub custom_team: bool,
 }
 
-fn sql(e: rusqlite::Error) -> Error {
+pub(super) fn sql(e: rusqlite::Error) -> Error {
     Error::Other(format!("season rewrite: {e}"))
 }
 
@@ -90,13 +91,13 @@ fn text(path: &Path) -> Result<&str> {
         .ok_or_else(|| Error::Other(format!("{}: not a text path", path.display())))
 }
 
-fn one(conn: &Connection, q: &str) -> Result<i64> {
+pub(super) fn one(conn: &Connection, q: &str) -> Result<i64> {
     conn.query_row(q, [], |r| r.get::<_, Option<i64>>(0))
         .map(Option::unwrap_or_default)
         .map_err(sql)
 }
 
-fn exists(conn: &Connection, schema: &str, table: &str) -> Result<bool> {
+pub(super) fn exists(conn: &Connection, schema: &str, table: &str) -> Result<bool> {
     conn.query_row(
         &format!("SELECT count(*) FROM {schema}.sqlite_master WHERE type = 'table' AND name = ?1"),
         [table],
@@ -106,7 +107,7 @@ fn exists(conn: &Connection, schema: &str, table: &str) -> Result<bool> {
     .map_err(sql)
 }
 
-fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<(String, i64)>> {
+pub(super) fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Vec<(String, i64)>> {
     conn.prepare(&format!("PRAGMA {schema}.table_info({})", quote(table)))
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(1)?, r.get(5)?)))?.collect())
         .map_err(sql)
@@ -145,7 +146,7 @@ fn foreign_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String
         .map(|all| all.into_iter().flatten().collect())
 }
 
-fn tables(conn: &Connection, schema: &str) -> Result<Vec<String>> {
+pub(super) fn tables(conn: &Connection, schema: &str) -> Result<Vec<String>> {
     conn.prepare(&format!(
         "SELECT name FROM {schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
     ))
@@ -304,18 +305,28 @@ pub fn rewrite(db: &Db, season: &Path, volta: &Path, created: &str) -> Result<Do
     if base == 0 {
         return Err(Error::Other("this save has no current season".into()));
     }
-    conn.execute("ATTACH DATABASE ?1 AS s", [text(season)?])
-        .map_err(sql)?;
+    let custom = custom_team::is_custom(conn)?;
+    let season_file = match custom {
+        true => custom_team::neutral_season(season, volta)?,
+        false => season.to_path_buf(),
+    };
     let attached = conn
-        .execute("ATTACH DATABASE ?1 AS v", [text(volta)?])
-        .map_err(sql);
-    let done = attached.and_then(|_| run(conn, base, created));
+        .execute("ATTACH DATABASE ?1 AS s", [text(&season_file)?])
+        .map_err(sql)
+        .and_then(|_| {
+            conn.execute("ATTACH DATABASE ?1 AS v", [text(volta)?])
+                .map_err(sql)
+        });
+    let done = attached.and_then(|_| run(conn, base, created, custom));
     conn.execute_batch("DETACH DATABASE s").ok();
     conn.execute_batch("DETACH DATABASE v").ok();
+    if custom {
+        std::fs::remove_file(&season_file).ok();
+    }
     done
 }
 
-fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
+fn run(conn: &Connection, base: i64, created: &str, custom: bool) -> Result<Done> {
     let (career, year) = season_year(conn)?;
     if year == base {
         return Err(Error::Other(format!(
@@ -327,7 +338,7 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
     let w1 = dates::week_1_monday(year);
     let before = fk_violations(conn)?.0;
     conn.execute_batch("BEGIN IMMEDIATE").map_err(sql)?;
-    let repairs = match body(conn, base, year, delta, yd, w1, created) {
+    let repairs = match body(conn, base, year, delta, yd, w1, created, custom) {
         Ok(repairs) => {
             conn.execute_batch("COMMIT").map_err(sql)?;
             repairs
@@ -378,6 +389,7 @@ fn run(conn: &Connection, base: i64, created: &str) -> Result<Done> {
             &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}"),
         )?,
         repairs,
+        custom_team: custom,
     })
 }
 
@@ -426,7 +438,11 @@ fn body(
     yd: i64,
     w1: i64,
     created: &str,
+    custom: bool,
 ) -> Result<Vec<String>> {
+    if custom {
+        custom_team::remember(conn)?;
+    }
     chassis(conn)?;
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
@@ -434,7 +450,11 @@ fn body(
     race_engineers(conn)?;
     expertise(conn)?;
     races(conn, base, year, w1)?;
-    standings(conn, base, year)?;
+    standings(conn, base, year, custom)?;
+    let kept = match custom {
+        true => custom_team::keep(conn, year, delta, yd)?,
+        false => Vec::new(),
+    };
     conn.execute_batch(&format!(
         "DELETE FROM {CALENDAR_DAYS} WHERE Day > 40000 AND strftime('%m-%d', date('1899-12-30', '+' || Day || ' days')) = '02-29' \
          AND NOT ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 4 = 0 \
@@ -480,7 +500,8 @@ fn body(
     deadlines(conn, year, delta, yd)?;
     testing_deadlines(conn, year, w1)?;
     drop_orphans(conn, "Seasons", "SeasonID")?;
-    let repairs = validate(conn, year)?;
+    let mut repairs = kept;
+    repairs.extend(validate(conn, year)?);
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
          INSERT INTO {MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER} WHERE Key <> 'created';"
@@ -491,6 +512,9 @@ fn body(
         [created],
     )
     .map_err(sql)?;
+    if custom {
+        custom_team::mark(conn)?;
+    }
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
     Ok(repairs)
@@ -881,7 +905,7 @@ pub fn release_tutorial(conn: &Connection, fresh_only: bool) -> Result<bool> {
     Ok(true)
 }
 
-fn names(conn: &Connection, q: &str) -> Result<Vec<String>> {
+pub(super) fn names(conn: &Connection, q: &str) -> Result<Vec<String>> {
     conn.prepare(q)
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .map_err(sql)
@@ -1086,8 +1110,15 @@ pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<
     .map_err(sql)
 }
 
-fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
+fn standings(conn: &Connection, base: i64, year: i64, custom: bool) -> Result<()> {
     let first = year.min(base);
+    let (driver_grid, team_grid) = match custom {
+        true => (
+            "(k.TeamID BETWEEN 1 AND 10 OR k.TeamID = 32)",
+            "(t.TeamID BETWEEN 1 AND 10 OR t.TeamID = 32)",
+        ),
+        false => ("k.TeamID BETWEEN 1 AND 10", "t.TeamID BETWEEN 1 AND 10"),
+    };
     conn.execute_batch(&format!(
         "CREATE TEMP TABLE _ds AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
          CREATE TEMP TABLE _hs AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID >= {first} AND SeasonID < {year} AND RaceFormula <> 1 AND Position > 0;\
@@ -1096,7 +1127,7 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
          SELECT {year}, c.StaffID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, c.TeamID, c.PosInTeam), 0, 0, 1 \
          FROM (SELECT k.StaffID, MIN(k.TeamID) AS TeamID, MIN(k.PosInTeam) AS PosInTeam FROM main.Staff_Contracts k \
                JOIN main.Staff_GameData g ON g.StaffID = k.StaffID AND g.StaffType = 0 \
-               WHERE k.ContractType = 0 AND k.TeamID BETWEEN 1 AND 10 AND k.PosInTeam IN (1, 2) GROUP BY k.StaffID) c \
+               WHERE k.ContractType = 0 AND {driver_grid} AND k.PosInTeam IN (1, 2) GROUP BY k.StaffID) c \
          LEFT JOIN main.Races_DriverStandings p ON p.SeasonID = {year} - 1 AND p.RaceFormula = 1 AND p.DriverID = c.StaffID;\
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, DriverID, 0, 0, 0, 0, RaceFormula FROM _ds;\
@@ -1108,7 +1139,7 @@ fn standings(conn: &Connection, base: i64, year: i64) -> Result<()> {
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, t.TeamID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, t.TeamID), 0, 0, 1 \
          FROM main.Teams t LEFT JOIN main.Races_TeamStandings p ON p.SeasonID = {year} - 1 AND p.RaceFormula = 1 AND p.TeamID = t.TeamID \
-         WHERE t.TeamID BETWEEN 1 AND 10;\
+         WHERE {team_grid};\
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, TeamID, 0, 0, 0, 0, RaceFormula FROM _ts;\
          DROP TABLE _ts;"
