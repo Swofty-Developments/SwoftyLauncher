@@ -217,8 +217,8 @@ bool list_dir(const std::string &rel, std::vector<runtime::fs_snapshot::DirEntry
     std::wstring dir = game_root + wide(rel);
     std::replace(dir.begin(), dir.end(), L'/', L'\\');
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileExW((dir + L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr,
-                                FIND_FIRST_EX_LARGE_FETCH);
+    HANDLE h =
+        FindFirstFileExW((dir + L"*").c_str(), FindExInfoBasic, &fd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (h == INVALID_HANDLE_VALUE)
         return false;
     do {
@@ -264,10 +264,7 @@ void snapshot_await()
         swofty::log("[assets] fs snapshot: not ready after %lu ms; the parse asks the file system directly", SNAPSHOT_WAIT_MS);
 }
 
-bool file_size(const std::string &rel, uint64_t *size, bool live_on_miss = true)
-{
-    return sizes.size(rel, size, live_on_miss);
-}
+bool file_size(const std::string &rel, uint64_t *size, bool live_on_miss = true) { return sizes.size(rel, size, live_on_miss); }
 
 bool file_size_routed(const std::string &rel, uint64_t *size)
 {
