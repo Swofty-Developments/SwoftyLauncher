@@ -323,6 +323,28 @@ fn a_rebuild_under_renamed_sets_takes_the_old_names_out() {
 }
 
 #[test]
+fn an_apply_keeps_the_digests_it_read_and_still_sees_a_file_changed_since() {
+    let t = Tree::new("apply_digests");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let first = vec![wanted(&t, "zzzz_swofty_P.pak", b"pak one")];
+    applied::apply(&store, &game, &mods, &first, "inputs").unwrap();
+    assert!(store.dir.join("hashes.json").is_file());
+    assert!(
+        applied::apply(&store, &game, &mods, &first, "inputs")
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::write(mods.join("zzzz_swofty_P.pak"), b"someone else's pak").unwrap();
+    let err = applied::apply(&store, &game, &mods, &first, "inputs").unwrap_err();
+    assert!(
+        err.to_string().contains("isn't a file the launcher placed"),
+        "{err}"
+    );
+}
+
+#[test]
 fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
     let t = Tree::new("apply");
     let store = addons::Store::new(&t.0.join("data"));
