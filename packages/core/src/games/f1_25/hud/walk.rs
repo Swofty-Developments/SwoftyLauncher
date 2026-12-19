@@ -486,7 +486,8 @@ mod tests {
         };
         assert_eq!((b.hosts, b.slots(), b.tree()), (5026, 19_051, 36_551));
         assert_eq!(3 * b.slots() + 816, 57_969);
-        for (block, tree) in [(0x1053d0, 66_877), (0x105ec0, 67_052)] {
+        let aborts: [(usize, usize); 2] = [(0x1053d0, 66_877), (0x105ec0, 67_052)];
+        for (block, tree) in aborts {
             assert_eq!(block / 16, tree);
             assert!(tree - b.slots() <= EDITOR_REST, "{tree}");
             assert!(b.editor() >= tree, "{tree}");
