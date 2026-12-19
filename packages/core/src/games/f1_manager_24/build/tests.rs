@@ -2663,12 +2663,20 @@ fn car_look_records_are_checked_gated_by_career_and_warn_without_the_native_capa
     exact["exact"] = json!(true);
     exact["class_asset"] = json!("/Game/Cars/CarActor.CarActor");
     assert_eq!(schema::check(look, &json!({ "writes": [exact] })), Ok(()));
+    let crew = json!({ "object": "/Game/Characters/ModularCharacters/ModularCharactersData/Pitcrew.Pitcrew",
+        "soft_paths": { "/Game/Characters/Staff/PitCrew/MI_Torso.MI_Torso": "/Game/Swofty/Seasons/2022/Crew/MI_Torso.MI_Torso" } });
+    let both = json!({ "writes": [write, crew] });
+    assert_eq!(schema::check(look, &both), Ok(()));
     for bad in [
         json!({ "writes": [] }),
         json!({ "writes": [{ "class": "Car Actor", "property": "P", "asset": "/Game/Swofty/Seasons/x" }] }),
         json!({ "writes": [{ "class": "C", "property": "P-1", "asset": "/Game/Swofty/Seasons/x" }] }),
         json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Other/x" }] }),
         json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Swofty/Seasons/x", "exact": "yes" }] }),
+        json!({ "writes": [{ "object": "/Game/X.X", "soft_paths": {} }] }),
+        json!({ "writes": [{ "object": "/Game/X.X", "soft_paths": { "/Game/A.A": "/Game/Other/B.B" } }] }),
+        json!({ "writes": [{ "object": "/Script/X.X", "soft_paths": { "/Game/A.A": "/Game/Swofty/Seasons/B.B" } }] }),
+        json!({ "writes": [{ "object": "/Game/X.X", "class": "C", "soft_paths": { "/Game/A.A": "/Game/Swofty/Seasons/B.B" } }] }),
     ] {
         assert!(schema::check(look, &bad).is_err(), "{bad}");
     }
