@@ -2,7 +2,6 @@ use crate::shell::notices::{Notification, Notify};
 use crate::ui::scale::{Hit, px};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use serde_json::{Map, Value};
@@ -251,7 +250,7 @@ impl Shell {
         content = if c.pill {
             content.child(pill(
                 &Pill {
-                    text: shown.clone(),
+                    text: shown,
                     tone: c.tone.unwrap_or_default(),
                     ..Pill::default()
                 },
@@ -261,12 +260,6 @@ impl Shell {
             content.child(text_el)
         };
         let Some(field) = c.edit.clone() else {
-            if !c.pill && !shown.is_empty() {
-                return content
-                    .id(SharedString::from(format!("text-{key}")))
-                    .tooltip(move |window, cx| Tooltip::new(shown.clone()).build(window, cx))
-                    .into_any_element();
-            }
             return content.into_any_element();
         };
         let (addon, section, table, row, column) = (
