@@ -1274,6 +1274,7 @@ pub const ENGAGEMENT: &str = "engagement";
 pub const REALIGN: &str = "realign";
 pub const POWERTRAINS: &str = "powertrains";
 pub const CADILLAC: &str = "cadillac";
+pub const CADILLAC_GAPS: &str = "cadillac_gaps";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1303,6 +1304,10 @@ pub fn repair_save_facts(
         }),
         (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
         (CADILLAC, guarded(conn, CADILLAC, skipped, repair_cadillac)?),
+        (
+            CADILLAC_GAPS,
+            guarded(conn, CADILLAC_GAPS, skipped, repair_cadillac_gaps)?,
+        ),
         (POWERTRAINS, {
             let mut left = Vec::new();
             let n = guarded(conn, POWERTRAINS, skipped, |c| {
@@ -1472,6 +1477,41 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
     }
     conn.execute_batch(CADILLAC_REPAIR).map_err(sql)?;
     Ok(1)
+}
+
+const CADILLAC_GAPS_REPAIR: &str = include_str!("cadillac_gaps_repair.sql");
+
+pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
+    for t in [
+        "Teams",
+        "Parts_Designs",
+        "Parts_Designs_StatValues",
+        "Parts_Designs_BuildingEffects",
+        "Parts_Designs_StaffEffects",
+        "Races_PitCrewStandings",
+        "Teams_Colours",
+        MARKER,
+    ] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let career: Option<String> = conn
+        .query_row(
+            &format!("SELECT Value FROM main.{MARKER} WHERE Key = 'career'"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    if one(conn, "SELECT count(*) FROM main.Teams WHERE TeamID = 32")? == 0 {
+        return Ok(0);
+    }
+    let before = conn.total_changes();
+    conn.execute_batch(CADILLAC_GAPS_REPAIR).map_err(sql)?;
+    Ok((conn.total_changes() - before) as usize)
 }
 
 pub fn realign_testing(conn: &Connection) -> Result<usize> {
