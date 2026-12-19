@@ -1113,7 +1113,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_object_ = 0;
     relay_cleared_ = 0;
     relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
-        states_logged_ = resyncs_ = resync_logged_ = wheels_logged_ = liveries_ = liveries_logged_ = 0;
+        states_logged_ = resyncs_ = resync_logged_ = wheels_logged_ = liveries_ = liveries_logged_ = parts_ = parts_logged_ = 0;
     wheel_watch_.clear();
     livery_watch_.clear();
     livery_materials_.clear();
@@ -1528,7 +1528,8 @@ void Looks::follow_pass(int64_t now_ms)
                   ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock) of " +
                         std::to_string(relay_calls_) + " calls, " + std::to_string(relay_skips_) + " not served"
                   : std::string()) +
-             ", " + std::to_string(setups_) + " car setups, " + std::to_string(liveries_) + " livery copies" +
+             ", " + std::to_string(setups_) + " car setups, " + std::to_string(liveries_) + " livery copies, " +
+             std::to_string(parts_) + " part toggles off" +
              (setup_on_ ? ", " + std::to_string(setup_written_) + " components written" : std::string()) + ", pass " +
              std::to_string(last_follow_us_) + " us");
     }
@@ -2270,6 +2271,7 @@ void Looks::livery_pass(int64_t now_ms)
         if (now_ms < w.due_ms)
             continue;
         keep.back().due_ms = now_ms + looks::LIVERY_CHECK_MS;
+        parts_keep(w.actor);
         std::string line;
         size_t copied = livery_car(w.actor, &line);
         liveries_ += copied;
@@ -2283,6 +2285,82 @@ void Looks::livery_pass(int64_t now_ms)
                          [&](const LiveryWatch &k) { return k.actor == w.actor && k.print == w.print; }))
             keep.push_back(w);
     livery_watch_ = std::move(keep);
+}
+
+bool Looks::parts_timer(uintptr_t function, uintptr_t actor, bool *active)
+{
+    auto object = r_.find_property(function, "Object");
+    auto name = r_.find_property(function, "FunctionName");
+    auto ret = active ? r_.find_property(function, "ReturnValue") : std::nullopt;
+    uint32_t total = 0;
+    if (!object || object->size != 8 || !name || name->size != 16 || (active && (!ret || ret->size != 1)) ||
+        !p_.get(function + ue::STRUCT_PROPS_SIZE, &total) || total < 24 || total > 64)
+        return false;
+    std::u16string text(looks::PARTS_TOGGLE, looks::PARTS_TOGGLE + std::strlen(looks::PARTS_TOGGLE));
+    text.push_back(u'\0');
+    std::vector<uint8_t> params(total, 0);
+    uint64_t data = reinterpret_cast<uintptr_t>(text.data());
+    int32_t num = static_cast<int32_t>(text.size());
+    std::memcpy(params.data() + object->offset, &actor, 8);
+    std::memcpy(params.data() + name->offset, &data, 8);
+    std::memcpy(params.data() + name->offset + 8, &num, 4);
+    std::memcpy(params.data() + name->offset + 12, &num, 4);
+    if (!call(parts_cdo_, function, params))
+        return false;
+    if (active)
+        *active = params[ret->offset] != 0;
+    return true;
+}
+
+int32_t Looks::parts_int(uintptr_t comp, uintptr_t function)
+{
+    auto ret = function ? r_.find_property(function, "ReturnValue") : std::nullopt;
+    uint32_t total = 0;
+    if (!comp || !ret || ret->size != 4 || !p_.get(function + ue::STRUCT_PROPS_SIZE, &total) || total < 4 || total > 16)
+        return -1;
+    std::vector<uint8_t> params(total, 0);
+    int32_t value = -1;
+    if (call(comp, function, params))
+        std::memcpy(&value, params.data() + ret->offset, 4);
+    return value;
+}
+
+void Looks::parts_keep(uintptr_t actor)
+{
+    uintptr_t cls = r_.class_of(actor);
+    auto known = parts_classes_.find(cls);
+    if (known == parts_classes_.end()) {
+        std::string name = r_.object_name(cls);
+        known =
+            parts_classes_
+                .emplace(cls, PartsClass{r_.find_function(name, looks::PARTS_TOGGLE), r_.find_function(name, looks::PARTS_SHOW)})
+                .first;
+    }
+    if (!known->second.toggle || !known->second.show)
+        return;
+    if (!parts_cdo_) {
+        parts_cdo_ = r_.find_object(looks::PARTS_TIMERS, looks::PARTS_TIMERS_CDO);
+        parts_active_ = r_.find_function(looks::PARTS_TIMERS, looks::PARTS_ACTIVE);
+        parts_clear_ = r_.find_function(looks::PARTS_TIMERS, looks::PARTS_CLEAR);
+        parts_lods_ = r_.find_function(looks::PARTS_SKINNED, looks::PARTS_LODS);
+        parts_lod_ = r_.find_function(looks::PARTS_SKINNED, looks::PARTS_LOD);
+    }
+    bool active = false;
+    if (!parts_cdo_ || !parts_active_ || !parts_clear_ || !parts_timer(parts_active_, actor, &active) || !active ||
+        !parts_timer(parts_clear_, actor, nullptr))
+        return;
+    std::vector<uint8_t> none(16, 0);
+    call(actor, known->second.show, none);
+    parts_++;
+    if (parts_logged_ >= looks::PARTS_LOG_MAX)
+        return;
+    parts_logged_++;
+    uintptr_t mesh = 0;
+    if (auto mp = r_.find_property(cls, looks::PARTS_MESH); mp && mp->size == 8)
+        p_.get(actor + mp->offset, &mesh);
+    note("parts: " + r_.object_name(actor) + " (" + r_.class_name(actor) + ") keeps its wheels, steering wheel and driver; " +
+         looks::PARTS_TOGGLE + " is off (" + looks::PARTS_MESH + " predicts LOD " + std::to_string(parts_int(mesh, parts_lod_)) +
+         " of " + std::to_string(parts_int(mesh, parts_lods_)) + ")");
 }
 
 void Looks::log_slots(int64_t now_ms)

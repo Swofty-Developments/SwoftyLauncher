@@ -98,6 +98,19 @@ struct LiverySlot {
 inline constexpr LiverySlot LIVERY_SLOTS[] = {
     {"TeamMaterialData", "MaterialSlotNameCarBody", "MaterialCarBody", "Team_Livery_Twill"},
     {"TeamMaterialCockpitData", "MaterialSlotNameCarCockpit", "MaterialCarCockpit", nullptr}};
+// A race car's blueprint runs ToggleCarParts on a looping timer: when its merged parts mesh predicts its last LOD it hides
+// the wheels, the steering wheel and the driver (HideCarParts), since a stock body's last LOD is a proxy with them baked
+// in. A season body has no such proxy and fewer LODs, so on a lower view distance (a skeletal mesh LOD bias) the parts
+// vanish whenever the timer runs, that is while the race is not paused. So each car a following set sees whose class has
+// PARTS_TOGGLE gets that timer cleared (K2_ClearTimer) every LIVERY_CHECK_MS it finds it active, and its parts shown
+// (PARTS_SHOW, which acts only when they are hidden). The first PARTS_LOG_MAX cars are logged with the LOD the parts mesh
+// predicts and how many it has.
+inline constexpr const char *PARTS_TOGGLE = "ToggleCarParts", *PARTS_SHOW = "ShowCarParts",
+                            *PARTS_MESH = "PoseableCarPartsMeshComponent", *PARTS_TIMERS = "KismetSystemLibrary",
+                            *PARTS_TIMERS_CDO = "Default__KismetSystemLibrary", *PARTS_ACTIVE = "K2_IsTimerActive",
+                            *PARTS_CLEAR = "K2_ClearTimer", *PARTS_SKINNED = "SkinnedMeshComponent", *PARTS_LODS = "GetNumLODs",
+                            *PARTS_LOD = "GetPredictedLODLevel";
+inline constexpr size_t PARTS_LOG_MAX = 24;
 inline constexpr int64_t LIVERY_CHECK_MS = 500;
 inline constexpr size_t LIVERY_WATCH_MAX = 128, LIVERY_LOG_MAX = 48, LIVERY_DONE_MAX = 2048;
 // Each car's map state is logged when its setup loads its car data asset, for at most STATE_LOG_MAX setups per set.
@@ -382,6 +395,15 @@ private:
     std::set<std::string> livery_missing_;
     size_t liveries_ = 0, liveries_logged_ = 0;
     uintptr_t livery_copy_ = 0, livery_set_ = 0;
+    struct PartsClass {
+        uintptr_t toggle = 0, show = 0;
+    };
+    std::map<uintptr_t, PartsClass> parts_classes_;
+    uintptr_t parts_cdo_ = 0, parts_active_ = 0, parts_clear_ = 0, parts_lods_ = 0, parts_lod_ = 0;
+    size_t parts_ = 0, parts_logged_ = 0;
+    void parts_keep(uintptr_t actor);
+    bool parts_timer(uintptr_t function, uintptr_t actor, bool *active);
+    int32_t parts_int(uintptr_t comp, uintptr_t function);
     void livery_watch(uintptr_t actor, int32_t index);
     void livery_pass(int64_t now_ms);
     size_t livery_car(uintptr_t actor, std::string *line);
