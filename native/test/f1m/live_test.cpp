@@ -230,9 +230,9 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 17, "seventeen capabilities, with career.humans, career.looks, career.guard, track.slots, "
+    expect(capability_defs().size() == 18, "eighteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
                                            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock");
+                                           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -418,7 +418,7 @@ static void hooks()
         bool none = true;
         for (const auto &[n, s] : t.all())
             none = none && (!s.ok() || n == "track.guard" || n == "heap.guard" || n == "sql.guard" || n == "track.entry" ||
-                            n == "track.fallback" || n == "career.advance_lock");
+                            n == "track.fallback" || n == "career.advance_lock" || n == "string.guard");
         expect(none && t.status("track.guard").ok() && !game_queue().available(),
                "without the engine tick nothing runs but the guard, which needs none");
     }
@@ -1564,6 +1564,28 @@ static void track_entry()
            "every miss is counted, the first four logged");
 }
 
+static void string_guard()
+{
+    using namespace f1m;
+    auto rows = all_rows();
+    expect(standalone("string.guard") && !file_guard("string.guard") && capability_def("string.guard") &&
+               capability_def("string.guard")->rows == std::vector<std::string>{"string.guard.variant_fstring"},
+           "string.guard needs its constructor row and nothing of the running game, and is no file guard");
+    Fake p;
+    Live l;
+    auto t = table(arm_of({"string.guard"}));
+    std::vector<std::string> lines;
+    l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
+    expect(t.status("string.guard").ok() && p.hooks.size() == 1 && p.hooked(Hook::string_guard),
+           "armed alone, only the constructor is hooked");
+    lines.clear();
+    for (int i = 0; i < 6; i++)
+        l.on_string_guard(-1313891584);
+    expect(l.string_guard_repairs() == 6 && lines.size() == 4 && has(lines[0], "-1313891584") &&
+               has(lines[3], "not logged again"),
+           "every repair is counted, the first four logged");
+}
+
 static void track_fallback()
 {
     using namespace f1m;
@@ -2206,6 +2228,7 @@ int main()
     heap_guard();
     sql_guard();
     track_entry();
+    string_guard();
     advance_lock();
     track_fallback();
     humans();

@@ -181,6 +181,25 @@ static void learn()
     const uint8_t load[] = {0xf3, 0x0f, 0x10, 0x40, 0x04};
     r.reg[0] = 0;
     expect(swofty_f1m_learn_store_skip(&r, load, sizeof load, 4) == 0, "a load is not a store");
+    const uint8_t indexed[] = {0xf3, 0x0f, 0x10, 0x44, 0xc8, 0x04, 0x90};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[0] = 0;
+    r.reg[1] = 0x18c;
+    expect(
+        swofty_f1m_learn_repair(&r, indexed, sizeof indexed, 0xc64, STANDIN) && r.reg[0] == STANDIN && r.reg[1] == 0x18c,
+        "movss xmm0,[rax+rcx*8+4] through an empty array's null base and index 0x18c (the Epic end-of-race fault) is answered");
+    r.reg[0] = 0;
+    r.reg[1] = 0x7ff600001000;
+    expect(!swofty_f1m_learn_repair(&r, indexed, sizeof indexed, 0xc64, STANDIN) && r.reg[0] == 0,
+           "a real index register is still refused");
+    r.reg[1] = SWOFTY_F1M_LEARN_INDEX_MAX;
+    expect(!swofty_f1m_learn_repair(&r, indexed, sizeof indexed, 0x2004, STANDIN), "an index past the limit is refused");
+    r.reg[1] = 0x18c;
+    expect(!swofty_f1m_learn_repair(&r, indexed, sizeof indexed, 0xc68, STANDIN),
+           "a fault that is not base + index * 8 + 4 is refused");
+    expect(SWOFTY_F1M_GUARD_STANDIN_BYTES >= SWOFTY_F1M_LEARN_FAULT_MAX + 0x10,
+           "the stand-in covers every offset the learn guard accepts");
 }
 
 int main()

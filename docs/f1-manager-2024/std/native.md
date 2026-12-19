@@ -25,6 +25,7 @@ An addon lists the capabilities it uses in `swofty.json`:
 | `track.entry` | Has the game's track data lookup return the Hungaroring's entry (an empty one if that is missing too) for a track it has no data for, so the race weekend card, the cinematics and the circuit pages show it with no data instead of closing the game. Steam 1.11.0 only. Armed by Play on every modded copy |
 | `track.fallback` | Has the race sim's own track data lookups answer the Hungaroring's entry for a track id the data has no key for, so a race on such a track runs on the Hungaroring instead of closing the game. Steam 1.11.0 only. Armed by Play on every modded copy |
 | `career.advance_lock` | Stops the silent Stop on the day a sponsor engagement period starts: when the game refuses to advance that day for want of the player team's row in `Sponsorship_EngagementActivities_Locks`, writes the row through the game's own writer and asks again. On both 1.11.0 builds. Armed by Play on every modded copy |
+| `string.guard` | Keeps the game from closing when its string variant constructor is handed a dangling string (a negative length, seen at the end of a race weekend): an empty string is built instead. Steam 1.11.0 only. Armed by Play on every modded copy |
 | `sql.guard` | Keeps the game from closing on a day or season advance when its save-table clear has no statement to run (a null read at `+146b2c0`); the clear is skipped. Steam 1.11.0 only. Armed by Play on every modded copy |
 | [`career.looks`](/f1-manager-2024/registries/car-look) | Sets a car look on the game's objects |
 | `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team. Armed by Play on every modded copy |
@@ -74,7 +75,7 @@ Three switches keep a start safe when the game crashes with the native files on.
 
 | Build | Available |
 |---|---|
-| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
+| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock`, `string.guard` |
 | Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
 | Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
 
@@ -143,3 +144,9 @@ tracks left out, not available on this game build: Jerez (pajko.f1m-jerez, id 36
 At Play, without an addon on that lists `track.slots`: `tracks past the game's stock ids (Swofty31) need the native capability track.slots, which no addon on asks for; the game won't know them`. Two tracks with one id, or one name, leave the game's list stock: `track.slots is left stock: two tracks have the id 31`.
 
 <!-- TODO(docs): track.slots is the re/mp lanes' native code (native/f1m, d83f73de5, the 29..=127 cap 3f7b9f48c) and the core's arm (Built.track_slots, track_slots_problem); the in-game gate is the uicore lane's std/tracks.js and core.js readTrackSlots (d5f1102c7). Proven in re's run 20261213-040524-re: id 29 raced 33 laps live at 16x with pit stops and a safety car (proof/re/armed-20261213-040524/). Id 27 has no proof of its own. The record example is made up in the port lanes' form (PORT.md ids 31-42). -->
+
+## string.guard
+
+The game builds a string variant by copying an `FString` (data pointer, then a signed 32-bit length) and checks only for a length of 0. A string freed or never filled has a garbage length; one read as `0xb121ab00` (negative) made the copy size about 4 GB and the `memmove` ended the game after a Sprint race (`VCRUNTIME140` read of a bad address, called from `+4ab4196`). `string.guard` detours the constructor at `+4ab4140` (prologue-checked, left disarmed if the bytes differ) and, for a length that is negative, over `0x100000`, or whose data cannot be read, builds the empty string variant itself, as the constructor does for length 0. A good string is copied by the game's own code. The first four repairs are logged as `string.guard:` lines in `native.log`. Not verified in game; it hides the symptom, and the owner of the dead string is not known. Steam 1.11.0 only: Epic has no row and the guard stays disarmed there.
+
+The guard that answers small reads of a missing entry now also covers an indexed read of an empty array (`[base+index*8+4]` with a null base and an index up to `0x3ff`, faulting below `0x1000`), which ended Epic 1.11.0 after a race in the Australian GP (`+1f6312e`, address `0xc64`). Not verified in game.

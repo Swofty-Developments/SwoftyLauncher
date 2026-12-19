@@ -14,6 +14,7 @@
 #include <safetyhook.hpp>
 
 #include "../common/boot.h"
+#include "../common/string_guard.h"
 #include "conflicts.hpp"
 #include "core.hpp"
 #include "crash.hpp"
@@ -78,7 +79,8 @@ bool guarded_try_lock(LPCRITICAL_SECTION cs)
 }
 
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
-    g_can_advance, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data, g_track_fallback_autogen, g_car_setup;
+    g_can_advance, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data, g_track_fallback_autogen, g_car_setup,
+    g_string_guard;
 std::vector<safetyhook::Allocation> g_relays;
 uintptr_t g_controller_leaf = 0, g_team_filter = 0, g_team_build = 0, g_team_copy = 0, g_tryload = 0;
 
@@ -260,6 +262,23 @@ uintptr_t track_entry(uintptr_t mgr, uintptr_t track)
     return reinterpret_cast<uintptr_t>(f1m::guard::state().standin) + 8;
 }
 
+int string_readable(uint64_t at, size_t n) { return !IsBadReadPtr(reinterpret_cast<const void *>(at), n); }
+
+uintptr_t string_guard(uintptr_t variant, uintptr_t source)
+{
+    int32_t num = 0;
+    uint64_t data = 0;
+    if (!IsBadReadPtr(reinterpret_cast<const void *>(source), 0x10)) {
+        std::memcpy(&data, reinterpret_cast<const void *>(source), sizeof data);
+        std::memcpy(&num, reinterpret_cast<const void *>(source + 8), sizeof num);
+        if (swofty_f1m_string_ok(num, data, string_readable))
+            return g_string_guard.call<uintptr_t>(variant, source);
+    }
+    f1m::live().on_string_guard(num);
+    swofty_f1m_string_empty(reinterpret_cast<uint8_t *>(variant));
+    return variant;
+}
+
 uintptr_t track_fallback_data(uintptr_t sim)
 {
     auto r = g_track_fallback_data.call<uintptr_t>(sim);
@@ -419,6 +438,15 @@ public:
                 std::memcmp(reinterpret_cast<const void *>(at), PROLOGUE, sizeof PROLOGUE) != 0)
                 return "the TrackDataMap getter does not start with the expected bytes; left disarmed";
             return inline_hook(g_track_entry, at, reinterpret_cast<void *>(&track_entry));
+        }
+        case f1m::Hook::string_guard: {
+            static const uint8_t PROLOGUE[] = {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89,
+                                               0x74, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x33, 0xC0, 0xC7, 0x01,
+                                               0x04, 0x00, 0x00, 0x00, 0x48, 0x89, 0x41, 0x08, 0x48, 0x8B, 0xF9};
+            if (IsBadReadPtr(reinterpret_cast<const void *>(at), sizeof PROLOGUE) ||
+                std::memcmp(reinterpret_cast<const void *>(at), PROLOGUE, sizeof PROLOGUE) != 0)
+                return "the string variant constructor does not start with the expected bytes; left disarmed";
+            return inline_hook(g_string_guard, at, reinterpret_cast<void *>(&string_guard));
         }
         case f1m::Hook::track_fallback_data:
             return inline_hook(g_track_fallback_data, at, reinterpret_cast<void *>(&track_fallback_data));

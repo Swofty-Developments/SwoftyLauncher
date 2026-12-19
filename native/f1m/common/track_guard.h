@@ -10,7 +10,7 @@
    register of the load at a zeroed stand-in entry (a default-constructed FRaceTrackData) and lets the load run again.
    Plain C that also compiles as C++, with no Windows calls, so the unit test runs on the host. */
 
-#define SWOFTY_F1M_GUARD_STANDIN_BYTES 0x400
+#define SWOFTY_F1M_GUARD_STANDIN_BYTES 0x2000
 #define SWOFTY_F1M_GUARD_DISP_MAX 0x1d0
 #define SWOFTY_F1M_GUARD_REGS 16
 
@@ -77,7 +77,8 @@ static inline int swofty_f1m_guard_repair(SwoftyF1mGuardRegs *regs, const uint8_
 }
 
 #define SWOFTY_F1M_LEARN_BASE_MAX 0x100
-#define SWOFTY_F1M_LEARN_FAULT_MAX 0x300
+#define SWOFTY_F1M_LEARN_INDEX_MAX 0x400
+#define SWOFTY_F1M_LEARN_FAULT_MAX 0x1000
 
 static inline int swofty_f1m_learn_modrm_ok(int op, int modrm)
 {
@@ -195,7 +196,7 @@ static inline int swofty_f1m_learn_repair(SwoftyF1mGuardRegs *regs, const uint8_
         return 0;
     if (index >= 0) {
         uint64_t i = regs->reg[index];
-        if (i >= SWOFTY_F1M_LEARN_BASE_MAX)
+        if (i >= SWOFTY_F1M_LEARN_INDEX_MAX)
             return 0;
         reach += i * (uint64_t)scale;
     }

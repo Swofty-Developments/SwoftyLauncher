@@ -598,6 +598,15 @@ jobs:
           native/f1m/build.sh
           python3 native/f1m/tools/check_dist.py native/dist-f1m
 
+      - name: Upload the F1 Manager 2024 native build
+        if: matrix.part == 'host'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-f1m
+          path: native/dist-f1m/
+          if-no-files-found: error
+          retention-days: 7
+
       # Ubuntu installs wineserver beside Wine's libraries rather than on PATH, where the Wine test looks for it.
       - name: Disk space, Wine and Xvfb
         if: matrix.part != 'host'
