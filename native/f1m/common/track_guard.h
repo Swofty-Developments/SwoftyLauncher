@@ -181,26 +181,38 @@ static inline size_t swofty_f1m_learn_decode(const uint8_t *code, size_t n, int 
     return swofty_f1m_learn_decode_any(code, n, base, &index, &scale, disp, 0);
 }
 
-/* Whether the read of `fault` at `code` is a game struct read through a null or near-null pointer, and then repairs it
-   by moving the base register onto `standin`: the base is small (`< SWOFTY_F1M_LEARN_BASE_MAX`) and base + disp is the
-   address that faulted. */
-static inline int swofty_f1m_learn_repair(SwoftyF1mGuardRegs *regs, const uint8_t *code, size_t n, uint64_t fault,
-                                          uint64_t standin)
+/* Whether the read of `fault` at `code` is a game struct read through a null or near-null pointer: the base is small
+   (`< SWOFTY_F1M_LEARN_BASE_MAX`) and base + index * scale + disp is the address that faulted. Returns the base
+   register, or -1. */
+static inline int swofty_f1m_learn_match(const SwoftyF1mGuardRegs *regs, const uint8_t *code, size_t n, uint64_t fault)
 {
     int base = 0, index = -1, scale = 1;
     int32_t disp = 0;
     if (fault >= SWOFTY_F1M_LEARN_FAULT_MAX || !swofty_f1m_learn_decode_any(code, n, &base, &index, &scale, &disp, 1))
-        return 0;
+        return -1;
     uint64_t reach = regs->reg[base];
     if (reach >= SWOFTY_F1M_LEARN_BASE_MAX)
-        return 0;
+        return -1;
     if (index >= 0) {
         uint64_t i = regs->reg[index];
         if (i >= SWOFTY_F1M_LEARN_INDEX_MAX)
-            return 0;
+            return -1;
         reach += i * (uint64_t)scale;
     }
     if (reach + (uint64_t)(int64_t)disp != fault)
+        return -1;
+    return base;
+}
+
+/* The same, and then repairs it by moving the base register onto `standin`. The handler gives every instruction it
+   answers a stand-in of its own: the game writes through some of them (an Add to the array of an entry it did not
+   find), and an entry shared between instructions would carry those writes to another reader, which then walks them
+   as a map of its own and reads past the stand-in. */
+static inline int swofty_f1m_learn_repair(SwoftyF1mGuardRegs *regs, const uint8_t *code, size_t n, uint64_t fault,
+                                          uint64_t standin)
+{
+    int base = swofty_f1m_learn_match(regs, code, n, fault);
+    if (base < 0)
         return 0;
     regs->reg[base] += standin;
     return 1;
