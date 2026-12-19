@@ -1850,10 +1850,85 @@ void setup_gives_a_rebuilt_map_the_season_paths_again()
     uintptr_t other = spawn_car(s, "BP_BaseCar2022_Actor_C_1");
     s.w.set<uintptr_t>(other + 0x140, s.a_car);
     l.car_setup(other);
-    expect(m.stock(again) && log.count("1 stock data asset(s) gone") == 1,
-           "a stock data asset the game loaded again is not known yet, and the setup says so");
+    expect(m.season(again) && log.count("1 stock data asset(s) gone, 1 loaded again by path") == 1,
+           "a stock data asset the game loaded again is found by its path and given the season paths before the car reads it");
     l.tick(1001);
-    expect(m.season(again), "the next tick runs the follow pass at once, not after its period, and finds it");
+    expect(m.season(again), "and the next follow pass leaves it that way");
+}
+
+void setup_reloads_an_unloaded_stock_asset_nobody_has_loaded()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out, j = set_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set applies: " + out);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    l.tick(1000);
+    expect(m.season(s.stock_mat), "the follow pass leaves the season paths in the stock data asset");
+    s.w.free_object(s.stock_mat);
+    s.w.assets.erase(s.STOCK_MAT);
+    expect(!s.w.assets.count(s.STOCK_MAT), "the stock data asset is unloaded and no object of its path is alive");
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    s.w.set<uintptr_t>(car + 0x140, s.a_car);
+    l.car_setup_pre(car);
+    l.car_setup(car);
+    expect(log.count("not loadable") == 1, "a stock asset that TryLoad cannot load is counted, and the follow pass looks for it");
+    uintptr_t again = s.w.asset(s.STOCK_MAT, "DA_CarTeamMaterial", s.cls_tm);
+    m.stock_values(again);
+    uintptr_t other = spawn_car(s, "BP_BaseCar2022_Actor_C_1");
+    s.w.set<uintptr_t>(other + 0x140, s.a_car);
+    l.car_setup_pre(other);
+    l.car_setup(other);
+    expect(m.season(again), "the map the game built again names the season materials when the car's setup runs");
+    Status st = l.restore(&out);
+    expect(st.ok() && m.stock(again), "restore puts the reloaded asset's stock paths back: " + out);
+}
+
+void relay_reloads_an_unloaded_stock_asset()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    std::string out, j = set_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok(), "a following set applies: " + out);
+    l.tick(1000);
+    s.w.free_object(s.stock_mat);
+    uintptr_t again = s.w.asset(s.STOCK_MAT, "DA_CarTeamMaterial", s.cls_tm);
+    m.stock_values(again);
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    s.w.set<uintptr_t>(car + 0x140, s.a_car);
+    expect(l.car_da_path(car + 0x100) != 0, "the relay serves the car");
+    expect(m.season(again), "a stock data asset freed and loaded again before the car's setup has the season paths at setup");
+}
+
+void env_dropstock_gives_the_maps_their_stock_paths_back()
+{
+    MapScene m;
+    Scene &s = m.s;
+    Looks l = s.make();
+    l.set_setup_hooks(true, true, TRYLOAD);
+    l.set_env("dropstock");
+    std::string out, j = set_json();
+    j.replace(1, 0, "\"follow\":true,");
+    expect(l.apply(j, &out).ok() && has(out, "\"env\":\"dropstock\""), "a following set applies with dropstock: " + out);
+    Logged log;
+    l.on_log([&](const std::string &x) { log.lines.push_back(x); });
+    l.tick(1000);
+    expect(m.season(s.stock_mat), "the follow pass leaves the season paths in the stock data asset");
+    uintptr_t car = spawn_car(s, "BP_BaseCar2022_Actor_C_0");
+    s.w.set<uintptr_t>(car + 0x140, s.a_car);
+    l.car_setup_pre(car);
+    expect(m.stock(s.stock_mat) && log.count("dropstock: 3 redirected map value(s)") == 1,
+           "before the setup the redirected map has its stock paths and the stock assets are forgotten");
+    l.car_setup(car);
+    expect(m.season(s.stock_mat) && log.count("0 stock data asset(s) gone, 2 loaded again by path") == 1,
+           "the car's setup loads the stock asset by its path and the map names the season materials again");
 }
 
 void setup_takes_materials_the_map_does_not()
@@ -2223,6 +2298,9 @@ int main()
     setup_leaves_redirected_materials_to_the_map();
     setup_logs_the_map_state();
     setup_gives_a_rebuilt_map_the_season_paths_again();
+    setup_reloads_an_unloaded_stock_asset_nobody_has_loaded();
+    relay_reloads_an_unloaded_stock_asset();
+    env_dropstock_gives_the_maps_their_stock_paths_back();
     setup_takes_materials_the_map_does_not();
     moved_maps_are_not_written();
     env_turns_parts_off();

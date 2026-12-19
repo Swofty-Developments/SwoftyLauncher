@@ -1089,6 +1089,12 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
         s.hooked = hooked[w];
         s.setup = by_setup[w];
         s.path = setup_paths[w];
+        if (s.redirect)
+            for (const auto &stock_path : s.stock_paths) {
+                std::array<uint8_t, looks::PATH_SIZE> soft{};
+                if (path_of(stock_path, &soft))
+                    s.stock_soft[stock_path] = soft;
+            }
         for (const auto &t : targets_)
             if (t.write == w && !t.entry) {
                 std::memcpy(s.look, t.look, sizeof s.look);
@@ -1113,7 +1119,7 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
     relay_object_ = 0;
     relay_cleared_ = 0;
     relay_loads_ = relay_fallbacks_ = relay_calls_ = relay_skips_ = setups_ = setup_written_ = setup_logged_ = slots_logged_ =
-        states_logged_ = resyncs_ = resync_logged_ = wheels_logged_ = liveries_ = liveries_logged_ = parts_ = parts_logged_ = 0;
+        states_logged_ = resyncs_ = resync_logged_ = dropped_ = reloaded_ = reload_failed_ = wheels_logged_ = liveries_ = liveries_logged_ = parts_ = parts_logged_ = 0;
     wheel_watch_.clear();
     livery_watch_.clear();
     livery_materials_.clear();
@@ -1563,7 +1569,7 @@ bool Looks::entry_live(const Target &t, std::map<uintptr_t, std::vector<MapEntry
 void Looks::set_env(std::string_view env)
 {
     env_ = std::string(env);
-    env_no_redirect_ = env_no_relay_ = env_no_setup_ = false;
+    env_no_redirect_ = env_no_relay_ = env_no_setup_ = env_drop_stock_ = false;
     size_t at = 0;
     while (at <= env.size()) {
         size_t end = env.find(',', at);
@@ -1571,6 +1577,7 @@ void Looks::set_env(std::string_view env)
         env_no_redirect_ = env_no_redirect_ || token == "noredirect";
         env_no_relay_ = env_no_relay_ || token == "norelay";
         env_no_setup_ = env_no_setup_ || token == "nosetup";
+        env_drop_stock_ = env_drop_stock_ || token == "dropstock";
         if (end == std::string_view::npos)
             break;
         at = end + 1;
@@ -1658,6 +1665,7 @@ uintptr_t Looks::setup_object(size_t w, std::string *why)
 
 void Looks::car_setup_pre(uintptr_t actor)
 {
+    drop_stock();
     if (!applied_ || !relay_on_)
         return;
     uintptr_t cls = r_.class_of(actor);
@@ -1836,17 +1844,83 @@ void Looks::resync_known(const char *at)
             if (shapes_[w].redirect)
                 follow_redirect(w, a, ai, known, &added, &rewrote);
     }
+    size_t failed = 0;
+    size_t reloaded = reload_stock(known, &added, &rewrote, &failed);
     size_t wrote = added.size();
     for (auto &t : added)
         targets_.push_back(std::move(t));
     follow_added_ += wrote;
-    if (gone)
+    if (gone || failed)
         follow_due_ = true;
-    if ((wrote || rewrote || gone) && resync_logged_++ < looks::RESYNC_LOG_MAX)
+    if ((wrote || rewrote || gone || reloaded || failed) && resync_logged_++ < looks::RESYNC_LOG_MAX)
         note(std::string("resync at ") + at + ": wrote " + std::to_string(wrote) + " new map value(s), " +
-             std::to_string(rewrote) + " again; " + std::to_string(gone) + " stock data asset(s) gone" +
-             (gone ? ", the next follow pass looks for them" : ""));
+             std::to_string(rewrote) + " again; " + std::to_string(gone) + " stock data asset(s) gone, " +
+             std::to_string(reloaded) + " loaded again by path" +
+             (failed ? ", " + std::to_string(failed) + " not loadable, the next follow pass looks for them" : ""));
     resyncs_ += wrote + rewrote;
+}
+
+size_t Looks::reload_stock(std::map<uintptr_t, size_t> &known, std::vector<Target> *added, size_t *rewrote, size_t *failed)
+{
+    if (!tryload_)
+        return 0;
+    size_t reloaded = 0;
+    for (size_t w = 0; w < shapes_.size(); w++) {
+        Shape &s = shapes_[w];
+        if (!s.redirect)
+            continue;
+        for (const auto &[path, soft] : s.stock_soft) {
+            bool have = false;
+            for (uintptr_t a : follow_assets_seen_) {
+                int32_t ai = r_.index_of(a);
+                if (ai >= 0 && r_.object(ai) == a && !dying(a, ai) && path_name(r_, a) == path) {
+                    have = true;
+                    break;
+                }
+            }
+            if (have)
+                continue;
+            uintptr_t got = 0;
+            if (!p_.call(tryload_, reinterpret_cast<uintptr_t>(soft.data()), 0, 0, &got) || !got) {
+                (*failed)++;
+                continue;
+            }
+            int32_t gi = r_.index_of(got);
+            if (gi < 0 || r_.object(gi) != got || dying(got, gi) || path_name(r_, got) != path ||
+                r_.class_name(got) != s.map_class) {
+                (*failed)++;
+                continue;
+            }
+            for (size_t v = 0; v < shapes_.size(); v++)
+                if (shapes_[v].redirect)
+                    follow_redirect(v, got, gi, known, added, rewrote);
+            reloaded++;
+        }
+    }
+    reloaded_ += reloaded;
+    reload_failed_ += *failed;
+    return reloaded;
+}
+
+void Looks::drop_stock()
+{
+    if (!env_drop_stock_ || !applied_)
+        return;
+    size_t put = 0;
+    for (auto &t : targets_) {
+        if (!t.entry || !t.address)
+            continue;
+        uint8_t now[looks::TARGET_MAX] = {};
+        if (p_.read(t.address, now, t.size) && p_.write(t.address, t.stock, t.size))
+            put++;
+    }
+    targets_.erase(std::remove_if(targets_.begin(), targets_.end(), [](const Target &t) { return t.entry; }), targets_.end());
+    follow_assets_seen_.clear();
+    follow_values_ = 0;
+    dropped_++;
+    if (dropped_ <= looks::SETUP_LOG_MAX)
+        note("dropstock: " + std::to_string(put) + " redirected map value(s) given their stock paths back and the stock data "
+             "assets forgotten before this car's setup, as if the game had loaded them again");
 }
 
 std::string Looks::material_text(uintptr_t material) const
