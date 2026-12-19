@@ -476,6 +476,24 @@ impl Bundle {
                 c.file(format!("game/registry/{name}"), &file, None);
             }
         }
+        for (name, file) in [
+            (
+                "game/entitlements.json",
+                report
+                    .game
+                    .dir
+                    .as_deref()
+                    .map(crate::stdlib::entitlements::game_path),
+            ),
+            (
+                "game/state/entitlements.json",
+                Some(crate::stdlib::entitlements::data_path(&store.root)),
+            ),
+        ] {
+            if let Some(file) = file.filter(|f| f.is_file()) {
+                c.file(name.into(), &file, None);
+            }
+        }
         let careers = crate::stdlib::careers::data_path(&store.root);
         let careers = if careers.is_file() {
             Some(careers)

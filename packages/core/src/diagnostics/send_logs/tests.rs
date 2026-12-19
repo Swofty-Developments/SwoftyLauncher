@@ -2370,6 +2370,18 @@ fn bundles_the_cores_registry_reports_and_the_career_index() {
 }
 
 #[test]
+fn bundles_the_entitlements_from_the_game_folder_and_the_data_folder() {
+    let root = tmp("entitlements");
+    let (store, game) = fake_data(&root);
+    put(&game.join("swofty/entitlements.json"), "{\"f1_2026\": false}\n");
+    put(&store.root.join("entitlements.json"), "{\"f1_2026\": true}\n");
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "20261028-120000");
+    let zip = bundle.zip().unwrap();
+    assert_eq!(entry(&zip, "game/entitlements.json"), "{\"f1_2026\": false}\n");
+    assert_eq!(entry(&zip, "game/state/entitlements.json"), "{\"f1_2026\": true}\n");
+}
+
+#[test]
 fn the_cores_reports_in_the_data_folder_win_over_the_game_folders() {
     let root = tmp("registry-reports-data");
     let (store, game) = fake_data(&root);
