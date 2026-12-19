@@ -1098,8 +1098,13 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 const wrong = lookMismatch(current.type);
                 if (wrong)
                     log.core.warn("career: " + current.type.id + " loads with the cars of " + mountedLook + ", which Play mounted");
-                if (wrong && show && ui && ui.blocked)
-                    ui.blocked(LOOK_TITLE, wrong, go);
+                if (wrong && show && ui && ui.blocked) {
+                    quiet.release("career load");
+                    ui.blocked(LOOK_TITLE, wrong, () => {
+                        quiet.hold("career load", LOAD_QUIET_MS);
+                        go();
+                    });
+                }
                 else
                     go();
             }).catch((e) => {

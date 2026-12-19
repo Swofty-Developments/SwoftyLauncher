@@ -93,3 +93,25 @@ test("the look Play mounted, no scoped sets, or no look at all raises nothing", 
     assert.strictEqual(warns("s/2025", [], "s/2022"), null);
     assert.strictEqual(warns(undefined, ["2025"], "s/2022"), null);
 });
+
+test("the load waits on the dialog for as long as the player stays on it, then sends the event and holds the polls again", async () => {
+    const sent = [];
+    const log = { core: { info() {}, warn() {}, error() {}, debug() {} }, flush: () => Promise.resolve() };
+    const quiet = define(QUIET, { "./log": log });
+    const http = { stats: () => ({}), failure: (r) => new Error("HTTP " + r.status), request: () => Promise.resolve({ status: 200, json: { career: "s/2022", year: 2022 } }) };
+    const game = { loadAll: () => Promise.resolve({ "common/core/Engine": { sendEvent: (...a) => sent.push(a) }, "project/utils/FrontendNavigation": {}, "project/data/FrontendScreens": {} }) };
+    const career = define(CAREER, { "../lib/log": log, "../lib/quiet": quiet, "../lib/http": http, "../lib/game": game, "../lib/data": { get: () => undefined, getMany: () => ({}), children: () => [] } });
+    career.setup({ look: "s/2025", look_sets: [{ addon: "s", set: "c25", career: "2025" }], bridge: { career: "http://127.0.0.1:1/career" }, careers: TYPES, records: { "car.look": [] } }, { emit() {} });
+    let after = null;
+    let shown = null;
+    career.registerUi({ blocked: (title, message, then) => { shown = { title, message }; after = then; } });
+    await career.load("save2");
+    assert.ok(shown && shown.message.includes("2022 season cars"), "the dialog names the career");
+    assert.strictEqual(sent.length, 0, "nothing is sent before OK");
+    assert.strictEqual(quiet.held(), false, "no poll hold runs out while the dialog is open");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.strictEqual(sent.length, 0);
+    after();
+    assert.deepStrictEqual(sent, [["LoadGame", "save2"]]);
+    assert.strictEqual(quiet.held(), true, "the load holds the polls again from OK");
+});
