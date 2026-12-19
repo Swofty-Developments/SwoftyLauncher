@@ -76,7 +76,7 @@ static inline int swofty_f1m_guard_repair(SwoftyF1mGuardRegs *regs, const uint8_
     return 1;
 }
 
-#define SWOFTY_F1M_LEARN_BASE_MAX 0x100
+#define SWOFTY_F1M_LEARN_BASE_MAX 0x1000
 #define SWOFTY_F1M_LEARN_INDEX_MAX 0x400
 #define SWOFTY_F1M_LEARN_FAULT_MAX 0x1000
 
