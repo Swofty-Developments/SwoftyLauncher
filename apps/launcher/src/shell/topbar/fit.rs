@@ -1,5 +1,6 @@
-//! What the top bar keeps as the window narrows: the Settings label goes first, then the account's name, the game's
-//! name, the wordmark and the tabs' labels, and last the tabs fold into one menu. Widths are in layout units.
+//! What the top bar keeps as the window narrows: the Send logs and Settings labels go first, then the
+//! account's name, the game's name, the wordmark and the tabs' labels, and last the tabs fold into one menu.
+//! Widths are in layout units.
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Step {
@@ -64,6 +65,7 @@ const GAME_ART: f32 = 6. + 40. + 8. + 14. + 12.;
 const GAME_CHAR: f32 = 10.5;
 const GAME_TEXT_MIN: f32 = 54.;
 const SETTINGS_LABEL: f32 = 14. + 16. + 8. + 60. + 14.;
+const SEND_LOGS_LABEL: f32 = 14. + 17. + 8. + 70. + 14.;
 const ICON: f32 = 40.;
 const FACE: f32 = 6. + 36. + 8.;
 const NAME_CHAR: f32 = 7.6;
@@ -114,6 +116,11 @@ fn width(parts: &Parts, step: Step) -> f32 {
     } else {
         ICON
     };
+    let send_logs = if step.settings_label() {
+        SEND_LOGS_LABEL
+    } else {
+        ICON
+    };
     let account = match parts.who {
         None => LOG_IN,
         Some((name, status)) if step.account_name() => {
@@ -121,7 +128,18 @@ fn width(parts: &Parts, step: Step) -> f32 {
         }
         Some(_) => FACE + CHEVRON - 10.,
     };
-    PAD_LEFT + logo + tabs + 24. + game + parts.play + settings + ICON + account + 5. * GAP + PAD_RIGHT
+    PAD_LEFT
+        + logo
+        + tabs
+        + 24.
+        + game
+        + parts.play
+        + send_logs
+        + settings
+        + ICON
+        + account
+        + 6. * GAP
+        + PAD_RIGHT
 }
 
 /// The fullest bar that fits in `bar` layout units.

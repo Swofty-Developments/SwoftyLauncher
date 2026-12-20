@@ -124,6 +124,30 @@ impl Shell {
                 this.navigation.popover = None;
                 this.open_page(Page::Settings, cx);
             }));
+        let send_logs_tip = crate::dialogs::send_logs::label();
+        let send_logs = h_flex()
+            .id("top-send-logs")
+            .h(px(40.))
+            .flex_shrink_0()
+            .items_center()
+            .justify_center()
+            .gap(px(8.))
+            .when(step.settings_label(), |d| d.px(px(14.)))
+            .when(!step.settings_label(), |d| d.w(px(40.)))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .occlude()
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(14.))
+            .bg(p.hover)
+            .text_color(p.text)
+            .hover(move |s| s.bg(p.border))
+            .child(Icon::new(crate::dialogs::send_logs::icon()).size(px(17.)))
+            .when(step.settings_label(), |d| {
+                d.child(crate::dialogs::send_logs::short_label())
+            })
+            .tooltip(move |window, cx| Tooltip::new(send_logs_tip).build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| this.send_logs(window, cx)));
         let notices = self.bell_count(cx);
         let right = h_flex()
             .id("top-bar-right")
@@ -132,6 +156,7 @@ impl Shell {
             .items_center()
             .gap(px(fit::GAP))
             .child(self.launch_control(step.game_name(), p, cx))
+            .child(send_logs)
             .child(settings)
             .child(self.bell(notices, action_focus(1), p, cx))
             .child(self.account_block(step, status, action_focus(2), p, cx));
