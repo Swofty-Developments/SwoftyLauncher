@@ -26,6 +26,12 @@ pub const REGISTRY: &str = "car.data";
 pub const SET_PREFIX: &str = "zzzz_swofty_looks";
 
 const STOCK_TEAMS: &str = "/Game/Cars/TeamCars/TeamCars2024/";
+/// The stock folder of the Create a Team car (TeamID 32, `EF1Team::CustomTeam`): its rig, body and parts are named
+/// like any team's, but its livery material is the shared `MI_CustomTeam_Base`, not one in its own folder.
+pub const CUSTOM_TEAM: &str = "MyTeam";
+
+const CUSTOM_LIVERY: &str = "/Game/SharedAssets/Props/DressingProps/Pitgarage/PitGarage_LowRes/Materials/CustomTeam/MI_CustomTeam_Base";
+
 const STOCK_ROOT: &str = "F1Manager24/Content/";
 
 /// The game's data assets every season copies, below `Content/Cars/`: the car data asset and the two team materials
@@ -114,6 +120,9 @@ impl Table {
     /// Where `name` goes for `team`: the stock full path under the team's stock folder becomes the season's, any
     /// other name stays.
     pub fn convert(&self, team: &Team, name: &str) -> String {
+        if team.stock == CUSTOM_TEAM && name == CUSTOM_LIVERY {
+            return self.livery(team);
+        }
         let Some(rest) = name.strip_prefix(&format!("{STOCK_TEAMS}{}/", team.stock)) else {
             return name.to_owned();
         };
@@ -194,6 +203,9 @@ impl Table {
 /// `name` holds a stock path of the team whose stock folder is `stock` that the build changes: its rig, models or
 /// livery material.
 fn survives(name: &str, stock: &str) -> bool {
+    if stock == CUSTOM_TEAM && name == CUSTOM_LIVERY {
+        return true;
+    }
     let at = format!("TeamCars2024/{stock}/");
     name.match_indices(&at).any(|(i, _)| {
         let rest = &name[i + at.len()..];
@@ -236,7 +248,11 @@ fn expected_stock(table: &Table, cars: &[String], materials: &[String], problems
                 t.stock
             ));
         }
-        if !under(materials, &format!("Materials/MI_{}2024_Livery", t.stock)) {
+        let livery = match t.stock == CUSTOM_TEAM {
+            true => materials.iter().any(|n| n == CUSTOM_LIVERY),
+            false => under(materials, &format!("Materials/MI_{}2024_Livery", t.stock)),
+        };
+        if !livery {
             problems.push(format!(
                 "DA_CarTeamMaterial has no {} livery material: the game has changed",
                 t.stock

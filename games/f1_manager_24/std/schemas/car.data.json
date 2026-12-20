@@ -46,7 +46,7 @@
           "stock": {
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9]*$",
-            "description": "The team's folder in the game's Cars/TeamCars/TeamCars2024, such as RedBull"
+            "description": "The team's folder in the game's Cars/TeamCars/TeamCars2024, such as RedBull, or MyTeam, the Create a Team car (TeamID 32), for an eleventh team"
           },
           "team": {
             "type": "string",

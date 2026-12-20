@@ -133,6 +133,9 @@ fn car_names(t: &Team) -> Vec<String> {
 
 fn material_names(t: &Team) -> Vec<String> {
     let f = &t.stock;
+    if f == CUSTOM_TEAM {
+        return vec![CUSTOM_LIVERY.to_owned(), "MI_CustomTeam_Base".to_owned()];
+    }
     vec![
         format!("{ROOT}/{f}/Materials/MI_{f}2024_Livery_Twill"),
         format!("MI_{f}2024_Livery_Twill"),
@@ -491,6 +494,34 @@ fn ten_teams_that_are_not_the_2024_teams_make_a_season() {
         p.path
             .ends_with("Seasons/2008/Cars/SuperAguri/Parts/DA_SuperAguri2008_NoseCone_A.uasset")
     }));
+}
+
+#[test]
+fn the_create_a_team_car_can_be_an_eleventh_season_team() {
+    let mut t = table();
+    t.teams.push(Team {
+        stock: CUSTOM_TEAM.into(),
+        team: "Cadillac".into(),
+    });
+    let game = Game24::with(&t);
+    let set = make(&t, &game).unwrap();
+    assert_eq!(set.len(), t.package_count());
+    let cars = names_of_package(find(&set, "/Game/Swofty/Seasons/2022/Cars/DA_CarDataAsset"));
+    assert!(cars.contains(&t.rig(&t.teams[3])));
+    assert!(cars.contains(&t.body(&t.teams[3])));
+    assert!(!cars.iter().any(|n| n.contains("TeamCars2024/MyTeam/Skeleton")));
+    let mats = names_of_package(find(&set, "/Game/Swofty/Seasons/2022/Cars/DA_CarTeamMaterial"));
+    assert!(mats.contains(&t.livery(&t.teams[3])));
+    assert!(
+        mats.iter()
+            .all(|n| n != CUSTOM_LIVERY && n != "MI_CustomTeam_Base")
+    );
+    let mut game = Game24::with(&t);
+    let rel = format!("{STOCK_ROOT}Cars/TeamCars/DA_CarTeamMaterial.uasset");
+    let others: Vec<String> = t.teams[..3].iter().flat_map(material_names).collect();
+    game.put(&rel, zen("/Game/Cars/TeamCars/DA_CarTeamMaterial", &others));
+    let why = make(&t, &game).unwrap_err().join("; ");
+    assert!(why.contains("no MyTeam livery"), "{why}");
 }
 
 #[test]

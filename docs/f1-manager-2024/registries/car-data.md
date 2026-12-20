@@ -33,6 +33,8 @@ A `car.data` record lets a season addon use the game's car data assets without s
 | `hidden` | required | The part assets each team gets a copy of: the `DA_<stock>2024_<part>` assets of the parts the season's body draws itself |
 | `shared` | optional | `true` when every team uses one rig and body, `Cars/Shared/SK_Shared<year>` and its `_Body`. Default `false` |
 
+The game's Create a Team car (TeamID 32) is the stock folder `MyTeam`. A table that maps it, such as `{ "stock": "MyTeam", "team": "Cadillac" }`, gives a season an eleventh car for an AI team on TeamID 32. Its livery is the game's shared `MI_CustomTeam_Base`, which the season's `MI_<team><year>_Livery` replaces in the copy. Each stock folder and each season folder may be on one team only.
+
 The addon's own paks hold the season's meshes and materials at the paths the table names: `SK_<team><year>` and `SK_<team><year>_Body` per team (or the shared pair), `MI_<team><year>_Livery` per team, and `Empty/SK_Empty<year>_Body`. A [`car.look`](/f1-manager-2024/registries/car-look) record then points the cars at `DA_CarDataAsset` and the team materials of the season.
 
 A season's set is seven assets (the car data asset, five team materials, the cockpit materials) and the `hidden` parts of each team. The build refuses the season, and Play says so, when an asset is missing from the game, when the game's names are not what the table expects after a game update, or when a stock rig, model or livery name would survive in the copies. Nothing is ever half renamed.
