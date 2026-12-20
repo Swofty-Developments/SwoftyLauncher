@@ -24,10 +24,13 @@
 
 namespace {
 
-const runtime::Sig S_LOAD{
-    "site_Ai_BehaviourTestBlock_CellLoad",
-    "48 8B 54 24 78 48 8B 12 80 7A 28 00 0F 84 ?? ?? ?? ?? 4C 8B 4E 54 4D 89 CC",
-    0x62594e, runtime::Sig::addr, 0, 5, 0};
+const runtime::Sig S_LOAD{"site_Ai_BehaviourTestBlock_CellLoad",
+                          "48 8B 54 24 78 48 8B 12 80 7A 28 00 0F 84 ?? ?? ?? ?? 4C 8B 4E 54 4D 89 CC",
+                          0x62594e,
+                          runtime::Sig::addr,
+                          0,
+                          5,
+                          0};
 
 runtime::ai_behaviour_cell::Tally tally;
 safetyhook::MidHook h_load;
@@ -65,7 +68,8 @@ const swofty_core::guards::MidHookSpec spec{
     .site = site,
     .destination = cell_load,
     .hook = h_load,
-    .armed = "a car whose AI object has no cell record for its behaviour test block takes the block's zero path instead of faulting",
+    .armed =
+        "a car whose AI object has no cell record for its behaviour test block takes the block's zero path instead of faulting",
 };
 
 }
