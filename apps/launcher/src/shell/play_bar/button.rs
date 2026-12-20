@@ -17,6 +17,22 @@ use swofty_core::install::Source;
 use swofty_core::session::LaunchMode;
 use swofty_core::updates::updater::Gate;
 
+pub(super) fn stage(state: &PlayState) -> &'static str {
+    match state {
+        PlayState::Detecting => "detecting",
+        PlayState::NotInstalled => "missing",
+        PlayState::Ready => "ready",
+        PlayState::Launching => "launching",
+        PlayState::Restoring => "restoring",
+        PlayState::Running => "running",
+        PlayState::Elsewhere(_) => "elsewhere",
+        PlayState::Checking => "checking",
+        PlayState::Preparing => "launching",
+        PlayState::Crashed(_) => "ready",
+        PlayState::Building => "building",
+    }
+}
+
 impl Shell {
     pub(super) fn play_caret(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = cx.entity().downgrade();
