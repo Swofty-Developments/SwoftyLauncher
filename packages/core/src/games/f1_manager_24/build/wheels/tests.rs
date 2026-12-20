@@ -11,7 +11,6 @@ use crate::games::f1_manager_24::car_data::tests::{
 use crate::games::f1_manager_24::car_data::{self, CarData};
 
 const YEAR: u32 = 2022;
-const OLD_BP: &str = "/Game/Cars/TeamCars/TeamCars2023/Generic/Blueprints";
 const NEW: &str = "/Game/Swofty/Seasons/2022/Cars/Wheels";
 
 fn put_u32(out: &mut Vec<u8>, v: u32) {
