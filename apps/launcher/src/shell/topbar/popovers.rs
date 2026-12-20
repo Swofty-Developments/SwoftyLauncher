@@ -290,6 +290,18 @@ impl Shell {
             }
         }
         rows.sort_by_key(|(age, _)| *age);
+        let rows: Vec<(i64, AnyElement)> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, (age, row))| {
+                let row = div().child(row).enter_nth(
+                    SharedString::from(format!("notice-row-{}-{i}", tab as usize)),
+                    i,
+                    Enter::Rise(6.),
+                );
+                (age, row)
+            })
+            .collect();
         let unread =
             social.iter().any(|n| !n.read) || cx.global::<crate::shell::notices::Notices>().unread() > 0;
         let body: Vec<AnyElement> = if rows.is_empty() {
@@ -312,7 +324,10 @@ impl Shell {
                                 _ => tr("No notifications"),
                             }),
                     )
-                    .into_any_element(),
+                    .enter(
+                        SharedString::from(format!("notice-empty-{}", tab as usize)),
+                        Enter::Fade,
+                    ),
             ]
         } else {
             rows.into_iter().map(|(_, row)| row).collect()
@@ -558,7 +573,12 @@ impl Shell {
         let toast_cards: Vec<AnyElement> = toasts
             .iter()
             .rev()
-            .map(|t| self.toast_card(t, now, p, cx))
+            .map(|t| {
+                div().child(self.toast_card(t, now, p, cx)).enter(
+                    SharedString::from(format!("toast-enter-{}", t.id)),
+                    Enter::FromRight(28.),
+                )
+            })
             .collect();
         let beside_dock = self.dock_width();
         let toast_stack = (!toast_cards.is_empty()).then(|| {
@@ -582,19 +602,28 @@ impl Shell {
                 .children(popups.iter().map(|e| {
                     let id = e.id;
                     div()
-                        .id(SharedString::from(format!("popup-{id}")))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(p.border)
-                        .bg(p.elevated)
-                        .overflow_hidden()
-                        .cursor_pointer()
-                        .occlude()
-                        .child(self.history_row(e, p))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.update_global(|n: &mut crate::shell::notices::Notices, _| n.dismiss_popup(id));
-                            cx.notify();
-                        }))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("popup-{id}")))
+                                .rounded(px(8.))
+                                .border_1()
+                                .border_color(p.border)
+                                .bg(p.elevated)
+                                .overflow_hidden()
+                                .cursor_pointer()
+                                .occlude()
+                                .child(self.history_row(e, p))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.update_global(|n: &mut crate::shell::notices::Notices, _| {
+                                        n.dismiss_popup(id)
+                                    });
+                                    cx.notify();
+                                })),
+                        )
+                        .enter(
+                            SharedString::from(format!("popup-enter-{id}")),
+                            Enter::FromRight(28.),
+                        )
                 }))
         });
         Some(
