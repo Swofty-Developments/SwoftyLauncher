@@ -313,13 +313,21 @@ impl Shell {
             Load::Ready(me) if me.active => {
                 let plus = me.tier.as_deref() == Some("supporter_plus");
                 let when = me.expires_at.as_ref().map(format_date).unwrap_or_default();
-                Some(v_flex().gap(px(4.)).child(badge("store-me-glint", plus)).child(
-                    div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
-                        "{months} months left (expires {date})",
-                        months = me.months_left.unwrap_or(0),
-                        date = when
-                    )),
-                ))
+                Some(
+                    v_flex()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .display(26.)
+                                .text_color(hue(if plus { PLUS_NAME } else { PINK }))
+                                .child(tier_name(if plus { "supporter_plus" } else { "supporter" })),
+                        )
+                        .child(div().text_size(px(13.)).text_color(p.text_muted).child(trf!(
+                            "{months} months left (expires {date})",
+                            months = me.months_left.unwrap_or(0),
+                            date = when
+                        ))),
+                )
             }
             _ => None,
         };
