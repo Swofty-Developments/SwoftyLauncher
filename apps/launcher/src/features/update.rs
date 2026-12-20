@@ -987,7 +987,8 @@ mod tests {
     use core::prelude::v1::test;
 
     fn blocked() -> Updates {
-        let mut u = Updates::new();
+        let mut u = Updates::new().following(Channel::Stable);
+        u.line = Channel::Stable;
         u.copy = Err(update::DATA_IN_INSTALL.into());
         u.launcher.tag = Some("v999.0.0".into());
         u
