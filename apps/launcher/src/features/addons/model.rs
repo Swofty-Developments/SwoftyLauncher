@@ -230,28 +230,40 @@ pub(super) fn sort_key(sort: Sort, name: &str, author: &str, on: bool) -> (bool,
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tab {
     Settings,
+    About,
     Changelog,
     Conflicts,
 }
 
 impl Tab {
-    pub(super) const ALL: [Tab; 3] = [Self::Settings, Self::Changelog, Self::Conflicts];
+    pub(super) const ALL: [Tab; 4] = [Self::Settings, Self::About, Self::Changelog, Self::Conflicts];
 
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Settings => tr("Settings"),
+            Self::About => tr("About"),
             Self::Changelog => tr("Changelog"),
             Self::Conflicts => tr("Conflicts"),
         }
     }
 }
 
+/// How much of the page the addon workspace takes: most of it, a fixed column beside the list, or none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum Room {
+    Big,
+    #[default]
+    Medium,
+}
+
 pub(crate) struct AddonsPage {
+    pub(super) room: Room,
+    /// How wide the list was drawn last frame, which sets the columns its rows show.
+    pub(super) list_w: f32,
     pub(super) search: Entity<InputState>,
     pub(super) window: AnyWindowHandle,
     pub(super) facets: BTreeSet<Facet>,
     pub(super) sort: Sort,
-    pub(super) chips: ScrollHandle,
     pub(super) scroll: ListState,
     pub(super) smooth: crate::ui::scroll::SmoothScroll,
     pub(super) list_items: Vec<AddonListItem>,
@@ -273,6 +285,7 @@ pub(crate) struct AddonsPage {
     pub(super) details: HashSet<(String, String)>,
     pub(super) all_items: HashSet<(String, String)>,
     pub(super) advanced: bool,
+    pub(super) pins: Option<Vec<String>>,
     pub(super) changes: HashMap<String, Changes>,
     pub(super) drop: Option<DropAt>,
     pub(super) selection: super::select::Selection,
@@ -311,7 +324,6 @@ impl AddonsPage {
             window: window.window_handle(),
             facets: BTreeSet::new(),
             sort: Sort::LoadOrder,
-            chips: ScrollHandle::new(),
             scroll: ListState::new(0, ListAlignment::Top, px(200.)),
             smooth: Default::default(),
             list_items: Vec::new(),
@@ -329,6 +341,9 @@ impl AddonsPage {
             details: HashSet::new(),
             all_items: HashSet::new(),
             advanced: false,
+            pins: None,
+            room: Room::default(),
+            list_w: 800.,
             changes: HashMap::new(),
             drop: None,
             selection: Default::default(),
