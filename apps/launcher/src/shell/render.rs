@@ -102,6 +102,7 @@ impl Render for Shell {
                 .child(div().flex_shrink_0().child(self.tools_page(p, cx)))
                 .into_any_element(),
             Page::Addons => self.addons_page(p, cx),
+            Page::LibraryTools => self.library_tools_page(p, window, cx),
             Page::Browser => self.browser_page(p, cx),
             Page::Modpacks => self.modpacks_page(p, cx),
             Page::Levels => self.levels_page(p, cx),
@@ -164,6 +165,7 @@ impl Render for Shell {
             }))
             .bg(p.background)
             .text_color(p.text)
+            .font_family(crate::ui::tokens::font::BODY)
             .text_size(px(14.))
             .child(self.top_bar(p, layout_width, window, cx))
             .child(

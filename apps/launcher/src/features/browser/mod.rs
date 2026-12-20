@@ -2,6 +2,7 @@
 //! sort, filter, star, read about, and install or update in one click.
 
 mod authors;
+mod bar;
 mod card;
 mod detail;
 mod detail_cards;

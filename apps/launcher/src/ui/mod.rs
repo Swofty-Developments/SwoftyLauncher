@@ -14,6 +14,7 @@ pub(crate) mod facet;
 pub mod form;
 pub(crate) mod format;
 mod header;
+pub(crate) mod kit;
 mod lock;
 pub(crate) mod memory_image;
 mod overlay;

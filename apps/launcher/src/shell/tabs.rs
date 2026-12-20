@@ -163,6 +163,7 @@ impl Page {
             | Self::Shaders
             | Self::Downloads
             | Self::Importer
+            | Self::LibraryTools
             | Self::Careers
             | Self::Database
             | Self::Section(_) => Some(Tab::Library),

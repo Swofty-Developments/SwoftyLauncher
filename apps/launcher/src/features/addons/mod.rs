@@ -1,6 +1,7 @@
 //! The Addons page: install cards, filters, the list in load order and the
 //! selected addon's details and conflicts.
 
+mod bar;
 mod bulk;
 mod conflicts;
 mod detail;

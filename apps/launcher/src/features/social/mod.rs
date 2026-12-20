@@ -4,6 +4,7 @@
 pub(crate) mod add_friend;
 pub(crate) mod avatar;
 mod chat;
+pub(crate) mod dock;
 pub(crate) mod format;
 mod friends;
 pub(crate) mod invite;
