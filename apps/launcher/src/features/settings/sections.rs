@@ -14,9 +14,9 @@ use swofty_core::updates::release as update;
 use swofty_core::updates::updater;
 use swofty_i18n::{tr, trf};
 
+use super::form::{Choice, Notice, SettingRow, ValuePill, segmented, select, usage_bar};
 use super::group::Group;
 use crate::shell::Shell;
-use crate::ui::form::{Choice, Notice, SettingRow, ValuePill, segmented, select, usage_bar};
 use crate::ui::format::size_coarse as size;
 use crate::ui::theme::Palette;
 
