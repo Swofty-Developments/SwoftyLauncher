@@ -1531,10 +1531,11 @@ void Looks::follow_pass(int64_t now_ms, bool full)
     if (!last_follow_census_ms_ || now_ms - last_follow_census_ms_ >= looks::FOLLOW_LOG_MS) {
         last_follow_census_ms_ = now_ms;
         note("follow: census: " + std::to_string(targets_.size()) + " targets, " + std::to_string(cycle_looked_) + " of " +
-             std::to_string(cycle_considered_) + " live objects looked, " + std::to_string(values) + " redirected map values in " +
-             std::to_string(follow_assets_seen_.size()) + " stock data assets, " + std::to_string(follow_unfinished_) +
-             " objects not finished (flags), " + std::to_string(follow_waiting_) + " waiting for a second sighting, skipped " +
-             std::to_string(follow_skipped_) + ", scrubbed " + std::to_string(follow_scrubbed_) +
+             std::to_string(cycle_considered_) + " live objects looked, " + std::to_string(values) +
+             " redirected map values in " + std::to_string(follow_assets_seen_.size()) + " stock data assets, " +
+             std::to_string(follow_unfinished_) + " objects not finished (flags), " + std::to_string(follow_waiting_) +
+             " waiting for a second sighting, skipped " + std::to_string(follow_skipped_) + ", scrubbed " +
+             std::to_string(follow_scrubbed_) +
              (relay_on_
                   ? ", relay " + std::to_string(relay_loads_) + " loads (" + std::to_string(relay_fallbacks_) + " stock) of " +
                         std::to_string(relay_calls_) + " calls, " + std::to_string(relay_skips_) + " not served"
@@ -1542,9 +1543,9 @@ void Looks::follow_pass(int64_t now_ms, bool full)
              ", " + std::to_string(setups_) + " car setups, " + std::to_string(liveries_) + " livery copies, " +
              std::to_string(parts_) + " part toggles off" +
              (setup_on_ ? ", " + std::to_string(setup_written_) + " components written" : std::string()) + ", pass " +
-             std::to_string(last_follow_us_) + " us, sweep " +
-             std::to_string(slice_.sweep_us()) + " us in " + std::to_string(slice_.sweep_slices()) + " slice(s) of " +
-             std::to_string(slice_.chunk()) + " objects, " + std::to_string(n) + " objects");
+             std::to_string(last_follow_us_) + " us, sweep " + std::to_string(slice_.sweep_us()) + " us in " +
+             std::to_string(slice_.sweep_slices()) + " slice(s) of " + std::to_string(slice_.chunk()) + " objects, " +
+             std::to_string(n) + " objects");
     }
     const auto finished = std::chrono::steady_clock::now();
     last_follow_us_ = std::chrono::duration_cast<std::chrono::microseconds>(finished - began).count();

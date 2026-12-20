@@ -1034,7 +1034,8 @@ void follow_set_sliced()
     int ticks = 0;
     for (; ticks < 400 && s.soft(live_car) != CAR; ticks++)
         l.tick(t += 30);
-    expect(s.soft(live_car) == CAR && ticks < 400, "a live car gets the look through sliced passes after " + std::to_string(ticks) + " ticks");
+    expect(s.soft(live_car) == CAR && ticks < 400,
+           "a live car gets the look through sliced passes after " + std::to_string(ticks) + " ticks");
     uintptr_t later = s.w.object(s.bp_car, "BP_BaseCar2022_Actor_C_2");
     s.w.set<uint32_t>(later + 0x100, s.w.name("/Game/Cars/DA_CarDataAsset"));
     s.w.set<uint32_t>(later + 0x108, s.w.name("DA_CarDataAsset"));

@@ -36,7 +36,8 @@ void small_array_is_one_whole_pass()
 {
     Sim m(500, 50);
     m.run_slice();
-    expect(m.last.whole() && m.last.begin == 0 && m.last.end == 500, "an array smaller than a chunk is scanned whole in one pass");
+    expect(m.last.whole() && m.last.begin == 0 && m.last.end == 500,
+           "an array smaller than a chunk is scanned whole in one pass");
     expect(m.s.interval_ms(m.last, 100) == SWEEP_GAP_MS, "a quick whole pass repeats every 50 ms as before");
     expect(m.s.interval_ms(m.last, FULL_SLOW_US + 1) == FULL_SLOW_MS, "a slow whole pass backs off as before");
 }
