@@ -3726,6 +3726,148 @@ fn the_cadillac_gaps_repair_does_nothing_in_a_later_season() {
     assert!(!done.contains(&super::shift::CADILLAC_GAPS), "{done:?}");
 }
 
+fn feeder_duplicates_db() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    stamp(&c, &[("career", super::shift::POWERTRAIN_CAREER.into())]).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER, CurrentSeason INTEGER);
+         INSERT INTO Player_State VALUES (46496, 2027);
+         CREATE TABLE Staff_BasicData (StaffID INTEGER PRIMARY KEY, DOB INTEGER);
+         CREATE TABLE Staff_GameData (StaffID INTEGER PRIMARY KEY, Retired INTEGER);
+         CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY);
+         CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0, TeamID INTEGER NOT NULL, PosInTeam INTEGER NOT NULL, StartDay INTEGER NOT NULL, EndSeason INTEGER NOT NULL, Salary INTEGER NOT NULL, PRIMARY KEY (StaffID, ContractType, TeamID));
+         INSERT INTO Staff_BasicData VALUES (649, 39669), (650, 39394), (300, 36000), (700, 39700), (701, 39600), (702, 39500), (703, 39400), (704, 39300), (705, 39800), (706, 30000), (707, 39900);
+         INSERT INTO Staff_GameData VALUES (649, 0), (650, 0), (300, 0), (700, 0), (701, 0), (702, 0), (703, 0), (704, 0), (705, 1), (706, 0), (707, 0);
+         INSERT INTO Staff_DriverData SELECT StaffID FROM Staff_GameData;
+         INSERT INTO Staff_Contracts VALUES
+           (649, 0, 9, 4, 45340, 2028, 400000),
+           (649, 0, 23, 2, 45340, 2026, 100000),
+           (649, 0, 14, 2, 46388, 2026, 1942000),
+           (649, 0, 15, 1, 46388, 2026, 1942000),
+           (649, 0, 16, 1, 46388, 2026, 1942000),
+           (650, 0, 23, 3, 45340, 2026, 100000),
+           (650, 0, 15, 2, 46388, 2026, 1777000),
+           (650, 0, 16, 2, 46388, 2026, 1777000),
+           (300, 0, 14, 1, 45340, 2030, 500000),
+           (707, 0, 1, 5, 45340, 2030, 500000);",
+    )
+    .unwrap();
+    c
+}
+
+fn feeder_duplicates_state(c: &Connection) -> String {
+    c.prepare("SELECT TeamID || ':' || PosInTeam || ':' || StaffID || ':' || Salary FROM Staff_Contracts ORDER BY TeamID, PosInTeam, StaffID")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn a_feeder_driver_given_many_roll_contracts_keeps_the_original_and_the_copies_go_to_the_youngest_free_drivers()
+ {
+    let c = feeder_duplicates_db();
+    assert_eq!(super::shift::repair_feeder_duplicates(&c).unwrap(), 5);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM (SELECT StaffID FROM Staff_Contracts WHERE ContractType = 0 AND TeamID BETWEEN 11 AND 31 GROUP BY StaffID HAVING count(*) > 1)"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID = 649 AND TeamID IN (9, 23)"
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID = 650 AND TeamID = 23"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts WHERE TeamID IN (14, 15, 16)"
+        ),
+        6
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 14 AND PosInTeam = 2"
+        ),
+        700
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 16 AND PosInTeam = 2"
+        ),
+        704
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID IN (705, 706, 707) AND TeamID BETWEEN 11 AND 31"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_feeder_save_without_duplicates_a_non_2026_save_and_a_bare_db_are_left_alone() {
+    let clean = feeder_duplicates_db();
+    clean
+        .execute_batch("DELETE FROM Staff_Contracts WHERE StartDay = 46388")
+        .unwrap();
+    let state = feeder_duplicates_state(&clean);
+    assert_eq!(super::shift::repair_feeder_duplicates(&clean).unwrap(), 0);
+    assert_eq!(feeder_duplicates_state(&clean), state);
+
+    let other = feeder_duplicates_db();
+    stamp(&other, &[("career", "stock".into())]).unwrap();
+    let state = feeder_duplicates_state(&other);
+    assert_eq!(super::shift::repair_feeder_duplicates(&other).unwrap(), 0);
+    assert_eq!(feeder_duplicates_state(&other), state);
+
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_feeder_duplicates(&bare).unwrap(), 0);
+}
+
+#[test]
+fn the_feeder_duplicates_repair_runs_once_inside_the_save_repair_and_a_second_run_changes_nothing() {
+    let c = feeder_duplicates_db();
+    let mut skipped = Vec::new();
+    let mut done = Vec::new();
+    super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
+    assert!(done.contains(&super::shift::FEEDER_DUPLICATES), "{done:?}");
+    assert!(
+        !skipped
+            .iter()
+            .any(|s| s.starts_with(super::shift::FEEDER_DUPLICATES)),
+        "{skipped:?}"
+    );
+    let state = feeder_duplicates_state(&c);
+    let mut again = Vec::new();
+    super::shift::repair_save_done(&c, &mut Vec::new(), &mut again).unwrap();
+    assert!(!again.contains(&super::shift::FEEDER_DUPLICATES), "{again:?}");
+    assert_eq!(feeder_duplicates_state(&c), state);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM temp.sqlite_master WHERE name LIKE 'feeder_%'"
+        ),
+        0
+    );
+}
+
 const CUSTOM_TEAM_SQL: &str = "
     UPDATE Player SET TeamID = 32, CustomTeamEnabled = 1, CustomTeamLogoBase64 = 'TEAMLOGO', CustomTeamCarLiveryBase64 = 'TEAMLIVERY';
     UPDATE Teams SET TeamName = 'Test Racing', TeamNameLocKey = '[TeamName_F1_CustomTeam]' WHERE TeamID = 32;
