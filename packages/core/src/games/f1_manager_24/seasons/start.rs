@@ -561,6 +561,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         shift::CADILLAC_GAPS => {
             "filled in the Cadillac pit crew standings, team colours and chassis design effects the game reads during a race, so the car is no longer black with no track map dot"
         }
+        shift::FEEDER_DUPLICATES => {
+            "gave the Formula 2 and 3 seats that the season rollover filled with one driver again and again their own drivers, so the game no longer crashes when the next day or the first Formula 3 weekend starts. If the game rolls into 2027 during a session, close it and press Play again to repair the save"
+        }
         _ => {
             "gave the Alpine and Aston Martin cars the power units the 2026 season expects, so a missing engine, ERS or gearbox no longer blocks the game"
         }
