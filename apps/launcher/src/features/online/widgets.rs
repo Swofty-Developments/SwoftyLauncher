@@ -23,12 +23,7 @@ pub(super) fn medal(rank: u32, p: &Palette) -> Hsla {
 }
 
 pub(super) fn panel(p: Palette) -> Div {
-    v_flex()
-        .rounded(px(12.))
-        .border_1()
-        .border_color(p.border_variant)
-        .bg(p.surface)
-        .overflow_hidden()
+    v_flex().rounded(px(12.)).bg(p.surface).overflow_hidden()
 }
 
 pub(super) fn section_title(text: impl Into<SharedString>, p: Palette) -> Div {
@@ -147,21 +142,20 @@ impl Shell {
         let id: SharedString = id.into();
         h_flex()
             .id(id)
-            .h(px(28.))
-            .px(px(12.))
+            .h(px(34.))
+            .px(px(14.))
             .items_center()
-            .rounded_full()
-            .border_1()
+            .rounded(px(8.))
             .cursor_pointer()
-            .text_size(px(12.))
+            .text_size(px(13.))
             .font_weight(FontWeight::MEDIUM)
             .map(|d| {
                 if on {
-                    d.bg(p.selected).border_color(p.accent).text_color(p.text)
+                    d.bg(p.selected).text_color(p.text)
                 } else {
-                    d.border_color(p.border)
+                    d.bg(p.surface)
                         .text_color(p.text_muted)
-                        .hover(move |s| s.bg(p.hover))
+                        .hover(move |s| s.bg(p.hover).text_color(p.text))
                 }
             })
             .child(label.into())

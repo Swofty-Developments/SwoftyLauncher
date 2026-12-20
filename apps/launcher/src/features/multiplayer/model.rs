@@ -845,3 +845,11 @@ pub(super) fn starting(start: &Start) -> String {
         Start::Join(code) => code.clone(),
     }
 }
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum RoomFilter {
+    #[default]
+    All,
+    WithFriends,
+    Ready,
+}
