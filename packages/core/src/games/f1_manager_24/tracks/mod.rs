@@ -1311,6 +1311,15 @@ fn slot_changes(
         ));
     }
     out.extend(extra.after);
+    out.push((
+        "lap_record_holder".to_owned(),
+        Change::Sql(vec![format!(
+            "UPDATE Races_Tracks SET FastestLapDriverID = COALESCE((SELECT b.FastestLapDriverID FROM Races_Tracks b \
+             WHERE b.TrackID = {from} AND b.FastestLapDriverID IN (SELECT StaffID FROM Staff_DriverData)), \
+             (SELECT MIN(StaffID) FROM Staff_DriverData)) WHERE TrackID = {id} AND (FastestLapDriverID IS NULL OR \
+             FastestLapDriverID NOT IN (SELECT StaffID FROM Staff_DriverData))"
+        )]),
+    ));
     let weather = "RainMin, RainMax, TemperatureMin, TemperatureMax, TemperatureSkew";
     let mut templates = Vec::new();
     if !slot.raced {
