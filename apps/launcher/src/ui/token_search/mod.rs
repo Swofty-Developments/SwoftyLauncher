@@ -21,6 +21,7 @@ use gpui_kit::*;
 use swofty_i18n::tr;
 
 use crate::ui::label;
+use crate::ui::motion::{Enter as Arrive, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
@@ -388,6 +389,7 @@ impl<T: 'static> TokenField<T> {
     fn chip_view(&self, i: usize, c: ChipView, p: Palette, cx: &mut Context<T>) -> AnyElement {
         let on = self.on.clone();
         let tint = c.tint;
+        let entered = format!("{}-chip-enter-{}:{}", self.id, c.key, c.value);
         h_flex()
             .id(SharedString::from(format!("{}-chip-{i}", self.id)))
             .h(px(30.))
@@ -432,7 +434,7 @@ impl<T: 'static> TokenField<T> {
                         }),
                     ),
             )
-            .into_any_element()
+            .enter(entered, Arrive::Fade)
     }
 
     fn menu_view(mut self, rows: usize, lit: Option<usize>, p: Palette, cx: &mut Context<T>) -> Deferred {
@@ -455,43 +457,49 @@ impl<T: 'static> TokenField<T> {
         }
         let hint =
             |keys: &'static str, what: &'static str| h_flex().gap(px(5.)).child(kbd(keys, p)).child(what);
+        let entered = format!("{}-menu-enter", self.id);
         deferred(
-            v_flex()
-                .id(SharedString::from(format!("{}-menu", self.id)))
-                .occlude()
+            div()
                 .absolute()
                 .top(px(FIELD_H + MENU_GAP))
                 .left_0()
                 .right_0()
-                .max_h(px(MENU_MAX_H))
-                .rounded(px(RADIUS))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.elevated)
-                .shadow_lg()
-                .overflow_hidden()
                 .child(
                     v_flex()
-                        .id(SharedString::from(format!("{}-menu-rows", self.id)))
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .pb(px(6.))
-                        .children(items),
-                )
-                .child(
-                    h_flex()
-                        .h(px(32.))
-                        .px(px(14.))
-                        .gap(px(16.))
-                        .flex_shrink_0()
-                        .border_t_1()
-                        .border_color(p.border_variant)
-                        .text_size(px(11.))
-                        .text_color(p.text_placeholder)
-                        .child(hint("↑ ↓", tr("to move")))
-                        .child(hint("Enter", tr("to pick")))
-                        .child(hint("Esc", tr("to close"))),
+                        .id(SharedString::from(format!("{}-menu", self.id)))
+                        .occlude()
+                        .w_full()
+                        .max_h(px(MENU_MAX_H))
+                        .rounded(px(RADIUS))
+                        .border_1()
+                        .border_color(p.border)
+                        .bg(p.elevated)
+                        .shadow_lg()
+                        .overflow_hidden()
+                        .child(
+                            v_flex()
+                                .id(SharedString::from(format!("{}-menu-rows", self.id)))
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .pb(px(6.))
+                                .children(items),
+                        )
+                        .child(
+                            h_flex()
+                                .h(px(32.))
+                                .px(px(14.))
+                                .gap(px(16.))
+                                .flex_shrink_0()
+                                .border_t_1()
+                                .border_color(p.border_variant)
+                                .text_size(px(11.))
+                                .text_color(p.text_placeholder)
+                                .child(hint("↑ ↓", tr("to move")))
+                                .child(hint("Enter", tr("to pick")))
+                                .child(hint("Esc", tr("to close"))),
+                        )
+                        .enter(entered, Arrive::Drop(6.)),
                 ),
         )
         .with_priority(1)

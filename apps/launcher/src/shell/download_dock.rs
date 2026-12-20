@@ -10,6 +10,7 @@ use gpui_kit::{
 };
 
 use crate::shell::{Page, Shell};
+use crate::ui::motion::{self, Motion};
 use crate::ui::theme::Palette;
 use swofty_i18n::{tr, trf};
 
@@ -260,9 +261,10 @@ impl Shell {
                     .left_0()
                     .bottom_0()
                     .h(crate::ui::scale::fixed(3.))
-                    .w(relative(f))
                     .bg(p.accent)
-                    .into_any_element(),
+                    .spring_to("download-notch-bar", f, None, motion::gentle(), |el, v| {
+                        el.w(relative(v.clamp(0., 1.)))
+                    }),
                 None if reduce_motion => div()
                     .absolute()
                     .left_0()
