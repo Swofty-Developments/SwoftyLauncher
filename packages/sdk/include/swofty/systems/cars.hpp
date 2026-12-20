@@ -55,7 +55,7 @@ struct AiSlot {
 SWOFTY_RECORD(AiSlot, track_pack, asset_filename)
 
 struct Vehicle {
-    static constexpr Version version{1, 1};
+    static constexpr Version version{1, 2};
     Ref<Package> package;
     std::string label;
     Ref<Vehicle> donor;
@@ -300,7 +300,7 @@ struct RadUpgrade {
 SWOFTY_RECORD(RadUpgrade, name, changes)
 
 struct Handling {
-    static constexpr Version version{1, 1};
+    static constexpr Version version{1, 2};
     Ref<Handling> from;
     Path vtf;
     Class cls = Class::f1;
@@ -361,7 +361,7 @@ enum class ProfileScope { automatic, global };
 SWOFTY_ENUM(ProfileScope, automatic, global)
 
 struct Profile {
-    static constexpr Version version{1, 1};
+    static constexpr Version version{1, 2};
     json::Value within;
     std::vector<events::SessionType> when;
     CarSelect cars;
@@ -376,7 +376,7 @@ struct Profile {
 SWOFTY_RECORD(Profile, within, when, cars, ai_only, player_only, priority, power_scale, limiter_offset_rpm, lift_scale,
               drag_scale, grip_scale, ai_grip_scale, fuel_modes, scope)
 
-// One row of a setup screen layout (setup.layout 1.1, experimental): the slider, as an SDK SetupSlider name or the
+// One row of a setup screen layout (setup.layout 1.2, experimental): the slider, as an SDK SetupSlider name or the
 // stock database label, with its own name, unit, displayed range and step count, and its own value and range text
 // (format, decimals, group, labels, range_text).
 struct SetupLayoutRow {
@@ -405,7 +405,7 @@ SWOFTY_RECORD(SetupLayoutSection, tab, title, rows)
 // ranges (docs/reference/std/setup-layout.md). within: the selectors of content/layers. mode: "replace" (the default,
 // only the layout's sections) or "append" (each tab keeps the game's rows and a section adds its own after them).
 struct SetupLayout {
-    static constexpr Version version{1, 1};
+    static constexpr Version version{1, 2};
     json::Value within;
     std::string mode;
     std::vector<SetupLayoutSection> sections;
