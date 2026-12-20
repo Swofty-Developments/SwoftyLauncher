@@ -3926,7 +3926,12 @@ fn a_career_with_one_of_the_ten_stock_teams_still_gets_cadillac_on_team_32_in_20
 
 #[test]
 fn a_start_in_any_year_2008_to_2019_moves_every_day_back_keeps_the_calendar_anchors_and_the_sentinels() {
-    let Some(fx) = fixtures() else { return };
+    let Some(fx) = fixtures().filter(|fx| fx.join("volta.db").is_file()) else {
+        eprintln!(
+            "SKIPPED, NOT COVERED: seasons-fixtures/volta.db is missing, so the 2008-2019 shift checks did not run"
+        );
+        return;
+    };
     let mut proven = 0;
     for year in 2008_i64..=2019 {
         if !fx.join(format!("addon-{year}/db.json")).is_file() {
