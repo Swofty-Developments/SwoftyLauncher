@@ -90,10 +90,7 @@ void reentry_report(const char *hook, int limit)
                     hook, limit);
 }
 
-bool cut(const f1m::Reentry &in, const char *hook)
-{
-    return f1m::reentry_cut(in, hook, reentry_report);
-}
+bool cut(const f1m::Reentry &in, const char *hook) { return f1m::reentry_cut(in, hook, reentry_report); }
 
 safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
     g_can_advance, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data, g_track_fallback_autogen, g_car_setup,

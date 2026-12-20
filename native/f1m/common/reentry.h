@@ -20,8 +20,7 @@ private:
     int level_;
 };
 
-template <typename Tag>
-struct ReentryDepth {
+template <typename Tag> struct ReentryDepth {
     static inline thread_local int value = 0;
 };
 
