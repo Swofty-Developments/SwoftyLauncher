@@ -109,8 +109,6 @@ pub(crate) struct Side {
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
     /// The installed addons whose tracks the copy can't take.
     pub(crate) needs_steam: Vec<String>,
-    /// The newest career save, when it names tracks the copy can't load.
-    pub(crate) unloadable: Option<swofty_core::games::UnloadableCareer>,
     /// A mod installed in the copy that turns the native core's crash protection off.
     pub(crate) mod_conflict: Option<String>,
     /// How many mods moved aside can be put back.
@@ -151,7 +149,6 @@ impl Side {
             careers: swofty_core::games::Careers::default(),
             addon_options: HashMap::new(),
             needs_steam: Vec::new(),
-            unloadable: None,
             mod_conflict: None,
             mod_asides: 0,
             asides: Vec::new(),
@@ -832,27 +829,19 @@ impl Shell {
                                 .filter(|p| copies.iter().any(|c| &c.dir == *p))
                                 .or_else(|| copies.first().map(|c| &c.dir));
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
-                            let unloadable = copy.and_then(|dir| d.launch?.career_unloadable(&root, dir));
-                            (
-                                d.info.game,
-                                copies,
-                                d.loader.and_then(|l| l.core_dir()),
-                                made,
-                                unloadable,
-                            )
+                            (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made)
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, copies, core, made, unloadable) in found {
+                for (game, copies, core, made) in found {
                     if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.copies = copies;
                         side.core = core;
                         side.detected = true;
                         side.made_setup = made;
-                        side.unloadable = unloadable;
                         side.refresh_copy(&root);
                     }
                 }

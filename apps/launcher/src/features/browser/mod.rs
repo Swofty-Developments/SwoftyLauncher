@@ -28,7 +28,6 @@ mod tracks;
 mod updates;
 
 pub(crate) use authors::View;
-pub(crate) use jobs::close_to_update;
 pub(crate) use model::DetailTab;
 pub(crate) use sidebar::shelf_glyph;
 pub(crate) use state::Browser;

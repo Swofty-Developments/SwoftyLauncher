@@ -1442,8 +1442,6 @@
   "Restore game files?": "게임 파일을 복원할까요?",
   "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.": "Swofty Launcher가 {game} 폴더에 넣은 모든 파일을 빼내 게임 자체 파일과 내 파일만 남깁니다. 플레이를 누르거나 애드온을 바꾸면 애드온을 다시 넣습니다.",
   "The game files were restored": "게임 파일을 복원했습니다",
-  "{game} is running. The addon changes you made apply when it closes.": "{game}이(가) 실행 중입니다. 변경한 애드온은 게임을 종료하면 적용됩니다.",
-  "Applies when the game closes": "게임을 종료하면 적용됨",
   "Play won't start the game until this is fixed": "이 문제가 해결될 때까지 플레이로 게임을 시작할 수 없습니다",
   "Changes apply the next time the game starts": "변경 사항은 다음에 게임을 시작할 때 적용됩니다",
   "Changes apply once {addon} is on": "{addon}을(를) 켜면 변경 사항이 적용됩니다",

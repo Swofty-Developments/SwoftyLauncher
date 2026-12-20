@@ -1368,8 +1368,6 @@
   "Restore game files?": "恢复游戏文件？",
   "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.": "取出 Swofty Launcher 放入 {game} 文件夹的所有文件，只留下游戏自带的文件和你自己的文件。点击“开始游戏”或更改插件会把你的插件放回去。",
   "The game files were restored": "游戏文件已恢复",
-  "{game} is running. The addon changes you made apply when it closes.": "{game} 正在运行。你做的插件更改会在游戏关闭后生效。",
-  "Applies when the game closes": "游戏关闭后生效",
   "Play won't start the game until this is fixed": "此问题解决前，“开始游戏”不会启动游戏",
   "Changes apply the next time the game starts": "更改将在下次启动游戏时生效",
   "Changes apply once {addon} is on": "{addon} 开启后更改才会生效",

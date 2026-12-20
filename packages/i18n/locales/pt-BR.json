@@ -1442,8 +1442,6 @@
   "Restore game files?": "Restaurar os arquivos do jogo?",
   "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.": "Tira todos os arquivos que o Swofty Launcher colocou na pasta do {game}, para que ela tenha só os arquivos do próprio jogo e os seus. Jogar ou uma mudança nos complementos coloca seus complementos de volta.",
   "The game files were restored": "Os arquivos do jogo foram restaurados",
-  "{game} is running. The addon changes you made apply when it closes.": "{game} está aberto. As mudanças de complementos que você fez valem quando ele fechar.",
-  "Applies when the game closes": "Vale quando o jogo fechar",
   "Play won't start the game until this is fixed": "Jogar não vai iniciar o jogo até que isso seja corrigido",
   "Changes apply the next time the game starts": "As alterações valem na próxima vez que o jogo iniciar",
   "Changes apply once {addon} is on": "As alterações valem quando {addon} estiver ativado",

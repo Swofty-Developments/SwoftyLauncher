@@ -1368,8 +1368,6 @@
   "Restore game files?": "Восстановить файлы игры?",
   "Takes every file Swofty Launcher placed back out of {game}'s folder, so it holds only the game's own files and yours. Play or an addon change puts your addons back.": "Убирает все файлы, которые Swofty Launcher положил в папку игры {game}, чтобы в ней остались только собственные файлы игры и ваши. «Играть» или изменение аддонов вернёт ваши аддоны.",
   "The game files were restored": "Файлы игры восстановлены",
-  "{game} is running. The addon changes you made apply when it closes.": "Игра {game} запущена. Ваши изменения аддонов применятся, когда она закроется.",
-  "Applies when the game closes": "Применится после закрытия игры",
   "Play won't start the game until this is fixed": "«Играть» не запустит игру, пока это не исправлено",
   "Changes apply the next time the game starts": "Изменения применятся при следующем запуске игры",
   "Changes apply once {addon} is on": "Изменения применятся, когда аддон {addon} будет включён",

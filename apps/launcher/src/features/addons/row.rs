@@ -44,62 +44,23 @@ pub(super) fn stock_removals_text(n: usize) -> String {
     )
 }
 
-pub(super) fn pill(icon: IconName, text: impl Into<SharedString>, color: Hsla) -> Div {
+/// A note on a row: a small icon and its text in `color`, with nothing behind them.
+pub(super) fn marker(icon: IconName, text: impl Into<SharedString>, color: Hsla) -> Div {
     h_flex()
-        .h(px(20.))
-        .px(px(6.))
         .gap(px(4.))
         .flex_shrink_0()
-        .rounded(px(4.))
-        .bg(color.opacity(0.14))
         .text_color(color)
-        .text_size(px(11.))
+        .text_size(px(12.))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
-        .child(Icon::new(icon).size(px(11.)).flex_shrink_0())
+        .child(Icon::new(icon).size(px(12.)).flex_shrink_0())
         .child(div().min_w_0().truncate().child(text.into()))
 }
 
-/// The columns a list `width` wide shows after the name: category, source and notes. Narrow lists show none and
-/// put a row's notes under its name.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Cols {
-    pub(super) category: f32,
-    pub(super) from: f32,
-    pub(super) notes: f32,
-    pub(super) on: f32,
-}
-
-impl Cols {
-    pub(super) fn for_width(width: f32) -> Self {
-        let (category, from, notes) = match width {
-            w if w >= 1160. => (130., 150., 270.),
-            w if w >= 740. => (92., 112., 96.),
-            _ => (0., 0., 0.),
-        };
-        Self {
-            category,
-            from,
-            notes,
-            on: 56.,
-        }
-    }
-
-    pub(super) fn shown(self) -> bool {
-        self.category > 0.
-    }
-
-    pub(super) fn span(self) -> f32 {
-        self.category + self.from + self.notes + 3. * COL_GAP
-    }
-}
-
+/// The width the On column keeps for each row's switch, and for the menu of a folder.
+pub(super) const ON_W: f32 = 56.;
 pub(super) const COL_GAP: f32 = 18.;
 pub(super) const LEAD: f32 = 22.;
-
-fn column(width: f32) -> Div {
-    div().w(px(width)).flex_shrink_0().min_w_0()
-}
 
 impl Shell {
     fn row_from(&self, m: &AddonItem) -> String {
@@ -121,7 +82,6 @@ impl Shell {
     ) -> AnyElement {
         let man = &m.manifest;
         let id = man.id.clone();
-        let cols = Cols::for_width(self.addons.list_w);
         let selected = self.navigation.open_addon.as_ref() == Some(&id);
         let draggable = self.movable(m) && self.addons.sort == super::model::Sort::LoadOrder;
         let shader_only = man.is_shader_only();
@@ -161,22 +121,20 @@ impl Shell {
                         })),
                 )
             });
-        let notes = h_flex()
-            .gap(px(6.))
-            .min_w_0()
-            .overflow_hidden()
-            .child(self.row_pills(m, p))
-            .children(self.row_update(m, cx));
-        let category = match m.category() {
-            Some(c) => c.label(),
-            None if m.source == Source::Builtin => "",
-            None => tr("Uncategorised"),
-        };
+        let meta = [
+            Some(man.version.to_string()),
+            m.category().map(|c| c.label().to_owned()),
+            Some(self.row_from(m)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
         let row = h_flex()
             .id(SharedString::from(format!("addon-{id}")))
             .relative()
             .h(px(60.))
-            .pl(px(if nested { 14. + NESTED } else { 14. }))
+            .pl(px(14.))
             .pr(px(20.))
             .gap(px(COL_GAP))
             .flex_shrink_0()
@@ -193,6 +151,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap(px(14.))
+                    .when(nested, |d| d.ml(px(NESTED)))
                     .child(div().flex_shrink_0().when(off, |d| d.opacity(0.45)).child(icon))
                     .child(
                         v_flex()
@@ -201,33 +160,22 @@ impl Shell {
                             .child(row_title(m, off, self.status_icon(&id, p), p))
                             .child(
                                 h_flex()
-                                    .gap(px(8.))
+                                    .gap(px(12.))
                                     .min_w_0()
                                     .text_size(px(12.5))
                                     .text_color(if off { p.text_placeholder } else { p.text_muted })
-                                    .child(div().flex_shrink_0().child(man.version.to_string()))
-                                    .when(!cols.shown(), |d| d.child(notes_inline(self, m, p, cx))),
+                                    .child(div().flex_shrink_0().whitespace_nowrap().child(meta))
+                                    .child(notes_inline(self, m, p, cx)),
                             ),
                     ),
             )
-            .when(cols.shown(), |d| {
-                d.child(
-                    column(cols.category)
-                        .text_size(px(13.))
-                        .text_color(p.text_muted)
-                        .truncate()
-                        .child(category),
-                )
-                .child(
-                    column(cols.from)
-                        .text_size(px(13.))
-                        .text_color(p.text_muted)
-                        .truncate()
-                        .child(self.row_from(m)),
-                )
-                .child(column(cols.notes).child(notes))
-            })
-            .child(column(cols.on).flex().justify_end().child(trailing))
+            .child(
+                h_flex()
+                    .min_w(px(ON_W))
+                    .flex_shrink_0()
+                    .justify_end()
+                    .child(trailing),
+            )
             .on_click(cx.listener({
                 let id = id.clone();
                 move |this, ev: &ClickEvent, window, cx| {
@@ -270,10 +218,10 @@ impl Shell {
 
 fn notes_inline(shell: &Shell, m: &AddonItem, p: Palette, cx: &mut Context<Shell>) -> Div {
     h_flex()
-        .gap(px(6.))
+        .gap(px(10.))
         .min_w_0()
         .overflow_hidden()
-        .child(shell.row_pills(m, p))
+        .child(shell.row_markers(m, p))
         .children(shell.row_update(m, cx))
 }
 
@@ -379,7 +327,7 @@ impl Shell {
         )
     }
 
-    fn row_pills(&self, m: &AddonItem, p: Palette) -> Div {
+    fn row_markers(&self, m: &AddonItem, p: Palette) -> Div {
         let id = m.manifest.id.clone();
         let pairs = self.live_pairs(m);
         let overlaps = pairs.iter().filter(|pr| pr.real_items() > 0).count();
@@ -391,18 +339,18 @@ impl Shell {
         let not_ready = self.side_not_ready(&id);
         h_flex()
             .flex_shrink_0()
-            .gap(px(4.))
+            .gap(px(10.))
             .when(!not_ready.is_empty(), |d| {
                 let why = not_ready.join("\n");
                 d.child(
-                    pill(IconName::TriangleAlert, tr("Not ready"), p.warning)
+                    marker(IconName::TriangleAlert, tr("Not ready"), p.warning)
                         .id(SharedString::from(format!("not-ready-{id}")))
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
                 )
             })
             .when_some(self.withdrawn_note(m), |d, why| {
                 d.child(
-                    pill(IconName::TriangleAlert, tr("Withdrawn"), p.warning)
+                    marker(IconName::TriangleAlert, tr("Withdrawn"), p.warning)
                         .id(SharedString::from(format!("withdrawn-{id}")))
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
                 )
@@ -413,7 +361,7 @@ impl Shell {
                     let first = lines[0].clone();
                     let tip = trf!("As of your last session: {lines}", lines = lines.join("; "));
                     d.child(
-                        pill(IconName::TriangleAlert, first, p.warning)
+                        marker(IconName::TriangleAlert, first, p.warning)
                             .id(SharedString::from(format!("status-{id}")))
                             .max_w(px(240.))
                             .truncate()
@@ -425,7 +373,7 @@ impl Shell {
                 let to = self.catalog_update(&id).map(|u| format!("v{}", u.to.version));
                 let skipped = self.update_skipped(&id);
                 d.child(
-                    pill(IconName::CircleArrowUp, to.clone().unwrap_or_default(), p.accent)
+                    marker(IconName::CircleArrowUp, to.clone().unwrap_or_default(), p.accent)
                         .id(SharedString::from(format!("update-{id}")))
                         .tooltip(move |window, cx| {
                             Tooltip::new(match &to {
@@ -444,7 +392,7 @@ impl Shell {
             })
             .when_some(self.kept_separate(m), |d, why| {
                 d.child(
-                    pill(IconName::TriangleAlert, tr("Kept separate"), p.warning)
+                    marker(IconName::TriangleAlert, tr("Kept separate"), p.warning)
                         .id(SharedString::from(format!("separate-{id}")))
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
                 )
@@ -452,14 +400,14 @@ impl Shell {
             .when(!m.left_out.is_empty(), |d| {
                 let why = m.left_out.join("\n");
                 d.child(
-                    pill(IconName::TriangleAlert, "Track left out", p.warning)
+                    marker(IconName::TriangleAlert, "Track left out", p.warning)
                         .id(SharedString::from(format!("left-out-{id}")))
                         .tooltip(move |window, cx| Tooltip::new(why.clone()).build(window, cx)),
                 )
             })
             .when(kept > 0, |d| {
                 d.child(
-                    pill(
+                    marker(
                         IconName::TriangleAlert,
                         trf!(
                             "{amount} skipped",
@@ -474,7 +422,7 @@ impl Shell {
             .when_some(warnings.first().cloned(), |d, first| {
                 let tip = warnings.join("\n");
                 d.child(
-                    pill(IconName::TriangleAlert, first, p.warning)
+                    marker(IconName::TriangleAlert, first, p.warning)
                         .id(SharedString::from(format!("side-warning-{id}")))
                         .max_w(px(240.))
                         .flex_shrink_1()
@@ -486,12 +434,12 @@ impl Shell {
                 self.games
                     .side()
                     .and_then(|_| crate::features::levels::used_text(self.levels_using(&id))),
-                |d, used| d.child(pill(IconName::Package, used, p.text_muted)),
+                |d, used| d.child(marker(IconName::Package, used, p.text_muted)),
             )
             .when(!m.manifest.experimental_features.is_empty(), |d| {
                 let features = experimental_labels(m);
                 d.child(
-                    pill(IconName::TriangleAlert, tr("Experimental"), p.warning)
+                    marker(IconName::TriangleAlert, tr("Experimental"), p.warning)
                         .id(SharedString::from(format!("experimental-{id}")))
                         .tooltip(move |window, cx| {
                             Tooltip::new(trf!("Turns on {features} while it's on", features = features))
@@ -501,7 +449,7 @@ impl Shell {
             })
             .when(overlaps > 0, |d| {
                 d.child(
-                    pill(
+                    marker(
                         IconName::Layers,
                         trf!("Overlaps {count}", count = overlaps),
                         p.text_muted,

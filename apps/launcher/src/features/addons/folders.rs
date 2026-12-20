@@ -8,7 +8,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, h_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
 use swofty_core::profile::folders::{Entry, Key};
@@ -136,7 +135,6 @@ impl Shell {
                 }))
         });
         let ids = tickable.then(|| members.to_vec());
-        let cols = super::row::Cols::for_width(self.addons.list_w);
         let row = h_flex()
             .id(SharedString::from(format!("folder-{tag}")))
             .h(px(46.))
@@ -178,30 +176,17 @@ impl Shell {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(name.clone()),
                     )
-                    .when(!cols.shown(), |d| {
-                        d.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(px(12.5))
-                                .text_color(p.text_muted)
-                                .child(summary.clone()),
-                        )
-                    }),
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_size(px(12.5))
+                            .text_color(p.text_muted)
+                            .child(summary),
+                    ),
             )
-            .when(cols.shown(), |d| {
-                d.child(
-                    div()
-                        .w(px(cols.span()))
-                        .flex_shrink_0()
-                        .text_size(px(13.))
-                        .text_color(p.text_muted)
-                        .truncate()
-                        .child(summary),
-                )
-            })
             .child(
                 div()
-                    .w(px(cols.on))
+                    .w(px(super::row::ON_W))
                     .flex_shrink_0()
                     .flex()
                     .justify_end()

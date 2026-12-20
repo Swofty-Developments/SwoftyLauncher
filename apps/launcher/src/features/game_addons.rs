@@ -62,22 +62,12 @@ impl Shell {
             })
     }
 
-    /// What shows over the list: that changes apply once the game closes while it runs, and why Play would refuse
-    /// the next build.
+    /// What shows over the list: why Play would refuse the next build, and what needs the player's hand.
     pub(crate) fn side_library_notes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
             return Vec::new();
         };
         let name = side.def.info.name;
-        let waits = side.waits.then(|| {
-            Callout::info(trf!(
-                "{game} is running. The addon changes you made apply when it closes.",
-                game = name
-            ))
-            .icon(IconName::Clock)
-            .title(tr("Applies when the game closes"))
-            .into_any_element()
-        });
         let armed = (!side.armed.is_empty()).then(|| {
             Callout::info(trf!(
                 "A multiplayer room armed Swofty Std native for this session: {capabilities}",
@@ -95,13 +85,11 @@ impl Shell {
             .icon(IconName::RotateCcw)
             .into_any_element()
         });
-        waits
-            .into_iter()
-            .chain(look)
+        look.into_iter()
             .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
             .chain(self.side_mod_conflict(cx))
-            .chain(self.side_unloadable_career(cx))
+            .chain(self.side_careers_aside(cx))
             .chain(self.side_career_warnings(cx))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
             .collect()
@@ -155,56 +143,12 @@ impl Shell {
         ]
     }
 
-    /// The notice for the newest career save that names tracks this copy can't load, with Move this career aside, and
-    /// a line with Put it back for each career moved aside. Not a dialog: Play never waits on it.
-    fn side_unloadable_career(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// A line with Put it back for each career moved aside. Not a dialog: Play never waits on it.
+    fn side_careers_aside(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(side) = self.games.side() else {
             return Vec::new();
         };
         let mut out = Vec::new();
-        if let Some(c) = side.unloadable.clone() {
-            let text = if c.blocked_by_community_mod {
-                trf!(
-                    "Your newest career, {career}, has races at {tracks}. The community multiplayer mod disables the custom-track loader. Use the warning above to move the mod aside, or back up this career.",
-                    career = c.career,
-                    tracks = c.tracks.join(", ")
-                )
-            } else if c.needs_steam {
-                trf!(
-                    "Your newest career, {career}, has races at {tracks}, which this copy of the game can't load, and the game crashes at start with it. Moving it aside keeps it in the launcher's backups; you can put it back.",
-                    career = c.career,
-                    tracks = c.tracks.join(", ")
-                )
-            } else {
-                trf!(
-                    "Your newest career, {career}, has races at {tracks}, and no addon you have on provides them, so the game crashes at start with it. Turn their addons on, or move it aside: that keeps it in the launcher's backups, and you can put it back.",
-                    career = c.career,
-                    tracks = c.tracks.join(", ")
-                )
-            };
-            let save = c.save.clone();
-            out.push(
-                h_flex()
-                    .gap(px(12.))
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Callout::warning(text).icon(IconName::TriangleAlert)),
-                    )
-                    .child(
-                        Button::new("career-move-aside")
-                            .outline()
-                            .tap_sm()
-                            .label(tr("Move this career aside"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.move_career_aside(save.clone(), window, cx)
-                            })),
-                    )
-                    .into_any_element(),
-            );
-        }
         for (i, a) in side.asides.iter().enumerate().take(3) {
             let text = trf!(
                 "{career} was moved aside to the launcher's backups, out of the game's saves.",

@@ -1,5 +1,5 @@
 use super::SPLIT_AT;
-use super::model::{Facet, Group, Sort, State, chosen, pick, shown_addons};
+use super::model::{Sort, shown_addons};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
 use crate::ui::scale::{Hit, px};
@@ -9,7 +9,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -180,7 +180,7 @@ impl Shell {
         let notes = self.side_library_notes(cx);
         let folder = self.side_folder_line(p);
         let tracks = self.tracks_note(p, cx);
-        let updates = self.updates_strip(p, cx).or_else(|| self.vanilla_note(p, cx));
+        let updates = self.vanilla_note(p, cx);
         let split = self.layout.content_width >= SPLIT_AT;
         let selected = self.navigation.open_addon.clone().filter(|id| {
             self.lib()
@@ -359,7 +359,6 @@ impl Shell {
     pub(super) fn list_heading(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let vanilla = self.vanilla();
         let sort = self.addons.sort;
-        let cols = super::row::Cols::for_width(self.addons.list_w);
         let (matched, total) = self.addons.shown;
         let shown: Vec<String> = shown_addons(&self.addons.list_items)
             .into_iter()
@@ -382,7 +381,6 @@ impl Shell {
             (false, Sort::LoadOrder) => tr("Addon, lower in the list wins").to_owned(),
             (false, s) => trf!("Addon, sorted by {sort}", sort = s.label().to_lowercase()),
         };
-        let col = |w: f32, text: &'static str| div().w(px(w)).flex_shrink_0().truncate().child(text);
         h_flex()
             .flex_shrink_0()
             .h(px(38.))
@@ -416,110 +414,15 @@ impl Shell {
                         )))
                     }),
             )
-            .when(cols.shown(), |d| {
-                d.child(col(cols.category, tr("Category")))
-                    .child(col(cols.from, tr("From")))
-                    .child(col(cols.notes, tr("Notes")))
-            })
             .child(
                 div()
-                    .w(px(cols.on))
+                    .w(px(super::row::ON_W))
                     .flex_shrink_0()
                     .flex()
                     .justify_end()
                     .child(tr("On")),
             )
             .into_any_element()
-    }
-}
-
-impl Shell {
-    /// The strip over the list while addons have updates: how many, Show to list them and
-    /// Update all for the ones the play bar would update.
-    fn updates_strip(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
-        if self.vanilla() {
-            return None;
-        }
-        let ready: Vec<&str> = self
-            .lib()
-            .listed()
-            .filter(|m| self.update_ready(m))
-            .map(|m| m.manifest.name.as_str())
-            .collect();
-        if ready.is_empty() {
-            return None;
-        }
-        let due = self.addon_updates().len();
-        let running = self.updating_addons();
-        let showing = chosen(&self.addons.facets, Group::State) == [Facet::State(State::Update)];
-        let show = (!showing).then(|| {
-            Button::new("updates-show")
-                .ghost()
-                .tap_sm()
-                .label(tr("Show"))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    pick(
-                        &mut this.addons.facets,
-                        Group::State,
-                        Some(Facet::State(State::Update)),
-                    );
-                    cx.notify();
-                }))
-        });
-        let waits = self.playing_in_place();
-        let update = (due > 0 || running).then(|| {
-            Button::new("updates-all")
-                .primary()
-                .tap_sm()
-                .icon(IconName::CircleArrowUp)
-                .loading(running)
-                .disabled(running || waits.is_some())
-                .label(update_all_label(running, due, ready.len()))
-                .when_some(waits, |b, game| {
-                    b.tooltip(crate::features::browser::close_to_update(game))
-                })
-                .on_click(cx.listener(|this, _, window, cx| this.update_addons(window, cx)))
-        });
-        Some(
-            h_flex()
-                .mx(px(GUTTER))
-                .mt(px(GAP))
-                .px(px(16.))
-                .py(px(10.))
-                .gap(px(12.))
-                .flex_shrink_0()
-                .items_center()
-                .rounded(px(12.))
-                .bg(p.accent.opacity(0.14))
-                .child(
-                    Icon::new(IconName::CircleArrowUp)
-                        .size(px(18.))
-                        .flex_shrink_0()
-                        .text_color(p.accent),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(trn(
-                            ready.len(),
-                            "{count} update available",
-                            "{count} updates available",
-                        )),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(13.))
-                        .text_color(p.text_muted)
-                        .child(ready.join(", ")),
-                )
-                .children(show)
-                .children(update),
-        )
     }
 }
 
@@ -587,16 +490,6 @@ impl Shell {
     }
 }
 
-/// The label of the strip's update button: Update all when it updates every addon that has one,
-/// else how many it updates.
-pub(super) fn update_all_label(running: bool, due: usize, ready: usize) -> String {
-    match running {
-        true => tr("Updating…").to_owned(),
-        false if due >= ready => tr("Update all").to_owned(),
-        false => trn(due, "Update {count} addon", "Update {count} addons"),
-    }
-}
-
 impl Shell {
     fn pending_note(&self, p: Palette) -> Option<Div> {
         (!self.vanilla() && !self.lib().rebuild.is_empty()).then(|| {
@@ -647,18 +540,5 @@ impl Shell {
                         .on_click(cx.listener(move |this, _, _, cx| this.open_page(Page::Section(i), cx))),
                 )
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::update_all_label;
-
-    #[test]
-    fn the_update_button_says_all_only_when_it_updates_every_one() {
-        assert_eq!(update_all_label(false, 3, 3), "Update all");
-        assert_eq!(update_all_label(false, 2, 3), "Update 2 addons");
-        assert_eq!(update_all_label(false, 1, 3), "Update 1 addon");
-        assert_eq!(update_all_label(true, 0, 3), "Updating…");
     }
 }
