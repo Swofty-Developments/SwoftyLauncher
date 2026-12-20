@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 
-use crate::ui::form::{SettingRow, SettingsSection};
+use super::form::{SettingRow, SettingsSection};
 
 /// A titled section of rows, each with the text the Settings search matches against.
 pub(super) struct Group {
