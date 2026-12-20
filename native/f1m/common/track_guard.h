@@ -76,7 +76,7 @@ static inline int swofty_f1m_guard_repair(SwoftyF1mGuardRegs *regs, const uint8_
     return 1;
 }
 
-#define SWOFTY_F1M_LEARN_BASE_MAX 0x100
+#define SWOFTY_F1M_LEARN_BASE_MAX 0x1000
 #define SWOFTY_F1M_LEARN_INDEX_MAX 0x400
 #define SWOFTY_F1M_LEARN_FAULT_MAX 0x1000
 
@@ -256,17 +256,18 @@ static inline int swofty_f1m_learn_loop(SwoftyF1mLearnLoop *l, uint64_t tid, uin
 }
 
 /* Whether the write of `fault` at `code` is a store of a game struct field through a null or near-null pointer: movss or
-   movups to memory (0F 11) or mov to memory (88 or 89), with a base register, no index and a displacement, base +
+   movups to memory (0F 11), mov to memory (88 or 89) or mov of an immediate to memory (C6 or C7, a 66 prefix making the
+   immediate 16 bits wide), with a base register, no index and a displacement, base +
    displacement being the address that faulted. Returns the instruction's length, which the handler steps over (the
    store is dropped), or 0. */
 static inline size_t swofty_f1m_learn_store_skip(const SwoftyF1mGuardRegs *regs, const uint8_t *code, size_t n, uint64_t fault)
 {
     size_t i = 0;
-    int rex = 0;
+    int rex = 0, imm = 0, opsize = 0;
     if (fault >= SWOFTY_F1M_LEARN_FAULT_MAX)
         return 0;
-    if (i < n && code[i] == 0xf3)
-        i++;
+    if (i < n && (code[i] == 0xf3 || code[i] == 0x66))
+        opsize = code[i++] == 0x66;
     if (i < n && code[i] >= 0x40 && code[i] <= 0x4f)
         rex = code[i++];
     if (i + 2 > n)
@@ -275,13 +276,18 @@ static inline size_t swofty_f1m_learn_store_skip(const SwoftyF1mGuardRegs *regs,
         i += 2;
     else if (code[i] == 0x88 || code[i] == 0x89)
         i += 1;
-    else
+    else if (code[i] == 0xc6 || code[i] == 0xc7) {
+        imm = code[i] == 0xc6 ? 1 : (opsize ? 2 : 4);
+        i += 1;
+    } else
         return 0;
     if (i >= n)
         return 0;
     int modrm = code[i++];
     int mod = modrm >> 6, rm = modrm & 7;
     if (mod == 3 || rm == 4 || (mod == 0 && rm == 5))
+        return 0;
+    if (imm && ((modrm >> 3) & 7) != 0)
         return 0;
     int32_t d = 0;
     if (mod == 1) {
@@ -294,6 +300,9 @@ static inline size_t swofty_f1m_learn_store_skip(const SwoftyF1mGuardRegs *regs,
         memcpy(&d, code + i, 4);
         i += 4;
     }
+    if (i + (size_t)imm > n)
+        return 0;
+    i += (size_t)imm;
     uint64_t base = regs->reg[rm | ((rex & 1) << 3)];
     if (base >= SWOFTY_F1M_LEARN_BASE_MAX || base + (uint64_t)(int64_t)d != fault)
         return 0;

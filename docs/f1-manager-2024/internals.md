@@ -75,8 +75,12 @@ Of two paks with the same file, the game uses the one it mounts with the higher 
 ```text
 Content/Paks/SwapDrivers_UI_P.pak                103
 Saved/Paks/zzzz_swofty_P.pak                     101    the generated pak
+Saved/Paks/zzzz_swofty_a.b_1_P.pak               201    a pak addon's first set
+Saved/Paks/zzzz_swofty_c.d_2_P.pak               301    the next set in the Library
 Saved/Paks/zzzz_swofty_loader_9999_P.pak     1000001    the loader pak
 ```
+
+Pak addons' sets are named `zzzz_swofty_<id>_<rank>_P` so that the number the game reads is the set's place in the Library: later sets mount above earlier ones, all above the generated pak, all below the loader.
 
 A UI mod in the game folder that ships its own `RequireConfig.js` (UI mods that add modules of their own do) would beat the generated pak, and the core would never start. So the loader goes in a pak of its own, `zzzz_swofty_loader_9999_P.pak`, above any pak short of chunk version 9999. When a player's pak, or a pak addon's set, has a `RequireConfig.js` the game would use without ours, the build puts that file in front of the core's, and the core's takes its `paths`, settings, `deps` and `callback` over: the mod's modules load with the view's app, after the core.
 

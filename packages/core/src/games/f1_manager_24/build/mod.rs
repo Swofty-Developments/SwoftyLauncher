@@ -21,6 +21,7 @@ pub mod registry;
 pub mod schema;
 pub mod stock;
 pub mod ui;
+pub mod wheels;
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,10 @@ pub const BUILD_DIR: &str = "build";
 pub const SAVED_FILE: &str = "built.json";
 /// The generated set's name, without its extension.
 pub const GENERATED: &str = "zzzz_swofty_P";
+/// The set that holds the race-sim track tables. Its chunk version 99 gives it the mount order 10001 in `Saved/Paks`,
+/// above any pak a player has in `Content/Paks` (103 and up for an ordinary `_P` pak), so a player's copy of the
+/// tables never hides the slots' entries the build adds.
+pub const RACE_DATA_SET: &str = "zzzz_swofty_racedata_99_P";
 /// What every generated pak's paths hang off: the game's root, three folders above the pak folder.
 pub const MOUNT: &str = "../../../";
 
@@ -448,8 +453,10 @@ pub fn build(
             .unwrap_or_else(|| super::saves::career_type::STOCK.to_owned())
     });
     if let Some(look) = &look {
+        let custom_team = source.career_custom_team();
         for a in on.iter_mut().filter(|a| a.career_scoped()) {
             a.career_look = Some(look.clone());
+            a.custom_team = custom_team;
         }
     }
     let look_lines = look_lines(&on, look.as_deref(), source.career_why());
@@ -471,7 +478,8 @@ pub fn build(
         serde_json::to_string(&strings).unwrap_or_default()
     );
     let standins = source.standins(&std_lib.schemas);
-    let extra = format!("{extra}\nstandins {standins:?}");
+    let startup_intro = source.startup_intro();
+    let extra = format!("{extra}\nstandins {standins:?}\nstartup_intro {startup_intro}");
     let bridge = source.bridge();
     let extra = match &bridge {
         Some(url) => format!("{extra}\nbridge {url}"),
@@ -486,7 +494,10 @@ pub fn build(
         None => extra,
     };
     let extra = match &look {
-        Some(look) => format!("{extra}\ncareer look {look}"),
+        Some(look) => format!(
+            "{extra}\ncareer look {look} custom team {}",
+            source.career_custom_team()
+        ),
         None => extra,
     };
     let extra = format!("{extra}\n{}", hook::fingerprint(&game.rivals));
@@ -554,6 +565,7 @@ pub fn build(
     ));
 
     let mut resolved = records::resolve(&on, &std_lib.schemas, &picks);
+    resolved.skip_core_intro = !startup_intro;
     built.warnings.append(&mut resolved.warnings);
     built
         .problems
@@ -631,6 +643,16 @@ pub fn build(
         .extend(out.warnings.drain(..).chain(merged.warnings));
     let mut packages: Vec<Package> = merged.package.into_iter().collect();
     packages.append(&mut out.packages);
+    let mut sets = std::mem::take(&mut out.sets);
+    let (race_data, rest) = split_race_data(std::mem::take(&mut packages));
+    packages = rest;
+    if !race_data.is_empty() {
+        sets.push(container::Set {
+            name: RACE_DATA_SET.to_owned(),
+            packages: race_data,
+            files: Vec::new(),
+        });
+    }
     for (rel, bytes) in out.ui.drain(..) {
         tree.put(&rel, bytes);
     }
@@ -659,6 +681,19 @@ pub fn build(
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
         careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
+        look: built.look.clone(),
+        look_sets: on
+            .iter()
+            .flat_map(|a| {
+                a.paks.iter().filter_map(|p| {
+                    Some(registry::LookSet {
+                        addon: a.id.clone(),
+                        set: p.set.clone(),
+                        career: p.when.get(addons::CAREER)?.clone(),
+                    })
+                })
+            })
+            .collect(),
         off_tracks: standins
             .iter()
             .map(|s| registry::OffTrack {
@@ -737,15 +772,31 @@ pub fn build(
         std::fs::write(&pak, writer.to_bytes()?).map_err(io_err(&pak))?;
         written.push(pak);
     }
+    for set in &sets {
+        match container::write_named(dir, &set.name, &set.packages, &set.files, &PakWriter::new(MOUNT)) {
+            Ok(files) => written.extend(files),
+            Err(e) => {
+                built.problems.push(Problem {
+                    text: format!("the container {} couldn't be written: {e}", set.name),
+                    turn_off: Vec::new(),
+                    late: true,
+                });
+            }
+        }
+    }
     built.files.extend(written.into_iter().map(|src| Placed {
         name: src.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         src,
     }));
 
-    let rewritten: Vec<String> = match dir.join(format!("{GENERATED}.utoc")).is_file() {
+    let mut rewritten: Vec<String> = match dir.join(format!("{GENERATED}.utoc")).is_file() {
         true => packages.iter().map(|p| p.path.clone()).collect(),
         false => Vec::new(),
     };
+    rewritten.extend(
+        sets.iter()
+            .flat_map(|s| s.packages.iter().map(|p| p.path.clone())),
+    );
     let (placed, lines, warnings) = paks::placed(&on, dir, &rewritten);
     let (overlapping, overlap_warnings) = paks::overlaps(&on);
     built.conflicts.extend(overlapping);
@@ -850,16 +901,38 @@ pub fn saved(dir: &Path) -> Option<Built> {
     whole.then_some(built)
 }
 
+/// `packages` split into the race-sim track tables and the rest.
+fn split_race_data(packages: Vec<Package>) -> (Vec<Package>, Vec<Package>) {
+    packages.into_iter().partition(|p| {
+        p.path == super::tracks::assets::TRACK_DATA || p.path == super::tracks::assets::AUTOGENERATED
+    })
+}
+
 /// Takes the last build's generated files out of `dir`.
 fn clear(dir: &Path) -> Result<()> {
     for name in paks::EXTENSIONS
         .iter()
         .map(|ext| format!("{GENERATED}.{ext}"))
+        .chain(
+            paks::EXTENSIONS
+                .iter()
+                .map(|ext| format!("{RACE_DATA_SET}.{ext}")),
+        )
         .chain([format!("{}.pak", hook::LOADER)])
     {
         let path = dir.join(name);
         if path.exists() {
             std::fs::remove_file(&path).map_err(io_err(&path))?;
+        }
+    }
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ours = name.starts_with(super::car_data::SET_PREFIX)
+            && paks::EXTENSIONS
+                .iter()
+                .any(|ext| name.ends_with(&format!("_P.{ext}")));
+        if ours {
+            std::fs::remove_file(entry.path()).map_err(io_err(&entry.path()))?;
         }
     }
     let saved = dir.join(SAVED_FILE);

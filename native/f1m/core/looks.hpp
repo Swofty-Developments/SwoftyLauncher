@@ -37,11 +37,21 @@
 // the stock data asset's map (see redirect) unless the set has "map_redirect": false, which writes the pointers as before. A following set restores itself when the career is unloaded (the game's event manager gone for
 // CAREER_GONE_MS in a row after it was seen). The destructor restores too, but the shipped core never destroys its Looks (Live
 // is a leaked singleton), so teardown does not restore; the restore command works as before.
+//
+// A write can instead be a soft paths write, {"object": "<object path>", "soft_paths": {"<stock path>": "<season path>"}}:
+// `object` is a /Game/ object (an asset such as the pit crew's item list data asset), found in memory or loaded, and
+// every soft object reference inside it (struct members, array elements, map values, any depth; see
+// Reflection::soft_refs) whose path is a stock path of `soft_paths` gets the season path (under /Game/Swofty/Seasons/),
+// its weak pointer cleared so the game resolves the new path. The season assets are not loaded at the apply: the game
+// loads them when it resolves the path, as it does the stock ones. A soft paths write whose object does not load, whose
+// layout does not read or whose stock paths are referenced nowhere is left out with a note and the rest of the set
+// applies. The restore puts back each reference that still holds the season path, after checking it is still a soft
+// reference of the object; a following set gives a copy of the object the game loads again the season paths too.
 namespace f1m {
 
 namespace looks {
 inline constexpr const char *ASSET_ROOT = "/Game/Swofty/Seasons/";
-inline constexpr size_t MAX_WRITES = 64;
+inline constexpr size_t MAX_WRITES = 64, MAX_SOFT_PATHS = 256;
 // FSoftObjectPath: FTopLevelAssetPath (package FName, asset FName), then the sub path FString. A TSoftObjectPtr puts a
 // weak pointer (8 bytes) before it.
 inline constexpr uint32_t PATH_SIZE = 32, SOFT_PTR_SIZE = 48, SOFT_PTR_PATH = 16, NAMES_SIZE = 16, TARGET_MAX = 32;
@@ -181,13 +191,18 @@ public:
     void tune_follow_slice(int64_t budget_us, int32_t min_chunk) { slice_.tune(budget_us, min_chunk); }
     // SWOFTY_F1M_LOOKS from the environment, a comma list: "noredirect", "norelay" and "nosetup" turn the team material
     // redirect, the car data asset relay and the setup write off for every set, whatever the set says (an A/B switch
-    // for a test box; "off" is the guard's).
+    // for a test box; "off" is the guard's). "dropstock" is a debug switch, off by default: before each car setup the
+    // redirected maps get their stock paths back and the stock data assets are forgotten, the state of assets the game
+    // unloaded and loaded again, so the setup's resync has to load them by path and rewrite them before the car reads.
     void set_env(std::string_view env);
 
 private:
     struct Write {
         std::string cls, property, asset, class_asset;
         bool exact = false;
+        // A soft paths write: the object's path and each stock path with the season path it gets; empty for a class write.
+        std::string object;
+        std::map<std::string, std::string> soft_paths;
     };
     struct Target {
         uintptr_t object = 0, address = 0;
@@ -204,6 +219,9 @@ private:
         // A value of a stock data asset's soft map (see redirect), not a property of a holder.
         bool entry = false;
         uint8_t key = 0;
+        // A soft reference inside the object of a soft paths write (see Shape::soft): `size` is its weak pointer and
+        // names (SOFT_PTR_PATH + NAMES_SIZE) or its names only (an FSoftObjectPath).
+        bool nested = false;
     };
 
     struct Census {
@@ -228,11 +246,21 @@ private:
         std::string map_class;
         SoftMap map;
         std::set<std::string> stock_paths;
+        // The FSoftObjectPath of each stock path, made at apply, so a car setup can load a stock data asset again (TryLoad)
+        // without calling the name conversion from inside a hook.
+        std::map<std::string, std::array<uint8_t, looks::PATH_SIZE>> stock_soft;
         std::map<uint8_t, std::array<uint8_t, looks::NAMES_SIZE>> entries;
         // Served by a car setup hook (see set_setup_hooks), so no class default or archetype gets it; `setup` writes it into
         // each car's own component, loading `path` (the asset's FSoftObjectPath) again when the loaded asset is gone.
         bool hooked = false, setup = false;
         std::array<uint8_t, looks::PATH_SIZE> path{};
+        // A soft paths write: the object's class name, the names (package and asset FNames) of each stock path with the
+        // names of its season path, and the objects already walked (address and fingerprint), so a follow pass walks
+        // only a copy the game loaded again.
+        bool soft = false;
+        std::string object_class;
+        std::map<std::array<uint8_t, looks::NAMES_SIZE>, std::array<uint8_t, looks::NAMES_SIZE>> swaps;
+        std::set<std::pair<uintptr_t, uint64_t>> walked;
     };
     // A component of a live car the setup hook wrote, with what it held, for the restore.
     struct SetupWrite {
@@ -296,9 +324,26 @@ private:
     bool entry_live(const Target &t, std::map<uintptr_t, std::vector<MapEntry>> *cache = nullptr) const;
     // Puts back what the setup hook wrote into components that are still alive and still hold it.
     void put_back_setup(std::string *drift);
-    // Whether two values of a target are the same; a map value compares its path only (the game fills the weak pointer
-    // once it resolves it).
+    // Whether two values of a target are the same; a map value or a soft paths reference compares its path only (the
+    // game fills the weak pointer once it resolves it).
     static bool same(const Target &t, const uint8_t *a, const uint8_t *b);
+    // The package and asset FNames of an object path (16 bytes at `out`), from Conv_StringToName.
+    bool names_of(const std::string &path, uint8_t *out);
+    // The FNames of every stock and season path of a soft paths write; false (and `why`) when Conv_StringToName does not
+    // answer.
+    bool soft_shape(const Write &w, Shape *s, std::string *why);
+    // A target for every soft reference inside `obj` whose path is a stock path of shape `s` (of write `w`), its stock
+    // bytes read and its look the season names; `found` gets the stock names matched. false (and `why`) when the object's
+    // layout does not read (see Reflection::soft_refs).
+    bool soft_targets(size_t w, const Shape &s, uintptr_t obj, int32_t index, std::vector<Target> *out,
+                      std::set<std::array<uint8_t, looks::NAMES_SIZE>> *found, std::string *why) const;
+    // A follow pass saw `obj`, an object of a soft paths write's class: when it is the write's object and was not walked
+    // yet (a copy the game loaded again), its references to the stock paths get the season paths. Returns how many.
+    size_t follow_soft(size_t w, uintptr_t obj, int32_t index, std::map<uintptr_t, size_t> &known, std::vector<Target> *added,
+                       size_t *rewrote);
+    // Whether a soft paths target is still a soft reference of its object, the object alive in its slot (the object's
+    // references, walked once per object, are kept in `cache`).
+    bool nested_live(const Target &t, std::map<uintptr_t, std::set<std::pair<uintptr_t, uint32_t>>> *cache) const;
     void note(const std::string &line) const;
     bool call(uintptr_t object, uintptr_t function, std::vector<uint8_t> &params);
     bool fname(const std::string &text, uint64_t *out);
@@ -426,12 +471,20 @@ private:
     static int64_t steady_ms();
     std::string map_state() const;
     void resync_known(const char *at);
+    // The stock data assets of redirected writes that are not alive (the collector freed them) or not known (the game
+    // loaded them again since the last follow pass), loaded or found by their path with TryLoad and given the season
+    // paths at once, so a car reads a map that already names the season's materials. Returns how many were reloaded.
+    size_t reload_stock(std::map<uintptr_t, size_t> &known, std::vector<Target> *added, size_t *rewrote, size_t *failed);
+    // SWOFTY_F1M_LOOKS=dropstock: before each car setup the redirected maps are given their stock values back and the
+    // follow pass's list of stock data assets is forgotten, the state a stock asset the game loaded again is in.
+    void drop_stock();
+    size_t dropped_ = 0, reloaded_ = 0, reload_failed_ = 0;
     bool follow_due_ = false;
     struct Match {
         uint64_t mask = 0;
         bool exempt = false, car = false;
         std::map<size_t, Property> props;
-        std::vector<size_t> redirects;
+        std::vector<size_t> redirects, softs;
     };
     struct Cycle {
         std::map<uintptr_t, Match> classes;
@@ -450,7 +503,7 @@ private:
     // The stock data assets of redirected writes the last follow pass saw, and how many map values it kept.
     std::set<uintptr_t> follow_assets_seen_;
     size_t follow_values_ = 0, follow_values_logged_ = 0;
-    bool env_no_redirect_ = false, env_no_relay_ = false, env_no_setup_ = false;
+    bool env_no_redirect_ = false, env_no_relay_ = false, env_no_setup_ = false, env_drop_stock_ = false;
     std::string env_;
 };
 

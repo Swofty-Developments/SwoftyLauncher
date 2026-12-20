@@ -29,6 +29,7 @@ python3 -I f1m/tools/test_kepler_def.py
 "$OUT/f1m_track_guard_test"
 "$OUT/f1m_track_fallback_test"
 "$OUT/f1m_string_guard_test"
+"$OUT/f1m_reentry_test"
 "$OUT/f1m_heap_guard_test"
 "$OUT/f1m_core_test"
 "$OUT/f1m_bridge_test"

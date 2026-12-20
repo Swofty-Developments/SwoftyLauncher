@@ -17,3 +17,7 @@ INSERT OR IGNORE INTO Parts_Designs_StaffEffects (DesignID,PartStat,StaffType,Va
  JOIN Parts_Designs_StaffEffects e ON e.DesignID=(SELECT MIN(h.DesignID) FROM Parts_Designs h WHERE h.TeamID=7 AND h.PartType=c.PartType AND h.DesignID NOT BETWEEN 90000 AND 90008)
  WHERE c.TeamID=32 AND c.DesignID BETWEEN 90003 AND 90008
  AND EXISTS (SELECT 1 FROM Parts_Designs_StatValues v WHERE v.DesignID=c.DesignID AND v.PartStat=e.PartStat);
+INSERT OR IGNORE INTO Teams_Custom_Livery (LiveryType,DecalMaskIndex,MaskRColorColour1,MaskRColorColour2,MaskRColorGradientRangeClampX,MaskRColorGradientRangeClampY,MaskRColorGradient,MaskRColorMaterial,MaskGColorColour1,MaskGColorColour2,MaskGColorGradientRangeClampX,MaskGColorGradientRangeClampY,MaskGColorGradient,MaskGColorMaterial,MaskBColorColour1,MaskBColorColour2,MaskBColorGradientRangeClampX,MaskBColorGradientRangeClampY,MaskBColorGradient,MaskBColorMaterial,DecalLayout)
+ SELECT LiveryType,0,4279571742,4279571742,0.0,1.0,'Solid','Gloss',4285822068,4285822068,0.0,1.0,'Solid','Gloss',4292937216,4292937216,0.0,1.0,'Solid','Gloss',
+  CASE LiveryType WHEN 0 THEN 'DefaultCar' WHEN 1 THEN 'DefaultCharacterLayout' WHEN 2 THEN 'None' ELSE 'DefaultHelmetLayout' END
+ FROM (SELECT 0 AS LiveryType UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4);

@@ -424,7 +424,7 @@ pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
         std::fs::copy(&backup, path).ok();
         e
     };
-    saves::write(root, path, &save).map_err(&restore)?;
+    saves::write_aged(root, path, &save).map_err(&restore)?;
     let check = || -> Result<()> {
         let back = saves::read(path)?;
         let db = Db::open(&back.db)?;
@@ -503,7 +503,7 @@ fn repair_feeder_noted(
     if !backup.exists() {
         std::fs::write(&backup, &before).map_err(io_err(&backup))?;
     }
-    saves::write(root, path, &save).inspect_err(|_| {
+    saves::write_aged(root, path, &save).inspect_err(|_| {
         std::fs::write(path, &before).ok();
     })?;
     ran.dedup();

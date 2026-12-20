@@ -137,6 +137,18 @@ static void learn()
     expect(!swofty_f1m_learn_repair(&r, neg, sizeof neg, 0x1000, STANDIN), "a fault past the stand-in is not answered");
     r.reg[0] = 0x8;
     expect(swofty_f1m_learn_repair(&r, cmp, sizeof cmp, 0xb, STANDIN) && r.reg[0] == STANDIN + 8, "a base of 8 and offset 3 is");
+    const uint8_t mid_race_load[] = {0x48, 0x8b, 0x39};
+    for (int i = 0; i < SWOFTY_F1M_GUARD_REGS; i++)
+        r.reg[i] = 0x7ff600000000 + static_cast<uint64_t>(i) * 0x1000;
+    r.reg[1] = 0x106;
+    expect(swofty_f1m_learn_repair(&r, mid_race_load, sizeof mid_race_load, 0x106, STANDIN) && r.reg[1] == STANDIN + 0x106,
+           "mov rdi,[rcx] through a mid-race array element base of 0x106 (the Steam 1.11.0 +268002a crash) is answered");
+    r.reg[1] = SWOFTY_F1M_LEARN_BASE_MAX;
+    expect(!swofty_f1m_learn_repair(&r, mid_race_load, sizeof mid_race_load, SWOFTY_F1M_LEARN_BASE_MAX, STANDIN),
+           "a base at the first page's end is refused");
+    r.reg[1] = 0x106;
+    expect(!swofty_f1m_learn_repair(&r, mid_race_load, sizeof mid_race_load, 0x108, STANDIN),
+           "a fault that is not the base is refused");
     int index = -1, scale = 0;
     const uint8_t cinematics[] = {0x44, 0x38, 0x64, 0x01, 0x32, 0x74, 0x0e};
     expect(swofty_f1m_learn_decode_any(cinematics, sizeof cinematics, &base, &index, &scale, &disp, 1) == 5 && base == 1 &&
@@ -178,6 +190,22 @@ static void learn()
     const uint8_t mov[] = {0x4c, 0x89, 0x41, 0x08};
     r.reg[1] = 0;
     expect(swofty_f1m_learn_store_skip(&r, mov, sizeof mov, 8) == 4, "mov [rcx+8],r8 through a null rcx is skipped");
+    const uint8_t imm32[] = {0xc7, 0x40, 0x04, 0x00, 0x00, 0x00, 0x00, 0xe9, 0xc8, 0x01, 0x00, 0x00};
+    r.reg[0] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, imm32, sizeof imm32, 4) == 7,
+           "mov dword [rax+4],0 through a null rax is skipped whole");
+    const uint8_t imm8[] = {0xc6, 0x40, 0x04, 0x01, 0x90};
+    expect(swofty_f1m_learn_store_skip(&r, imm8, sizeof imm8, 4) == 4, "mov byte [rax+4],1 through a null rax is skipped whole");
+    const uint8_t imm16[] = {0x66, 0xc7, 0x40, 0x04, 0x01, 0x00, 0x90};
+    expect(swofty_f1m_learn_store_skip(&r, imm16, sizeof imm16, 4) == 6, "mov word [rax+4],1 has a 16-bit immediate");
+    const uint8_t imm_rex[] = {0x48, 0xc7, 0x41, 0x08, 0xff, 0xff, 0xff, 0xff};
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, imm_rex, sizeof imm_rex, 8) == 8,
+           "mov qword [rcx+8],-1 through a null rcx is skipped");
+    const uint8_t imm_cut[] = {0xc7, 0x40, 0x04, 0x00};
+    expect(swofty_f1m_learn_store_skip(&r, imm_cut, sizeof imm_cut, 4) == 0, "a cut-off immediate stays");
+    const uint8_t imm_ext[] = {0xc7, 0xc0, 0x00, 0x00, 0x00, 0x00};
+    expect(swofty_f1m_learn_store_skip(&r, imm_ext, sizeof imm_ext, 0) == 0, "a register destination stays");
     const uint8_t load[] = {0xf3, 0x0f, 0x10, 0x40, 0x04};
     r.reg[0] = 0;
     expect(swofty_f1m_learn_store_skip(&r, load, sizeof load, 4) == 0, "a load is not a store");

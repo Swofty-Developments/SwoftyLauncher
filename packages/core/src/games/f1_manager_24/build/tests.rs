@@ -893,7 +893,7 @@ fn the_mount_order_is_the_exes_folder_base_plus_100_per_chunk_version() {
     assert_eq!(order(Folder::Content, "mod_-3_P.pak"), 103);
     assert_eq!(order(Folder::Content, "mod_1.5_P.pak"), 203);
     assert_eq!(order(Folder::Content, "mod__P.pak"), 103);
-    assert_eq!(order(Folder::Saved, "zzzz_swofty_001_a.b_002_P.pak"), 301);
+    assert_eq!(order(Folder::Saved, "zzzz_swofty_a.b_2_P.pak"), 301);
     assert_eq!(order(Folder::Saved, &format!("{}.pak", hook::LOADER)), 1_000_001);
     assert_eq!(
         order(Folder::Content, &format!("~mods/{}.pak", hook::LOADER)),
@@ -1090,11 +1090,11 @@ fn the_loader_merges_once_and_a_pak_addons_config_counts_by_its_placed_name() {
         config: Some(b"a".to_vec()),
         ..hook::Rival::default()
     }];
-    let own = [(201, "zzzz_swofty_001_x_001_P.pak".to_owned(), b"x".to_vec())];
+    let own = [(201, "zzzz_swofty_x_1_P.pak".to_owned(), b"x".to_vec())];
     let (pak, order, config) = hook::winning(&rivals, &own).unwrap();
     assert_eq!(
         (pak.as_str(), order, config),
-        ("zzzz_swofty_001_x_001_P.pak", 201, &b"x"[..])
+        ("zzzz_swofty_x_1_P.pak", 201, &b"x"[..])
     );
     let (pak, _, _) = hook::winning(&rivals, &[]).unwrap();
     assert_eq!(pak, "a_P.pak");
@@ -1319,11 +1319,11 @@ fn pak_addons_keep_their_sets_under_load_order_names() {
         names,
         [
             "zzzz_swofty_P.pak",
-            "zzzz_swofty_002_x-track.one_P.pak",
-            "zzzz_swofty_002_x-track.one_P.ucas",
-            "zzzz_swofty_002_x-track.one_P.utoc",
-            "zzzz_swofty_003_y.two_001_P.pak",
-            "zzzz_swofty_003_y.two_002_P.pak",
+            "zzzz_swofty_x-track.one_1_P.pak",
+            "zzzz_swofty_x-track.one_1_P.ucas",
+            "zzzz_swofty_x-track.one_1_P.utoc",
+            "zzzz_swofty_y.two_2_P.pak",
+            "zzzz_swofty_y.two_3_P.pak",
         ]
     );
     assert_eq!(built.files[1].src, one.join("paks/Track_P.pak"));
@@ -2426,7 +2426,7 @@ fn season_fixture(t: &Tree, with_season: bool) -> (FakeStock, Std) {
         "career.json",
         json!([
             { "registry": "career", "key": "2021", "data": {
-                "name": "2021 Season", "year": 2021, "tagline": "Hamilton and Verstappen",
+                "name": "2021 Season", "year": 2021, "custom_team": true, "tagline": "Hamilton and Verstappen",
                 "art": { "card": "career/2021/card.png", "background": "career/2021/missing.png" },
                 "facts": [{ "label": "Races", "value": "22" }],
                 "teams": [{ "team": 3, "name": "Red Bull", "colour": "#1E41FF", "drivers": ["Max"] }] } },
@@ -2538,7 +2538,12 @@ fn career_types_get_their_own_database_and_the_stock_volta_stays_byte_identical(
         pak[&ui_path("swofty/addons/s.season/career/2020/card.png")],
         b"beside"
     );
+    assert!(!registry.careers[0].custom_team);
     let c = &registry.careers[1];
+    assert!(
+        c.custom_team,
+        "a career record with custom_team reaches the picker's registry"
+    );
     assert_eq!(c.name, "2021 Season");
     assert_eq!(
         c.art.as_ref().unwrap().card,
@@ -2663,12 +2668,20 @@ fn car_look_records_are_checked_gated_by_career_and_warn_without_the_native_capa
     exact["exact"] = json!(true);
     exact["class_asset"] = json!("/Game/Cars/CarActor.CarActor");
     assert_eq!(schema::check(look, &json!({ "writes": [exact] })), Ok(()));
+    let crew = json!({ "object": "/Game/Characters/ModularCharacters/ModularCharactersData/Pitcrew.Pitcrew",
+        "soft_paths": { "/Game/Characters/Staff/PitCrew/MI_Torso.MI_Torso": "/Game/Swofty/Seasons/2022/Crew/MI_Torso.MI_Torso" } });
+    let both = json!({ "writes": [write, crew] });
+    assert_eq!(schema::check(look, &both), Ok(()));
     for bad in [
         json!({ "writes": [] }),
         json!({ "writes": [{ "class": "Car Actor", "property": "P", "asset": "/Game/Swofty/Seasons/x" }] }),
         json!({ "writes": [{ "class": "C", "property": "P-1", "asset": "/Game/Swofty/Seasons/x" }] }),
         json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Other/x" }] }),
         json!({ "writes": [{ "class": "C", "property": "P", "asset": "/Game/Swofty/Seasons/x", "exact": "yes" }] }),
+        json!({ "writes": [{ "object": "/Game/X.X", "soft_paths": {} }] }),
+        json!({ "writes": [{ "object": "/Game/X.X", "soft_paths": { "/Game/A.A": "/Game/Other/B.B" } }] }),
+        json!({ "writes": [{ "object": "/Script/X.X", "soft_paths": { "/Game/A.A": "/Game/Swofty/Seasons/B.B" } }] }),
+        json!({ "writes": [{ "object": "/Game/X.X", "class": "C", "soft_paths": { "/Game/A.A": "/Game/Swofty/Seasons/B.B" } }] }),
     ] {
         assert!(schema::check(look, &bad).is_err(), "{bad}");
     }
@@ -2968,10 +2981,7 @@ fn a_pak_addon_mounts_only_the_set_its_options_name() {
     let by_default = run(&t, &stock, None);
     assert_eq!(mounted(&by_default), ["RS"]);
     let names: Vec<_> = by_default.files.iter().map(|f| f.name.as_str()).collect();
-    assert!(
-        names.contains(&"zzzz_swofty_001_a.more-action_P.utoc"),
-        "{names:?}"
-    );
+    assert!(names.contains(&"zzzz_swofty_a.more-action_1_P.utoc"), "{names:?}");
     assert!(!by_default.files.iter().any(|f| f.name.contains("_2_")));
 
     set_options(&t, "a.more-action", json!({ "intensity": "spicy" }));
@@ -2996,7 +3006,7 @@ fn a_pak_addon_mounts_only_the_set_its_options_name() {
     assert!(
         back.lines
             .iter()
-            .any(|l| l == "a.more-action: paks/RT as zzzz_swofty_001_a.more-action_P"),
+            .any(|l| l == "a.more-action: paks/RT as zzzz_swofty_a.more-action_1_P"),
         "{:?}",
         back.lines
     );
@@ -3038,7 +3048,13 @@ impl Source for Looking<'_> {
     }
 
     fn career_look(&self) -> Option<String> {
-        Some(self.1).filter(|l| !l.is_empty()).map(str::to_owned)
+        Some(self.1.trim_end_matches("+cat"))
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+    }
+
+    fn career_custom_team(&self) -> bool {
+        self.1.ends_with("+cat")
     }
 }
 
@@ -3074,7 +3090,45 @@ fn a_pak_set_scoped_to_a_career_is_mounted_only_for_the_newest_careers_look() {
     assert_eq!(a.look.as_deref(), Some("a.more-action/season-2025"));
     let b = run_looking(&t, "a.more-action/season-2026");
     assert_eq!(mounted(&b), ["RS", "SS"]);
+    let registry: registry::Registry =
+        serde_json::from_slice(&read_pak(&b.files[0].src)[&ui_path(registry::PATH)]).unwrap();
+    assert_eq!(
+        registry.look.as_deref(),
+        Some("a.more-action/season-2026"),
+        "the registry names the look for the in-game core to compare with a loaded career"
+    );
+    let mut scoped: Vec<_> = registry
+        .look_sets
+        .iter()
+        .map(|l| (l.set.as_str(), l.career.as_str()))
+        .collect();
+    scoped.sort();
+    assert_eq!(
+        scoped,
+        [("RT", "season-2025"), ("SS", "season-2026")],
+        "and lists the sets that only one career type mounts"
+    );
     assert_eq!(mounted(&run_looking(&t, "other.addon/season-2025")), ["RS"]);
+    assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
+}
+
+#[test]
+fn a_pak_set_scoped_to_custom_team_mounts_only_for_a_create_a_team_career_and_a_rebuild_follows_the_switch() {
+    let t = Tree::new("pak-custom-team");
+    more_action_paks(
+        &t,
+        json!([
+            { "set": "RS" },
+            { "set": "RT", "when": { "career": "2026", "custom_team": "off" } },
+            { "set": "SS", "when": { "custom_team": "on" } }
+        ]),
+    );
+    let id = "a.more-action/2026";
+    let team = run_looking(&t, &format!("{id}+cat"));
+    assert_eq!(mounted(&team), ["RS", "SS"]);
+    let normal = run_looking(&t, id);
+    assert!(!normal.reused, "the same career type made another way rebuilds");
+    assert_eq!(mounted(&normal), ["RS", "RT"]);
     assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
 }
 
@@ -3223,7 +3277,7 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
     let placed = built
         .files
         .iter()
-        .find(|f| f.name == "zzzz_swofty_001_a.more-action_P.utoc")
+        .find(|f| f.name == "zzzz_swofty_a.more-action_1_P.utoc")
         .unwrap();
     let kept = Container::open(&placed.src, None).unwrap();
     assert!(
@@ -3241,7 +3295,7 @@ fn what_the_build_writes_starts_from_the_package_a_pak_addon_mounts() {
         built
             .files
             .iter()
-            .any(|f| f.name == "zzzz_swofty_001_a.more-action_P.pak"),
+            .any(|f| f.name == "zzzz_swofty_a.more-action_1_P.pak"),
         "{:?}",
         built.files
     );
@@ -3604,14 +3658,80 @@ fn twelve_sets_of_one_addon_keep_their_order_in_their_names_and_a_lone_pak_is_a_
         .files
         .iter()
         .map(|f| f.name.clone())
-        .filter(|n| n.starts_with("zzzz_swofty_001_"))
+        .filter(|n| n.starts_with("zzzz_swofty_y.many_"))
         .collect();
     assert_eq!(names.len(), 12, "each lone .pak is placed: {names:?}");
-    let mut sorted = names.clone();
-    sorted.sort();
-    assert_eq!(names, sorted, "the order of the names is the order of the sets");
-    assert_eq!(names[0], "zzzz_swofty_001_y.many_001_P.pak");
-    assert_eq!(names[11], "zzzz_swofty_001_y.many_012_P.pak");
+    assert_eq!(names[0], "zzzz_swofty_y.many_1_P.pak");
+    assert_eq!(names[11], "zzzz_swofty_y.many_12_P.pak");
+    let orders: Vec<u64> = names
+        .iter()
+        .map(|n| mount::order(mount::Folder::Saved, n))
+        .collect();
+    assert!(
+        orders.windows(2).all(|w| w[0] < w[1]),
+        "the mount order is the order of the sets: {orders:?}"
+    );
+}
+
+#[test]
+fn single_and_multi_set_pak_addons_mount_in_load_order_under_the_generated_set_and_the_loader() {
+    let t = Tree::new("mount-order");
+    for (id, sets) in [
+        ("a.one", 1),
+        ("b.many", 12),
+        ("c.two", 1),
+        ("d.few", 3),
+        ("e.last", 1),
+    ] {
+        t.addon(id, "pak".into(), serde_json::Value::Null);
+        for i in 0..sets {
+            t.file(
+                &format!("data/games/f1_manager_24/addons/{id}/paks/S{i:02}.pak"),
+                b"p",
+            );
+        }
+    }
+    t.enable(&["a.one", "b.many", "c.two", "d.few", "e.last"]);
+    let built = run(&t, &FakeStock::pages(), None);
+    let ours: Vec<&str> = built
+        .files
+        .iter()
+        .map(|f| f.name.as_str())
+        .filter(|n| n.ends_with(".pak"))
+        .collect();
+    let order = |n: &str| mount::order(mount::Folder::Saved, n);
+    let generated = order("zzzz_swofty_P.pak");
+    let loader = order(&format!("{}.pak", hook::LOADER));
+    let addons: Vec<&str> = ours
+        .iter()
+        .copied()
+        .filter(|n| *n != "zzzz_swofty_P.pak" && !n.contains("loader"))
+        .collect();
+    assert_eq!(addons.len(), 18);
+    let orders: Vec<u64> = addons.iter().map(|n| order(n)).collect();
+    assert!(
+        orders.windows(2).all(|w| w[0] < w[1]),
+        "mount order follows the load order: {addons:?} {orders:?}"
+    );
+    assert!(generated < orders[0] && *orders.last().unwrap() < loader);
+    let id_at = |n: &str| {
+        n.trim_start_matches("zzzz_swofty_")
+            .rsplitn(3, '_')
+            .nth(2)
+            .unwrap()
+            .to_owned()
+    };
+    let ids: Vec<String> = addons.iter().map(|n| id_at(n)).collect();
+    let mut by_load = ids.clone();
+    by_load.sort_by_key(|i| {
+        ["a.one", "b.many", "c.two", "d.few", "e.last"]
+            .iter()
+            .position(|x| x == i)
+    });
+    assert_eq!(
+        ids, by_load,
+        "addons come in load order, each addon's sets together"
+    );
 }
 
 fn bulk_set(t: &Tree, addon: &str, set: &str, paths: &[&str]) {
@@ -3683,8 +3803,8 @@ fn two_pak_addons_with_one_container_id_each_get_their_own() {
         let f = built.files.iter().find(|f| f.name == name).unwrap();
         Container::open(&f.src, None).unwrap().container_id
     };
-    let one = id_of("zzzz_swofty_001_local.one_P.utoc");
-    let two = id_of("zzzz_swofty_002_local.two_P.utoc");
+    let one = id_of("zzzz_swofty_local.one_1_P.utoc");
+    let two = id_of("zzzz_swofty_local.two_2_P.utoc");
     assert_ne!(one, two);
     assert!(
         built
@@ -3722,4 +3842,33 @@ fn a_live_room_session_gives_no_stand_ins_for_the_players_other_saves() {
     assert_eq!(solo.standins(&schemas).len(), 1);
     let room = super::addons::Bridged::new(&inner, None, None, true);
     assert!(room.standins(&schemas).is_empty());
+}
+
+#[test]
+fn the_race_track_tables_go_to_a_set_that_outranks_a_players_paks() {
+    use mount::{Folder, order};
+    let package = |path: &str| container::Package {
+        path: path.to_owned(),
+        data: vec![1],
+        store: None,
+    };
+    let (tables, rest) = split_race_data(vec![
+        package("F1Manager24/Content/Database/Volta.uasset"),
+        package(crate::games::f1_manager_24::tracks::assets::TRACK_DATA),
+        package(crate::games::f1_manager_24::tracks::assets::AUTOGENERATED),
+        package("F1Manager24/Content/Circuits/Swofty39/Lvl_Swofty39.umap"),
+    ]);
+    assert_eq!(
+        tables.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(),
+        [
+            crate::games::f1_manager_24::tracks::assets::TRACK_DATA,
+            crate::games::f1_manager_24::tracks::assets::AUTOGENERATED,
+        ]
+    );
+    assert_eq!(rest.len(), 2);
+    let set = format!("{RACE_DATA_SET}.pak");
+    assert_eq!(order(Folder::Saved, &set), 10_001);
+    assert!(order(Folder::Saved, &set) > order(Folder::Content, "RRacingV5_P.pak"));
+    assert!(order(Folder::Saved, &set) > order(Folder::Content, "F1Manager24-Patch_P.pak"));
+    assert!(order(Folder::Saved, &set) < order(Folder::Saved, &format!("{}.pak", hook::LOADER)));
 }
