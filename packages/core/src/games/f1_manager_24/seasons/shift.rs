@@ -1476,6 +1476,24 @@ pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Re
     Ok(changed)
 }
 
+const POWERTRAIN_YEAR: i64 = 2026;
+const FIRST_SEASON_END_DAY: i64 = 46388;
+
+fn in_first_season(conn: &Connection) -> Result<bool> {
+    let (season, day): (i64, i64) = conn
+        .query_row("SELECT CurrentSeason, Day FROM main.Player_State", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(sql)?;
+    if season != POWERTRAIN_YEAR || day >= FIRST_SEASON_END_DAY {
+        return Ok(false);
+    }
+    Ok(one(
+        conn,
+        &format!("SELECT count(*) FROM main.Races_DriverStandings WHERE SeasonID > {POWERTRAIN_YEAR}"),
+    )? == 0)
+}
+
 const CADILLAC_REPAIR: &str = include_str!("cadillac_repair.sql");
 
 pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
@@ -1501,6 +1519,9 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
         )
         .ok();
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    if !in_first_season(conn)? {
         return Ok(0);
     }
     let wrong = one(
