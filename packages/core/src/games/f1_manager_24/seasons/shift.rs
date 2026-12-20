@@ -518,6 +518,12 @@ fn body(
     }
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
+    let fitted = fit_supplier_units(conn)?;
+    if fitted > 0 {
+        repairs.push(format!(
+            "fitted {fitted} power unit stat(s) of the teams' own engine, ERS and gearbox designs to their season's supplier"
+        ));
+    }
     Ok(repairs)
 }
 
@@ -1583,5 +1589,60 @@ pub fn realign_testing(conn: &Connection) -> Result<usize> {
         .map_err(sql)?;
         changed += 1;
     }
+    Ok(changed)
+}
+
+const SUPPLIERS: &str = "Swofty_Engines";
+
+/// A season's own supplier table (`Swofty_Engines`: TeamID, EngineManufacturer, made by the pack's database
+/// records) puts each team's engine, ERS and gearbox designs on the stats of that supplier's designs. Each team's
+/// power unit is its own design copied from a works team's when the career is made, so rows the pack changes on the
+/// works designs never reach a customer team or a works team that changed supplier. The values are read before any
+/// is written, so a design two rows share is not read after it changed. Careers of packs with no such table are
+/// untouched.
+pub(super) fn fit_supplier_units(conn: &Connection) -> Result<usize> {
+    for t in [
+        SUPPLIERS,
+        "Parts_Enum_EngineManufacturers",
+        "Parts_CarLoadout",
+        "Parts_Designs_StatValues",
+    ] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    conn.execute_batch(
+        "DROP TABLE IF EXISTS temp._unit_fit;\
+         CREATE TEMP TABLE _unit_fit AS \
+         SELECT mine.rowid AS rid, src.UnitValue AS unit, src.Value AS value \
+         FROM main.Swofty_Engines e \
+         JOIN main.Parts_Enum_EngineManufacturers em ON em.Value = e.EngineManufacturer \
+         JOIN (SELECT DISTINCT TeamID, PartType, DesignID FROM main.Parts_CarLoadout \
+               WHERE PartType IN (0, 1, 2) AND DesignID IS NOT NULL) l ON l.TeamID = e.TeamID \
+         JOIN main.Parts_Designs_StatValues mine ON mine.DesignID = l.DesignID \
+         JOIN main.Parts_Designs_StatValues src ON src.PartStat = mine.PartStat \
+          AND src.DesignID = CASE l.PartType WHEN 0 THEN em.EngineDesignID WHEN 1 THEN em.ErsDesignID ELSE em.GearboxDesignID END \
+         WHERE l.DesignID <> src.DesignID AND (mine.Value IS NOT src.Value OR mine.UnitValue IS NOT src.UnitValue) \
+         GROUP BY mine.rowid;",
+    )
+    .map_err(sql)?;
+    let changed = conn
+        .execute(
+            "UPDATE main.Parts_Designs_StatValues SET \
+               UnitValue = (SELECT unit FROM temp._unit_fit WHERE rid = Parts_Designs_StatValues.rowid), \
+               Value = (SELECT value FROM temp._unit_fit WHERE rid = Parts_Designs_StatValues.rowid) \
+             WHERE rowid IN (SELECT rid FROM temp._unit_fit)",
+            [],
+        )
+        .map_err(sql)?;
+    if exists(conn, "main", "Parts_EnginePurchase_MonthlyPayments")? {
+        conn.execute_batch(
+            "UPDATE main.Parts_EnginePurchase_MonthlyPayments SET EngineManufacturerID = \
+               (SELECT e.EngineManufacturer FROM main.Swofty_Engines e WHERE e.TeamID = Parts_EnginePurchase_MonthlyPayments.TeamID) \
+             WHERE TeamID IN (SELECT TeamID FROM main.Swofty_Engines)",
+        )
+        .map_err(sql)?;
+    }
+    conn.execute_batch("DROP TABLE temp._unit_fit").map_err(sql)?;
     Ok(changed)
 }
