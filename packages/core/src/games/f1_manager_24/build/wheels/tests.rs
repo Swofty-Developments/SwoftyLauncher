@@ -155,13 +155,13 @@ fn lod(count: usize, hub: Hub, radii: &[f32], high: bool) -> Vec<u8> {
                 if high {
                     out.extend_from_slice(&((c * 32767.0).round() as i16).to_le_bytes());
                 } else {
-                    out.push((c * 127.5 + 127.5).round() as u8);
+                    out.push((c * 127.0).round() as i8 as u8);
                 }
             }
             out.extend_from_slice(&if high {
                 32767i16.to_le_bytes().to_vec()
             } else {
-                vec![255]
+                vec![127]
             });
         }
     }
@@ -933,4 +933,21 @@ fn the_games_own_wheels_make_a_season() {
         let top = mesh::radius(data, &lods[0], m.hub);
         assert!((top - 33.6).abs() < 0.1, "{} {top}", m.season);
     }
+}
+
+#[test]
+fn low_precision_tangent_frames_are_signed_bytes() {
+    let l = mesh::Lod {
+        vertices: 1,
+        positions: 0,
+        tangents: 0,
+        high_precision: false,
+    };
+    let mut data = vec![0u8; 16];
+    mesh::encode(&mut data, &l, 0, 1, [1.0, 0.0, -0.25]);
+    assert_eq!(data[4..7], [127, 0, 0xe0]);
+    let back = mesh::decode(&data, &l, 0, 1);
+    assert!((back[0] - 1.0).abs() < 1e-6 && back[1] == 0.0 && (back[2] + 0.252).abs() < 0.01);
+    mesh::encode(&mut data, &l, 0, 0, [0.0, -1.0, 0.0]);
+    assert_eq!(data[0..3], [0, 0x81, 0]);
 }
