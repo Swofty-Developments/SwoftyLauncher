@@ -247,7 +247,12 @@ impl Shell {
                 .grid()
                 .grid_cols(fit_columns(width, 300., 3))
                 .gap(px(12.))
-                .children(m.rooms.iter().map(|r| self.manager_room_tile(r, blocked, p, cx)))
+                .children(
+                    m.rooms
+                        .iter()
+                        .enumerate()
+                        .map(|(i, r)| self.manager_room_tile(r, i, blocked, p, cx)),
+                )
                 .into_any_element()
         };
         v_flex()
@@ -270,7 +275,14 @@ impl Shell {
             .into_any_element()
     }
 
-    fn manager_room_tile(&self, r: &Listed, blocked: bool, p: Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn manager_room_tile(
+        &self,
+        r: &Listed,
+        index: usize,
+        blocked: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let code = r.code.clone();
         let key = format!("f1m-mp-room-{}", r.code);
         let total = r.max_members.max(r.members).max(1) as usize;
@@ -333,6 +345,7 @@ impl Shell {
         let tile = RoomTile::new(SharedString::from(key.clone()), room_name(&r.name))
             .note(r.career.as_ref().and_then(career_place))
             .seats(seats, count)
+            .nth(index)
             .chip(r.code.clone());
         let tile = match r.career.as_ref().and_then(addon_count) {
             Some(addons) => tile.lead(

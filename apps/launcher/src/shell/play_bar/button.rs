@@ -10,6 +10,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
 
+use std::time::Duration;
+
 use crate::features::multiplayer::PlayWord;
 use crate::shell::{PlayState, Shell};
 use crate::ui::theme::Palette;
@@ -17,7 +19,33 @@ use swofty_core::install::Source;
 use swofty_core::session::LaunchMode;
 use swofty_core::updates::updater::Gate;
 
+pub(super) fn stage(state: &PlayState) -> &'static str {
+    match state {
+        PlayState::Detecting => "detecting",
+        PlayState::NotInstalled => "missing",
+        PlayState::Ready => "ready",
+        PlayState::Launching => "launching",
+        PlayState::Restoring => "restoring",
+        PlayState::Running => "running",
+        PlayState::Elsewhere(_) => "elsewhere",
+        PlayState::Checking => "checking",
+        PlayState::Preparing => "launching",
+        PlayState::Crashed(_) => "ready",
+        PlayState::Building => "building",
+    }
+}
+
+const NOTICE_SECONDS: u64 = 600;
+
 impl Shell {
+    fn play_needs_noticing(&self, cx: &mut Context<Self>) -> bool {
+        if cx.reduce_motion() || self.launching.played {
+            return false;
+        }
+        let config = self.store.config();
+        crate::features::design_trial::on_design(&config) && config.updates.design_seconds < NOTICE_SECONDS
+    }
+
     pub(super) fn play_caret(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = cx.entity().downgrade();
         let vr = self.launch_mode().is_vr();
@@ -255,10 +283,32 @@ impl Shell {
                     }
                 }))
             });
+        let pulse = ready && self.play_needs_noticing(cx);
         h_flex()
+            .relative()
             .flex_shrink_0()
             .child(button)
             .when(ready, |d| d.child(self.play_caret(cx)))
+            .when(pulse, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(-4.))
+                        .top(px(-4.))
+                        .right(px(-4.))
+                        .bottom(px(-4.))
+                        .rounded(px(14.))
+                        .border_2()
+                        .border_color(p.accent)
+                        .with_animation(
+                            "play-attention",
+                            Animation::new(Duration::from_millis(1800))
+                                .repeat()
+                                .with_easing(pulsating_between(0.1, 0.75)),
+                            |el, t| el.opacity(t),
+                        ),
+                )
+            })
             .into_any_element()
     }
 }

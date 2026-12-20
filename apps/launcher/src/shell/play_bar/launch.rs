@@ -66,15 +66,22 @@ impl Shell {
     pub(crate) fn play_button(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let state = self.play_state();
         let gate = self.update_gate(&state);
-        if let Some(side) = self.games.side() {
+        let (stage, button) = if let Some(side) = self.games.side() {
             let needs_updates = side.state() == SideState::Ready && self.manager_updates_take_play();
-            return match gate {
+            let button = match gate {
                 Gate::Play if needs_updates => self.addon_update_button(p, cx),
                 Gate::Play => self.side_button(side, p, cx),
                 _ => self.update_button(gate, p, cx),
             };
-        }
-        self.big_button(&state, p, cx)
+            (format!("side-{:?}-{needs_updates}", side.state()), button)
+        } else {
+            let stage = format!("{}-{}", super::button::stage(&state), self.launching.cancelling);
+            (stage, self.big_button(&state, p, cx))
+        };
+        div()
+            .flex_shrink_0()
+            .child(button)
+            .enter(SharedString::from(format!("play-{stage}-{gate:?}")), Enter::Fade)
     }
 
     /// The line under the game's name: the copy's store, or what Play is doing.
@@ -155,7 +162,8 @@ impl Shell {
                                 .line_height(px(14.))
                                 .text_color(tone)
                                 .truncate()
-                                .child(line),
+                                .child(line.clone())
+                                .enter(SharedString::from(format!("launch-line-{line}")), Enter::Fade),
                         ),
                 )
             })
@@ -209,7 +217,8 @@ impl Shell {
             .games
             .offered()
             .into_iter()
-            .map(|game| {
+            .enumerate()
+            .map(|(i, game)| {
                 let chosen = game == active;
                 let line = if chosen {
                     match (self.games.side(), &self.game.install) {
@@ -320,9 +329,10 @@ impl Shell {
                             this.pick_game(game, window, cx);
                         }))
                     })
-                    .into_any_element()
+                    .enter_nth(("game-card-in", i), i, Enter::Rise(6.))
             })
             .collect();
+        let count = cards.len();
         let copy = match self.games.side() {
             Some(side) => self.side_info(side, p, true, cx),
             None => self.game_info(p, true, cx),
@@ -363,11 +373,19 @@ impl Shell {
             .occlude()
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(v_flex().gap(px(6.)).children(cards))
-            .child(label(tr("Copy to launch")))
-            .child(div().px(px(6.)).when(busy, |d| d.opacity(0.6)).child(copy))
-            .children(saves.map(|s| div().px(px(6.)).pt(px(4.)).child(s)))
-            .child(label(tr("Status")))
-            .child(div().px(px(6.)).pb(px(6.)).text_color(p.text_muted).child(status))
+            .child(
+                v_flex()
+                    .child(label(tr("Copy to launch")))
+                    .child(div().px(px(6.)).when(busy, |d| d.opacity(0.6)).child(copy))
+                    .children(saves.map(|s| div().px(px(6.)).pt(px(4.)).child(s)))
+                    .enter_nth("game-panel-copy", count, Enter::Rise(6.)),
+            )
+            .child(
+                v_flex()
+                    .child(label(tr("Status")))
+                    .child(div().px(px(6.)).pb(px(6.)).text_color(p.text_muted).child(status))
+                    .enter_nth("game-panel-status", count + 1, Enter::Rise(6.)),
+            )
             .child(div().h(px(1.)).mx(px(6.)).my(px(6.)).bg(p.border))
             .child(
                 h_flex()

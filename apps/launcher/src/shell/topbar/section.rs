@@ -1,6 +1,7 @@
 //! The section bar under the top bar: what the views apply to on the left, the section's views in the middle and
 //! the player's shortcuts on the right.
 
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
@@ -42,6 +43,12 @@ impl Shell {
             Tab::Discover | Tab::Tools => (self.discover_bar_left(p, cx), self.discover_bar_right(p, cx)),
             _ => (None, None),
         };
+        let view = nav
+            .links
+            .iter()
+            .find(|l| self.link_open(l.page))
+            .map_or_else(String::new, |l| l.label.to_string());
+        let zone = |side: &str| SharedString::from(format!("section-bar-{side}-{tab:?}-{view}"));
         let views: Vec<AnyElement> = nav
             .links
             .iter()
@@ -68,7 +75,8 @@ impl Shell {
                         .min_w_0()
                         .items_center()
                         .gap(px(6.))
-                        .children(left),
+                        .children(left)
+                        .enter(zone("left"), Enter::Fade),
                 )
                 .child(
                     h_flex()
@@ -87,7 +95,8 @@ impl Shell {
                         .items_center()
                         .justify_end()
                         .gap(px(6.))
-                        .children(right),
+                        .children(right)
+                        .enter(zone("right"), Enter::Fade),
                 )
                 .into_any_element(),
         )
