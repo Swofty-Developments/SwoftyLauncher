@@ -4,6 +4,7 @@ use super::select::Ticks;
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
+use crate::ui::motion::{self, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{addon_icon, badge, logo, track_badge};
@@ -141,10 +142,17 @@ impl Shell {
             .cursor_pointer()
             .map(|d| match (fade, selected || ticked) {
                 (Some(k), _) => d.bg(p.warning.opacity(0.06 + 0.3 * k)),
-                (None, true) => d.bg(p.selected),
+                (None, true) => d,
                 (None, false) => d.hover(move |s| s.bg(p.hover)),
             })
             .when_some(fade, |d, k| d.child(accent_bar(p.warning.opacity(k))))
+            .child(div().absolute().inset_0().bg(p.selected).spring_to(
+                SharedString::from(format!("row-sel-{id}")),
+                if selected || ticked { 1. } else { 0. },
+                None,
+                motion::snappy(),
+                |el, v| el.opacity(v.clamp(0., 1.)),
+            ))
             .child(lead)
             .child(
                 h_flex()
@@ -152,7 +160,13 @@ impl Shell {
                     .min_w_0()
                     .gap(px(14.))
                     .when(nested, |d| d.ml(px(NESTED)))
-                    .child(div().flex_shrink_0().when(off, |d| d.opacity(0.45)).child(icon))
+                    .child(div().flex_shrink_0().child(icon).spring_to(
+                        SharedString::from(format!("row-icon-{id}")),
+                        if off { 0.45 } else { 1. },
+                        None,
+                        motion::gentle(),
+                        |el, v| el.opacity(v),
+                    ))
                     .child(
                         v_flex()
                             .flex_1()

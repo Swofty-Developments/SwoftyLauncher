@@ -2,6 +2,7 @@ use super::drag::{Dragged, Dragging};
 use super::select::{Bulk, Ticks};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Prompt, Shell};
+use crate::ui::motion::{self, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
@@ -16,9 +17,16 @@ use swofty_i18n::{tr, trf, trn};
 impl Shell {
     pub(crate) fn toggle_folder(&mut self, key: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let mut f = self.lib().folders.clone();
-        f.set_collapsed(key, !f.is_collapsed(key));
+        let opening = f.is_collapsed(key);
+        f.set_collapsed(key, !opening);
         match self.game_store().save_folders(&f) {
-            Ok(()) => self.lib_mut().folders = f,
+            Ok(()) => {
+                self.lib_mut().folders = f;
+                self.addons.folder_opened = opening.then(|| {
+                    let gen_ = self.addons.folder_opened.as_ref().map_or(0, |(_, g, _)| g + 1);
+                    (key.text(), gen_, std::time::Instant::now())
+                });
+            }
             Err(e) => {
                 crate::app::app_log::action("save folders").failed(&e);
                 window.notify(Notification::error(e.to_string()), cx)
@@ -159,13 +167,40 @@ impl Shell {
                     .gap(px(10.))
                     .items_center()
                     .child(
-                        Icon::new(if open {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        })
-                        .size(px(16.))
-                        .text_color(p.text_placeholder),
+                        div()
+                            .relative()
+                            .size(px(16.))
+                            .flex_shrink_0()
+                            .child(
+                                Icon::new(IconName::ChevronRight)
+                                    .size(px(16.))
+                                    .text_color(p.text_placeholder)
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .spring_to(
+                                        SharedString::from(format!("chev-r-{tag}")),
+                                        if open { 0. } else { 1. },
+                                        None,
+                                        motion::snappy(),
+                                        |el, v| el.opacity(v.clamp(0., 1.)),
+                                    ),
+                            )
+                            .child(
+                                Icon::new(IconName::ChevronDown)
+                                    .size(px(16.))
+                                    .text_color(p.text_placeholder)
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .spring_to(
+                                        SharedString::from(format!("chev-d-{tag}")),
+                                        if open { 1. } else { 0. },
+                                        None,
+                                        motion::snappy(),
+                                        |el, v| el.opacity(v.clamp(0., 1.)),
+                                    ),
+                            ),
                     )
                     .child(self.folder_mark(key, p))
                     .child(

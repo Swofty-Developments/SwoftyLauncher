@@ -4,6 +4,7 @@ use super::model::{AddonListItem, Sort, anchor, row_of, sort_key};
 use super::select::Ticks;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::{Page, Shell};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, palette};
 use crate::ui::{badge, label};
@@ -13,6 +14,10 @@ use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+const STALE: Duration = Duration::from_millis(400);
+const STAGGER_WINDOW: Duration = Duration::from_millis(900);
 use swofty_core::profile::folders::{Entry, Key};
 use swofty_i18n::{tr, trf};
 
@@ -28,6 +33,19 @@ impl Shell {
         if !cx.has_active_drag() {
             self.addons.drop = None;
         }
+        let sig = format!(
+            "{query}|{:?}|{:?}|{}",
+            self.addons.facets,
+            self.addons.sort,
+            self.lib().profile.name
+        );
+        let reopened = self.addons.list_drawn.is_none_or(|t| t.elapsed() > STALE);
+        if reopened || sig != self.addons.list_sig {
+            self.addons.list_sig = sig;
+            self.addons.list_gen += 1;
+            self.addons.list_changed = Some(Instant::now());
+        }
+        self.addons.list_drawn = Some(Instant::now());
         let (children, scroll_to, matched, total) = self.build_list(query, highlight, split);
         self.sync_list(children);
         if let Some(ix) = scroll_to {
@@ -54,11 +72,13 @@ impl Shell {
             .child(self.list_heading(p, cx))
             .child(body)
             .children(bulk.map(|bar| {
-                bar.absolute()
+                div()
+                    .absolute()
                     .left(px(16.))
                     .right(px(16.))
                     .bottom(px(16.))
                     .occlude()
+                    .child(bar.enter("bulk-bar", Enter::RISE))
             }))
             .into_any_element()
     }
@@ -355,7 +375,42 @@ impl Shell {
                                     }),
                                 )
                             })
-                            .into_any_element()
+                            .map(|row| {
+                                let top = this.addons.scroll.logical_scroll_top().item_ix;
+                                let fresh = this
+                                    .addons
+                                    .list_changed
+                                    .is_some_and(|t| t.elapsed() < STAGGER_WINDOW);
+                                let opened = match (this.addons.list_items.get(i), &this.addons.folder_opened)
+                                {
+                                    (
+                                        Some(AddonListItem::Addon {
+                                            nested: Some((key, j)),
+                                            ..
+                                        }),
+                                        Some((tag, gen_, at)),
+                                    ) if *tag == key.text() && at.elapsed() < STAGGER_WINDOW => {
+                                        Some((*gen_, *j))
+                                    }
+                                    _ => None,
+                                };
+                                match (fresh, opened) {
+                                    (_, Some((gen_, j))) => row.enter_nth(
+                                        SharedString::from(format!("addon-list-{i}-f{gen_}")),
+                                        j,
+                                        Enter::RISE,
+                                    ),
+                                    (true, None) => row.enter_nth(
+                                        SharedString::from(format!(
+                                            "addon-list-{i}-g{}",
+                                            this.addons.list_gen
+                                        )),
+                                        i.saturating_sub(top),
+                                        Enter::RISE,
+                                    ),
+                                    _ => row.into_any_element(),
+                                }
+                            })
                     }),
                 )
                 .flex_1()

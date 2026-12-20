@@ -5,6 +5,7 @@ use super::row::experimental_labels;
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Changes, Source};
 use crate::shell::Shell;
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::{Callout, back_row, chevron, fact, label, tag};
@@ -69,6 +70,10 @@ impl Shell {
         let views = Some(h_flex().child(self.panel_views(m, p, cx)));
         let tab = self.addons.tab;
         let key = SharedString::from(format!("detail-{id}-{settings}-{tab:?}"));
+        let body = div().w_full().child(body).enter(
+            SharedString::from(format!("detail-body-{id}-{tab:?}")),
+            Enter::Rise(6.),
+        );
         if inline {
             return v_flex()
                 .gap(px(14.))
