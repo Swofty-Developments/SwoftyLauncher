@@ -123,20 +123,27 @@ impl Shell {
     ) -> AnyElement {
         self.online_prepare(window, cx);
         self.room_chat_prepare(window, cx);
-        let crumbs = self.crumb_bar(OnlineTab::Multiplayer, self.room_crumb(Page::Multiplayer), p, cx);
-        let body = match self.room_page(Page::Multiplayer, p, cx) {
-            Some(room) => room,
-            None => {
-                let width = self.online_main_width();
-                let column = self.room_column(width, p, cx);
-                self.rooms_frame(Page::Multiplayer, column, width, p, cx)
+        match self.room_page(Page::Multiplayer, p, cx) {
+            Some(room) => {
+                let crumbs =
+                    self.crumb_bar(OnlineTab::Multiplayer, self.room_crumb(Page::Multiplayer), p, cx);
+                v_flex()
+                    .size_full()
+                    .child(crumbs)
+                    .child(v_flex().flex_1().min_h_0().child(room))
+                    .into_any_element()
             }
-        };
-        v_flex()
-            .size_full()
-            .child(crumbs)
-            .child(v_flex().flex_1().min_h_0().child(body))
-            .into_any_element()
+            None => {
+                let width = self.layout.content_width - 2. * crate::ui::tokens::space::GUTTER;
+                let focused = self
+                    .rooms
+                    .list_search
+                    .read(cx)
+                    .focus_handle(cx)
+                    .is_focused(window);
+                self.room_column(width, focused, p, cx)
+            }
+        }
     }
 
     /// The Co-op page: the room page while it shows a co-op room, else the two ways into one and the player's

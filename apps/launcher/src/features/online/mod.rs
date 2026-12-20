@@ -4,6 +4,7 @@ mod card;
 mod frame;
 mod images;
 mod landing;
+pub(crate) mod look;
 mod mock;
 mod model;
 mod profile;
