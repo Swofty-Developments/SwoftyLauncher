@@ -17,6 +17,7 @@ use crate::shell::tabs::{ACTIONS, Action, Cursor, Key, Row, Step, Tab, online_pa
 use crate::shell::{Page, Shell};
 pub(crate) use overflow::Link;
 
+pub(crate) use popovers::panel_shadow;
 pub(crate) use social_notices::NoticeTab;
 
 /// The top bar's and the section bar's heights, in layout units.
@@ -27,6 +28,7 @@ pub(crate) const SUB_HEIGHT: f32 = 60.;
 pub(crate) const ANCHOR_NOTICES: &str = "anchor-notices";
 pub(crate) const ANCHOR_ACCOUNT: &str = "anchor-account";
 pub(crate) const ANCHOR_GAME: &str = "anchor-game";
+pub(crate) const ANCHOR_PROFILES: &str = "anchor-profiles";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Popover {
@@ -34,6 +36,8 @@ pub(crate) enum Popover {
     Account,
     /// The game switcher under the launch control.
     Game,
+    /// The Library's profile picker, under its button at the section bar's left.
+    Profiles,
 }
 
 pub(crate) struct Notice {

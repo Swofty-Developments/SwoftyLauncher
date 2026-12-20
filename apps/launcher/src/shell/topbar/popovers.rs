@@ -8,7 +8,9 @@ use gpui_kit::*;
 use swofty_i18n::tr;
 
 use super::social_notices::{NoticeTab, now_secs};
-use super::{ANCHOR_ACCOUNT, ANCHOR_GAME, ANCHOR_NOTICES, BAR_HEIGHT, Popover, presence_dot};
+use super::{
+    ANCHOR_ACCOUNT, ANCHOR_GAME, ANCHOR_NOTICES, ANCHOR_PROFILES, BAR_HEIGHT, Popover, presence_dot,
+};
 use crate::shell::{Page, Shell};
 use crate::ui::Segmented;
 use gpui_kit::component::tooltip::Tooltip;
@@ -28,13 +30,17 @@ impl Shell {
             Popover::Notices => (self.notices_panel(p, window, cx), ANCHOR_NOTICES),
             Popover::Account => (self.account_panel(p, cx), ANCHOR_ACCOUNT),
             Popover::Game => (self.game_panel(p, cx), ANCHOR_GAME),
+            Popover::Profiles => (self.profiles_panel(p, cx)?, ANCHOR_PROFILES),
         };
         let viewport = window.viewport_size();
-        let (top, right) = match self.tours.bounds(anchor) {
-            Some(b) => (b.bottom() + px(10.), (viewport.width - b.right()).max(px(8.))),
-            None => (px(BAR_HEIGHT + 6.), px(16.)),
+        let bounds = self.tours.bounds(anchor);
+        let top = bounds.map_or(px(BAR_HEIGHT + 6.), |b| b.bottom() + px(10.));
+        let panel = div().absolute().top(top).child(panel);
+        let panel = match (which, bounds) {
+            (Popover::Profiles, Some(b)) => panel.left(b.left()),
+            (_, Some(b)) => panel.right((viewport.width - b.right()).max(px(8.))),
+            (_, None) => panel.right(px(16.)),
         };
-        let panel = div().absolute().top(top).right(right).child(panel);
         let panel = if cx.reduce_motion() {
             panel.into_any_element()
         } else {
@@ -738,7 +744,7 @@ impl Shell {
     }
 }
 
-fn panel_shadow() -> Vec<BoxShadow> {
+pub(crate) fn panel_shadow() -> Vec<BoxShadow> {
     vec![BoxShadow {
         color: hsla(0., 0., 0., 0.7),
         offset: point(px(0.), px(24.)),
