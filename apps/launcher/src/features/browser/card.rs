@@ -8,7 +8,6 @@ use swofty_core::catalog::search::Query;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
-use super::sidebar::{shelf_glyph, shelf_tint};
 use super::tiles::box_head;
 use super::*;
 use crate::shell::Shell;
@@ -18,6 +17,9 @@ use crate::ui::kit::{DisplayText, surface};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::{badge, tag};
+
+const STEAM_LOGO: &[u8] = include_bytes!("../../../assets/steam.svg");
+const EA_LOGO: &[u8] = include_bytes!("../../../assets/ea.svg");
 
 pub(super) fn card_border(failed: bool, updating: bool, p: Palette) -> Hsla {
     if failed {
@@ -47,7 +49,7 @@ fn highlighted_name(a: &Addon, query: &Query, p: Palette) -> StyledText {
     StyledText::new(a.name.clone()).with_highlights(marks)
 }
 
-fn stat_line(a: &Addon, comments: u32, p: Palette) -> Div {
+fn stat_figures(a: &Addon, comments: u32, p: Palette) -> Div {
     let figure = |icon: IconName, n: String| {
         h_flex()
             .gap(px(5.))
@@ -55,6 +57,20 @@ fn stat_line(a: &Addon, comments: u32, p: Palette) -> Div {
             .child(Icon::new(icon).size(px(14.)).text_color(p.text_placeholder))
             .child(div().display_bold(22.).text_color(p.text).child(n))
     };
+    h_flex()
+        .flex_shrink_0()
+        .gap(px(14.))
+        .items_baseline()
+        .child(figure(IconName::Download, format::compact(a.downloads)))
+        .when(comments > 0, |d| {
+            d.child(figure(
+                IconName::MessageCircle,
+                format::compact(u64::from(comments)),
+            ))
+        })
+}
+
+fn stat_notes(a: &Addon, p: Palette) -> Div {
     let mut notes: Vec<String> = Vec::new();
     if a.downloads_30d > 0 {
         notes.push(trf!(
@@ -69,18 +85,6 @@ fn stat_line(a: &Addon, comments: u32, p: Palette) -> Div {
         .flex_1()
         .min_w_0()
         .gap(px(2.))
-        .child(
-            h_flex()
-                .gap(px(14.))
-                .items_baseline()
-                .child(figure(IconName::Download, format::compact(a.downloads)))
-                .when(comments > 0, |d| {
-                    d.child(figure(
-                        IconName::MessageCircle,
-                        format::compact(u64::from(comments)),
-                    ))
-                }),
-        )
         .children(notes.into_iter().map(|n| {
             div()
                 .text_size(px(13.))
@@ -88,6 +92,29 @@ fn stat_line(a: &Addon, comments: u32, p: Palette) -> Div {
                 .truncate()
                 .child(n)
         }))
+}
+
+/// The icon for what an addon changes, named by [`swofty_core::catalog::kind_label`].
+fn kind_icon(label: &str) -> IconName {
+    match label {
+        "Database" => IconName::Database,
+        "Archives" => IconName::Archive,
+        "Text & UI" => IconName::Type,
+        "Simplified" => IconName::Feather,
+        "Files" => IconName::Files,
+        _ => IconName::Code,
+    }
+}
+
+/// One of the small marks beside a card's downloads, named by its tooltip.
+fn card_mark(id: String, look: impl IntoElement, tip: String) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .child(look)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
 }
 
 fn card_note(id: String, icon: IconName, color: Hsla, text: String) -> Stateful<Div> {
@@ -252,69 +279,67 @@ impl Shell {
             .is_some_and(|s| s.needs_steam.iter().any(|n| n == &a.id))
     }
 
-    /// The lines under a card's description: its category, the badges, where it was tested and what it changes.
-    fn card_meta(&self, a: &Addon, id: String, p: Palette) -> Div {
-        let tab = Some(a.category());
-        let tint = shelf_tint(tab, p);
-        let kinds = a.kind_labels();
-        let coop = (self.coop_shown() && self.browser.coop_fit(a))
-            .then(|| coop_badge(format!("{id}-coop"), a.coop_only, p));
-        let platforms = match self.browser.has_platforms() {
-            true => Where::tags(a.platforms()),
+    /// The marks beside a card's downloads: what it changes, whether it works in Co-op, whether it needs the Steam
+    /// copy and the launchers it was tested on.
+    fn card_marks(&self, a: &Addon, p: Palette) -> Div {
+        let id = &a.id;
+        let tested: Vec<Where> = match self.browser.has_platforms() {
+            true => Where::tags(a.platforms())
+                .into_iter()
+                .filter(|w| *w != Where::NotTested)
+                .collect(),
             false => Vec::new(),
         };
-        let tested: Vec<&str> = platforms
-            .iter()
-            .filter(|w| **w != Where::NotTested)
-            .map(|w| w.label())
-            .collect();
-        v_flex()
-            .gap(px(3.))
-            .text_size(px(13.5))
-            .text_color(p.text_muted)
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap_x(px(14.))
-                    .gap_y(px(4.))
-                    .items_center()
-                    .children(a.category_label().map(|c| {
-                        h_flex()
-                            .gap(px(6.))
-                            .items_center()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(tint.blend(p.text.opacity(0.7)))
-                            .child(shelf_glyph(tab, 15., tint))
-                            .child(c)
-                    }))
-                    .children(coop)
-                    .when(self.track_needs_steam(a), |d| {
-                        d.child(div().text_color(p.warning).child(tr("Needs the Steam copy")))
-                    }),
-            )
-            .when(!platforms.is_empty(), |d| {
-                d.child(if tested.is_empty() {
-                    div().text_color(p.text_placeholder).child(tr("Not tested"))
+        let coop = (self.coop_shown() && self.browser.coop_fit(a)).then(|| {
+            card_mark(
+                format!("browser-coop-{id}"),
+                Icon::new(IconName::Handshake)
+                    .size(px(15.))
+                    .text_color(p.tab_trial),
+                if a.coop_only {
+                    tr("Only Co-op players see this addon. It works in Co-op careers.")
                 } else {
-                    h_flex()
-                        .gap(px(6.))
-                        .items_center()
-                        .child(
-                            Icon::new(IconName::CircleCheck)
-                                .size(px(15.))
-                                .text_color(p.success),
-                        )
-                        .child(trf!("Tested on {platforms}", platforms = tested.join(", ")))
-                })
-            })
-            .when(!kinds.is_empty(), |d| {
-                d.child(
-                    div()
-                        .text_color(p.text_placeholder)
-                        .truncate()
-                        .child(kinds.join(", ")),
+                    tr("It works in Co-op careers, and your partner gets it with the career.")
+                }
+                .to_owned(),
+            )
+        });
+        let steam_only = self.track_needs_steam(a).then(|| {
+            card_mark(
+                format!("browser-needs-steam-{id}"),
+                Icon::new(IconName::TriangleAlert)
+                    .size(px(15.))
+                    .text_color(p.warning),
+                tr("Needs the Steam copy").to_owned(),
+            )
+        });
+        h_flex()
+            .min_w_0()
+            .gap(px(8.))
+            .items_center()
+            .overflow_hidden()
+            .children(a.kind_labels().into_iter().map(|k| {
+                card_mark(
+                    format!("browser-kind-{id}-{k}"),
+                    Icon::new(kind_icon(k))
+                        .size(px(14.))
+                        .text_color(p.text_placeholder),
+                    k.to_owned(),
                 )
-            })
+            }))
+            .children(coop)
+            .children(steam_only)
+            .children(tested.into_iter().map(|w| {
+                let logo = match w {
+                    Where::Ea => EA_LOGO,
+                    _ => STEAM_LOGO,
+                };
+                card_mark(
+                    format!("browser-tested-{id}-{}", w.label()),
+                    svg().data(logo).size(px(15.)).text_color(p.text_muted),
+                    trf!("Tested on {platforms}", platforms = w.label()),
+                )
+            }))
     }
 
     pub(super) fn browser_card(
@@ -398,14 +423,25 @@ impl Shell {
                     .text_ellipsis()
                     .child(a.summary.clone()),
             )
-            .child(self.card_meta(a, format!("browser-native-{}", a.id), p))
             .child(div().flex_1().min_h(px(4.)))
             .child(
-                h_flex()
-                    .gap(px(10.))
-                    .items_end()
-                    .child(stat_line(a, self.browser.comments.count_for(a), p))
-                    .child(self.offer_view(a, format!("browser-offer-{}", a.id), 38., p, cx)),
+                v_flex()
+                    .gap(px(2.))
+                    .child(
+                        h_flex()
+                            .gap(px(10.))
+                            .items_center()
+                            .child(stat_figures(a, self.browser.comments.count_for(a), p))
+                            .child(div().flex_1())
+                            .child(self.card_marks(a, p)),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(10.))
+                            .items_end()
+                            .child(stat_notes(a, p))
+                            .child(self.offer_view(a, format!("browser-offer-{}", a.id), 38., p, cx)),
+                    ),
             )
             .when_some(progress, |d, pr| {
                 d.child(ProgressBar::new(pr.fraction()).height(3.))
