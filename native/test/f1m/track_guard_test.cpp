@@ -190,6 +190,22 @@ static void learn()
     const uint8_t mov[] = {0x4c, 0x89, 0x41, 0x08};
     r.reg[1] = 0;
     expect(swofty_f1m_learn_store_skip(&r, mov, sizeof mov, 8) == 4, "mov [rcx+8],r8 through a null rcx is skipped");
+    const uint8_t imm32[] = {0xc7, 0x40, 0x04, 0x00, 0x00, 0x00, 0x00, 0xe9, 0xc8, 0x01, 0x00, 0x00};
+    r.reg[0] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, imm32, sizeof imm32, 4) == 7,
+           "mov dword [rax+4],0 through a null rax is skipped whole");
+    const uint8_t imm8[] = {0xc6, 0x40, 0x04, 0x01, 0x90};
+    expect(swofty_f1m_learn_store_skip(&r, imm8, sizeof imm8, 4) == 4, "mov byte [rax+4],1 through a null rax is skipped whole");
+    const uint8_t imm16[] = {0x66, 0xc7, 0x40, 0x04, 0x01, 0x00, 0x90};
+    expect(swofty_f1m_learn_store_skip(&r, imm16, sizeof imm16, 4) == 6, "mov word [rax+4],1 has a 16-bit immediate");
+    const uint8_t imm_rex[] = {0x48, 0xc7, 0x41, 0x08, 0xff, 0xff, 0xff, 0xff};
+    r.reg[1] = 0;
+    expect(swofty_f1m_learn_store_skip(&r, imm_rex, sizeof imm_rex, 8) == 8,
+           "mov qword [rcx+8],-1 through a null rcx is skipped");
+    const uint8_t imm_cut[] = {0xc7, 0x40, 0x04, 0x00};
+    expect(swofty_f1m_learn_store_skip(&r, imm_cut, sizeof imm_cut, 4) == 0, "a cut-off immediate stays");
+    const uint8_t imm_ext[] = {0xc7, 0xc0, 0x00, 0x00, 0x00, 0x00};
+    expect(swofty_f1m_learn_store_skip(&r, imm_ext, sizeof imm_ext, 0) == 0, "a register destination stays");
     const uint8_t load[] = {0xf3, 0x0f, 0x10, 0x40, 0x04};
     r.reg[0] = 0;
     expect(swofty_f1m_learn_store_skip(&r, load, sizeof load, 4) == 0, "a load is not a store");
