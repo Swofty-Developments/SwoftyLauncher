@@ -68,6 +68,7 @@ UNITS = [
     Unit('abi_layout', 'Live car and standings ABI layout unit test'),
     Unit('f1m_abi_layout', 'F1 Manager 2024 plugin ABI layout unit test'),
     Unit('activity_resume', 'Activity resume guard unit test'),
+    Unit('ai_behaviour_cell', 'AI behaviour cell guard unit test'),
     Unit('ai_corner', 'AI brake line guard unit test'),
     Unit('ai_curves', 'AI team curves guard unit test'),
     Unit('ai_line_set', 'AI line set guard unit test'),

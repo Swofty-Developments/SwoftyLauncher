@@ -11,6 +11,7 @@
 # reads it, under each unit's rank; the build fails unless it is the order of the mixins and on-load sections. After
 # an intended change, copy native/build/init-order.txt here.
 init
+  src/core/guards/ai/ai_behaviour_cell_guard.cpp
   src/core/guards/session/camera_target_key_guard.cpp
   src/core/guards/tracks/season_track_guard.cpp
   src/core/hooks/pit_hold.cpp
@@ -439,7 +440,9 @@ exit
   src/core/hooks/pit_hold.cpp
   src/core/guards/tracks/season_track_guard.cpp
   src/core/guards/session/camera_target_key_guard.cpp
+  src/core/guards/ai/ai_behaviour_cell_guard.cpp
 mixins
+  src/core/guards/ai/ai_behaviour_cell_guard.cpp  SWOFTY_MID_HOOK_GUARD(ai_behaviour_cell)
   src/core/guards/engine/phys_list_guard.cpp  SWOFTY_HOOK_GUARD(phys_list)
   src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss)
   src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort)
@@ -469,6 +472,7 @@ mixins
   src/core/frontend/home_tiles.cpp  SWOFTY_WRAP(FeHome_Handle_Command)
   src/core/frontend/home_tiles.cpp  SWOFTY_ON_LOAD
 on-load
+  src/core/guards/ai/ai_behaviour_cell_guard.cpp  SWOFTY_MID_HOOK_GUARD(ai_behaviour_cell), arms ai_behaviour_cell
   src/core/guards/engine/phys_list_guard.cpp  SWOFTY_HOOK_GUARD(phys_list), arms phys_list
   src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss), arms driver_head_miss
   src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
@@ -499,6 +503,7 @@ bindings
   src/core/assets/entitlements.cpp
   src/core/frontend/home_tiles.cpp
 explicit
+  ai_behaviour_cell  src/core/guards/ai/ai_behaviour_cell_guard.cpp  SWOFTY_MID_HOOK_GUARD(ai_behaviour_cell), arms ai_behaviour_cell
   phys_list  src/core/guards/engine/phys_list_guard.cpp  SWOFTY_HOOK_GUARD(phys_list), arms phys_list
   driver_head_miss  src/core/guards/career/driver_head_miss_guard.cpp  SWOFTY_HOOK_GUARD(driver_head_miss), arms driver_head_miss
   team_move_sort  src/core/guards/career/team_move_sort_guard.cpp  SWOFTY_HOOK_GUARD(team_move_sort), arms team_move_sort
