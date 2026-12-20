@@ -453,7 +453,16 @@ fn body(
     races(conn, base, year, w1)?;
     standings(conn, base, year, custom)?;
     let kept = match custom {
-        true => custom_team::keep(conn, year, delta, yd)?,
+        true => {
+            let freed = custom_team::season_seats(conn)?;
+            let mut notes = custom_team::keep(conn, year, delta, yd)?;
+            if freed > 0 {
+                notes.push(format!(
+                    "note: {freed} driver(s) the Create a Team screens put in a seat the season gives to another driver are free agents"
+                ));
+            }
+            notes
+        }
         false => Vec::new(),
     };
     conn.execute_batch(&format!(

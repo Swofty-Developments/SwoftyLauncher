@@ -43,3 +43,5 @@ The 2026 season gives team 32 to Cadillac. A Create a Team career has no Cadilla
 A driver the season puts on another team who is under contract with the custom team stays with the custom team, and the seat they leave goes to the best free driver of the last season's standings. The launcher says so in the shift's notes.
 
 The custom team's car is the stock My Team car. A set of paks that replaces the My Team car with a season's own team car (the 2026 Cadillac) lists `"custom_team": "off"` beside its `career` in `paks`, and the same set is then left out of a Create a Team career. A set that is for a Create a Team career only lists `"custom_team": "on"`. The key takes only `on` or `off`.
+
+The season's own line-up takes every race seat on the ten teams. A driver the Create a Team screens moved into a seat the season gives to another driver becomes a free agent.
