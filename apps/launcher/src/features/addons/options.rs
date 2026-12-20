@@ -53,7 +53,7 @@ impl Shell {
                 setting_line(parts, p)
             })
             .collect();
-        let card_cols = (((width + 12.) / (190. + 12.)).floor() as usize).clamp(1, 4);
+        let card_cols = (((width + 12.) / (160. + 12.)).floor() as usize).clamp(1, 4);
         let row_cols = if width >= 720. { 2 } else { 1 };
         v_flex()
             .gap(px(22.))
@@ -68,8 +68,8 @@ impl Shell {
                     .child(heading(tr("Settings"), 26.))
                     .children(applies.map(|t| muted(t, p))),
             )
-            .when(!cards.is_empty(), |d| d.child(grid(cards, card_cols, 12.)))
-            .when(!rows.is_empty(), |d| d.child(grid(rows, row_cols, 40.)))
+            .when(!cards.is_empty(), |d| d.child(grid(cards, card_cols, 12., 12.)))
+            .when(!rows.is_empty(), |d| d.child(grid(rows, row_cols, 40., 0.)))
     }
 
     fn setting_parts(
@@ -349,7 +349,7 @@ fn setting_line(parts: Parts, p: Palette) -> AnyElement {
         .into_any_element()
 }
 
-fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32) -> Div {
+fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, row_gap: f32) -> Div {
     let mut rows = Vec::new();
     let mut it = cells.into_iter();
     loop {

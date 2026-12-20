@@ -194,7 +194,7 @@ impl Shell {
     }
 
     /// Small facts under the hero: type, category, source, load order, game version and requirements.
-    pub(super) fn detail_chips(&self, m: &AddonItem, full: bool, p: Palette) -> Div {
+    pub(super) fn detail_chips(&self, m: &AddonItem, full: bool, requires: bool, p: Palette) -> Div {
         let man = &m.manifest;
         let mut chips: Vec<Div> = Vec::new();
         if full && !man.kind.is_empty() {
@@ -215,7 +215,7 @@ impl Shell {
             chips.push(self.compat_chip(man, p));
         }
         let needs = self.needs(m);
-        for r in &man.requires {
+        for r in man.requires.iter().filter(|_| requires) {
             let named = format!(
                 "{} {}",
                 self.addon_name(&r.id),

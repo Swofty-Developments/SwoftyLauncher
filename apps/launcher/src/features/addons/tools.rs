@@ -52,6 +52,16 @@ pub(super) struct ToolEntry {
     opens: Opens,
 }
 
+fn first_sentence(text: &str) -> String {
+    let text = text.trim();
+    let end = text
+        .char_indices()
+        .find(|(i, c)| matches!(c, '.' | '!' | '?') && text[i + c.len_utf8()..].starts_with(' '))
+        .map_or(text.len(), |(i, c)| i + c.len_utf8());
+    let line: String = text[..end].chars().take(110).collect();
+    line
+}
+
 fn read_pins(path: &std::path::Path, game: &str) -> Vec<String> {
     std::fs::read(path)
         .ok()
@@ -73,7 +83,29 @@ fn write_pins(path: &std::path::Path, game: &str, pins: &[String]) {
     }
 }
 
-fn group_of(icon: IconName) -> Group {
+fn group_of(name: &str, icon: IconName) -> Group {
+    let name = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    if has(&["replay", "import", "file", "save", "folder", "export", "track"]) {
+        return Group::Files;
+    }
+    if has(&[
+        "overlay",
+        "display",
+        "broadcast",
+        "hud",
+        "wheel",
+        "timing",
+        "radio",
+        "engineer",
+    ]) {
+        return Group::Race;
+    }
+    if has(&[
+        "career", "grid", "driver", "team", "database", "db ", "season", "calendar",
+    ]) {
+        return Group::Career;
+    }
     match icon {
         IconName::Upload
         | IconName::FolderOpen
@@ -151,12 +183,13 @@ impl Shell {
             }
             let icon = super::super::sections::icon(s.spec.icon);
             let subtitle = self
-                .addon_views
-                .views
-                .get(&format!("{}/{}", s.addon, s.spec.id))
-                .and_then(|v| v.as_ref().ok())
-                .map(|v| v.subtitle.clone())
-                .filter(|t| !t.trim().is_empty());
+                .lib()
+                .addons
+                .iter()
+                .find(|a| a.manifest.id == s.addon && !s.is_simplified())
+                .and_then(|a| a.manifest.description.as_deref())
+                .map(first_sentence)
+                .filter(|t| !t.is_empty());
             let by = match s.is_simplified() {
                 true => None,
                 false => by_addon(&s.addon).or_else(|| Some((s.addon.clone(), None))),
@@ -164,11 +197,11 @@ impl Shell {
             out.push(ToolEntry {
                 key: format!("section:{}/{}", s.addon, s.spec.id),
                 name: s.spec.title.clone(),
-                line: subtitle.unwrap_or_else(|| trf!("A page of {name}", name = s.spec.title)),
+                line: subtitle.unwrap_or_else(|| trf!("Opens {name}.", name = s.spec.title)),
                 by,
                 icon,
                 hue: hues[0],
-                group: group_of(icon),
+                group: group_of(&s.spec.title, icon),
                 opens: Opens::Page(Page::Section(i)),
             });
         }
@@ -206,8 +239,11 @@ impl Shell {
                 });
             }
         }
-        for (n, e) in out.iter_mut().enumerate() {
-            e.hue = hues[n % hues.len()];
+        for e in out.iter_mut() {
+            let hash = e.key.bytes().fold(0x811c_9dc5_u32, |h, b| {
+                (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+            });
+            e.hue = hues[hash as usize % hues.len()];
         }
         out
     }

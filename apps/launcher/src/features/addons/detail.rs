@@ -65,7 +65,7 @@ impl Shell {
         let Some(m) = self.lib().addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
         };
-        let chips = self.detail_chips(m, true, p);
+        let chips = self.detail_chips(m, true, true, p);
         let views = Some(h_flex().child(self.panel_views(m, p, cx)));
         let tab = self.addons.tab;
         let key = SharedString::from(format!("detail-{id}-{settings}-{tab:?}"));
@@ -181,7 +181,7 @@ impl Shell {
         let side = self.games.side().is_some();
         v_flex()
             .gap(px(22.))
-            .child(self.detail_chips(m, true, p))
+            .child(self.detail_chips(m, true, false, p))
             .children(self.description(m, None, p, cx))
             .when(!side, |d| d.child(detail_what(m, &changes, p)))
             .children(self.registry_section(id, p, cx))

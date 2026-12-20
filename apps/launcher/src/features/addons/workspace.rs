@@ -68,7 +68,7 @@ impl Shell {
                 d.child(div().flex_shrink_0().child(tr("by"))).child(a)
             });
         let name_size = if wide { 46. } else { 34. };
-        let requires = self.detail_chips(m, false, p);
+        let requires = self.detail_chips(m, false, true, p);
         let wash = linear_gradient(
             100.,
             linear_color_stop(rgb(0x14161d), 0.),
