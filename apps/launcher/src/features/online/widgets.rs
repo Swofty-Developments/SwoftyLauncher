@@ -1,6 +1,8 @@
 use super::images::Art;
+use super::look::{is_swofty, year_cover, year_of};
 use super::model::*;
 use super::{Load, Online, Target};
+use crate::services::library::AddonIcon;
 use crate::shell::Shell;
 use crate::shell::tabs::OnlineTab;
 use crate::ui::scale::{Hit, px};
@@ -105,27 +107,43 @@ impl Shell {
         }
     }
 
-    pub(super) fn season_icon(&self, id: &str, cover: Option<&String>, size: f32, p: Palette) -> Div {
+    /// A season's picture: the game's art for a stock season, else its addon's icon, with the year tile while
+    /// that icon loads.
+    pub(super) fn season_icon(
+        &self,
+        id: &str,
+        name: &str,
+        cover: Option<&String>,
+        size: f32,
+        p: Palette,
+    ) -> Div {
+        let radius = px((size * 0.12).clamp(4., 8.));
+        if id.starts_with("game/") {
+            return crate::ui::game_art(size, size).rounded(radius);
+        }
         let addon = id.split('/').next().unwrap_or(id);
-        if let Some(icon) = self
+        if let Some(icon @ AddonIcon::Image(_)) = self
             .library
             .addons
             .iter()
             .find(|a| a.manifest.id == addon)
             .and_then(|a| a.icon.as_ref())
         {
-            return crate::ui::addon_icon(icon, size, p);
+            return crate::ui::addon_icon(icon, size, p).rounded(radius);
         }
         if let Some(d) = self.catalog_icon_of(addon, size, p) {
-            return d;
+            return d.rounded(radius);
         }
-        match self.online_art(cover) {
-            Some(Art::Raster(image)) => div()
+        match (self.online_art(cover), year_of(name)) {
+            (Some(Art::Raster(image)), _) => div()
                 .size(px(size))
                 .flex_shrink_0()
-                .rounded(px(size * 0.22))
+                .rounded(radius)
                 .overflow_hidden()
                 .child(img(image.clone()).size_full().object_fit(ObjectFit::Cover)),
+            (_, Some(year)) => {
+                year_cover(&year, is_swofty(name), size, size, p).children(self.online_watch(cover))
+            }
             _ => crate::ui::badge(IconName::Trophy, size, p).children(self.online_watch(cover)),
         }
     }

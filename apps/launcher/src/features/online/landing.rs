@@ -1,6 +1,6 @@
 //! The Time Trial page's root, as in 1.10: every season, each opening its own page, beside the global ranking.
 
-use super::look::{SeasonSort, head_row, is_swofty, year_cover, year_of};
+use super::look::{SeasonSort, head_row};
 use super::model::*;
 use super::ranking::RIGHT_W;
 use super::{Load, Online, Target};
@@ -211,11 +211,7 @@ impl Shell {
 
     fn season_row(&self, s: &SeasonCard, idx: usize, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let (id, name) = (s.id.clone(), s.name.clone());
-        let year = year_of(&s.name);
-        let cover = match &year {
-            Some(y) => year_cover(y, is_swofty(&s.name), 66., 66., p),
-            None => self.season_icon(&s.id, s.cover.as_ref(), 66., p),
-        };
+        let cover = self.season_icon(&s.id, &s.name, s.cover.as_ref(), 66., p);
         let figure = |n: u32, one: &'static str, many: &'static str| {
             h_flex()
                 .gap(px(5.))

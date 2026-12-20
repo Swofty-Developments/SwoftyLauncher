@@ -1,4 +1,3 @@
-use super::look::{is_swofty, year_cover, year_of};
 use super::model::*;
 use super::widgets::*;
 use super::{Load, Online, Target};
@@ -123,10 +122,7 @@ impl Shell {
     }
 
     fn season_header(&self, s: &SeasonCard, current: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let cover = match year_of(&s.name) {
-            Some(y) => year_cover(&y, is_swofty(&s.name), 72., 72., p),
-            None => self.season_icon(&s.id, s.cover.as_ref(), 72., p),
-        };
+        let cover = self.season_icon(&s.id, &s.name, s.cover.as_ref(), 72., p);
         let figure = |n: u32, label: &'static str| {
             v_flex()
                 .child(div().display(34.).child(n.to_string()))
@@ -184,10 +180,7 @@ impl Shell {
                         .child(h_flex().gap(px(6.)).children(recents.into_iter().zip(covers).map(
                             |(r, cover)| {
                                 let (id, name) = (r.id.clone(), r.name.clone());
-                                let face = match year_of(&r.name) {
-                                    Some(y) => year_cover(&y, is_swofty(&r.name), 40., 40., p),
-                                    None => self.season_icon(&r.id, cover.as_ref(), 40., p),
-                                };
+                                let face = self.season_icon(&r.id, &r.name, cover.as_ref(), 40., p);
                                 div()
                                     .id(SharedString::from(format!("rail-{}", r.id)))
                                     .cursor_pointer()
