@@ -1343,7 +1343,8 @@ static void game_state()
     w.put(viewport + state::VIEWPORT_WORLD, world3);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     l.on_engine_tick();
-    expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-reload\""), "the reload answers once the career is back");
+    expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-reload\""),
+           "the reload answers once the career is back");
     game_queue().set_available(false, "engine.tick");
 }
 
