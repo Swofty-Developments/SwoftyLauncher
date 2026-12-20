@@ -11,7 +11,7 @@ use crate::games::f1_manager_24::build::addons::Folder;
 use crate::games::f1_manager_24::build::records::Schemas;
 use crate::games::f1_manager_24::build::{self, Built, Game, Std};
 
-const ROOT: &str = "/Game/Cars/TeamCars/TeamCars2024";
+pub(crate) const ROOT: &str = "/Game/Cars/TeamCars/TeamCars2024";
 
 fn put_u32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
@@ -23,7 +23,12 @@ fn put_u64(out: &mut Vec<u8>, v: u64) {
 
 /// A one-export data asset package as UE 5.1 cooks them: the package name, the export's short name and `others`
 /// in the name map, and the export's public export hash made from its short name.
-fn zen(name: &str, others: &[String]) -> Vec<u8> {
+pub(crate) fn zen(name: &str, others: &[String]) -> Vec<u8> {
+    zen_hashed(name, others, &[])
+}
+
+/// [`zen`] that also holds the imported public export hashes `hashes`.
+pub(crate) fn zen_hashed(name: &str, others: &[String], hashes: &[u64]) -> Vec<u8> {
     let short = name.rsplit('/').next().unwrap();
     let mut names = vec![name.to_owned(), short.to_owned()];
     names.extend(others.iter().cloned());
@@ -41,7 +46,8 @@ fn zen(name: &str, others: &[String]) -> Vec<u8> {
         map.extend_from_slice(n.as_bytes());
     }
     let export = b"the export's bytes";
-    let imports_at = 44 + map.len();
+    let hashes_at = 44 + map.len();
+    let imports_at = hashes_at + 8 * hashes.len();
     let exports_at = imports_at + 8;
     let entries_at = exports_at + 72;
     let graph_at = entries_at + 16;
@@ -50,10 +56,13 @@ fn zen(name: &str, others: &[String]) -> Vec<u8> {
     for v in [0, header_size as u32, 0, 0, 0x8000_2200, 0x300] {
         put_u32(&mut out, v);
     }
-    for v in [imports_at, imports_at, exports_at, entries_at, graph_at] {
+    for v in [hashes_at, imports_at, exports_at, entries_at, graph_at] {
         put_u32(&mut out, v as u32);
     }
     out.extend_from_slice(&map);
+    for &h in hashes {
+        put_u64(&mut out, h);
+    }
     put_u64(&mut out, 0x4000_0000_0000_0001);
     put_u64(&mut out, 0x300);
     put_u64(&mut out, export.len() as u64);
@@ -81,7 +90,7 @@ fn zen(name: &str, others: &[String]) -> Vec<u8> {
     out
 }
 
-fn entry(tag: u64) -> StoreEntry {
+pub(crate) fn entry(tag: u64) -> StoreEntry {
     StoreEntry {
         export_count: 1,
         export_bundle_count: 2,
@@ -90,7 +99,7 @@ fn entry(tag: u64) -> StoreEntry {
     }
 }
 
-fn table() -> Table {
+pub(crate) fn table() -> Table {
     serde_json::from_value(json!({
         "year": 2022,
         "hidden": ["NoseCone_A", "WingRear_A"],
@@ -112,7 +121,7 @@ fn shared() -> Table {
 }
 
 /// The stock names one team adds to the car data asset.
-fn car_names(t: &Team) -> Vec<String> {
+pub(crate) fn car_names(t: &Team) -> Vec<String> {
     let f = &t.stock;
     vec![
         format!("{ROOT}/{f}/Skeletons/SK_{f}2024"),
@@ -145,19 +154,19 @@ fn material_names(t: &Team) -> Vec<String> {
 }
 
 #[derive(Default, Clone)]
-struct Game24 {
-    packages: BTreeMap<String, Vec<u8>>,
-    stores: BTreeMap<String, StoreEntry>,
+pub(crate) struct Game24 {
+    pub(crate) packages: BTreeMap<String, Vec<u8>>,
+    pub(crate) stores: BTreeMap<String, StoreEntry>,
 }
 
 impl Game24 {
-    fn put(&mut self, rel: &str, bytes: Vec<u8>) {
+    pub(crate) fn put(&mut self, rel: &str, bytes: Vec<u8>) {
         let tag = self.packages.len() as u64 + 1;
         self.packages.insert(rel.to_owned(), bytes);
         self.stores.insert(rel.to_owned(), entry(tag));
     }
 
-    fn with(table: &Table) -> Self {
+    pub(crate) fn with(table: &Table) -> Self {
         let mut g = Self::default();
         let all = |f: fn(&Team) -> Vec<String>| table.teams.iter().flat_map(f).collect::<Vec<_>>();
         for (rel, _) in GLOBALS {
@@ -601,23 +610,23 @@ fn an_asset_that_isnt_the_package_it_should_be_refuses_the_season() {
     assert!(why.contains("isn't a package"), "{why}");
 }
 
-struct Data(PathBuf);
+pub(crate) struct Data(pub(crate) PathBuf);
 
 impl Data {
-    fn new(tag: &str) -> Self {
+    pub(crate) fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("swofty-f1m-cardata-{tag}-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }
 
-    fn file(&self, rel: &str, bytes: &[u8]) {
+    pub(crate) fn file(&self, rel: &str, bytes: &[u8]) {
         let path = self.0.join("games/f1_manager_24").join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
     }
 
-    fn addon(&self, id: &str, version: &str, records: Value) {
+    pub(crate) fn addon(&self, id: &str, version: &str, records: Value) {
         let manifest = json!({
             "id": id,
             "name": format!("Addon {id}"),
@@ -637,10 +646,19 @@ impl Data {
         self.file("enabled.json", json!({ "enabled": [id] }).to_string().as_bytes());
     }
 
-    fn build(&self, stock: &dyn Stock, stamp: &str) -> Built {
+    pub(crate) fn build(&self, stock: &dyn Stock, stamp: &str) -> Built {
+        self.build_with(stock, stamp, vec![Box::new(CarData)])
+    }
+
+    pub(crate) fn build_with(
+        &self,
+        stock: &dyn Stock,
+        stamp: &str,
+        appliers: Vec<Box<dyn build::apply::Applier>>,
+    ) -> Built {
         let std_lib = Std {
             schemas: Schemas::built_in(),
-            appliers: vec![Box::new(CarData)],
+            appliers,
             ..Std::default()
         };
         let game = swofty_game(stamp);
@@ -674,7 +692,7 @@ impl Drop for Data {
     }
 }
 
-fn record(t: &Table) -> Value {
+pub(crate) fn record(t: &Table) -> Value {
     json!({
         "registry": REGISTRY,
         "key": t.year.to_string(),
