@@ -18,6 +18,7 @@ mod header;
 pub(crate) mod kit;
 mod lock;
 pub(crate) mod memory_image;
+pub(crate) mod motion;
 mod overlay;
 mod pill;
 mod progress;

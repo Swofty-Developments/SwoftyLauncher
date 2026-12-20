@@ -304,7 +304,7 @@ pub(crate) fn tab(
         .child(label.into())
         .children(count.map(|c| div().text_size(px(13.)).text_color(p.text_placeholder).child(c)))
         .when(active, |d| {
-            d.child(
+            d.child(crate::ui::motion::grow_from_centre(
                 div()
                     .absolute()
                     .left_0()
@@ -312,7 +312,8 @@ pub(crate) fn tab(
                     .bottom(px(-1.))
                     .h(px(2.))
                     .bg(accent),
-            )
+                "underline",
+            ))
         })
 }
 

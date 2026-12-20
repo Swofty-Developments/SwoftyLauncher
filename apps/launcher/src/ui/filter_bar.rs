@@ -8,6 +8,7 @@ use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::ui::motion::{self, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
@@ -67,8 +68,19 @@ pub(crate) fn toggle(
     p: Palette,
 ) -> Stateful<Div> {
     let (fill, ring) = lit(accent, p);
+    let glow = div()
+        .absolute()
+        .inset(px(-1.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(ring)
+        .bg(fill)
+        .spring_to("lit", if on { 1. } else { 0. }, None, motion::snappy(), |d, v| {
+            d.opacity(v.clamp(0., 1.))
+        });
     h_flex()
         .id(id)
+        .relative()
         .h(px(PILL_H))
         .px(px(14.))
         .gap(px(9.))
@@ -76,19 +88,14 @@ pub(crate) fn toggle(
         .items_center()
         .rounded(px(8.))
         .border_1()
+        .border_color(transparent_black())
         .cursor_pointer()
         .text_size(px(14.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(p.text)
-        .map(|d| {
-            if on {
-                d.bg(fill).border_color(ring)
-            } else {
-                d.bg(p.hover)
-                    .border_color(transparent_black())
-                    .hover(move |s| s.bg(p.border))
-            }
-        })
+        .bg(p.hover)
+        .when(!on, |d| d.hover(move |s| s.bg(p.border)))
+        .child(glow)
         .child(
             Icon::new(icon)
                 .size(px(16.))

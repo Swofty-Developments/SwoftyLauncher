@@ -1,3 +1,4 @@
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
@@ -35,22 +36,15 @@ impl Shell {
         let viewport = window.viewport_size();
         let bounds = self.tours.bounds(anchor);
         let top = bounds.map_or(px(BAR_HEIGHT + 6.), |b| b.bottom() + px(10.));
-        let panel = div().absolute().top(top).child(panel);
+        let panel = div().absolute().top(top).child(
+            div()
+                .child(panel)
+                .enter(("topbar-popover", which as usize), Enter::Drop(6.)),
+        );
         let panel = match (which, bounds) {
             (Popover::Profiles, Some(b)) => panel.left(b.left()),
             (_, Some(b)) => panel.right((viewport.width - b.right()).max(px(8.))),
             (_, None) => panel.right(px(16.)),
-        };
-        let panel = if cx.reduce_motion() {
-            panel.into_any_element()
-        } else {
-            panel
-                .with_animation(
-                    ("topbar-popover", which as usize),
-                    Animation::new(std::time::Duration::from_millis(140)).with_easing(ease_out_quint()),
-                    |el, t| el.opacity(0.6 + 0.4 * t).mt(px(-6. * (1. - t))),
-                )
-                .into_any_element()
         };
         Some(
             div()

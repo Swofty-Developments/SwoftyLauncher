@@ -245,7 +245,7 @@ impl Shell {
                 )
             })
             .when(active, |d| {
-                d.child(
+                d.child(crate::ui::motion::grow_from_centre(
                     div()
                         .absolute()
                         .left_0()
@@ -253,7 +253,8 @@ impl Shell {
                         .bottom(px(-1.))
                         .h(px(3.))
                         .bg(tint),
-                )
+                    "underline",
+                ))
             })
             .when_some(tip, |d, tip| {
                 d.tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))

@@ -2,6 +2,7 @@ use gpui_kit::component::{TITLE_BAR_HEIGHT, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::ui::motion::{self, Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
@@ -78,9 +79,10 @@ impl RenderOnce for Overlay {
                 d.max_h(window.viewport_size().height - TITLE_BAR_HEIGHT - px(32.))
                     .overflow_y_scroll()
             })
-            .children(self.children);
-        h_flex()
-            .id(self.id)
+            .children(self.children)
+            .enter((self.id.clone(), "panel-enter"), Enter::Rise(14.));
+        let layer = h_flex()
+            .id(self.id.clone())
             .absolute()
             .when_else(
                 self.below_title_bar,
@@ -93,7 +95,8 @@ impl RenderOnce for Overlay {
             .bg(self.scrim)
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .when_some(dismiss, |d, f| d.on_click(move |_, window, cx| f(window, cx)))
-            .child(panel)
+            .child(panel);
+        motion::fade_in(layer, (self.id, "scrim-enter"))
     }
 }
 

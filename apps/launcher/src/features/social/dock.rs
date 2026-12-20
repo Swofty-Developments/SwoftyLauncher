@@ -15,6 +15,7 @@ use super::session::{now_ms, now_secs};
 use super::state::{Conversation, Load};
 use crate::shell::{Page, Shell};
 use crate::ui::kit::{Btn, DisplayText, Look, count_badge, find, surface, tab};
+use crate::ui::motion::{self, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::{Segmented, tokens::radius};
@@ -146,14 +147,20 @@ impl Shell {
         if self.signed_in() {
             self.room_chat_prepare(window, cx);
         }
-        let panel = if self.dock_is_open() {
+        let open = self.dock_is_open();
+        let panel = if open {
             self.dock_open(p, window, cx)
         } else {
             self.dock_rail(p, cx)
         };
+        let width = if open { DOCK_OPEN } else { DOCK_RAIL };
         Some(
-            panel
-                .on_mouse_move(cx.listener(|this, _, _, cx| this.social_input(cx)))
+            div()
+                .h_full()
+                .flex_shrink_0()
+                .overflow_hidden()
+                .child(panel.on_mouse_move(cx.listener(|this, _, _, cx| this.social_input(cx))))
+                .spring_to("dock-width", width, None, motion::snappy(), |d, w| d.w(px(w)))
                 .into_any_element(),
         )
     }

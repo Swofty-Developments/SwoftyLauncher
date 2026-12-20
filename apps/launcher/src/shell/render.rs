@@ -1,10 +1,11 @@
 use crate::shell::notices::Notify;
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::palette;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use swofty_core::game::GameId;
 
 use super::{Page, PlayState, Shell};
@@ -127,18 +128,13 @@ impl Render for Shell {
         let dock = self.dock_panel(p, window, cx);
         let tint = self.current_tab().map_or(p.accent, |t| t.tint(&p));
         let page = self.page_name();
-        let content = if self.navigation.transition == 0 || cx.reduce_motion() {
+        let content = if self.navigation.transition == 0 {
             content
         } else {
             div()
                 .size_full()
                 .child(content)
-                .with_animation(
-                    ("page-enter", self.navigation.transition),
-                    Animation::new(Duration::from_millis(160)).with_easing(ease_out_quint()),
-                    |el, t| el.opacity(0.72 + 0.28 * t),
-                )
-                .into_any_element()
+                .enter(("page-enter", self.navigation.transition), Enter::RISE)
         };
         let tree = v_flex()
             .id("shell")

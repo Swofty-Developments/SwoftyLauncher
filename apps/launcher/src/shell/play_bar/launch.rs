@@ -2,6 +2,7 @@
 //! beside it. What Play is doing shows under the game's name, the whole of it in the switcher, and anything that
 //! needs the player in the strip under the bar.
 
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, h_flex, v_flex};
@@ -437,7 +438,7 @@ impl Shell {
                 .border_color(p.border_variant)
                 .text_color(p.text)
                 .child(div().flex_1().min_w_0().child(row))
-                .into_any_element(),
+                .enter("status-strip-enter", Enter::Fade),
         )
     }
 
