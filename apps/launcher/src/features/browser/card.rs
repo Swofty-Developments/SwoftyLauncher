@@ -111,26 +111,6 @@ fn platform_tag(w: Where, p: Palette) -> impl IntoElement {
     })
 }
 
-pub(super) fn native_badge(id: String, p: Palette) -> Stateful<Div> {
-    h_flex()
-        .id(SharedString::from(id))
-        .h(px(20.))
-        .px(px(6.))
-        .gap(px(4.))
-        .flex_shrink_0()
-        .rounded(px(4.))
-        .bg(p.warning.opacity(0.14))
-        .text_color(p.warning)
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .whitespace_nowrap()
-        .child(Icon::new(IconName::Cpu).size(px(11.)))
-        .child(tr("Runs code in the game"))
-        .tooltip(|window, cx| {
-            Tooltip::new(tr("It ships native code that runs inside F1 25 while it's on.")).build(window, cx)
-        })
-}
-
 /// The tag of an addon that works in career rooms; `only` is one only they list.
 fn coop_badge(id: String, only: bool, p: Palette) -> Stateful<Div> {
     let tint = p.tab_trial;
@@ -230,7 +210,6 @@ impl Shell {
     pub(super) fn tags(&self, a: &Addon, id: String, p: Palette) -> Option<Div> {
         let category = a.category_label();
         let kinds = a.kind_labels();
-        let native = a.native(&current_version());
         let coop = (self.coop_shown() && self.browser.coop_fit(a))
             .then(|| coop_badge(format!("{id}-coop"), a.coop_only, p));
         let platforms = match self.browser.has_platforms() {
@@ -255,7 +234,6 @@ impl Shell {
                 .when(self.level_content(a), |d| {
                     d.child(crate::features::levels::level_content_tag(p))
                 })
-                .when(native, |d| d.child(native_badge(id.clone(), p)))
                 .when(self.track_needs_steam(a), |d| {
                     d.child(
                         tag(tr("Needs the Steam copy"), p)
@@ -279,7 +257,6 @@ impl Shell {
         let tab = Some(a.category());
         let tint = shelf_tint(tab, p);
         let kinds = a.kind_labels();
-        let native = a.native(&current_version());
         let coop = (self.coop_shown() && self.browser.coop_fit(a))
             .then(|| coop_badge(format!("{id}-coop"), a.coop_only, p));
         let platforms = match self.browser.has_platforms() {
@@ -311,7 +288,6 @@ impl Shell {
                             .child(c)
                     }))
                     .children(coop)
-                    .when(native, |d| d.child(native_badge(id.clone(), p)))
                     .when(self.track_needs_steam(a), |d| {
                         d.child(div().text_color(p.warning).child(tr("Needs the Steam copy")))
                     }),
