@@ -255,6 +255,8 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
             SafetyCarChance REAL, PitLaneTimeLoss REAL, GreenFlagTimeLoss REAL, SafetyCarTimeLoss REAL,
             StartFinishLineOffset REAL, SprintLaps INTEGER, ProfileText TEXT, LastWinner INTEGER, LastPolePosition INTEGER,
             MostWins INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
+         CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY);
+         INSERT INTO Staff_DriverData VALUES (259), (1), (10);
          INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 2004, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 'p', 1, 2, 3, 1, 1);
          INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 2014, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 's', 1, 2, 3, 0, 0);
          CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, RainMin REAL, RainMax REAL, TemperatureMin REAL,
@@ -448,6 +450,75 @@ fn rows<T: rusqlite::types::FromSql>(c: &Connection, sql: &str) -> Vec<T> {
         .unwrap()
         .map(|r| r.unwrap())
         .collect()
+}
+
+#[test]
+fn a_record_holder_the_database_lacks_never_reaches_the_slot() {
+    let dir = Dir::new("holder");
+    let on = addon(&dir.0);
+    let r = record(
+        &on,
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Fuji", "laps": 50,
+        "db": { "FastestLap": 78.4, "FastestLapDriverID": 257, "FastestLapYear": 2008 } }),
+    );
+    let c = applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)));
+    let holder: Option<i64> = c
+        .query_row(
+            "SELECT FastestLapDriverID FROM Races_Tracks WHERE TrackID = 43",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(holder, None);
+    assert_eq!(
+        rows::<f64>(&c, "SELECT FastestLap FROM Races_Tracks WHERE TrackID = 43"),
+        vec![78.4]
+    );
+    let broken: i64 = c
+        .query_row(
+            "SELECT count(*) FROM Races_Tracks WHERE FastestLapDriverID NOT IN (SELECT StaffID FROM Staff_DriverData)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(broken, 0);
+
+    let on = addon(&dir.0);
+    let known = record(
+        &on,
+        json!({ "slot": "new", "id": 44, "base": "bahrain", "name": "Known", "laps": 50,
+        "db": { "FastestLapDriverID": 10 } }),
+    );
+    let c = applied(&dir, &database(&planned(&known, &on), &track_tables(&dir)));
+    assert_eq!(
+        rows::<i64>(
+            &c,
+            "SELECT FastestLapDriverID FROM Races_Tracks WHERE TrackID = 44"
+        ),
+        vec![10]
+    );
+}
+
+#[test]
+fn a_save_without_the_record_holder_takes_a_slot_without_one() {
+    let dir = Dir::new("saveholder");
+    let c = save(&dir);
+    c.execute_batch("DELETE FROM Staff_DriverData WHERE StaffID IN (259, 10); UPDATE Races_Tracks SET FastestLapDriverID = 259 WHERE TrackID = 43")
+        .unwrap();
+    let track: Track = serde_json::from_value(
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Fuji", "laps": 50,
+        "db": { "FastestLapDriverID": 257 } }),
+    )
+    .unwrap();
+    prepare_save(&c, &track).unwrap();
+    assert_eq!(
+        rows::<Option<i64>>(
+            &c,
+            "SELECT FastestLapDriverID FROM Races_Tracks WHERE TrackID = 43"
+        ),
+        vec![None]
+    );
+    c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
 }
 
 #[test]
