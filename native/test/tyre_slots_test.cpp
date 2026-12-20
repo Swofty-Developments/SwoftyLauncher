@@ -97,6 +97,17 @@ int main()
     p = plan(karts, 0);
     CHECK(p.kind == ts::Kind::add && p.index == 1 && p.donor == 0,
           "a kart table with only option 4 gets a slot added for pending option 0 from the option 4 slot");
+    for (uint32_t fitted = 0; fitted < 5; fitted++)
+        for (uint32_t pending = 0; pending < 5; pending++) {
+            if (!ts::pending_set_applies(fitted, pending))
+                continue;
+            auto q = plan(f1, pending);
+            CHECK(q.kind == ts::Kind::keep && q.index == int(pending) && q.donor == -1,
+                  "a valid pending option that differs from the fitted one is kept, never rewritten");
+        }
+    std::vector<ts::Slot> dry_set = {slot(1), slot(2), slot(4)};
+    p = plan(dry_set, 2);
+    CHECK(p.kind == ts::Kind::keep && p.index == 1, "softs fitted and mediums pending: the pending slot is kept untouched");
     CHECK(p.index < int(ts::CAPACITY), "the added slot for the pending option stays inside the 5 inline slots");
 
     if (failures) {
