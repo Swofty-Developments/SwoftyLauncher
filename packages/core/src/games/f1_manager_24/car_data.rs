@@ -7,7 +7,7 @@
 //! export byte is edited, and each copy keeps its stock package's store entry.
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::BTreeMap;
 
@@ -283,7 +283,7 @@ fn checked(table: &Table, cars: &[String], materials: &[String], problems: &mut 
 }
 
 /// The package `bytes` of the stock file at `rel` when it is the package `want`.
-fn checked_package<'a>(
+pub(crate) fn checked_package<'a>(
     rel: &str,
     bytes: &'a [u8],
     want: &str,
@@ -460,6 +460,7 @@ impl Applier for CarData {
                     out.sets.push(super::build::container::Set {
                         name: table.set_name(),
                         packages,
+                        files: Vec::new(),
                     });
                 }
                 Err(problems) => out.left_out(
@@ -480,7 +481,7 @@ impl Applier for CarData {
 /// How many problems a refusal names.
 const NAMED: usize = 4;
 
-fn summary(problems: &[String]) -> String {
+pub(crate) fn summary(problems: &[String]) -> String {
     let more = match problems.len().saturating_sub(NAMED) {
         0 => String::new(),
         n => format!("; and {n} more"),
