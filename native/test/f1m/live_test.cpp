@@ -1345,6 +1345,10 @@ static void game_state()
     l.on_engine_tick();
     expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-reload\""),
            "the reload answers once the career is back");
+    Answer adv;
+    Status after = l.flow_advance_to(45341, adv.done());
+    expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
+    game_queue().drain();
     game_queue().set_available(false, "engine.tick");
 }
 

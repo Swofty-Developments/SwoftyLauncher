@@ -1528,8 +1528,11 @@ void Live::poll_slot()
     if (load) {
         GameState g = read_state(*p_, state_rows_, false);
         if (g.world && g.world != world && (g.screen == Screen::career || g.screen == Screen::race_weekend) &&
-            !g.saving.value_or(false))
+            !g.saving.value_or(false)) {
+            GameState d = read_state(*p_, state_rows_, true);
+            last_day_ = d.day ? int64_t{*d.day} - 1 : -1;
             finish_slot(Status::good());
+        }
         else if (waited > LOAD_TIMEOUT_MS)
             finish_slot(Status::failed("the load did not reach the career in " + std::to_string(LOAD_TIMEOUT_MS / 1000) + " s"));
         return;
