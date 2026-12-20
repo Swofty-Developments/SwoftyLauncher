@@ -15,6 +15,7 @@ use super::*;
 use crate::shell::Shell;
 use crate::shell::host::Host;
 use crate::ui::kit::{DisplayText, surface};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
@@ -129,7 +130,12 @@ impl Shell {
             .rounded(px(8.))
             .overflow_hidden()
             .bg(black())
-            .child(img(picture.clone()).size_full().object_fit(ObjectFit::Contain))
+            .child(
+                div()
+                    .size_full()
+                    .child(img(picture.clone()).size_full().object_fit(ObjectFit::Contain))
+                    .enter(format!("browser-media-image-{}-{pick}", a.id), Enter::Fade),
+            )
             .when(current.playable(), |d| d.child(play_badge(64.)))
             .when_some(current.opens(&registry).map(str::to_owned), |d, url| {
                 d.cursor_pointer()

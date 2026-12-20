@@ -12,6 +12,7 @@ use crate::features::ads::Unit;
 use crate::shell::Shell;
 use crate::ui::format;
 use crate::ui::kit::{self, Btn, DisplayText, surface};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::{GAP, GUTTER};
@@ -251,6 +252,10 @@ impl Shell {
                 .browser_versions(a, installed.as_ref(), loading, &mono, p)
                 .into_any_element(),
         };
+        let read = div().child(read).enter(
+            format!("browser-detail-read-{id}-{:?}", self.browser.detail_tab),
+            Enter::Fade,
+        );
         let reading = v_flex()
             .flex_1()
             .min_w(px(if wide { READ_MIN } else { 0. }))
@@ -281,7 +286,7 @@ impl Shell {
             h_flex()
                 .items_start()
                 .gap(px(GAP))
-                .child(reading)
+                .child(reading.enter_nth(format!("browser-detail-reading-{id}"), 1, Enter::RISE))
                 .child(
                     v_flex()
                         .w(relative(MEDIA_SHARE))
@@ -291,7 +296,8 @@ impl Shell {
                         .children(media)
                         .children(published)
                         .children(more)
-                        .children(trend),
+                        .children(trend)
+                        .enter_nth(format!("browser-detail-side-{id}"), 2, Enter::RISE),
                 )
                 .into_any_element()
         } else {
@@ -315,14 +321,17 @@ impl Shell {
                 )
                 .child(reading)
                 .children(trend)
-                .into_any_element()
+                .enter_nth(format!("browser-detail-columns-{id}"), 1, Enter::RISE)
         };
         let body = v_flex()
             .px(px(GUTTER))
             .pt(px(4.))
             .pb(px(24.))
             .gap(px(GAP))
-            .child(self.browser_hero(listed, a, installed.as_ref(), &mono, p, cx))
+            .child(
+                self.browser_hero(listed, a, installed.as_ref(), &mono, p, cx)
+                    .enter_nth(format!("browser-detail-hero-{id}"), 0, Enter::RISE),
+            )
             .children(self.browser_working(a, p))
             .children(self.browser_failure(a, installed.is_some(), p, cx))
             .children(self.browser_needs(listed, installed.is_some()))
