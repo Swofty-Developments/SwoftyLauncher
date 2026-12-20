@@ -320,6 +320,7 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let top = self.addons.scroll.logical_scroll_top().item_ix;
         div()
             .relative()
             .flex_1()
@@ -376,7 +377,6 @@ impl Shell {
                                 )
                             })
                             .map(|row| {
-                                let top = this.addons.scroll.logical_scroll_top().item_ix;
                                 let fresh = this
                                     .addons
                                     .list_changed
