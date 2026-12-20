@@ -67,8 +67,8 @@ static void log_small_block_pool()
     memcpy(&top, reinterpret_cast<const void *>(pool + kTop), 8);
     cl("[crash] GLOBAL_SMALL_ALLOCS pool at exe+0x%llx (Steam 1.0.145 layout, unchecked elsewhere): base 0x%llx, capacity %llu "
        "MiB, used top 0x%llx (%llu MiB past base)",
-       (unsigned long long)kSteamPoolRva, (unsigned long long)base, (unsigned long long)(capacity >> 20),
-       (unsigned long long)top, (unsigned long long)(top >= base ? (top - base) >> 20 : 0));
+       (unsigned long long)kSteamPoolRva, (unsigned long long)base, (unsigned long long)(capacity >> 20), (unsigned long long)top,
+       (unsigned long long)(top >= base ? (top - base) >> 20 : 0));
 }
 
 // Paired room logs show this warning seconds before an exit with no fatal stack.
