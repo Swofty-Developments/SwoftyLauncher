@@ -16,7 +16,7 @@ use super::Place;
 use crate::shell::{Page, Shell};
 use crate::ui::facet::FILTERS_W;
 use crate::ui::scale::{Hit, px};
-use crate::ui::theme::Palette;
+use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{EmptyState, PageHeader, ProgressBar, label};
 
@@ -633,10 +633,10 @@ impl Shell {
             )
             .child(
                 v_flex()
-                    .id("career-nav")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .scroll_y("career-nav")
+                    .pr(px(10.))
                     .gap(px(16.))
                     .children(groups)
                     .child(self.career_nav_inbox(&place, p, cx))
