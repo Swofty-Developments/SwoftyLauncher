@@ -179,7 +179,9 @@ public:
     void repair_now(int64_t now_ms);
     // SWOFTY_F1M_LOOKS from the environment, a comma list: "noredirect", "norelay" and "nosetup" turn the team material
     // redirect, the car data asset relay and the setup write off for every set, whatever the set says (an A/B switch
-    // for a test box; "off" is the guard's).
+    // for a test box; "off" is the guard's). "dropstock" is a debug switch, off by default: before each car setup the
+    // redirected maps get their stock paths back and the stock data assets are forgotten, the state of assets the game
+    // unloaded and loaded again, so the setup's resync has to load them by path and rewrite them before the car reads.
     void set_env(std::string_view env);
 
 private:
@@ -226,6 +228,9 @@ private:
         std::string map_class;
         SoftMap map;
         std::set<std::string> stock_paths;
+        // The FSoftObjectPath of each stock path, made at apply, so a car setup can load a stock data asset again (TryLoad)
+        // without calling the name conversion from inside a hook.
+        std::map<std::string, std::array<uint8_t, looks::PATH_SIZE>> stock_soft;
         std::map<uint8_t, std::array<uint8_t, looks::NAMES_SIZE>> entries;
         // Served by a car setup hook (see set_setup_hooks), so no class default or archetype gets it; `setup` writes it into
         // each car's own component, loading `path` (the asset's FSoftObjectPath) again when the loaded asset is gone.
@@ -422,6 +427,14 @@ private:
     static int64_t steady_ms();
     std::string map_state() const;
     void resync_known(const char *at);
+    // The stock data assets of redirected writes that are not alive (the collector freed them) or not known (the game
+    // loaded them again since the last follow pass), loaded or found by their path with TryLoad and given the season
+    // paths at once, so a car reads a map that already names the season's materials. Returns how many were reloaded.
+    size_t reload_stock(std::map<uintptr_t, size_t> &known, std::vector<Target> *added, size_t *rewrote, size_t *failed);
+    // SWOFTY_F1M_LOOKS=dropstock: before each car setup the redirected maps are given their stock values back and the
+    // follow pass's list of stock data assets is forgotten, the state a stock asset the game loaded again is in.
+    void drop_stock();
+    size_t dropped_ = 0, reloaded_ = 0, reload_failed_ = 0;
     bool follow_due_ = false;
     size_t resyncs_ = 0, resync_logged_ = 0;
     void log_state(const char *at, uintptr_t actor);
@@ -431,7 +444,7 @@ private:
     // The stock data assets of redirected writes the last follow pass saw, and how many map values it kept.
     std::set<uintptr_t> follow_assets_seen_;
     size_t follow_values_ = 0, follow_values_logged_ = 0;
-    bool env_no_redirect_ = false, env_no_relay_ = false, env_no_setup_ = false;
+    bool env_no_redirect_ = false, env_no_relay_ = false, env_no_setup_ = false, env_drop_stock_ = false;
     std::string env_;
 };
 
