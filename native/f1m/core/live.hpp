@@ -284,6 +284,7 @@ private:
     std::optional<SlotJob> slot_job_;
     int64_t last_slot_poll_ms_ = 0;
     Status start_slot(bool load, std::string_view name, Done done);
+    void reload_imported(Done done);
     void poll_slot();
     void finish_slot(const Status &s);
 };
