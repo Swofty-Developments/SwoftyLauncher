@@ -1532,8 +1532,7 @@ void Live::poll_slot()
             GameState d = read_state(*p_, state_rows_, true);
             last_day_ = d.day ? int64_t{*d.day} - 1 : -1;
             finish_slot(Status::good());
-        }
-        else if (waited > LOAD_TIMEOUT_MS)
+        } else if (waited > LOAD_TIMEOUT_MS)
             finish_slot(Status::failed("the load did not reach the career in " + std::to_string(LOAD_TIMEOUT_MS / 1000) + " s"));
         return;
     }
