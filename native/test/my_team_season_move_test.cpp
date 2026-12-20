@@ -266,15 +266,16 @@ int main()
 
     {
         const uint32_t sauber = 476, cadillac = 486, mercedes = 479;
-        std::vector<Row> rows = {{sauber, 0},     {sauber, 1},        {sauber, 2},       {mercedes, 1}, {mercedes, NO_POSITION},
-                                 {cadillac, 2},   {cadillac, 3},      {NO_TEAM, NO_POSITION}};
+        std::vector<Row> rows = {{sauber, 0},   {sauber, 1},   {sauber, 2},           {mercedes, 1}, {mercedes, NO_POSITION},
+                                 {cadillac, 2}, {cadillac, 3}, {NO_TEAM, NO_POSITION}};
         std::vector<size_t> out = seatless_rows(rows);
         CHECK(out.size() == 2 && out[0] == 5 && out[1] == 6, "only the entrants of a team with no race seat are released first");
         CHECK(seatless_rows({{sauber, 0}, {mercedes, 1}}).empty(), "a grid whose teams all hold a race seat releases nothing");
         CHECK(seatless_rows({{NO_TEAM, NO_POSITION}, {NO_TEAM, 3}}).empty(), "entrants with no team are never released again");
         CHECK(seatless_rows({}).empty(), "no rows, nothing to release");
         CHECK(seatless_rows({{cadillac, 2}, {cadillac, 3}}).size() == 2, "a team of only reserves is released whole");
-        CHECK(seatless_rows({{cadillac, NO_POSITION}}).empty(), "an entrant with no position holds a race seat as the game counts it");
+        CHECK(seatless_rows({{cadillac, NO_POSITION}}).empty(),
+              "an entrant with no position holds a race seat as the game counts it");
     }
 
     return failures ? 1 : 0;
