@@ -45,7 +45,7 @@ pub const WAITS: &str =
 /// One apply at a time in this process: the launcher's tidy, Play and a restore all change the journal and `~mods/`.
 static APPLYING: Mutex<()> = Mutex::new(());
 
-fn applying() -> MutexGuard<'static, ()> {
+pub(super) fn applying() -> MutexGuard<'static, ()> {
     APPLYING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 /// A game found by its start time must have started this close to the request or after it.
@@ -696,11 +696,29 @@ pub fn start_with(
     }
     mark_starting(root, crate::catalog::now_secs());
     let _holding = Holding(starting_path(root));
-    let held = applying();
+    note(ClientNote::Stage("Preparing the add-ons…"));
+    let waited = Instant::now();
+    let held = match APPLYING.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => {
+            note(ClientNote::Log(
+                "an add-on apply is already running; waiting for it to finish".to_owned(),
+            ));
+            note(ClientNote::Stage("Waiting for the add-ons to finish applying…"));
+            applying()
+        }
+    };
+    note(ClientNote::Stage("Applying the add-ons…"));
     for line in super::seasons::routes::settle(root) {
         note(ClientNote::Log(line));
     }
-    for line in apply_now(root, game_dir)? {
+    let lines = apply_now(root, game_dir)?;
+    note(ClientNote::Log(format!(
+        "add-ons ready after {:.1} s",
+        waited.elapsed().as_secs_f64()
+    )));
+    for line in lines {
         note(ClientNote::Log(line));
     }
     drop(held);

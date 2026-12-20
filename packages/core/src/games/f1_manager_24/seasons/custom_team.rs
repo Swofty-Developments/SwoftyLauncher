@@ -1,0 +1,668 @@
+//! A career made with Create a Team, moved into a season. The custom team is TeamID 32 and the season data of the 2026
+//! pack gives that id to Cadillac, so the season database is made neutral for team 32 first: the custom team is the
+//! eleventh team of the grid and replaces Cadillac, as the game itself holds at most eleven teams. What the player made
+//! stays as the game wrote it: the team, its colours, livery and logo tables, its staff, its headquarters and its car
+//! loadout, and the `Player` row with the custom logo and livery.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rusqlite::Connection;
+
+use super::shift::{columns, day_expr, exists, one, sql, tables};
+use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
+use crate::games::f1_manager_24::career::db::quote;
+use crate::{Error, Result, io_err};
+
+pub const TEAM: i64 = 32;
+pub const MARKER_KEY: &str = "custom_team";
+
+const LOOKS: [&str; 3] = [
+    "Teams_Custom_Livery",
+    "Teams_Custom_LiveryDecals",
+    "Teams_Custom_LogoElements",
+];
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+pub fn is_custom(conn: &Connection) -> Result<bool> {
+    if !exists(conn, "main", "Player")? {
+        return Ok(false);
+    }
+    let cols = columns(conn, "main", "Player")?;
+    if !["CustomTeamEnabled", "TeamID"]
+        .iter()
+        .all(|want| cols.iter().any(|c| c.0 == *want))
+    {
+        return Ok(false);
+    }
+    Ok(one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.Player WHERE IFNULL(CustomTeamEnabled, 0) = 1 AND TeamID = {TEAM}"
+        ),
+    )? > 0)
+}
+
+pub fn neutral_season(season: &Path, volta: &Path) -> Result<PathBuf> {
+    let copy = std::env::temp_dir().join(format!(
+        "swofty-f1m-custom-team-{}-{}.db",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::copy(season, &copy).map_err(io_err(&copy))?;
+    let done = neutralise(&copy, volta);
+    if done.is_err() {
+        std::fs::remove_file(&copy).ok();
+    }
+    done.map(|()| copy)
+}
+
+fn broken(conn: &Connection) -> Result<HashSet<(String, i64)>> {
+    let mut stmt = conn.prepare("PRAGMA main.foreign_key_check").map_err(sql)?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))
+        .map_err(sql)?
+        .flatten()
+        .filter_map(|(t, id)| id.map(|id| (t, id)))
+        .collect();
+    Ok(rows)
+}
+
+fn neutralise(copy: &Path, volta: &Path) -> Result<()> {
+    let conn = Connection::open(copy).map_err(sql)?;
+    conn.execute_batch("PRAGMA foreign_keys = OFF").map_err(sql)?;
+    conn.execute(
+        "ATTACH DATABASE ?1 AS v",
+        [volta
+            .to_str()
+            .ok_or_else(|| Error::Other(format!("{}: not a text path", volta.display())))?],
+    )
+    .map_err(sql)?;
+    let before = broken(&conn)?;
+    for t in tables(&conn, "main")? {
+        if t == MARKER || t == "Player" || !exists(&conn, "v", &t)? {
+            continue;
+        }
+        let ours = columns(&conn, "main", &t)?;
+        if LOOKS.contains(&t.as_str()) {
+            if columns(&conn, "v", &t)?
+                .iter()
+                .map(|c| &c.0)
+                .eq(ours.iter().map(|c| &c.0))
+            {
+                let q = quote(&t);
+                conn.execute_batch(&format!(
+                    "DELETE FROM main.{q}; INSERT INTO main.{q} SELECT * FROM v.{q}"
+                ))
+                .map_err(sql)?;
+            }
+            continue;
+        }
+        let Some(team) = ours.iter().find(|c| c.0.eq_ignore_ascii_case("TeamID")) else {
+            continue;
+        };
+        if columns(&conn, "v", &t)?
+            .iter()
+            .map(|c| &c.0)
+            .ne(ours.iter().map(|c| &c.0))
+        {
+            continue;
+        }
+        let (q, c) = (quote(&t), quote(&team.0));
+        conn.execute_batch(&format!(
+            "DELETE FROM main.{q} WHERE {c} = {TEAM}; INSERT INTO main.{q} SELECT * FROM v.{q} WHERE {c} = {TEAM}"
+        ))
+        .map_err(sql)?;
+    }
+    loop {
+        let fresh: Vec<(String, i64)> = broken(&conn)?.difference(&before).cloned().collect();
+        if fresh.is_empty() {
+            break;
+        }
+        for (t, id) in fresh {
+            conn.execute(&format!("DELETE FROM main.{} WHERE rowid = ?1", quote(&t)), [id])
+                .map_err(sql)?;
+        }
+    }
+    conn.execute_batch("DETACH DATABASE v").map_err(sql)
+}
+
+pub fn remember(conn: &Connection) -> Result<()> {
+    for (table, copy) in [
+        ("Parts_TeamHistory", "_cat_history"),
+        ("Board_SeasonObjectives", "_cat_objective"),
+    ] {
+        if exists(conn, "main", table)? {
+            conn.execute_batch(&format!(
+                "DROP TABLE IF EXISTS temp.{copy}; CREATE TEMP TABLE {copy} AS SELECT * FROM main.{table} WHERE TeamID = {TEAM}"
+            ))
+            .map_err(sql)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<String>> {
+    let mut notes = Vec::new();
+    notes.push(format!(
+        "note: your custom team (TeamID {TEAM}) is kept as the eleventh team; the season's own team {TEAM} is left out"
+    ));
+    let (taken, filled) = displaced(conn, year)?;
+    if taken > 0 {
+        notes.push(format!(
+            "note: {taken} staff member(s) of your team were under contract with another team in the season; they stay with your team"
+        ));
+    }
+    if filled > 0 {
+        notes.push(format!(
+            "note: {filled} race seat(s) of the season had no driver and were given to free drivers"
+        ));
+    }
+    car_numbers(conn)?;
+    conn.execute_batch(&format!(
+        "UPDATE main.Staff_Contracts SET StartDay = {start}, EndSeason = MAX({year}, EndSeason - {yd}) WHERE TeamID = {TEAM}",
+        start = day_expr("StartDay", delta, yd),
+    ))
+    .map_err(sql)?;
+    if exists(conn, "main", "Parts_TeamHistory")? {
+        conn.execute_batch(&format!(
+            "CREATE TEMP TABLE _cat_engine AS SELECT COALESCE(\
+               (SELECT EngineManufacturer FROM temp._cat_history ORDER BY SeasonID DESC LIMIT 1), \
+               (SELECT EngineManufacturer FROM main.Parts_TeamHistory WHERE TeamID = {TEAM} ORDER BY SeasonID DESC LIMIT 1), \
+               (SELECT EngineManufacturer FROM main.Parts_TeamHistory WHERE SeasonID = {year} GROUP BY EngineManufacturer ORDER BY count(*) DESC LIMIT 1)) AS e;\
+             DELETE FROM main.Parts_TeamHistory WHERE TeamID = {TEAM};\
+             INSERT INTO main.Parts_TeamHistory (SeasonID, TeamID, EngineManufacturer) SELECT {year}, {TEAM}, e FROM _cat_engine WHERE e IS NOT NULL;\
+             DROP TABLE _cat_engine"
+        ))
+        .map_err(sql)?;
+    }
+    if exists(conn, "main", "Board_SeasonObjectives")? {
+        conn.execute_batch(&format!(
+            "DELETE FROM main.Board_SeasonObjectives WHERE TeamID = {TEAM};\
+             INSERT INTO main.Board_SeasonObjectives (TeamID, SeasonID, TargetPos, State) \
+             SELECT {TEAM}, {year}, TargetPos, State FROM temp._cat_objective ORDER BY SeasonID DESC LIMIT 1"
+        ))
+        .map_err(sql)?;
+    }
+    if exists(conn, "main", "Board_Objectives")? {
+        conn.execute_batch(&format!(
+            "UPDATE main.Board_Objectives SET StartYear = StartYear - {yd}, TargetEndYear = TargetEndYear - {yd}, \
+             EndYear = EndYear - {yd} WHERE TeamID = {TEAM}"
+        ))
+        .map_err(sql)?;
+    }
+    conn.execute_batch("DROP TABLE IF EXISTS temp._cat_history; DROP TABLE IF EXISTS temp._cat_objective")
+        .map_err(sql)?;
+    Ok(notes)
+}
+
+fn car_numbers(conn: &Connection) -> Result<()> {
+    if !exists(conn, "main", "Staff_DriverData")?
+        || !columns(conn, "main", "Staff_DriverData")?
+            .iter()
+            .any(|(c, _)| c == "AssignedCarNumber")
+    {
+        return Ok(());
+    }
+    conn.execute_batch(&format!(
+        "UPDATE main.Staff_DriverData SET AssignedCarNumber = (\
+           SELECT c.PosInTeam FROM main.Staff_Contracts c WHERE c.StaffID = Staff_DriverData.StaffID AND c.ContractType = 0 \
+           AND c.PosInTeam IN (1, 2) AND (c.TeamID BETWEEN 1 AND 10 OR c.TeamID = {TEAM})) \
+         WHERE StaffID IN (SELECT c.StaffID FROM main.Staff_Contracts c WHERE c.ContractType = 0 AND c.PosInTeam IN (1, 2) \
+           AND (c.TeamID BETWEEN 1 AND 10 OR c.TeamID = {TEAM}))"
+    ))
+    .map_err(sql)
+}
+
+fn displaced(conn: &Connection, year: i64) -> Result<(usize, usize)> {
+    let held = format!(
+        "EXISTS (SELECT 1 FROM main.Staff_Contracts c WHERE c.TeamID = {TEAM} AND c.StaffID = o.StaffID AND c.ContractType = o.ContractType AND o.TeamID <> {TEAM})"
+    );
+    let lost = "o.StaffID NOT IN (SELECT StaffID FROM main.Staff_GameData)";
+    conn.execute_batch(&format!(
+        "CREATE TEMP TABLE _cat_gone AS SELECT o.* FROM main.Staff_Contracts o WHERE {held} OR {lost};\
+         DELETE FROM main.Staff_Contracts WHERE rowid IN (SELECT o.rowid FROM main.Staff_Contracts o WHERE {held} OR {lost})"
+    ))
+    .map_err(sql)?;
+    let taken = one(conn, &format!("SELECT count(*) FROM _cat_gone o WHERE {held}"))? as usize;
+    let seats: Vec<(i64, i64)> = conn
+        .prepare(
+            "SELECT t.TeamID, p.pos FROM main.Teams t CROSS JOIN (SELECT 1 AS pos UNION SELECT 2) p \
+             WHERE (t.TeamID BETWEEN 1 AND 10 OR t.TeamID = 32) AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts k \
+               JOIN main.Staff_GameData g ON g.StaffID = k.StaffID \
+               WHERE k.TeamID = t.TeamID AND k.PosInTeam = p.pos AND k.ContractType = 0 AND g.StaffType = 0) \
+             ORDER BY t.TeamID, p.pos",
+        )
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
+    let columns = "ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause";
+    for (team, pos) in &seats {
+        let free: Option<i64> = conn
+            .query_row(
+                &format!(
+                    "SELECT g.StaffID FROM main.Staff_GameData g \
+                     LEFT JOIN main.Races_DriverStandings p ON p.DriverID = g.StaffID AND p.SeasonID = {year} - 1 AND p.RaceFormula = 1 \
+                     WHERE g.StaffType = 0 AND g.Retired = 0 \
+                     AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts c WHERE c.StaffID = g.StaffID AND c.ContractType = 0) \
+                     AND g.StaffID IN (SELECT StaffID FROM main.Staff_DriverData WHERE HasSuperLicense = 1) \
+                     ORDER BY p.Position IS NULL, p.Position, g.StaffID LIMIT 1"
+                ),
+                [],
+                |r| r.get(0),
+            )
+            .ok();
+        let Some(free) = free else {
+            return Err(Error::Other(format!(
+                "no free driver is left for seat {pos} of team {team}, which a driver of your custom team left empty"
+            )));
+        };
+        let done = conn
+            .execute(
+                &format!(
+                    "INSERT INTO main.Staff_Contracts (StaffID, {columns}) SELECT {free}, {columns} FROM (\
+                       SELECT 0 AS rank, * FROM _cat_gone WHERE ContractType = 0 AND TeamID = {team} AND PosInTeam = {pos} \
+                       UNION ALL SELECT 1, * FROM main.Staff_Contracts WHERE ContractType = 0 AND TeamID = {team} AND PosInTeam IN (1, 2) AND PosInTeam <> {pos} \
+                       ORDER BY rank LIMIT 1)"
+                ),
+                [],
+            )
+            .map_err(sql)?;
+        if done == 0 {
+            let day = match exists(conn, "main", "Player_State")? {
+                true => "(SELECT Day FROM main.Player_State)",
+                false => "43831",
+            };
+            conn.execute(
+                &format!(
+                    "INSERT INTO main.Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason) \
+                     VALUES ({free}, 0, {team}, {pos}, {day}, {year} + 1)"
+                ),
+                [],
+            )
+            .map_err(sql)?;
+        }
+    }
+    conn.execute_batch("DROP TABLE _cat_gone").map_err(sql)?;
+    Ok((taken, seats.len()))
+}
+
+pub fn is_marked(conn: &Connection) -> Result<bool> {
+    if !exists(conn, "main", MARKER)? {
+        return Ok(false);
+    }
+    Ok(one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.{} WHERE Key = '{MARKER_KEY}' AND Value = '1'",
+            MARKER
+        ),
+    )? > 0)
+}
+
+pub fn mark(conn: &Connection) -> Result<()> {
+    conn.execute(
+        &format!("INSERT OR REPLACE INTO {MARKER} (Key, Value) VALUES (?1, '1')"),
+        [MARKER_KEY],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCHEMA: &str = "
+        CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY, TeamName TEXT NOT NULL, IsCustomTeam INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE Staff_GameData (StaffID INTEGER PRIMARY KEY, StaffType INTEGER NOT NULL DEFAULT 0, Retired INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY, HasSuperLicense INTEGER NOT NULL DEFAULT 1, AssignedCarNumber INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0, TeamID INTEGER NOT NULL, PosInTeam INTEGER NOT NULL,
+            StartDay INTEGER NOT NULL DEFAULT 45340, EndSeason INTEGER NOT NULL DEFAULT 2026, Salary INTEGER NOT NULL DEFAULT 100,
+            StartingBonus INTEGER NOT NULL DEFAULT 0, RaceBonus INTEGER NOT NULL DEFAULT 0, RaceBonusTargetPos INTEGER NOT NULL DEFAULT 1,
+            BreakoutClause REAL NOT NULL DEFAULT 0.5, AffiliateDualRoleClause INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (StaffID, ContractType, TeamID),
+            FOREIGN KEY (StaffID) REFERENCES Staff_GameData (StaffID), FOREIGN KEY (TeamID) REFERENCES Teams (TeamID));
+        CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, TeamID INTEGER NOT NULL REFERENCES Teams (TeamID));
+        CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER NOT NULL REFERENCES Parts_Designs (DesignID), PartStat INTEGER NOT NULL, Value REAL, PRIMARY KEY (DesignID, PartStat));
+        CREATE TABLE Parts_TeamHistory (SeasonID INTEGER NOT NULL, TeamID INTEGER NOT NULL, EngineManufacturer INTEGER NOT NULL, PRIMARY KEY (SeasonID, TeamID));
+        CREATE TABLE Board_SeasonObjectives (TeamID INTEGER NOT NULL, SeasonID INTEGER NOT NULL, TargetPos INTEGER NOT NULL, State INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (TeamID, SeasonID));
+        CREATE TABLE Board_Objectives (TeamID INTEGER NOT NULL, Type INTEGER NOT NULL, StartYear INTEGER NOT NULL, TargetEndYear INTEGER NOT NULL, State INTEGER NOT NULL DEFAULT 0, EndYear INTEGER);
+        CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER NOT NULL, Points INTEGER NOT NULL, Position INTEGER NOT NULL, RaceFormula INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (SeasonID, DriverID, RaceFormula));
+        CREATE TABLE Player (TeamID INTEGER, CustomTeamEnabled INTEGER);
+    ";
+
+    fn drivers(conn: &Connection, ids: &[i64]) {
+        for id in ids {
+            conn.execute_batch(&format!(
+                "INSERT INTO Staff_GameData (StaffID) VALUES ({id}); INSERT INTO Staff_DriverData (StaffID) VALUES ({id});"
+            ))
+            .unwrap();
+        }
+    }
+
+    fn seat(conn: &Connection, staff: i64, team: i64, pos: i64) {
+        conn.execute_batch(&format!(
+            "INSERT INTO Staff_Contracts (StaffID, TeamID, PosInTeam) VALUES ({staff}, {team}, {pos})"
+        ))
+        .unwrap();
+    }
+
+    fn file(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "swofty-custom-team-{tag}-{}-{}.db",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    fn stock(path: &Path) {
+        let c = Connection::open(path).unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(
+            "INSERT INTO Teams VALUES (1, 'Ferrari', 0), (2, 'McLaren', 0), (32, 'CustomTeam', 1);
+             INSERT INTO Parts_TeamHistory VALUES (2024, 1, 1), (2024, 32, 2);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_season_that_gives_team_32_to_another_team_is_made_neutral_without_touching_the_season_file() {
+        let (v, s) = (file("v"), file("s"));
+        stock(&v);
+        std::fs::copy(&v, &s).unwrap();
+        let c = Connection::open(&s).unwrap();
+        c.execute_batch(
+            "UPDATE Teams SET TeamName = 'Cadillac', IsCustomTeam = 0 WHERE TeamID = 32;
+             INSERT INTO Staff_GameData (StaffID) VALUES (8), (17);
+             INSERT INTO Staff_Contracts (StaffID, TeamID, PosInTeam) VALUES (8, 32, 1), (17, 32, 2);
+             INSERT INTO Parts_Designs VALUES (100, 32), (101, 1);
+             INSERT INTO Parts_Designs_StatValues VALUES (100, 0, 1.0), (101, 0, 2.0);
+             INSERT INTO Parts_TeamHistory VALUES (2026, 32, 1);",
+        )
+        .unwrap();
+        drop(c);
+        let before = std::fs::read(&s).unwrap();
+        let neutral = neutral_season(&s, &v).unwrap();
+        let n = Connection::open(&neutral).unwrap();
+        let count = |sql: &str| -> i64 { n.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            n.query_row("SELECT TeamName FROM Teams WHERE TeamID = 32", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "CustomTeam"
+        );
+        assert_eq!(count("SELECT IsCustomTeam FROM Teams WHERE TeamID = 32"), 1);
+        assert_eq!(count("SELECT count(*) FROM Staff_Contracts"), 0);
+        assert_eq!(count("SELECT count(*) FROM Parts_Designs WHERE TeamID = 32"), 0);
+        assert_eq!(
+            count("SELECT count(*) FROM Parts_Designs_StatValues WHERE DesignID = 100"),
+            0
+        );
+        assert_eq!(
+            count("SELECT count(*) FROM Parts_Designs_StatValues WHERE DesignID = 101"),
+            1
+        );
+        assert_eq!(count("SELECT count(*) FROM Parts_Designs WHERE TeamID = 1"), 1);
+        assert_eq!(
+            count("SELECT count(*) FROM Parts_TeamHistory WHERE TeamID = 32"),
+            1
+        );
+        assert_eq!(
+            count("SELECT EngineManufacturer FROM Parts_TeamHistory WHERE TeamID = 32"),
+            2
+        );
+        drop(n);
+        assert_eq!(std::fs::read(&s).unwrap(), before);
+        for p in [v, s, neutral] {
+            std::fs::remove_file(p).ok();
+        }
+    }
+
+    #[test]
+    fn a_season_that_paints_team_32_does_not_take_the_custom_teams_livery_tables() {
+        let (v, s) = (file("v3"), file("s3"));
+        stock(&v);
+        Connection::open(&v)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE Teams_Custom_Livery (LiveryType INTEGER PRIMARY KEY, DecalMaskIndex INTEGER)",
+            )
+            .unwrap();
+        std::fs::copy(&v, &s).unwrap();
+        Connection::open(&s)
+            .unwrap()
+            .execute_batch("INSERT INTO Teams_Custom_Livery VALUES (0, 0), (1, 0)")
+            .unwrap();
+        let neutral = neutral_season(&s, &v).unwrap();
+        let n = Connection::open(&neutral).unwrap();
+        assert_eq!(
+            n.query_row("SELECT count(*) FROM Teams_Custom_Livery", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        drop(n);
+        for p in [v, s, neutral] {
+            std::fs::remove_file(p).ok();
+        }
+    }
+
+    #[test]
+    fn a_season_without_the_custom_team_slot_changed_stays_the_same_for_the_other_teams() {
+        let (v, s) = (file("v2"), file("s2"));
+        stock(&v);
+        std::fs::copy(&v, &s).unwrap();
+        let c = Connection::open(&s).unwrap();
+        c.execute_batch("UPDATE Teams SET TeamName = 'Scuderia' WHERE TeamID = 1; INSERT INTO Parts_TeamHistory VALUES (2021, 1, 4)")
+            .unwrap();
+        drop(c);
+        let neutral = neutral_season(&s, &v).unwrap();
+        let (a, b) = (Connection::open(&s).unwrap(), Connection::open(&neutral).unwrap());
+        for q in [
+            "SELECT group_concat(TeamName) FROM (SELECT TeamName FROM Teams ORDER BY TeamID)",
+            "SELECT group_concat(SeasonID || '/' || TeamID) FROM (SELECT * FROM Parts_TeamHistory ORDER BY SeasonID, TeamID)",
+        ] {
+            assert_eq!(
+                a.query_row(q, [], |r| r.get::<_, String>(0)).unwrap(),
+                b.query_row(q, [], |r| r.get::<_, String>(0)).unwrap()
+            );
+        }
+        drop((a, b));
+        for p in [v, s, neutral] {
+            std::fs::remove_file(p).ok();
+        }
+    }
+
+    #[test]
+    fn only_a_player_on_team_32_with_the_custom_team_switch_is_a_custom_team_career() {
+        let c = Connection::open_in_memory().unwrap();
+        assert!(!is_custom(&c).unwrap());
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch("INSERT INTO Player VALUES (7, 0)").unwrap();
+        assert!(!is_custom(&c).unwrap());
+        c.execute_batch("UPDATE Player SET TeamID = 32").unwrap();
+        assert!(!is_custom(&c).unwrap());
+        c.execute_batch("UPDATE Player SET CustomTeamEnabled = 1")
+            .unwrap();
+        assert!(is_custom(&c).unwrap());
+        c.execute_batch("UPDATE Player SET TeamID = 7").unwrap();
+        assert!(!is_custom(&c).unwrap());
+    }
+
+    fn career() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(
+            "INSERT INTO Teams VALUES (1, 'Ferrari', 0), (2, 'McLaren', 0), (32, 'Mine', 1);
+             INSERT INTO Player VALUES (32, 1);",
+        )
+        .unwrap();
+        drivers(&c, &[10, 11, 12, 13, 20, 21, 22]);
+        c
+    }
+
+    fn q(c: &Connection, sql: &str) -> i64 {
+        c.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))
+            .unwrap()
+            .unwrap_or(-1)
+    }
+
+    #[test]
+    fn a_driver_the_season_put_on_another_team_stays_with_the_custom_team_and_the_vacated_seat_gets_a_free_driver()
+     {
+        let c = career();
+        seat(&c, 10, 32, 1);
+        seat(&c, 20, 32, 2);
+        seat(&c, 10, 1, 1);
+        seat(&c, 11, 1, 2);
+        seat(&c, 12, 2, 1);
+        seat(&c, 13, 2, 2);
+        c.execute_batch("INSERT INTO Races_DriverStandings VALUES (2020, 21, 5, 1, 1), (2020, 22, 3, 2, 1)")
+            .unwrap();
+        let notes = {
+            remember(&c).unwrap();
+            keep(&c, 2021, 364, 3)
+        }
+        .unwrap();
+        assert!(
+            notes
+                .iter()
+                .any(|n| n.contains("1 staff member") && notes.iter().any(|n| n.contains("1 race seat"))),
+            "{notes:?}"
+        );
+        assert_eq!(
+            q(&c, "SELECT count(*) FROM Staff_Contracts WHERE StaffID = 10"),
+            1
+        );
+        assert_eq!(q(&c, "SELECT TeamID FROM Staff_Contracts WHERE StaffID = 10"), 32);
+        assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts WHERE TeamID = 32"), 2);
+        assert_eq!(
+            q(
+                &c,
+                "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 1 AND PosInTeam = 1"
+            ),
+            21
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 1 AND PosInTeam = 2"
+            ),
+            11
+        );
+        assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts WHERE TeamID = 2"), 2);
+        for (staff, car) in [(10, 1), (20, 2), (21, 1), (11, 2)] {
+            assert_eq!(
+                q(
+                    &c,
+                    &format!("SELECT AssignedCarNumber FROM Staff_DriverData WHERE StaffID = {staff}")
+                ),
+                car
+            );
+        }
+    }
+
+    #[test]
+    fn a_custom_team_with_no_conflict_changes_no_other_contract_and_moves_its_own_dates_into_the_season() {
+        let c = career();
+        seat(&c, 20, 32, 1);
+        seat(&c, 21, 32, 2);
+        seat(&c, 10, 1, 1);
+        seat(&c, 11, 1, 2);
+        seat(&c, 12, 2, 1);
+        seat(&c, 13, 2, 2);
+        c.execute_batch("UPDATE Staff_Contracts SET StartDay = 45658, EndSeason = 2027 WHERE TeamID = 32")
+            .unwrap();
+        let notes = {
+            remember(&c).unwrap();
+            keep(&c, 2021, 1096, 3)
+        }
+        .unwrap();
+        assert!(
+            !notes
+                .iter()
+                .any(|n| n.contains("staff member") || n.contains("race seat"))
+        );
+        assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts WHERE TeamID = 1"), 2);
+        assert_eq!(
+            q(&c, "SELECT EndSeason FROM Staff_Contracts WHERE StaffID = 20"),
+            2024
+        );
+        assert_eq!(
+            q(&c, "SELECT StartDay FROM Staff_Contracts WHERE StaffID = 20"),
+            45658 - 1096
+        );
+    }
+
+    #[test]
+    fn the_engine_history_and_objectives_of_the_team_move_to_the_season_year() {
+        let c = career();
+        for (staff, team, pos) in [(10, 1, 1), (11, 1, 2), (12, 2, 1), (13, 2, 2)] {
+            seat(&c, staff, team, pos);
+        }
+        c.execute_batch(
+            "INSERT INTO Parts_TeamHistory VALUES (2022, 32, 2), (2023, 32, 2), (2024, 32, 3), (2021, 1, 4);
+             INSERT INTO Board_SeasonObjectives VALUES (32, 2024, 9, 0), (1, 2021, 2, 0);
+             INSERT INTO Board_Objectives VALUES (32, 1, 2024, 2028, 0, NULL), (1, 1, 2021, 2025, 0, NULL);",
+        )
+        .unwrap();
+        {
+            remember(&c).unwrap();
+            keep(&c, 2021, 1096, 3)
+        }
+        .unwrap();
+        assert_eq!(
+            q(&c, "SELECT count(*) FROM Parts_TeamHistory WHERE TeamID = 32"),
+            1
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE TeamID = 32 AND SeasonID = 2021"
+            ),
+            3
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE TeamID = 1 AND SeasonID = 2021"
+            ),
+            4
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT SeasonID FROM Board_SeasonObjectives WHERE TeamID = 32"
+            ),
+            2021
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT TargetPos FROM Board_SeasonObjectives WHERE TeamID = 32"
+            ),
+            9
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT count(*) FROM Board_SeasonObjectives WHERE TeamID = 1 AND SeasonID = 2021"
+            ),
+            1
+        );
+        assert_eq!(
+            q(&c, "SELECT StartYear FROM Board_Objectives WHERE TeamID = 32"),
+            2021
+        );
+        assert_eq!(
+            q(&c, "SELECT TargetEndYear FROM Board_Objectives WHERE TeamID = 32"),
+            2025
+        );
+        assert_eq!(
+            q(&c, "SELECT StartYear FROM Board_Objectives WHERE TeamID = 1"),
+            2021
+        );
+    }
+}

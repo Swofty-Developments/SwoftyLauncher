@@ -18,6 +18,16 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook ui_walk]
+off [ui] walk guard off (SWOFTY_UI_WALK_GUARD=%s)
+failed [ui] walk guard: the hook failed: %s
+armed [ui] walk guard armed: a UI tree walk that fills its stack stops walking that tree instead of ending the game
+
+[hook ai_behaviour_cell]
+off [ai] behaviour cell guard off (SWOFTY_AI_BEHAVIOUR_CELL_GUARD=%s)
+failed [ai] behaviour cell guard: the hook failed: %s
+armed [ai] behaviour cell guard armed: a car whose AI object has no cell record for its behaviour test block takes the block's zero path instead of faulting
+
 [hook ai_ers]
 off [ai] ers corner guard off (SWOFTY_AI_ERS_GUARD=%s)
 failed [ai] ers corner guard: the hook failed: %s
@@ -124,5 +134,11 @@ not_installed [tow] slipstream pass did not install (see the [core] lines)
 [season_track]
 off [season] missing track guard off (SWOFTY_SEASON_TRACK_GUARD=%s)
 unresolved [season] missing track guard off: needs site_Game_SeasonDocument_MissingTrack, which this build does not resolve
-armed [season] missing track guard armed: a championship event whose track this game does not have unpacks with an empty track record instead of faulting
+armed [season] missing track guard armed: a championship event whose track this game does not have unpacks with an empty track record and track byte 0 instead of faulting
 not_installed [season] missing track guard did not install (see the [core] lines)
+
+[camera_target_key]
+off [camera] target key guard off (SWOFTY_CAMERA_TARGET_KEY_GUARD=%s)
+unresolved [camera] target key guard off: needs site_Game_CameraTargetKeyReadA, site_Game_CameraTargetKeyReadB, site_Game_CameraTargetKeyReadC and site_Game_CameraTargetKeyReadD, which this build does not resolve
+armed [camera] target key guard armed: a camera target table entry with no key is read as having no entity instead of faulting after a session ends
+not_installed [camera] target key guard did not install (see the [core] lines)
