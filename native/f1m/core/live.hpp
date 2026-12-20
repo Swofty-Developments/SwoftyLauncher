@@ -261,6 +261,9 @@ private:
     std::set<int64_t> humans_, humans_applied_;
     TeamGuard team_guard_;
     bool list_built_ = false;
+    std::atomic<bool> prune_pending_{false};
+    int64_t last_prune_ms_ = 0;
+    void prune_ai_list();
 
     std::atomic<bool> state_on_{false};
     StateRows state_rows_;
