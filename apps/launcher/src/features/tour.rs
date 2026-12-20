@@ -42,7 +42,7 @@ pub(crate) struct Tour {
 pub(crate) const GAME_PICKER: Tour = Tour {
     id: "game-picker",
     target: "game-picker",
-    placement: Placement::Above,
+    placement: Placement::Below,
     text: || {
         (
             tr("Switch games here"),
