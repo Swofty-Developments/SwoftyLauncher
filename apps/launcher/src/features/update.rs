@@ -1094,7 +1094,7 @@ mod tests {
     #[test]
     fn no_notice_when_the_launcher_is_current() {
         let mut u = blocked();
-        u.launcher.tag = Some("v0.0.1".into());
+        u.launcher.tag = Some(format!("v{}", update::current_build()));
         assert!(u.blocked_notice().is_none());
     }
 
