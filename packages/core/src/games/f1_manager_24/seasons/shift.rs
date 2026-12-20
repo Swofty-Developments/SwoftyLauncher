@@ -1538,7 +1538,7 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
         return Ok(0);
     }
-    if one(conn, "SELECT count(*) FROM main.Teams WHERE TeamID = 32")? == 0 {
+    if one(conn, "SELECT count(*) FROM main.Teams WHERE TeamID = 32")? == 0 || custom_team::is_marked(conn)? {
         return Ok(0);
     }
     let before = conn.total_changes();

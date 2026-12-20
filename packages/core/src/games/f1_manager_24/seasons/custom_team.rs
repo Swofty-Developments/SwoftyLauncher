@@ -249,6 +249,19 @@ fn displaced(conn: &Connection, year: i64) -> Result<(usize, usize)> {
     Ok((taken, seats.len()))
 }
 
+pub fn is_marked(conn: &Connection) -> Result<bool> {
+    if !exists(conn, "main", MARKER)? {
+        return Ok(false);
+    }
+    Ok(one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.{} WHERE Key = '{MARKER_KEY}' AND Value = '1'",
+            MARKER
+        ),
+    )? > 0)
+}
+
 pub fn mark(conn: &Connection) -> Result<()> {
     conn.execute(
         &format!("INSERT OR REPLACE INTO {MARKER} (Key, Value) VALUES (?1, '1')"),
