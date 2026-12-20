@@ -1,9 +1,7 @@
 //! The Creators list, and the creators a search finds.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::catalog::publishers::Creator;
 use swofty_core::catalog::search::Query;
@@ -14,7 +12,7 @@ use crate::features::browser::*;
 use crate::shell::Shell;
 use crate::ui::format;
 use crate::ui::kit::{Btn, DisplayText};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 

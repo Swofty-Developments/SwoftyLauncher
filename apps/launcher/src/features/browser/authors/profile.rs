@@ -16,7 +16,7 @@ use super::{author_links, author_totals, joined, text_link};
 use crate::features::browser::*;
 use crate::shell::Shell;
 use crate::ui::kit::DisplayText;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 

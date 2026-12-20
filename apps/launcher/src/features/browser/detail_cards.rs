@@ -1,5 +1,4 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -13,7 +12,7 @@ use super::{day, since};
 use crate::shell::Shell;
 use crate::ui::format;
 use crate::ui::kit::{Btn, DisplayText};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, ProgressBar};
 
@@ -207,6 +206,7 @@ impl Shell {
         &self,
         a: &Addon,
         installed: bool,
+        p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<Callout> {
         let error = self.browser.failed.get(&a.id)?;
@@ -218,11 +218,9 @@ impl Shell {
         } else {
             tr("The install failed")
         };
-        let retry = Button::new("browser-detail-retry")
-            .outline()
-            .tap_sm()
+        let retry = Btn::new("browser-detail-retry", tr("Retry"), p)
+            .small()
             .icon(IconName::RotateCw)
-            .label(tr("Retry"))
             .on_click(cx.listener(move |this, _, _, cx| Browser::install(this, &target, cx)));
         Some(
             Callout::error(error.clone())

@@ -2,8 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{Disableable, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::catalog::Addon;
 use swofty_core::catalog::search::Query;
@@ -13,6 +12,7 @@ use super::tiles::{landing_rows, section_head};
 use super::*;
 use crate::services::library::Type;
 use crate::shell::Shell;
+use crate::ui::kit::Btn;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tile;
@@ -200,11 +200,8 @@ impl Shell {
                     "Nobody has published an addon for {game} yet. Addons for {game} that creators publish show here, and you can still install one from a file in the Library.",
                     game = game
                 ),
-                Button::new("browser-empty-retry")
-                    .outline()
-                    .tap_sm()
+                Btn::new("browser-empty-retry", tr("Check again"), p)
                     .icon(IconName::RefreshCw)
-                    .label(tr("Check again"))
                     .disabled(self.browser.feed.fetching)
                     .on_click(cx.listener(|this, _, _, cx| Browser::fetch_catalog(this, cx))),
             )
@@ -216,11 +213,8 @@ impl Shell {
                 } else {
                     tr("The registry couldn't be reached. Retry to check again.").to_owned()
                 },
-                Button::new("browser-empty-retry")
-                    .outline()
-                    .tap_sm()
+                Btn::new("browser-empty-retry", tr("Retry"), p)
                     .icon(IconName::RefreshCw)
-                    .label(tr("Retry"))
                     .disabled(self.browser.feed.fetching)
                     .on_click(cx.listener(|this, _, _, cx| Browser::fetch_catalog(this, cx))),
             )
@@ -231,11 +225,8 @@ impl Shell {
                     "Nothing matches this search and these filters. Check the spelling, or try author: or category:.",
                 )
                 .to_owned(),
-                Button::new("browser-empty-clear")
-                    .outline()
-                    .tap_sm()
+                Btn::new("browser-empty-clear", tr("Clear search and filters"), p)
                     .icon(IconName::X)
-                    .label(tr("Clear search and filters"))
                     .on_click(cx.listener(|this, _, _, cx| this.clear_filters(cx))),
             )
         };
@@ -296,11 +287,8 @@ impl Shell {
             )
             .child(
                 h_flex().pt(px(8.)).gap(px(8.)).child(
-                    Button::new("browser-shelf-empty-all")
-                        .outline()
-                        .tap_sm()
+                    Btn::new("browser-shelf-empty-all", tr("All addons"), p)
                         .icon(IconName::LayoutGrid)
-                        .label(tr("All addons"))
                         .on_click(cx.listener(|this, _, _, cx| this.shelve(None, cx))),
                 ),
             )

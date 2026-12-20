@@ -12,7 +12,7 @@ use crate::features::ads::Unit;
 use crate::shell::Shell;
 use crate::ui::format;
 use crate::ui::kit::{self, Btn, DisplayText, surface};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::{GAP, GUTTER};
 use crate::ui::{label, tag};
@@ -324,7 +324,7 @@ impl Shell {
             .gap(px(GAP))
             .child(self.browser_hero(listed, a, installed.as_ref(), &mono, p, cx))
             .children(self.browser_working(a, p))
-            .children(self.browser_failure(a, installed.is_some(), cx))
+            .children(self.browser_failure(a, installed.is_some(), p, cx))
             .children(self.browser_needs(listed, installed.is_some()))
             .child(columns);
         let page = v_flex()
