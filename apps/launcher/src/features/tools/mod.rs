@@ -17,6 +17,7 @@ use swofty_i18n::{tr, trf};
 
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, Notify};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
@@ -146,8 +147,12 @@ impl Shell {
                         .child(tr("No standalone Tools installed")),
                 );
             }
-            for tool in installed {
-                section = section.child(self.installed_tool(tool, p, cx));
+            for (i, tool) in installed.iter().enumerate() {
+                section = section.child(self.installed_tool(tool, p, cx).enter_nth(
+                    SharedString::from(format!("tool-installed-{}", tool.manifest.id)),
+                    i,
+                    Enter::Rise(6.),
+                ));
             }
         }
         if state.catalog_loading {
@@ -171,6 +176,7 @@ impl Shell {
                         .child(tr("No Tools available for this platform")),
                 );
             }
+            let mut shown = 0;
             for tool in catalog {
                 let current =
                     installed.and_then(|items| items.iter().find(|item| item.manifest.id == tool.id));
@@ -184,29 +190,38 @@ impl Shell {
                     tr("Install")
                 };
                 let listing = tool.clone();
-                section = section.child(tool_row(
-                    &tool.name,
-                    &tool.publisher,
-                    &tool.version.to_string(),
-                    &tool.description,
-                    p,
-                    Button::new(SharedString::from(format!("tool-get-{}", tool.id)))
-                        .outline()
-                        .label(label)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            let listing = listing.clone();
-                            this.change_tools(window, cx, move |tools| {
-                                tools.install_release(&listing).map(|item| {
-                                    trf!(
-                                        "Installed {name} {version}",
-                                        name = item.manifest.name,
-                                        version = item.manifest.version
-                                    )
-                                })
-                            });
-                        })),
-                ));
+                shown += 1;
+                let nth = shown - 1;
+                section = section.child(
+                    tool_row(
+                        &tool.name,
+                        &tool.publisher,
+                        &tool.version.to_string(),
+                        &tool.description,
+                        p,
+                        Button::new(SharedString::from(format!("tool-get-{}", tool.id)))
+                            .outline()
+                            .label(label)
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let listing = listing.clone();
+                                this.change_tools(window, cx, move |tools| {
+                                    tools.install_release(&listing).map(|item| {
+                                        trf!(
+                                            "Installed {name} {version}",
+                                            name = item.manifest.name,
+                                            version = item.manifest.version
+                                        )
+                                    })
+                                });
+                            })),
+                    )
+                    .enter_nth(
+                        SharedString::from(format!("tool-catalog-{}", tool.id)),
+                        nth,
+                        Enter::Rise(6.),
+                    ),
+                );
             }
         }
         section.into_any_element()

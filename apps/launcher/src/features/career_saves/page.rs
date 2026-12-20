@@ -11,6 +11,7 @@ use super::labels::{close_game_first, empty_save, steam_save_missing_text};
 use super::state::SavesView;
 use crate::shell::Shell;
 use crate::ui::kit::DisplayText;
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::{GAP, GUTTER};
@@ -18,6 +19,10 @@ use crate::ui::{Callout, EmptyState};
 
 fn notice(callout: Callout) -> Div {
     div().mx(px(GUTTER)).mt(px(GAP)).child(callout)
+}
+
+fn rise(el: Div, tag: &'static str) -> AnyElement {
+    el.enter(SharedString::from(format!("saves-note-{tag}")), Enter::Rise(6.))
 }
 
 impl Shell {
@@ -99,9 +104,9 @@ impl Shell {
             .size_full()
             .child(self.saves_head(title, subtitle, actions, p))
             .children(banner)
-            .children(empty)
-            .children(missing)
-            .children(warning)
+            .children(empty.map(|n| rise(n, "empty")))
+            .children(missing.map(|n| rise(n, "missing")))
+            .children(warning.map(|n| rise(n, "warning")))
             .child(
                 div()
                     .flex_1()
