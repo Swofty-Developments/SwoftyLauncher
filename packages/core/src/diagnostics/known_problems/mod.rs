@@ -9,6 +9,7 @@
 mod broken_addons;
 mod career;
 mod crash_record;
+mod dll_blocked;
 mod evidence;
 mod game_version;
 mod graphics;
@@ -55,6 +56,7 @@ use career::{
     third_car_line_crash, weekends_track_crash, weekends_track_record_bad_index,
 };
 use crash_record::{Fatal, fatal, loaded_modules, wine};
+pub use dll_blocked::dll_blocked;
 pub use evidence::Evidence;
 pub(crate) use evidence::read_perf;
 use evidence::{evidence, evidence_with};
@@ -174,6 +176,12 @@ pub fn overlay_hidden(session: &SessionRecord, game: Option<&Path>, store: &Stor
     hidden_overlay(&e, &painters)
 }
 
+/// Why `session` ran without a DLL Swofty placed, when its log says Windows blocked loading it.
+pub fn blocked(session: &SessionRecord, game: Option<&Path>, store: &Store) -> Option<Diagnosis> {
+    let addons = store.addons().unwrap_or_default();
+    dll_blocked(&evidence_with(session, game, store, &addons))
+}
+
 /// The cause of a crash, from the first rule that recognises it. A crash no
 /// rule recognises names the withdrawn addons that are on, or, on an F1 25
 /// older than [`LATEST_GAME_VERSION`], is put down to the old build. Any other
@@ -219,6 +227,7 @@ type Rule = fn(&Crash) -> Option<Diagnosis>;
 const RULES: &[Rule] = &[
     |c| low_disk(&c.evidence.loader).map(|(drive, free, need)| low_disk_space(&drive, free, need)),
     |c| (c.evidence.code == Some(APP_CONTROL)).then(app_control),
+    |c| dll_blocked(c.evidence),
     |c| quit_fault(c.evidence).then(|| stuck_weekend(c.evidence).unwrap_or_else(quit_fault_diagnosis)),
     hooks::crash_in_hook,
     startup::storage_startup,
