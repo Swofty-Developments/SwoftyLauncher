@@ -15,6 +15,7 @@ use crate::shell::{Page, Shell};
 use crate::ui::ProgressBar;
 use crate::ui::badge;
 use crate::ui::format;
+use crate::ui::kit::{Btn, DisplayText, muted};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
@@ -29,12 +30,8 @@ impl Shell {
     pub(crate) fn modpacks_page(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         self.debug_install_modpack(cx);
         let fetching = self.modpacks.fetching;
-        let actions = Button::new("modpacks-refresh")
-            .ghost()
-            .tap_sm()
+        let actions = Btn::new("modpacks-refresh", tr("Refresh"), p)
             .icon(IconName::RefreshCw)
-            .label(tr("Refresh"))
-            .loading(fetching)
             .disabled(fetching)
             .on_click(cx.listener(|this, _, _, cx| this.fetch_modpacks(cx)));
         let subtitle =
@@ -73,14 +70,23 @@ impl Shell {
         });
         v_flex()
             .size_full()
-            .child(self.header(Page::Modpacks.label(), subtitle, actions, p))
+            .child(
+                h_flex()
+                    .flex_shrink_0()
+                    .px(px(GUTTER))
+                    .pt(px(20.))
+                    .pb(px(16.))
+                    .gap(px(16.))
+                    .items_center()
+                    .child(div().flex_1().min_w_0().child(muted(subtitle, p)))
+                    .child(actions),
+            )
             .child(
                 v_flex()
                     .flex_1()
                     .min_h_0()
                     .scroll_y("modpacks-list")
                     .px(px(GUTTER))
-                    .pt(px(4.))
                     .pb(px(24.))
                     .gap(px(GAP))
                     .children(empty)
@@ -119,28 +125,23 @@ impl Shell {
         if let Some(when) = swofty_core::catalog::epoch(&m.updated_at) {
             facts.push(trf!("Updated {when}", when = format::ago_since(when as f64)));
         }
-        let button = self.modpack_button(m, &standing, pending, cx).w_full();
+        let button = self.modpack_button(m, &standing, pending, p, cx).full_width();
         let progress = (pending > 0).then(|| ProgressBar::new(have as f32 / total.max(1) as f32).height(3.));
         v_flex()
             .id(SharedString::from(format!("modpack-{}", m.id)))
             .w(px(width))
             .flex_none()
-            .p(px(16.))
+            .p(px(18.))
             .gap(px(14.))
             .rounded(px(12.))
-            .border_1()
-            .border_color(match standing {
-                Standing::Installed => p.success.opacity(0.45),
-                _ => p.border,
-            })
             .bg(p.surface)
-            .hover(move |s| s.border_color(p.accent))
+            .hover(move |s| s.bg(p.hover))
             .child(self.modpack_head(m, have, total, facts, p))
             .when(!m.summary.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(px(13.))
-                        .line_height(px(19.))
+                        .text_size(px(14.))
+                        .line_height(px(21.))
                         .text_color(p.text_muted)
                         .line_clamp(2)
                         .text_ellipsis()
@@ -178,13 +179,7 @@ impl Shell {
                 .flex_1()
                 .min_w_0()
                 .gap(px(3.))
-                .child(
-                    div()
-                        .text_size(px(16.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .truncate()
-                        .child(m.name.clone()),
-                )
+                .child(div().display(28.).truncate().child(m.name.clone()))
                 .when_some(status, |d, (text, color, icon)| {
                     d.child(
                         h_flex()
@@ -215,16 +210,18 @@ impl Shell {
                 .items_start()
                 .gap(px(8.))
                 .child(
-                    div()
-                        .pt(px(2.))
-                        .child(Icon::new(IconName::Check).size(px(13.)).text_color(p.accent)),
+                    div().pt(px(2.)).child(
+                        Icon::new(IconName::Check)
+                            .size(px(14.))
+                            .text_color(p.tab_discover),
+                    ),
                 )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.5))
-                        .line_height(px(18.))
+                        .text_size(px(14.))
+                        .line_height(px(20.))
                         .child(f.to_owned()),
                 )
         })))
@@ -342,29 +339,27 @@ impl Shell {
         m: &Modpack,
         standing: &Standing,
         pending: usize,
+        p: Palette,
         cx: &mut Context<Self>,
-    ) -> Button {
+    ) -> Btn {
         let target = m.id.clone();
         let ready = !self.browser.addons.is_empty() && !self.data_move_locked();
         let install = |label: String| {
             let target = target.clone();
-            Button::new(SharedString::from(format!("modpack-install-{}", m.id)))
-                .primary()
+            Btn::new(SharedString::from(format!("modpack-install-{}", m.id)), label, p)
+                .go()
                 .icon(IconName::Download)
-                .label(label)
                 .disabled(!ready)
                 .on_click(cx.listener(move |this, _, _, cx| this.install_modpack(&target, cx)))
         };
         if pending > 0 {
-            return Button::new(SharedString::from(format!("modpack-busy-{}", m.id)))
-                .outline()
-                .loading(true)
-                .disabled(true)
-                .label(trn(
-                    pending,
-                    "Downloading {count} addon",
-                    "Downloading {count} addons",
-                ));
+            return Btn::new(
+                SharedString::from(format!("modpack-busy-{}", m.id)),
+                trn(pending, "Downloading {count} addon", "Downloading {count} addons"),
+                p,
+            )
+            .icon(IconName::LoaderCircle)
+            .disabled(true);
         }
         match standing {
             Standing::NotInstalled => install(tr("Install").to_owned()),
@@ -376,16 +371,18 @@ impl Shell {
             )),
             Standing::Installed => {
                 let key = Key::Pack(m.id.clone());
-                Button::new(SharedString::from(format!("modpack-open-{}", m.id)))
-                    .outline()
-                    .icon(IconName::FolderOpen)
-                    .label(tr("Open in Library"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if this.library.folders.is_collapsed(&key) {
-                            this.toggle_folder(&key, window, cx);
-                        }
-                        this.open_page(Page::Addons, cx);
-                    }))
+                Btn::new(
+                    SharedString::from(format!("modpack-open-{}", m.id)),
+                    tr("Open in Library"),
+                    p,
+                )
+                .icon(IconName::FolderOpen)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.library.folders.is_collapsed(&key) {
+                        this.toggle_folder(&key, window, cx);
+                    }
+                    this.open_page(Page::Addons, cx);
+                }))
             }
         }
     }

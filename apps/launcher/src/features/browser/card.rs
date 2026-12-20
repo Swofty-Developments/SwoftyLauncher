@@ -9,11 +9,12 @@ use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
 use super::sidebar::{shelf_glyph, shelf_tint};
+use super::tiles::box_head;
 use super::*;
 use crate::shell::Shell;
 use crate::ui::ProgressBar;
 use crate::ui::format;
-use crate::ui::kit::DisplayText;
+use crate::ui::kit::{DisplayText, surface};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::{badge, tag};
@@ -170,8 +171,8 @@ impl Shell {
         h_flex()
             .id(SharedString::from(id))
             .h(px(if big { 40. } else { 32. }))
-            .px(px(if big { 14. } else { 10. }))
-            .gap(px(6.))
+            .px(px(if big { 14. } else { 8. }))
+            .gap(px(5.))
             .flex_shrink_0()
             .items_center()
             .rounded(px(8.))
@@ -185,7 +186,7 @@ impl Shell {
             } else {
                 p.text
             })
-            .child(Icon::new(IconName::Star).size(px(15.)).text_color(if on {
+            .child(Icon::new(IconName::Star).size(px(14.)).text_color(if on {
                 p.warning
             } else {
                 p.text_placeholder
@@ -378,9 +379,9 @@ impl Shell {
             .on_click(cx.listener(move |this, _, window, cx| this.open_details(&id, window, cx)))
             .child(
                 h_flex()
-                    .gap(px(13.))
+                    .gap(px(11.))
                     .items_start()
-                    .child(self.catalog_icon(a, 52., p))
+                    .child(self.catalog_icon(a, 48., p))
                     .child(
                         v_flex()
                             .flex_1()
@@ -399,7 +400,7 @@ impl Shell {
                                 h_flex()
                                     .gap(px(5.))
                                     .min_w_0()
-                                    .child(div().min_w_0().overflow_hidden().child(author))
+                                    .child(author)
                                     .children(version.map(|v| {
                                         div()
                                             .flex_shrink_0()
@@ -487,42 +488,45 @@ impl Shell {
                     .child(
                         div()
                             .w_full()
-                            .h(px((54. * *n as f32 / max as f32).max(2.)))
-                            .rounded_t(px(2.))
-                            .bg(if *n == 0 { p.border } else { p.accent.opacity(0.75) }),
+                            .h(px((130. * *n as f32 / max as f32).max(3.)))
+                            .rounded_t(px(3.))
+                            .bg(if *n == 0 {
+                                p.border
+                            } else {
+                                p.tab_discover.opacity(0.8)
+                            }),
                     )
                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                     .into_any_element()
             })
             .collect();
         Some(
-            v_flex()
-                .p(px(16.))
-                .gap(px(10.))
-                .rounded(px(10.))
-                .border_1()
-                .border_color(p.border)
-                .bg(p.surface)
+            surface(p)
+                .px(px(24.))
+                .py(px(22.))
+                .child(box_head(
+                    tr("Downloads, last 30 days"),
+                    Some(
+                        div()
+                            .text_size(px(13.5))
+                            .text_color(p.text_placeholder)
+                            .child(trn(total as usize, "{count} download", "{count} downloads"))
+                            .into_any_element(),
+                    ),
+                ))
                 .child(
                     h_flex()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(tr("Downloads, last 30 days")),
-                        )
-                        .child(div().text_size(px(12.)).text_color(p.text_placeholder).child(trn(
-                            total as usize,
-                            "{count} download",
-                            "{count} downloads",
-                        ))),
+                        .mt(px(16.))
+                        .h(px(130.))
+                        .gap(px(3.))
+                        .items_end()
+                        .children(bars),
                 )
-                .child(h_flex().h(px(56.)).gap(px(2.)).items_end().children(bars))
                 .child(
                     h_flex()
+                        .mt(px(8.))
                         .justify_between()
-                        .text_size(px(11.))
+                        .text_size(px(13.))
                         .text_color(p.text_placeholder)
                         .child(trend.days.first().map(|d| day(d)).unwrap_or_default())
                         .child(trend.days.last().map(|d| day(d)).unwrap_or_default()),

@@ -190,6 +190,22 @@ impl Shell {
     }
 }
 
+/// The heading of a box on a page: a display title and, at its end, a link or a note.
+pub(in crate::features::browser) fn box_head(title: impl Into<SharedString>, end: Option<AnyElement>) -> Div {
+    h_flex()
+        .gap(px(12.))
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .display_bold(28.)
+                .child(title.into()),
+        )
+        .children(end)
+}
+
 /// A landing section's heading: a display title, a small note beside it and the paging arrows at its end.
 pub(super) fn section_head(title: &'static str, note: Option<String>, p: Palette) -> Div {
     h_flex()
