@@ -401,6 +401,11 @@
 [tyres] qualifying tyre hooks: set usable %s, session tag check %s, set choice %s
 [tyres] %s%s
 
+[log session/compound_notice_guard.cpp]
+[hud] tyre notice: the viewed car's tyre list has no entry for its compound; the tyre and compound notice is skipped for it
+[hud] tyre notice guard off: needs %s, which this build does not resolve
+[hud] tyre notice guard off: %s is not followed by the builder's epilogue
+
 [log session/results_points_guard.cpp]
 [session] results points: the results table has no points record for this session (nothing was scored in it, as with a sprint set to no points); its rows show no points instead of faulting
 [session] results points guard off: needs %s, which this build does not resolve

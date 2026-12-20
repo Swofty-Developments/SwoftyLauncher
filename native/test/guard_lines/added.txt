@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook compound_notice]
+off [hud] tyre notice guard off (SWOFTY_COMPOUND_NOTICE_GUARD=%s)
+failed [hud] tyre notice guard: the hook failed: %s
+armed [hud] tyre notice guard armed: a tyre and compound notice whose tyre list has no entry for the car's compound is skipped instead of faulting
+
 [hook results_points]
 off [session] results points guard off (SWOFTY_RESULTS_POINTS_GUARD=%s)
 failed [session] results points guard: the hook failed: %s
