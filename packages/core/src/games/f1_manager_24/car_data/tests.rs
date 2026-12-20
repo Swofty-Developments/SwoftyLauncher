@@ -445,6 +445,67 @@ fn a_missing_stock_asset_refuses_the_season_and_names_it() {
 }
 
 #[test]
+fn ten_teams_that_are_not_the_2024_teams_make_a_season() {
+    let stock = [
+        "Ferrari",
+        "McLaren",
+        "RedBull",
+        "Mercedes",
+        "Alpine",
+        "Williams",
+        "Haas",
+        "RacingBulls",
+        "Sauber",
+        "AstonMartin",
+    ];
+    let season = [
+        "Ferrari",
+        "McLaren",
+        "RedBull",
+        "BMWSauber",
+        "Renault",
+        "Williams",
+        "Toyota",
+        "ToroRosso",
+        "Honda",
+        "SuperAguri",
+    ];
+    let t = Table {
+        year: 2008,
+        shared: false,
+        hidden: vec!["NoseCone_A".into(), "WingRear_A".into()],
+        teams: stock
+            .iter()
+            .zip(season)
+            .map(|(s, t)| Team {
+                stock: (*s).into(),
+                team: t.into(),
+            })
+            .collect(),
+    };
+    let game = Game24::with(&t);
+    let set = make(&t, &game).unwrap();
+    assert_eq!(set.len(), t.package_count());
+    assert_eq!(set.len(), 7 + 10 * 2);
+    assert!(set.iter().any(|p| {
+        p.path
+            .ends_with("Seasons/2008/Cars/SuperAguri/Parts/DA_SuperAguri2008_NoseCone_A.uasset")
+    }));
+}
+
+#[test]
+fn two_teams_on_one_stock_folder_or_one_season_folder_are_refused() {
+    let mut t = table();
+    t.teams[1].stock = "Ferrari".into();
+    let why = make(&t, &Game24::with(&table())).unwrap_err().join("; ");
+    assert!(why.contains("stock team Ferrari is on two"), "{why}");
+    let mut t = table();
+    t.teams[1].team = "Ferrari".into();
+    let why = make(&t, &Game24::with(&table())).unwrap_err().join("; ");
+    assert!(why.contains("team Ferrari is on two"), "{why}");
+}
+
+#[test]
 fn a_changed_stock_name_table_refuses_the_season() {
     let t = table();
     let mut game = Game24::with(&t);

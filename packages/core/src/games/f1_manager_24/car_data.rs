@@ -167,6 +167,18 @@ impl Table {
             .fold(names.to_vec(), |names, team| self.map_names(team, &names))
     }
 
+    fn distinct(&self, problems: &mut Vec<String>) {
+        for (i, t) in self.teams.iter().enumerate() {
+            let before = &self.teams[..i];
+            if before.iter().any(|o| o.stock == t.stock) {
+                problems.push(format!("the stock team {} is on two teams of the table", t.stock));
+            }
+            if before.iter().any(|o| o.team == t.team) {
+                problems.push(format!("the team {} is on two teams of the table", t.team));
+            }
+        }
+    }
+
     fn stock_part(&self, team: &Team, part: &str) -> String {
         format!(
             "Cars/TeamCars/TeamCars2024/{0}/DataAssets/DA_{0}2024_{part}",
@@ -285,6 +297,7 @@ fn checked_package<'a>(
 /// package count that isn't the table's.
 pub fn make(table: &Table, stock: &dyn Stock) -> Result<Vec<Package>, Vec<String>> {
     let mut problems = Vec::new();
+    table.distinct(&mut problems);
     let mut read = |rel: &str| -> Option<(Vec<u8>, StoreEntry)> {
         match (stock.package(rel), stock.store_entry(rel)) {
             (Ok(bytes), Ok(entry)) => Some((bytes, entry)),

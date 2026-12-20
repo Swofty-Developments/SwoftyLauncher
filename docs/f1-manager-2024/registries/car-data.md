@@ -18,7 +18,7 @@ A `car.data` record lets a season addon use the game's car data assets without s
         "hidden": ["NoseCone_A", "WingRear_A", "l_SuspensionFront_A", "r_SuspensionFront_A", "l_SuspensionRear_A", "r_SuspensionRear_A"],
         "teams": [
           { "stock": "Ferrari", "team": "Ferrari" },
-          { "stock": "AlphaTauri", "team": "RacingBulls" }
+          { "stock": "RacingBulls", "team": "AlphaTauri" }
         ]
       }
     }
