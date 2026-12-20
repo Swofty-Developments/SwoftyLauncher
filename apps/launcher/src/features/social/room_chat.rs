@@ -1237,8 +1237,8 @@ impl Shell {
             .collect();
         let list = div()
             .id("dock-room-lines")
-            .flex_1()
             .min_h(px(110.))
+            .max_h(self.social.dock.list_max)
             .overflow_y_scroll()
             .track_scroll(&chat.scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
@@ -1323,7 +1323,7 @@ impl Shell {
                 )
             }
         };
-        v_flex().flex_1().min_h_0().child(list).child(composer)
+        v_flex().child(list).child(composer)
     }
 
     fn dock_room_line(

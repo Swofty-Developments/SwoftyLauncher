@@ -37,6 +37,7 @@ pub(crate) struct Dock {
     pub(crate) open: Option<bool>,
     pub(crate) coop: bool,
     pub(crate) tab: ChatTab,
+    pub(crate) list_max: Pixels,
 }
 
 struct Lobby {
@@ -108,7 +109,7 @@ impl Shell {
                 }
             }
             _ => {
-                let info = self.rooms.room_state().and_then(|s| s.room.as_ref())?;
+                let info = self.rooms.shown_room()?;
                 Lobby {
                     code,
                     name: info.name.clone(),
@@ -136,6 +137,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.social.dock.list_max = window.viewport_size().height * 0.34;
         if self.signed_in() {
             self.room_chat_prepare(window, cx);
         }
@@ -914,8 +916,6 @@ impl Shell {
         Some(
             v_flex()
                 .flex_none()
-                .max_h(relative(0.5))
-                .min_h_0()
                 .border_t_1()
                 .border_color(p.border_variant)
                 .bg(p.surface)
@@ -1003,11 +1003,7 @@ impl Shell {
                         )
                     }),
             );
-        v_flex()
-            .flex_1()
-            .min_h_0()
-            .child(head)
-            .child(self.room_chat_dock(p, cx))
+        v_flex().child(head).child(self.room_chat_dock(p, cx))
     }
 
     fn dock_conversation(
@@ -1084,8 +1080,6 @@ impl Shell {
             .unwrap_or_default();
         let me = self.social.data.me_id().unwrap_or_default().to_owned();
         v_flex()
-            .flex_1()
-            .min_h_0()
             .child(head)
             .child(self.dock_messages(&user.id, &conversation, &me, p, cx))
             .child(self.dock_composer(&user.id, p, cx))
@@ -1193,8 +1187,8 @@ impl Shell {
         let id = friend.to_owned();
         div()
             .id("dock-dm-scroll")
-            .flex_1()
             .min_h(px(110.))
+            .max_h(self.social.dock.list_max)
             .overflow_y_scroll()
             .track_scroll(&self.social.ui.messages)
             .child(
