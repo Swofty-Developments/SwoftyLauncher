@@ -1,6 +1,6 @@
 use super::SPLIT_AT;
 use super::model::{Tab, back_offset, row_of};
-use super::panel_fit::{TWO_COLUMNS, overflows, panel_width};
+use super::panel_fit::overflows;
 use super::row::experimental_labels;
 use crate::features::browser::Browser;
 use crate::services::library::{AddonItem, Changes, Source};
@@ -51,7 +51,7 @@ impl Shell {
     ) -> AnyElement {
         let width = match inline {
             true => self.layout.content_width - 40.,
-            false => panel_width(self.layout.content_width),
+            false => self.workspace_width(),
         };
         let settings = match self.games.side() {
             Some(_) => self.side_settings_count(id) > 0,
@@ -61,12 +61,12 @@ impl Shell {
                 .iter()
                 .any(|a| a.manifest.id == id && !a.manifest.options.is_empty()),
         };
-        let body = self.panel_body(id, settings, width - 36., p, cx);
+        let body = self.panel_body(id, settings, width - 56., p, cx);
         let Some(m) = self.lib().addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
         };
-        let chips = self.detail_chips(m, p);
-        let views = settings.then(|| h_flex().child(self.panel_views(m, p, cx)));
+        let chips = self.detail_chips(m, true, true, p);
+        let views = Some(h_flex().child(self.panel_views(m, p, cx)));
         let tab = self.addons.tab;
         let key = SharedString::from(format!("detail-{id}-{settings}-{tab:?}"));
         if inline {
@@ -91,35 +91,32 @@ impl Shell {
                 .border_color(p.border_variant)
                 .into_any_element();
         }
-        let hero = self.detail_hero(m, p, cx);
+        let wide = width >= 600.;
+        let head = self
+            .workspace_head(m, wide, p, cx)
+            .child(self.workspace_tabs(m, p, cx));
+        let foot = self.workspace_foot(m, p, cx);
+        let pad = if wide { 28. } else { 20. };
         v_flex()
             .w(px(width))
             .flex_shrink_0()
             .h_full()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
+            .rounded(px(12.))
             .bg(p.surface)
             .overflow_hidden()
+            .child(head)
             .child(
-                v_flex()
-                    .flex_shrink_0()
-                    .px(px(18.))
-                    .pt(px(16.))
-                    .pb(px(14.))
-                    .gap(px(12.))
-                    .border_b_1()
-                    .border_color(p.border_variant)
-                    .child(hero)
-                    .child(chips)
-                    .children(views),
+                div().flex_1().min_h_0().child(
+                    v_flex()
+                        .child(body)
+                        .size_full()
+                        .px(px(pad))
+                        .pt(px(26.))
+                        .pb(px(32.))
+                        .scroll_y(key),
+                ),
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .child(v_flex().child(body).size_full().p(px(18.)).scroll_y(key)),
-            )
+            .child(foot)
             .into_any_element()
     }
 
@@ -133,12 +130,12 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let side = self.games.side().is_some();
-        let main = match (settings, self.addons.tab) {
-            (true, Tab::Settings) => self.settings_view(id, width, p, cx),
-            (true, Tab::Changelog) => self.detail_changelog(id, p, cx),
-            (true, Tab::Conflicts) if side => self.side_conflicts_block(id, p, cx),
-            (true, Tab::Conflicts) => self.conflicts_block(id, p, cx).into_any_element(),
-            (false, _) => self.about_view(id, p, cx),
+        let main = match self.effective_tab(settings) {
+            Tab::Settings => self.settings_view(id, width, p, cx),
+            Tab::About => self.about_view(id, p, cx),
+            Tab::Changelog => self.detail_changelog(id, p, cx),
+            Tab::Conflicts if side => self.side_conflicts_block(id, p, cx),
+            Tab::Conflicts => self.conflicts_block(id, p, cx).into_any_element(),
         };
         let Some(m) = self.lib().addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
@@ -146,8 +143,8 @@ impl Shell {
         v_flex()
             .gap(px(18.))
             .children(self.withdrawn_callout(m, cx))
-            .children(self.update_callout(m, settings, cx))
-            .children(self.conflicts_callout(m, settings, cx))
+            .children(self.update_callout(m, true, cx))
+            .children(self.conflicts_callout(m, true, cx))
             .children(self.problem_list(id, p, cx))
             .children(self.side_core_problems(id))
             .child(main)
@@ -163,9 +160,7 @@ impl Shell {
         };
         let options = match self.games.side() {
             Some(_) => self.side_addon_settings(id, p, cx),
-            None => self
-                .options_panel(&m.manifest, width >= TWO_COLUMNS, p, cx)
-                .into_any_element(),
+            None => self.options_panel(&m.manifest, width, p, cx).into_any_element(),
         };
         v_flex()
             .gap(px(18.))
@@ -179,27 +174,17 @@ impl Shell {
     /// changelog and conflicts, then Details.
     fn about_view(&mut self, id: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let changes = self.changes_of(id);
-        let changelog = self.registry_changelog(id, p, cx);
         let details = self.detail_details(id, false, p, cx);
         let Some(m) = self.lib().addons.iter().find(|a| a.manifest.id == id) else {
             return div().into_any_element();
         };
         let side = self.games.side().is_some();
-        let checked = self.addons.conflicts.report.is_some()
-            || self.pairs_of(id).next().is_some()
-            || self.addons.status.contains_key(id);
         v_flex()
             .gap(px(22.))
+            .child(self.detail_chips(m, true, false, p))
             .children(self.description(m, None, p, cx))
             .when(!side, |d| d.child(detail_what(m, &changes, p)))
             .children(self.registry_section(id, p, cx))
-            .children(changelog)
-            .when(side && self.side_conflicts(id) > 0, |d| {
-                d.child(self.side_conflicts_block(id, p, cx))
-            })
-            .when(!side && checked && !self.vanilla(), |d| {
-                d.child(self.conflicts_block(id, p, cx))
-            })
             .child(details)
             .into_any_element()
     }
@@ -308,7 +293,7 @@ impl Shell {
         let id = m.manifest.id.clone();
         let update = self.catalog_update(&id).filter(|_| self.browser.has(&id))?;
         let working = self.browser.installing(&id);
-        let changelog = (settings && self.addons.tab != Tab::Changelog).then(|| {
+        let changelog = (self.addons.tab != Tab::Changelog).then(|| {
             Button::new("detail-update-changes")
                 .ghost()
                 .tap_sm()
@@ -344,7 +329,7 @@ impl Shell {
     /// The addon's conflicts with other addons that are on, at the top of the panel, with Show for an
     /// addon whose conflicts are a view of their own.
     fn conflicts_callout(&self, m: &AddonItem, settings: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if settings && self.addons.tab == Tab::Conflicts {
+        if self.addons.tab == Tab::Conflicts {
             return None;
         }
         let pairs = self.live_pairs(m);

@@ -50,7 +50,8 @@ impl Shell {
             .relative()
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
+            .child(self.list_heading(p, cx))
             .child(body)
             .children(bulk.map(|bar| {
                 bar.absolute()
@@ -305,9 +306,6 @@ impl Shell {
             .min_h_0()
             .flex()
             .flex_col()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(p.border)
             .overflow_hidden()
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
                 let held = e.modifiers.secondary(cx);
@@ -405,7 +403,7 @@ impl Shell {
     ) -> AnyElement {
         let this = self;
         match this.addons.list_items.get(i).cloned() {
-            Some(AddonListItem::Heading) => this.list_heading(p, cx),
+            Some(AddonListItem::Heading) => div().h(px(0.)).into_any_element(),
             Some(AddonListItem::Folder {
                 key,
                 count,
