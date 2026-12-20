@@ -401,6 +401,10 @@
 [tyres] qualifying tyre hooks: set usable %s, session tag check %s, set choice %s
 [tyres] %s%s
 
+[log session/results_points_guard.cpp]
+[session] results points: the results table has no points record for this session (nothing was scored in it, as with a sprint set to no points); its rows show no points instead of faulting
+[session] results points guard off: needs %s, which this build does not resolve
+
 [log session/race_end_probe.cpp]
 [race-end] vehicle %u is given status %u (reason %u) from status %u, time %.3f s, progress %.2f, called from %s
 [race-end] the sort at the flag, %zu car(s) noted (status 3 = finished; finish flag = took the chequered flag; total = race time plus penalty when the sort counts it):
