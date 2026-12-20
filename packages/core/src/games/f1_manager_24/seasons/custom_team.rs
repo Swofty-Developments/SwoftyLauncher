@@ -18,6 +18,12 @@ use crate::{Error, Result, io_err};
 pub const TEAM: i64 = 32;
 pub const MARKER_KEY: &str = "custom_team";
 
+const LOOKS: [&str; 3] = [
+    "Teams_Custom_Livery",
+    "Teams_Custom_LiveryDecals",
+    "Teams_Custom_LogoElements",
+];
+
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 pub fn is_custom(conn: &Connection) -> Result<bool> {
@@ -80,6 +86,20 @@ fn neutralise(copy: &Path, volta: &Path) -> Result<()> {
             continue;
         }
         let ours = columns(&conn, "main", &t)?;
+        if LOOKS.contains(&t.as_str()) {
+            if columns(&conn, "v", &t)?
+                .iter()
+                .map(|c| &c.0)
+                .eq(ours.iter().map(|c| &c.0))
+            {
+                let q = quote(&t);
+                conn.execute_batch(&format!(
+                    "DELETE FROM main.{q}; INSERT INTO main.{q} SELECT * FROM v.{q}"
+                ))
+                .map_err(sql)?;
+            }
+            continue;
+        }
         let Some(team) = ours.iter().find(|c| c.0.eq_ignore_ascii_case("TeamID")) else {
             continue;
         };
@@ -395,6 +415,35 @@ mod tests {
         );
         drop(n);
         assert_eq!(std::fs::read(&s).unwrap(), before);
+        for p in [v, s, neutral] {
+            std::fs::remove_file(p).ok();
+        }
+    }
+
+    #[test]
+    fn a_season_that_paints_team_32_does_not_take_the_custom_teams_livery_tables() {
+        let (v, s) = (file("v3"), file("s3"));
+        stock(&v);
+        Connection::open(&v)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE Teams_Custom_Livery (LiveryType INTEGER PRIMARY KEY, DecalMaskIndex INTEGER)",
+            )
+            .unwrap();
+        std::fs::copy(&v, &s).unwrap();
+        Connection::open(&s)
+            .unwrap()
+            .execute_batch("INSERT INTO Teams_Custom_Livery VALUES (0, 0), (1, 0)")
+            .unwrap();
+        let neutral = neutral_season(&s, &v).unwrap();
+        let n = Connection::open(&neutral).unwrap();
+        assert_eq!(
+            n.query_row("SELECT count(*) FROM Teams_Custom_Livery", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        drop(n);
         for p in [v, s, neutral] {
             std::fs::remove_file(p).ok();
         }
