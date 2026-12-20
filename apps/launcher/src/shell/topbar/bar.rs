@@ -1,5 +1,5 @@
-//! The top bar: where you are on the left, what you play on the right. The logo, the sections, then the game and
-//! Play, Settings, the bell and the account.
+//! The top bar: where you are on the left, what you play on the right. The logo, the sections, then the bell, the
+//! game and Play, Send logs, Settings and the account.
 
 use crate::ui::kit::DisplayText;
 use crate::ui::scale::{fixed, px};
@@ -113,7 +113,7 @@ impl Shell {
             .bg(if settings_open { p.selected } else { p.hover })
             .text_color(p.text)
             .hover(move |s| s.bg(p.border))
-            .when(action_focus(0), |d| d.border_1().border_color(p.accent))
+            .when(action_focus(1), |d| d.border_1().border_color(p.accent))
             .child(Icon::new(IconName::Settings).size(px(17.)))
             .when(step.settings_label(), |d| d.child(tr("Settings")))
             .when(!step.settings_label(), |d| {
@@ -155,10 +155,10 @@ impl Shell {
             .h_full()
             .items_center()
             .gap(px(fit::GAP))
+            .child(self.bell(notices, action_focus(0), p, cx))
             .child(self.launch_control(step.game_name(), p, cx))
             .child(send_logs)
             .child(settings)
-            .child(self.bell(notices, action_focus(1), p, cx))
             .child(self.account_block(step, status, action_focus(2), p, cx));
         let bar = h_flex()
             .id("top-bar")

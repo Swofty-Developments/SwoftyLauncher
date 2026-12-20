@@ -145,7 +145,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; ACTIONS] = [Action::Settings, Action::Notifications, Action::Account];
+    pub const ALL: [Action; ACTIONS] = [Action::Notifications, Action::Settings, Action::Account];
 }
 
 impl Page {
@@ -505,7 +505,7 @@ mod tests {
             c.apply(Key::Right, TOP, 0);
         }
         assert_eq!(c.col, Tab::ALL.len());
-        assert_eq!(Action::ALL[c.col - Tab::ALL.len()], Action::Settings);
+        assert_eq!(Action::ALL[c.col - Tab::ALL.len()], Action::Notifications);
     }
 
     #[test]
