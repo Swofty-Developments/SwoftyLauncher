@@ -17,7 +17,7 @@ use crate::ui::tokens::space::{GAP, GUTTER};
 
 const SIDE_W: f32 = 372.;
 const DONATE_W: f32 = 312.;
-const SPLIT_BELOW: f32 = 1180.;
+const SPLIT_BELOW: f32 = 1400.;
 
 fn perk_row(icon: IconName, text: &'static str, accent: Hsla, color: Hsla) -> Div {
     h_flex()
@@ -399,13 +399,13 @@ impl Shell {
                     .items_center()
                     .rounded(px(10.))
                     .bg(p.background)
-                    .child(div().display(60.).text_color(yellow).mr(px(6.)).child("$"))
+                    .child(div().display(40.).text_color(yellow).mr(px(8.)).child("$"))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .display(60.)
-                            .child(Input::new(&amount).appearance(false).text_size(px(52.))),
+                            .child(Input::new(&amount).appearance(false).text_size(px(26.))),
                     ),
             )
             .child(
