@@ -55,6 +55,13 @@ impl Shell {
             .is_some_and(|items| items.as_ref().is_ok_and(|tools| !tools.is_empty()))
     }
 
+    pub(crate) fn installed_tools(&self) -> &[Tool] {
+        match &self.tools.installed {
+            Some(Ok(items)) => items,
+            _ => &[],
+        }
+    }
+
     pub(crate) fn enter_tools(&mut self, cx: &mut Context<Self>) {
         if !self.tools.busy {
             self.set_tool_inventory(Tools::new(&self.store.root).list().map_err(|e| e.to_string()));
@@ -385,7 +392,13 @@ impl Shell {
         cx.notify();
     }
 
-    fn open_tool(&mut self, id: &str, access: Permissions, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_tool(
+        &mut self,
+        id: &str,
+        access: Permissions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(cli) = crate::services::game::cli_path(&self.store) else {
             window.notify(Notification::error(tr("Swofty command not found")), cx);
             return;

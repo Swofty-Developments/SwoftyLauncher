@@ -68,11 +68,7 @@ impl Render for Shell {
             crate::ui::scale::current(),
         );
         self.layout.window_width = layout_width;
-        let side = self.profiles_sidebar(p, cx);
-        let gutter = side.as_ref().map(|_| self.profiles_gutter(cx));
-        if side.is_some() {
-            self.layout.content_width = (self.layout.content_width - self.profiles_width()).max(320.);
-        }
+        self.layout.content_width = (self.layout.content_width - self.dock_width()).max(320.);
         self.sync_sliders(window, cx);
         self.sync_blocks(window, cx);
         self.db_pending_tab(window, cx);
@@ -125,7 +121,11 @@ impl Render for Shell {
         if self.overlays.dropping && !cx.has_active_drag() {
             self.overlays.dropping = false;
         }
-        let has_sub = self.sub_nav(layout_width).is_some();
+        let section = self.section_bar(p, cx);
+        let has_sub = section.is_some();
+        let strip = self.status_strip(p, cx);
+        let dock = self.dock_panel(p, window, cx);
+        let tint = self.current_tab().map_or(p.accent, |t| t.tint(&p));
         let page = self.page_name();
         let content = if self.navigation.transition == 0 || cx.reduce_motion() {
             content
@@ -169,41 +169,49 @@ impl Render for Shell {
             .text_size(px(14.))
             .child(self.top_bar(p, layout_width, window, cx))
             .child(
-                self.game_fade(
-                    "game-fade-page",
-                    8.,
-                    h_flex().flex_1().min_h_0().items_start().bg(p.background).child(
-                        h_flex()
-                            .relative()
-                            .flex_1()
-                            .h_full()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .bg(p.background)
-                            .children(gutter)
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .h_full()
-                                    .min_w_0()
-                                    .pt(crate::ui::scale::fixed(if has_sub {
-                                        super::topbar::SUB_HEIGHT - 20.
-                                    } else {
-                                        0.
-                                    }))
-                                    .child(content),
-                            )
-                            .children(side),
-                    ),
-                    cx.reduce_motion(),
-                ),
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .child(
+                        self.game_fade(
+                            "game-fade-page",
+                            8.,
+                            v_flex()
+                                .relative()
+                                .flex_1()
+                                .h_full()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .bg(p.background)
+                                .children(strip)
+                                .children(section)
+                                .child(
+                                    h_flex()
+                                        .relative()
+                                        .flex_1()
+                                        .min_h_0()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .top_0()
+                                                .left_0()
+                                                .right_0()
+                                                .h(px(220.))
+                                                .bg(crate::ui::kit::section_wash(tint, p)),
+                                        )
+                                        .child(v_flex().flex_1().h_full().min_w_0().child(content)),
+                                ),
+                            cx.reduce_motion(),
+                        ),
+                    )
+                    .children(dock),
             )
-            .children(self.sub_row(p, layout_width, cx))
-            .children(self.download_notch(p, layout_width, has_sub, window, cx))
+            .children(self.download_notch(p, has_sub, window, cx))
             .children(self.popover_layer(p, window, cx))
             .children(self.popup_layer(p, cx))
             .children(self.update_bar(p))
-            .child(self.play_bar(p, wide, cx))
             .children(ad_video)
             .children(self.task_dialog(p, window, cx))
             .children(self.crash_overlay(p, cx).filter(|_| !own_store))

@@ -341,6 +341,11 @@ impl Multiplayer {
         self.state.as_ref()?.room.as_ref().map(|r| r.code.clone())
     }
 
+    /// The room the page shows, a previewed one included.
+    pub(crate) fn shown_room(&self) -> Option<&swofty_core::online::multiplayer::types::RoomInfo> {
+        self.state.as_ref()?.room.as_ref()
+    }
+
     /// The members of the room the page shows.
     pub(crate) fn room_members(&self) -> &[MemberState] {
         self.state.as_ref().map_or(&[], |s| s.members.as_slice())

@@ -19,6 +19,8 @@ mod problems;
 mod row;
 mod select;
 mod sync;
+mod tools;
+mod workspace;
 
 use std::time::Duration;
 

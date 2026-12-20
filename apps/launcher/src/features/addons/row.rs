@@ -27,22 +27,6 @@ pub(super) fn experimental_labels(m: &AddonItem) -> String {
         .join(", ")
 }
 
-/// A tag for what an addon does in game, as "Draws over the game".
-pub(super) fn effect_tag(label: &'static str, p: Palette) -> Div {
-    div()
-        .h(px(16.))
-        .px(px(5.))
-        .flex()
-        .items_center()
-        .flex_shrink_0()
-        .rounded(px(3.))
-        .border_1()
-        .border_color(p.border)
-        .text_size(px(10.5))
-        .text_color(p.text_muted)
-        .child(label)
-}
-
 /// The icon an addon without its own shows: a race track for tracks, a palette for shader
 /// packs, else a box.
 pub(super) fn fallback_icon(m: &AddonItem, size: f32, p: Palette) -> Div {
@@ -76,7 +60,56 @@ pub(super) fn pill(icon: IconName, text: impl Into<SharedString>, color: Hsla) -
         .child(div().min_w_0().truncate().child(text.into()))
 }
 
+/// The columns a list `width` wide shows after the name: category, source and notes. Narrow lists show none and
+/// put a row's notes under its name.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Cols {
+    pub(super) category: f32,
+    pub(super) from: f32,
+    pub(super) notes: f32,
+    pub(super) on: f32,
+}
+
+impl Cols {
+    pub(super) fn for_width(width: f32) -> Self {
+        let (category, from, notes) = match width {
+            w if w >= 1160. => (130., 150., 270.),
+            w if w >= 740. => (92., 112., 96.),
+            _ => (0., 0., 0.),
+        };
+        Self {
+            category,
+            from,
+            notes,
+            on: 56.,
+        }
+    }
+
+    pub(super) fn shown(self) -> bool {
+        self.category > 0.
+    }
+
+    pub(super) fn span(self) -> f32 {
+        self.category + self.from + self.notes + 3. * COL_GAP
+    }
+}
+
+pub(super) const COL_GAP: f32 = 18.;
+pub(super) const LEAD: f32 = 22.;
+
+fn column(width: f32) -> Div {
+    div().w(px(width)).flex_shrink_0().min_w_0()
+}
+
 impl Shell {
+    fn row_from(&self, m: &AddonItem) -> String {
+        match m.source {
+            Source::Installed if self.browser.has(&m.manifest.id) => tr("Discover").to_owned(),
+            Source::Installed => tr("This computer").to_owned(),
+            other => other.label().to_owned(),
+        }
+    }
+
     pub(super) fn list_row(
         &self,
         m: &AddonItem,
@@ -88,28 +121,27 @@ impl Shell {
     ) -> AnyElement {
         let man = &m.manifest;
         let id = man.id.clone();
+        let cols = Cols::for_width(self.addons.list_w);
         let selected = self.navigation.open_addon.as_ref() == Some(&id);
         let draggable = self.movable(m) && self.addons.sort == super::model::Sort::LoadOrder;
         let shader_only = man.is_shader_only();
         let off = !self.vanilla() && !self.addon_on(m) && !shader_only;
         let trailing = self.row_trailing(m, p, cx);
         let icon = match &m.icon {
-            _ if man.is_builtin() => logo(32.),
-            Some(icon) => addon_icon(icon, 32., p),
-            None => fallback_icon(m, 32., p),
+            _ if man.is_builtin() => logo(36.),
+            Some(icon) => addon_icon(icon, 36., p),
+            None => fallback_icon(m, 36., p),
         };
         let ticking = self.addons.ticking() && !self.vanilla();
         let ticked = self.addons.selection.contains(&id);
-        let grip = div()
-            .w(px(14.))
+        let lead = div()
+            .w(px(LEAD))
             .flex_shrink_0()
-            .when(draggable && !ticking, |d| {
-                d.child(
-                    Icon::new(IconName::GripVertical)
-                        .size(px(14.))
-                        .text_color(p.text_placeholder),
-                )
-            })
+            .flex()
+            .justify_end()
+            .text_size(px(13.))
+            .text_color(p.text_placeholder)
+            .when(!ticking, |d| d.children(position.map(|n| n.to_string())))
             .when(ticking, |d| {
                 let id = id.clone();
                 d.child(
@@ -129,16 +161,25 @@ impl Shell {
                         })),
                 )
             });
+        let notes = h_flex()
+            .gap(px(6.))
+            .min_w_0()
+            .overflow_hidden()
+            .child(self.row_pills(m, p))
+            .children(self.row_update(m, cx));
+        let category = match m.category() {
+            Some(c) => c.label(),
+            None if m.source == Source::Builtin => "",
+            None => tr("Uncategorised"),
+        };
         let row = h_flex()
             .id(SharedString::from(format!("addon-{id}")))
             .relative()
-            .h(px(56.))
-            .pl(px(if nested { 6. + NESTED } else { 6. }))
-            .pr(px(12.))
-            .gap(px(10.))
+            .h(px(60.))
+            .pl(px(if nested { 14. + NESTED } else { 14. }))
+            .pr(px(20.))
+            .gap(px(COL_GAP))
             .flex_shrink_0()
-            .border_t_1()
-            .border_color(p.border_variant)
             .cursor_pointer()
             .map(|d| match (fade, selected || ticked) {
                 (Some(k), _) => d.bg(p.warning.opacity(0.06 + 0.3 * k)),
@@ -146,35 +187,47 @@ impl Shell {
                 (None, false) => d.hover(move |s| s.bg(p.hover)),
             })
             .when_some(fade, |d, k| d.child(accent_bar(p.warning.opacity(k))))
-            .when(selected && fade.is_none(), |d| d.child(accent_bar(p.accent)))
-            .child(grip)
+            .child(lead)
             .child(
-                div()
-                    .w(px(18.))
-                    .flex_shrink_0()
-                    .text_size(px(11.))
-                    .text_color(p.text_placeholder)
-                    .children(position.map(|n| n.to_string())),
-            )
-            .child(div().flex_shrink_0().when(off, |d| d.opacity(0.55)).child(icon))
-            .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(2.))
-                    .child(row_title(m, off, self.status_icon(&id, p), p))
-                    .child(self.row_tags(m, p)),
+                    .gap(px(14.))
+                    .child(div().flex_shrink_0().when(off, |d| d.opacity(0.45)).child(icon))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .child(row_title(m, off, self.status_icon(&id, p), p))
+                            .child(
+                                h_flex()
+                                    .gap(px(8.))
+                                    .min_w_0()
+                                    .text_size(px(12.5))
+                                    .text_color(if off { p.text_placeholder } else { p.text_muted })
+                                    .child(div().flex_shrink_0().child(man.version.to_string()))
+                                    .when(!cols.shown(), |d| d.child(notes_inline(self, m, p, cx))),
+                            ),
+                    ),
             )
-            .child(self.row_pills(m, p))
-            .children(self.row_update(m, cx))
-            .child(
-                div()
-                    .w(px(84.))
-                    .flex()
-                    .justify_end()
-                    .flex_shrink_0()
-                    .child(trailing),
-            )
+            .when(cols.shown(), |d| {
+                d.child(
+                    column(cols.category)
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .truncate()
+                        .child(category),
+                )
+                .child(
+                    column(cols.from)
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .truncate()
+                        .child(self.row_from(m)),
+                )
+                .child(column(cols.notes).child(notes))
+            })
+            .child(column(cols.on).flex().justify_end().child(trailing))
             .on_click(cx.listener({
                 let id = id.clone();
                 move |this, ev: &ClickEvent, window, cx| {
@@ -213,6 +266,15 @@ impl Shell {
         };
         row.into_any_element()
     }
+}
+
+fn notes_inline(shell: &Shell, m: &AddonItem, p: Palette, cx: &mut Context<Shell>) -> Div {
+    h_flex()
+        .gap(px(6.))
+        .min_w_0()
+        .overflow_hidden()
+        .child(shell.row_pills(m, p))
+        .children(shell.row_update(m, cx))
 }
 
 impl Shell {
@@ -279,51 +341,6 @@ impl Shell {
         }
     }
 
-    fn row_tags(&self, m: &AddonItem, p: Palette) -> Div {
-        let man = &m.manifest;
-        let id = &man.id;
-        let category = match m.category() {
-            Some(c) => Some(c.label()),
-            None if m.source == Source::Builtin => None,
-            None => Some(tr("Uncategorised")),
-        };
-        let line = byline(&man.author, category);
-        h_flex()
-            .gap(px(6.))
-            .text_size(px(12.))
-            .children(line.map(|l| div().min_w_0().truncate().text_color(p.text_muted).child(l)))
-            .when(m.source != Source::Installed, |d| {
-                d.child(effect_tag(m.source.label(), p))
-            })
-            .children(
-                swofty_core::diagnostics::overlay_guard::effects(man)
-                    .into_iter()
-                    .map(|e| effect_tag(e, p)),
-            )
-            .when(!man.experimental_features.is_empty(), |d| {
-                let features = experimental_labels(m);
-                d.child(
-                    div()
-                        .id(SharedString::from(format!("experimental-{id}")))
-                        .h(px(16.))
-                        .px(px(5.))
-                        .flex()
-                        .items_center()
-                        .flex_shrink_0()
-                        .rounded(px(3.))
-                        .border_1()
-                        .border_color(p.warning.opacity(0.6))
-                        .text_size(px(10.5))
-                        .text_color(p.warning)
-                        .child(tr("Uses experimental features"))
-                        .tooltip(move |window, cx| {
-                            Tooltip::new(trf!("Turns on {features} while it's on", features = features))
-                                .build(window, cx)
-                        }),
-                )
-            })
-    }
-
     /// Update on a row whose addon the Addon Browser has a newer version of.
     fn row_update(&self, m: &AddonItem, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = m.manifest.id.clone();
@@ -375,7 +392,6 @@ impl Shell {
         h_flex()
             .flex_shrink_0()
             .gap(px(4.))
-            .justify_end()
             .when(!not_ready.is_empty(), |d| {
                 let why = not_ready.join("\n");
                 d.child(
@@ -472,6 +488,17 @@ impl Shell {
                     .and_then(|_| crate::features::levels::used_text(self.levels_using(&id))),
                 |d, used| d.child(pill(IconName::Package, used, p.text_muted)),
             )
+            .when(!m.manifest.experimental_features.is_empty(), |d| {
+                let features = experimental_labels(m);
+                d.child(
+                    pill(IconName::TriangleAlert, tr("Experimental"), p.warning)
+                        .id(SharedString::from(format!("experimental-{id}")))
+                        .tooltip(move |window, cx| {
+                            Tooltip::new(trf!("Turns on {features} while it's on", features = features))
+                                .build(window, cx)
+                        }),
+                )
+            })
             .when(overlaps > 0, |d| {
                 d.child(
                     pill(
@@ -492,56 +519,19 @@ impl Shell {
     }
 }
 
-/// A row's second line: "author · category", either one alone, or nothing.
-pub(super) fn byline(author: &str, category: Option<&str>) -> Option<String> {
-    let author = match author.trim() {
-        "" | "Unknown" => None,
-        a => Some(a),
-    };
-    match (author, category) {
-        (Some(a), Some(c)) => Some(format!("{a} · {c}")),
-        (Some(one), None) | (None, Some(one)) => Some(one.to_owned()),
-        (None, None) => None,
-    }
-}
-
 fn accent_bar(color: Hsla) -> Div {
     div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(color)
 }
 
 fn row_title(m: &AddonItem, off: bool, flag: Option<AnyElement>, p: Palette) -> Div {
     let man = &m.manifest;
-    h_flex()
-        .gap(px(8.))
-        .items_baseline()
-        .children(flag)
-        .child(
-            div()
-                .min_w_0()
-                .text_size(px(14.))
-                .font_weight(FontWeight::MEDIUM)
-                .when(off, |d| d.text_color(p.text_muted))
-                .truncate()
-                .child(man.name.clone()),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(12.))
-                .text_color(p.text_placeholder)
-                .child(man.version.to_string()),
-        )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::byline;
-
-    #[test]
-    fn the_byline_joins_author_and_category_and_drops_what_is_missing() {
-        assert_eq!(byline("Kizi", Some("AI")).as_deref(), Some("Kizi · AI"));
-        assert_eq!(byline(" Unknown ", Some("AI")).as_deref(), Some("AI"));
-        assert_eq!(byline("Kizi", None).as_deref(), Some("Kizi"));
-        assert_eq!(byline("", None), None);
-    }
+    h_flex().gap(px(8.)).items_baseline().children(flag).child(
+        div()
+            .min_w_0()
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .when(off, |d| d.text_color(p.text_muted))
+            .truncate()
+            .child(man.name.clone()),
+    )
 }
