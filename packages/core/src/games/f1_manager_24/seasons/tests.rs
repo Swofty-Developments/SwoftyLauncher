@@ -3924,3 +3924,202 @@ fn a_career_with_one_of_the_ten_stock_teams_still_gets_cadillac_on_team_32_in_20
         0
     );
 }
+
+#[test]
+fn a_start_in_any_year_2008_to_2019_moves_every_day_back_keeps_the_calendar_anchors_and_the_sentinels() {
+    let Some(fx) = fixtures().filter(|fx| fx.join("volta.db").is_file()) else {
+        eprintln!(
+            "SKIPPED, NOT COVERED: seasons-fixtures/volta.db is missing, so the 2008-2019 shift checks did not run"
+        );
+        return;
+    };
+    let mut proven = 0;
+    for year in 2008_i64..=2019 {
+        if !fx.join(format!("addon-{year}/db.json")).is_file() {
+            continue;
+        }
+        let dir = Dir::new(&format!("back-{year}"));
+        let season = season_db(&fx, &dir.0, year);
+        let volta = std::fs::read(fx.join("volta.db")).unwrap();
+        let fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+        let (started, done) = rewrite_save(&fresh, &season, &volta, "2026-12-14T00:00:00Z").unwrap();
+        assert_eq!((done.year, done.base), (year, 2024), "{year}");
+        assert_eq!(done.delta, dates::delta(2024, year), "{year}");
+        assert!(done.delta > 0, "{year}");
+        let db = Db::open(&started.db).unwrap();
+        let c = &db.conn;
+        let anchor = Db::open(&fresh.db).unwrap();
+        assert_eq!(q(c, "SELECT CurrentSeason FROM Player_State"), year, "{year}");
+        assert_eq!(
+            q(c, "SELECT count(*) FROM pragma_foreign_key_check"),
+            0,
+            "{year} foreign keys"
+        );
+        assert_eq!(
+            q(
+                c,
+                "SELECT count(*) FROM pragma_integrity_check WHERE integrity_check <> 'ok'"
+            ),
+            0,
+            "{year}"
+        );
+        let day = q(c, "SELECT Day FROM Player_State");
+        assert_eq!(dates::civil(day).0, year, "{year}");
+        assert_eq!(
+            (day - dates::week_1_monday(year)).rem_euclid(7),
+            (45340 - dates::JAN_1_2024).rem_euclid(7),
+            "{year} weekday of the start day"
+        );
+        let races = q(c, &format!("SELECT count(*) FROM Races WHERE SeasonID = {year}"));
+        assert!(races > 0, "{year}");
+        assert_eq!(races, done.races, "{year}");
+        assert_eq!(
+            q(c, &format!("SELECT count(*) FROM Races WHERE SeasonID <> {year}")),
+            0,
+            "{year} races of other seasons"
+        );
+        let first = q(c, &format!("SELECT MIN(Day) FROM Races WHERE SeasonID = {year}"));
+        assert_eq!(dates::civil(first).0, year, "{year}");
+        assert!(first > day, "{year}");
+        let template_weekday = q(
+            c,
+            &format!(
+                "SELECT count(*) FROM Races r JOIN Races_Templates t ON t.TrackID = r.TrackID \
+                 WHERE r.SeasonID = {year} AND r.Day <> {} + 7 * t.WeekOfYear + t.StartingWeekDay + 2",
+                dates::week_1_monday(year)
+            ),
+        );
+        assert_eq!(
+            template_weekday, 0,
+            "{year} a race is not on its template's week and weekday"
+        );
+
+        let on = |d: i64| {
+            q(
+                c,
+                &format!("SELECT count(*) FROM Seasons_Deadlines WHERE Day = {d}"),
+            )
+        };
+        assert_eq!(on(dates::serial(year, 1, 1)), 2, "{year} Jan 1 deadlines");
+        assert_eq!(
+            on(dates::serial(year + 1, 1, 1)),
+            2,
+            "{year} next Jan 1 deadlines"
+        );
+        assert_eq!(
+            q(
+                c,
+                &format!(
+                    "SELECT count(*) FROM Seasons_Deadlines WHERE Day = {} AND DeadlineType IN (2, 5)",
+                    dates::serial(year, 12, 31)
+                )
+            ),
+            2,
+            "{year} Dec 31 deadlines"
+        );
+        assert_eq!(
+            q(
+                c,
+                &format!("SELECT count(*) FROM Seasons_Deadlines WHERE SeasonID <> {year}")
+            ),
+            0,
+            "{year}"
+        );
+        assert_eq!(
+            q(c, "SELECT count(*) FROM Seasons_Deadlines"),
+            q(&anchor.conn, "SELECT count(*) FROM Seasons_Deadlines"),
+            "{year}"
+        );
+
+        let list = |conn: &rusqlite::Connection, sql: &str| -> Vec<i64> {
+            conn.prepare(sql)
+                .and_then(|mut s| {
+                    s.query_map([], |r| r.get::<_, i64>(0))?
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                })
+                .unwrap_or_default()
+        };
+        for (t, cols) in DAYS {
+            for col in *cols {
+                let keep =
+                    format!("SELECT {col} FROM {t} WHERE {col} < 40000 OR {col} >= {NEVER_DAY} ORDER BY 1");
+                let (before, after_keep) = (list(&anchor.conn, &keep), list(c, &keep));
+                assert!(
+                    before.iter().all(|d| after_keep.contains(d)),
+                    "{year} {t}.{col} kept values moved: {before:?} -> {after_keep:?}"
+                );
+                if year > 2009 {
+                    assert_eq!(before, after_keep, "{year} {t}.{col} kept values moved");
+                }
+                let all = format!(
+                    "SELECT DISTINCT {col} FROM {t} WHERE {col} > 40000 AND {col} < {NEVER_DAY} ORDER BY 1"
+                );
+                let after = list(c, &all);
+                assert!(after.iter().all(|d| *d > 0), "{year} {t}.{col}");
+            }
+        }
+        let plan = list(
+            c,
+            &format!(
+                "SELECT DISTINCT Day FROM Staff_PitCrew_DevelopmentPlan WHERE Day >= {} ORDER BY Day",
+                dates::serial(year, 1, 1)
+            ),
+        );
+        let feb1 = dates::serial(year, 2, 1);
+        let feb_days = dates::serial(year, 3, 1) - feb1;
+        assert_eq!(
+            plan,
+            (feb1..feb1 + feb_days).collect::<Vec<i64>>(),
+            "{year} pit crew plan follows the calendar"
+        );
+        assert!(plan.iter().all(|d| dates::civil(*d).0 == year), "{year}");
+
+        let w1 = dates::week_1_monday(year);
+        let (weeks, first_day, length) = (
+            q(c, "SELECT WeeksBeforeFirstRace FROM Seasons_PreSeasonTesting"),
+            q(c, "SELECT FirstDayOfWeek FROM Seasons_PreSeasonTesting"),
+            q(c, "SELECT Length FROM Seasons_PreSeasonTesting"),
+        );
+        let race_week = first - (first - w1).rem_euclid(7);
+        let start = race_week - 7 * weeks + first_day;
+        let deadline = |kind: i64| {
+            q(
+                c,
+                &format!(
+                    "SELECT Day FROM Seasons_Deadlines WHERE SeasonID = {year} AND DeadlineType = {kind}"
+                ),
+            )
+        };
+        assert_eq!(deadline(11), start, "{year} testing start");
+        assert_eq!(deadline(12), start + length - 1, "{year} testing end");
+        assert_eq!(deadline(15), start + length - 1, "{year} testing end 15");
+        assert!(dates::civil(start).0 == year, "{year} testing falls in the year");
+        if exists_table(c, "Swofty_Engines") {
+            let wrong = q(
+                c,
+                "SELECT count(*) FROM Swofty_Engines e JOIN Parts_Enum_EngineManufacturers em ON em.Value = e.EngineManufacturer \
+                 JOIN Parts_CarLoadout l ON l.TeamID = e.TeamID AND l.PartType IN (0, 1, 2) AND l.DesignID IS NOT NULL \
+                 JOIN Parts_Designs_StatValues mine ON mine.DesignID = l.DesignID \
+                 JOIN Parts_Designs_StatValues src ON src.PartStat = mine.PartStat \
+                  AND src.DesignID = CASE l.PartType WHEN 0 THEN em.EngineDesignID WHEN 1 THEN em.ErsDesignID ELSE em.GearboxDesignID END \
+                 WHERE l.DesignID NOT IN (SELECT EngineDesignID FROM Parts_Enum_EngineManufacturers UNION SELECT ErsDesignID FROM Parts_Enum_EngineManufacturers UNION SELECT GearboxDesignID FROM Parts_Enum_EngineManufacturers) \
+                 AND NOT EXISTS (SELECT 1 FROM Swofty_Engines w WHERE w.TeamID = em.TeamID AND w.EngineManufacturer <> em.Value) \
+                 AND (mine.Value IS NOT src.Value OR mine.UnitValue IS NOT src.UnitValue)",
+            );
+            assert_eq!(wrong, 0, "{year} a team's power unit differs from its supplier's");
+            assert!(
+                done.repairs.iter().any(|r| r.contains("power unit")),
+                "{year} no note about the fitted units"
+            );
+        }
+        proven += 1;
+    }
+    println!("proven years: {proven}");
+}
+
+fn exists_table(c: &Connection, name: &str) -> bool {
+    q(
+        c,
+        &format!("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{name}'"),
+    ) > 0
+}
