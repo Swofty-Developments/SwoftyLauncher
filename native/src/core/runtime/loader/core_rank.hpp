@@ -14,6 +14,7 @@
 namespace runtime::loader {
 
 enum class CoreRank : uint8_t {
+    ui_walk,
     ai_behaviour_cell,
     phys_list,
     driver_head_miss,

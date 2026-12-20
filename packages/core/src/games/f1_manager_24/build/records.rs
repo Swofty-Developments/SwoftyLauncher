@@ -252,6 +252,8 @@ impl Schemas {
 /// The records a build uses.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Resolved {
+    /// Leave the stock title sequence in place unless an addon supplies a startup movie.
+    pub skip_core_intro: bool,
     /// The records that won, by registry, in load order.
     pub records: BTreeMap<String, Vec<Record>>,
     pub conflicts: Vec<Conflict>,

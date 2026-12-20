@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook ui_walk]
+off [ui] walk guard off (SWOFTY_UI_WALK_GUARD=%s)
+failed [ui] walk guard: the hook failed: %s
+armed [ui] walk guard armed: a UI tree walk that fills its stack stops walking that tree instead of ending the game
+
 [hook ai_behaviour_cell]
 off [ai] behaviour cell guard off (SWOFTY_AI_BEHAVIOUR_CELL_GUARD=%s)
 failed [ai] behaviour cell guard: the hook failed: %s
@@ -62,6 +67,12 @@ off [phys] non-finite log off (SWOFTY_PHYS_NONFINITE_LOG=%s)
 unresolved [phys] non-finite log off: needs Ne_PhysUpdateStage_FinishStepNotifyBodies, which this build does not resolve
 armed [phys] non-finite log armed: each physics body that holds a value that is not finite after a step is logged once
 not_installed [phys] non-finite log did not install (see the [core] lines)
+
+[race_end_probe]
+off [race-end] probe off (SWOFTY_RACE_END_PROBE=%s)
+unresolved [race-end] probe off: needs Sess_Result_ChangeVehicleStatus and Sess_Classification_CompareEntries, which this build does not resolve
+armed [race-end] probe armed: a car's finish is logged with its callers, and the sort at the flag with each car's status, progress, race time and penalty
+not_installed [race-end] probe did not install (see the [core] lines)
 
 [ai_marker_cap]
 off [ai] marker cap guard off (SWOFTY_AI_MARKER_CAP_GUARD=%s)

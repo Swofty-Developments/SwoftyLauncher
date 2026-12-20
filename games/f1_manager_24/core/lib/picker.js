@@ -414,7 +414,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 if (!state.o)
                     return null;
                 if (state.o.popup && m.Dialog && m.Dialog.ModalHorizontalDialogBox && m.DialogTypes)
-                    return h(StockPopup, { state: state.o, onClose: closeOverlay });
+                    return h(StockPopup, { state: state.o, onClose: state.o.after ? continueOverlay : closeOverlay });
                 return h(Building, { state: state.o, onClose: closeOverlay });
             }
         }
@@ -506,6 +506,13 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         host.setState({ o: state ? Object.assign({}, host.state.o || {}, state) : null });
     }
 
+    function continueOverlay() {
+        const then = host && host.state.o && host.state.o.after;
+        setOverlay(null);
+        if (then)
+            then();
+    }
+
     function closeOverlay() {
         setOverlay(null);
         career.reset();
@@ -590,8 +597,8 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         catch (e) { }
     }
 
-    function blocked(title, message) {
-        setOverlay({ title: text(title), error: text(message), year: 0, popup: true });
+    function blocked(title, message, then) {
+        setOverlay({ title: text(title), error: text(message), year: 0, popup: true, after: then || null });
     }
 
     function hookEngine() {
@@ -612,7 +619,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 if (name === "NewCareer" && career.isPending() && !career.isFlowing() && !career.isBypassing()) {
                     const self = this;
                     const args = Array.prototype.slice.call(arguments);
-                    career.beginCreate(career.current(), flowTeam).then(() => {
+                    const go = () => career.beginCreate(career.current(), flowTeam).then(() => {
                         if (flowTeam !== null)
                             send.call(self, "ChangeTeam", flowTeam);
                         return send.apply(self, args);
@@ -620,6 +627,11 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                         log.core.error("the new career was not started: " + (e && e.message));
                         blocked("New Career", String((e && e.message) || e));
                     });
+                    const wrong = career.lookMismatch(career.current());
+                    if (wrong)
+                        blocked(career.LOOK_TITLE, wrong, go);
+                    else
+                        go();
                     return undefined;
                 }
                 if (name === "NewCareer" && !career.isPending() && career.blocksStock()) {
