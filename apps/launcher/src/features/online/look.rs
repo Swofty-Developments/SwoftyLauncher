@@ -119,15 +119,13 @@ pub(crate) fn year_cover(year: &str, swofty: bool, w: f32, h: f32, p: Palette) -
         )
 }
 
-/// A page's top line: its title in display type, then what the page's controls are.
-pub(crate) fn top_line(title: impl Into<SharedString>) -> Div {
+/// A page's title in display type with room for its controls after it.
+pub(crate) fn head_row(title: impl Into<SharedString>) -> Div {
     h_flex()
         .w_full()
         .flex_shrink_0()
         .items_center()
         .gap(px(12.))
-        .px(px(28.))
-        .pt(px(18.))
         .pb(px(16.))
         .child(
             div()
@@ -136,4 +134,17 @@ pub(crate) fn top_line(title: impl Into<SharedString>) -> Div {
                 .mr(px(8.))
                 .child(title.into()),
         )
+}
+
+/// [`head_row`] across a whole page, with the page's side gutters.
+pub(crate) fn top_line(title: impl Into<SharedString>) -> Div {
+    head_row(title).px(px(28.)).pt(px(18.))
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum SeasonSort {
+    #[default]
+    Newest,
+    Popular,
+    MostTracks,
 }

@@ -2,6 +2,7 @@ use super::model::*;
 use super::widgets::*;
 use super::{Load, Online, Target};
 use crate::shell::Shell;
+use crate::ui::kit::DisplayText;
 use crate::ui::scale::Hit;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
@@ -11,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::{tr, trf};
 
-pub(super) const RIGHT_W: f32 = 360.;
+pub(super) const RIGHT_W: f32 = 380.;
 
 impl Shell {
     pub(super) fn rank_column(
@@ -180,13 +181,16 @@ impl Shell {
             .into_any_element()
     }
 
-    fn rank_header(&self, title: &str, p: Palette) -> Div {
+    fn rank_header(&self, title: &str, _p: Palette) -> Div {
         div()
-            .h(px(46.))
+            .h(px(56.))
+            .px(px(16.))
             .flex()
             .items_center()
-            .justify_center()
-            .child(section_title(rank_title(title, &self.online.category), p))
+            .child(crate::ui::kit::heading(
+                rank_title(title, &self.online.category),
+                26.,
+            ))
     }
 
     /// The signed-in player's own place, pinned under a ranking.
@@ -204,8 +208,6 @@ impl Shell {
                 .gap(px(10.))
                 .items_center()
                 .bg(p.selected)
-                .border_t_1()
-                .border_color(p.border)
                 .child(self.tt_face(&m.driver, 26., p))
                 .child(
                     div()
@@ -218,8 +220,7 @@ impl Shell {
                 )
                 .child(
                     div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::BOLD)
+                        .display_bold(18.)
                         .child(format!("{} {}", score_text(m.points), tr("pts"))),
                 ),
         )
@@ -279,13 +280,12 @@ impl Shell {
             .hover(move |s| s.bg(colour.opacity(0.16)))
             .child(
                 div()
-                    .w(px(30.))
-                    .text_size(px(20.))
-                    .font_weight(FontWeight::BOLD)
+                    .w(px(24.))
+                    .display(28.)
                     .text_color(colour)
-                    .child(format!("#{}", r.rank)),
+                    .child(r.rank.to_string()),
             )
-            .child(self.tt_face(&r.driver, 42., p))
+            .child(self.tt_face(&r.driver, 36., p))
             .child(
                 v_flex()
                     .flex_1()
@@ -303,12 +303,7 @@ impl Shell {
                         podiums = r.podiums
                     ))),
             )
-            .child(
-                div()
-                    .text_size(px(18.))
-                    .font_weight(FontWeight::BOLD)
-                    .child(score_text(r.points)),
-            )
+            .child(div().display(26.).child(score_text(r.points)))
             .on_click(
                 cx.listener(move |this, _, _, cx| Online::go(this, Target::Profile(driver.clone()), cx)),
             )
@@ -339,9 +334,8 @@ impl Shell {
             .hover(move |s| s.bg(p.hover))
             .child(
                 div()
-                    .w(px(30.))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .w(px(24.))
+                    .display_bold(15.)
                     .text_color(medal(r.rank, &p))
                     .child(r.rank.to_string()),
             )
@@ -355,12 +349,7 @@ impl Shell {
                     .font_weight(FontWeight::MEDIUM)
                     .child(r.driver.name.clone()),
             )
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(score_text(r.points)),
-            )
+            .child(div().display_bold(16.).child(score_text(r.points)))
             .on_click(
                 cx.listener(move |this, _, _, cx| Online::go(this, Target::Profile(driver.clone()), cx)),
             )
