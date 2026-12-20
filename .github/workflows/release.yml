@@ -32,11 +32,15 @@ jobs:
         with:
           ref: ${{ env.TAG }}
 
+      # A redesign build keeps the version of the release it is built on and is tagged v<version>-design.<n>, with
+      # <n> the DESIGN_BUILD in packages/core/src/updates/release/line.rs; a normal release has no DESIGN_BUILD.
       - name: Tag matches the workspace version
         run: |
           version=$(awk '/^\[workspace\.package\]/{w=1;next} /^\[/{w=0} w && /^version[[:space:]]*=/{gsub(/[" ]/,"",$0); sub(/^version=/,"",$0); print; exit}' Cargo.toml)
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::Cargo.toml has version $version at $TAG; the tag must be v$version"
+          design=$(sed -n 's/^pub const DESIGN_BUILD: Option<u64> = Some(\([0-9][0-9]*\));.*/\1/p' packages/core/src/updates/release/line.rs)
+          want="v$version${design:+-design.$design}"
+          if [ "$want" != "$TAG" ]; then
+            echo "::error::Cargo.toml has version $version and DESIGN_BUILD is ${design:-None} at $TAG; the tag must be $want"
             exit 1
           fi
 
@@ -392,6 +396,7 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           make_latest: ${{ steps.latest.outputs.make_latest }}
+          prerelease: ${{ contains(env.TAG, '-') }}
           files: |
             artefacts/swofty-launcher-*
             artefacts/swofty-core-*-patches.json
