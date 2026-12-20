@@ -7,9 +7,8 @@ use crate::ui::theme::Palette;
 
 pub(super) fn list_box(rows: Vec<AnyElement>, p: Palette) -> Div {
     v_flex()
-        .rounded(px(8.))
-        .border_1()
-        .border_color(p.border)
+        .rounded(px(12.))
+        .bg(p.surface)
         .overflow_hidden()
         .children(
             rows.into_iter()
