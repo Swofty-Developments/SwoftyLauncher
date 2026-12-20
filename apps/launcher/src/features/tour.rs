@@ -129,6 +129,11 @@ impl Tours {
     }
 
     /// Whether a tour is still to show or is showing.
+    /// Whether a tour is on the screen now.
+    pub(crate) fn showing(&self) -> bool {
+        self.due.showing.is_some()
+    }
+
     pub(crate) fn pending(&self) -> bool {
         self.due.pending()
     }

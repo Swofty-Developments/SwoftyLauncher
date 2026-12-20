@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::online::server::{design, usage};
 use swofty_core::session::Config;
@@ -133,7 +132,7 @@ impl Shell {
                 .sides
                 .iter()
                 .any(|s| matches!(s.state(), SideState::Running));
-        !playing && self.tours.due.showing.is_none() && self.tour_moment(window, cx)
+        !playing && !self.tours.showing() && self.tour_moment(window, cx)
     }
 
     fn save_design_seconds(&mut self) {
