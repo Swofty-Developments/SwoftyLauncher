@@ -144,6 +144,46 @@ pub fn remember(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+const SEAT_COLUMNS: &str = "StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause";
+
+pub fn season_seats(conn: &Connection) -> Result<usize> {
+    if !exists(conn, "s", "Staff_Contracts")? || !exists(conn, "main", "Staff_Contracts")? {
+        return Ok(0);
+    }
+    let seat = "k.ContractType = 0 AND k.PosInTeam IN (1, 2) AND k.TeamID BETWEEN 1 AND 10 \
+                AND k.StaffID IN (SELECT StaffID FROM {db}.Staff_GameData WHERE StaffType = 0)";
+    let ours = seat.replace("{db}", "main");
+    let theirs = seat.replace("{db}", "s");
+    let displaced = format!(
+        "SELECT k.StaffID FROM main.Staff_Contracts k WHERE {ours} AND EXISTS (\
+           SELECT 1 FROM s.Staff_Contracts t WHERE t.ContractType = 0 AND t.TeamID = k.TeamID AND t.PosInTeam = k.PosInTeam \
+           AND t.StaffID <> k.StaffID AND t.StaffID IN (SELECT StaffID FROM s.Staff_GameData WHERE StaffType = 0))"
+    );
+    let gone: Vec<i64> = conn
+        .prepare(&displaced)
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    conn.execute_batch(&format!(
+        "DELETE FROM main.Staff_Contracts WHERE rowid IN (SELECT k.rowid FROM main.Staff_Contracts k WHERE {ours} AND EXISTS (\
+           SELECT 1 FROM s.Staff_Contracts t WHERE t.ContractType = 0 AND t.TeamID = k.TeamID AND t.PosInTeam = k.PosInTeam \
+           AND t.StaffID <> k.StaffID AND t.StaffID IN (SELECT StaffID FROM s.Staff_GameData WHERE StaffType = 0)));\
+         INSERT OR REPLACE INTO main.Staff_Contracts ({SEAT_COLUMNS}) SELECT {SEAT_COLUMNS} FROM s.Staff_Contracts k \
+           WHERE {theirs} AND k.StaffID IN (SELECT StaffID FROM main.Staff_GameData)"
+    ))
+    .map_err(sql)?;
+    let mut freed = 0;
+    for id in gone {
+        if one(
+            conn,
+            &format!("SELECT count(*) FROM main.Staff_Contracts WHERE StaffID = {id} AND ContractType = 0"),
+        )? == 0
+        {
+            freed += 1;
+        }
+    }
+    Ok(freed)
+}
+
 pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<String>> {
     let mut notes = Vec::new();
     notes.push(format!(
@@ -664,5 +704,78 @@ mod tests {
             q(&c, "SELECT StartYear FROM Board_Objectives WHERE TeamID = 1"),
             2021
         );
+    }
+
+    fn lineup(conn: &Connection) {
+        conn.execute_batch(
+            "ATTACH DATABASE ':memory:' AS s;
+             CREATE TABLE s.Staff_GameData (StaffID INTEGER PRIMARY KEY, StaffType INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE s.Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0, TeamID INTEGER NOT NULL, PosInTeam INTEGER NOT NULL,
+               StartDay INTEGER NOT NULL DEFAULT 45340, EndSeason INTEGER NOT NULL DEFAULT 2026, Salary INTEGER NOT NULL DEFAULT 100,
+               StartingBonus INTEGER NOT NULL DEFAULT 0, RaceBonus INTEGER NOT NULL DEFAULT 0, RaceBonusTargetPos INTEGER NOT NULL DEFAULT 1,
+               BreakoutClause REAL NOT NULL DEFAULT 0.5, AffiliateDualRoleClause INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (StaffID, ContractType, TeamID));
+             INSERT INTO Teams VALUES (8, 'Eight', 0), (9, 'Nine', 0);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_seasons_line_up_wins_over_the_drivers_the_wizard_put_in_the_seats_it_emptied() {
+        let c = career();
+        lineup(&c);
+        drivers(&c, &[87, 120]);
+        c.execute_batch(
+            "INSERT INTO s.Staff_GameData (StaffID) VALUES (264), (17), (2018), (2000);
+             INSERT INTO s.Staff_Contracts (StaffID, TeamID, PosInTeam) VALUES (264, 8, 1), (2018, 9, 1), (17, 9, 2), (2000, 8, 2);",
+        )
+        .unwrap();
+        drivers(&c, &[264, 17, 2018, 2000]);
+        seat(&c, 120, 8, 1);
+        seat(&c, 87, 9, 1);
+        seat(&c, 2000, 8, 2);
+        seat(&c, 17, 9, 2);
+        let freed = season_seats(&c).unwrap();
+        assert_eq!(freed, 2);
+        for (staff, team, pos) in [(264, 8, 1), (2000, 8, 2), (2018, 9, 1), (17, 9, 2)] {
+            assert_eq!(
+                q(
+                    &c,
+                    &format!(
+                        "SELECT count(*) FROM Staff_Contracts WHERE StaffID = {staff} AND TeamID = {team} AND PosInTeam = {pos}"
+                    )
+                ),
+                1
+            );
+        }
+        for wizard in [87, 120] {
+            assert_eq!(
+                q(
+                    &c,
+                    &format!("SELECT count(*) FROM Staff_Contracts WHERE StaffID = {wizard}")
+                ),
+                0
+            );
+        }
+        assert_eq!(
+            q(&c, "SELECT count(*) FROM Staff_Contracts WHERE TeamID IN (8, 9)"),
+            4
+        );
+    }
+
+    #[test]
+    fn a_seat_the_season_does_not_fill_keeps_its_driver_and_a_matching_seat_is_left_alone() {
+        let c = career();
+        lineup(&c);
+        c.execute_batch(
+            "INSERT INTO s.Staff_GameData (StaffID) VALUES (10), (11);
+             INSERT INTO s.Staff_Contracts (StaffID, TeamID, PosInTeam) VALUES (10, 1, 1), (11, 1, 2);",
+        )
+        .unwrap();
+        seat(&c, 10, 1, 1);
+        seat(&c, 11, 1, 2);
+        seat(&c, 12, 2, 1);
+        assert_eq!(season_seats(&c).unwrap(), 0);
+        assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts"), 3);
+        assert_eq!(q(&c, "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 2"), 12);
     }
 }
