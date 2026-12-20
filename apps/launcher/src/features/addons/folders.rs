@@ -144,7 +144,6 @@ impl Shell {
             .pr(px(20.))
             .gap(px(super::row::COL_GAP))
             .flex_shrink_0()
-            .bg(rgb(0x232834))
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
             .child(
