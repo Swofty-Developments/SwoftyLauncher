@@ -343,6 +343,9 @@ impl Shell {
                         Button::new("design-revert")
                             .outline()
                             .large()
+                            .h(px(44.))
+                            .px(px(22.))
+                            .text_size(px(15.))
                             .disabled(!chosen)
                             .label(tr("Go back to the old look"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -353,6 +356,9 @@ impl Shell {
                         Button::new("design-keep")
                             .primary()
                             .large()
+                            .h(px(44.))
+                            .px(px(22.))
+                            .text_size(px(15.))
                             .disabled(!chosen)
                             .label(tr("Keep the new look"))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -377,7 +383,7 @@ impl Shell {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .bg(hsla(0., 0., 0., 0.94))
+                .bg(hsla(0., 0., 0., 0.96))
                 .flex()
                 .items_center()
                 .justify_center()
