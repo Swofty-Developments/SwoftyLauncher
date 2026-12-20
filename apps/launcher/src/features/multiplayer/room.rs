@@ -12,6 +12,7 @@ use super::career::{career_member_word, is_career};
 use super::model::*;
 use crate::features::social::people::Person;
 use crate::shell::{Page, Shell};
+use crate::ui::ProgressBar;
 use crate::ui::kit::{Btn, DisplayText};
 use crate::ui::tag;
 use crate::ui::theme::{Palette, ScrollArea};
@@ -59,22 +60,14 @@ impl Shell {
                     .child(step_name(*step))
             }));
         let fraction = f32::from(st.progress.percent) / 100.0;
-        let bar = div()
-            .h(px(6.))
-            .w_full()
-            .rounded_full()
-            .bg(p.border_variant)
-            .child(
-                div()
-                    .h_full()
-                    .w(relative(fraction))
-                    .rounded_full()
-                    .bg(if st.tone == Tone::Blocked {
-                        p.warning
-                    } else {
-                        p.accent
-                    }),
-            );
+        let bar = ProgressBar::new(fraction)
+            .height(6.)
+            .color(if st.tone == Tone::Blocked {
+                p.warning
+            } else {
+                p.accent
+            })
+            .animated("room-progress");
         Some(
             self.room_card(p)
                 .gap(px(14.))

@@ -1,6 +1,7 @@
 use crate::features::online::look::{Art, banner_art, is_swofty, top_line, year_cover, year_of};
 use crate::ui::Segmented;
 use crate::ui::kit::{self, Btn, DisplayText, find};
+use crate::ui::motion::{self, Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::tokens::space::{GAP, GUTTER};
 use gpui_kit::assets::IconName;
@@ -421,11 +422,15 @@ impl Shell {
                     div().h(px(4.)).w(px(56.)).rounded(px(2.)).bg(p.hover).child(
                         div()
                             .h_full()
-                            .w(relative(
-                                (room.members as f32 / room.max_members.max(1) as f32).clamp(0., 1.),
-                            ))
                             .rounded(px(2.))
-                            .bg(if full { p.warning } else { p.success }),
+                            .bg(if full { p.warning } else { p.success })
+                            .spring_to(
+                                SharedString::from(format!("mp-seats-fill-{}", room.code)),
+                                (room.members as f32 / room.max_members.max(1) as f32).clamp(0., 1.),
+                                None,
+                                motion::gentle(),
+                                |el, v| el.w(relative(v.clamp(0., 1.))),
+                            ),
                     ),
                 ),
         );
@@ -496,7 +501,7 @@ impl Shell {
             .when(index > 0, |d| d.border_t_1().border_color(p.border_variant))
             .child(line)
             .children(strip)
-            .into_any_element()
+            .enter_nth(SharedString::from(key), index, Enter::RISE)
     }
 }
 

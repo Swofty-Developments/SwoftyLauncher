@@ -17,6 +17,7 @@ use crate::shell::{Page, Shell};
 use crate::ui::Callout;
 use crate::ui::format::capitalised;
 use crate::ui::kit::{self, Btn, DisplayText, Look, find};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::{GAP, GUTTER};
@@ -223,14 +224,18 @@ impl Shell {
                         this.coop_start(Pick::New, window, cx)
                     }
                 }))
-                .into_any_element()
+                .enter_nth("coop-new-in", list.len(), Enter::RISE)
         });
         div()
             .w_full()
             .grid()
             .grid_cols(cols)
             .gap(px(14.))
-            .children(list.iter().map(|c| self.coop_row(c, elsewhere, now, p, cx)))
+            .children(
+                list.iter()
+                    .enumerate()
+                    .map(|(i, c)| self.coop_row(c, i, elsewhere, now, p, cx)),
+            )
             .children(new)
             .into_any_element()
     }
@@ -267,6 +272,7 @@ impl Shell {
     fn coop_row(
         &self,
         career: &Career,
+        index: usize,
         elsewhere: bool,
         now: u64,
         p: Palette,
@@ -450,6 +456,6 @@ impl Shell {
                             .child(play),
                     ),
             )
-            .into_any_element()
+            .enter_nth(SharedString::from(format!("coop-in-{id}")), index, Enter::RISE)
     }
 }
