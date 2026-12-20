@@ -19,10 +19,6 @@ pub(crate) struct Navigation {
     pub(crate) profile_from: Page,
     /// The profile was opened from outside the pages (the account menu, Settings, a link), so Friends is lit under it.
     pub(crate) profile_outside: bool,
-    /// The locked right-hand group of tabs is hovered, which frosts it over.
-    pub(crate) frost: bool,
-    /// Counts hovers of the locked group, keying its fade.
-    pub(crate) frost_seq: usize,
     pub(crate) notice_tab: super::topbar::NoticeTab,
     /// Where the profiles notch hangs: the page's list top and the area it is drawn in.
     pub(crate) notch: super::profile_panel::NotchAnchor,

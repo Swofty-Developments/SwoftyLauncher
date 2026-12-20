@@ -292,13 +292,13 @@ impl Shell {
         let placed = if beside {
             div()
                 .absolute()
-                .top(crate::ui::scale::fixed(top))
+                .top(crate::ui::scale::px(top))
                 .right(crate::ui::scale::fixed(24.))
                 .child(row)
         } else {
             div()
                 .absolute()
-                .top(crate::ui::scale::fixed(top))
+                .top(crate::ui::scale::px(top))
                 .left_0()
                 .right_0()
                 .flex()

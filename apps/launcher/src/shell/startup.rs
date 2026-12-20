@@ -200,8 +200,6 @@ impl Shell {
                 transition: 0,
                 profile_from: Page::News,
                 profile_outside: false,
-                frost: false,
-                frost_seq: 0,
                 notice_tab: Default::default(),
                 notch: Default::default(),
             },

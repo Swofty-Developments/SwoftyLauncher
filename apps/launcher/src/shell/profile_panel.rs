@@ -1,6 +1,6 @@
 use crate::services::library::ProfileItem;
 use crate::shell::{Page, PlayState, Shell};
-use crate::ui::scale::{Hit, fixed, px};
+use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::{badge, face};
 use gpui_kit::assets::IconName;
@@ -141,9 +141,7 @@ impl Shell {
             .left_0()
             .map(|d| match place {
                 Some((y, room)) => d.top(gpui_kit::px(y)).max_h(gpui_kit::px(room)),
-                None => d
-                    .top(fixed(super::topbar::SUB_HEIGHT - 20.) + px(24.))
-                    .max_h(relative(0.6)),
+                None => d.top(px(24.)).max_h(relative(0.6)),
             })
             .w(px(to))
             .overflow_hidden()

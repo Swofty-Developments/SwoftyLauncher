@@ -31,7 +31,7 @@ mod render;
 mod seen;
 mod startup;
 pub(crate) mod tabs;
-mod topbar;
+pub(crate) mod topbar;
 pub(crate) mod ui_mode;
 
 pub(crate) use launch_alerts::{f1_25_terms, usage_note};
