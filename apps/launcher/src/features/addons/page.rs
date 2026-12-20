@@ -218,12 +218,17 @@ impl Shell {
         let footer = self.list_footer(split && !panel_on, p, cx);
         v_flex()
             .size_full()
-            .children(saves)
-            .children(notes)
-            .children(pending)
-            .children(flagged)
-            .children(updates)
-            .children(tracks)
+            .children(saves.map(|n| notice(n, "saves")))
+            .children(
+                notes
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, n)| notice(n, &format!("notes-{i}"))),
+            )
+            .children(pending.map(|n| notice(n, "pending")))
+            .children(flagged.map(|n| notice(n, "fix")))
+            .children(updates.map(|n| notice(n, "vanilla")))
+            .children(tracks.map(|n| notice(n, "tracks")))
             .child(
                 h_flex()
                     .flex_1()
@@ -247,7 +252,7 @@ impl Shell {
                     )
                     .children(detail),
             )
-            .children(folder)
+            .children(folder.map(|n| notice(n, "folder")))
             .into_any_element()
     }
 
@@ -532,4 +537,10 @@ impl Shell {
                 )
         })
     }
+}
+
+fn notice(el: impl IntoElement + 'static, tag: &str) -> AnyElement {
+    div()
+        .child(el)
+        .enter(SharedString::from(format!("addons-note-{tag}")), Enter::Rise(6.))
 }

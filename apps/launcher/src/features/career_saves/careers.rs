@@ -68,7 +68,7 @@ impl Shell {
         v_flex()
             .gap(px(8.))
             .child(heading(tr("Careers"), 26.))
-            .child(list_box(rows, p))
+            .child(list_box(rows, "saves-careers", p))
             .children(notes)
     }
 

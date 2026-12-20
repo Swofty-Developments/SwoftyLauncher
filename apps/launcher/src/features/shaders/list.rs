@@ -1,3 +1,4 @@
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -61,15 +62,15 @@ impl ShadersView {
         if yours.is_empty() {
             body = body.child(self.hint(tr("Nothing here yet. Start from the template, or import one."), p));
         }
-        for entry in &yours {
-            body = body.child(self.config_row(entry, locked, p, cx));
+        for (i, entry) in yours.iter().enumerate() {
+            body = body.child(self.config_row(entry, i, locked, p, cx));
         }
         body = body.child(self.group_label(tr("From addons"), addons.len(), p));
         if addons.is_empty() {
             body = body.child(self.hint(tr("Addons that bundle shader configs show up here."), p));
         }
-        for entry in &addons {
-            body = body.child(self.config_row(entry, locked, p, cx));
+        for (i, entry) in addons.iter().enumerate() {
+            body = body.child(self.config_row(entry, yours.len() + i, locked, p, cx));
         }
         let shaders = cx.entity().downgrade();
         let import = Button::new("shaders-import")
@@ -226,6 +227,7 @@ impl ShadersView {
     fn config_row(
         &self,
         entry: &ConfigEntry,
+        nth: usize,
         locked: bool,
         p: Palette,
         cx: &mut Context<Self>,
@@ -234,6 +236,7 @@ impl ShadersView {
         let is_active = self.running_ref() == Some(&r) && (self.forced.is_some() || self.active.is_some());
         let selected = self.selected.as_ref() == Some(&r);
         let id = SharedString::from(format!("shaders-row-{r}"));
+        let r_key = r.to_string();
         let pick = r.clone();
         let dot_ref = r.clone();
         let dot = div()
@@ -254,7 +257,11 @@ impl ShadersView {
             .child(dot)
             .child(self.config_name(entry, p))
             .child(self.config_menu(entry, locked, cx))
-            .into_any_element()
+            .enter_nth(
+                SharedString::from(format!("shaders-enter-{r_key}")),
+                nth,
+                Enter::Rise(6.),
+            )
     }
 
     fn config_name(&self, entry: &ConfigEntry, p: Palette) -> AnyElement {

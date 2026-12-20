@@ -271,6 +271,11 @@ pub(crate) struct AddonsPage {
     /// How many addons the search and filters show, of how many are listed.
     pub(super) shown: (usize, usize),
     pub(super) seen: Option<Instant>,
+    pub(super) list_sig: String,
+    pub(super) list_gen: u32,
+    pub(super) list_changed: Option<Instant>,
+    pub(super) list_drawn: Option<Instant>,
+    pub(super) folder_opened: Option<(String, u32, Instant)>,
     pub(super) scroll_pending: bool,
     /// The addon a row click opened, and where the list was scrolled then.
     pub(super) opened_from: Option<(String, ListOffset)>,
@@ -340,6 +345,11 @@ impl AddonsPage {
             list_items: Vec::new(),
             shown: (0, 0),
             seen: None,
+            list_sig: String::new(),
+            list_gen: 0,
+            list_changed: None,
+            list_drawn: None,
+            folder_opened: None,
             scroll_pending: false,
             opened_from: None,
             tab: Tab::Settings,

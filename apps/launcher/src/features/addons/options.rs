@@ -1,6 +1,7 @@
 use crate::shell::{Shell, SliderSlot};
 use crate::ui::Toggle;
 use crate::ui::kit::{DisplayText, heading, muted};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use gpui_kit::component::button::Button;
@@ -68,8 +69,12 @@ impl Shell {
                     .child(heading(tr("Settings"), 26.))
                     .children(applies.map(|t| muted(t, p))),
             )
-            .when(!cards.is_empty(), |d| d.child(grid(cards, card_cols, 12., 12.)))
-            .when(!rows.is_empty(), |d| d.child(grid(rows, row_cols, 40., 0.)))
+            .when(!cards.is_empty(), |d| {
+                d.child(grid(cards, card_cols, 12., 12., &format!("opt-cards-{}", man.id)))
+            })
+            .when(!rows.is_empty(), |d| {
+                d.child(grid(rows, row_cols, 40., 0., &format!("opt-rows-{}", man.id)))
+            })
     }
 
     fn setting_parts(
@@ -349,8 +354,9 @@ fn setting_line(parts: Parts, p: Palette) -> AnyElement {
         .into_any_element()
 }
 
-fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, _row_gap: f32) -> Div {
+fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, _row_gap: f32, tag: &str) -> Div {
     let mut rows = Vec::new();
+    let mut nth = 0;
     let mut it = cells.into_iter();
     loop {
         let mut row: Vec<AnyElement> = it.by_ref().take(cols).collect();
@@ -365,6 +371,7 @@ fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, _row_gap: f32) -> Div {
                 .gap(px(gap))
                 .items_stretch()
                 .children(row.into_iter().map(|c| {
+                    nth += 1;
                     div()
                         .flex_1()
                         .flex_basis(px(0.))
@@ -372,6 +379,11 @@ fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, _row_gap: f32) -> Div {
                         .flex()
                         .flex_col()
                         .child(c)
+                        .enter_nth(
+                            SharedString::from(format!("{tag}-{nth}")),
+                            nth - 1,
+                            Enter::Rise(6.),
+                        )
                 })),
         );
     }

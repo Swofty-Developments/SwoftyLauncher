@@ -9,6 +9,7 @@ mod triggers;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -425,7 +426,10 @@ impl Render for ShadersView {
                     .px(px(20.))
                     .pt(px(16.))
                     .pb(px(20.))
-                    .child(body),
+                    .child(div().size_full().child(body).enter(
+                        SharedString::from(format!("shaders-body-{}", self.mode as u8)),
+                        Enter::Rise(6.),
+                    )),
             );
         v_flex().size_full().children(self.forced_banner(p, cx)).child(
             h_flex()
