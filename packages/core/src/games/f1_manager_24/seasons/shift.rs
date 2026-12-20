@@ -1556,6 +1556,7 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
         "Parts_Designs_StaffEffects",
         "Races_PitCrewStandings",
         "Teams_Colours",
+        "Teams_Custom_Livery",
         MARKER,
     ] {
         if !exists(conn, "main", t)? {
