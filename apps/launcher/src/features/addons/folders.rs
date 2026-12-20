@@ -117,11 +117,7 @@ impl Shell {
         let summary = match count {
             0 => tr("Empty · drag addons here").to_owned(),
             n if vanilla => trn(n, "{count} addon", "{count} addons"),
-            n => trf!(
-                "{amount} · {on} on",
-                amount = trn(n, "{count} addon", "{count} addons"),
-                on = on
-            ),
+            n => trf!("{on} of {count} on", on = on, count = n),
         };
         let tag = key.text();
         let toggle = key.clone();
@@ -140,63 +136,78 @@ impl Shell {
                 }))
         });
         let ids = tickable.then(|| members.to_vec());
+        let cols = super::row::Cols::for_width(self.addons.list_w);
         let row = h_flex()
             .id(SharedString::from(format!("folder-{tag}")))
-            .h(px(40.))
-            .pl(px(6.))
-            .pr(px(12.))
-            .gap(px(10.))
+            .h(px(46.))
+            .pl(px(14.))
+            .pr(px(20.))
+            .gap(px(super::row::COL_GAP))
             .flex_shrink_0()
-            .border_t_1()
-            .border_color(p.border_variant)
+            .bg(rgb(0x232834))
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
             .child(
                 div()
-                    .w(px(14.))
+                    .w(px(super::row::LEAD))
                     .flex_shrink_0()
-                    .when(draggable && !ticking, |d| {
-                        d.child(
-                            Icon::new(IconName::GripVertical)
-                                .size(px(14.))
-                                .text_color(p.text_placeholder),
-                        )
-                    })
+                    .flex()
+                    .justify_end()
                     .children(tick),
             )
-            .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronRight
-                })
-                .size(px(14.))
-                .text_color(p.text_placeholder),
-            )
-            .child(self.folder_mark(key, p))
             .child(
                 h_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap(px(8.))
-                    .items_baseline()
+                    .gap(px(10.))
+                    .items_center()
+                    .child(
+                        Icon::new(if open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .size(px(16.))
+                        .text_color(p.text_placeholder),
+                    )
+                    .child(self.folder_mark(key, p))
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(13.5))
+                            .text_size(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(name.clone()),
                     )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(12.))
-                            .text_color(p.text_placeholder)
-                            .child(summary),
-                    ),
+                    .when(!cols.shown(), |d| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(px(12.5))
+                                .text_color(p.text_muted)
+                                .child(summary.clone()),
+                        )
+                    }),
             )
-            .children(menu)
+            .when(cols.shown(), |d| {
+                d.child(
+                    div()
+                        .w(px(cols.span()))
+                        .flex_shrink_0()
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .truncate()
+                        .child(summary),
+                )
+            })
+            .child(
+                div()
+                    .w(px(cols.on))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .children(menu),
+            )
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                 if let Some(ids) = ids.as_ref().filter(|_| ev.modifiers().secondary(cx)) {
                     this.addons.selection.toggle_all(ids);

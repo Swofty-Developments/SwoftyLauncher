@@ -12,36 +12,42 @@ use swofty_i18n::{tr, trn};
 use super::finder::Choice;
 use super::*;
 use crate::shell::Shell;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
-use crate::ui::tokens::space::GUTTER;
 
-const PILL_H: f32 = 28.;
+const PILL_H: f32 = 40.;
 
 fn divider(p: Palette) -> Div {
-    div().flex_shrink_0().w(px(1.)).h(px(16.)).mx(px(4.)).bg(p.border)
+    div().flex_shrink_0().w(px(1.)).h(px(28.)).mx(px(8.)).bg(p.border)
 }
 
-/// A pill that opens a menu: its label, tinted while it narrows the addons.
+/// The ring and fill of a control that narrows the addons, in Discover's colour.
+fn lit(p: Palette) -> (Hsla, Hsla) {
+    (p.surface.blend(p.tab_discover.opacity(0.24)), p.tab_discover)
+}
+
+/// A control that opens a menu: its label, lit while it narrows the addons.
 fn menu_pill(id: &'static str, icon: IconName, text: String, on: bool, p: Palette) -> Button {
+    let (fill, ring) = lit(p);
     Button::new(id)
         .outline()
-        .tap_sm()
         .h(px(PILL_H))
-        .px(px(10.))
-        .rounded(px(PILL_H / 2.))
-        .text_size(px(12.5))
-        .font_weight(FontWeight::NORMAL)
+        .px(px(14.))
+        .rounded(px(8.))
+        .text_size(px(14.))
+        .font_weight(FontWeight::MEDIUM)
         .map(|b| {
             if on {
-                b.border_color(p.accent.opacity(0.6))
-                    .bg(p.accent.opacity(0.14))
-                    .text_color(p.text)
+                b.bg(fill).border_color(ring).text_color(p.text)
             } else {
-                b.border_color(p.border).text_color(p.text_muted)
+                b.bg(p.hover).border_color(transparent_black()).text_color(p.text)
             }
         })
-        .icon(Icon::new(icon).size(px(13.)))
+        .icon(
+            Icon::new(icon)
+                .size(px(16.))
+                .text_color(if on { ring } else { p.text_placeholder }),
+        )
         .label(text)
         .dropdown_caret(true)
 }
@@ -50,8 +56,8 @@ impl Shell {
     pub(super) fn filter_row(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let typed = self.browser.typed();
         let controls = h_flex()
-            .gap(px(6.))
-            .flex_shrink_0()
+            .flex_wrap()
+            .gap(px(8.))
             .items_center()
             .children(self.game_pill(p, cx))
             .when(typed, |d| {
@@ -80,13 +86,7 @@ impl Shell {
             .when(self.coop_shown(), |d| {
                 d.child(self.filter_toggle(Facet::Coop, IconName::Handshake, tr("Co-op"), p, cx))
             });
-        h_flex()
-            .px(px(GUTTER))
-            .pt(px(6.))
-            .pb(px(12.))
-            .flex_shrink_0()
-            .items_center()
-            .child(controls)
+        h_flex().flex_wrap().gap_y(px(8.)).items_center().child(controls)
     }
 
     /// The game whose addons show, when there is another to pick.
@@ -253,7 +253,7 @@ impl Shell {
         menu_pill(
             "browser-sort",
             IconName::ArrowUpDown,
-            sort.short().to_owned(),
+            format!("{}: {}", tr("Sort"), sort.short()),
             false,
             p,
         )
@@ -286,40 +286,41 @@ impl Shell {
             .as_ref()
             .map(|_| self.facet_count(&f))
             .unwrap_or(0);
-        let tint = p.success;
+        let (fill, ring) = lit(p);
         h_flex()
             .id(SharedString::from(format!("browser-toggle-{f:?}")))
             .h(px(PILL_H))
-            .px(px(10.))
-            .gap(px(6.))
+            .px(px(14.))
+            .gap(px(9.))
             .flex_shrink_0()
             .items_center()
-            .rounded(px(PILL_H / 2.))
+            .rounded(px(8.))
             .border_1()
             .cursor_pointer()
-            .text_size(px(12.5))
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(p.text)
             .map(|d| {
                 if on {
-                    d.bg(tint.opacity(0.14))
-                        .border_color(tint.opacity(0.55))
-                        .text_color(p.text)
+                    d.bg(fill).border_color(ring)
                 } else {
-                    d.border_color(p.border)
-                        .text_color(p.text_muted)
-                        .hover(move |s| s.bg(p.hover).text_color(p.text))
+                    d.bg(p.hover)
+                        .border_color(transparent_black())
+                        .hover(move |s| s.bg(p.border))
                 }
             })
             .child(
-                Icon::new(if on { IconName::Check } else { icon })
-                    .size(px(13.))
-                    .text_color(if on { tint } else { p.text_placeholder }),
+                Icon::new(icon)
+                    .size(px(16.))
+                    .text_color(if on { ring } else { p.text_placeholder }),
             )
             .child(text)
             .when(n > 0, |d| {
                 d.child(
                     div()
-                        .text_size(px(11.))
-                        .text_color(p.text_placeholder)
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(if on { ring } else { p.text_placeholder })
                         .child(n.to_string()),
                 )
             })

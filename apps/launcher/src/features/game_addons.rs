@@ -326,20 +326,10 @@ impl Shell {
         )
     }
 
-    /// Opens the folder the addons are in.
-    pub(crate) fn side_open_folder_button(&self) -> Option<Button> {
+    /// The folder a side game's addons are in.
+    pub(crate) fn side_open_folder_path(&self) -> Option<std::path::PathBuf> {
         let side = self.games.side()?;
-        let folder = side.shelf.addons_dir(&self.store.root);
-        Some(
-            Button::new("side-open-folder")
-                .ghost()
-                .icon(IconName::FolderOpen)
-                .label(tr("Open folder"))
-                .on_click(move |_, _, cx| {
-                    std::fs::create_dir_all(&folder).ok();
-                    crate::services::reveal::show(&folder, cx);
-                }),
-        )
+        Some(side.shelf.addons_dir(&self.store.root))
     }
 
     /// How many settings the addon `id` has, from its manifest and its option records.

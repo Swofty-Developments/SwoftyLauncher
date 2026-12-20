@@ -148,7 +148,8 @@ impl Tours {
         .size_full()
     }
 
-    fn bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
+    /// Where `id` was laid out last, for anything that points at it.
+    pub(crate) fn bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
         self.targets.borrow().get(id).copied()
     }
 }

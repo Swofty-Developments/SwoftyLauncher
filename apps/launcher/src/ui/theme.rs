@@ -203,7 +203,7 @@ fn apply(light: bool, cx: &mut App) {
         t.danger = p.error;
         t.overlay = hsla(0., 0., 0., 0.55);
         t.notification.placement = Anchor::BottomRight;
-        t.notification.margins.bottom = px(crate::shell::play_bar::HEIGHT + 16.);
+        t.notification.margins.bottom = px(16.);
     });
     cx.set_global(p);
 }

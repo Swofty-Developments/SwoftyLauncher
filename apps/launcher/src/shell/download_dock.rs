@@ -40,7 +40,6 @@ pub(crate) struct Dock {
     dismissed: usize,
     base: Option<usize>,
     pub(crate) wake: bool,
-    pub(crate) notch_beside: bool,
 }
 
 impl Dock {
@@ -155,12 +154,10 @@ impl Shell {
     pub(crate) fn download_notch(
         &mut self,
         p: Palette,
-        layout_width: f32,
         has_sub: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.dock.notch_beside = false;
         let now = Instant::now();
         let input = self.dock_input();
         let fake = cfg!(debug_assertions) && std::env::var_os("SWOFTY_FAKE_DOWNLOAD").is_some();
@@ -214,9 +211,7 @@ impl Shell {
         } else {
             return None;
         };
-        let beside = has_sub && layout_width >= 1150.;
-        self.dock.notch_beside = beside;
-        let top = if has_sub && !beside {
+        let top = if has_sub {
             crate::shell::BAR_HEIGHT + crate::shell::SUB_HEIGHT
         } else {
             crate::shell::BAR_HEIGHT
@@ -289,23 +284,17 @@ impl Shell {
                     ))
                     .into_any_element(),
             });
-        let placed = if beside {
+        Some(
             div()
                 .absolute()
-                .top(crate::ui::scale::fixed(top))
-                .right(crate::ui::scale::fixed(24.))
-                .child(row)
-        } else {
-            div()
-                .absolute()
-                .top(crate::ui::scale::fixed(top))
+                .top(crate::ui::scale::px(top))
                 .left_0()
-                .right_0()
+                .right(crate::ui::scale::px(self.dock_width()))
                 .flex()
                 .justify_center()
                 .child(row)
-        };
-        Some(placed.into_any_element())
+                .into_any_element(),
+        )
     }
 }
 

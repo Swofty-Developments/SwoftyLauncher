@@ -6,7 +6,7 @@ use crate::shell::{Page, Shell};
 use crate::ui::label;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
-use crate::ui::tokens::space::GUTTER;
+use crate::ui::tokens::space::{GAP, GUTTER};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -19,9 +19,6 @@ use std::time::Duration;
 use swofty_core::addons::import::{self, Route};
 use swofty_core::profile::VANILLA;
 use swofty_i18n::{fill, tr, trf, trn};
-
-/// The list column width below which the toolbar's dropdowns show only their icons.
-const COMPACT_AT: f32 = 800.;
 
 impl Shell {
     pub(crate) fn pick_addons(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -179,8 +176,6 @@ impl Shell {
         let mut query = self.addons.search.read(cx).value().trim().to_lowercase();
         let highlight = self.sync_highlight(&mut query, cx);
         self.keep_panel_addon(&query);
-        let subtitle = self.addons_subtitle();
-        let actions = self.header_actions(cx);
         let pending = self.pending_note(p);
         let side = self.games.side().is_some();
         let saves = (!side).then(|| self.saves_banner(false, p, cx)).flatten();
@@ -207,6 +202,12 @@ impl Shell {
                 self.lib().listed().map(|a| a.manifest.id.clone()).collect();
             self.addons.selection.retain(|id| listed.contains(id));
         }
+        let workspace = if split { self.workspace_width() } else { 0. };
+        let panel_on = split && selected.is_some();
+        self.addons.list_w = match panel_on {
+            true => self.layout.content_width - 2. * GUTTER - workspace - GAP,
+            false => self.layout.content_width - 2. * GUTTER,
+        };
         let list = self.addon_list(&query, highlight.as_ref(), split, p, cx);
         let detail = selected.filter(|_| split).map(|id| {
             let panel = self.addon_detail(&id, false, p, cx);
@@ -224,19 +225,10 @@ impl Shell {
                 )
                 .into_any_element()
         });
-        let beside = match detail {
-            Some(_) => super::panel_fit::panel_width(self.layout.content_width) + 20.,
-            None => 0.,
-        };
-        let toolbar = self.toolbar(
-            &query,
-            self.layout.content_width - 2. * GUTTER - beside < COMPACT_AT,
-            p,
-            cx,
-        );
+        let toolbar = self.toolbar(&query, p, cx);
+        let footer = self.list_footer(split && !panel_on, p, cx);
         v_flex()
             .size_full()
-            .child(self.header(Page::Addons.label(), subtitle, actions, p))
             .children(saves)
             .children(notes)
             .children(pending)
@@ -249,16 +241,20 @@ impl Shell {
                     .min_h_0()
                     .items_start()
                     .px(px(GUTTER))
-                    .pb(px(20.))
-                    .gap(px(20.))
+                    .pt(px(GAP))
+                    .pb(px(24.))
+                    .gap(px(GAP))
                     .child(
                         v_flex()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(400.))
                             .h_full()
+                            .rounded(px(12.))
+                            .bg(p.surface)
+                            .overflow_hidden()
                             .child(toolbar)
-                            .child(self.notch_anchor(cx))
-                            .child(div().flex_1().min_h_0().flex().child(list)),
+                            .child(div().flex_1().min_h_0().flex().child(list))
+                            .child(footer),
                     )
                     .children(detail),
             )
@@ -266,10 +262,83 @@ impl Shell {
             .into_any_element()
     }
 
+    fn list_footer(&self, show_room: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+        let shell = cx.entity().downgrade();
+        let side = self.games.side().is_some();
+        let vanilla = self.vanilla();
+        let checkable = !vanilla && !side && !self.addons.conflicts.checking && !self.launching();
+        let folder = side.then(|| self.side_open_folder_path()).flatten();
+        let more = Button::new("addons-more")
+            .outline()
+            .h(px(40.))
+            .w(px(40.))
+            .icon(IconName::Ellipsis)
+            .tooltip(tr("More"))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                if let Some(dir) = folder.clone() {
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("Open folder"))
+                            .icon(IconName::FolderOpen)
+                            .on_click(move |_, _, cx| {
+                                std::fs::create_dir_all(&dir).ok();
+                                crate::services::reveal::show(&dir, cx);
+                            }),
+                    );
+                }
+                if !vanilla {
+                    let (folder_shell, check_shell, off_shell) =
+                        (shell.clone(), shell.clone(), shell.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(tr("New folder"))
+                            .icon(IconName::FolderPlus)
+                            .on_click(move |_, window, cx| {
+                                folder_shell.update(cx, |s, cx| s.new_folder(window, cx)).ok();
+                            }),
+                    );
+                    if !side {
+                        menu = menu.item(
+                            PopupMenuItem::new(tr("Check conflicts"))
+                                .icon(IconName::RefreshCw)
+                                .disabled(!checkable)
+                                .on_click(move |_, _, cx| {
+                                    check_shell
+                                        .update(cx, |s, cx| super::AddonsPage::check(s, cx))
+                                        .ok();
+                                }),
+                        );
+                    }
+                    menu = menu.separator().item(
+                        PopupMenuItem::new(tr("Turn off all"))
+                            .icon(IconName::PowerOff)
+                            .on_click(move |_, window, cx| {
+                                off_shell.update(cx, |s, cx| s.turn_off_all(window, cx)).ok();
+                            }),
+                    );
+                }
+                menu
+            });
+        h_flex()
+            .flex_shrink_0()
+            .gap(px(8.))
+            .px(px(14.))
+            .py(px(12.))
+            .items_center()
+            .border_t_1()
+            .border_color(p.border)
+            .child(div().flex_1().min_w_0().child(match side {
+                true => self.side_install_button("side-install", cx).into_any_element(),
+                false => self.install_computer_button(cx).into_any_element(),
+            }))
+            .child(more)
+            .when(show_room, |d| d.child(self.room_switch(p, cx)))
+    }
+
     pub(crate) fn install_computer_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = cx.entity().downgrade();
         Button::new("install-addon-computer")
-            .primary()
+            .outline()
+            .w_full()
+            .h(px(40.))
             .icon(IconName::Upload)
             .label(tr("Install from computer"))
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -294,17 +363,7 @@ impl Shell {
     pub(super) fn list_heading(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let vanilla = self.vanilla();
         let sort = self.addons.sort;
-        let title = match vanilla {
-            true => tr("INSTALLED").to_owned(),
-            false if sort != Sort::LoadOrder => {
-                trf!("SORTED BY {sort}", sort = sort.label().to_uppercase())
-            }
-            false if !self.prefs.use_profiles => tr("LOAD ORDER").to_owned(),
-            false => trf!(
-                "LOAD ORDER IN {name}",
-                name = self.lib().profile.name.to_uppercase()
-            ),
-        };
+        let cols = super::row::Cols::for_width(self.addons.list_w);
         let (matched, total) = self.addons.shown;
         let shown: Vec<String> = shown_addons(&self.addons.list_items)
             .into_iter()
@@ -322,77 +381,63 @@ impl Shell {
                     cx.notify();
                 }))
         });
+        let title = match (vanilla, sort) {
+            (true, _) => tr("Addon").to_owned(),
+            (false, Sort::LoadOrder) => tr("Addon, lower in the list wins").to_owned(),
+            (false, s) => trf!("Addon, sorted by {sort}", sort = s.label().to_lowercase()),
+        };
+        let col = |w: f32, text: &'static str| div().w(px(w)).flex_shrink_0().truncate().child(text);
         h_flex()
-            .h(px(34.))
-            .px(px(12.))
-            .gap(px(8.))
-            .children(select_all)
-            .child(div().flex_1().min_w_0().child(label(title, p)))
-            .when(matched != total, |d| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(12.))
-                        .text_color(p.text_placeholder)
-                        .child(trf!("{matched} of {total}", matched = matched, total = total)),
-                )
+            .flex_shrink_0()
+            .h(px(38.))
+            .pl(px(14.))
+            .pr(px(20.))
+            .gap(px(super::row::COL_GAP))
+            .items_center()
+            .text_size(px(13.))
+            .text_color(p.text_placeholder)
+            .border_y_1()
+            .border_color(p.border)
+            .child(
+                div()
+                    .w(px(super::row::LEAD))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .children(select_all),
+            )
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(8.))
+                    .child(div().truncate().child(title))
+                    .when(matched != total, |d| {
+                        d.child(div().flex_shrink_0().child(trf!(
+                            "{matched} of {total}",
+                            matched = matched,
+                            total = total
+                        )))
+                    }),
+            )
+            .when(cols.shown(), |d| {
+                d.child(col(cols.category, tr("Category")))
+                    .child(col(cols.from, tr("From")))
+                    .child(col(cols.notes, tr("Notes")))
             })
-            .when(!vanilla && sort == Sort::LoadOrder, |d| {
-                d.child(
-                    h_flex()
-                        .id("load-order-note")
-                        .flex_shrink_0()
-                        .gap(px(5.))
-                        .text_size(px(12.))
-                        .text_color(p.text_muted)
-                        .child(Icon::new(IconName::Info).size(px(13.)))
-                        .child(tr("Lower in the list wins"))
-                        .tooltip(|window, cx| {
-                            Tooltip::new(tr(
-                                "When two addons change the same thing, the one lower in the list wins.",
-                            ))
-                            .build(window, cx)
-                        }),
-                )
-            })
+            .child(
+                div()
+                    .w(px(cols.on))
+                    .flex_shrink_0()
+                    .flex()
+                    .justify_end()
+                    .child(tr("On")),
+            )
             .into_any_element()
     }
 }
 
 impl Shell {
-    fn header_actions(&self, cx: &mut Context<Self>) -> Div {
-        let shell = cx.entity().downgrade();
-        let side = self.games.side().is_some();
-        h_flex()
-            .gap(px(8.))
-            .children(self.side_open_folder_button())
-            .map(|d| match side {
-                true => d.child(self.side_install_button("side-install", cx)),
-                false => d.child(self.install_computer_button(cx)),
-            })
-            .when(!self.vanilla(), |d| {
-                d.when(!side, |d| {
-                    d.child(self.check_button("check-conflicts-page", false, cx))
-                })
-                .child(
-                    Button::new("addons-more")
-                        .outline()
-                        .icon(IconName::Ellipsis)
-                        .tooltip(tr("More"))
-                        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                            let shell = shell.clone();
-                            menu.item(
-                                PopupMenuItem::new(tr("Turn off all"))
-                                    .icon(IconName::PowerOff)
-                                    .on_click(move |_, window, cx| {
-                                        shell.update(cx, |s, cx| s.turn_off_all(window, cx)).ok();
-                                    }),
-                            )
-                        }),
-                )
-            })
-    }
-
     /// The strip over the list while addons have updates: how many, Show to list them and
     /// Update all for the ones the play bar would update.
     fn updates_strip(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
@@ -442,16 +487,14 @@ impl Shell {
         Some(
             h_flex()
                 .mx(px(GUTTER))
-                .mb(px(12.))
-                .px(px(14.))
-                .py(px(8.))
+                .mt(px(GAP))
+                .px(px(16.))
+                .py(px(10.))
                 .gap(px(12.))
                 .flex_shrink_0()
                 .items_center()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(p.accent.opacity(0.45))
-                .bg(p.accent.opacity(0.08))
+                .rounded(px(12.))
+                .bg(p.accent.opacity(0.14))
                 .child(
                     Icon::new(IconName::CircleArrowUp)
                         .size(px(18.))
@@ -507,15 +550,13 @@ impl Shell {
         Some(
             h_flex()
                 .mx(px(GUTTER))
-                .mb(px(12.))
-                .px(px(14.))
-                .py(px(10.))
+                .mt(px(GAP))
+                .px(px(16.))
+                .py(px(12.))
                 .gap(px(12.))
                 .flex_shrink_0()
                 .items_center()
-                .rounded(px(8.))
-                .border_1()
-                .border_color(p.border)
+                .rounded(px(12.))
                 .bg(p.surface)
                 .child(
                     Icon::new(IconName::ShieldCheck)
@@ -613,7 +654,7 @@ impl Shell {
             );
             h_flex()
                 .px(px(GUTTER))
-                .pb(px(12.))
+                .pt(px(12.))
                 .gap(px(8.))
                 .flex_shrink_0()
                 .text_size(px(13.))
@@ -633,7 +674,7 @@ impl Shell {
         self.lib().tracks_page.filter(|_| hidden > 0).map(|i| {
             h_flex()
                 .px(px(GUTTER))
-                .pb(px(12.))
+                .pt(px(12.))
                 .gap(px(8.))
                 .flex_shrink_0()
                 .items_center()

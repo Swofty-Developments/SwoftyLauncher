@@ -13,7 +13,7 @@ use super::list::{list_box, placeholder};
 use super::state::{SavesView, Version};
 use crate::shell::Shell;
 use crate::ui::format::{ago_since as ago, size};
-use crate::ui::label;
+use crate::ui::kit::heading;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
@@ -52,7 +52,7 @@ impl Shell {
         }
         v_flex()
             .gap(px(8.))
-            .child(label(tr("VERSIONS"), p))
+            .child(heading(tr("Versions"), 26.))
             .child(list_box(rows, p))
     }
 

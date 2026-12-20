@@ -553,11 +553,16 @@ impl Games {
 
 impl Shell {
     pub(crate) fn game_tabs(&self) -> &'static [Tab] {
-        if has_page(self.games.active, Page::Tools) && self.has_installed_tools() {
-            &Tab::WITH_TOOLS
-        } else {
-            self.games.tabs()
-        }
+        self.games.tabs()
+    }
+
+    /// The tabs in the top bar: the game's, less Friends, which is the dock.
+    pub(crate) fn nav_tabs(&self) -> Vec<Tab> {
+        self.game_tabs()
+            .iter()
+            .copied()
+            .filter(|t| *t != Tab::Friends)
+            .collect()
     }
 
     /// The tab lit in the bar: the open page's. Under a profile it is the tab of the page the profile was opened
@@ -567,7 +572,7 @@ impl Shell {
             Page::Profile => self
                 .profile_origin_tab()
                 .or_else(|| self.signed_in().then_some(Tab::Friends)),
-            page => page.tab_with_tools(self.has_installed_tools()),
+            page => page.tab_with_tools(false),
         }
     }
 
@@ -576,9 +581,7 @@ impl Shell {
         if self.navigation.profile_outside {
             return None;
         }
-        self.navigation
-            .profile_from
-            .tab_with_tools(self.has_installed_tools())
+        self.navigation.profile_from.tab_with_tools(false)
     }
 
     /// The catalogs the launcher holds, each with its game: the Addon Browser's on screen, then the one kept for the
