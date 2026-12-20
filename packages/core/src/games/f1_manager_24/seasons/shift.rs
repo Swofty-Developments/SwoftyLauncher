@@ -1476,6 +1476,24 @@ pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Re
     Ok(changed)
 }
 
+const POWERTRAIN_YEAR: i64 = 2026;
+const FIRST_SEASON_END_DAY: i64 = 46388;
+
+fn in_first_season(conn: &Connection) -> Result<bool> {
+    let (season, day): (i64, i64) = conn
+        .query_row("SELECT CurrentSeason, Day FROM main.Player_State", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(sql)?;
+    if season != POWERTRAIN_YEAR || day >= FIRST_SEASON_END_DAY {
+        return Ok(false);
+    }
+    Ok(one(
+        conn,
+        &format!("SELECT count(*) FROM main.Races_DriverStandings WHERE SeasonID > {POWERTRAIN_YEAR}"),
+    )? == 0)
+}
+
 const CADILLAC_REPAIR: &str = include_str!("cadillac_repair.sql");
 
 pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
@@ -1486,6 +1504,7 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
         "Player",
         "Player_State",
         "Races_DriverStandings",
+        "Races_TeamStandings",
         MARKER,
     ] {
         if !exists(conn, "main", t)? {
@@ -1502,11 +1521,20 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
         return Ok(0);
     }
+    if !in_first_season(conn)? {
+        return Ok(0);
+    }
     let wrong = one(
         conn,
-        "SELECT (SELECT count(*) FROM main.Staff_Contracts WHERE TeamID = 32 AND ContractType = 0 AND PosInTeam IN (1, 2) \
+        "SELECT (((SELECT count(*) FROM main.Staff_Contracts WHERE TeamID = 32 AND ContractType = 0 AND PosInTeam IN (1, 2) \
          AND StaffID NOT IN (8, 17) AND StaffID IN (SELECT StaffID FROM main.Staff_DriverData)) > 0 \
-         AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts WHERE StaffID = 17 AND ContractType = 0) \
+         AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts WHERE StaffID = 17 AND ContractType = 0)) \
+         OR (NOT EXISTS (SELECT 1 FROM main.Races_TeamStandings WHERE TeamID = 32 AND RaceFormula = 1 \
+              AND SeasonID = (SELECT CurrentSeason FROM main.Player_State)) \
+            AND (SELECT COALESCE(SUM(Points), 0) FROM main.Races_TeamStandings WHERE RaceFormula = 1 \
+              AND SeasonID = (SELECT CurrentSeason FROM main.Player_State)) = 0 \
+            AND EXISTS (SELECT 1 FROM main.Staff_DriverData WHERE StaffID = 8) \
+            AND EXISTS (SELECT 1 FROM main.Staff_DriverData WHERE StaffID = 17))) \
          AND EXISTS (SELECT 1 FROM main.Teams WHERE TeamID = 32) \
          AND NOT EXISTS (SELECT 1 FROM main.Player WHERE TeamID = 32)",
     )?;
@@ -1528,6 +1556,7 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
         "Parts_Designs_StaffEffects",
         "Races_PitCrewStandings",
         "Teams_Colours",
+        "Teams_Custom_Livery",
         MARKER,
     ] {
         if !exists(conn, "main", t)? {

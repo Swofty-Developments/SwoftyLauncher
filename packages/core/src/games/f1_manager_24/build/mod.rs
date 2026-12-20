@@ -21,6 +21,7 @@ pub mod registry;
 pub mod schema;
 pub mod stock;
 pub mod ui;
+pub mod wheels;
 
 #[cfg(test)]
 mod tests;
@@ -744,7 +745,7 @@ pub fn build(
         written.push(pak);
     }
     for set in &sets {
-        match container::write_named(dir, &set.name, &set.packages, &PakWriter::new(MOUNT)) {
+        match container::write_named(dir, &set.name, &set.packages, &set.files, &PakWriter::new(MOUNT)) {
             Ok(files) => written.extend(files),
             Err(e) => {
                 built.problems.push(Problem {

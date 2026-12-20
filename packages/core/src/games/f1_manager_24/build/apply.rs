@@ -89,5 +89,6 @@ pub fn appliers() -> Vec<Box<dyn Applier>> {
         Box::new(crate::games::f1_manager_24::tracks::Tracks),
         Box::new(crate::games::f1_manager_24::movies::Movies),
         Box::new(crate::games::f1_manager_24::car_data::CarData),
+        Box::new(super::wheels::Wheels),
     ]
 }

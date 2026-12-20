@@ -3294,7 +3294,7 @@ fn cadillac_db(seats: [(i64, i64); 2], player_team: i64) -> Connection {
          CREATE TABLE Parts_TeamHistory (SeasonID INTEGER, TeamID INTEGER, EngineManufacturer INTEGER, PRIMARY KEY (SeasonID, TeamID));
          CREATE TABLE Buildings_HQ (BuildingID INTEGER, BuildingType INTEGER, TeamID INTEGER, DegradationValue REAL, BuildingState INTEGER, WorkDone INTEGER, PRIMARY KEY (BuildingType, TeamID));
          CREATE TABLE Custom_Engine_Allocations (teamId INTEGER, engineId INTEGER);
-         INSERT INTO Races_TeamStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1);
+         INSERT INTO Races_TeamStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1), (2026, 32, 0, 3, 0, 0, 1);
          INSERT INTO Races_TeamPerformance VALUES (2026, 7, 1, 1.0, 1.0, 1.0, 1.0);
          INSERT INTO Races_DriverStandings VALUES (2026, 5, 0, 1, 0, 0, 1);",
     )
@@ -3379,6 +3379,69 @@ fn a_career_started_with_ricciardo_in_a_cadillac_seat_gets_bottas_and_perez_back
 }
 
 #[test]
+fn the_cadillac_repair_leaves_a_second_season_driver_market_alone() {
+    let c = cadillac_db([(13, 32), (99, 32)], 2);
+    c.execute("INSERT INTO Staff_DriverData VALUES (99)", []).unwrap();
+    c.execute("UPDATE Player_State SET CurrentSeason = 2027, Day = 46479", [])
+        .unwrap();
+    c.execute(
+        "INSERT INTO Races_DriverStandings VALUES (2027, 13, 4, 6, 0, 0, 1), (2027, 99, 0, 12, 0, 0, 1)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
+    assert_eq!(cadillac_seats(&c), vec![(13, 1), (99, 2)]);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT Points FROM Races_DriverStandings WHERE SeasonID = 2027 AND DriverID = 13"
+        ),
+        4
+    );
+
+    let late = cadillac_db([(13, 32), (8, 32)], 2);
+    late.execute("UPDATE Player_State SET Day = 46400", []).unwrap();
+    assert_eq!(super::shift::repair_cadillac(&late).unwrap(), 0);
+
+    let ahead = cadillac_db([(13, 32), (8, 32)], 2);
+    ahead
+        .execute(
+            "INSERT INTO Races_DriverStandings VALUES (2027, 13, 0, 1, 0, 0, 1)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&ahead).unwrap(), 0);
+}
+
+#[test]
+fn a_fresh_2026_career_before_its_first_day_gets_cadillac_into_the_standings() {
+    let c = cadillac_db([(13, 32), (99, 2)], 2);
+    c.execute("DELETE FROM Races_TeamStandings WHERE TeamID = 32", [])
+        .unwrap();
+    c.execute("DELETE FROM Staff_Contracts WHERE StaffID = 13", [])
+        .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 1);
+    assert_eq!(cadillac_seats(&c), vec![(8, 1), (17, 2)]);
+    assert_eq!(
+        q(&c, "SELECT Position FROM Races_TeamStandings WHERE TeamID = 32"),
+        3
+    );
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
+}
+
+#[test]
+fn the_cadillac_standings_repair_waits_for_a_preseason_save() {
+    let raced = cadillac_db([(8, 32), (17, 32)], 2);
+    raced
+        .execute("DELETE FROM Races_TeamStandings WHERE TeamID = 32", [])
+        .unwrap();
+    raced
+        .execute("UPDATE Races_TeamStandings SET Points = 12 WHERE TeamID = 7", [])
+        .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&raced).unwrap(), 0);
+}
+
+#[test]
 fn the_cadillac_repair_runs_inside_the_save_repair_and_is_reported() {
     let c = cadillac_db([(13, 32), (8, 32)], 2);
     let mut skipped = Vec::new();
@@ -3427,7 +3490,8 @@ fn cadillac_gaps_db() -> Connection {
          CREATE TABLE Races_PitCrewStandings (SeasonID INTEGER, TeamID INTEGER, Points INTEGER, Position INTEGER, LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, TeamID));
          INSERT INTO Races_PitCrewStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1);
          CREATE TABLE Teams_Colours (ColourID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, TeamID INTEGER NOT NULL, Colour INTEGER NOT NULL);
-         INSERT INTO Teams_Colours (ColourID, TeamID, Colour) VALUES (3, 2, 1), (4, 7, 2);",
+         INSERT INTO Teams_Colours (ColourID, TeamID, Colour) VALUES (3, 2, 1), (4, 7, 2);
+         CREATE TABLE Teams_Custom_Livery (LiveryType INTEGER PRIMARY KEY NOT NULL, DecalMaskIndex INTEGER DEFAULT (0), MaskRColorColour1 INTEGER DEFAULT (0), MaskRColorColour2 INTEGER DEFAULT (0), MaskRColorGradientRangeClampX REAL DEFAULT (0), MaskRColorGradientRangeClampY REAL DEFAULT (0), MaskRColorGradient TEXT DEFAULT '', MaskRColorMaterial TEXT DEFAULT '', MaskGColorColour1 INTEGER DEFAULT (0), MaskGColorColour2 INTEGER DEFAULT (0), MaskGColorGradientRangeClampX REAL DEFAULT (0), MaskGColorGradientRangeClampY REAL DEFAULT (0), MaskGColorGradient TEXT DEFAULT '', MaskGColorMaterial TEXT DEFAULT '', MaskBColorColour1 INTEGER DEFAULT (0), MaskBColorColour2 INTEGER DEFAULT (0), MaskBColorGradientRangeClampX REAL DEFAULT (0), MaskBColorGradientRangeClampY REAL DEFAULT (0), MaskBColorGradient TEXT DEFAULT '', MaskBColorMaterial TEXT DEFAULT '', DecalLayout TEXT DEFAULT '');",
     )
     .unwrap();
     c
@@ -3453,7 +3517,7 @@ fn cadillac_gaps_state(c: &Connection) -> (i64, i64, i64, i64, i64) {
 fn a_2026_save_missing_the_cadillac_rows_gets_exactly_those_rows_once() {
     let c = cadillac_gaps_db();
     assert_eq!(cadillac_gaps_state(&c), (0, 0, 0, 0, 2));
-    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 1 + 3 + 3 + 2);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 1 + 3 + 3 + 2 + 5);
     assert_eq!(cadillac_gaps_state(&c), (1, 3, 3, 2, 3));
     assert_eq!(
         q(
@@ -3490,6 +3554,20 @@ fn a_2026_save_missing_the_cadillac_rows_gets_exactly_those_rows_once() {
         ),
         0
     );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Teams_Custom_Livery WHERE DecalMaskIndex = 0 AND MaskRColorColour1 = 4279571742"
+        ),
+        5
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Teams_Custom_Livery WHERE LiveryType = 1 AND DecalLayout = 'DefaultCharacterLayout'"
+        ),
+        1
+    );
     assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 0);
     assert_eq!(cadillac_gaps_state(&c), (1, 3, 3, 2, 3));
 }
@@ -3520,7 +3598,7 @@ fn the_cadillac_gaps_repair_keeps_rows_the_save_already_has_and_runs_inside_the_
          INSERT INTO Parts_Designs_BuildingEffects VALUES (90003, 3, 2, 9.5);",
     )
     .unwrap();
-    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 2 + 2 + 2);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 2 + 2 + 2 + 5);
     assert_eq!(
         q(
             &c,

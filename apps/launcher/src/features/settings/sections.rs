@@ -516,7 +516,7 @@ impl Shell {
 
     pub(super) fn settings_about(&self, cx: &mut Context<Self>) -> Vec<Group> {
         let u = &self.updates;
-        let current = update::current_version();
+        let current = update::current_build();
         let available = u.available_launcher(&current);
         let plan = u.plan();
         let gate = self.update_gate(&self.play_state());
