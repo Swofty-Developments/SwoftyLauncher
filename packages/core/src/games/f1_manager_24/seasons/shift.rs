@@ -1566,6 +1566,8 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
         "Races_PitCrewStandings",
         "Teams_Colours",
         "Teams_Custom_Livery",
+        "Player_State",
+        "Races_DriverStandings",
         MARKER,
     ] {
         if !exists(conn, "main", t)? {
@@ -1580,6 +1582,9 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
         )
         .ok();
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    if !in_first_season(conn)? {
         return Ok(0);
     }
     if one(conn, "SELECT count(*) FROM main.Teams WHERE TeamID = 32")? == 0 || custom_team::is_marked(conn)? {
