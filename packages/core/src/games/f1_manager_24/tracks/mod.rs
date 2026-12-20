@@ -284,13 +284,13 @@ const TRACK_COLUMNS: &str = "CountryID, Laps, FirstRace, TrackLength, TypeOfTrac
      GreenFlagTimeLoss, SafetyCarTimeLoss, StartFinishLineOffset, SprintLaps";
 
 /// Races_Tracks columns a slot also takes from its base track that a career changes as it races there: the lap
-/// record and the safety car chance. The record holder stays out: it is no fact of the slot's.
-const CAREER_COLUMNS: &str = "FastestLap, FastestLapYear, SafetyCarChance";
+/// record and the safety car chance.
+const CAREER_COLUMNS: &str = "FastestLap, FastestLapDriverID, FastestLapYear, SafetyCarChance";
 
 /// The Races_Tracks columns a slot past the stock tracks takes from its base when its row is made: all but its id and
 /// name. The rest is set as for any slot.
 const NEW_ROW: &str = "CountryID, Laps, FirstRace, ProfileText, TrackLength, TypeOfTrack, FastestLap, \
-     LastWinner, LastPolePosition, MostWins, FastestLapYear, SafetyCarChance, PitLaneTimeLoss, \
+     FastestLapDriverID, LastWinner, LastPolePosition, MostWins, FastestLapYear, SafetyCarChance, PitLaneTimeLoss, \
      GreenFlagTimeLoss, SafetyCarTimeLoss, StartFinishLineOffset, SprintLaps, IsF2Race, IsF3Race";
 
 /// A `track` record's data, as `games/f1_manager_24/std/schemas/track.json` describes it.
@@ -1314,10 +1314,10 @@ fn slot_changes(
     out.push((
         "lap_record_holder".to_owned(),
         Change::Sql(vec![format!(
-            "UPDATE Races_Tracks SET FastestLapDriverID = CASE WHEN (SELECT \"notnull\" FROM \
-             pragma_table_info('Races_Tracks') WHERE name = 'FastestLapDriverID') = 0 THEN NULL ELSE \
-             (SELECT MIN(StaffID) FROM Staff_DriverData) END WHERE TrackID = {id} AND FastestLapDriverID IS NOT NULL \
-             AND FastestLapDriverID NOT IN (SELECT StaffID FROM Staff_DriverData)"
+            "UPDATE Races_Tracks SET FastestLapDriverID = COALESCE((SELECT b.FastestLapDriverID FROM Races_Tracks b \
+             WHERE b.TrackID = {from} AND b.FastestLapDriverID IN (SELECT StaffID FROM Staff_DriverData)), \
+             (SELECT MIN(StaffID) FROM Staff_DriverData)) WHERE TrackID = {id} AND (FastestLapDriverID IS NULL OR \
+             FastestLapDriverID NOT IN (SELECT StaffID FROM Staff_DriverData))"
         )]),
     ));
     let weather = "RainMin, RainMax, TemperatureMin, TemperatureMax, TemperatureSkew";
