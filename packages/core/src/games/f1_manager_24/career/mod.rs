@@ -337,7 +337,8 @@ impl Career {
         self.write(|w| {
             w.label("Calendar: round taken off");
             rounds::removable(&w.db().conn, race)?;
-            w.delete("Races", race)
+            w.delete("Races", race)?;
+            rounds::close_gap(&w.db().conn, race)
         })
         .map(|(_, made)| made)
     }
