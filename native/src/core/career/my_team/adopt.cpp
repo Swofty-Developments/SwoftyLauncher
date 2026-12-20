@@ -134,7 +134,12 @@
 // Career_Assign_EntrantTeamSlot looks the move's team up in the pass's own seat map (the context's first field) and
 // leaves the driver where he is when the team is not on it, and logs it. Only when that map doesn't read does it decide
 // from the entrant rows. The pass then looks each reserve team up in the same map, so at the pass's start the reserves of
-// a team that is not on it are dropped from the game's reserve list and logged. SWOFTY_MYTEAM_SEASON_MOVE=0 turns it off.
+// a team that is not on it are dropped from the game's reserve list and logged. The pass copies the entrants before the
+// moves and, after them, looks each copied entrant's team up in the map of teams that hold an entrant by then, with the same
+// "key not found" abort: a team of only reserves that the moves never seat would end it empty. The wrap on
+// Career_Process_PendingDriverMoves therefore releases the entrants of such teams before the pass copies them (the release
+// the game gives every entrant a moment later), and the pass seats them as reserves elsewhere. SWOFTY_MYTEAM_SEASON_MOVE=0
+// turns it off.
 //
 // SWOFTY_MYTEAM_ADOPT=0 turns the adoption off. SWOFTY_TEST_MYTEAM_ADOPT=<team>[,<teammate>] adopts that team (database labels or
 // stat ids) for a career created with no adoption pending (tests).
@@ -175,6 +180,7 @@ constexpr size_t MAX_SPONSORS = 256, MAX_MODIFIERS = 64;
 constexpr uint32_t REAL_TEAM_LIVERY = 0x00000000u;
 constexpr uint8_t NO_ENGINE = 0xff;
 constexpr const char *ASSIGN_SLOT = "Career_Assign_EntrantTeamSlot";
+constexpr const char *PROCESS_MOVES = "Career_Process_PendingDriverMoves";
 constexpr uintptr_t MOVES_CONTEXT_COMPONENT = 8, COMPONENT_ENTITY = 0x278, ENTRANT_DRIVER = 0x50, ENTITY_ENTRANTS = 0x2e0,
                     ENTITY_ENTRANTS_END = 0x2e8;
 constexpr size_t ENTRANT_SIZE = 0x88, MAX_ENTRANTS = 1024;
@@ -205,6 +211,7 @@ using AllocGet = void *(void *alloc, size_t bytes, size_t align);
 using AllocFree = void(void *alloc, void *block);
 using CtrlFree = void(void *ctrl);
 using AssignSlot = void(void *ctx, void *entrant, uint32_t team);
+using ProcessMoves = void(void *component);
 
 Create *orig_create = nullptr;
 AddTeam *orig_add_team = nullptr;
@@ -212,6 +219,7 @@ DriverKit *orig_driver_kit = nullptr;
 ApplyTxn *orig_apply_txn = nullptr;
 DayTick *orig_day_tick = nullptr;
 AssignSlot *orig_assign_slot = nullptr;
+ProcessMoves *orig_process_moves = nullptr;
 std::atomic<bool> move_armed{false};
 std::atomic<uintptr_t> waive_from{0}, waive_to{0};
 std::atomic<uint32_t> waive_team{0}, waived_count{0};
@@ -1321,6 +1329,46 @@ void assign_by_map(void *ctx, void *entrant, uint32_t team, const std::vector<ui
                 team_tag(team).c_str());
 }
 
+void release_seatless(void *component)
+{
+    uintptr_t entity = 0;
+    std::vector<live::Row> rows;
+    if (!component || !mem::read(reinterpret_cast<uintptr_t>(component) + COMPONENT_ENTITY, entity) || !entity ||
+        !live::entrant_rows(entity, rows))
+        return;
+    std::vector<sm::Row> seats;
+    seats.reserve(rows.size());
+    for (const live::Row &r : rows)
+        seats.push_back({live::stat_of(r.rec.team_stat_id), live::position_of(r.rec)});
+    std::string who;
+    size_t released = 0, wanted = 0;
+    for (size_t idx : sm::seatless_rows(seats)) {
+        std::vector<live::Row> now;
+        if (!live::entrant_rows(entity, now) || idx >= now.size())
+            break;
+        const live::Row &r = now[idx];
+        if (live::human(r.rec))
+            continue;
+        ++wanted;
+        std::string name = label(sm::driver_stat(live::driver_of(r.rec)), false);
+        if (live::write_row(entity, r, live::released_data(r), 0, r.rec.car_number)) {
+            ++released;
+            who += (who.empty() ? "" : ", ") + name + " (" + team_tag(r.rec.team_stat_id) + ")";
+        }
+    }
+    if (wanted)
+        swofty::log("[career] season change: before the moves, %zu of %zu entrant(s) of teams with no race seat released so "
+                    "no team is left empty by the pass (%s)",
+                    released, wanted, who.c_str());
+}
+
+void process_moves(void *component)
+{
+    if (move_armed.load())
+        release_seatless(component);
+    orig_process_moves(component);
+}
+
 void assign_slot(void *ctx, void *entrant, uint32_t team)
 {
     if (!move_armed.load() || !ctx)
@@ -1514,6 +1562,11 @@ private:
         }
         set.mixins.push_back({ASSIGN_SLOT, SWOFTY_MIXIN_WRAP, 100, (void *)&assign_slot, (void **)&orig_assign_slot});
         assign_slot_offered = true;
+        if (swofty::api->resolve(PROCESS_MOVES))
+            set.mixins.push_back({PROCESS_MOVES, SWOFTY_MIXIN_WRAP, 100, (void *)&process_moves, (void **)&orig_process_moves});
+        else
+            swofty::log("[myteam] season move guard: %s does not resolve; a team with only reserves can still end the pass",
+                        PROCESS_MOVES);
     }
 
     void add_adopt(runtime::CoreMixins &set)

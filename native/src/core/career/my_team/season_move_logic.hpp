@@ -229,6 +229,19 @@ inline Route route(const std::vector<uint16_t> &keys, uint32_t team_key, bool ha
 
 inline uint32_t driver_stat(uint32_t driver_key) { return driver_key >> 16; }
 
+// The pass copies the entrants before the moves and, after them, looks the team of every copied entrant up in the map of
+// the teams that hold an entrant by then (Career_Process_PendingDriverMoves +0x4cc6, the same abort as the seat map's,
+// the 2017 to 2018 Cadillac career of report 10137). A team with only reserves is never seated by the moves, so it
+// must hold no entrant when the pass starts: its entrants are released first and the pass seats them elsewhere.
+inline std::vector<size_t> seatless_rows(const std::vector<Row> &rows)
+{
+    std::vector<size_t> out;
+    for (size_t i = 0; i < rows.size(); ++i)
+        if (rows[i].team != NO_TEAM && !has_race_seat(rows, rows[i].team))
+            out.push_back(i);
+    return out;
+}
+
 inline bool strands_reserves(const std::vector<uint16_t> &seat_keys, const Reserves &r)
 {
     if (r.end == r.begin || r.team == NO_TEAM)

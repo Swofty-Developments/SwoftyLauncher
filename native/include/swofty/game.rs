@@ -8773,6 +8773,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Career_Process_PendingDriverMoves: Binding = Binding {
+        id: "Career_Process_PendingDriverMoves",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Career_Purchase_Upgrade_Sim: Binding = Binding {
         id: "Career_Purchase_Upgrade_Sim",
         kind: "func",
