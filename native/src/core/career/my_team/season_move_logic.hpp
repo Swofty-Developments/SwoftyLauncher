@@ -191,6 +191,44 @@ inline bool skip_by_map(const std::vector<uint16_t> &keys, uint32_t team_key)
     return team_of(team_key) != NO_TEAM && !in_map(keys, team_key);
 }
 
+// The game releases every entrant to no team before the moves (team 0x3fff), then seats them through the slot
+// assignment. After the moves it walks the teams that still have an open seat and, when an entrant is left without a
+// team, looks each such team up in the seat map: a team that is not in it ends the game with "key not found" at
+// Career_Process_PendingDriverMoves +0x4cba (the abort of the 2017 to 2018 Cadillac career). A mover whose team is not
+// in the map, or a reserve of such a team, must therefore still be seated, as a reserve of a team that is in the map.
+// The bucket's seat count byte (+8) decides whether the assignment gives a race seat (below 2) or none; raising it to 2
+// for the call and putting it back afterwards seats the entrant as a reserve and leaves the team's seats to its own moves.
+constexpr size_t BUCKET_SEATS = 8;
+constexpr uint8_t SEATS_FULL = 2;
+
+inline uint8_t parked_seats(uint8_t seats) { return seats < SEATS_FULL ? SEATS_FULL : seats; }
+
+inline bool park_key(const std::vector<uint16_t> &keys, uint16_t avoid, uint16_t &out)
+{
+    for (uint16_t key : keys)
+        if (key != avoid && key != NO_TEAM) {
+            out = key;
+            return true;
+        }
+    for (uint16_t key : keys)
+        if (key != NO_TEAM) {
+            out = key;
+            return true;
+        }
+    return false;
+}
+
+enum class Route { go, park, skip };
+
+inline Route route(const std::vector<uint16_t> &keys, uint32_t team_key, bool has_entrant)
+{
+    if (!skip_by_map(keys, team_key))
+        return Route::go;
+    return has_entrant ? Route::park : Route::skip;
+}
+
+inline uint32_t driver_stat(uint32_t driver_key) { return driver_key >> 16; }
+
 inline bool strands_reserves(const std::vector<uint16_t> &seat_keys, const Reserves &r)
 {
     if (r.end == r.begin || r.team == NO_TEAM)

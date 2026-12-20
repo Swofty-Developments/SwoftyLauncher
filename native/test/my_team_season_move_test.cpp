@@ -224,5 +224,45 @@ int main()
         CHECK(!reserve_teams(map - RESERVE_MAP, read, teams), "a reserve map whose count disagrees does not read");
     }
 
+    {
+        const uint32_t cadillac = 486u << 16, sauber = 476u << 16, tororosso = 477u << 16;
+        std::vector<uint16_t> keys = {map_key(sauber), map_key(tororosso)};
+        CHECK(route(keys, sauber, true) == Route::go, "a move onto a team in the map goes ahead");
+        CHECK(route(keys, NO_TEAM << 16, true) == Route::go, "a move to no team goes ahead as the game has it");
+        CHECK(route(keys, cadillac, true) == Route::park,
+              "a move onto the team that is not in the map is seated as a reserve elsewhere, never left without a team");
+        CHECK(route(keys, cadillac, false) == Route::skip, "a move with no entrant behind it has nothing to seat");
+
+        uint16_t key = 0;
+        CHECK(park_key(keys, map_key(sauber), key) && key == map_key(tororosso), "a reserve is seated off the player's team");
+        CHECK(park_key({map_key(sauber)}, map_key(sauber), key) && key == map_key(sauber),
+              "the player's team is the last resort when it is the only one in the map");
+        CHECK(!park_key({}, map_key(sauber), key), "an empty map has no team to seat a reserve on");
+        CHECK(!park_key({static_cast<uint16_t>(NO_TEAM)}, map_key(sauber), key), "the no-team key is never a seat");
+        CHECK(parked_seats(0) == SEATS_FULL && parked_seats(1) == SEATS_FULL && parked_seats(2) == 2 && parked_seats(3) == 3,
+              "a parked entrant is seen as past the race seats, whatever the team holds");
+
+        std::vector<uint32_t> team_of_entrant(6, NO_TEAM);
+        std::vector<uint32_t> moves = {sauber, cadillac, tororosso, cadillac, sauber, tororosso};
+        for (size_t i = 0; i < moves.size(); ++i) {
+            Route r = route(keys, moves[i], true);
+            if (r == Route::go)
+                team_of_entrant[i] = moves[i];
+            else if (r == Route::park && park_key(keys, map_key(sauber), key))
+                team_of_entrant[i] = team_key_of(key);
+        }
+        size_t unseated = 0;
+        for (uint32_t t : team_of_entrant)
+            unseated += t == NO_TEAM;
+        CHECK(unseated == 0, "after a pass whose moves include the team outside the map no entrant is left without a team");
+    }
+
+    {
+        const uint32_t sainz = 0x01230000, hamilton = 0x00080001, lindblad = 0x01fb0000;
+        CHECK(driver_stat(sainz) != driver_stat(hamilton) && driver_stat(hamilton) != driver_stat(lindblad),
+              "the move log names each driver by its own id");
+        CHECK(driver_stat(sainz) == 0x123 && driver_stat(hamilton) == 8, "a driver key's id is its high half");
+    }
+
     return failures ? 1 : 0;
 }
