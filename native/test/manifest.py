@@ -385,6 +385,7 @@ F1M = [
     Program('f1m_bridge_test', [Objects(['test/f1m/bridge_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_live_test', [Objects(['test/f1m/live_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_guard_test', [Objects(['test/f1m/guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_follow_slice_test', [Objects(['test/f1m/follow_slice_test.cpp'], F1M_FLAGS)]),
     Program('f1m_looks_test', [Objects(['test/f1m/looks_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_looks_guard_test', [Objects(['test/f1m/looks_guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_crash_test', [Objects(['test/f1m/crash_test.cpp'], F1M_FLAGS), F1M_CORE]),
