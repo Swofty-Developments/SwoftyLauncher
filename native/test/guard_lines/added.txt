@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook results_points]
+off [session] results points guard off (SWOFTY_RESULTS_POINTS_GUARD=%s)
+failed [session] results points guard: the hook failed: %s
+armed [session] results points guard armed: a session whose results table has no points record shows no points instead of faulting
+
 [hook ui_walk]
 off [ui] walk guard off (SWOFTY_UI_WALK_GUARD=%s)
 failed [ui] walk guard: the hook failed: %s
