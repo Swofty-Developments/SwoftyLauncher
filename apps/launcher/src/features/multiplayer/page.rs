@@ -10,7 +10,6 @@ use super::state::outro_wait;
 /// The drivers of the global ranking the Multiplayer page's rail lists above the player's own place.
 const RAIL_RANKS: usize = 5;
 use crate::features::ads::Unit;
-use crate::features::online::Online;
 use crate::shell::tabs::{OnlineTab, room_home, rooms_label};
 use crate::shell::{Page, Shell};
 use crate::ui::Overlay;

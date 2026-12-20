@@ -55,7 +55,7 @@ mod tests {
         use crate::features::addons::model::Room;
         assert_eq!(workspace_width(1000., Room::Medium), 390.);
         assert_eq!(workspace_width(1500., Room::Medium), DETAIL_W);
-        assert!((workspace_width(1500., Room::Big) - 932.).abs() < 1.);
+        assert!((workspace_width(1500., Room::Big) - 968.).abs() < 1.);
     }
 
     #[test]

@@ -3,7 +3,6 @@
 use super::look::{SeasonSort, head_row, is_swofty, year_cover, year_of};
 use super::model::*;
 use super::ranking::RIGHT_W;
-use super::widgets::*;
 use super::{Load, Online, Target};
 use crate::shell::Shell;
 use crate::ui::Segmented;
@@ -13,10 +12,10 @@ use crate::ui::theme::{Palette, ScrollArea};
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{Icon, h_flex, v_flex};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_i18n::{tr, trn};
+use swofty_i18n::tr;
 
 impl Shell {
     pub(crate) fn online_landing(&mut self, p: Palette, cx: &mut Context<Self>) -> AnyElement {

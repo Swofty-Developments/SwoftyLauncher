@@ -64,7 +64,7 @@ impl Shell {
     pub(crate) fn manager_page(
         &mut self,
         p: Palette,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let access = match manager_preview::active() {
