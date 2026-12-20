@@ -289,7 +289,7 @@ impl Shell {
 
 impl Shell {
     /// "Version 1.2 is available" with Update, when the Addon Browser has a newer version.
-    fn update_callout(&self, m: &AddonItem, settings: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn update_callout(&self, m: &AddonItem, _settings: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = m.manifest.id.clone();
         let update = self.catalog_update(&id).filter(|_| self.browser.has(&id))?;
         let working = self.browser.installing(&id);

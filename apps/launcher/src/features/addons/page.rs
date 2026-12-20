@@ -3,7 +3,6 @@ use super::model::{Facet, Group, Sort, State, chosen, pick, shown_addons};
 use crate::services::library::{AddonItem, Source};
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::{Page, Shell};
-use crate::ui::label;
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::{GAP, GUTTER};

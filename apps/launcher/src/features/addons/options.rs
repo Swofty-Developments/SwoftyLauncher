@@ -349,7 +349,7 @@ fn setting_line(parts: Parts, p: Palette) -> AnyElement {
         .into_any_element()
 }
 
-fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, row_gap: f32) -> Div {
+fn grid(cells: Vec<AnyElement>, cols: usize, gap: f32, _row_gap: f32) -> Div {
     let mut rows = Vec::new();
     let mut it = cells.into_iter();
     loop {

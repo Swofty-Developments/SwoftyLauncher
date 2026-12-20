@@ -13,7 +13,7 @@ use super::*;
 use crate::services::library::Type;
 use crate::shell::Shell;
 use crate::ui::kit::Btn;
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tile;
 use crate::ui::tokens::space::GUTTER;

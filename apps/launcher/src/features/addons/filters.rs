@@ -7,7 +7,7 @@ use crate::ui::kit;
 use crate::ui::scale::px;
 use crate::ui::theme::{Palette, palette};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Side, h_flex, v_flex};
@@ -223,7 +223,7 @@ impl Shell {
                         },
                     ));
                 }
-                let mut add =
+                let add =
                     |menu: PopupMenu, group: Group, title: &'static str, items: &[(Facet, usize, bool)]| {
                         let reset = shell.clone();
                         let mut menu = menu.separator().item(

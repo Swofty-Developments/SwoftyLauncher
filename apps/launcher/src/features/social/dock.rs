@@ -21,6 +21,8 @@ use crate::ui::{Segmented, tokens::radius};
 
 pub(crate) const DOCK_OPEN: f32 = 320.;
 pub(crate) const DOCK_RAIL: f32 = 72.;
+/// The window width from which the dock starts open, unless the player opened or closed it.
+const DOCK_ROOMY: f32 = 1440.;
 
 const ROW_H: f32 = 54.;
 const FACE: f32 = 38.;
@@ -51,7 +53,10 @@ struct Lobby {
 
 impl Shell {
     pub(crate) fn dock_is_open(&self) -> bool {
-        self.social.dock.open.unwrap_or_else(|| self.signed_in())
+        self.social
+            .dock
+            .open
+            .unwrap_or_else(|| self.signed_in() && self.layout.window_width >= DOCK_ROOMY)
     }
 
     pub(crate) fn dock_set_open(&mut self, open: bool, cx: &mut Context<Self>) {

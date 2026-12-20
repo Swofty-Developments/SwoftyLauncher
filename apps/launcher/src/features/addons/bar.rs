@@ -2,7 +2,7 @@ use crate::shell::{Page, PlayState, Shell};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::*;
 use swofty_i18n::{tr, trf};
