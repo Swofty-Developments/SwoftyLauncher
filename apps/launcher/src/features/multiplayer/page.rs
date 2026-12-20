@@ -159,42 +159,21 @@ impl Shell {
         }
         self.online_prepare(window, cx);
         self.room_chat_prepare(window, cx);
-        let crumbs = self.crumb_bar(OnlineTab::Coop, self.room_crumb(Page::Coop), p, cx);
-        let body = match self.room_page(Page::Coop, p, cx) {
-            Some(room) => room,
-            None => {
-                let width = self.online_main_width();
-                let column = self.coop_column(width, p, cx);
-                self.rooms_frame(Page::Coop, column, width, p, cx)
+        match self.room_page(Page::Coop, p, cx) {
+            Some(room) => {
+                let crumbs = self.crumb_bar(OnlineTab::Coop, self.room_crumb(Page::Coop), p, cx);
+                v_flex()
+                    .size_full()
+                    .child(crumbs)
+                    .child(v_flex().flex_1().min_h_0().child(room))
+                    .into_any_element()
             }
-        };
-        v_flex()
-            .size_full()
-            .child(crumbs)
-            .child(v_flex().flex_1().min_h_0().child(body))
-            .into_any_element()
-    }
-
-    /// The frame of the rooms page `page`: its main `column` with the ad under it, and the Time Trial card above
-    /// a short global ranking in the rail.
-    fn rooms_frame(
-        &mut self,
-        page: Page,
-        column: AnyElement,
-        width: f32,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = match page {
-            Page::Coop => "online-coop",
-            _ => "online-rooms",
-        };
-        let ad = self.page_ad(self.rooms.form_open(page), width, p);
-        let card = self.trial_card(p, cx);
-        Online::rank_ensure(self, "all", cx);
-        let ranking = self.rank_compact("all", tr("GLOBAL RANKING"), RAIL_RANKS, p, cx);
-        let main = v_flex().gap(px(20.)).child(column).children(ad);
-        self.online_frame(id, main, card, ranking)
+            None => {
+                let width = self.layout.content_width - 2. * crate::ui::tokens::space::GUTTER;
+                let focused = self.rooms.code.read(cx).focus_handle(cx).is_focused(window);
+                self.coop_column(width, focused, p, cx)
+            }
+        }
     }
 
     /// The Rooms page's name with the player's race room or how many rooms are open.
