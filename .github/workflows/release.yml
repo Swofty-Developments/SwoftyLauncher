@@ -32,6 +32,14 @@ jobs:
         with:
           ref: ${{ env.TAG }}
 
+      - name: Tag matches the workspace version
+        run: |
+          version=$(awk '/^\[workspace\.package\]/{w=1;next} /^\[/{w=0} w && /^version[[:space:]]*=/{gsub(/[" ]/,"",$0); sub(/^version=/,"",$0); print; exit}' Cargo.toml)
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::Cargo.toml has version $version at $TAG; the tag must be v$version"
+            exit 1
+          fi
+
       # A fixed install path, so the objects in CI's Zig cache match (see ci.yml).
       - uses: mlugg/setup-zig@v2
         with:

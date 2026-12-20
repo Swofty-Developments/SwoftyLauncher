@@ -217,12 +217,19 @@ fn is_launchers(name: &str, path: &Path) -> bool {
     is_launchers_pak(name) || native::is_launchers(name, path)
 }
 
-/// Whether the file `name` at `path`, holding bytes the record `before` doesn't hold for it, was left by a lost
-/// record (a new data folder or a reinstall): the record doesn't name it at all and it is the launcher's own
-/// ([`is_launchers`]), so Play replaces it like any copy it placed. One the record names was changed since, and is
-/// the player's.
+/// Whether the native file `name` at `path` is the launcher's own whatever the record says ([`native::is_launchers`]):
+/// a file in the core's folder, or a loader with the loader's words. A copy of one the record holds another digest
+/// for is a stale copy of the launcher's, not another mod's.
+fn launchers_native(name: &str, path: &Path) -> bool {
+    native::is_native(name) && native::is_launchers(name, path)
+}
+
+/// Whether the file `name` at `path`, holding bytes the record `before` doesn't hold for it, is the launcher's own, so
+/// Play replaces it like any copy it placed: a native file of the launcher's ([`launchers_native`]) always, and a pak
+/// when a lost record (a new data folder or a reinstall) left it, which is when the record doesn't name it at all
+/// ([`is_launchers`]). A pak the record names was changed since, and is the player's.
 fn left_by_lost_record(before: Option<&Applied>, name: &str, path: &Path) -> bool {
-    !before.is_some_and(|b| b.knows(name)) && is_launchers(name, path)
+    launchers_native(name, path) || (!before.is_some_and(|b| b.knows(name)) && is_launchers(name, path))
 }
 
 /// The paks with the launcher's own names in `mods` that the record `before` doesn't name and `wanted` doesn't
@@ -399,6 +406,10 @@ pub fn apply(
                 name: f.name.clone(),
                 sha256: d,
             }),
+            Some(d) if launchers_native(&f.name, &path) => take.push(File {
+                name: f.name.clone(),
+                sha256: d,
+            }),
             Some(_) => {
                 lines.push(format!(
                     "left {}: it changed since the launcher placed it",
@@ -489,7 +500,7 @@ fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)
         let path = applied.target(&f.name);
         std::fs::remove_file(part_of(&path)).ok();
         match sha256_opt(&path)? {
-            Some(d) if applied.holds(&f.name, &d) => {
+            Some(d) if applied.holds(&f.name, &d) || launchers_native(&f.name, &path) => {
                 std::fs::remove_file(&path).map_err(io_err(&path))?;
                 prune(&applied.game_dir, &f.name);
                 lines.push(format!("took {} out", path.display()));

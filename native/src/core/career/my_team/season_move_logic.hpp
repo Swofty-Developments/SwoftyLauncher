@@ -102,11 +102,12 @@ inline uint16_t map_key(uint32_t team_key) { return static_cast<uint16_t>((team_
 
 inline uint32_t team_key_of(uint16_t map_key) { return (uint32_t(map_key & NO_TEAM) << 16) | (map_key >> 14); }
 
-// Reads the seat map's keys through read(address, destination, size), which returns false for memory it can't read.
-// False when the map doesn't read as one: then nothing is known about the teams it holds.
-template <class Read> bool seat_keys(uintptr_t map, Read &&read, std::vector<uint16_t> &keys)
+// Walks a robin-hood map laid out as the seat map's header (buckets at +0x18, info bytes at +0x20 right after the last
+// bucket, element count at +0x28, mask at +0x30) and gives the address of every occupied bucket, whatever the bucket's
+// size. False when the map doesn't read as one.
+template <class Read> bool occupied_buckets(uintptr_t map, size_t stride, Read &&read, std::vector<uintptr_t> &at)
 {
-    keys.clear();
+    at.clear();
     uintptr_t buckets = 0, info = 0;
     uint64_t count = 0, mask = 0;
     if (!map || !read(map + MAP_BUCKETS, &buckets, sizeof buckets) || !read(map + MAP_INFO, &info, sizeof info) ||
@@ -114,23 +115,66 @@ template <class Read> bool seat_keys(uintptr_t map, Read &&read, std::vector<uin
         return false;
     if (info == buckets)
         return count == 0 && info == map + MAP_MASK;
-    if (info < buckets || (info - buckets) % MAP_BUCKET)
+    if (info < buckets || (info - buckets) % stride)
         return false;
-    size_t n = (info - buckets) / MAP_BUCKET;
+    size_t n = (info - buckets) / stride;
     if (n > MAX_MAP_BUCKETS || mask >= n || count > n)
         return false;
     std::vector<uint8_t> used(n);
     if (!read(info, used.data(), n))
         return false;
-    for (size_t i = 0; i < n; ++i) {
-        if (!used[i])
-            continue;
+    for (size_t i = 0; i < n; ++i)
+        if (used[i])
+            at.push_back(buckets + i * stride);
+    return at.size() == count;
+}
+
+// Reads the seat map's keys through read(address, destination, size), which returns false for memory it can't read.
+// False when the map doesn't read as one: then nothing is known about the teams it holds.
+template <class Read> bool seat_keys(uintptr_t map, Read &&read, std::vector<uint16_t> &keys)
+{
+    keys.clear();
+    std::vector<uintptr_t> at;
+    if (!occupied_buckets(map, MAP_BUCKET, read, at))
+        return false;
+    for (uintptr_t bucket : at) {
         uint16_t key = 0;
-        if (!read(buckets + i * MAP_BUCKET, &key, sizeof key))
+        if (!read(bucket, &key, sizeof key))
             return false;
         keys.push_back(key);
     }
-    return keys.size() == count;
+    return true;
+}
+
+// The component's reserve drivers, a robin-hood map from a team's map key to the vector of its reserves' u16 driver
+// keys (m_reserveDrivers, header at component +0x838, 0x28-byte buckets: key at +0, the vector's begin at +0x10 and end
+// at +0x18). After the moves, the pending driver moves pass looks every reserve team up in the seat map and ends the game
+// with "key not found" for a team that is not on it, before it creates that team's reserve contracts.
+constexpr uintptr_t RESERVE_MAP = 0x838, RESERVE_VECTOR_BEGIN = 0x10, RESERVE_VECTOR_END = 0x18;
+constexpr size_t RESERVE_BUCKET = 0x28;
+
+struct Reserves {
+    uintptr_t bucket = 0;
+    uint16_t team = 0;
+    uintptr_t begin = 0;
+    uintptr_t end = 0;
+};
+
+template <class Read> bool reserve_teams(uintptr_t component, Read &&read, std::vector<Reserves> &teams)
+{
+    teams.clear();
+    std::vector<uintptr_t> at;
+    if (!occupied_buckets(component + RESERVE_MAP, RESERVE_BUCKET, read, at))
+        return false;
+    for (uintptr_t bucket : at) {
+        Reserves r;
+        r.bucket = bucket;
+        if (!read(bucket, &r.team, sizeof r.team) || !read(bucket + RESERVE_VECTOR_BEGIN, &r.begin, sizeof r.begin) ||
+            !read(bucket + RESERVE_VECTOR_END, &r.end, sizeof r.end) || r.end < r.begin || (r.end - r.begin) % sizeof(uint16_t))
+            return false;
+        teams.push_back(r);
+    }
+    return true;
 }
 
 inline bool in_map(const std::vector<uint16_t> &keys, uint32_t team_key)
@@ -145,6 +189,16 @@ inline bool in_map(const std::vector<uint16_t> &keys, uint32_t team_key)
 inline bool skip_by_map(const std::vector<uint16_t> &keys, uint32_t team_key)
 {
     return team_of(team_key) != NO_TEAM && !in_map(keys, team_key);
+}
+
+inline bool strands_reserves(const std::vector<uint16_t> &seat_keys, const Reserves &r)
+{
+    if (r.end == r.begin || r.team == NO_TEAM)
+        return false;
+    for (uint16_t key : seat_keys)
+        if (key == r.team)
+            return false;
+    return true;
 }
 
 }

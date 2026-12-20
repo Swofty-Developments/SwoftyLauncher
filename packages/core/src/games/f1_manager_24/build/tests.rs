@@ -2426,7 +2426,7 @@ fn season_fixture(t: &Tree, with_season: bool) -> (FakeStock, Std) {
         "career.json",
         json!([
             { "registry": "career", "key": "2021", "data": {
-                "name": "2021 Season", "year": 2021, "tagline": "Hamilton and Verstappen",
+                "name": "2021 Season", "year": 2021, "custom_team": true, "tagline": "Hamilton and Verstappen",
                 "art": { "card": "career/2021/card.png", "background": "career/2021/missing.png" },
                 "facts": [{ "label": "Races", "value": "22" }],
                 "teams": [{ "team": 3, "name": "Red Bull", "colour": "#1E41FF", "drivers": ["Max"] }] } },
@@ -2538,7 +2538,12 @@ fn career_types_get_their_own_database_and_the_stock_volta_stays_byte_identical(
         pak[&ui_path("swofty/addons/s.season/career/2020/card.png")],
         b"beside"
     );
+    assert!(!registry.careers[0].custom_team);
     let c = &registry.careers[1];
+    assert!(
+        c.custom_team,
+        "a career record with custom_team reaches the picker's registry"
+    );
     assert_eq!(c.name, "2021 Season");
     assert_eq!(
         c.art.as_ref().unwrap().card,
@@ -3038,7 +3043,13 @@ impl Source for Looking<'_> {
     }
 
     fn career_look(&self) -> Option<String> {
-        Some(self.1).filter(|l| !l.is_empty()).map(str::to_owned)
+        Some(self.1.trim_end_matches("+cat"))
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+    }
+
+    fn career_custom_team(&self) -> bool {
+        self.1.ends_with("+cat")
     }
 }
 
@@ -3075,6 +3086,26 @@ fn a_pak_set_scoped_to_a_career_is_mounted_only_for_the_newest_careers_look() {
     let b = run_looking(&t, "a.more-action/season-2026");
     assert_eq!(mounted(&b), ["RS", "SS"]);
     assert_eq!(mounted(&run_looking(&t, "other.addon/season-2025")), ["RS"]);
+    assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
+}
+
+#[test]
+fn a_pak_set_scoped_to_custom_team_mounts_only_for_a_create_a_team_career_and_a_rebuild_follows_the_switch() {
+    let t = Tree::new("pak-custom-team");
+    more_action_paks(
+        &t,
+        json!([
+            { "set": "RS" },
+            { "set": "RT", "when": { "career": "2026", "custom_team": "off" } },
+            { "set": "SS", "when": { "custom_team": "on" } }
+        ]),
+    );
+    let id = "a.more-action/2026";
+    let team = run_looking(&t, &format!("{id}+cat"));
+    assert_eq!(mounted(&team), ["RS", "SS"]);
+    let normal = run_looking(&t, id);
+    assert!(!normal.reused, "the same career type made another way rebuilds");
+    assert_eq!(mounted(&normal), ["RS", "RT"]);
     assert_eq!(mounted(&run_looking(&t, "stock")), ["RS"]);
 }
 

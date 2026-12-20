@@ -211,6 +211,18 @@ void CapabilityTable::set_unavailable(std::string_view name, const std::string &
             s = Status::unavailable(reason);
 }
 
+std::vector<std::string> CapabilityTable::explain_row(std::string_view row, const std::string &reason)
+{
+    std::lock_guard<std::mutex> lock(m_);
+    std::vector<std::string> changed;
+    for (auto &[n, s] : statuses_)
+        if (!s.ok() && s.reason == row) {
+            s = Status::unavailable(reason);
+            changed.push_back(n);
+        }
+    return changed;
+}
+
 std::string CapabilityTable::json() const
 {
     std::lock_guard<std::mutex> lock(m_);

@@ -38,6 +38,8 @@ struct State {
     size_t image_size = 0;
     void (*learned)(uintptr_t) = nullptr;
     void (*answered)() = nullptr;
+    void (*looped)(uintptr_t, bool) = nullptr;
+    SwoftyF1mLearnLoop loops[LEARN_SITES] = {};
     std::atomic<uintptr_t> learned_at[LEARN_SITES] = {};
     std::atomic<size_t> learned_count{0};
 };
@@ -170,6 +172,17 @@ inline LONG learn_fault(EXCEPTION_POINTERS *info, State &s, uintptr_t at, const 
         return EXCEPTION_CONTINUE_SEARCH;
     if (fresh && s.learned)
         s.learned(at);
+    int loop = swofty_f1m_learn_loop(&s.loops[slot], GetCurrentThreadId(), GetTickCount64(), &regs);
+    if (loop == SWOFTY_F1M_LOOP_ABANDON) {
+        if (s.looped)
+            s.looped(at, true);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (loop == SWOFTY_F1M_LOOP_FILL_ONES) {
+        std::memset(s.learned_standin[slot], 0xff, sizeof s.learned_standin[slot]);
+        if (s.looped)
+            s.looped(at, false);
+    }
     regs.reg[base] += reinterpret_cast<uint64_t>(s.learned_standin[slot]);
     std::memcpy(&info->ContextRecord->Rax, &regs, sizeof regs);
     return answered_continue(s);
@@ -249,10 +262,14 @@ inline LONG CALLBACK fault(EXCEPTION_POINTERS *info)
 // Has every read of a small address by a game instruction through a near-null base register answered too
 // (track_guard.h, swofty_f1m_learn_repair), each instruction by an empty stand-in entry of its own, at most LEARN_SITES
 // distinct instructions per run, each reported once to `learned`. `image` and `size` are the exe's image.
-inline void learn(uintptr_t image, size_t size, void (*learned)(uintptr_t))
+// An instruction whose answer makes the game fault again with the registers it just had, hundreds of times in a row (a
+// chain walk that a zeroed entry never ends), gets an all-ones entry instead, and past that is left to the game; `looped`
+// is told each time, with whether it gave up.
+inline void learn(uintptr_t image, size_t size, void (*learned)(uintptr_t), void (*looped)(uintptr_t, bool) = nullptr)
 {
     State &s = state();
     s.learned = learned;
+    s.looped = looped;
     s.image_size = size;
     s.image = image;
 }

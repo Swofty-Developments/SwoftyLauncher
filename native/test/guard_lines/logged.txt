@@ -239,6 +239,13 @@
 [log engine/param_studio_slots_guard.cpp]
 [vfx] parameter studio: car id %u at table position %llu has no vehicle slot (the game keeps %u); its lights and flames are not queued%s
 
+[log engine/phys_list_guard.cpp]
+[physics] %s
+[physics] list guard: the hook failed: %s
+[physics] list guard off (SWOFTY_PHYS_LIST_GUARD=%s)
+[physics] list guard off: %s is not found on this build
+[physics] list guard armed: a contact with one body on both ends merges as a one-body contact, and a physics body list with a cycle is cut where it closes instead of hanging the step
+
 [log engine/phys_nonfinite_guard.cpp]
 %s
 %s
@@ -365,6 +372,9 @@
 %s
 %s
 %s
+
+[log session/camera_target_key_guard.cpp]
+[camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
 
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s

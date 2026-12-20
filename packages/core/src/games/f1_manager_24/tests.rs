@@ -1788,6 +1788,84 @@ fn the_launchers_own_native_files_left_by_a_lost_record_are_replaced_not_called_
 }
 
 #[test]
+fn a_record_naming_our_arm_json_with_an_old_digest_does_not_turn_native_off_and_play_replaces_it() {
+    let t = Tree::new("native-own-stale-record");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let loader_bytes: &[u8] = b"MZ loader\0swofty std native loader (version.dll proxy), pid %lu\0";
+    let first = [
+        wanted(&t, "@win64/version.dll", loader_bytes),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":1}"),
+    ];
+    applied::apply(&store, &game, &mods, &first, "i").unwrap();
+    let arm = native::win64_dir(&game).join("swofty/native/arm.json");
+    std::fs::write(&arm, b"{\"somebody\":\"else\"}").unwrap();
+    let second = [
+        wanted(&t, "@win64/version.dll", loader_bytes),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core two"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":2}"),
+    ];
+    assert!(
+        applied::foreign(&store, &game, &mods, &second)
+            .unwrap()
+            .is_empty()
+    );
+    applied::apply(&store, &game, &mods, &second, "j").unwrap();
+    assert_eq!(std::fs::read(&arm).unwrap(), b"{\"v\":2}");
+    assert_eq!(
+        std::fs::read(native::win64_dir(&game).join("version.dll")).unwrap(),
+        loader_bytes
+    );
+    assert_eq!(
+        std::fs::read(native::win64_dir(&game).join("swofty/native/swofty_std.dll")).unwrap(),
+        b"MZ core two"
+    );
+}
+
+#[test]
+fn a_changed_arm_json_of_ours_is_taken_out_with_the_rest_when_native_is_not_wanted() {
+    let t = Tree::new("native-own-stale-take");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let first = [
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":1}"),
+    ];
+    applied::apply(&store, &game, &mods, &first, "i").unwrap();
+    let arm = native::win64_dir(&game).join("swofty/native/arm.json");
+    std::fs::write(&arm, b"{\"edited\":true}").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &[], "j").unwrap();
+    assert!(lines.iter().all(|l| !l.starts_with("left")), "{lines:?}");
+    assert!(!arm.exists());
+}
+
+#[test]
+fn a_version_dll_without_the_loaders_words_stays_another_mods_even_when_the_record_names_it() {
+    let t = Tree::new("native-other-loader-named");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let loader_bytes: &[u8] = b"MZ loader\0swofty std native loader (version.dll proxy), pid %lu\0";
+    let want = [
+        wanted(&t, "@win64/version.dll", loader_bytes),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":1}"),
+    ];
+    applied::apply(&store, &game, &mods, &want, "i").unwrap();
+    let theirs = native::win64_dir(&game).join("version.dll");
+    std::fs::write(&theirs, b"another mod's proxy").unwrap();
+    assert_eq!(
+        applied::foreign(&store, &game, &mods, &want).unwrap(),
+        std::slice::from_ref(&theirs)
+    );
+    assert!(applied::apply(&store, &game, &mods, &want, "j").is_err());
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"another mod's proxy");
+}
+
+#[test]
 fn a_version_dll_without_the_loaders_words_stays_another_mods_beside_our_core_folder() {
     let t = Tree::new("native-own-other-loader");
     let store = addons::Store::new(&t.0.join("data"));
