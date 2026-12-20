@@ -259,7 +259,6 @@ impl Shell {
             }
         };
         let code = room.as_ref().filter(|_| !over).map(|r| r.code.clone());
-        let wide = crate::features::social::room_chat::fits_column(self.layout.content_width);
         let in_room: Vec<&str> = state.members.iter().map(|m| m.id.as_str()).collect();
         let invite = code
             .clone()
@@ -269,7 +268,6 @@ impl Shell {
             .gap(px(8.))
             .items_center()
             .children(invite)
-            .children(self.room_chat_toggle(cx))
             .when_some(code, |d, code| {
                 let copy = code.clone();
                 d.child(
@@ -365,10 +363,7 @@ impl Shell {
                         .child(div().text_size(px(13.)).text_color(p.text_muted).child(text)),
                 )
         });
-        let chat_w = self.room_chat_column_width();
-        let ad = self.page_ad(false, self.layout.content_width - 2. * GUTTER - chat_w, p);
-        let chat = self.room_chat_rail(p, cx).map(|(panel, _)| panel);
-        let drawer = !wide;
+        let ad = self.page_ad(false, self.layout.content_width - 2. * GUTTER, p);
         let main =
             v_flex()
                 .flex_1()
@@ -430,20 +425,7 @@ impl Shell {
                     .flex_1()
                     .min_h_0()
                     .items_start()
-                    .child(main.h_full())
-                    .children(chat.map(|chat| {
-                        match drawer {
-                            false => chat.into_any_element(),
-                            true => div()
-                                .absolute()
-                                .top_0()
-                                .right_0()
-                                .bottom_0()
-                                .shadow_lg()
-                                .child(chat)
-                                .into_any_element(),
-                        }
-                    })),
+                    .child(main.h_full()),
             )
             .into_any_element()
     }

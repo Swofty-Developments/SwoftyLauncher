@@ -67,7 +67,6 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.room_chat_prepare(window, cx);
         let access = match manager_preview::active() {
             true => Access::Open,
             false => self.manager_access(),
@@ -92,24 +91,12 @@ impl Shell {
             Access::Denied => return self.multiplayer_access_page(p, cx),
             Access::Open => self.manager_body(room.as_ref(), p, cx),
         };
-        let chat = self.room_chat_rail(p, cx).map(|(panel, drawer)| match drawer {
-            false => panel.into_any_element(),
-            true => div()
-                .absolute()
-                .top_0()
-                .right_0()
-                .bottom_0()
-                .shadow_lg()
-                .child(panel)
-                .into_any_element(),
-        });
         let body = h_flex()
             .relative()
             .flex_1()
             .min_h_0()
             .items_start()
-            .child(v_flex().flex_1().min_w_0().h_full().child(body))
-            .children(chat);
+            .child(v_flex().flex_1().min_w_0().h_full().child(body));
         v_flex().size_full().child(header).child(body).into_any_element()
     }
 
@@ -176,7 +163,6 @@ impl Shell {
             .items_center()
             .child(code_chip("f1m-mp-copy-code", room.code.clone(), p))
             .children(invite)
-            .children(self.room_chat_toggle(cx))
             .child(
                 Button::new("f1m-mp-leave")
                     .outline()
@@ -196,7 +182,7 @@ impl Shell {
         let running = self.manager_running();
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
-        let content = self.layout.content_width - self.room_chat_column_width();
+        let content = self.layout.content_width;
         let wide = fits_rail(content);
         let width = content - 2. * GUTTER - if wide { RAIL_WIDTH + RAIL_GAP } else { 0. };
         let (main, rail) = match room {

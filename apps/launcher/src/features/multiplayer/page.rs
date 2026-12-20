@@ -122,7 +122,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.online_prepare(window, cx);
-        self.room_chat_prepare(window, cx);
         match self.room_page(Page::Multiplayer, p, cx) {
             Some(room) => {
                 let crumbs =
@@ -158,7 +157,6 @@ impl Shell {
             return self.multiplayer_access_page(p, cx);
         }
         self.online_prepare(window, cx);
-        self.room_chat_prepare(window, cx);
         match self.room_page(Page::Coop, p, cx) {
             Some(room) => {
                 let crumbs = self.crumb_bar(OnlineTab::Coop, self.room_crumb(Page::Coop), p, cx);
