@@ -9,7 +9,7 @@ use swofty_core::catalog::Addon;
 use swofty_core::catalog::search::Query;
 use swofty_i18n::{tr, trf, trn};
 
-use super::tiles::landing_rows;
+use super::tiles::{landing_rows, section_head};
 use super::*;
 use crate::services::library::Type;
 use crate::shell::Shell;
@@ -24,7 +24,7 @@ fn discover_body(bar: Div, body: impl IntoElement) -> AnyElement {
         .flex_1()
         .min_h_0()
         .pl(px(GUTTER))
-        .pt(px(10.))
+        .pt(px(4.))
         .pb(px(20.))
         .child(bar.pr(px(GUTTER)))
         .child(body)
@@ -400,26 +400,9 @@ impl Shell {
     }
 
     fn all_heading(&self, count: String, width: f32, p: Palette) -> Div {
-        h_flex()
+        section_head(tr("All addons"), Some(count), p)
             .w(px(width - 1.))
-            .pt(px(10.))
-            .gap(px(12.))
-            .flex_shrink_0()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr("All addons")),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(p.text_placeholder)
-                    .child(count),
-            )
+            .pb(px(GAP))
     }
 
     pub(super) fn scroll_area(&self, body: Stateful<Div>, cx: &Context<Self>) -> Div {

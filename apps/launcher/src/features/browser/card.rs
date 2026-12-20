@@ -8,10 +8,12 @@ use swofty_core::catalog::search::Query;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
+use super::sidebar::{shelf_glyph, shelf_tint};
 use super::*;
 use crate::shell::Shell;
 use crate::ui::ProgressBar;
 use crate::ui::format;
+use crate::ui::kit::DisplayText;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::{badge, tag};
@@ -44,63 +46,47 @@ fn highlighted_name(a: &Addon, query: &Query, p: Palette) -> StyledText {
     StyledText::new(a.name.clone()).with_highlights(marks)
 }
 
-fn card_stats(a: &Addon, comments: u32) -> Vec<AnyElement> {
-    let mut stats = vec![
+fn stat_line(a: &Addon, comments: u32, p: Palette) -> Div {
+    let figure = |icon: IconName, n: String| {
         h_flex()
-            .gap(px(4.))
-            .child(Icon::new(IconName::Download).size(px(12.)))
-            .child(format::compact(a.downloads))
-            .into_any_element(),
-    ];
-    if comments > 0 {
-        stats.push(
-            h_flex()
-                .gap(px(4.))
-                .child(Icon::new(IconName::MessageCircle).size(px(12.)))
-                .child(format::compact(u64::from(comments)))
-                .into_any_element(),
-        );
-    }
+            .gap(px(5.))
+            .items_center()
+            .child(Icon::new(icon).size(px(14.)).text_color(p.text_placeholder))
+            .child(div().display_bold(22.).text_color(p.text).child(n))
+    };
+    let mut notes: Vec<String> = Vec::new();
     if a.downloads_30d > 0 {
-        stats.push(
-            div()
-                .child(trf!(
-                    "{count} this month",
-                    count = format::compact(a.downloads_30d)
-                ))
-                .into_any_element(),
-        );
+        notes.push(trf!(
+            "{count} this month",
+            count = format::compact(a.downloads_30d)
+        ));
     }
     if let Some(when) = since(&a.updated_at) {
-        stats.push(
-            div()
-                .child(trf!("Updated {when}", when = when))
-                .into_any_element(),
-        );
+        notes.push(trf!("Updated {when}", when = when));
     }
-    stats
-}
-
-fn card_version_line(
-    a: &Addon,
-    version: Option<&semver::Version>,
-    also: &[String],
-    p: Palette,
-) -> Stateful<Div> {
-    let version = version.map(|v| format!("v{v}")).unwrap_or_default();
-    let line = div()
-        .id(SharedString::from(format!("browser-card-also-{}", a.id)))
+    v_flex()
         .flex_1()
         .min_w_0()
-        .truncate()
-        .text_size(px(12.))
-        .text_color(p.text_placeholder);
-    if also.is_empty() {
-        return line.child(version);
-    }
-    let tip = trf!("Also installs: {names}", names = also.join(", "));
-    line.child(format!("{version} · {tip}"))
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .gap(px(2.))
+        .child(
+            h_flex()
+                .gap(px(14.))
+                .items_baseline()
+                .child(figure(IconName::Download, format::compact(a.downloads)))
+                .when(comments > 0, |d| {
+                    d.child(figure(
+                        IconName::MessageCircle,
+                        format::compact(u64::from(comments)),
+                    ))
+                }),
+        )
+        .children(notes.into_iter().map(|n| {
+            div()
+                .text_size(px(13.))
+                .text_color(p.text_placeholder)
+                .truncate()
+                .child(n)
+        }))
 }
 
 fn card_note(id: String, icon: IconName, color: Hsla, text: String) -> Stateful<Div> {
@@ -181,29 +167,31 @@ impl Shell {
         let on = self.browser.stars.has(&a.id);
         let n = self.browser.stars_of(a);
         let target = a.id.clone();
-        let color = if on { p.warning } else { p.text_muted };
         h_flex()
             .id(SharedString::from(id))
-            .h(px(if big { 28. } else { 24. }))
-            .px(px(if big { 10. } else { 7. }))
-            .gap(px(5.))
+            .h(px(if big { 40. } else { 32. }))
+            .px(px(if big { 14. } else { 10. }))
+            .gap(px(6.))
             .flex_shrink_0()
-            .rounded(px(5.))
-            .border_1()
-            .border_color(if on { p.warning.opacity(0.5) } else { p.border })
-            .when(on, |d| d.bg(p.warning.opacity(0.1)))
+            .items_center()
+            .rounded(px(8.))
+            .bg(if on { p.warning.opacity(0.16) } else { p.hover })
             .cursor_pointer()
-            .hover(move |s| s.bg(p.hover).border_color(p.warning.opacity(0.7)))
-            .text_size(px(12.))
+            .hover(move |s| s.bg(p.border))
+            .text_size(px(13.5))
             .font_weight(FontWeight::MEDIUM)
-            .text_color(color)
-            .child(Icon::new(IconName::Star).size(px(13.)).text_color(color))
+            .text_color(if on {
+                p.warning.blend(p.text.opacity(0.5))
+            } else {
+                p.text
+            })
+            .child(Icon::new(IconName::Star).size(px(15.)).text_color(if on {
+                p.warning
+            } else {
+                p.text_placeholder
+            }))
             .when(big, |d| d.child(if on { tr("Starred") } else { tr("Star") }))
-            .child(
-                div()
-                    .text_color(if on { p.text } else { p.text_muted })
-                    .child(format::compact(n)),
-            )
+            .child(format::compact(n))
             .tooltip(move |window, cx| {
                 Tooltip::new(if on {
                     tr("You starred this. Click to unstar it.")
@@ -285,6 +273,73 @@ impl Shell {
             .is_some_and(|s| s.needs_steam.iter().any(|n| n == &a.id))
     }
 
+    /// The lines under a card's description: its category, the badges, where it was tested and what it changes.
+    fn card_meta(&self, a: &Addon, id: String, p: Palette) -> Div {
+        let tab = Some(a.category());
+        let tint = shelf_tint(tab, p);
+        let kinds = a.kind_labels();
+        let native = a.native(&current_version());
+        let coop = (self.coop_shown() && self.browser.coop_fit(a))
+            .then(|| coop_badge(format!("{id}-coop"), a.coop_only, p));
+        let platforms = match self.browser.has_platforms() {
+            true => Where::tags(a.platforms()),
+            false => Vec::new(),
+        };
+        let tested: Vec<&str> = platforms
+            .iter()
+            .filter(|w| **w != Where::NotTested)
+            .map(|w| w.label())
+            .collect();
+        v_flex()
+            .gap(px(3.))
+            .text_size(px(13.5))
+            .text_color(p.text_muted)
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_x(px(14.))
+                    .gap_y(px(4.))
+                    .items_center()
+                    .children(a.category_label().map(|c| {
+                        h_flex()
+                            .gap(px(6.))
+                            .items_center()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(tint.blend(p.text.opacity(0.7)))
+                            .child(shelf_glyph(tab, 15., tint))
+                            .child(c)
+                    }))
+                    .children(coop)
+                    .when(native, |d| d.child(native_badge(id.clone(), p)))
+                    .when(self.track_needs_steam(a), |d| {
+                        d.child(div().text_color(p.warning).child(tr("Needs the Steam copy")))
+                    }),
+            )
+            .when(!platforms.is_empty(), |d| {
+                d.child(if tested.is_empty() {
+                    div().text_color(p.text_placeholder).child(tr("Not tested"))
+                } else {
+                    h_flex()
+                        .gap(px(6.))
+                        .items_center()
+                        .child(
+                            Icon::new(IconName::CircleCheck)
+                                .size(px(15.))
+                                .text_color(p.success),
+                        )
+                        .child(trf!("Tested on {platforms}", platforms = tested.join(", ")))
+                })
+            })
+            .when(!kinds.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_color(p.text_placeholder)
+                        .truncate()
+                        .child(kinds.join(", ")),
+                )
+            })
+    }
+
     pub(super) fn browser_card(
         &self,
         a: &Addon,
@@ -302,71 +357,90 @@ impl Shell {
         let progress = self.browser.working.get(&a.id).map(Job::progress);
         let id = a.id.clone();
         let name = highlighted_name(a, query, p);
-        let author = self.byline(a, format!("browser-card-by-{}", a.id), 12., p, cx);
+        let author = self.byline(a, format!("browser-card-by-{}", a.id), 13.5, p, cx);
+        let version = offered
+            .map(|v| format!("v{}", v.version))
+            .filter(|_| also.is_empty());
         v_flex()
             .id(SharedString::from(format!("browser-card-{}", a.id)))
             .w(px(width))
             .flex_none()
             .p(px(16.))
             .gap(px(10.))
-            .rounded(px(10.))
-            .border_1()
-            .border_color(card_border(failed.is_some(), updating, p))
+            .rounded(px(12.))
             .bg(p.surface)
+            .when(failed.is_some() || updating, |d| {
+                d.border_1()
+                    .border_color(card_border(failed.is_some(), updating, p))
+            })
             .cursor_pointer()
-            .hover(move |s| s.border_color(p.accent).bg(p.hover))
+            .hover(move |s| s.bg(p.hover))
             .on_click(cx.listener(move |this, _, window, cx| this.open_details(&id, window, cx)))
             .child(
                 h_flex()
-                    .gap(px(12.))
+                    .gap(px(13.))
                     .items_start()
-                    .child(self.catalog_icon(a, 44., p))
+                    .child(self.catalog_icon(a, 52., p))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(2.))
+                            .gap(px(3.))
                             .child(
                                 div()
-                                    .text_size(px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
+                                    .display(24.)
+                                    .line_height(px(24.5))
+                                    .max_h(px(50.))
+                                    .overflow_hidden()
+                                    .line_clamp(2)
                                     .child(name),
                             )
-                            .child(author),
+                            .child(
+                                h_flex()
+                                    .gap(px(5.))
+                                    .min_w_0()
+                                    .child(div().min_w_0().overflow_hidden().child(author))
+                                    .children(version.map(|v| {
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_size(px(13.5))
+                                            .text_color(p.text_placeholder)
+                                            .child(format!(", {v}"))
+                                    })),
+                            ),
                     )
                     .child(self.star_button(a, format!("browser-star-{}", a.id), false, p, cx)),
             )
             .child(
                 div()
-                    .h(px(38.))
-                    .text_size(px(13.))
-                    .line_height(px(19.))
+                    .h(px(42.))
+                    .text_size(px(14.))
+                    .line_height(px(21.))
                     .text_color(p.text_muted)
                     .line_clamp(2)
                     .text_ellipsis()
                     .child(a.summary.clone()),
             )
-            .children(self.tags(a, format!("browser-native-{}", a.id), p))
-            .child(div().flex_1())
+            .child(self.card_meta(a, format!("browser-native-{}", a.id), p))
+            .child(div().flex_1().min_h(px(4.)))
             .child(
                 h_flex()
                     .gap(px(10.))
-                    .text_size(px(12.))
-                    .text_color(p.text_placeholder)
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .children(card_stats(a, self.browser.comments.count_for(a))),
-            )
-            .child(
-                h_flex()
-                    .gap(px(10.))
-                    .items_center()
-                    .child(card_version_line(a, offered.map(|v| &v.version), &also, p))
-                    .child(self.offer_button(a, format!("browser-offer-{}", a.id), cx)),
+                    .items_end()
+                    .child(stat_line(a, self.browser.comments.count_for(a), p))
+                    .child(self.offer_view(a, format!("browser-offer-{}", a.id), 38., p, cx)),
             )
             .when_some(progress, |d, pr| {
                 d.child(ProgressBar::new(pr.fraction()).height(3.))
+            })
+            .when(!also.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(p.text_placeholder)
+                        .truncate()
+                        .child(trf!("Also installs: {names}", names = also.join(", "))),
+                )
             })
             .when_some(failed, |d, e| {
                 d.child(card_note(

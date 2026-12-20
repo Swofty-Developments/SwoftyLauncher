@@ -116,7 +116,7 @@ impl Shell {
                     .child(self.star_button(listed, "browser-detail-star".into(), true, p, cx))
                     .children(homepage)
                     .children(source_code)
-                    .child(self.offer_button(listed, "browser-detail-offer".into(), cx)),
+                    .child(self.offer_btn(listed, "browser-detail-offer".into(), tr("Install"), 40., p, cx)),
             )
     }
 
