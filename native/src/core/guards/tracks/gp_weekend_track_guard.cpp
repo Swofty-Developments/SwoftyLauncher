@@ -62,8 +62,9 @@
 // and 10158 (2026-12-20, one room, F1 1990 Adelaide chosen in an f1-2026 room): the host aborted at the start of the race
 // (F1_25.exe+0xbcc860 on Steam 1.0.145, 0xbcb1d0 on EA 1.0.145; rax = 0 from the lookup, rdx = the record), and the
 // guest, which had taken the host's role when the host's connection timed out, ran the same launch step and aborted at
-// the same site. The guard ends the function at its epilogue (the bytes in front of the abort call) instead, so the
-// weekend keeps the tyre preset it had.
+// the same site. The guard acts only when the lookup returned 0 (rax 0, rdx = r12 = a record); the index, null-record
+// and shift-range aborts of the other checks go on as before. It ends the function at its epilogue (the bytes in front
+// of the abort call) instead, so the weekend keeps the tyre preset it had.
 //
 // SWOFTY_GP_WEEKEND_TRACK_GUARD=0 turns all three off.
 
@@ -185,6 +186,8 @@ void session_track_read(safetyhook::Context &c) { guard(c.rdi, c.rdx, wt::Site::
 
 void preset_abort(safetyhook::Context &c)
 {
+    if (c.rax != 0 || !c.r12 || c.rdx != c.r12 || !mem::object_like(uintptr_t(c.r12)))
+        return;
     uint64_t n = ++aborts;
     if (n <= uint64_t(wt::LOG_CAP) || n % 600 == 0)
         swofty::log("[gp] %s", wt::abort_line(n).c_str());
