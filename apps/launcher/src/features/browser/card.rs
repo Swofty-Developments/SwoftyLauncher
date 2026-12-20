@@ -389,11 +389,14 @@ impl Shell {
                             .gap(px(3.))
                             .child(
                                 div()
-                                    .display(24.)
-                                    .line_height(px(24.5))
-                                    .max_h(px(50.))
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .line_height(px(21.))
+                                    .text_color(p.text)
+                                    .max_h(px(42.))
                                     .overflow_hidden()
                                     .line_clamp(2)
+                                    .text_ellipsis()
                                     .child(name),
                             )
                             .child(
