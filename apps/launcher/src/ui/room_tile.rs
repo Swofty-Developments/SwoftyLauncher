@@ -70,12 +70,6 @@ impl RoomTile {
         self
     }
 
-    /// Something under the tile's foot, such as the room's addons opened out.
-    pub(crate) fn below(mut self, below: Option<impl IntoElement>) -> Self {
-        self.below = below.map(IntoElement::into_any_element);
-        self
-    }
-
     pub(crate) fn action(mut self, action: impl IntoElement) -> Self {
         self.action = Some(action.into_any_element());
         self

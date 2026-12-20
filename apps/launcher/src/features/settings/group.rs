@@ -101,14 +101,13 @@ impl Group {
 
     /// The rows that match `query`, where `context` (the category's name) counts as part of every row.
     pub(super) fn matching(self, query: &Query, context: &str) -> Vec<Found> {
-        let (title, full) = (self.title, self.full);
+        let title = self.title;
         self.entries
             .into_iter()
             .filter(|e| query.matches(&format!("{context} {title} {}", e.text)))
             .map(|e| Found {
                 row: e.row,
                 weight: e.weight,
-                full,
             })
             .collect()
     }
@@ -118,7 +117,6 @@ impl Group {
 pub(super) struct Found {
     pub(super) row: AnyElement,
     pub(super) weight: usize,
-    pub(super) full: bool,
 }
 
 /// What the player typed in the Settings search: lower-case words that must each start a word of a row.

@@ -12,7 +12,6 @@ use super::{ANCHOR_ACCOUNT, ANCHOR_GAME, ANCHOR_NOTICES, BAR_HEIGHT, Popover, pr
 use crate::shell::{Page, Shell};
 use crate::ui::Segmented;
 use gpui_kit::component::tooltip::Tooltip;
-use swofty_core::game::GameId;
 use swofty_core::social::Status;
 
 impl Shell {
@@ -606,17 +605,6 @@ impl Shell {
                 .children(toast_stack)
                 .into_any_element(),
         )
-    }
-
-    /// Whether the room page is open with its chat on screen at the right, which the toasts keep clear of.
-    fn room_chat_beside(&self) -> bool {
-        let page = self.navigation.page;
-        let manager_room = page == Page::Multiplayer && self.games.active == GameId::F1Manager24;
-        let in_room = match manager_room {
-            true => self.room_chat_available(),
-            false => matches!(page, Page::Multiplayer | Page::Coop) && self.room_on(page),
-        };
-        in_room && self.room_chat_visible()
     }
 
     /// A toast card: the sender's picture, title, two lines of body, its buttons, a close button and the line

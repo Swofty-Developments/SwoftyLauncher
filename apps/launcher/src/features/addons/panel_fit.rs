@@ -3,7 +3,7 @@ use crate::ui::tokens::space::{GAP, GUTTER};
 use swofty_core::addons::builtin::CORE_ID;
 
 /// The workspace's width on a page `content` wide in `room`: a column of 390 or 440 beside the list, or all but a third of the page.
-pub(crate) fn workspace_width(content: f32, room: super::model::Room) -> f32 {
+pub(super) fn workspace_width(content: f32, room: super::model::Room) -> f32 {
     let avail = (content - 2. * GUTTER - GAP).max(0.);
     match room {
         super::model::Room::Medium if content < 1100. => 390.,

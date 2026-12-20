@@ -78,18 +78,6 @@ impl Shell {
             .collect()
     }
 
-    pub(super) fn attention(&self) -> usize {
-        let ids: HashSet<&str> = self
-            .addons
-            .diagnosis
-            .problems
-            .iter()
-            .filter(|p| !p.fixable_by_reorder())
-            .map(|p| p.addon.as_str())
-            .collect();
-        ids.len()
-    }
-
     pub(super) fn problem_color(p: Palette, severity: order::Severity) -> Hsla {
         match severity {
             order::Severity::Red => p.error,

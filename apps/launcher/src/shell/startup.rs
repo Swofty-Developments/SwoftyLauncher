@@ -163,7 +163,6 @@ impl Shell {
                 avatar: crate::services::avatar::load(&root),
                 avatar_link: None,
                 picture_busy: false,
-                nudge_hidden: false,
             },
             prefs,
             discord_presence,

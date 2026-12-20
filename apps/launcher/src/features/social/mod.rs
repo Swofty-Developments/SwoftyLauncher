@@ -257,11 +257,6 @@ impl Social {
         cx.notify();
     }
 
-    /// How many friends the Friends page lists under Online: online, away or busy.
-    pub(crate) fn friends_online(&self) -> usize {
-        self.data.online().len()
-    }
-
     /// Unread messages plus incoming friend requests, for the Friends tab's badge.
     pub(crate) fn unread_total(&self) -> usize {
         (self.data.unread_messages() as usize) + self.data.incoming.len()

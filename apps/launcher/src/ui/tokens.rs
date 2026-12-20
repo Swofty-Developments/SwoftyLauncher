@@ -13,8 +13,6 @@ pub mod font {
 pub mod size {
     pub const CONTROL: f32 = 40.;
     pub const CONTROL_SMALL: f32 = 34.;
-    pub const TOP_BAR: f32 = 72.;
-    pub const SUB_BAR: f32 = 60.;
 }
 
 /// Font sizes, unscaled. Use the matching function for a scaled [`Pixels`].
@@ -26,11 +24,6 @@ pub mod text {
     pub const BODY: f32 = 13.;
     pub const TITLE: f32 = 15.;
     pub const HEADING: f32 = 18.;
-    /// Display sizes: a section heading, a page or panel title, a hero line.
-    pub const DISPLAY_SM: f32 = 22.;
-    pub const DISPLAY: f32 = 26.;
-    pub const DISPLAY_LG: f32 = 42.;
-    pub const DISPLAY_XL: f32 = 76.;
 
     pub fn caption() -> Pixels {
         px(CAPTION)

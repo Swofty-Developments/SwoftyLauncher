@@ -647,10 +647,7 @@ impl Shell {
                 .profile_names(&root)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|name| ProfileItem {
-                    name,
-                    addons: Vec::new(),
-                })
+                .map(|name| ProfileItem { name })
                 .collect();
             let Some(name) = implicit_profile(&profiles, &side.shelf.active_profile(&root)) else {
                 continue;

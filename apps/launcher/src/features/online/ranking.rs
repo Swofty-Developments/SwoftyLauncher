@@ -125,62 +125,6 @@ impl Shell {
             .into_any_element()
     }
 
-    /// The ranking cut short: its first `rows` drivers and the player's own place, for a rail with a card above it.
-    pub(crate) fn rank_compact(
-        &mut self,
-        scope: &str,
-        title: &'static str,
-        rows: usize,
-        p: Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let feed = self.online.feeds.get(scope).cloned().unwrap_or_default();
-        let me_id = self.online.me.as_ref().map(|m| m.driver.id.clone());
-        let body: Vec<AnyElement> = if !feed.started {
-            (0..rows)
-                .map(|_| {
-                    div()
-                        .h(px(30.))
-                        .mx(px(14.))
-                        .my(px(4.))
-                        .rounded(px(6.))
-                        .bg(p.elevated)
-                        .into_any_element()
-                })
-                .collect()
-        } else if feed.rows.is_empty() {
-            let text = match &feed.error {
-                Some(e) => e.clone(),
-                None => {
-                    tr("No ranking yet. A track counts once three drivers have set a lap on it.").to_owned()
-                }
-            };
-            vec![
-                div()
-                    .p(px(18.))
-                    .text_size(px(13.))
-                    .text_color(p.text_muted)
-                    .child(text)
-                    .into_any_element(),
-            ]
-        } else {
-            feed.rows
-                .iter()
-                .take(rows)
-                .map(|r| {
-                    let mine = me_id.as_deref() == Some(r.driver.id.as_str());
-                    self.rank_row(r, usize::MAX, mine, p, cx)
-                })
-                .collect()
-        };
-        panel(p)
-            .flex_shrink_0()
-            .child(self.rank_header(title, p))
-            .children(body)
-            .children(self.rank_you(scope, p))
-            .into_any_element()
-    }
-
     fn rank_header(&self, title: &str, _p: Palette) -> Div {
         div()
             .h(px(56.))

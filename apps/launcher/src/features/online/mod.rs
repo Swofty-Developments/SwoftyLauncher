@@ -1,7 +1,5 @@
 mod api;
 mod board;
-mod card;
-mod frame;
 mod images;
 mod landing;
 pub(crate) mod look;

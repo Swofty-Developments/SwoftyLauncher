@@ -144,11 +144,6 @@ impl Btn {
         self
     }
 
-    pub(crate) fn danger(mut self) -> Self {
-        self.look = Look::Danger;
-        self
-    }
-
     /// 34 px tall, for rows and dense places.
     pub(crate) fn small(mut self) -> Self {
         self.height = size::CONTROL_SMALL;

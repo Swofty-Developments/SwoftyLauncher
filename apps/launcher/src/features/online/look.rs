@@ -15,7 +15,6 @@ pub(crate) const SLASH: u32 = 0xe10600;
 pub(crate) enum Art {
     Multiplayer,
     Coop,
-    TimeTrial,
 }
 
 pub(crate) fn banner_art(art: Art) -> Arc<Image> {
@@ -23,12 +22,9 @@ pub(crate) fn banner_art(art: Art) -> Arc<Image> {
         LazyLock::new(|| load(include_bytes!("../../../assets/art/multiplayer.webp")));
     static COOP: LazyLock<Arc<Image>> =
         LazyLock::new(|| load(include_bytes!("../../../assets/art/coop.webp")));
-    static TT: LazyLock<Arc<Image>> =
-        LazyLock::new(|| load(include_bytes!("../../../assets/art/time-trial.webp")));
     match art {
         Art::Multiplayer => MP.clone(),
         Art::Coop => COOP.clone(),
-        Art::TimeTrial => TT.clone(),
     }
 }
 

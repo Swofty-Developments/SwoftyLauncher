@@ -322,7 +322,7 @@ impl Shell {
             if group == Group::Files {
                 cards.push(self.find_more(p, cx));
             }
-            if cards.len() == 0 {
+            if cards.is_empty() {
                 continue;
             }
             page = page.child(

@@ -14,7 +14,7 @@ use gpui_kit::component::{Icon, Side, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
-use swofty_i18n::{tr, trf};
+use swofty_i18n::tr;
 
 pub(super) fn matches_query(m: &AddonItem, query: &str) -> bool {
     if query.is_empty() {
@@ -30,15 +30,6 @@ pub(super) fn matches_query(m: &AddonItem, query: &str) -> bool {
     .into_iter()
     .flatten()
     .any(|s| s.to_lowercase().contains(query))
-}
-
-/// What a select shows for the facets chosen in it: "All" when none, the one's name, or how many.
-pub(super) fn select_label(all: &str, chosen: &[Facet]) -> String {
-    match chosen {
-        [] => all.to_owned(),
-        [one] => one.label().to_owned(),
-        many => trf!("{count} chosen", count = many.len()),
-    }
 }
 
 /// A segment's label with its count, as "Updates (3)", or just the name at zero.
@@ -329,25 +320,7 @@ fn menu_row(icon: IconName, label: &'static str, count: Option<usize>) -> PopupM
 
 #[cfg(test)]
 mod tests {
-    use super::{counted, select_label};
-    use crate::features::addons::model::Facet;
-    use crate::services::library::Source;
-
-    #[test]
-    fn a_select_names_its_one_choice_or_counts_several() {
-        assert_eq!(select_label("All sources", &[]), "All sources");
-        assert_eq!(
-            select_label("All sources", &[Facet::Source(Source::Builtin)]),
-            "Built in"
-        );
-        assert_eq!(
-            select_label(
-                "All sources",
-                &[Facet::Source(Source::Builtin), Facet::Source(Source::DbEditor)]
-            ),
-            "2 chosen"
-        );
-    }
+    use super::counted;
 
     #[test]
     fn a_segment_shows_its_count_only_above_zero() {

@@ -20,8 +20,6 @@ pub(crate) struct Account {
     pub(crate) avatar: Option<Arc<Image>>,
     pub(crate) avatar_link: Option<String>,
     pub(crate) picture_busy: bool,
-    /// The Home page's log in card was closed this session.
-    pub(crate) nudge_hidden: bool,
 }
 
 impl Account {

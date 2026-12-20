@@ -15,14 +15,6 @@ pub(super) fn hue(color: u32) -> Hsla {
     rgb(color).into()
 }
 
-pub(super) fn gradient() -> Background {
-    linear_gradient(
-        90.,
-        linear_color_stop(rgb(HOT_PINK), 0.),
-        linear_color_stop(rgb(PURPLE), 1.),
-    )
-}
-
 pub(super) fn diagonal() -> Background {
     linear_gradient(
         135.,
