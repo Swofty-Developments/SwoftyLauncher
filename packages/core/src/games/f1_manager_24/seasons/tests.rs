@@ -3490,7 +3490,8 @@ fn cadillac_gaps_db() -> Connection {
          CREATE TABLE Races_PitCrewStandings (SeasonID INTEGER, TeamID INTEGER, Points INTEGER, Position INTEGER, LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, TeamID));
          INSERT INTO Races_PitCrewStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1);
          CREATE TABLE Teams_Colours (ColourID INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, TeamID INTEGER NOT NULL, Colour INTEGER NOT NULL);
-         INSERT INTO Teams_Colours (ColourID, TeamID, Colour) VALUES (3, 2, 1), (4, 7, 2);",
+         INSERT INTO Teams_Colours (ColourID, TeamID, Colour) VALUES (3, 2, 1), (4, 7, 2);
+         CREATE TABLE Teams_Custom_Livery (LiveryType INTEGER PRIMARY KEY NOT NULL, DecalMaskIndex INTEGER DEFAULT (0), MaskRColorColour1 INTEGER DEFAULT (0), MaskRColorColour2 INTEGER DEFAULT (0), MaskRColorGradientRangeClampX REAL DEFAULT (0), MaskRColorGradientRangeClampY REAL DEFAULT (0), MaskRColorGradient TEXT DEFAULT '', MaskRColorMaterial TEXT DEFAULT '', MaskGColorColour1 INTEGER DEFAULT (0), MaskGColorColour2 INTEGER DEFAULT (0), MaskGColorGradientRangeClampX REAL DEFAULT (0), MaskGColorGradientRangeClampY REAL DEFAULT (0), MaskGColorGradient TEXT DEFAULT '', MaskGColorMaterial TEXT DEFAULT '', MaskBColorColour1 INTEGER DEFAULT (0), MaskBColorColour2 INTEGER DEFAULT (0), MaskBColorGradientRangeClampX REAL DEFAULT (0), MaskBColorGradientRangeClampY REAL DEFAULT (0), MaskBColorGradient TEXT DEFAULT '', MaskBColorMaterial TEXT DEFAULT '', DecalLayout TEXT DEFAULT '');",
     )
     .unwrap();
     c
@@ -3516,7 +3517,7 @@ fn cadillac_gaps_state(c: &Connection) -> (i64, i64, i64, i64, i64) {
 fn a_2026_save_missing_the_cadillac_rows_gets_exactly_those_rows_once() {
     let c = cadillac_gaps_db();
     assert_eq!(cadillac_gaps_state(&c), (0, 0, 0, 0, 2));
-    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 1 + 3 + 3 + 2);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 1 + 3 + 3 + 2 + 5);
     assert_eq!(cadillac_gaps_state(&c), (1, 3, 3, 2, 3));
     assert_eq!(
         q(
@@ -3553,6 +3554,20 @@ fn a_2026_save_missing_the_cadillac_rows_gets_exactly_those_rows_once() {
         ),
         0
     );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Teams_Custom_Livery WHERE DecalMaskIndex = 0 AND MaskRColorColour1 = 4279571742"
+        ),
+        5
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Teams_Custom_Livery WHERE LiveryType = 1 AND DecalLayout = 'DefaultCharacterLayout'"
+        ),
+        1
+    );
     assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 0);
     assert_eq!(cadillac_gaps_state(&c), (1, 3, 3, 2, 3));
 }
@@ -3583,7 +3598,7 @@ fn the_cadillac_gaps_repair_keeps_rows_the_save_already_has_and_runs_inside_the_
          INSERT INTO Parts_Designs_BuildingEffects VALUES (90003, 3, 2, 9.5);",
     )
     .unwrap();
-    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 2 + 2 + 2);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 2 + 2 + 2 + 5);
     assert_eq!(
         q(
             &c,
