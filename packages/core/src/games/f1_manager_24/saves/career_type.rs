@@ -49,6 +49,8 @@ pub struct CareerType {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
     pub from: Origin,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom_team: bool,
 }
 
 impl CareerType {
@@ -61,6 +63,7 @@ impl CareerType {
             version: None,
             created: None,
             from: Origin::Stock,
+            custom_team: false,
         }
     }
 
@@ -79,6 +82,9 @@ impl CareerType {
             year: rows.get("year").and_then(|y| y.parse().ok()),
             version: rows.get("version").cloned(),
             created: rows.get("created").cloned(),
+            custom_team: rows
+                .get(crate::games::f1_manager_24::seasons::custom_team::MARKER_KEY)
+                .is_some_and(|v| v == "1"),
             addon,
             id,
             from: Origin::Marker,
@@ -115,6 +121,7 @@ impl Indexed {
             version: Some(self.version.clone()),
             created: Some(self.created.clone()),
             from: Origin::Index,
+            custom_team: false,
         }
     }
 }

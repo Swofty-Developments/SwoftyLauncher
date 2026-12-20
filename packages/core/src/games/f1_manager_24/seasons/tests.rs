@@ -3550,3 +3550,377 @@ fn the_cadillac_gaps_repair_keeps_rows_the_save_already_has_and_runs_inside_the_
     assert!(skipped.is_empty(), "{skipped:?}");
     assert!(done.contains(&super::shift::CADILLAC_GAPS), "{done:?}");
 }
+
+const CUSTOM_TEAM_SQL: &str = "
+    UPDATE Player SET TeamID = 32, CustomTeamEnabled = 1, CustomTeamLogoBase64 = 'TEAMLOGO', CustomTeamCarLiveryBase64 = 'TEAMLIVERY';
+    UPDATE Teams SET TeamName = 'Test Racing', TeamNameLocKey = '[TeamName_F1_CustomTeam]' WHERE TeamID = 32;
+    UPDATE Teams_Colours SET Colour = 4278190335 WHERE TeamID = 32 AND ColourID = (SELECT min(ColourID) FROM Teams_Colours WHERE TeamID = 32);
+    INSERT OR IGNORE INTO Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula)
+      VALUES (2024, 32, 0, 11, 0, 0, 1);
+";
+
+struct Custom {
+    season: Season,
+    taken: i64,
+    free: i64,
+}
+
+fn custom_team_career(tag: &str, year: i64) -> Option<Custom> {
+    let fx = fixtures()?;
+    let dir = Dir::new(tag);
+    let season = season_db(&fx, &dir.0, year);
+    let volta = std::fs::read(fx.join("volta.db")).unwrap();
+    let mut fresh = saves::read(&fx.join("fresh.sav")).unwrap();
+    let db = Db::open(&fresh.db).unwrap();
+    db.conn
+        .execute("ATTACH DATABASE ?1 AS s", [season.to_str().unwrap()])
+        .unwrap();
+    let pick = |sql: &str| q(&db.conn, sql);
+    let taken = pick(
+        "SELECT m.StaffID FROM main.Staff_Contracts m JOIN s.Staff_Contracts s ON s.StaffID = m.StaffID AND s.ContractType = 0 \
+         WHERE m.ContractType = 0 AND m.TeamID BETWEEN 1 AND 10 AND m.PosInTeam IN (1, 2) \
+         AND s.TeamID BETWEEN 1 AND 10 AND s.PosInTeam IN (1, 2) AND s.TeamID <> m.TeamID ORDER BY m.StaffID LIMIT 1",
+    );
+    let free = pick(
+        "SELECT StaffID FROM main.Staff_DriverData WHERE HasSuperLicense = 1 AND StaffID NOT IN (SELECT StaffID FROM main.Staff_Contracts WHERE ContractType = 0) \
+         AND StaffID NOT IN (SELECT StaffID FROM s.Staff_Contracts WHERE ContractType = 0) ORDER BY StaffID DESC LIMIT 1",
+    );
+    let spare = pick(
+        "SELECT StaffID FROM main.Staff_DriverData WHERE HasSuperLicense = 1 AND StaffID NOT IN (SELECT StaffID FROM main.Staff_Contracts WHERE ContractType = 0) \
+         AND StaffID NOT IN (SELECT StaffID FROM s.Staff_Contracts WHERE ContractType = 0) AND StaffID <> (SELECT max(StaffID) FROM main.Staff_DriverData WHERE HasSuperLicense = 1 AND StaffID NOT IN (SELECT StaffID FROM main.Staff_Contracts WHERE ContractType = 0) AND StaffID NOT IN (SELECT StaffID FROM s.Staff_Contracts WHERE ContractType = 0)) ORDER BY StaffID DESC LIMIT 1",
+    );
+    let seat = db
+        .conn
+        .query_row(
+            "SELECT TeamID, PosInTeam FROM main.Staff_Contracts WHERE StaffID = ?1 AND ContractType = 0",
+            [taken],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+        .unwrap();
+    db.conn.execute_batch("DETACH DATABASE s").unwrap();
+    assert!(taken > 0 && free > 0 && spare > 0 && taken != free);
+    db.conn.execute_batch(CUSTOM_TEAM_SQL).unwrap();
+    db.conn
+        .execute_batch(&format!(
+            "UPDATE Staff_Contracts SET StaffID = {spare} WHERE StaffID = {taken} AND ContractType = 0 AND TeamID = {} AND PosInTeam = {}",
+            seat.0, seat.1
+        ))
+        .unwrap();
+    for (pos, staff) in [(1, taken), (2, free)] {
+        db.conn
+            .execute_batch(&format!(
+                "INSERT INTO Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause) \
+                 VALUES ({staff}, 0, 32, {pos}, 45340, 2026, 5000000, 0, 0, 1, 0.5, 0);\
+                 INSERT OR IGNORE INTO Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) VALUES (2024, {staff}, 0, {}, 0, 0, 1)",
+                20 + pos
+            ))
+            .unwrap();
+    }
+    fresh.db = db.bytes().unwrap();
+    fresh.older[0] = fresh.db.clone();
+    let (started, done) = rewrite_save(&fresh, &season, &volta, "2026-12-20T00:00:00Z").unwrap();
+    Some(Custom {
+        season: Season {
+            _dir: dir,
+            fx,
+            season,
+            fresh,
+            started,
+            done,
+        },
+        taken,
+        free,
+    })
+}
+
+#[test]
+fn a_create_a_team_career_keeps_its_team_and_takes_the_2021_season_for_everyone_else() {
+    let Some(c) = custom_team_career("cat-2021", 2021) else {
+        return;
+    };
+    let db = open(&c.season);
+    let conn = &db.conn;
+    assert!(c.season.done.custom_team);
+    assert_eq!(q(conn, "SELECT CurrentSeason FROM Player_State"), 2021);
+    assert_eq!(q(conn, "SELECT TeamID FROM Player"), 32);
+    assert_eq!(q(conn, "SELECT CustomTeamEnabled FROM Player"), 1);
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Player WHERE CustomTeamLogoBase64 = 'TEAMLOGO' AND CustomTeamCarLiveryBase64 = 'TEAMLIVERY'"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Teams WHERE TeamID = 32 AND TeamName = 'Test Racing' AND IsCustomTeam = 1"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Teams_Colours WHERE TeamID = 32 AND Colour = 4278190335"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM (SELECT * FROM f.Buildings_HQ WHERE TeamID = 32 EXCEPT SELECT * FROM main.Buildings_HQ WHERE TeamID = 32)"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM (SELECT * FROM f.Parts_CarLoadout WHERE TeamID = 32 EXCEPT SELECT * FROM main.Parts_CarLoadout WHERE TeamID = 32)"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM (SELECT * FROM s.Teams WHERE TeamID BETWEEN 1 AND 10 EXCEPT SELECT * FROM main.Teams)"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            &format!(
+                "SELECT count(*) FROM Staff_Contracts WHERE TeamID = 32 AND ContractType = 0 AND StaffID IN ({}, {})",
+                c.taken, c.free
+            )
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            conn,
+            &format!(
+                "SELECT count(*) FROM Staff_Contracts WHERE StaffID = {} AND ContractType = 0",
+                c.taken
+            )
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts k JOIN Staff_DriverData d USING (StaffID) WHERE k.ContractType = 0 AND k.PosInTeam IN (1, 2) AND (k.TeamID BETWEEN 1 AND 10 OR k.TeamID = 32) AND d.AssignedCarNumber <> k.PosInTeam"
+        ),
+        0,
+        "every race driver is in the car slot of his seat"
+    );
+    for team in 1..=10 {
+        assert_eq!(
+            q(
+                conn,
+                &format!(
+                    "SELECT count(DISTINCT PosInTeam) FROM Staff_Contracts k JOIN Staff_GameData g USING (StaffID) WHERE k.TeamID = {team} AND k.ContractType = 0 AND g.StaffType = 0 AND k.PosInTeam IN (1, 2)"
+                )
+            ),
+            2,
+            "team {team} has two race seats"
+        );
+    }
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2021 AND RaceFormula = 1"
+        ),
+        11
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(DISTINCT Position) FROM Races_TeamStandings WHERE SeasonID = 2021 AND RaceFormula = 1"
+        ),
+        11
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2024"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            &format!(
+                "SELECT count(*) FROM Races_DriverStandings WHERE SeasonID = 2021 AND RaceFormula = 1 AND DriverID IN ({}, {})",
+                c.taken, c.free
+            )
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT EngineManufacturer FROM Parts_TeamHistory WHERE TeamID = 32 AND SeasonID = 2021"
+        ),
+        q(
+            conn,
+            "SELECT EngineManufacturer FROM f.Parts_TeamHistory WHERE TeamID = 32 AND SeasonID = 2024"
+        )
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Parts_TeamHistory WHERE TeamID = 32 AND SeasonID > 2021"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Board_SeasonObjectives WHERE TeamID = 32 AND SeasonID = 2021"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT min(EndSeason) FROM Staff_Contracts WHERE TeamID = 32"
+        ),
+        2023
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT CAST(Value AS INTEGER) FROM Swofty_Career WHERE Key = 'custom_team'"
+        ),
+        1
+    );
+    assert_eq!(q(conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM pragma_integrity_check WHERE integrity_check <> 'ok'"
+        ),
+        0
+    );
+}
+
+#[test]
+fn a_create_a_team_career_in_2026_has_no_cadillac_and_frees_its_drivers() {
+    let Some(c) = custom_team_career("cat-2026", 2026) else {
+        return;
+    };
+    let db = open(&c.season);
+    let conn = &db.conn;
+    assert_eq!(q(conn, "SELECT CurrentSeason FROM Player_State"), 2026);
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Teams WHERE TeamID = 32 AND TeamName = 'Test Racing' AND IsCustomTeam = 1"
+        ),
+        1
+    );
+    assert_eq!(
+        q(conn, "SELECT count(*) FROM Teams WHERE TeamName LIKE 'Cadillac%'"),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID IN (8, 17) AND TeamID = 32"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts WHERE StaffID IN (8, 17) AND ContractType = 0 AND TeamID NOT BETWEEN 1 AND 10"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts WHERE TeamID = 32 AND ContractType = 0 AND PosInTeam IN (1, 2)"
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Parts_Designs WHERE TeamID = 32 AND DesignID > (SELECT max(DesignID) FROM f.Parts_Designs)"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM (SELECT * FROM f.Buildings_HQ WHERE TeamID = 32 EXCEPT SELECT * FROM main.Buildings_HQ WHERE TeamID = 32)"
+        ),
+        0
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2026 AND RaceFormula = 1"
+        ),
+        11
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts k JOIN Staff_DriverData d USING (StaffID) WHERE k.ContractType = 0 AND k.PosInTeam IN (1, 2) AND (k.TeamID BETWEEN 1 AND 10 OR k.TeamID = 32) AND d.AssignedCarNumber <> k.PosInTeam"
+        ),
+        0,
+        "every race driver is in the car slot of his seat"
+    );
+    for team in 1..=10 {
+        assert_eq!(
+            q(
+                conn,
+                &format!(
+                    "SELECT count(DISTINCT PosInTeam) FROM Staff_Contracts k JOIN Staff_GameData g USING (StaffID) WHERE k.TeamID = {team} AND k.ContractType = 0 AND g.StaffType = 0 AND k.PosInTeam IN (1, 2)"
+                )
+            ),
+            2,
+            "team {team} has two race seats"
+        );
+    }
+    assert_eq!(
+        q(
+            conn,
+            "SELECT Fired FROM Custom_S33_TriggerState WHERE TriggerName = 'SAVE_INIT_COMPLETE'"
+        ),
+        1
+    );
+    assert_eq!(q(conn, "SELECT count(*) FROM pragma_foreign_key_check"), 0);
+}
+
+#[test]
+fn a_career_with_one_of_the_ten_stock_teams_still_gets_cadillac_on_team_32_in_2026_and_no_custom_team_marker()
+{
+    let Some(s) = season("not-cat-2026", 2026) else {
+        return;
+    };
+    let db = open(&s);
+    let conn = &db.conn;
+    assert!(!s.done.custom_team);
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Teams WHERE TeamID = 32 AND TeamName LIKE 'Cadillac%'"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Swofty_Career WHERE Key = 'custom_team'"
+        ),
+        0
+    );
+    assert_eq!(
+        q(conn, "SELECT count(*) FROM Player WHERE CustomTeamEnabled = 1"),
+        0
+    );
+}

@@ -448,8 +448,10 @@ pub fn build(
             .unwrap_or_else(|| super::saves::career_type::STOCK.to_owned())
     });
     if let Some(look) = &look {
+        let custom_team = source.career_custom_team();
         for a in on.iter_mut().filter(|a| a.career_scoped()) {
             a.career_look = Some(look.clone());
+            a.custom_team = custom_team;
         }
     }
     let look_lines = look_lines(&on, look.as_deref(), source.career_why());
@@ -486,7 +488,10 @@ pub fn build(
         None => extra,
     };
     let extra = match &look {
-        Some(look) => format!("{extra}\ncareer look {look}"),
+        Some(look) => format!(
+            "{extra}\ncareer look {look} custom team {}",
+            source.career_custom_team()
+        ),
         None => extra,
     };
     let extra = format!("{extra}\n{}", hook::fingerprint(&game.rivals));
