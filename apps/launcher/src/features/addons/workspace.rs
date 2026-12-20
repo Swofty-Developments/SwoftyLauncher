@@ -12,6 +12,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::tr;
 
+pub(crate) const FOOT_HEIGHT: f32 = 65.;
+
 impl Shell {
     pub(super) fn workspace_width(&self) -> f32 {
         super::panel_fit::workspace_width(self.layout.content_width, self.addons.room)
@@ -167,7 +169,7 @@ impl Shell {
         let man = man.clone();
         h_flex()
             .flex_shrink_0()
-            .min_h(px(65.))
+            .min_h(px(FOOT_HEIGHT))
             .px(px(20.))
             .py(px(12.))
             .gap(px(12.))

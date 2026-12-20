@@ -581,11 +581,16 @@ impl Shell {
             })
             .collect();
         let beside_dock = self.dock_width();
+        let above_foot = if self.navigation.page == Page::Addons {
+            crate::features::addons::FOOT_HEIGHT + 24.
+        } else {
+            0.
+        };
         let toast_stack = (!toast_cards.is_empty()).then(|| {
             v_flex()
                 .id("toasts")
                 .absolute()
-                .bottom(px(16.))
+                .bottom(px(16. + above_foot))
                 .right(px(16. + beside_dock))
                 .w(px(360.))
                 .gap(px(6.))

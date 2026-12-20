@@ -25,6 +25,7 @@ mod workspace;
 use std::time::Duration;
 
 pub(crate) use model::AddonsPage;
+pub(crate) use workspace::FOOT_HEIGHT;
 
 const FADE: Duration = Duration::from_secs(4);
 pub(crate) const DETAIL_W: f32 = 440.;
