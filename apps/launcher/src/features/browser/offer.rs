@@ -15,6 +15,7 @@ use super::*;
 use crate::services::library::{Library, Source};
 use crate::shell::{Page, Shell};
 use crate::ui::kit::{Btn, Look};
+use crate::ui::motion::{self, Motion};
 use crate::ui::theme::Palette;
 
 impl Shell {
@@ -107,11 +108,21 @@ impl Shell {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Offer::Installed(_) = self.offer(a) {
-            return got(p).into_any_element();
-        }
-        self.offer_btn(a, id, tr("Install"), height, p, cx)
-            .into_any_element()
+        let offer = self.offer(a);
+        let slot = offer.slot();
+        let swap = format!("browser-offer-swap-{id}");
+        let shown = if let Offer::Installed(_) = offer {
+            got(p).into_any_element()
+        } else {
+            self.offer_btn(a, id, tr("Install"), height, p, cx)
+                .into_any_element()
+        };
+        div()
+            .flex_shrink_0()
+            .child(shown)
+            .spring_to(swap, slot, None, motion::gentle(), move |el, v| {
+                el.opacity((1. - (v - slot).abs()).clamp(0., 1.))
+            })
     }
 
     pub(super) fn offer_btn(
@@ -361,5 +372,21 @@ impl Browser {
             builtin.contains(id)
         });
         requires::preview(a, v, &self.addons, &have, &launcher)
+    }
+}
+
+impl Offer {
+    fn slot(&self) -> f32 {
+        match self {
+            Self::Install => 0.,
+            Self::Installed(_) => 1.,
+            Self::Update(..) | Self::UpdateHere(..) => 2.,
+            Self::Separate(_) => 3.,
+            Self::TooOld => 4.,
+            Self::Queued => 5.,
+            Self::Working(_) => 6.,
+            Self::Failed => 7.,
+            Self::Blocked => 8.,
+        }
     }
 }

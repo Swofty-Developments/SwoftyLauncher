@@ -13,6 +13,7 @@ use super::*;
 use crate::services::library::Type;
 use crate::shell::Shell;
 use crate::ui::kit::Btn;
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tile;
@@ -140,6 +141,14 @@ impl Shell {
             .as_ref()
             .is_none_or(|cache| cache.key != key);
         if stale {
+            let replay = self.browser.grid_cache.as_ref().is_none_or(|cache| {
+                let (old, new) = (&cache.key, &key);
+                (&old.0, old.1, old.2, &old.3, old.4) != (&new.0, new.1, new.2, &new.3, new.4)
+            });
+            if replay {
+                self.browser.grid_epoch += 1;
+                self.browser.grid_changed = Some(std::time::Instant::now());
+            }
             self.rebuild_grid_cache(key, &query, sort);
         }
         let cache = self.browser.grid_cache.as_ref().unwrap();
@@ -350,8 +359,19 @@ impl Shell {
         let content = list(
             self.browser.grid_scroll.clone(),
             cx.processor(move |this, row: usize, _, cx| {
+                let epoch = this.browser.grid_epoch;
+                let fresh = this.browser.grid_fresh();
+                let staggered = move |el: AnyElement| -> AnyElement {
+                    if fresh {
+                        div()
+                            .child(el)
+                            .enter_nth(format!("browser-grid-row-{epoch}-{row}"), row, Enter::RISE)
+                    } else {
+                        el
+                    }
+                };
                 if row < header_rows {
-                    return if landing {
+                    return staggered(if landing {
                         if row + 1 == header_rows {
                             this.all_heading(count.clone(), width, p)
                                 .pb(px(GAP))
@@ -363,21 +383,23 @@ impl Shell {
                         v_flex()
                             .children(this.creators_found(&query, p, cx))
                             .into_any_element()
-                    };
+                    });
                 }
                 let start = (row - header_rows) * columns;
                 let end = (start + columns).min(indices.len());
-                h_flex()
-                    .pb(px(GAP))
-                    .items_stretch()
-                    .gap(px(GAP))
-                    .children(indices[start..end].iter().filter_map(|&index| {
-                        this.browser
-                            .addons
-                            .get(index)
-                            .map(|a| this.browser_card(a, &query, card_w, p, cx))
-                    }))
-                    .into_any_element()
+                staggered(
+                    h_flex()
+                        .pb(px(GAP))
+                        .items_stretch()
+                        .gap(px(GAP))
+                        .children(indices[start..end].iter().filter_map(|&index| {
+                            this.browser
+                                .addons
+                                .get(index)
+                                .map(|a| this.browser_card(a, &query, card_w, p, cx))
+                        }))
+                        .into_any_element(),
+                )
             }),
         )
         .size_full();
