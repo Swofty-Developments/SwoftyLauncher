@@ -68,8 +68,8 @@ const swofty_core::guards::MidHookSpec spec{
     .site = site,
     .destination = cell_load,
     .hook = h_load,
-    .armed =
-        "a car whose AI object has no cell record for its behaviour test block takes the block's zero path instead of faulting",
+    .armed = "a car whose AI object has no cell record for its behaviour test block takes the block's zero path "
+             "instead of faulting",
 };
 
 }
