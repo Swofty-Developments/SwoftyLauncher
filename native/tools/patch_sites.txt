@@ -177,7 +177,10 @@ core/guards/career/sequencer_records_guard.cpp: if (arm("events sequencer team m
 core/guards/career/sequencer_records_guard.cpp: if (arm("events sequencer player driver guard", SITE_PLAYER, SITE_PLAYER_JOIN, player_driver, h_player, player_join_at)) => mid binding SITE_PLAYER
 core/guards/career/sequencer_records_guard.cpp: if (arm("recognition record guard", SITE_RECOGNITION, SITE_RECOGNITION_EXIT, recognition_record, h_recognition, => mid binding SITE_RECOGNITION
 core/guards/career/standings_drop.cpp: bool install() override => none
+core/guards/career/standings_drop.cpp: bool install() override => none
 core/guards/career/standings_drop.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(recompute), reinterpret_cast<void *>(&recompute_hook)); => inline sig S_RECOMPUTE
+core/guards/career/standings_drop.cpp: auto a = safetyhook::InlineHook::create(reinterpret_cast<void *>(championship), => inline sig S_REBUILD_CHAMPIONSHIP
+core/guards/career/standings_drop.cpp: auto b = safetyhook::InlineHook::create(reinterpret_cast<void *>(season), reinterpret_cast<void *>(&rebuild_season_hook)); => inline sig S_REBUILD_SEASON
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_merge, at[0], S_MERGE.what, merge)); => mid sig S_MERGE
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_a, at[1], S_FOLD_A.what, fold_a)); => mid sig S_FOLD_A
 core/guards/engine/phys_list_guard.cpp: n += armed(runtime::loader::install(h_fold_b, at[2], S_FOLD_B.what, fold_b)); => mid sig S_FOLD_B

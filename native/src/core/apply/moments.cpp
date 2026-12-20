@@ -709,12 +709,14 @@ void career_season(int year)
 {
     attach();
     scheduler().career_season(year);
+    runtime::era_career_standings_rebuild("career season started");
 }
 
 void career_dated(int year)
 {
     attach();
-    scheduler().career_dated(year);
+    if (scheduler().career_dated(year))
+        runtime::era_career_standings_rebuild("career loaded");
 }
 
 void box_picked(const char *entrant_list) { box_picked(entrant_list, nullptr); }
