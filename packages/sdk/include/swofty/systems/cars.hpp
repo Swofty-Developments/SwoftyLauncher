@@ -55,7 +55,7 @@ struct AiSlot {
 SWOFTY_RECORD(AiSlot, track_pack, asset_filename)
 
 struct Vehicle {
-    static constexpr Version version{1, 2};
+    static constexpr Version version{1, 1};
     Ref<Package> package;
     std::string label;
     Ref<Vehicle> donor;
@@ -300,7 +300,7 @@ struct RadUpgrade {
 SWOFTY_RECORD(RadUpgrade, name, changes)
 
 struct Handling {
-    static constexpr Version version{1, 2};
+    static constexpr Version version{1, 1};
     Ref<Handling> from;
     Path vtf;
     Class cls = Class::f1;
@@ -361,7 +361,7 @@ enum class ProfileScope { automatic, global };
 SWOFTY_ENUM(ProfileScope, automatic, global)
 
 struct Profile {
-    static constexpr Version version{1, 2};
+    static constexpr Version version{1, 1};
     json::Value within;
     std::vector<events::SessionType> when;
     CarSelect cars;
