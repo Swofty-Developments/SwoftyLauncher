@@ -242,7 +242,7 @@ impl Shell {
                 .row(
                     SettingRow::new(tr("Interface scale"))
                         .description(tr("Makes the whole launcher larger or smaller, on top of the display mode. Auto keeps the size the display mode gives"))
-                        .control(scale),
+                        .below(scale),
                 )
                 .row(
                     SettingRow::new(tr("Display mode"))
