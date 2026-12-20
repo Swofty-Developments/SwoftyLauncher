@@ -377,9 +377,21 @@ jobs:
         working-directory: artefacts
         run: sha256sum swofty-launcher-* > SHA256SUMS
 
+      - name: Is this the highest release tag
+        id: latest
+        run: |
+          highest=$(git ls-remote --tags --refs origin 'refs/tags/v*' | sed 's|.*refs/tags/||' | grep -v -- '-' | sort -V | tail -n1)
+          if [ "$highest" = "$TAG" ]; then
+            echo "make_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+            echo "$TAG is not the highest release tag ($highest), so it is not marked latest"
+          fi
+
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
+          make_latest: ${{ steps.latest.outputs.make_latest }}
           files: |
             artefacts/swofty-launcher-*
             artefacts/swofty-core-*-patches.json
