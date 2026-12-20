@@ -704,7 +704,7 @@ impl Updates {
         let now = update::now_secs();
         let check_launcher = needs.store.config().updates.check;
         let addon_due = !manual && u.addon.probe_due(now);
-        let launcher_due = manual || (check_launcher && u.launcher.probe_due(now));
+        let launcher_due = manual || ((check_launcher || u.switch_now) && u.launcher.probe_due(now));
         if u.checking
             || matches!(u.phase, Phase::Installing | Phase::Restarting)
             || !(addon_due || launcher_due)
