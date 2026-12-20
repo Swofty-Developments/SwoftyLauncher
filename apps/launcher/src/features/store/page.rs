@@ -231,6 +231,7 @@ impl Shell {
         let pink = hue(PINK);
         let perks = [
             (IconName::MegaphoneOff, tr("No ads in the launcher")),
+            (IconName::Handshake, tr("Multiplayer and Co-op careers")),
             (IconName::KeyRound, tr("Access to #f1-supporter-leaks")),
             (IconName::MessageCircle, tr("The #f1-supporter-general chat")),
             (
