@@ -194,7 +194,7 @@ impl Shell {
     }
 
     /// Nothing is over the window and no game is starting: no onboarding, dialog, popup, update or launch.
-    fn tour_moment(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn tour_moment(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let launching = match self.games.side() {
             Some(side) => matches!(side.state(), SideState::Starting | SideState::Stopping),
             None => matches!(
@@ -207,6 +207,7 @@ impl Shell {
             ),
         };
         self.overlays.onboarding.is_none()
+            && !self.design.showing
             && !self.consent_check
             && self.overlays.progress.is_none()
             && !matches!(self.updates.phase, Phase::Installing | Phase::Restarting)

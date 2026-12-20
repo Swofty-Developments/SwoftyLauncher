@@ -54,6 +54,7 @@ impl Shell {
         let mode = self.scaling.mode.unwrap_or_default();
         crate::ui::scale::apply(mode, self.scaling.percent, window, cx);
         self.watch_tours(window, cx);
+        self.watch_design(window, cx);
         if swofty_core::data::paths::dangling_link(&self.store.root).is_some() {
             window.focus(&self.root_focus, cx);
             return;

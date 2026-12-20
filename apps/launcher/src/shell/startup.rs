@@ -187,6 +187,7 @@ impl Shell {
             overlays: super::overlays::Overlays::default(),
             games,
             tours: crate::features::tour::Tours::new(&config, cx),
+            design: crate::features::design_trial::DesignTrial::new(&config, cx),
             picker: Default::default(),
             social: crate::features::social::Social::new(window, cx),
             navigation: crate::shell::nav::Navigation {

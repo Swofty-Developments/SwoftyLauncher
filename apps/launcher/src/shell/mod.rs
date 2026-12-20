@@ -94,6 +94,7 @@ pub struct Shell {
     pub(crate) games: crate::shell::games::Games,
     /// The tours, which one is due and where their targets are.
     pub(crate) tours: crate::features::tour::Tours,
+    pub(crate) design: crate::features::design_trial::DesignTrial,
     /// The stacked cards of the game picker in the bottom left.
     pub(crate) picker: crate::shell::play_bar::picker::Stack,
     /// Friends, messages, presence and social notifications.
