@@ -24,6 +24,7 @@ use swofty_i18n::{tr, trf, trn};
 use crate::shell::{Page, Shell};
 use crate::ui::kit::muted;
 use crate::ui::kit::{find, tab};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::{GAP, GUTTER};
 use category::{GameCategory, RailGroup, group_label};
@@ -239,7 +240,7 @@ impl Shell {
                 for c in shown {
                     cards.extend(self.settings_groups(c, p, cx).into_iter().map(Group::card));
                 }
-                lay_out(cards, columns).into_any_element()
+                lay_out(cards, columns, &category.key()).into_any_element()
             }
         };
         let scroll = match &query {
@@ -410,20 +411,30 @@ fn columns(weights: &[usize], count: usize) -> Vec<usize> {
         .collect()
 }
 
-fn lay_out(cards: Vec<Card>, count: usize) -> Div {
+fn lay_out(cards: Vec<Card>, count: usize, key: &str) -> Div {
+    let stage = |at: usize, section: SettingsSection| {
+        div().w_full().child(section).enter_nth(
+            SharedString::from(format!("settings-card-{key}-{at}")),
+            at,
+            Enter::RISE,
+        )
+    };
     let column = || v_flex().flex_1().min_w_0().gap(px(SECTION_GAP));
     if count < 2 {
-        return column().w_full().children(cards.into_iter().map(|c| c.section));
+        return column()
+            .w_full()
+            .children(cards.into_iter().enumerate().map(|(i, c)| stage(i, c.section)));
     }
     let (full, halves): (Vec<Card>, Vec<Card>) = cards.into_iter().partition(|c| c.full);
     let sides = columns(&halves.iter().map(|c| c.weight).collect::<Vec<_>>(), count);
     let mut cols: Vec<Div> = (0..count).map(|_| column()).collect();
-    for (card, side) in halves.into_iter().zip(sides) {
-        cols[side] = std::mem::replace(&mut cols[side], div()).child(card.section);
+    let fulls = full.len();
+    for (at, (card, side)) in halves.into_iter().zip(sides).enumerate() {
+        cols[side] = std::mem::replace(&mut cols[side], div()).child(stage(fulls + at, card.section));
     }
     column()
         .w_full()
-        .children(full.into_iter().map(|c| c.section))
+        .children(full.into_iter().enumerate().map(|(i, c)| stage(i, c.section)))
         .child(
             h_flex()
                 .w_full()
@@ -458,7 +469,7 @@ fn search_results(found: Vec<(Category, Vec<Found>)>, count: usize, p: Palette) 
         .w_full()
         .gap(px(SECTION_GAP))
         .child(muted(description, p))
-        .child(lay_out(cards, count))
+        .child(lay_out(cards, count, "search"))
         .into_any_element()
 }
 

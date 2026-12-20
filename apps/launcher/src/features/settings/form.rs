@@ -100,6 +100,10 @@ impl SettingRow {
         self
     }
 
+    pub fn key(&self) -> SharedString {
+        self.title.clone()
+    }
+
     pub fn search_text(&self) -> String {
         match &self.description {
             Some(d) => format!("{} {d}", self.title),

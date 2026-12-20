@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use super::form::{SettingRow, SettingsSection};
+use crate::ui::motion::{Enter, Motion};
 
 /// A titled section of rows, each with the text the Settings search matches against.
 pub(super) struct Group {
@@ -47,9 +48,10 @@ impl Group {
     }
 
     pub(super) fn row(mut self, row: SettingRow) -> Self {
+        let key = SharedString::from(format!("settings-row-{}-{}", self.title, row.key()));
         self.entries.push(Entry {
             text: row.search_text(),
-            row: row.into_any_element(),
+            row: div().child(row).enter(key, Enter::Rise(6.)),
             weight: 1,
         });
         self
