@@ -3923,6 +3923,7 @@ fn a_career_with_one_of_the_ten_stock_teams_still_gets_cadillac_on_team_32_in_20
         q(conn, "SELECT count(*) FROM Player WHERE CustomTeamEnabled = 1"),
         0
     );
+}
 
 #[test]
 fn a_start_in_any_year_2008_to_2019_moves_every_day_back_keeps_the_calendar_anchors_and_the_sentinels() {
