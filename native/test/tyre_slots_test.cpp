@@ -87,6 +87,18 @@ int main()
     p = ts::plan(six, 6, 0);
     CHECK(p.kind == ts::Kind::skip && ts::find(six, 6, 0) == -1, "a count past the 5 inline slots is never trusted");
 
+    CHECK(!ts::pending_set_applies(4, ts::NO_OPTION), "a car with no pending set keeps the fitted option the only one checked");
+    CHECK(!ts::pending_set_applies(4, 4), "a pending set with the fitted option adds no second check");
+    CHECK(ts::pending_set_applies(4, 0), "a pending set with another option is checked too");
+
+    std::vector<ts::Slot> karts = {slot(4)};
+    p = plan(karts, 4);
+    CHECK(p.kind == ts::Kind::keep && p.index == 0, "a kart table with only option 4 keeps its fitted option 4");
+    p = plan(karts, 0);
+    CHECK(p.kind == ts::Kind::add && p.index == 1 && p.donor == 0,
+          "a kart table with only option 4 gets a slot added for pending option 0 from the option 4 slot");
+    CHECK(p.index < int(ts::CAPACITY), "the added slot for the pending option stays inside the 5 inline slots");
+
     if (failures) {
         printf("%d failure(s)\n", failures);
         return 1;
