@@ -366,6 +366,8 @@ using Game_CarSetupVm_Destroy_t = void *(void *self, unsigned int flags);
 inline constexpr fn<"Game_CarSetupVm_Destroy", Game_CarSetupVm_Destroy_t> Game_CarSetupVm_Destroy{}; // L2 experimental
 inline constexpr address<"Game_CarSetupVm_Initialise"> Game_CarSetupVm_Initialise{}; // L3 stable
 inline constexpr address<"Game_CarSetupVm_OnDeactivate_Thunk"> Game_CarSetupVm_OnDeactivate_Thunk{}; // L2 experimental
+using Game_CarSetup_SessionFuelLoad_t = float(void *setup);
+inline constexpr fn<"Game_CarSetup_SessionFuelLoad", Game_CarSetup_SessionFuelLoad_t> Game_CarSetup_SessionFuelLoad{}; // L2 experimental
 using Game_CareerActivities_AddActivity_t = void(void *calendar, const void *activity, uint32_t day);
 inline constexpr fn<"Game_CareerActivities_AddActivity", Game_CareerActivities_AddActivity_t> Game_CareerActivities_AddActivity{}; // L2 experimental
 using Game_CareerActivities_RemoveActivity_t = void(void *calendar, const void *activity, uint16_t day);

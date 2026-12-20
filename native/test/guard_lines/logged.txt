@@ -457,9 +457,11 @@
 
 [log tracks/gp_weekend_track_guard.cpp]
 [gp] %s
+[gp] %s
 [gp] weekend track guard: %s is not found on this build
 [gp] weekend track guard: %s: the hook failed: %s
 %s
+[gp] weekend track guard armed at the tyre allocation's abort: a track with a record and no resource for the session ends the tyre preset instead of the game
 [gp] weekend track guard off: vt_Career_Weekend does not resolve on this build
 [gp] weekend track guard off: neither site is found on this build
 [gp] weekend track guard armed%s: a Grand Prix, Driver Career or My Team weekend whose track has no track data record races melbourne instead of %s

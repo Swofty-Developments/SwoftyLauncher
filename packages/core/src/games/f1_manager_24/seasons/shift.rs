@@ -454,7 +454,7 @@ fn body(
     standings(conn, base, year, custom)?;
     let kept = match custom {
         true => {
-            let freed = custom_team::season_seats(conn)?;
+            let freed = custom_team::season_seats(conn, year)?;
             let mut notes = custom_team::keep(conn, year, delta, yd)?;
             if freed > 0 {
                 notes.push(format!(
@@ -1322,6 +1322,7 @@ pub const REALIGN: &str = "realign";
 pub const POWERTRAINS: &str = "powertrains";
 pub const CADILLAC: &str = "cadillac";
 pub const CADILLAC_GAPS: &str = "cadillac_gaps";
+pub const FEEDER_DUPLICATES: &str = "feeder_duplicates";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1354,6 +1355,10 @@ pub fn repair_save_facts(
         (
             CADILLAC_GAPS,
             guarded(conn, CADILLAC_GAPS, skipped, repair_cadillac_gaps)?,
+        ),
+        (
+            FEEDER_DUPLICATES,
+            guarded(conn, FEEDER_DUPLICATES, skipped, repair_feeder_duplicates)?,
         ),
         (POWERTRAINS, {
             let mut left = Vec::new();
@@ -1566,6 +1571,8 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
         "Races_PitCrewStandings",
         "Teams_Colours",
         "Teams_Custom_Livery",
+        "Player_State",
+        "Races_DriverStandings",
         MARKER,
     ] {
         if !exists(conn, "main", t)? {
@@ -1582,12 +1589,61 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
         return Ok(0);
     }
+    if !in_first_season(conn)? {
+        return Ok(0);
+    }
     if one(conn, "SELECT count(*) FROM main.Teams WHERE TeamID = 32")? == 0 || custom_team::is_marked(conn)? {
         return Ok(0);
     }
     let before = conn.total_changes();
     conn.execute_batch(CADILLAC_GAPS_REPAIR).map_err(sql)?;
     Ok((conn.total_changes() - before) as usize)
+}
+
+const FEEDER_DUPLICATES_REPAIR: &str = include_str!("feeder_duplicates_repair.sql");
+const FEEDER_DUPLICATES_UPDATE: &str = include_str!("feeder_duplicates_update.sql");
+
+pub fn repair_feeder_duplicates(conn: &Connection) -> Result<usize> {
+    for t in [
+        "Staff_Contracts",
+        "Staff_DriverData",
+        "Staff_GameData",
+        "Staff_BasicData",
+        "Player_State",
+        MARKER,
+    ] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let career: Option<String> = conn
+        .query_row(
+            &format!("SELECT Value FROM main.{MARKER} WHERE Key = 'career'"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    if one(
+        conn,
+        "SELECT count(*) FROM main.Staff_Contracts c WHERE c.ContractType = 0 AND c.TeamID BETWEEN 11 AND 31 \
+         AND EXISTS (SELECT 1 FROM main.Staff_Contracts k WHERE k.StaffID = c.StaffID AND k.ContractType = 0 \
+           AND k.TeamID BETWEEN 11 AND 31 AND (k.StartDay, k.TeamID, k.PosInTeam) < (c.StartDay, c.TeamID, c.PosInTeam))",
+    )? == 0
+    {
+        return Ok(0);
+    }
+    conn.execute_batch("DROP TABLE IF EXISTS temp.feeder_seat; DROP TABLE IF EXISTS temp.feeder_pool;")
+        .map_err(sql)?;
+    let run = conn
+        .execute_batch(FEEDER_DUPLICATES_REPAIR)
+        .and_then(|()| conn.execute(FEEDER_DUPLICATES_UPDATE, []))
+        .map_err(sql);
+    conn.execute_batch("DROP TABLE IF EXISTS temp.feeder_seat; DROP TABLE IF EXISTS temp.feeder_pool;")
+        .map_err(sql)?;
+    run
 }
 
 pub fn realign_testing(conn: &Connection) -> Result<usize> {
