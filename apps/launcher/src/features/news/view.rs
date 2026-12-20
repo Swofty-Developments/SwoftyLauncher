@@ -4,6 +4,7 @@ use super::state::{NewsPane, NewsRow, STACK_BELOW, StackedRow};
 use crate::shell::Shell;
 use crate::shell::tabs::Tab;
 use crate::ui::kit::{Btn, DisplayText, heading, muted, surface};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::{GAP, GUTTER};
@@ -283,10 +284,12 @@ pub(super) fn changelog_header(count: usize, p: Palette, refresh: impl IntoEleme
         .child(refresh)
 }
 
-pub(super) fn changelog_row(post: &Post, first: bool, p: Palette) -> AnyElement {
+pub(super) fn changelog_row(post: &Post, index: usize, p: Palette) -> AnyElement {
+    let first = index == 0;
     let url = post.url.as_deref().and_then(safe_url);
     let current = post.version() == env!("CARGO_PKG_VERSION");
-    v_flex()
+    let enter = (SharedString::from(format!("changelog-enter-{}", post.id)), index);
+    let row = v_flex()
         .id(SharedString::from(format!("news-{}", post.id)))
         .flex_shrink_0()
         .mx(px(24.))
@@ -334,8 +337,12 @@ pub(super) fn changelog_row(post: &Post, first: bool, p: Palette) -> AnyElement 
                     .text_ellipsis()
                     .child(post.summary.clone()),
             )
-        })
-        .into_any_element()
+        });
+    if enter.1 < 8 {
+        row.enter_nth(enter.0, enter.1, Enter::RISE)
+    } else {
+        row.into_any_element()
+    }
 }
 
 pub(super) fn empty(text: &'static str, p: Palette) -> Div {
@@ -510,7 +517,12 @@ impl Shell {
                     .child(
                         div()
                             .display(if narrow || short { 52. } else { 76. })
-                            .child(pitch.headline.to_uppercase()),
+                            .child(pitch.headline.to_uppercase())
+                            .enter_nth(
+                                SharedString::from(format!("hero-title-{}", pitch.headline)),
+                                0,
+                                Enter::RISE,
+                            ),
                     )
                     .child(
                         div()
@@ -520,13 +532,23 @@ impl Shell {
                             .text_size(px(15.))
                             .line_height(px(21.))
                             .text_color(p.text.opacity(0.85))
-                            .child(pitch.line),
+                            .child(pitch.line)
+                            .enter_nth(
+                                SharedString::from(format!("hero-line-{}", pitch.headline)),
+                                1,
+                                Enter::RISE,
+                            ),
                     )
                     .child(
                         h_flex()
                             .gap(px(8.))
                             .child(button("hero-main", pitch.main, true))
-                            .children(pitch.second.map(|s| button("hero-second", s, false))),
+                            .children(pitch.second.map(|s| button("hero-second", s, false)))
+                            .enter_nth(
+                                SharedString::from(format!("hero-buttons-{}", pitch.headline)),
+                                2,
+                                Enter::RISE,
+                            ),
                     ),
             )
             .into_any_element()
@@ -589,7 +611,7 @@ impl Shell {
                             })),
                     ),
             )
-            .into_any_element()
+            .enter("discord-card-enter", Enter::RISE)
     }
 
     pub(crate) fn is_card_dismissed(&self, id: &str) -> bool {
@@ -700,7 +722,18 @@ impl Shell {
             return div().into_any_element();
         };
         let content = match *row {
-            NewsRow::Header(pi, first) => self.article_header(&self.news.posts[pi], first, p),
+            NewsRow::Header(pi, first) => {
+                let header = self.article_header(&self.news.posts[pi], first, p);
+                if pi < 3 {
+                    div().child(header).enter_nth(
+                        SharedString::from(format!("article-enter-{}", self.news.posts[pi].id)),
+                        pi,
+                        Enter::RISE,
+                    )
+                } else {
+                    header
+                }
+            }
             NewsRow::Block(pi, bi) => {
                 let blocks = &self.news.blocks[pi];
                 div()
@@ -807,7 +840,7 @@ impl Shell {
                                     .news_scroll
                                     .release_indices
                                     .get(i)
-                                    .map(|&pi| changelog_row(&this.news.posts[pi], i == 0, p));
+                                    .map(|&pi| changelog_row(&this.news.posts[pi], i, p));
                                 div().w_full().children(row).into_any_element()
                             }),
                         )
@@ -863,7 +896,7 @@ impl Shell {
                             StackedRow::Release(ri) => {
                                 let pi = this.news_scroll.release_indices[ri];
                                 panel()
-                                    .child(changelog_row(&this.news.posts[pi], ri == 0, p))
+                                    .child(changelog_row(&this.news.posts[pi], ri, p))
                                     .into_any_element()
                             }
                             StackedRow::ReleasesBottom => {
