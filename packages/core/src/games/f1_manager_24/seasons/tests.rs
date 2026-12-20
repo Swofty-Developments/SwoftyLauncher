@@ -7,8 +7,8 @@ use serde_json::json;
 use super::dates;
 use super::routes::{Career, Kept, PENDING_FILE, Pending, Place, settle_plan, settle_with};
 use super::shift::{
-    DAYS, NEVER_DAY, current_season_objectives, deadline_day, delta_table, drop_orphans, previous_season,
-    races, rewrite, validate,
+    DAYS, NEVER_DAY, current_season_objectives, deadline_day, delta_table, drop_orphans, hold_triggers,
+    previous_season, races, release_triggers, rewrite, validate,
 };
 use super::start::{RACES_IN_SEASON, Races, backup_path, career_of, races_in_season, rewrite_save, start};
 use crate::games::Probe;
@@ -4439,4 +4439,66 @@ fn exists_table(c: &Connection, name: &str) -> bool {
         c,
         &format!("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '{name}'"),
     ) > 0
+}
+
+const FOREIGN_TRIGGER: &str = "CREATE TRIGGER Foreign_Calendar AFTER INSERT ON Races BEGIN \
+     UPDATE Races SET Day = (SELECT Day FROM Races_Templates WHERE TrackID = -1) WHERE RaceID = NEW.RaceID; END";
+
+#[test]
+fn a_trigger_of_the_base_database_breaks_the_races_it_fires_on() {
+    let d = Dir::new("trigger-fires");
+    let c = race_children_fixture(&d);
+    c.execute_batch(FOREIGN_TRIGGER).unwrap();
+    let e = races(&c, 2024, 2020, 44928).unwrap_err();
+    assert!(
+        e.to_string().contains("NOT NULL constraint failed: Races.Day"),
+        "{e}"
+    );
+}
+
+#[test]
+fn the_races_are_written_with_the_base_triggers_held_and_the_triggers_come_back() {
+    let d = Dir::new("trigger-held");
+    let c = race_children_fixture(&d);
+    c.execute_batch(FOREIGN_TRIGGER).unwrap();
+    let held = hold_triggers(&c).unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger'"
+        ),
+        0
+    );
+    races(&c, 2024, 2020, 44928).unwrap();
+    assert_eq!(
+        q(&c, "SELECT count(*) FROM Races WHERE SeasonID = 2020 AND Day > 0"),
+        2
+    );
+    release_triggers(&c, &held).unwrap();
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = 'Foreign_Calendar'"
+        ),
+        1
+    );
+}
+
+#[test]
+fn a_held_trigger_the_season_defines_again_keeps_the_seasons_text() {
+    let d = Dir::new("trigger-season");
+    let c = race_children_fixture(&d);
+    c.execute_batch(FOREIGN_TRIGGER).unwrap();
+    let held = hold_triggers(&c).unwrap();
+    c.execute_batch("CREATE TRIGGER Foreign_Calendar AFTER DELETE ON Races BEGIN SELECT 1; END")
+        .unwrap();
+    release_triggers(&c, &held).unwrap();
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND sql LIKE '%AFTER DELETE%'"
+        ),
+        1
+    );
 }

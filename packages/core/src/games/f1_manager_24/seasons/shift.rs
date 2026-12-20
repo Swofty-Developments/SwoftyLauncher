@@ -441,6 +441,7 @@ fn body(
     created: &str,
     custom: bool,
 ) -> Result<Vec<String>> {
+    let held = hold_triggers(conn)?;
     if custom {
         custom_team::remember(conn)?;
     }
@@ -527,6 +528,7 @@ fn body(
     }
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
+    release_triggers(conn, &held)?;
     let fitted = fit_supplier_units(conn)?;
     if fitted > 0 {
         repairs.push(format!(
@@ -943,6 +945,34 @@ fn definition(conn: &Connection, kind: &str, name: &str) -> Result<String> {
         |r| r.get(0),
     )
     .map_err(sql)
+}
+
+pub(super) fn hold_triggers(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let held: Vec<(String, String)> = conn
+        .prepare("SELECT name, sql FROM main.sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL ORDER BY rowid")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
+    for (name, _) in &held {
+        conn.execute_batch(&format!("DROP TRIGGER main.{}", quote(name)))
+            .map_err(sql)?;
+    }
+    Ok(held)
+}
+
+pub(super) fn release_triggers(conn: &Connection, held: &[(String, String)]) -> Result<()> {
+    for (name, text) in held {
+        let back = one(
+            conn,
+            &format!(
+                "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{}'",
+                name.replace('\'', "''")
+            ),
+        )?;
+        if back == 0 {
+            conn.execute_batch(text).map_err(sql)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn custom_objects(conn: &Connection) -> Result<()> {
