@@ -84,4 +84,19 @@ test("with no career that offers Create a Team the stock flow is untouched", asy
     assert.deepStrictEqual(t.visited, [ScreenID.CreateASeason]);
 });
 
+test("the picker strip scrolls the focused item into view and follows the wheel", async () => {
+    const t = await boot(SEASONS);
+    const strip = { scrollLeft: 0, clientWidth: 1000 };
+    t.picker.reveal(strip, { offsetLeft: 3000, offsetWidth: 300 });
+    assert.strictEqual(strip.scrollLeft, 3000 + 300 - 1000 + 16);
+    t.picker.reveal(strip, { offsetLeft: 0, offsetWidth: 300 });
+    assert.strictEqual(strip.scrollLeft, 0);
+    t.picker.reveal(strip, { offsetLeft: 100, offsetWidth: 300 });
+    assert.strictEqual(strip.scrollLeft, 0);
+    t.picker.wheel(strip, { deltaX: 0, deltaY: 120 });
+    assert.strictEqual(strip.scrollLeft, 120);
+    t.picker.wheel(strip, { deltaX: -50, deltaY: 10 });
+    assert.strictEqual(strip.scrollLeft, 70);
+});
+
 test.after(() => setImmediate(() => process.exit(process.exitCode || 0)));

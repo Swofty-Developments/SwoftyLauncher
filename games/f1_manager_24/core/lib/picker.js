@@ -90,6 +90,25 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
     }
 
 
+    function reveal(strip, item) {
+        if (!strip || !item)
+            return;
+        const left = item.offsetLeft;
+        const right = left + item.offsetWidth;
+        if (left < strip.scrollLeft)
+            strip.scrollLeft = Math.max(0, left - 16);
+        else if (right > strip.scrollLeft + strip.clientWidth)
+            strip.scrollLeft = right - strip.clientWidth + 16;
+    }
+
+    function wheel(strip, e) {
+        if (!strip || !e)
+            return;
+        const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (d)
+            strip.scrollLeft += d;
+    }
+
     function listed(cat) {
         const all = career.list();
         return (cat === undefined ? catMode : cat) ? all.filter((t) => t.stock || t.custom_team === true) : all;
@@ -151,6 +170,9 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 this.continueKey = Symbol("SwoftyPicker:Continue");
                 this.backKey = Symbol("SwoftyPicker:Back");
                 this.cards = [];
+                this.strip = null;
+                this.setStrip = (el) => { this.strip = el; };
+                this.onWheel = (e) => wheel(this.strip, e);
                 this.onBack = () => m.Nav.set(m.Screens.ScreenID.MainMenu);
                 this.onContinue = () => this.choose(this.state.index);
                 this.onFocused = (e) => {
@@ -162,6 +184,16 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
             }
             componentWillMount() {
                 m.Input.onInputMethodChanged.add(this.onInput);
+            }
+            componentDidMount() {
+                this.follow();
+            }
+            componentDidUpdate() {
+                this.follow();
+            }
+            follow() {
+                if (this.strip)
+                    reveal(this.strip, this.strip.children[this.state.index]);
             }
             componentWillUnmount() {
                 m.Input.onInputMethodChanged.remove(this.onInput);
@@ -200,7 +232,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                             alwaysShowInputIcon: true, manualFocusKey: this.continueKey, onSelect: this.onContinue, focusable: false,
                         })),
                     h("div", { className: "SwoftyPicker_content" },
-                        h("div", { className: "SwoftyPicker_cards" }, types.map((t, i) => this.card(t, i, state.index))),
+                        h("div", { className: "SwoftyPicker_cards", ref: this.setStrip, onWheel: this.onWheel }, types.map((t, i) => this.card(t, i, state.index))),
                         this.info(type)));
             }
             card(t, i, current) {
@@ -256,6 +288,9 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 super(props);
                 this.state = { index: Math.min(teamPick, Math.max(0, this.teams().length - 1)) };
                 this.continueKey = Symbol("SwoftyTeams:Continue");
+                this.strip = null;
+                this.setStrip = (el) => { this.strip = el; };
+                this.onWheel = (e) => wheel(this.strip, e);
                 this.backKey = Symbol("SwoftyTeams:Back");
                 this.onBack = () => {
                     career.set("stock", false);
@@ -267,6 +302,16 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                     if (type && team)
                         proceedTeam(type, team);
                 };
+            }
+            componentDidMount() {
+                this.follow();
+            }
+            componentDidUpdate() {
+                this.follow();
+            }
+            follow() {
+                if (this.strip)
+                    reveal(this.strip, this.strip.children[this.state.index]);
             }
             teams() {
                 const t = career.current();
@@ -297,7 +342,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                     h(m.StandardBackground.StandardBackground, { modifiers: "LGradient noteamGradient" }),
                     h("div", { className: "TeamSelectMenu_content" },
                         h("div", { className: "TeamSelectMenu_infoContent" }, team ? this.panel(type, team) : null),
-                        h("div", { className: "TeamSelectMenu_teams SwoftyTeams_row" }, teams.map((t, i) => h(TeamToggle, {
+                        h("div", { className: "TeamSelectMenu_teams SwoftyTeams_row", ref: this.setStrip, onWheel: this.onWheel }, teams.map((t, i) => h(TeamToggle, {
                             key: t.team + ":" + i, team: t, toggled: i === state.index, defaultFocus: i === state.index,
                             onToggle: () => this.toggle(i), onSelect: () => this.toggle(i), onFocusChanged: (e) => { if (e && e.focused) this.toggle(i); },
                         })))),
@@ -814,6 +859,8 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
 
     exports.install = install;
     exports.setCalls = setCalls;
+    exports.reveal = reveal;
+    exports.wheel = wheel;
     exports.PICKER_ID = PICKER_ID;
     exports.TEAMS_ID = TEAMS_ID;
     exports.state = () => ({ selected, teamPick, flowing: career.isFlowing(), flowTeam });
