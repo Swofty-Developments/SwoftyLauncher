@@ -17,6 +17,7 @@ mod hang;
 mod hooks;
 mod logos;
 mod memory;
+mod missing_files;
 mod overlay_rival;
 mod package_ids;
 mod render_slots;
@@ -80,7 +81,8 @@ use withdrawn::{noted, withdrawn_crash};
 
 /// The markers in a loader log that the notices computed after a run match on, for the lines Send Logs keeps from
 /// a part of a long log it leaves out: the tyre check, the team logo cache, the profile save writes and load, the
-/// stuck weekend line, the game's fatal exception line and the hang watchdog's register. Left out, because they are
+/// stuck weekend line, the game's fatal exception line, the hang watchdog's register and the game's missing
+/// asset and unsupported device lines. Left out, because they are
 /// matched by their order or their count in the whole log, not by one line: the weekend and session-load flow lines
 /// (a session load clears a stuck weekend), the module, hardware and overlay lines (read from the start, which is
 /// always kept), the pitlane, addon init timing and thread-stamp checks, and the indented lines of a crash record.
@@ -94,6 +96,8 @@ pub fn log_needles() -> &'static [&'static str] {
         weekend::NEVER_RAN,
         crash_record::FATAL_LINE,
         hang::WATCHDOG_MS,
+        missing_files::UNSUPPORTED_DEVICE,
+        missing_files::NOT_FOUND_SUPPRESSED,
     ]
 }
 
