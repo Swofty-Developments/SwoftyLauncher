@@ -32,13 +32,21 @@ const BUILT_IN: &[(&str, &str)] = &[
         "movie",
         include_str!("../../../../../../games/f1_manager_24/std/schemas/movie.json"),
     ),
+    (
+        "car.data",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/car.data.json"),
+    ),
+    (
+        "car.wheels",
+        include_str!("../../../../../../games/f1_manager_24/std/schemas/car.wheels.json"),
+    ),
 ];
 
 /// The Swofty Std native capability the `car.look` records need.
 pub const CAREER_LOOKS: &str = "career.looks";
 
 /// Registries the runtime never reads, so `swofty/registry.json` leaves them out.
-pub const BUILD_ONLY: &[&str] = &["db", "movie", "career"];
+pub const BUILD_ONLY: &[&str] = &["db", "movie", "career", "car.data", "car.wheels"];
 
 /// Registries whose records only change how the game looks, so one left out is only a warning and the game shows
 /// its own.

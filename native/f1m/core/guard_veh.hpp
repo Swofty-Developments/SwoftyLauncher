@@ -37,6 +37,9 @@ struct State {
     uintptr_t image = 0;
     size_t image_size = 0;
     void (*learned)(uintptr_t) = nullptr;
+    void (*answered)() = nullptr;
+    void (*looped)(uintptr_t, bool) = nullptr;
+    SwoftyF1mLearnLoop loops[LEARN_SITES] = {};
     std::atomic<uintptr_t> learned_at[LEARN_SITES] = {};
     std::atomic<size_t> learned_count{0};
 };
@@ -55,6 +58,13 @@ inline bool copy(void *to, const void *from, size_t n)
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+}
+
+inline LONG answered_continue(State &s)
+{
+    if (s.answered)
+        s.answered();
+    return EXCEPTION_CONTINUE_EXECUTION;
 }
 
 inline bool heap_fault(EXCEPTION_POINTERS *info, State &s, uintptr_t at)
@@ -162,9 +172,20 @@ inline LONG learn_fault(EXCEPTION_POINTERS *info, State &s, uintptr_t at, const 
         return EXCEPTION_CONTINUE_SEARCH;
     if (fresh && s.learned)
         s.learned(at);
+    int loop = swofty_f1m_learn_loop(&s.loops[slot], GetCurrentThreadId(), GetTickCount64(), &regs);
+    if (loop == SWOFTY_F1M_LOOP_ABANDON) {
+        if (s.looped)
+            s.looped(at, true);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (loop == SWOFTY_F1M_LOOP_FILL_ONES) {
+        std::memset(s.learned_standin[slot], 0xff, sizeof s.learned_standin[slot]);
+        if (s.looped)
+            s.looped(at, false);
+    }
     regs.reg[base] += reinterpret_cast<uint64_t>(s.learned_standin[slot]);
     std::memcpy(&info->ContextRecord->Rax, &regs, sizeof regs);
-    return EXCEPTION_CONTINUE_EXECUTION;
+    return answered_continue(s);
 }
 
 inline LONG store_fault(EXCEPTION_POINTERS *info, State &s, uintptr_t at)
@@ -183,8 +204,26 @@ inline LONG store_fault(EXCEPTION_POINTERS *info, State &s, uintptr_t at)
     if (fresh && s.learned)
         s.learned(at);
     info->ContextRecord->Rip += len;
-    return EXCEPTION_CONTINUE_EXECUTION;
+    return answered_continue(s);
 }
+
+// Whether the guard answers a read of `target` at the game instruction `at`: it is one of the guarded sites or one the
+// handler has learned, and the address is in the first page.
+inline bool is_site(uintptr_t at, uint64_t target)
+{
+    State &s = state();
+    if (target >= SWOFTY_F1M_LEARN_FAULT_MAX)
+        return false;
+    for (size_t i = 0, n = s.count.load(std::memory_order_acquire); i < n; i++)
+        if (s.sites[i] == at)
+            return true;
+    for (size_t i = 0, n = s.learned_count.load(std::memory_order_acquire); i < n && i < LEARN_SITES; i++)
+        if (s.learned_at[i].load(std::memory_order_acquire) == at)
+            return true;
+    return false;
+}
+
+inline void on_answered(void (*answered)()) { state().answered = answered; }
 
 inline LONG CALLBACK fault(EXCEPTION_POINTERS *info)
 {
@@ -196,7 +235,7 @@ inline LONG CALLBACK fault(EXCEPTION_POINTERS *info)
     if (rec->ExceptionInformation[0] == 1)
         return store_fault(info, s, at);
     if (s.heap_count.load(std::memory_order_acquire) && heap_fault(info, s, at))
-        return EXCEPTION_CONTINUE_EXECUTION;
+        return answered_continue(s);
     bool site = false;
     for (size_t i = 0, n = s.count.load(std::memory_order_acquire); i < n; i++)
         site = site || s.sites[i] == at;
@@ -215,7 +254,7 @@ inline LONG CALLBACK fault(EXCEPTION_POINTERS *info)
     for (size_t i = 0, n = s.count.load(std::memory_order_acquire); i < n; i++)
         if (s.sites[i] == at && s.caught[i])
             s.caught[i](at);
-    return EXCEPTION_CONTINUE_EXECUTION;
+    return answered_continue(s);
 }
 
 // Guards the instruction at `at`; `caught` is called with its address each time the guard answers a fault there. "" once
@@ -223,10 +262,14 @@ inline LONG CALLBACK fault(EXCEPTION_POINTERS *info)
 // Has every read of a small address by a game instruction through a near-null base register answered too
 // (track_guard.h, swofty_f1m_learn_repair), each instruction by an empty stand-in entry of its own, at most LEARN_SITES
 // distinct instructions per run, each reported once to `learned`. `image` and `size` are the exe's image.
-inline void learn(uintptr_t image, size_t size, void (*learned)(uintptr_t))
+// An instruction whose answer makes the game fault again with the registers it just had, hundreds of times in a row (a
+// chain walk that a zeroed entry never ends), gets an all-ones entry instead, and past that is left to the game; `looped`
+// is told each time, with whether it gave up.
+inline void learn(uintptr_t image, size_t size, void (*learned)(uintptr_t), void (*looped)(uintptr_t, bool) = nullptr)
 {
     State &s = state();
     s.learned = learned;
+    s.looped = looped;
     s.image_size = size;
     s.image = image;
 }

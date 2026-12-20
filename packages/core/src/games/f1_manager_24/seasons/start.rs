@@ -424,7 +424,7 @@ pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
         std::fs::copy(&backup, path).ok();
         e
     };
-    saves::write(root, path, &save).map_err(&restore)?;
+    saves::write_aged(root, path, &save).map_err(&restore)?;
     let check = || -> Result<()> {
         let back = saves::read(path)?;
         let db = Db::open(&back.db)?;
@@ -503,7 +503,7 @@ fn repair_feeder_noted(
     if !backup.exists() {
         std::fs::write(&backup, &before).map_err(io_err(&backup))?;
     }
-    saves::write(root, path, &save).inspect_err(|_| {
+    saves::write_aged(root, path, &save).inspect_err(|_| {
         std::fs::write(path, &before).ok();
     })?;
     ran.dedup();
@@ -557,6 +557,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         shift::REALIGN => "lined the pre-season testing and sponsor selection up with the calendar",
         shift::CADILLAC => {
             "put Bottas and Perez back in the two Cadillac seats and took the other driver out of them and out of the standings"
+        }
+        shift::CADILLAC_GAPS => {
+            "filled in the Cadillac pit crew standings, team colours and chassis design effects the game reads during a race, so the car is no longer black with no track map dot"
         }
         _ => {
             "gave the Alpine and Aston Martin cars the power units the 2026 season expects, so a missing engine, ERS or gearbox no longer blocks the game"

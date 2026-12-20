@@ -88,6 +88,7 @@ public:
     // on any thread, inside the exception handler.
     void on_track_guard(uintptr_t site);
     void on_track_learn(uintptr_t rva);
+    void on_track_loop(uintptr_t rva, bool gave_up);
     uint32_t track_learned() const { return learned_.load(); }
     void on_track_entry_miss(uint8_t track);
     uint32_t track_entry_misses() const { return entry_misses_.load(); }
@@ -283,6 +284,7 @@ private:
     std::optional<SlotJob> slot_job_;
     int64_t last_slot_poll_ms_ = 0;
     Status start_slot(bool load, std::string_view name, Done done);
+    void reload_imported(Done done);
     void poll_slot();
     void finish_slot(const Status &s);
 };
