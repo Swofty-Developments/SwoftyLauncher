@@ -134,11 +134,11 @@ pub fn decode(data: &[u8], lod: &Lod, v: usize, row: usize) -> [f32; 3] {
         })
     } else {
         let at = lod.tangents + 8 * v + 4 * row;
-        std::array::from_fn(|i| (f32::from(data[at + i]) - 127.5) / 127.5)
+        std::array::from_fn(|i| f32::from(data[at + i] as i8) / 127.0)
     }
 }
 
-fn encode(data: &mut [u8], lod: &Lod, v: usize, row: usize, n: [f64; 3]) {
+pub(super) fn encode(data: &mut [u8], lod: &Lod, v: usize, row: usize, n: [f64; 3]) {
     if lod.high_precision {
         let at = lod.tangents + 16 * v + 8 * row;
         for (i, c) in n.iter().enumerate() {
@@ -148,7 +148,7 @@ fn encode(data: &mut [u8], lod: &Lod, v: usize, row: usize, n: [f64; 3]) {
     } else {
         let at = lod.tangents + 8 * v + 4 * row;
         for (i, c) in n.iter().enumerate() {
-            data[at + i] = (c * 127.5 + 127.5).round_ties_even().clamp(0.0, 255.0) as u8;
+            data[at + i] = (c * 127.0).round_ties_even().clamp(-127.0, 127.0) as i8 as u8;
         }
     }
 }
