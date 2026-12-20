@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook ui_walk]
+off [ui] walk guard off (SWOFTY_UI_WALK_GUARD=%s)
+failed [ui] walk guard: the hook failed: %s
+armed [ui] walk guard armed: a UI tree walk that fills its stack stops walking that tree instead of ending the game
+
 [hook ai_behaviour_cell]
 off [ai] behaviour cell guard off (SWOFTY_AI_BEHAVIOUR_CELL_GUARD=%s)
 failed [ai] behaviour cell guard: the hook failed: %s

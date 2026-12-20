@@ -264,6 +264,12 @@
 [gfx] placed record counter: hook failed: %s
 [gfx] placed record counter on (high-water marks per upload heap); guard %s
 
+[log engine/ui_walk_guard.cpp]
+[ui] walk guard: a UI tree's walk filled its stack of 256 entries, which ends the game; it stops walking that tree instead (stop %llu). A tree of more than 65536 slots does this: turn off the add-ons that add boards to the standings, such as TV Timing Tower or Project Halo
+[ui] walk guard off: needs %s, which this build does not resolve
+[ui] walk guard off: the walk's exit is not readable
+[ui] walk guard off: %s is not preceded by the walk's exit
+
 [log engine/watchdog_grace.cpp]
 [core] boot watchdog grace declined: the game's shutdown flag is set (rdi low byte 0x%02x), the frame tick was silent %u ms
 [core] boot watchdog grace declined: the frame tick was silent %u ms, past the %u ms cap
