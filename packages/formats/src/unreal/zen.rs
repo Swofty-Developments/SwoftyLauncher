@@ -985,7 +985,8 @@ pub(crate) mod tests {
         set_export(&mut data, map, 1, PUBLIC_EXPORT_HASH, name_id("BP_Old_C/Export1"));
 
         let p = Package::parse(&data).unwrap();
-        let kept = Package::parse(&p.rename("/Game/Elsewhere/BP_New").unwrap()).unwrap();
+        let kept_bytes = p.rename("/Game/Elsewhere/BP_New").unwrap();
+        let kept = Package::parse(&kept_bytes).unwrap();
         assert_eq!(kept.exports()[0].name, "BP_Old_C");
         assert_eq!(kept.exports()[0].public_export_hash, name_id("BP_Old_C"));
 
@@ -1030,7 +1031,7 @@ pub(crate) mod tests {
         let none = package_with(
             "/Game/Things/Other",
             &exports,
-            &[&[(0, 0), (1, 0)]],
+            &[&[(0, 0), (1, 0)], &[(0, 1), (1, 1)]],
             &[SCRIPT_IMPORT],
         );
         assert!(
