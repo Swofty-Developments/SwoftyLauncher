@@ -122,6 +122,18 @@ pub fn count(conn: &Connection) -> Result<i64> {
     .map_err(sql)
 }
 
+/// Why the current season can't take another round, or nothing: it has [`MAX_ROUNDS`]. Rows other tables keep for
+/// the season's races never stop a round, which takes a new `RaceID` and leaves every other id alone.
+pub fn full(conn: &Connection) -> Result<Option<String>> {
+    let Now { season, .. } = now(conn)?;
+    let rounds = count(conn)?;
+    Ok((rounds >= MAX_ROUNDS).then(|| {
+        format!(
+            "the {season} calendar has {rounds} rounds, the most it takes: take one off or put the track in a round's place"
+        )
+    }))
+}
+
 /// Puts a round at `track` on `day` of the current season, with the weather of the game's template for the track,
 /// and gives its `RaceID`. The track needs a `Races_Tracks` row and a `Races_Templates` row (a custom track's slot
 /// has both once [`crate::games::f1_manager_24::tracks::prepare_save`] has run), and may already be on the calendar.
@@ -135,11 +147,8 @@ pub fn add_round(conn: &Connection, track: i64, day: i64) -> Result<RaceId> {
         .map_err(sql)?
         .ok_or_else(|| Error::Other(format!("there is no track {track}")))?;
     let name = names::spaced(&names::pretty(&name));
-    let rounds = count(conn)?;
-    if rounds >= MAX_ROUNDS {
-        return Err(Error::Other(format!(
-            "the {season} calendar has {rounds} rounds, the most it takes: take one off first"
-        )));
+    if let Some(why) = full(conn)? {
+        return Err(Error::Other(why));
     }
     if let Some(why) = clash(conn, day)? {
         return Err(Error::Other(why));

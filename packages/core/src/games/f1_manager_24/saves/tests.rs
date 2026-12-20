@@ -12,6 +12,10 @@ use super::*;
 const REAL: &str = "SWOFTY_F1M_SAVES";
 
 fn meta(db: &[u8], day: i64, first: &str) -> Value {
+    meta_of(db, day, first, "14AB3A7D80C56D21706021A9BEE6A2C5")
+}
+
+fn meta_of(db: &[u8], day: i64, first: &str, career_id: &str) -> Value {
     Value::Struct(vec![
         prop("Checksum", Value::Str(Text::new(hex(&Md5::digest(db).into())))),
         prop("Day", Value::Int64(day)),
@@ -22,11 +26,17 @@ fn meta(db: &[u8], day: i64, first: &str) -> Value {
         prop("RacesInSeason", Value::Int8(24)),
         prop("FirstName", Value::Str(Text::new(first))),
         prop("LastName", Value::Str(Text::new("Driver"))),
-        prop(
-            "CareerID",
-            Value::Str(Text::new("14AB3A7D80C56D21706021A9BEE6A2C5")),
-        ),
+        prop("CareerID", Value::Str(Text::new(career_id))),
     ])
+}
+
+/// [`career_file`] of the career `career_id`.
+pub(crate) fn career_file_of(dbs: [&[u8]; 3], career_id: &str) -> Vec<u8> {
+    described(
+        dbs,
+        meta_of(dbs[0], 45737, "Test", career_id),
+        meta_of(dbs[1], 45705, "Test", career_id),
+    )
 }
 
 /// A career save holding `dbs` (the career's database, then the two older copies), packed the way the game packs
@@ -324,6 +334,45 @@ fn lists_career_saves_newest_first_and_writes_with_a_backup() {
 }
 
 #[test]
+fn a_repair_write_keeps_the_saves_age_so_the_newest_save_stays_the_newest() {
+    let t = temp("aged");
+    let dir = t.join("SaveGames");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = t.join("data");
+    let old = dir.join("save3.sav");
+    let new = dir.join("autosave.sav");
+    std::fs::write(&old, career_file([b"one", b"b", b"c"])).unwrap();
+    std::fs::write(&new, career_file([b"two", b"b", b"c"])).unwrap();
+    let hour = std::time::Duration::from_secs(3600);
+    let set = |p: &Path, at: std::time::SystemTime| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(at)
+            .unwrap()
+    };
+    let now = std::time::SystemTime::now();
+    set(&old, now - hour * 3);
+    set(&new, now - hour);
+    for path in [&new, &old] {
+        let mut save = read(path).unwrap();
+        save.db = b"repaired".to_vec();
+        write_aged(&root, path, &save).unwrap().unwrap();
+        assert_eq!(read(path).unwrap().db, b"repaired");
+    }
+    let names: Vec<String> = list(&dir).into_iter().map(|l| l.name).collect();
+    assert_eq!(names, ["autosave", "save3"]);
+    assert_eq!(backups(&root).len(), 2);
+    let mut save = read(&old).unwrap();
+    save.db = b"edited".to_vec();
+    write(&root, &old, &save).unwrap();
+    let names: Vec<String> = list(&dir).into_iter().map(|l| l.name).collect();
+    assert_eq!(names, ["save3", "autosave"]);
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
 fn the_saves_folder_sits_in_local_app_data() {
     assert_eq!(
         in_prefix(Path::new("/c/2591280/pfx")),
@@ -390,8 +439,16 @@ fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_ca
     std::fs::create_dir_all(&dir).unwrap();
     let plain = sqlite(&t, "plain.db", false);
     let marked = sqlite(&t, "marked.db", true);
-    std::fs::write(dir.join("stock.sav"), career_file([&plain, &plain, &plain])).unwrap();
-    std::fs::write(dir.join("season.sav"), career_file([&marked, &plain, &plain])).unwrap();
+    std::fs::write(
+        dir.join("stock.sav"),
+        career_file_of([&plain, &plain, &plain], "AA"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("season.sav"),
+        career_file_of([&marked, &plain, &plain], "BB"),
+    )
+    .unwrap();
     std::fs::write(dir.join("indexed.sav"), career_file([&plain, &plain, &plain])).unwrap();
 
     let by_name = |listed: Vec<Listed>| -> BTreeMap<String, Listed> {
@@ -417,7 +474,11 @@ fn a_saves_career_type_comes_from_its_marker_then_the_index_then_stock_and_is_ca
     assert!(root.join(career_type::DIR).join("marker-cache.json").is_file());
 
     std::fs::remove_file(dir.join("season.sav")).unwrap();
-    std::fs::write(dir.join("season.sav"), career_file([&plain, &plain, &plain])).unwrap();
+    std::fs::write(
+        dir.join("season.sav"),
+        career_file_of([&plain, &plain, &plain], "CC"),
+    )
+    .unwrap();
     let got = by_name(career_type::typed(&root, list(&dir)));
     assert!(got["season"].career.as_ref().unwrap().is_stock());
 
@@ -496,7 +557,7 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
     let plain = sqlite(&t, "plain.db", false);
     let marked = sqlite(&t, "marked.db", true);
     std::fs::write(dir.join("a.sav"), career_file([&marked, &plain, &plain])).unwrap();
-    std::fs::write(dir.join("b.sav"), career_file([&plain, &plain, &plain])).unwrap();
+    std::fs::write(dir.join("b.sav"), career_file_of([&plain, &plain, &plain], "BB")).unwrap();
     let addon = root.join("games/f1_manager_24/addons/s.season");
     std::fs::create_dir_all(addon.join("registry")).unwrap();
     std::fs::write(
@@ -548,5 +609,72 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
         (false, "s.season")
     );
     assert!(missing.of_addon.is_empty());
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_save_that_lost_its_marker_stays_stock_and_an_unreadable_one_is_noted_and_not_cached() {
+    let t = temp("career-type-kept");
+    let dir = t.join("SaveGames");
+    let root = t.join("data");
+    std::fs::create_dir_all(&dir).unwrap();
+    let plain = sqlite(&t, "plain.db", false);
+    let marked = sqlite(&t, "marked.db", true);
+    let season = career_file_of([&marked, &plain, &plain], "SEASON");
+    std::fs::write(dir.join("autosave.sav"), &season).unwrap();
+    let ids = |root: &Path| -> BTreeMap<String, (String, career_type::Origin)> {
+        career_type::typed(root, list(&dir))
+            .into_iter()
+            .map(|l| {
+                let c = l.career.unwrap();
+                (l.name, (c.id, c.from))
+            })
+            .collect()
+    };
+    assert_eq!(
+        ids(&root)["autosave"],
+        ("s.season/2021".to_owned(), career_type::Origin::Marker)
+    );
+
+    std::fs::write(
+        dir.join("autosave.sav"),
+        career_file_of([&plain, &plain, &plain], "SEASON"),
+    )
+    .unwrap();
+    assert_eq!(
+        ids(&root)["autosave"].1,
+        career_type::Origin::Stock,
+        "a save whose database has no marker is a stock career, not the season of an earlier save with its CareerID"
+    );
+    assert!(
+        !root.join(career_type::DIR).join("index.json").exists(),
+        "reading a marker doesn't write the careers index"
+    );
+
+    std::fs::write(dir.join("autosave.sav"), &season[..season.len() - 40]).unwrap();
+    assert_eq!(ids(&root)["autosave"].1, career_type::Origin::Stock);
+    let cache: BTreeMap<String, serde_json::Value> =
+        crate::read_json(&root.join(career_type::DIR).join("marker-cache.json")).unwrap();
+    assert!(
+        !cache.contains_key(&dir.join("autosave.sav").display().to_string()),
+        "an unreadable save is not cached as having no marker"
+    );
+
+    std::fs::write(dir.join("autosave.sav"), &season).unwrap();
+    assert_eq!(ids(&root)["autosave"].1, career_type::Origin::Marker);
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
+fn a_save_never_seen_with_a_marker_and_unreadable_is_stock() {
+    let t = temp("career-type-unseen");
+    let dir = t.join("SaveGames");
+    std::fs::create_dir_all(&dir).unwrap();
+    let marked = sqlite(&t, "marked.db", true);
+    let plain = sqlite(&t, "plain.db", false);
+    let file = career_file_of([&marked, &plain, &plain], "SEASON");
+    std::fs::write(dir.join("autosave.sav"), &file[..file.len() - 40]).unwrap();
+    let got = career_type::typed(&t.join("data"), list(&dir));
+    assert!(got[0].career.as_ref().unwrap().is_stock());
     std::fs::remove_dir_all(&t).ok();
 }

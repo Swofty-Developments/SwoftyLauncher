@@ -362,6 +362,21 @@ pub fn write(root: &Path, path: &Path, save: &Save) -> Result<Option<PathBuf>> {
     Ok(backup)
 }
 
+/// [`write`] for a repair the player did not ask for: the file keeps the modified time it had, so the save the game
+/// opens on Continue, the newest, stays the same one.
+pub fn write_aged(root: &Path, path: &Path, save: &Save) -> Result<Option<PathBuf>> {
+    let age = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    let backup = write(root, path, save)?;
+    if let Some(age) = age {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|f| f.set_modified(age))
+            .ok();
+    }
+    Ok(backup)
+}
+
 /// Writes `save` to `path` without keeping the file there, for a save whose earlier version a backup already holds.
 pub fn write_kept(path: &Path, save: &Save) -> Result<()> {
     let bytes = save.to_bytes();
