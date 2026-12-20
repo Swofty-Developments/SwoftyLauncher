@@ -2426,7 +2426,7 @@ fn season_fixture(t: &Tree, with_season: bool) -> (FakeStock, Std) {
         "career.json",
         json!([
             { "registry": "career", "key": "2021", "data": {
-                "name": "2021 Season", "year": 2021, "tagline": "Hamilton and Verstappen",
+                "name": "2021 Season", "year": 2021, "custom_team": true, "tagline": "Hamilton and Verstappen",
                 "art": { "card": "career/2021/card.png", "background": "career/2021/missing.png" },
                 "facts": [{ "label": "Races", "value": "22" }],
                 "teams": [{ "team": 3, "name": "Red Bull", "colour": "#1E41FF", "drivers": ["Max"] }] } },
@@ -2538,7 +2538,12 @@ fn career_types_get_their_own_database_and_the_stock_volta_stays_byte_identical(
         pak[&ui_path("swofty/addons/s.season/career/2020/card.png")],
         b"beside"
     );
+    assert!(!registry.careers[0].custom_team);
     let c = &registry.careers[1];
+    assert!(
+        c.custom_team,
+        "a career record with custom_team reaches the picker's registry"
+    );
     assert_eq!(c.name, "2021 Season");
     assert_eq!(
         c.art.as_ref().unwrap().card,
