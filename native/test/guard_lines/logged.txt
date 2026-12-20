@@ -401,6 +401,11 @@
 [tyres] qualifying tyre hooks: set usable %s, session tag check %s, set choice %s
 [tyres] %s%s
 
+[log session/race_end_probe.cpp]
+[race-end] vehicle %u is given status %u (reason %u) from status %u, time %.3f s, progress %.2f, called from %s
+[race-end] the sort at the flag, %zu car(s) noted (status 3 = finished; finish flag = took the chequered flag; total = race time plus penalty when the sort counts it):
+[race-end]   vehicle %u status %u finish flag %u progress %.3f race time %.3f s penalty %.3f s total %.3f s (sort mode %u)
+
 [log session/race_retirement_guard.cpp]
 [race] retirement: car %u retired, but %s; its retirement message names no driver
 [race] retirement: car %u retired, but its entrant's driver is not in the entrants system (%s); its retirement message names no driver
