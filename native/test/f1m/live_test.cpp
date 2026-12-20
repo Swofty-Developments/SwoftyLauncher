@@ -942,8 +942,11 @@ static void career()
     auto t = table();
     l.start(&p, rows, t, nullptr, [](const std::string &) {});
     Answer a;
-    expect(l.career_import(image, SWOFTY_F1M_IMPORT_RELOAD, a.done()).reason == "career.import_reload",
-           "reload waits on career.import_reload");
+    expect(l.career_import(image, SWOFTY_F1M_IMPORT_RELOAD, a.done()).ok(), "a reload import is queued");
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::busy, "a reload with no save handler found is busy");
+    a = {};
+    expect(l.career_import(image, 7, a.done()).code == Code::refused, "an unknown import mode is refused");
     expect(l.career_export(a.done()).ok(), "an export is queued");
     expect(l.career_export(a.done()).code == Code::busy, "a second career call while one waits is busy");
     l.on_engine_tick();
@@ -1297,6 +1300,50 @@ static void game_state()
     l.load_slot("mp-base", a.done());
     game_queue().drain();
     expect(a.called && a.status.code == Code::busy && has(a.status.reason, "advancing"), "never a load while days advance");
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
+
+    std::vector<std::string> order;
+    p.fns[at(all, "career.import_step1")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("release");
+        return uintptr_t(0);
+    };
+    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("load");
+        return uintptr_t(1);
+    };
+    p.fns[at(all, "career.import_step3")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("rebuild");
+        return uintptr_t(0);
+    };
+    p.fns[at(all, "career.slots.save")] = [&](uintptr_t h, uintptr_t opt, uintptr_t) {
+        order.push_back("save " + fstring(opt));
+        w.put(h + career::HANDLER_SAVE_STATE, uint8_t{2});
+        return uintptr_t(0);
+    };
+    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("start");
+        return uintptr_t(0);
+    };
+    std::string db_image = "SQLite format 3";
+    db_image.push_back('\0');
+    db_image += "rest of the image";
+    a = {};
+    expect(l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done()).ok(), "a reload import goes through the game queue");
+    game_queue().drain();
+    game_queue().drain();
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    l.on_engine_tick();
+    game_queue().drain();
+    expect(!a.called && order == std::vector<std::string>{"release", "load", "rebuild", "save swofty_mp-reload", "start"},
+           "a reload imports, saves the std slot the image made and then starts its load");
+    uintptr_t world3 = w.obj(0x200, 0, "World_2");
+    p.allow(reinterpret_cast<void *>(world3), 0x200);
+    w.put(world3 + state::WORLD_GAME_MODE, mgmt);
+    w.put(viewport + state::VIEWPORT_WORLD, world3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    l.on_engine_tick();
+    expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-reload\""), "the reload answers once the career is back");
     game_queue().set_available(false, "engine.tick");
 }
 

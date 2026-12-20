@@ -322,7 +322,6 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.advance.lock_write", "func_start", ".udata", "48 8B 54 24 20 48 8B 4F 30 E8 ?? ?? ?? ?? 48 8B 4D 2F 48 33 CC E8", 2, 9, 5, 10, NULL, 0},
     {"career.advance.day_body", "mid", ".xtext", "48 8B 89 48 02 00 00 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8F 48 02 00 00", 0, 0, 0, 12, "84 C0 0F 84", 0},
     {"string.guard.variant_fstring", "func_start", ".udata", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 33 C0 C7 01 04 00 00 00 48 89 41 08 48 8B F9 48 63 72 08 48 8B 2A 89 71 10 85 F6", 0, 0, 0, 0, NULL, 0},
-    {"career.import_reload", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.puppet.writes", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.incidents", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
