@@ -56,7 +56,14 @@ for f in "${files[@]}"; do
 done
 
 cd - >/dev/null
-if [ -n "$installers" ] && [ -d "$installers" ]; then
+
+current=$(curl -fsSL --retry 3 "$cdn/launcher/latest.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null || true)
+older=false
+if [ -n "$current" ] && [ "$current" != "$version" ] && [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n1)" = "$current" ]; then
+  older=true
+fi
+
+if [ "$older" = false ] && [ -n "$installers" ] && [ -d "$installers" ]; then
   for f in "$installers"/SwoftyLauncherInstaller*; do
     [ -f "$f" ] || continue
     put "$f" "launcher/latest/$(basename "$f")" "public, max-age=300"
@@ -70,6 +77,11 @@ case "$version" in
     exit 0
     ;;
 esac
+
+if [ "$older" = true ]; then
+  echo "launcher/latest.json stays at $current, $tag is older"
+  exit 0
+fi
 
 manifest=$(mktemp)
 jq -n --arg version "$version" --arg tag "$tag" --arg published "$published" --arg notes "$notes" \
