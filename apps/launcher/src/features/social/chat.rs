@@ -175,11 +175,17 @@ impl Shell {
                                 cx.notify();
                             })),
                     )
-                    .when(menu_open, |d| d.child(self.friend_menu(user, p, cx))),
+                    .when(menu_open, |d| d.child(self.friend_menu(user, false, p, cx))),
             )
     }
 
-    fn friend_menu(&self, user: &UserCard, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub(super) fn friend_menu(
+        &self,
+        user: &UserCard,
+        up: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let id = user.id.as_str();
         let item = |key: &'static str, icon: IconName, label: &'static str, danger: bool| {
             h_flex()
@@ -203,7 +209,8 @@ impl Shell {
         v_flex()
             .id("friend-menu")
             .absolute()
-            .top(px(36.))
+            .when(up, |d| d.bottom(px(36.)))
+            .when(!up, |d| d.top(px(36.)))
             .right_0()
             .w(px(200.))
             .p(px(4.))

@@ -302,27 +302,13 @@ impl Shell {
 
     /// The width the chat takes beside a room page's content: its column while it shows, else nothing.
     pub(crate) fn room_chat_column_width(&self) -> f32 {
-        let column = fits_column(self.layout.content_width) && !self.social.room_chat.collapsed;
-        if column && self.room_chat_available() {
-            WIDTH
-        } else {
-            0.
-        }
+        0.
     }
 
     /// The chat panel a room page puts beside its content, with whether it is a drawer over the page rather than
     /// a column: nothing while the player is in no room or the chat is folded away.
-    pub(crate) fn room_chat_rail(&self, p: Palette, cx: &mut Context<Self>) -> Option<(Div, bool)> {
-        if !self.room_chat_available() {
-            return None;
-        }
-        let wide = fits_column(self.layout.content_width);
-        let shown = if wide {
-            !self.social.room_chat.collapsed
-        } else {
-            self.social.room_chat.drawer
-        };
-        shown.then(|| (self.room_chat_panel(!wide, p, cx), !wide))
+    pub(crate) fn room_chat_rail(&self, _: Palette, _: &mut Context<Self>) -> Option<(Div, bool)> {
+        None
     }
 
     fn my_room_id(&self) -> String {
@@ -383,12 +369,7 @@ impl Shell {
 
     /// Whether the chat is on screen: the column while the room is wide, else the drawer.
     pub(crate) fn room_chat_visible(&self) -> bool {
-        let chat = &self.social.room_chat;
-        if fits_column(self.layout.content_width) {
-            !chat.collapsed
-        } else {
-            chat.drawer
-        }
+        self.dock_shows_room_chat()
     }
 
     fn room_chat_blocked(&self) -> Option<Blocked> {
@@ -552,6 +533,9 @@ impl Shell {
     /// The room header's Chat button, while the chat is a drawer or folded away, with how many lines came in
     /// meanwhile.
     pub(crate) fn room_chat_toggle(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.room_chat_available() {
+            return None;
+        }
         let wide = fits_column(self.layout.content_width);
         let chat = &self.social.room_chat;
         if wide && !chat.collapsed {
@@ -1216,6 +1200,211 @@ impl Shell {
                 }
             }
         })
+    }
+}
+
+impl Shell {
+    pub(super) fn chat_member_list(&self) -> Vec<ChatMember> {
+        self.chat_members()
+    }
+
+    pub(super) fn chat_code(&self) -> Option<String> {
+        self.chat_room_code()
+    }
+
+    pub(super) fn room_chat_unread(&self) -> usize {
+        self.social.room_chat.unread
+    }
+
+    pub(super) fn room_chat_dock(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let chat = &self.social.room_chat;
+        let code = self.chat_room_code().unwrap_or_default();
+        let lines = self
+            .social
+            .data
+            .room_chat
+            .get(&code)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let me = self.my_room_id();
+        let rows: Vec<AnyElement> = lines
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let follows = i > 0 && continues(&lines[i - 1], m);
+                self.dock_room_line(m, follows, m.from.as_ref().is_some_and(|f| f.id == me), p, cx)
+            })
+            .collect();
+        let list = div()
+            .id("dock-room-lines")
+            .flex_1()
+            .min_h(px(110.))
+            .overflow_y_scroll()
+            .track_scroll(&chat.scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+            .child(
+                v_flex()
+                    .min_h_full()
+                    .justify_end()
+                    .gap(px(6.))
+                    .px(px(16.))
+                    .py(px(8.))
+                    .when(rows.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .py(px(12.))
+                                .text_size(px(13.))
+                                .text_center()
+                                .text_color(p.text_placeholder)
+                                .child(tr("Nobody has said anything yet.")),
+                        )
+                    })
+                    .children(rows),
+            );
+        let composer = match self.room_chat_blocked() {
+            Some(blocked) => {
+                let now = swofty_core::time::now_secs();
+                div().px(px(12.)).pt(px(8.)).pb(px(12.)).child(
+                    div()
+                        .p(px(10.))
+                        .rounded(px(8.))
+                        .bg(p.background)
+                        .text_size(px(13.))
+                        .text_color(p.text_muted)
+                        .child(blocked.text(now, clock::offset(now))),
+                )
+            }
+            None => {
+                let typed = chat
+                    .draft
+                    .as_ref()
+                    .map_or(0, |d| d.read(cx).value().trim().chars().count());
+                div().px(px(12.)).pt(px(8.)).pb(px(12.)).child(
+                    v_flex()
+                        .gap(px(4.))
+                        .child(
+                            h_flex()
+                                .gap(px(6.))
+                                .items_end()
+                                .children(chat.draft.as_ref().map(|d| {
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(Textarea::new(d).disabled(chat.sending))
+                                }))
+                                .child(
+                                    crate::ui::kit::Btn::icon_only(
+                                        "dock-room-send",
+                                        IconName::SendHorizontal,
+                                        p,
+                                    )
+                                    .look(crate::ui::kit::Look::Go)
+                                    .tooltip(tr("Send"))
+                                    .disabled(chat.sending || typed == 0 || typed > BODY_MAX)
+                                    .on_click(
+                                        cx.listener(|this, _, window, cx| this.room_chat_send(window, cx)),
+                                    ),
+                                ),
+                        )
+                        .children(
+                            chat.error
+                                .clone()
+                                .or_else(|| chat.screened.clone())
+                                .map(|e| div().text_size(px(12.)).text_color(p.error).child(e)),
+                        )
+                        .when(typed >= COUNT_FROM, |d| {
+                            d.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(if typed > BODY_MAX { p.error } else { p.warning })
+                                    .child(format!("{typed}/{BODY_MAX}")),
+                            )
+                        }),
+                )
+            }
+        };
+        v_flex().flex_1().min_h_0().child(list).child(composer)
+    }
+
+    fn dock_room_line(
+        &self,
+        m: &RoomMessage,
+        follows: bool,
+        mine: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if m.system.is_some() {
+            return div()
+                .w_full()
+                .py(px(4.))
+                .text_size(px(13.))
+                .text_center()
+                .text_color(p.text_placeholder)
+                .child(system_text(m))
+                .into_any_element();
+        }
+        let from = m.from.clone().unwrap_or_default();
+        let known = self.known_card(&from.id);
+        let colour = match known.as_ref().and_then(|c| c.accent.clone()) {
+            Some(a) => accent_colour(Some(&a), p),
+            None => crate::ui::face_color(&from.id, p),
+        };
+        let report = ReportTarget::room_message(&m.id, &from.name);
+        let name = from.name.clone();
+        v_flex()
+            .id(SharedString::from(format!("dock-room-{}", m.id)))
+            .group("dock-line")
+            .w_full()
+            .gap(px(2.))
+            .when(mine, |d| d.items_end())
+            .when(!mine && !follows, |d| {
+                d.child(
+                    div()
+                        .pl(px(4.))
+                        .pt(px(4.))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colour)
+                        .child(name),
+                )
+            })
+            .child(
+                h_flex()
+                    .max_w(relative(0.85))
+                    .gap(px(4.))
+                    .items_center()
+                    .when(mine, |d| d.flex_row_reverse())
+                    .child(
+                        div()
+                            .px(px(12.))
+                            .py(px(8.))
+                            .rounded(px(12.))
+                            .bg(if mine { p.accent } else { p.hover })
+                            .child(self.message_body(
+                                &format!("dock-room-text-{}", m.id),
+                                &m.body,
+                                if mine { p.on_accent } else { p.text },
+                                p,
+                                cx,
+                            )),
+                    )
+                    .when(!mine, |d| {
+                        d.child(
+                            div().invisible().group_hover("dock-line", |s| s.visible()).child(
+                                Button::new(SharedString::from(format!("dock-room-report-{}", m.id)))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(IconName::Flag)
+                                    .tooltip(tr("Report"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_report(report.clone(), window, cx)
+                                    })),
+                            ),
+                        )
+                    }),
+            )
+            .into_any_element()
     }
 }
 

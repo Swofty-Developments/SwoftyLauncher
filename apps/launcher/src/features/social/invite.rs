@@ -373,7 +373,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn invite_panel(
+    pub(super) fn invite_panel(
         &self,
         code: &str,
         in_room: &[&str],
