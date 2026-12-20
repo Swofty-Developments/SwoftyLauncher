@@ -389,10 +389,7 @@ impl Shell {
             return true;
         }
         match state {
-            PlayState::Elsewhere(_)
-            | PlayState::Crashed(_)
-            | PlayState::NotInstalled
-            | PlayState::Building => true,
+            PlayState::Elsewhere(_) | PlayState::Crashed(_) | PlayState::NotInstalled => true,
             PlayState::Ready => {
                 let unsupported = self.game.install.as_ref().is_some_and(|i| {
                     super::unsupported_build::notice(&i.dir.join(swofty_core::GAME_EXE)).is_some()
