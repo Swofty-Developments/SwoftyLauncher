@@ -3379,6 +3379,41 @@ fn a_career_started_with_ricciardo_in_a_cadillac_seat_gets_bottas_and_perez_back
 }
 
 #[test]
+fn the_cadillac_repair_leaves_a_second_season_driver_market_alone() {
+    let c = cadillac_db([(13, 32), (99, 32)], 2);
+    c.execute("INSERT INTO Staff_DriverData VALUES (99)", []).unwrap();
+    c.execute("UPDATE Player_State SET CurrentSeason = 2027, Day = 46479", [])
+        .unwrap();
+    c.execute(
+        "INSERT INTO Races_DriverStandings VALUES (2027, 13, 4, 6, 0, 0, 1), (2027, 99, 0, 12, 0, 0, 1)",
+        [],
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
+    assert_eq!(cadillac_seats(&c), vec![(13, 1), (99, 2)]);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT Points FROM Races_DriverStandings WHERE SeasonID = 2027 AND DriverID = 13"
+        ),
+        4
+    );
+
+    let late = cadillac_db([(13, 32), (8, 32)], 2);
+    late.execute("UPDATE Player_State SET Day = 46400", []).unwrap();
+    assert_eq!(super::shift::repair_cadillac(&late).unwrap(), 0);
+
+    let ahead = cadillac_db([(13, 32), (8, 32)], 2);
+    ahead
+        .execute(
+            "INSERT INTO Races_DriverStandings VALUES (2027, 13, 0, 1, 0, 0, 1)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&ahead).unwrap(), 0);
+}
+
+#[test]
 fn a_fresh_2026_career_before_its_first_day_gets_cadillac_into_the_standings() {
     let c = cadillac_db([(13, 32), (99, 2)], 2);
     c.execute("DELETE FROM Races_TeamStandings WHERE TeamID = 32", [])
