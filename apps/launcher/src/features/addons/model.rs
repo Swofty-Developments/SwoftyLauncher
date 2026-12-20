@@ -261,6 +261,7 @@ pub(crate) struct AddonsPage {
     /// How wide the list was drawn last frame, which sets the columns its rows show.
     pub(super) list_w: f32,
     pub(super) search: Entity<InputState>,
+    pub(super) searching: bool,
     pub(super) window: AnyWindowHandle,
     pub(super) facets: BTreeSet<Facet>,
     pub(super) sort: Sort,
@@ -313,14 +314,24 @@ impl AddonsPage {
     }
 
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search addons")));
-        let changed = cx.subscribe(&search, |_, _, e: &InputEvent, cx| {
-            if matches!(e, InputEvent::Change) {
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr("Search your addons by name, author or ID"))
+        });
+        let changed = cx.subscribe(&search, |this, _, e: &InputEvent, cx| match e {
+            InputEvent::Change => cx.notify(),
+            InputEvent::Focus => {
+                this.addons.searching = true;
                 cx.notify();
             }
+            InputEvent::Blur => {
+                this.addons.searching = false;
+                cx.notify();
+            }
+            InputEvent::PressEnter { .. } => {}
         });
         Self {
             search,
+            searching: false,
             window: window.window_handle(),
             facets: BTreeSet::new(),
             sort: Sort::LoadOrder,

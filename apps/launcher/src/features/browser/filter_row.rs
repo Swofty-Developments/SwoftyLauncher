@@ -3,8 +3,8 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::h_flex;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::{tr, trn};
@@ -12,44 +12,12 @@ use swofty_i18n::{tr, trn};
 use super::finder::Choice;
 use super::*;
 use crate::shell::Shell;
+use crate::ui::filter_bar::{self, divider};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
-const PILL_H: f32 = 40.;
-
-fn divider(p: Palette) -> Div {
-    div().flex_shrink_0().w(px(1.)).h(px(28.)).mx(px(8.)).bg(p.border)
-}
-
-/// The ring and fill of a control that narrows the addons, in Discover's colour.
-fn lit(p: Palette) -> (Hsla, Hsla) {
-    (p.surface.blend(p.tab_discover.opacity(0.24)), p.tab_discover)
-}
-
-/// A control that opens a menu: its label, lit while it narrows the addons.
 fn menu_pill(id: &'static str, icon: IconName, text: String, on: bool, p: Palette) -> Button {
-    let (fill, ring) = lit(p);
-    Button::new(id)
-        .outline()
-        .h(px(PILL_H))
-        .px(px(14.))
-        .rounded(px(8.))
-        .text_size(px(14.))
-        .font_weight(FontWeight::MEDIUM)
-        .map(|b| {
-            if on {
-                b.bg(fill).border_color(ring).text_color(p.text)
-            } else {
-                b.bg(p.hover).border_color(transparent_black()).text_color(p.text)
-            }
-        })
-        .icon(
-            Icon::new(icon)
-                .size(px(16.))
-                .text_color(if on { ring } else { p.text_placeholder }),
-        )
-        .label(text)
-        .dropdown_caret(true)
+    filter_bar::menu_pill(id, icon, text, on, p.tab_discover, p)
 }
 
 impl Shell {
@@ -286,51 +254,22 @@ impl Shell {
             .as_ref()
             .map(|_| self.facet_count(&f))
             .unwrap_or(0);
-        let (fill, ring) = lit(p);
-        h_flex()
-            .id(SharedString::from(format!("browser-toggle-{f:?}")))
-            .h(px(PILL_H))
-            .px(px(14.))
-            .gap(px(9.))
-            .flex_shrink_0()
-            .items_center()
-            .rounded(px(8.))
-            .border_1()
-            .cursor_pointer()
-            .text_size(px(14.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(p.text)
-            .map(|d| {
-                if on {
-                    d.bg(fill).border_color(ring)
-                } else {
-                    d.bg(p.hover)
-                        .border_color(transparent_black())
-                        .hover(move |s| s.bg(p.border))
-                }
-            })
-            .child(
-                Icon::new(icon)
-                    .size(px(16.))
-                    .text_color(if on { ring } else { p.text_placeholder }),
-            )
-            .child(text)
-            .when(n > 0, |d| {
-                d.child(
-                    div()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(if on { ring } else { p.text_placeholder })
-                        .child(n.to_string()),
-                )
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let c = Choice::Facet(f.clone());
-                if on {
-                    this.unchoose(&c, cx)
-                } else {
-                    this.choose(c, window, cx)
-                }
-            }))
+        filter_bar::toggle(
+            SharedString::from(format!("browser-toggle-{f:?}")),
+            icon,
+            text,
+            n,
+            on,
+            p.tab_discover,
+            p,
+        )
+        .on_click(cx.listener(move |this, _, window, cx| {
+            let c = Choice::Facet(f.clone());
+            if on {
+                this.unchoose(&c, cx)
+            } else {
+                this.choose(c, window, cx)
+            }
+        }))
     }
 }

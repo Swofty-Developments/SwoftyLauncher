@@ -49,19 +49,6 @@ impl Segmented {
         self
     }
 
-    /// A choice with a count after its label.
-    pub(crate) fn item_count(
-        mut self,
-        label: impl Into<SharedString>,
-        count: impl Into<SharedString>,
-        active: bool,
-        pick: impl Fn(&mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.items
-            .push((label.into(), Some(count.into()), active, Rc::new(pick)));
-        self
-    }
-
     pub(crate) fn item(
         mut self,
         label: impl Into<SharedString>,

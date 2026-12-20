@@ -11,6 +11,7 @@ pub(crate) mod colour_picker;
 pub(crate) mod discord;
 mod empty;
 pub(crate) mod facet;
+pub(crate) mod filter_bar;
 pub mod form;
 pub(crate) mod format;
 mod header;

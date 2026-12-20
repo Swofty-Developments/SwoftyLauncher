@@ -2,19 +2,17 @@ use super::model::{Facet, Group, Sort, State, chosen, flip, pick};
 use crate::services::library::Type;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
-use crate::ui::Segmented;
-use crate::ui::kit;
+use crate::ui::filter_bar::{self, PILL_H, divider};
 use crate::ui::scale::px;
-use crate::ui::theme::{Palette, palette};
+use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Icon, Side, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
-use swofty_i18n::tr;
+use swofty_i18n::{tr, trn};
 
 pub(super) fn matches_query(m: &AddonItem, query: &str) -> bool {
     if query.is_empty() {
@@ -82,240 +80,203 @@ impl Shell {
             .count()
     }
 
-    /// Over the list: the search, the state segments with their counts and the filter button, which holds the sort
-    /// order, categories, types and sources. A narrow list puts the segments on a row of their own.
+    /// Over the list: the search field, then the filters as Discover lays them out: a pill with a menu for the
+    /// categories, types and sources, the sort order, and one-click toggles for the addons' state.
     pub(super) fn toolbar(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> Div {
-        let wide = self.addons.list_w >= 740.;
-        let search = kit::find(
-            Input::new(&self.addons.search).appearance(false).cleanable(true),
-            false,
-            p,
-        );
-        let top = h_flex()
+        let accent = p.tab_library;
+        let any_filter = !self.addons.facets.is_empty() || !query.is_empty();
+        let vanilla = self.vanilla();
+        let row = h_flex()
+            .flex_wrap()
             .gap(px(8.))
             .items_center()
-            .child(div().flex_1().min_w_0().child(search))
-            .when(wide && !self.vanilla(), |d| {
-                d.child(self.state_segments(query, false, p, cx))
+            .child(self.group_pill(query, Group::Category, accent, p, cx))
+            .child(self.group_pill(query, Group::Type, accent, p, cx))
+            .child(self.group_pill(query, Group::Source, accent, p, cx))
+            .child(self.sort_pill(accent, p, cx))
+            .when(!vanilla, |d| {
+                let toggles: Vec<Stateful<Div>> = State::ALL
+                    .into_iter()
+                    .map(Facet::State)
+                    .chain([Facet::Conflicts])
+                    .filter_map(|f| self.state_toggle(query, f, accent, p, cx))
+                    .collect();
+                d.child(divider(p)).children(toggles)
             })
-            .child(self.filter_button(query, p, cx));
+            .when(any_filter, |d| {
+                d.child(
+                    Button::new("addons-clear")
+                        .ghost()
+                        .h(px(PILL_H))
+                        .px(px(12.))
+                        .text_size(px(14.))
+                        .text_color(p.text_muted)
+                        .icon(Icon::new(IconName::X).size(px(15.)))
+                        .label(tr("Clear"))
+                        .tooltip(tr("Clear search and filters"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.addons.facets.clear();
+                            this.addons.clear_search(cx);
+                            cx.notify();
+                        })),
+                )
+            });
         v_flex()
-            .p(px(14.))
-            .gap(px(10.))
+            .px(px(14.))
+            .pt(px(14.))
+            .pb(px(12.))
+            .gap(px(12.))
             .flex_shrink_0()
-            .child(top)
-            .when(!wide && !self.vanilla(), |d| {
-                d.child(self.state_segments(query, true, p, cx))
-            })
+            .child(filter_bar::search_field(
+                &self.addons.search,
+                self.addons.searching,
+                p,
+            ))
+            .child(row)
     }
 
-    fn state_segments(&self, query: &str, fill: bool, p: Palette, cx: &mut Context<Self>) -> Segmented {
-        let current = chosen(&self.addons.facets, Group::State);
-        let all = self
-            .lib()
-            .listed()
-            .filter(|m| self.passes(m, query, Some(Group::State)))
-            .count();
-        let shell = cx.entity().downgrade();
-        let set = move |f: Option<Facet>| {
-            let shell = shell.clone();
-            move |_: &mut Window, cx: &mut App| {
-                shell
-                    .update(cx, |this, cx| {
-                        pick(&mut this.addons.facets, Group::State, f);
-                        cx.notify();
-                    })
-                    .ok();
-            }
+    /// The facets of `group` the menu offers, each with whether it is on and how many addons it would show.
+    fn group_items(&self, query: &str, group: Group) -> Vec<(Facet, bool, usize)> {
+        let facets: Vec<Facet> = match group {
+            Group::Category => Category::ALL
+                .into_iter()
+                .map(|c| Facet::Category(Some(c)))
+                .chain([Facet::Category(None)])
+                .collect(),
+            Group::Type => Type::ALL.into_iter().map(Facet::Type).collect(),
+            Group::Source => Source::ALL.into_iter().map(Facet::Source).collect(),
+            Group::State | Group::Conflicts => Vec::new(),
         };
-        let seg = Segmented::new("addons-state", p).track(p.background).item_count(
-            tr("All"),
-            all.to_string(),
-            current.is_empty(),
-            set(None),
-        );
-        let seg = State::ALL.into_iter().fold(seg, |seg, s| {
-            let f = Facet::State(s);
-            let n = self.addon_facet_count(query, f);
-            if s == State::Problems && n == 0 && !current.contains(&f) {
-                return seg;
-            }
-            seg.item_count(s.label(), n.to_string(), current == [f], set(Some(f)))
-        });
-        if fill { seg.fill() } else { seg }
+        facets
+            .into_iter()
+            .map(|f| {
+                (
+                    f,
+                    self.addons.facets.contains(&f),
+                    self.addon_facet_count(query, f),
+                )
+            })
+            .filter(|(_, on, n)| *on || *n > 0)
+            .collect()
     }
 
-    fn filter_button(&self, query: &str, p: Palette, cx: &mut Context<Self>) -> AnyElement {
-        let sort = self.addons.sort;
-        let active = sort != Sort::LoadOrder || self.addons.facets.iter().any(|f| f.group() != Group::State);
-        let categories: Vec<(Facet, usize, bool)> = Category::ALL
-            .into_iter()
-            .map(|c| Facet::Category(Some(c)))
-            .chain([Facet::Category(None)])
-            .map(|f| {
-                (
-                    f,
-                    self.addon_facet_count(query, f),
-                    self.addons.facets.contains(&f),
-                )
-            })
-            .filter(|(_, n, on)| *n > 0 || *on)
-            .collect();
-        let types: Vec<(Facet, usize, bool)> = Type::ALL
-            .into_iter()
-            .map(Facet::Type)
-            .chain((!self.vanilla()).then_some(Facet::Conflicts))
-            .map(|f| {
-                (
-                    f,
-                    self.addon_facet_count(query, f),
-                    self.addons.facets.contains(&f),
-                )
-            })
-            .collect();
-        let sources: Vec<(Facet, usize, bool)> = Source::ALL
-            .into_iter()
-            .map(Facet::Source)
-            .map(|f| {
-                (
-                    f,
-                    self.addon_facet_count(query, f),
-                    self.addons.facets.contains(&f),
-                )
-            })
-            .collect();
-        let any_filter = !self.addons.facets.is_empty() || !query.is_empty();
+    /// A pill naming what it narrows to, with a menu that turns each facet of `group` on or off.
+    fn group_pill(
+        &self,
+        query: &str,
+        group: Group,
+        accent: Hsla,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let items = self.group_items(query, group);
+        let chosen = chosen(&self.addons.facets, group);
+        let (id, icon, name) = match group {
+            Group::Type => ("addons-type", IconName::Layers, tr("Type")),
+            Group::Source => ("addons-source", IconName::Download, tr("Source")),
+            _ => ("addons-category", IconName::Shapes, tr("Category")),
+        };
+        let text = match chosen.as_slice() {
+            [] => name.to_owned(),
+            [f] => f.label().to_owned(),
+            more => match group {
+                Group::Type => trn(more.len(), "{count} type", "{count} types"),
+                Group::Source => trn(more.len(), "{count} source", "{count} sources"),
+                _ => trn(more.len(), "{count} category", "{count} categories"),
+            },
+        };
         let shell = cx.entity().downgrade();
-        Button::new("addons-filter")
-            .outline()
-            .h(px(40.))
-            .w(px(40.))
-            .icon(IconName::ListFilter)
-            .tooltip(tr("Sort and filter"))
-            .when(active, |b| b.bg(p.accent.opacity(0.16)).text_color(p.accent_hi))
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                let mut menu = menu.min_w(px(240.)).check_side(Side::Right);
-                for s in Sort::ALL {
+        filter_bar::menu_pill(id, icon, text, !chosen.is_empty(), accent, p).dropdown_menu_with_anchor(
+            Anchor::TopLeft,
+            move |mut menu, _, _| {
+                for (f, on, n) in items.iter().copied() {
                     let shell = shell.clone();
-                    let icon = match s {
-                        Sort::LoadOrder => IconName::ListOrdered,
-                        Sort::Name => IconName::ArrowDownAZ,
-                        Sort::Author => IconName::UserRound,
-                        Sort::OnFirst => IconName::Power,
-                    };
-                    menu = menu.item(menu_row(icon, trf_sort(s), None).checked(s == sort).on_click(
-                        move |_, _, cx| {
-                            shell
-                                .update(cx, |this, cx| {
-                                    this.addons.sort = s;
-                                    cx.notify();
-                                })
-                                .ok();
-                        },
-                    ));
-                }
-                let add =
-                    |menu: PopupMenu, group: Group, title: &'static str, items: &[(Facet, usize, bool)]| {
-                        let reset = shell.clone();
-                        let mut menu = menu.separator().item(
-                            menu_row(IconName::Layers, title, None)
-                                .checked(items.iter().all(|i| !i.2))
-                                .on_click(move |_, _, cx| {
-                                    reset
-                                        .update(cx, |this, cx| {
-                                            pick(&mut this.addons.facets, group, None);
-                                            cx.notify();
-                                        })
-                                        .ok();
-                                }),
-                        );
-                        for &(f, n, on) in items {
-                            let shell = shell.clone();
-                            menu =
-                                menu.item(menu_row(facet_icon(f), f.label(), Some(n)).checked(on).on_click(
-                                    move |_, _, cx| {
-                                        shell
-                                            .update(cx, |this, cx| {
-                                                flip(&mut this.addons.facets, f);
-                                                cx.notify();
-                                            })
-                                            .ok();
-                                    },
-                                ));
-                        }
-                        menu
-                    };
-                menu = add(menu, Group::Category, tr("All categories"), &categories);
-                menu = add(menu, Group::Type, tr("All types"), &types);
-                menu = add(menu, Group::Source, tr("All sources"), &sources);
-                if any_filter {
-                    let clear = shell.clone();
-                    menu = menu.separator().item(
-                        menu_row(IconName::X, tr("Clear search and filters"), None).on_click(
-                            move |_, _, cx| {
-                                clear
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("{} · {n}", f.label()))
+                            .checked(on)
+                            .on_click(move |_, _, cx| {
+                                shell
                                     .update(cx, |this, cx| {
-                                        this.addons.facets.clear();
-                                        this.addons.clear_search(cx);
+                                        flip(&mut this.addons.facets, f);
                                         cx.notify();
                                     })
                                     .ok();
-                            },
-                        ),
+                            }),
                     );
                 }
                 menu
-            })
-            .into_any_element()
+            },
+        )
     }
-}
 
-fn trf_sort(s: Sort) -> &'static str {
-    match s {
-        Sort::LoadOrder => tr("Sort by load order"),
-        Sort::Name => tr("Sort by name"),
-        Sort::Author => tr("Sort by author"),
-        Sort::OnFirst => tr("Sort by on first"),
+    fn sort_pill(&self, accent: Hsla, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let sort = self.addons.sort;
+        let shell = cx.entity().downgrade();
+        filter_bar::menu_pill(
+            "addons-sort",
+            IconName::ArrowUpDown,
+            format!("{}: {}", tr("Sort"), sort.label()),
+            sort != Sort::LoadOrder,
+            accent,
+            p,
+        )
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            for s in Sort::ALL {
+                let shell = shell.clone();
+                menu = menu.item(PopupMenuItem::new(s.label()).checked(s == sort).on_click(
+                    move |_, _, cx| {
+                        shell
+                            .update(cx, |this, cx| {
+                                this.addons.sort = s;
+                                cx.notify();
+                            })
+                            .ok();
+                    },
+                ));
+            }
+            menu
+        })
     }
-}
 
-fn facet_icon(f: Facet) -> IconName {
-    match f {
-        Facet::Type(Type::Database) => IconName::Database,
-        Facet::Type(Type::Archives) => IconName::FileArchive,
-        Facet::Type(Type::Text) => IconName::Languages,
-        Facet::Type(Type::Simplified) => IconName::Sparkles,
-        Facet::Type(Type::Files) => IconName::File,
-        Facet::Type(Type::Code) => IconName::Code,
-        Facet::Source(Source::Builtin) => IconName::ShieldCheck,
-        Facet::Source(Source::DbEditor) => IconName::Database,
-        Facet::Source(Source::Importer) => IconName::FolderInput,
-        Facet::Source(_) => IconName::Download,
-        Facet::Category(_) => IconName::Shapes,
-        _ => IconName::Swords,
+    /// One toggle for a state, or for addons with conflicts. The states are one choice at a time; Problems and
+    /// Has conflicts only show while some addon has them.
+    fn state_toggle(
+        &self,
+        query: &str,
+        f: Facet,
+        accent: Hsla,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let on = self.addons.facets.contains(&f);
+        let n = self.addon_facet_count(query, f);
+        let (icon, text) = match f {
+            Facet::State(State::On) => (IconName::Power, f.label()),
+            Facet::State(State::Off) => (IconName::PowerOff, f.label()),
+            Facet::State(State::Update) => (IconName::CircleArrowUp, tr("Has updates")),
+            Facet::State(State::Problems) if n > 0 || on => (IconName::TriangleAlert, f.label()),
+            Facet::Conflicts if n > 0 || on => (IconName::Swords, f.label()),
+            _ => return None,
+        };
+        Some(
+            filter_bar::toggle(
+                SharedString::from(format!("addons-toggle-{f:?}")),
+                icon,
+                text,
+                n,
+                on,
+                accent,
+                p,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                match f {
+                    Facet::Conflicts => flip(&mut this.addons.facets, f),
+                    _ => pick(&mut this.addons.facets, Group::State, (!on).then_some(f)),
+                }
+                cx.notify();
+            })),
+        )
     }
-}
-
-/// A 32 px menu row: an icon, the label and, when given, a count on the right.
-fn menu_row(icon: IconName, label: &'static str, count: Option<usize>) -> PopupMenuItem {
-    PopupMenuItem::element(move |_, cx| {
-        let p = palette(cx);
-        h_flex()
-            .h(px(32.))
-            .flex_1()
-            .gap(px(10.))
-            .items_center()
-            .child(Icon::new(icon).size(px(15.)).text_color(p.text_muted))
-            .child(div().flex_1().text_size(px(13.)).child(label))
-            .when_some(count, |d, n| {
-                d.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(p.text_placeholder)
-                        .child(n.to_string()),
-                )
-            })
-    })
 }
 
 #[cfg(test)]
