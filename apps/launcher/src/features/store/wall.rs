@@ -13,6 +13,7 @@ use crate::features::time_trial::Load;
 use crate::shell::Shell;
 use crate::ui::Overlay;
 use crate::ui::kit::{DisplayText, surface};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::{GAP, GUTTER};
@@ -85,7 +86,7 @@ impl Shell {
                                 )
                         },
                     ))
-                    .into_any_element()
+                    .enter_nth("store-supporters-wall", 3, Enter::RISE)
             }
         }
     }
@@ -136,7 +137,7 @@ impl Shell {
                             .child(b)
                     })),
             )
-            .into_any_element()
+            .enter_nth(format!("supporter-enter-{i}"), i, Enter::Fade)
     }
 
     /// The signed-in supporter's own line on the wall and how they are shown there, in a modal.

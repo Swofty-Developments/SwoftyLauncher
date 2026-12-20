@@ -18,6 +18,7 @@ use super::thread::{Act, acts, counter, links, moderates, postable};
 use crate::features::social::report::ReportTarget;
 use crate::shell::Shell;
 use crate::ui::kit::{Btn, DisplayText};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, EmptyState, Segmented, format};
@@ -203,7 +204,7 @@ impl Shell {
                         .top()
                         .into_iter()
                         .enumerate()
-                        .map(|(i, t)| self.comment_block(t, i == 0, &viewer, p, cx)),
+                        .map(|(i, t)| self.comment_block(t, i, i == 0, &viewer, p, cx)),
                 )
                 .into_any_element(),
         };
@@ -314,6 +315,7 @@ impl Shell {
     fn comment_block(
         &self,
         t: &Comment,
+        index: usize,
         first: bool,
         viewer: &Viewer,
         p: Palette,
@@ -357,16 +359,19 @@ impl Shell {
             .child(self.comment_row(t, false, viewer, p, cx))
             .when(!replies.is_empty(), |d| {
                 d.child(
-                    v_flex().pl(px(REPLY_INDENT)).gap(px(10.)).children(
-                        replies
-                            .into_iter()
-                            .map(|r| self.comment_row(r, true, viewer, p, cx)),
-                    ),
+                    v_flex()
+                        .pl(px(REPLY_INDENT))
+                        .gap(px(10.))
+                        .children(replies.into_iter().map(|r| {
+                            div()
+                                .child(self.comment_row(r, true, viewer, p, cx))
+                                .enter(format!("comment-enter-{}", r.id), Enter::RISE)
+                        })),
                 )
             })
             .children(more)
             .children(reply_box)
-            .into_any_element()
+            .enter_nth(format!("comment-enter-{}", t.id), index, Enter::RISE)
     }
 
     fn reply_box(&self, parent: &str, p: Palette, cx: &mut Context<Self>) -> Div {

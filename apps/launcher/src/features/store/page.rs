@@ -11,6 +11,7 @@ use super::parts::*;
 use crate::features::time_trial::Load;
 use crate::shell::Shell;
 use crate::ui::kit::{Btn, DisplayText, Look, surface};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::{GAP, GUTTER};
@@ -121,27 +122,48 @@ impl Shell {
         let plus = self.plus_card(current == Some("supporter_plus"), p, cx);
         let supporter = self.supporter_card_tier(current == Some("supporter"), p, cx);
         let donation = self.store_account(amount, p, cx);
-        let tiers = if split {
-            v_flex()
-                .gap(px(GAP))
-                .child(plus)
-                .child(
-                    h_flex()
-                        .items_stretch()
-                        .gap(px(GAP))
-                        .child(supporter.flex_1().min_w_0())
-                        .child(donation.flex_1().min_w_0()),
-                )
-                .into_any_element()
-        } else {
-            h_flex()
-                .items_stretch()
-                .gap(px(GAP))
-                .child(plus.flex_1().min_w(px(520.)))
-                .child(supporter.w(px(SIDE_W)).flex_shrink_0())
-                .child(donation.w(px(DONATE_W)).flex_shrink_0())
-                .into_any_element()
-        };
+        let tiers =
+            if split {
+                v_flex()
+                    .gap(px(GAP))
+                    .child(plus.enter_nth("store-tier-plus", 0, Enter::RISE))
+                    .child(
+                        h_flex()
+                            .items_stretch()
+                            .gap(px(GAP))
+                            .child(supporter.flex_1().min_w_0().enter_nth(
+                                "store-tier-supporter",
+                                1,
+                                Enter::RISE,
+                            ))
+                            .child(donation.flex_1().min_w_0().enter_nth(
+                                "store-tier-donate",
+                                2,
+                                Enter::RISE,
+                            )),
+                    )
+                    .into_any_element()
+            } else {
+                h_flex()
+                    .items_stretch()
+                    .gap(px(GAP))
+                    .child(
+                        plus.flex_1()
+                            .min_w(px(520.))
+                            .enter_nth("store-tier-plus", 0, Enter::RISE),
+                    )
+                    .child(supporter.w(px(SIDE_W)).flex_shrink_0().enter_nth(
+                        "store-tier-supporter",
+                        1,
+                        Enter::RISE,
+                    ))
+                    .child(donation.w(px(DONATE_W)).flex_shrink_0().enter_nth(
+                        "store-tier-donate",
+                        2,
+                        Enter::RISE,
+                    ))
+                    .into_any_element()
+            };
         v_flex()
             .relative()
             .size_full()

@@ -11,11 +11,12 @@ use swofty_core::profile::folders::Key;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
+use crate::features::browser::progress_bar;
 use crate::shell::{Page, Shell};
-use crate::ui::ProgressBar;
 use crate::ui::badge;
 use crate::ui::format;
 use crate::ui::kit::{Btn, DisplayText, muted};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
@@ -41,21 +42,20 @@ impl Shell {
         let columns = (((width + GAP) / (CARD_MIN + GAP)).floor() as usize).max(1);
         let card_w = ((width - GAP * (columns - 1) as f32) / columns as f32).floor() - 1.;
         let list = self.modpacks.list.clone();
-        let rows: Vec<AnyElement> = list
-            .chunks(columns)
-            .map(|chunk| {
-                h_flex()
-                    .flex_shrink_0()
-                    .items_stretch()
-                    .gap(px(GAP))
-                    .children(
-                        chunk
-                            .iter()
-                            .map(|m| self.modpack_card(m, &installed, card_w, p, cx)),
-                    )
-                    .into_any_element()
-            })
-            .collect();
+        let rows: Vec<AnyElement> =
+            list.chunks(columns)
+                .enumerate()
+                .map(|(row, chunk)| {
+                    h_flex()
+                        .flex_shrink_0()
+                        .items_stretch()
+                        .gap(px(GAP))
+                        .children(chunk.iter().enumerate().map(|(col, m)| {
+                            self.modpack_card(row * columns + col, m, &installed, card_w, p, cx)
+                        }))
+                        .into_any_element()
+                })
+                .collect();
         let empty = rows.is_empty().then(|| {
             let text = match (&self.modpacks.error, fetching) {
                 (_, true) => tr("Loading mod packs…").to_owned(),
@@ -97,6 +97,7 @@ impl Shell {
 
     fn modpack_card(
         &self,
+        index: usize,
         m: &Modpack,
         installed: &BTreeSet<String>,
         width: f32,
@@ -126,7 +127,13 @@ impl Shell {
             facts.push(trf!("Updated {when}", when = format::ago_since(when as f64)));
         }
         let button = self.modpack_button(m, &standing, pending, p, cx).full_width();
-        let progress = (pending > 0).then(|| ProgressBar::new(have as f32 / total.max(1) as f32).height(3.));
+        let progress = (pending > 0).then(|| {
+            progress_bar(
+                format!("modpack-progress-{}", m.id),
+                have as f32 / total.max(1) as f32,
+                p,
+            )
+        });
         v_flex()
             .id(SharedString::from(format!("modpack-{}", m.id)))
             .w(px(width))
@@ -152,7 +159,7 @@ impl Shell {
             .child(self.modpack_addons(m, installed, width - 32., p, cx))
             .child(div().flex_1())
             .child(v_flex().gap(px(8.)).children(progress).child(button))
-            .into_any_element()
+            .enter_nth(format!("modpack-enter-{}", m.id), index, Enter::RISE)
     }
 
     fn modpack_head(&self, m: &Modpack, have: usize, total: usize, facts: Vec<String>, p: Palette) -> Div {
