@@ -3479,6 +3479,10 @@ fn cadillac_gaps_db() -> Connection {
     c.execute_batch(
         "CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);
          INSERT INTO Teams VALUES (2), (7), (32);
+         CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);
+         INSERT INTO Player_State VALUES (2026, 46000);
+         CREATE TABLE Races_DriverStandings (SeasonID INTEGER, DriverID INTEGER, Points INTEGER, Position INTEGER, LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER);
+         INSERT INTO Races_DriverStandings VALUES (2026, 1, 0, 1, 0, 0, 1);
          CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, TeamID INTEGER, PartType INTEGER);
          INSERT INTO Parts_Designs VALUES (500, 7, 3), (501, 7, 4), (502, 2, 3), (90003, 32, 3), (90004, 32, 4), (90000, 32, 0);
          CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, PRIMARY KEY (DesignID, PartStat));
@@ -3627,6 +3631,99 @@ fn the_cadillac_gaps_repair_keeps_rows_the_save_already_has_and_runs_inside_the_
     super::shift::repair_save_done(&fresh, &mut skipped, &mut done).unwrap();
     assert!(skipped.is_empty(), "{skipped:?}");
     assert!(done.contains(&super::shift::CADILLAC_GAPS), "{done:?}");
+}
+
+fn cadillac_gaps_snapshot(c: &Connection) -> Vec<String> {
+    let mut rows = Vec::new();
+    for t in [
+        "Races_PitCrewStandings",
+        "Teams_Colours",
+        "Teams_Custom_Livery",
+        "Parts_Designs_BuildingEffects",
+        "Parts_Designs_StaffEffects",
+    ] {
+        let mut s = c.prepare(&format!("SELECT * FROM {t} ORDER BY 1, 2, 3")).unwrap();
+        let n = s.column_count();
+        let mut r = s.query([]).unwrap();
+        while let Some(row) = r.next().unwrap() {
+            let cells: Vec<String> = (0..n).map(|i| format!("{:?}", row.get_ref(i).unwrap())).collect();
+            rows.push(format!("{t} {}", cells.join(",")));
+        }
+    }
+    rows
+}
+
+#[test]
+fn the_cadillac_gaps_repair_runs_in_the_first_season_and_not_a_second_time() {
+    let c = cadillac_gaps_db();
+    assert!(super::shift::repair_cadillac_gaps(&c).unwrap() > 0);
+    let after = cadillac_gaps_snapshot(&c);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 0);
+    assert_eq!(cadillac_gaps_snapshot(&c), after);
+}
+
+#[test]
+fn the_cadillac_gaps_repair_adds_no_duplicate_rows_to_tables_without_a_primary_key() {
+    let c = cadillac_gaps_db();
+    c.execute_batch(
+        "DROP TABLE Races_PitCrewStandings;
+         CREATE TABLE Races_PitCrewStandings (SeasonID INTEGER, TeamID INTEGER, Points INTEGER, Position INTEGER, LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER);
+         INSERT INTO Races_PitCrewStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1);
+         DROP TABLE Parts_Designs_BuildingEffects;
+         CREATE TABLE Parts_Designs_BuildingEffects (DesignID INTEGER, PartStat INTEGER, BuildingType INTEGER, Value REAL);
+         INSERT INTO Parts_Designs_BuildingEffects VALUES (500, 3, 2, 0.5), (500, 5, 2, 0.25), (501, 3, 9, 1.0);",
+    )
+    .unwrap();
+    super::shift::repair_cadillac_gaps(&c).unwrap();
+    let after = cadillac_gaps_snapshot(&c);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 0);
+    assert_eq!(super::shift::repair_cadillac_gaps(&c).unwrap(), 0);
+    assert_eq!(cadillac_gaps_snapshot(&c), after);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_PitCrewStandings WHERE TeamID = 32"
+        ),
+        1
+    );
+}
+
+#[test]
+fn the_cadillac_gaps_repair_does_nothing_in_a_later_season() {
+    for (season, day) in [(2027, 46500), (2026, 46388), (2026, 46400)] {
+        let c = cadillac_gaps_db();
+        c.execute(
+            "UPDATE Player_State SET CurrentSeason = ?1, Day = ?2",
+            [season, day],
+        )
+        .unwrap();
+        let before = cadillac_gaps_snapshot(&c);
+        assert_eq!(
+            super::shift::repair_cadillac_gaps(&c).unwrap(),
+            0,
+            "{season} {day}"
+        );
+        assert_eq!(cadillac_gaps_snapshot(&c), before);
+    }
+    let ahead = cadillac_gaps_db();
+    ahead
+        .execute(
+            "INSERT INTO Races_DriverStandings VALUES (2027, 1, 0, 1, 0, 0, 1)",
+            [],
+        )
+        .unwrap();
+    let before = cadillac_gaps_snapshot(&ahead);
+    assert_eq!(super::shift::repair_cadillac_gaps(&ahead).unwrap(), 0);
+    assert_eq!(cadillac_gaps_snapshot(&ahead), before);
+
+    let mut skipped = Vec::new();
+    let mut done = Vec::new();
+    let later = cadillac_gaps_db();
+    later
+        .execute("UPDATE Player_State SET CurrentSeason = 2027, Day = 46500", [])
+        .unwrap();
+    super::shift::repair_save_done(&later, &mut skipped, &mut done).unwrap();
+    assert!(!done.contains(&super::shift::CADILLAC_GAPS), "{done:?}");
 }
 
 const CUSTOM_TEAM_SQL: &str = "
