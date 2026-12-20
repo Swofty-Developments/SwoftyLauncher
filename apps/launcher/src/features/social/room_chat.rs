@@ -1356,6 +1356,7 @@ impl Shell {
             .id(SharedString::from(format!("dock-room-{}", m.id)))
             .group("dock-line")
             .w_full()
+            .min_w_0()
             .gap(px(2.))
             .when(mine, |d| d.items_end())
             .when(!mine && !follows, |d| {
@@ -1371,12 +1372,13 @@ impl Shell {
             })
             .child(
                 h_flex()
-                    .max_w(relative(0.85))
+                    .max_w(relative(0.9))
                     .gap(px(4.))
                     .items_center()
                     .when(mine, |d| d.flex_row_reverse())
                     .child(
                         div()
+                            .min_w_0()
                             .px(px(12.))
                             .py(px(8.))
                             .rounded(px(12.))

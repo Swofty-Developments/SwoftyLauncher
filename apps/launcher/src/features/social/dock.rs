@@ -137,7 +137,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.social.dock.list_max = window.viewport_size().height * 0.34;
+        self.social.dock.list_max = window.viewport_size().height * 0.24;
         if self.signed_in() {
             self.room_chat_prepare(window, cx);
         }
@@ -664,7 +664,7 @@ impl Shell {
         div()
             .id("dock-people")
             .flex_1()
-            .min_h(px(130.))
+            .min_h(px(90.))
             .overflow_y_scroll()
             .track_scroll(&self.social.ui.rail)
             .child(list)
