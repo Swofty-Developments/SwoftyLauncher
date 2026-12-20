@@ -184,6 +184,46 @@ pub fn season_seats(conn: &Connection) -> Result<usize> {
     Ok(freed)
 }
 
+fn patience(conn: &Connection) -> Result<usize> {
+    const T: &str = "Staff_ContractPatience";
+    if !exists(conn, "main", T)? || !exists(conn, "main", "Staff_GameData")? {
+        return Ok(0);
+    }
+    let cols = columns(conn, "main", T)?;
+    if !["StaffID", "TeamID"]
+        .iter()
+        .all(|want| cols.iter().any(|c| c.0 == *want))
+    {
+        return Ok(0);
+    }
+    let names: Vec<String> = cols.iter().map(|c| quote(&c.0)).collect();
+    let picked: Vec<String> = cols
+        .iter()
+        .map(|c| match c.0.as_str() {
+            "TeamID" => format!("{TEAM}"),
+            other => format!("p.{}", quote(other)),
+        })
+        .collect();
+    let before = one(
+        conn,
+        &format!("SELECT count(*) FROM main.{T} WHERE TeamID = {TEAM}"),
+    )?;
+    conn.execute_batch(&format!(
+        "INSERT OR IGNORE INTO main.{T} ({}) SELECT {} FROM main.{T} p \
+         WHERE p.TeamID = (SELECT MIN(k.TeamID) FROM main.{T} k WHERE k.StaffID = p.StaffID AND k.TeamID BETWEEN 1 AND 10) \
+         AND p.StaffID IN (SELECT StaffID FROM main.Staff_GameData) \
+         AND NOT EXISTS (SELECT 1 FROM main.{T} t WHERE t.StaffID = p.StaffID AND t.TeamID = {TEAM})",
+        names.join(", "),
+        picked.join(", ")
+    ))
+    .map_err(sql)?;
+    let after = one(
+        conn,
+        &format!("SELECT count(*) FROM main.{T} WHERE TeamID = {TEAM}"),
+    )?;
+    Ok((after - before) as usize)
+}
+
 pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<String>> {
     let mut notes = Vec::new();
     notes.push(format!(
@@ -235,6 +275,12 @@ pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<Str
     }
     conn.execute_batch("DROP TABLE IF EXISTS temp._cat_history; DROP TABLE IF EXISTS temp._cat_objective")
         .map_err(sql)?;
+    let added = patience(conn)?;
+    if added > 0 {
+        notes.push(format!(
+            "note: {added} staff member(s) the season adds had no contract patience row for your team; they were given one"
+        ));
+    }
     Ok(notes)
 }
 
@@ -777,5 +823,40 @@ mod tests {
         assert_eq!(season_seats(&c).unwrap(), 0);
         assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts"), 3);
         assert_eq!(q(&c, "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 2"), 12);
+    }
+
+    #[test]
+    fn a_staff_member_the_season_adds_gets_a_team_32_patience_row_copied_from_team_1() {
+        let c = career();
+        c.execute_batch(
+            "CREATE TABLE Staff_ContractPatience (StaffID INTEGER NOT NULL, TeamID INTEGER NOT NULL, Patience REAL NOT NULL, LastNegotiationDay INTEGER, PRIMARY KEY (StaffID, TeamID));
+             INSERT INTO Staff_ContractPatience VALUES (10, 1, 0.5, 100), (10, 32, 0.9, 101), (11, 1, 0.25, 200), (11, 2, 0.75, 201), (11, 32, 0.1, 202);",
+        )
+        .unwrap();
+        drivers(&c, &[500, 501]);
+        c.execute_batch(
+            "INSERT INTO Staff_ContractPatience VALUES (500, 1, 0.3, 50), (500, 2, 0.6, 51), (501, 3, 0.4, 60), (501, 2, 0.8, 61);",
+        )
+        .unwrap();
+        remember(&c).unwrap();
+        keep(&c, 2021, 364, 3).unwrap();
+        let team32 = |staff: i64| -> (f64, i64) {
+            c.query_row(
+                &format!("SELECT Patience, LastNegotiationDay FROM Staff_ContractPatience WHERE StaffID = {staff} AND TeamID = 32"),
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(team32(500), (0.3, 50));
+        assert_eq!(team32(501), (0.8, 61));
+        assert_eq!(team32(10), (0.9, 101));
+        assert_eq!(
+            q(
+                &c,
+                "SELECT count(*) FROM Staff_GameData WHERE StaffID NOT IN (SELECT StaffID FROM Staff_ContractPatience WHERE TeamID = 32) AND StaffID IN (SELECT StaffID FROM Staff_ContractPatience)"
+            ),
+            0
+        );
     }
 }
