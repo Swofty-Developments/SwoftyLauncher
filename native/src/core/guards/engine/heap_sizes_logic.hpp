@@ -13,6 +13,7 @@ constexpr uint64_t kMiB = 1048576;
 constexpr uint64_t kSmallRam = 12ull * 1024 * kMiB;
 // A 16 GiB machine may report less usable RAM after hardware reservations.
 constexpr uint64_t kRoomHeadroomRam = 15ull * 1024 * kMiB;
+constexpr uint64_t kCommitMargin = 2ull * 1024 * kMiB;
 
 constexpr size_t kConfigVirtual = 0x4;
 constexpr size_t kConfigExpand = 0x8;
@@ -66,6 +67,8 @@ struct Choice {
     uint64_t bytes = 0;
     Source source = Source::off;
     bool bad_env = false;
+    bool limited = false;
+    uint64_t wanted = 0;
     bool raised(const Spec &s) const { return source != Source::off && bytes > s.stock; }
 };
 
@@ -128,6 +131,27 @@ inline Choice choose(const Spec &s, const char *env, uint64_t physical_bytes, bo
     return c;
 }
 
+inline Choice limit(const Spec &s, Choice c, uint64_t commit_free, uint64_t &taken)
+{
+    if (commit_free == 0 || c.source == Source::env || !c.raised(s))
+        return c;
+    auto fits = [&](uint64_t bytes) { return commit_free >= taken + kCommitMargin + (bytes - s.stock); };
+    if (!fits(c.bytes)) {
+        c.limited = true;
+        c.wanted = c.bytes;
+        uint64_t step = round_up(s.small_mb * kMiB, s.page);
+        if (step > s.stock && step < c.wanted && fits(step)) {
+            c.bytes = step;
+        } else {
+            c.bytes = s.stock;
+            c.source = Source::off;
+        }
+    }
+    if (c.bytes > s.stock)
+        taken += c.bytes - s.stock;
+    return c;
+}
+
 inline std::string source_text(const Spec &s, Source src)
 {
     switch (src) {
@@ -178,6 +202,19 @@ inline std::string kept_line(const Spec &s, const char *env)
     char b[400];
     std::snprintf(b, sizeof b, "%s%s kept at the game's %llu MiB (%s=%s)", s.tag, s.label, (unsigned long long)(s.stock / kMiB),
                   s.env, env ? env : "");
+    return b;
+}
+
+inline std::string headroom_line(const Spec &s, const Choice &ch, uint64_t commit_free)
+{
+    char b[400];
+    if (ch.bytes > s.stock)
+        std::snprintf(b, sizeof b, "[heap] %s lowered to %llu MiB (wanted %llu MiB): only %llu MiB commit free", s.name,
+                      (unsigned long long)(ch.bytes / kMiB), (unsigned long long)(ch.wanted / kMiB),
+                      (unsigned long long)(commit_free / kMiB));
+    else
+        std::snprintf(b, sizeof b, "[heap] %s kept at stock %llu MiB: only %llu MiB commit free", s.name,
+                      (unsigned long long)(s.stock / kMiB), (unsigned long long)(commit_free / kMiB));
     return b;
 }
 

@@ -219,6 +219,41 @@ int main()
               "[heap] GAME_DEFAULT heap not raised: site_X does not resolve on this build");
     }
     {
+        uint64_t taken = 0;
+        hs::Choice c = hs::limit(save, hs::choose(save, nullptr, 16 * GiB), 443 * M, taken);
+        CHECK(c.limited && !c.raised(save) && c.bytes == save.stock && c.wanted == 512 * M && taken == 0);
+        CHECK(hs::headroom_line(save, c, 443 * M) == "[heap] SAVE_TEMP_ALLOC kept at stock 75 MiB: only 443 MiB commit free");
+        taken = 0;
+        c = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 2400 * M, taken);
+        CHECK(c.limited && c.bytes == 320 * M && c.wanted == 512 * M && c.raised(save) && taken == 320 * M - save.stock);
+        CHECK(hs::headroom_line(save, c, 2400 * M) ==
+              "[heap] SAVE_TEMP_ALLOC lowered to 320 MiB (wanted 512 MiB): only 2400 MiB commit free");
+        taken = 0;
+        c = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 2 * GiB + 437 * M, taken);
+        CHECK(!c.limited && c.bytes == 512 * M && taken == 512 * M - save.stock);
+        taken = 0;
+        c = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 2 * GiB + 437 * M - 1, taken);
+        CHECK(c.limited && c.bytes == 320 * M);
+        taken = 0;
+        c = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 0, taken);
+        CHECK(!c.limited && c.bytes == 512 * M);
+        taken = 0;
+        c = hs::limit(save, hs::choose(save, "700", 32 * GiB), 443 * M, taken);
+        CHECK(!c.limited && c.bytes == 700 * M && c.source == hs::Source::env);
+        c = hs::limit(save, hs::choose(save, "off", 32 * GiB), 443 * M, taken);
+        CHECK(!c.limited && c.bytes == save.stock);
+        taken = 0;
+        c = hs::limit(game, hs::choose(game, nullptr, 32 * GiB), 2 * GiB + 600 * M, taken);
+        CHECK(c.limited && c.bytes == game.stock && !c.raised(game));
+        CHECK(hs::headroom_line(game, c, 2648 * M) == "[heap] GAME_DEFAULT kept at stock 390 MiB: only 2648 MiB commit free");
+        taken = 0;
+        hs::Choice a = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 2 * GiB + 450 * M, taken);
+        hs::Choice b = hs::limit(game, hs::choose(game, nullptr, 32 * GiB), 2 * GiB + 450 * M, taken);
+        CHECK(a.bytes == 512 * M && b.limited && b.bytes == game.stock);
+        c = hs::limit(save, hs::choose(save, nullptr, 8 * GiB), 3 * GiB, taken = 0);
+        CHECK(!c.limited && c.bytes == 320 * M);
+    }
+    {
         uint8_t frame[0x100];
         std::memset(frame, 0xcc, sizeof frame);
         const char *name = "AUDIO_BUNDLE";

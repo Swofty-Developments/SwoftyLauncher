@@ -64,22 +64,29 @@ private:
     {
         MEMORYSTATUSEX mem = {};
         mem.dwLength = sizeof mem;
-        uint64_t physical = GlobalMemoryStatusEx(&mem) ? mem.ullTotalPhys : 0;
+        bool have_mem = GlobalMemoryStatusEx(&mem);
+        uint64_t physical = have_mem ? mem.ullTotalPhys : 0;
+        uint64_t commit_free = have_mem ? mem.ullAvailPageFile : 0;
+        uint64_t taken = 0;
         bool early = runtime::load_stage() == "early";
         bool room = early && swofty_core::apply::moments::room_boot();
         bool plain = false, internal = false;
         bool resolved[2] = {};
         bool checked[2] = {};
-        for (size_t i = 0; i < hs::kHeapCount; i++) {
+        constexpr size_t order[hs::kHeapCount] = {1, 0, 2, 3, 4};
+        for (size_t i : order) {
             const hs::Spec &s = hs::kHeaps[i];
             char v[16] = {};
             DWORD n = GetEnvironmentVariableA(s.env, v, sizeof v);
             const char *env = n && n < sizeof v ? v : nullptr;
-            choices[i] = hs::choose(s, env, physical, room);
+            choices[i] = hs::limit(s, hs::choose(s, env, physical, room), commit_free, taken);
             if (n >= sizeof v || choices[i].bad_env)
                 swofty::log("%s", hs::bad_env_line(s).c_str());
+            if (choices[i].limited)
+                swofty::log("%s", hs::headroom_line(s, choices[i], commit_free).c_str());
             if (!choices[i].raised(s)) {
-                swofty::log("%s", hs::kept_line(s, env).c_str());
+                if (!choices[i].limited)
+                    swofty::log("%s", hs::kept_line(s, env).c_str());
                 continue;
             }
             if (!early) {
