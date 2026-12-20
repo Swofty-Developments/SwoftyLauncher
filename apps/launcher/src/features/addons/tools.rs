@@ -294,7 +294,6 @@ impl Shell {
         let entries = self.tool_entries(p);
         let width = self.layout.content_width - 2. * GUTTER;
         let cols = (((width + 14.) / (350. + 14.)).floor() as usize).clamp(1, 3);
-        let bar = self.library_bar_preview(p, cx);
         let mut page = v_flex()
             .id("library-tools-page")
             .size_full()
@@ -333,11 +332,7 @@ impl Shell {
                     .children(grid(cards, cols)),
             );
         }
-        v_flex()
-            .size_full()
-            .children(bar)
-            .child(page.flex_1().min_h_0())
-            .into_any_element()
+        page.into_any_element()
     }
 
     fn find_more(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {

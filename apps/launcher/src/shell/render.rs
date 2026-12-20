@@ -68,11 +68,7 @@ impl Render for Shell {
             crate::ui::scale::current(),
         );
         self.layout.window_width = layout_width;
-        let side = self.profiles_sidebar(p, cx);
-        let gutter = side.as_ref().map(|_| self.profiles_gutter(cx));
-        if side.is_some() {
-            self.layout.content_width = (self.layout.content_width - self.profiles_width()).max(320.);
-        }
+        self.layout.content_width = (self.layout.content_width - self.dock_width()).max(320.);
         self.sync_sliders(window, cx);
         self.sync_blocks(window, cx);
         self.db_pending_tab(window, cx);
@@ -205,16 +201,14 @@ impl Render for Shell {
                                                 .h(px(220.))
                                                 .bg(crate::ui::kit::section_wash(tint, p)),
                                         )
-                                        .children(gutter)
-                                        .child(v_flex().flex_1().h_full().min_w_0().child(content))
-                                        .children(side),
+                                        .child(v_flex().flex_1().h_full().min_w_0().child(content)),
                                 ),
                             cx.reduce_motion(),
                         ),
                     )
                     .children(dock),
             )
-            .children(self.download_notch(p, layout_width, has_sub, window, cx))
+            .children(self.download_notch(p, has_sub, window, cx))
             .children(self.popover_layer(p, window, cx))
             .children(self.popup_layer(p, cx))
             .children(self.update_bar(p))

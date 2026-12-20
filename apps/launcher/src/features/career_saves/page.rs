@@ -75,7 +75,6 @@ impl Shell {
                 .size_full()
                 .child(self.saves_head(tr("Saves").to_owned(), String::new(), div(), p))
                 .children(banner)
-                .child(self.notch_anchor(cx))
                 .child(empty)
                 .into_any_element();
         };
@@ -103,7 +102,6 @@ impl Shell {
             .children(empty)
             .children(missing)
             .children(warning)
-            .child(self.notch_anchor(cx))
             .child(
                 div()
                     .flex_1()

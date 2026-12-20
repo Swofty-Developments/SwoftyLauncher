@@ -194,14 +194,12 @@ impl Shell {
                 page: Page::News,
                 cursor: None,
                 popover: None,
-                profiles_open: false,
                 open_addon: None,
                 highlight: None,
                 transition: 0,
                 profile_from: Page::News,
                 profile_outside: false,
                 notice_tab: Default::default(),
-                notch: Default::default(),
             },
         };
         crate::features::sections::AddonViews::refresh(&mut shell, cx);

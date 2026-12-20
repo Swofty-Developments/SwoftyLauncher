@@ -24,7 +24,6 @@ mod play_dialogs;
 mod prefs;
 mod probe;
 mod profile_edit;
-pub(crate) mod profile_panel;
 mod prompt;
 mod reload;
 mod render;

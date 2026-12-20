@@ -227,10 +227,8 @@ impl Shell {
         });
         let toolbar = self.toolbar(&query, p, cx);
         let footer = self.list_footer(split && !panel_on, p, cx);
-        let bar = self.library_bar_preview(p, cx);
         v_flex()
             .size_full()
-            .children(bar)
             .children(saves)
             .children(notes)
             .children(pending)
@@ -255,7 +253,6 @@ impl Shell {
                             .bg(p.surface)
                             .overflow_hidden()
                             .child(toolbar)
-                            .child(self.notch_anchor(cx))
                             .child(div().flex_1().min_h_0().flex().child(list))
                             .child(footer),
                     )

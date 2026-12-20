@@ -561,17 +561,13 @@ impl Shell {
             .rev()
             .map(|t| self.toast_card(t, now, p, cx))
             .collect();
-        let beside_chat = if self.room_chat_beside() {
-            crate::features::social::room_chat::WIDTH
-        } else {
-            0.
-        };
+        let beside_dock = self.dock_width();
         let toast_stack = (!toast_cards.is_empty()).then(|| {
             v_flex()
                 .id("toasts")
                 .absolute()
                 .bottom(px(16.))
-                .right(px(16. + beside_chat))
+                .right(px(16. + beside_dock))
                 .w(px(360.))
                 .gap(px(6.))
                 .children(toast_cards)
@@ -580,15 +576,8 @@ impl Shell {
             v_flex()
                 .id("popups")
                 .absolute()
-                .top(
-                    px(BAR_HEIGHT + 6.)
-                        + fixed(if self.dock.notch_beside {
-                            crate::shell::download_dock::NOTCH_HEIGHT + 6.
-                        } else {
-                            0.
-                        }),
-                )
-                .right(px(8.))
+                .top(px(BAR_HEIGHT + 6.))
+                .right(px(16. + beside_dock))
                 .w(px(360.))
                 .gap(px(6.))
                 .children(popups.iter().map(|e| {
