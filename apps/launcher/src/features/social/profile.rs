@@ -25,6 +25,7 @@ use crate::features::online::{Driver, TtLaps};
 use crate::shell::notices::Notification;
 use crate::shell::{Page, Shell};
 use crate::ui::kit::{Btn, DisplayText};
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
@@ -955,14 +956,26 @@ impl Shell {
                 .profile_levels(profile, &theirs, self.layout.content_width, false, p, cx)
                 .into_any_element(),
         };
+        let who = profile.user.id.clone();
         v_flex()
             .child(banner)
-            .child(head)
-            .children((tabs.len() > 1).then(|| self.profile_tab_bar(&tabs, tab, p, cx)))
+            .child(head.enter_nth(SharedString::from(format!("profile-head-{who}")), 1, Enter::RISE))
+            .children((tabs.len() > 1).then(|| {
+                div().child(self.profile_tab_bar(&tabs, tab, p, cx)).enter_nth(
+                    SharedString::from(format!("profile-tabs-{who}")),
+                    2,
+                    Enter::RISE,
+                )
+            }))
             .child(
                 div()
                     .mt(px(if tabs.len() > 1 { 20. } else { 24. }))
-                    .child(content),
+                    .child(content)
+                    .enter_nth(
+                        SharedString::from(format!("profile-content-{who}-{}", tab.label())),
+                        3,
+                        Enter::RISE,
+                    ),
             )
             .into_any_element()
     }

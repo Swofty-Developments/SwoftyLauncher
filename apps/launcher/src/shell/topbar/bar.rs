@@ -293,7 +293,7 @@ impl Shell {
                     })),
             )
             .when(count > 0, |d| {
-                d.child(
+                d.child(crate::ui::motion::fade_in(
                     div()
                         .absolute()
                         .top(px(-3.))
@@ -312,7 +312,8 @@ impl Shell {
                         .text_size(px(10.))
                         .font_weight(FontWeight::BOLD)
                         .child(badge_text(count)),
-                )
+                    SharedString::from(format!("notice-badge-{count}")),
+                ))
             })
             .child(self.tours.target(super::ANCHOR_NOTICES))
     }

@@ -15,7 +15,7 @@ use super::session::{now_ms, now_secs};
 use super::state::{Conversation, Load};
 use crate::shell::{Page, Shell};
 use crate::ui::kit::{Btn, DisplayText, Look, count_badge, find, surface, tab};
-use crate::ui::motion::{self, Motion};
+use crate::ui::motion::{self, Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use crate::ui::{Segmented, tokens::radius};
@@ -505,7 +505,11 @@ impl Shell {
         match lobby {
             None => {
                 let page = if coop { Page::Coop } else { Page::Multiplayer };
-                cells.push(slot("me", my_face(), tr("You").to_owned()).into_any_element());
+                cells.push(
+                    div()
+                        .child(slot("me", my_face(), tr("You").to_owned()))
+                        .enter_nth("dock-slot-pop-me", 0, Enter::RISE),
+                );
                 for i in 0..3 {
                     cells.push(
                         plus(
@@ -541,10 +545,18 @@ impl Shell {
                     } else {
                         m.name.clone()
                     };
+                    let at = cells.len();
                     cells.push(
-                        slot(&format!("m-{}", m.id), face, name)
-                            .when(!m.connected && !m.me, |d| d.opacity(0.5))
-                            .into_any_element(),
+                        div()
+                            .child(
+                                slot(&format!("m-{}", m.id), face, name)
+                                    .when(!m.connected && !m.me, |d| d.opacity(0.5)),
+                            )
+                            .enter_nth(
+                                SharedString::from(format!("dock-slot-pop-{}", m.id)),
+                                at,
+                                Enter::RISE,
+                            ),
                     );
                 }
                 if n > show {
@@ -637,21 +649,52 @@ impl Shell {
                 .child(text)
         };
         let requests = incoming.len() + outgoing.len();
+        let row = |key: &str, at: usize, el: AnyElement| {
+            div().child(el).enter_nth(
+                SharedString::from(format!("dock-row-enter-{key}")),
+                at,
+                Enter::RISE,
+            )
+        };
         let list = v_flex()
             .px(px(12.))
             .pb(px(12.))
             .when(requests > 0, |l| {
                 l.child(head(trf!("Requests, {count}", count = requests)))
-                    .children(incoming.iter().map(|r| self.dock_request(r, true, now, p, cx)))
-                    .children(outgoing.iter().map(|r| self.dock_request(r, false, now, p, cx)))
+                    .children(incoming.iter().enumerate().map(|(i, r)| {
+                        row(
+                            &r.id,
+                            i,
+                            self.dock_request(r, true, now, p, cx).into_any_element(),
+                        )
+                    }))
+                    .children(outgoing.iter().enumerate().map(|(i, r)| {
+                        row(
+                            &r.id,
+                            incoming.len() + i,
+                            self.dock_request(r, false, now, p, cx).into_any_element(),
+                        )
+                    }))
             })
             .when(!online.is_empty(), |l| {
                 l.child(head(trf!("Online, {count}", count = online.len())))
-                    .children(online.iter().map(|f| self.dock_friend(f, false, now, p, cx)))
+                    .children(online.iter().enumerate().map(|(i, f)| {
+                        row(
+                            &f.user.id,
+                            requests + i,
+                            self.dock_friend(f, false, now, p, cx).into_any_element(),
+                        )
+                    }))
             })
             .when(!offline.is_empty(), |l| {
                 l.child(head(trf!("Offline, {count}", count = offline.len())))
-                    .children(offline.iter().map(|f| self.dock_friend(f, true, now, p, cx)))
+                    .children(offline.iter().enumerate().map(|(i, f)| {
+                        row(
+                            &f.user.id,
+                            requests + online.len() + i,
+                            self.dock_friend(f, true, now, p, cx).into_any_element(),
+                        )
+                    }))
             })
             .when(nobody, |l| {
                 l.child(
@@ -853,7 +896,12 @@ impl Shell {
                 p,
             )))
             .child(name_lines(&display_name(&f.user), &line, in_game, p).when(dim, |d| d.opacity(0.85)))
-            .when(unread > 0, |d| d.child(count_badge(unread, p)))
+            .when(unread > 0, |d| {
+                d.child(div().child(count_badge(unread, p)).enter(
+                    SharedString::from(format!("dock-unread-{id}-{unread}")),
+                    Enter::Rise(5.),
+                ))
+            })
             .children(button)
     }
 
@@ -922,7 +970,7 @@ impl Shell {
                 )
         });
         let body = match tab_now {
-            ChatTab::Room => self.dock_room_chat(p, cx),
+            ChatTab::Room => self.dock_room_chat(p, cx).into_any_element(),
             ChatTab::Dm => self.dock_conversation(friend?, p, window, cx),
         };
         Some(
@@ -1024,7 +1072,7 @@ impl Shell {
         p: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> AnyElement {
         let _ = window;
         let now = now_secs();
         let id = friend.user.id.clone();
@@ -1095,6 +1143,10 @@ impl Shell {
             .child(head)
             .child(self.dock_messages(&user.id, &conversation, &me, p, cx))
             .child(self.dock_composer(&user.id, p, cx))
+            .enter(
+                SharedString::from(format!("dock-conversation-{id}")),
+                Enter::FromRight(18.),
+            )
     }
 
     fn dock_messages(
@@ -1138,7 +1190,16 @@ impl Shell {
                             cx,
                         ),
                     };
-                    rows.push(bubble(mine, 1.0, body, p).into_any_element());
+                    let latest = i + 1 == lines.len();
+                    let bubble = bubble(mine, 1.0, body, p);
+                    rows.push(if latest && !mine {
+                        bubble.enter(
+                            SharedString::from(format!("dock-message-{}", message.id)),
+                            Enter::Rise(8.),
+                        )
+                    } else {
+                        bubble.into_any_element()
+                    });
                     if mine && seen.as_deref() == Some(message.id.as_str()) && c.pending.is_empty() {
                         rows.push(
                             div()
@@ -1193,7 +1254,10 @@ impl Shell {
                                 .child(div().text_color(p.text_placeholder).truncate().child(why)),
                         )
                     })
-                    .into_any_element(),
+                    .enter(
+                        SharedString::from(format!("dock-pending-enter-{nonce}")),
+                        Enter::Rise(8.),
+                    ),
             );
         }
         let id = friend.to_owned();
