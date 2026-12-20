@@ -146,7 +146,7 @@ pub fn remember(conn: &Connection) -> Result<()> {
 
 const SEAT_COLUMNS: &str = "StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause";
 
-pub fn season_seats(conn: &Connection) -> Result<usize> {
+pub fn season_seats(conn: &Connection, year: i64) -> Result<usize> {
     if !exists(conn, "s", "Staff_Contracts")? || !exists(conn, "main", "Staff_Contracts")? {
         return Ok(0);
     }
@@ -180,7 +180,20 @@ pub fn season_seats(conn: &Connection) -> Result<usize> {
         {
             freed += 1;
         }
+        if one(
+            conn,
+            &format!("SELECT count(*) FROM main.Staff_Contracts WHERE StaffID = {id}"),
+        )? == 0
+            && exists(conn, "main", "Races_DriverStandings")?
+        {
+            conn.execute(
+                "DELETE FROM main.Races_DriverStandings WHERE SeasonID = ?1 AND RaceFormula = 1 AND DriverID = ?2",
+                [year, id],
+            )
+            .map_err(sql)?;
+        }
     }
+    renumber_standings(conn, year)?;
     Ok(freed)
 }
 
@@ -222,6 +235,22 @@ fn patience(conn: &Connection) -> Result<usize> {
         &format!("SELECT count(*) FROM main.{T} WHERE TeamID = {TEAM}"),
     )?;
     Ok((after - before) as usize)
+}
+
+fn renumber_standings(conn: &Connection, year: i64) -> Result<()> {
+    if !exists(conn, "main", "Races_DriverStandings")? {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE main.Races_DriverStandings SET Position = n.pos FROM (\
+           SELECT DriverID, ROW_NUMBER() OVER (ORDER BY Position, DriverID) AS pos FROM main.Races_DriverStandings \
+           WHERE SeasonID = ?1 AND RaceFormula = 1 AND Position > 0) n \
+         WHERE Races_DriverStandings.SeasonID = ?1 AND Races_DriverStandings.RaceFormula = 1 \
+           AND Races_DriverStandings.Position > 0 AND Races_DriverStandings.DriverID = n.DriverID",
+        [year],
+    )
+    .map_err(sql)?;
+    Ok(())
 }
 
 pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<String>> {
@@ -780,7 +809,7 @@ mod tests {
         seat(&c, 87, 9, 1);
         seat(&c, 2000, 8, 2);
         seat(&c, 17, 9, 2);
-        let freed = season_seats(&c).unwrap();
+        let freed = season_seats(&c, 2021).unwrap();
         assert_eq!(freed, 2);
         for (staff, team, pos) in [(264, 8, 1), (2000, 8, 2), (2018, 9, 1), (17, 9, 2)] {
             assert_eq!(
@@ -820,7 +849,7 @@ mod tests {
         seat(&c, 10, 1, 1);
         seat(&c, 11, 1, 2);
         seat(&c, 12, 2, 1);
-        assert_eq!(season_seats(&c).unwrap(), 0);
+        assert_eq!(season_seats(&c, 2021).unwrap(), 0);
         assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts"), 3);
         assert_eq!(q(&c, "SELECT StaffID FROM Staff_Contracts WHERE TeamID = 2"), 12);
     }
@@ -858,5 +887,92 @@ mod tests {
             ),
             0
         );
+    }
+
+    fn standings_of(c: &Connection, season: i64) -> Vec<(i64, i64)> {
+        c.prepare("SELECT DriverID, Position FROM Races_DriverStandings WHERE SeasonID = ?1 AND RaceFormula = 1 ORDER BY Position")
+            .unwrap()
+            .query_map([season], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    }
+
+    fn standing_world() -> Connection {
+        let c = career();
+        lineup(&c);
+        drivers(&c, &[87, 120]);
+        c.execute_batch(
+            "INSERT INTO s.Staff_GameData (StaffID) VALUES (264), (17), (2018), (2000);
+             INSERT INTO s.Staff_Contracts (StaffID, TeamID, PosInTeam) VALUES (264, 8, 1), (2018, 9, 1), (17, 9, 2), (2000, 8, 2);",
+        )
+        .unwrap();
+        drivers(&c, &[264, 17, 2018, 2000]);
+        seat(&c, 120, 8, 1);
+        seat(&c, 87, 9, 1);
+        seat(&c, 2000, 8, 2);
+        seat(&c, 17, 9, 2);
+        c.execute_batch(
+            "INSERT INTO Races_DriverStandings (SeasonID, DriverID, Points, Position) VALUES
+               (2021, 264, 0, 1), (2021, 120, 0, 2), (2021, 2018, 0, 3), (2021, 87, 0, 4), (2021, 2000, 0, 5), (2021, 17, 0, 6),
+               (2020, 264, 9, 1), (2020, 120, 4, 2), (2020, 87, 1, 3);
+             INSERT INTO Races_DriverStandings (SeasonID, DriverID, Points, Position, RaceFormula) VALUES (2021, 120, 0, 0, 2);",
+        )
+        .unwrap();
+        c
+    }
+
+    #[test]
+    fn unseated_refill_drivers_lose_their_current_season_standings_and_positions_stay_contiguous() {
+        let c = standing_world();
+        season_seats(&c, 2021).unwrap();
+        assert_eq!(
+            standings_of(&c, 2021),
+            vec![(264, 1), (2018, 2), (2000, 3), (17, 4)]
+        );
+        assert_eq!(
+            q(
+                &c,
+                "SELECT count(*) FROM Races_DriverStandings WHERE DriverID IN (87, 120) AND SeasonID = 2021 AND RaceFormula = 1"
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn earlier_seasons_and_other_formulas_keep_their_standings() {
+        let c = standing_world();
+        season_seats(&c, 2021).unwrap();
+        assert_eq!(standings_of(&c, 2020), vec![(264, 1), (120, 2), (87, 3)]);
+        assert_eq!(
+            q(
+                &c,
+                "SELECT count(*) FROM Races_DriverStandings WHERE SeasonID = 2021 AND RaceFormula = 2"
+            ),
+            1
+        );
+    }
+
+    #[test]
+    fn a_driver_who_still_holds_a_contract_keeps_his_standings_row() {
+        let c = standing_world();
+        c.execute_batch(
+            "INSERT INTO Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam) VALUES (120, 1, 1, 1)",
+        )
+        .unwrap();
+        season_seats(&c, 2021).unwrap();
+        assert_eq!(
+            standings_of(&c, 2021),
+            vec![(264, 1), (120, 2), (2018, 3), (2000, 4), (17, 5)]
+        );
+    }
+
+    #[test]
+    fn a_second_run_changes_nothing() {
+        let c = standing_world();
+        season_seats(&c, 2021).unwrap();
+        let first = standings_of(&c, 2021);
+        assert_eq!(season_seats(&c, 2021).unwrap(), 0);
+        assert_eq!(standings_of(&c, 2021), first);
     }
 }

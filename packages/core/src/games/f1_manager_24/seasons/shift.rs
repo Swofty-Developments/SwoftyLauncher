@@ -454,7 +454,7 @@ fn body(
     standings(conn, base, year, custom)?;
     let kept = match custom {
         true => {
-            let freed = custom_team::season_seats(conn)?;
+            let freed = custom_team::season_seats(conn, year)?;
             let mut notes = custom_team::keep(conn, year, delta, yd)?;
             if freed > 0 {
                 notes.push(format!(
