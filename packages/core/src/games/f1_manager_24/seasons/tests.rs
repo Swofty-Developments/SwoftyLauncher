@@ -3294,7 +3294,7 @@ fn cadillac_db(seats: [(i64, i64); 2], player_team: i64) -> Connection {
          CREATE TABLE Parts_TeamHistory (SeasonID INTEGER, TeamID INTEGER, EngineManufacturer INTEGER, PRIMARY KEY (SeasonID, TeamID));
          CREATE TABLE Buildings_HQ (BuildingID INTEGER, BuildingType INTEGER, TeamID INTEGER, DegradationValue REAL, BuildingState INTEGER, WorkDone INTEGER, PRIMARY KEY (BuildingType, TeamID));
          CREATE TABLE Custom_Engine_Allocations (teamId INTEGER, engineId INTEGER);
-         INSERT INTO Races_TeamStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1);
+         INSERT INTO Races_TeamStandings VALUES (2026, 2, 0, 1, 0, 0, 1), (2026, 7, 0, 2, 0, 0, 1), (2026, 32, 0, 3, 0, 0, 1);
          INSERT INTO Races_TeamPerformance VALUES (2026, 7, 1, 1.0, 1.0, 1.0, 1.0);
          INSERT INTO Races_DriverStandings VALUES (2026, 5, 0, 1, 0, 0, 1);",
     )
@@ -3376,6 +3376,34 @@ fn a_career_started_with_ricciardo_in_a_cadillac_seat_gets_bottas_and_perez_back
     );
     assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
     assert_eq!(cadillac_seats(&c), vec![(8, 1), (17, 2)]);
+}
+
+#[test]
+fn a_fresh_2026_career_before_its_first_day_gets_cadillac_into_the_standings() {
+    let c = cadillac_db([(13, 32), (99, 2)], 2);
+    c.execute("DELETE FROM Races_TeamStandings WHERE TeamID = 32", [])
+        .unwrap();
+    c.execute("DELETE FROM Staff_Contracts WHERE StaffID = 13", [])
+        .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 1);
+    assert_eq!(cadillac_seats(&c), vec![(8, 1), (17, 2)]);
+    assert_eq!(
+        q(&c, "SELECT Position FROM Races_TeamStandings WHERE TeamID = 32"),
+        3
+    );
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
+}
+
+#[test]
+fn the_cadillac_standings_repair_waits_for_a_preseason_save() {
+    let raced = cadillac_db([(8, 32), (17, 32)], 2);
+    raced
+        .execute("DELETE FROM Races_TeamStandings WHERE TeamID = 32", [])
+        .unwrap();
+    raced
+        .execute("UPDATE Races_TeamStandings SET Points = 12 WHERE TeamID = 7", [])
+        .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&raced).unwrap(), 0);
 }
 
 #[test]

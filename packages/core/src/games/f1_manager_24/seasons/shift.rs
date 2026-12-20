@@ -1486,6 +1486,7 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
         "Player",
         "Player_State",
         "Races_DriverStandings",
+        "Races_TeamStandings",
         MARKER,
     ] {
         if !exists(conn, "main", t)? {
@@ -1504,9 +1505,15 @@ pub fn repair_cadillac(conn: &Connection) -> Result<usize> {
     }
     let wrong = one(
         conn,
-        "SELECT (SELECT count(*) FROM main.Staff_Contracts WHERE TeamID = 32 AND ContractType = 0 AND PosInTeam IN (1, 2) \
+        "SELECT (((SELECT count(*) FROM main.Staff_Contracts WHERE TeamID = 32 AND ContractType = 0 AND PosInTeam IN (1, 2) \
          AND StaffID NOT IN (8, 17) AND StaffID IN (SELECT StaffID FROM main.Staff_DriverData)) > 0 \
-         AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts WHERE StaffID = 17 AND ContractType = 0) \
+         AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts WHERE StaffID = 17 AND ContractType = 0)) \
+         OR (NOT EXISTS (SELECT 1 FROM main.Races_TeamStandings WHERE TeamID = 32 AND RaceFormula = 1 \
+              AND SeasonID = (SELECT CurrentSeason FROM main.Player_State)) \
+            AND (SELECT COALESCE(SUM(Points), 0) FROM main.Races_TeamStandings WHERE RaceFormula = 1 \
+              AND SeasonID = (SELECT CurrentSeason FROM main.Player_State)) = 0 \
+            AND EXISTS (SELECT 1 FROM main.Staff_DriverData WHERE StaffID = 8) \
+            AND EXISTS (SELECT 1 FROM main.Staff_DriverData WHERE StaffID = 17))) \
          AND EXISTS (SELECT 1 FROM main.Teams WHERE TeamID = 32) \
          AND NOT EXISTS (SELECT 1 FROM main.Player WHERE TeamID = 32)",
     )?;
