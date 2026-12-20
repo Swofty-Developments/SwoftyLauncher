@@ -17,6 +17,7 @@ use super::invite::{InviteTo, game_invite_sent, invite_for};
 use super::session::now_ms;
 use super::state::{Conversation, Pending};
 use crate::shell::Shell;
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
 
@@ -51,7 +52,10 @@ impl Shell {
             .child(self.conversation_header(&friend.user, p, cx))
             .child(self.message_list(&friend.user, &conversation, &me, p, cx))
             .child(self.composer(&friend.user, p, cx))
-            .into_any_element()
+            .enter(
+                SharedString::from(format!("conversation-{id}")),
+                Enter::FromRight(18.),
+            )
     }
 
     fn conversation_header(
