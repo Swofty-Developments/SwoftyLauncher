@@ -24,7 +24,7 @@ use crate::ui::label;
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
-const FIELD_H: f32 = 48.;
+const FIELD_H: f32 = 54.;
 const RADIUS: f32 = 12.;
 const ROW_H: f32 = 34.;
 const MENU_GAP: f32 = 6.;
@@ -309,7 +309,7 @@ impl<T: 'static> TokenField<T> {
             .id(SharedString::from(format!("{}-field", self.id)))
             .h(px(FIELD_H))
             .w_full()
-            .pl(px(16.))
+            .pl(px(18.))
             .pr(px(10.))
             .gap(px(10.))
             .rounded(px(RADIUS))
@@ -335,7 +335,7 @@ impl<T: 'static> TokenField<T> {
                 let input = input.clone();
                 move |_, window, cx| input.update(cx, |s, cx| s.focus(window, cx))
             })
-            .child(Icon::new(IconName::Search).size(px(18.)).text_color(if focused {
+            .child(Icon::new(IconName::Search).size(px(20.)).text_color(if focused {
                 p.accent
             } else {
                 p.text_placeholder
@@ -346,7 +346,7 @@ impl<T: 'static> TokenField<T> {
                     .flex_1()
                     .min_w(px(80.))
                     .relative()
-                    .child(Input::new(&input).appearance(false).px(px(0.)).text_size(px(15.)))
+                    .child(Input::new(&input).appearance(false).px(px(0.)).text_size(px(16.)))
                     .when(empty, |d| {
                         d.child(
                             div()
@@ -354,7 +354,7 @@ impl<T: 'static> TokenField<T> {
                                 .inset_0()
                                 .flex()
                                 .items_center()
-                                .text_size(px(15.))
+                                .text_size(px(16.))
                                 .text_color(p.text_placeholder)
                                 .truncate()
                                 .child(search.placeholder),

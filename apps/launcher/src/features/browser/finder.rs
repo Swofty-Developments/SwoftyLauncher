@@ -793,7 +793,7 @@ impl Shell {
                 .absolute()
                 .top_0()
                 .right(px(92.))
-                .h(px(48.))
+                .h(px(54.))
                 .gap(px(8.))
                 .items_center()
                 .child(
