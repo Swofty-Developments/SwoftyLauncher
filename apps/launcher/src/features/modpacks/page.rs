@@ -11,8 +11,8 @@ use swofty_core::profile::folders::Key;
 use swofty_core::updates::release::current_version;
 use swofty_i18n::{tr, trf, trn};
 
-use crate::features::browser::progress_bar;
 use crate::shell::{Page, Shell};
+use crate::ui::ProgressBar;
 use crate::ui::badge;
 use crate::ui::format;
 use crate::ui::kit::{Btn, DisplayText, muted};
@@ -128,11 +128,9 @@ impl Shell {
         }
         let button = self.modpack_button(m, &standing, pending, p, cx).full_width();
         let progress = (pending > 0).then(|| {
-            progress_bar(
-                format!("modpack-progress-{}", m.id),
-                have as f32 / total.max(1) as f32,
-                p,
-            )
+            ProgressBar::new(have as f32 / total.max(1) as f32)
+                .height(3.)
+                .animated(SharedString::from(format!("modpack-progress-{}", m.id)))
         });
         v_flex()
             .id(SharedString::from(format!("modpack-{}", m.id)))

@@ -13,10 +13,9 @@ use super::*;
 use crate::shell::Shell;
 use crate::ui::format;
 use crate::ui::kit::{DisplayText, surface};
-use crate::ui::motion::{self, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
-use crate::ui::{badge, tag};
+use crate::ui::{ProgressBar, badge, tag};
 
 const STEAM_LOGO: &[u8] = include_bytes!("../../../assets/steam.svg");
 const EA_LOGO: &[u8] = include_bytes!("../../../assets/ea.svg");
@@ -161,23 +160,6 @@ fn coop_badge(id: String, only: bool, p: Palette) -> Stateful<Div> {
         .child(Icon::new(IconName::Users).size(px(11.)))
         .child(tr("Co-op"))
         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
-}
-
-pub(crate) fn progress_bar(id: impl Into<ElementId>, fraction: f32, p: Palette) -> AnyElement {
-    div()
-        .w_full()
-        .h(px(3.))
-        .rounded_full()
-        .bg(p.border)
-        .overflow_hidden()
-        .child(div().h_full().rounded_full().bg(p.accent).spring_to(
-            id,
-            fraction.clamp(0., 1.),
-            None,
-            motion::gentle(),
-            |el, v| el.w(relative(v.clamp(0., 1.))),
-        ))
-        .into_any_element()
 }
 
 impl Shell {
@@ -461,11 +443,11 @@ impl Shell {
                     ),
             )
             .when_some(progress, |d, pr| {
-                d.child(progress_bar(
-                    format!("browser-card-progress-{}", a.id),
-                    pr.fraction(),
-                    p,
-                ))
+                d.child(
+                    ProgressBar::new(pr.fraction())
+                        .height(3.)
+                        .animated(SharedString::from(format!("browser-card-progress-{}", a.id))),
+                )
             })
             .when(!also.is_empty(), |d| {
                 d.child(
