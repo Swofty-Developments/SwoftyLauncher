@@ -220,9 +220,9 @@ int main()
     }
     {
         uint64_t taken = 0;
-        hs::Choice c = hs::limit(save, hs::choose(save, nullptr, 16 * GiB), 443 * M, taken);
+        hs::Choice c = hs::limit(save, hs::choose(save, nullptr, 16 * GiB), 900 * M, taken);
         CHECK(c.limited && !c.raised(save) && c.bytes == save.stock && c.wanted == 512 * M && taken == 0);
-        CHECK(hs::headroom_line(save, c, 443 * M) == "[heap] SAVE_TEMP_ALLOC kept at stock 75 MiB: only 443 MiB commit free");
+        CHECK(hs::headroom_line(save, c, 900 * M) == "[heap] SAVE_TEMP_ALLOC kept at stock 75 MiB: only 900 MiB commit free");
         taken = 0;
         c = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 2400 * M, taken);
         CHECK(c.limited && c.bytes == 320 * M && c.wanted == 512 * M && c.raised(save) && taken == 320 * M - save.stock);
@@ -238,9 +238,9 @@ int main()
         c = hs::limit(save, hs::choose(save, nullptr, 32 * GiB), 0, taken);
         CHECK(!c.limited && c.bytes == 512 * M);
         taken = 0;
-        c = hs::limit(save, hs::choose(save, "700", 32 * GiB), 443 * M, taken);
+        c = hs::limit(save, hs::choose(save, "700", 32 * GiB), 900 * M, taken);
         CHECK(!c.limited && c.bytes == 700 * M && c.source == hs::Source::env);
-        c = hs::limit(save, hs::choose(save, "off", 32 * GiB), 443 * M, taken);
+        c = hs::limit(save, hs::choose(save, "off", 32 * GiB), 900 * M, taken);
         CHECK(!c.limited && c.bytes == save.stock);
         taken = 0;
         c = hs::limit(game, hs::choose(game, nullptr, 32 * GiB), 2 * GiB + 600 * M, taken);
