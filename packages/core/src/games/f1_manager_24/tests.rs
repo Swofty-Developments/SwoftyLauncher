@@ -323,6 +323,28 @@ fn a_rebuild_under_renamed_sets_takes_the_old_names_out() {
 }
 
 #[test]
+fn an_apply_keeps_the_digests_it_read_and_still_sees_a_file_changed_since() {
+    let t = Tree::new("apply_digests");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let first = vec![wanted(&t, "zzzz_swofty_P.pak", b"pak one")];
+    applied::apply(&store, &game, &mods, &first, "inputs").unwrap();
+    assert!(store.dir.join("hashes.json").is_file());
+    assert!(
+        applied::apply(&store, &game, &mods, &first, "inputs")
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::write(mods.join("zzzz_swofty_P.pak"), b"someone else's pak").unwrap();
+    let err = applied::apply(&store, &game, &mods, &first, "inputs").unwrap_err();
+    assert!(
+        err.to_string().contains("isn't a file the launcher placed"),
+        "{err}"
+    );
+}
+
+#[test]
 fn apply_places_the_build_keeps_it_and_restore_leaves_the_copy_as_it_was() {
     let t = Tree::new("apply");
     let store = addons::Store::new(&t.0.join("data"));
@@ -1004,13 +1026,12 @@ fn tidy_leaves_the_files_while_another_launcher_process_starts_the_game() {
 }
 
 #[test]
-fn the_cores_startup_intro_is_placed_with_no_addon_on_whatever_an_old_setting_says() {
+fn the_cores_startup_intro_is_placed_by_default_with_no_addons() {
     let t = Tree::new("core-alone");
     let data = t.0.join("data");
     let game = game(&t);
     let stock = snapshot(&game);
     let store = addons::Store::new(&data);
-    addons::set_option(&store, swofty_addon::CORE_ID, "startup_intro", false.into()).unwrap();
     assert!(store.on().is_empty());
     let mods = applied::mods_dir(&game);
     let dry = play::dry_run(&data, &game, Default::default()).unwrap();
@@ -1026,29 +1047,51 @@ fn the_cores_startup_intro_is_placed_with_no_addon_on_whatever_an_old_setting_sa
     assert!(!placed.files.is_empty() && placed.files.iter().all(|f| mods.join(&f.name).is_file()));
     assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
 
+    use crate::games::Addons;
+    SHELF
+        .set_core_option(&data, "startup_intro", false.into())
+        .unwrap();
+    let lines = play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    assert!(!lines.iter().any(|l| l.contains("Swofty startup intro")));
+    let updated = applied::Applied::read(&store).unwrap();
+    assert_ne!(placed.inputs, updated.inputs);
+    let pak = updated.files.iter().find(|f| f.name.ends_with(".pak")).unwrap();
+    let file = std::fs::File::open(mods.join(&pak.name)).unwrap();
+    let reader = swofty_formats::unreal::pak::PakReader::new(file, None).unwrap();
+    assert!(
+        !reader
+            .entries()
+            .iter()
+            .any(|e| e.path.starts_with("F1Manager24/Content/Movies/Title/"))
+    );
+    drop(reader);
+    assert!(play::tidy_with(&data, &idle, Some(&game), Place::Mods).is_empty());
+
     applied::restore(&store, "i").unwrap();
     assert!(applied::Applied::read(&store).unwrap().files.is_empty());
     assert_eq!(snapshot(&game), stock);
 }
 
 #[test]
-fn the_core_has_no_options_and_refuses_to_set_one() {
+fn the_core_exposes_and_validates_the_startup_intro_toggle() {
     use crate::games::Addons;
     let t = Tree::new("core-options");
     let data = t.0.join("data");
-    addons::set_option(
-        &addons::Store::new(&data),
-        swofty_addon::CORE_ID,
-        "startup_intro",
-        false.into(),
-    )
-    .unwrap();
-    assert!(SHELF.core_options(&data).is_empty());
-    let e = SHELF
-        .set_core_option(&data, "startup_intro", true.into())
-        .unwrap_err()
-        .to_string();
-    assert!(e.contains("no option startup_intro"), "{e}");
+    let options = SHELF.core_options(&data);
+    let intro = options.iter().find(|o| o.id == "startup_intro").unwrap();
+    assert!(!intro.hidden);
+    assert_eq!(intro.value, true);
+    assert_eq!(intro.default, true);
+    SHELF
+        .set_core_option(&data, "startup_intro", false.into())
+        .unwrap();
+    assert!(
+        SHELF
+            .set_core_option(&data, "startup_intro", "yes".into())
+            .is_err()
+    );
+    assert!(SHELF.set_core_option(&data, "unknown", true.into()).is_err());
+    assert_eq!(SHELF.core_options(&data)[0].value, false);
 }
 
 #[test]
@@ -1763,6 +1806,84 @@ fn the_launchers_own_native_files_left_by_a_lost_record_are_replaced_not_called_
     assert_eq!(std::fs::read(&loader).unwrap(), b"MZ new loader");
     assert_eq!(std::fs::read(&core).unwrap(), b"MZ new core");
     assert_eq!(std::fs::read(&arm).unwrap(), b"{\"new\":true}");
+}
+
+#[test]
+fn a_record_naming_our_arm_json_with_an_old_digest_does_not_turn_native_off_and_play_replaces_it() {
+    let t = Tree::new("native-own-stale-record");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let loader_bytes: &[u8] = b"MZ loader\0swofty std native loader (version.dll proxy), pid %lu\0";
+    let first = [
+        wanted(&t, "@win64/version.dll", loader_bytes),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":1}"),
+    ];
+    applied::apply(&store, &game, &mods, &first, "i").unwrap();
+    let arm = native::win64_dir(&game).join("swofty/native/arm.json");
+    std::fs::write(&arm, b"{\"somebody\":\"else\"}").unwrap();
+    let second = [
+        wanted(&t, "@win64/version.dll", loader_bytes),
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core two"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":2}"),
+    ];
+    assert!(
+        applied::foreign(&store, &game, &mods, &second)
+            .unwrap()
+            .is_empty()
+    );
+    applied::apply(&store, &game, &mods, &second, "j").unwrap();
+    assert_eq!(std::fs::read(&arm).unwrap(), b"{\"v\":2}");
+    assert_eq!(
+        std::fs::read(native::win64_dir(&game).join("version.dll")).unwrap(),
+        loader_bytes
+    );
+    assert_eq!(
+        std::fs::read(native::win64_dir(&game).join("swofty/native/swofty_std.dll")).unwrap(),
+        b"MZ core two"
+    );
+}
+
+#[test]
+fn a_changed_arm_json_of_ours_is_taken_out_with_the_rest_when_native_is_not_wanted() {
+    let t = Tree::new("native-own-stale-take");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let first = [
+        wanted(&t, "@win64/swofty/native/swofty_std.dll", b"MZ core"),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":1}"),
+    ];
+    applied::apply(&store, &game, &mods, &first, "i").unwrap();
+    let arm = native::win64_dir(&game).join("swofty/native/arm.json");
+    std::fs::write(&arm, b"{\"edited\":true}").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &[], "j").unwrap();
+    assert!(lines.iter().all(|l| !l.starts_with("left")), "{lines:?}");
+    assert!(!arm.exists());
+}
+
+#[test]
+fn a_version_dll_without_the_loaders_words_stays_another_mods_even_when_the_record_names_it() {
+    let t = Tree::new("native-other-loader-named");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let loader_bytes: &[u8] = b"MZ loader\0swofty std native loader (version.dll proxy), pid %lu\0";
+    let want = [
+        wanted(&t, "@win64/version.dll", loader_bytes),
+        wanted(&t, "@win64/swofty/native/arm.json", b"{\"v\":1}"),
+    ];
+    applied::apply(&store, &game, &mods, &want, "i").unwrap();
+    let theirs = native::win64_dir(&game).join("version.dll");
+    std::fs::write(&theirs, b"another mod's proxy").unwrap();
+    assert_eq!(
+        applied::foreign(&store, &game, &mods, &want).unwrap(),
+        std::slice::from_ref(&theirs)
+    );
+    assert!(applied::apply(&store, &game, &mods, &want, "j").is_err());
+    assert_eq!(std::fs::read(&theirs).unwrap(), b"another mod's proxy");
 }
 
 #[test]
@@ -3350,4 +3471,32 @@ fn other_launcher_processes_are_found_without_this_one_and_named_in_the_notice()
             && line.contains("close every launcher window"),
         "{line}"
     );
+}
+
+#[test]
+fn an_addon_update_and_removal_wait_for_the_apply_that_reads_the_addons() {
+    let t = Tree::new("update-waits");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    store
+        .install_folder(&ui_addon(&t, "src/one", "a.wait", "f1_manager_24"), None)
+        .unwrap();
+    let held = play::applying();
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let again = addons::Store::new(&data);
+            again
+                .install_folder(&ui_addon(&t, "src/two", "a.wait", "f1_manager_24"), None)
+                .unwrap();
+            again.uninstall("a.wait").unwrap();
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!done.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(store.addons_dir().join("a.wait").is_dir());
+        drop(held);
+    });
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!store.addons_dir().join("a.wait").exists());
 }
