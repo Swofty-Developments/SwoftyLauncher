@@ -251,10 +251,12 @@ fn stock_db(dir: &Dir) -> Vec<u8> {
     let c = Connection::open(&path).unwrap();
     c.execute_batch(
         "CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, Name TEXT, CountryID INTEGER, Laps INTEGER,
-            FirstRace INTEGER, TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER, FastestLapYear INTEGER,
+            FirstRace INTEGER, TrackLength REAL, TypeOfTrack INTEGER, FastestLap REAL, FastestLapDriverID INTEGER NOT NULL, FastestLapYear INTEGER,
             SafetyCarChance REAL, PitLaneTimeLoss REAL, GreenFlagTimeLoss REAL, SafetyCarTimeLoss REAL,
             StartFinishLineOffset REAL, SprintLaps INTEGER, ProfileText TEXT, LastWinner INTEGER, LastPolePosition INTEGER,
             MostWins INTEGER, IsF2Race INTEGER, IsF3Race INTEGER);
+         CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY);
+         INSERT INTO Staff_DriverData VALUES (259), (1), (10);
          INSERT INTO Races_Tracks VALUES (2, 'Bahrain', 12, 57, 2004, 5.412, 2, 91.447, 259, 2005, 0.71, 22, 20, 16, 0.246, 19, 'p', 1, 2, 3, 1, 1);
          INSERT INTO Races_Tracks VALUES (16, 'Sochi', 139, 53, 2014, 5.848, 2, 95.761, 1, 2019, 0.86, 26, 24, 17, 0, 18, 's', 1, 2, 3, 0, 0);
          CREATE TABLE Races_Templates (TrackID INTEGER PRIMARY KEY, RainMin REAL, RainMax REAL, TemperatureMin REAL,
@@ -434,7 +436,7 @@ fn save(dir: &Dir) -> Connection {
         "CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);
          INSERT INTO Player_State VALUES (2025, 45737);
          UPDATE Races_Tracks SET FastestLap = 90.5, FastestLapDriverID = 10, FastestLapYear = 2025 WHERE TrackID = 2;
-         INSERT INTO Races_Tracks (TrackID, Name) VALUES (43, 'Swofty43');
+         INSERT INTO Races_Tracks (TrackID, Name, FastestLapDriverID) VALUES (43, 'Swofty43', 1);
          INSERT INTO Races VALUES (160, 2025, 43);",
     )
     .unwrap();
@@ -448,6 +450,60 @@ fn rows<T: rusqlite::types::FromSql>(c: &Connection, sql: &str) -> Vec<T> {
         .unwrap()
         .map(|r| r.unwrap())
         .collect()
+}
+
+#[test]
+fn a_record_holder_the_database_lacks_falls_back_to_the_bases_then_the_lowest() {
+    let dir = Dir::new("holder");
+    let on = addon(&dir.0);
+    let build = |id: u32, holder: Option<i64>| {
+        let db = holder.map_or(json!({}), |h| json!({ "FastestLapDriverID": h }));
+        let r = record(
+            &on,
+            json!({ "slot": "new", "id": id, "base": "bahrain", "name": "T", "laps": 50, "db": db }),
+        );
+        applied(&dir, &database(&planned(&r, &on), &track_tables(&dir)))
+    };
+    let holder = |c: &Connection, id: u32| {
+        rows::<i64>(
+            c,
+            &format!("SELECT FastestLapDriverID FROM Races_Tracks WHERE TrackID = {id}"),
+        )[0]
+    };
+    assert_eq!(holder(&build(43, Some(10)), 43), 10, "a real holder stays");
+    assert_eq!(
+        holder(&build(44, Some(257)), 44),
+        259,
+        "a missing one takes the base's"
+    );
+    assert_eq!(holder(&build(45, None), 45), 259);
+}
+
+#[test]
+fn a_save_without_the_record_holder_takes_a_valid_one() {
+    let dir = Dir::new("saveholder");
+    let c = save(&dir);
+    let track: Track = serde_json::from_value(
+        json!({ "slot": "new", "id": 43, "base": "bahrain", "name": "Fuji", "laps": 50,
+        "db": { "FastestLapDriverID": 257 } }),
+    )
+    .unwrap();
+    let holder = |c: &Connection| {
+        rows::<i64>(
+            c,
+            "SELECT FastestLapDriverID FROM Races_Tracks WHERE TrackID = 43",
+        )[0]
+    };
+    prepare_save(&c, &track).unwrap();
+    assert_eq!(
+        holder(&c),
+        10,
+        "the base's holder, as the pack's is not in the save"
+    );
+    c.execute_batch("DELETE FROM Staff_DriverData WHERE StaffID = 10; UPDATE Races_Tracks SET FastestLapDriverID = 257 WHERE TrackID = 43")
+        .unwrap();
+    prepare_save(&c, &track).unwrap();
+    assert_eq!(holder(&c), 1, "the lowest StaffID when the base's is gone too");
 }
 
 #[test]
