@@ -459,13 +459,7 @@ impl Shell {
             .relative()
             .flex_shrink_0()
             .w_full()
-            .h(px(if short {
-                210.
-            } else if narrow {
-                250.
-            } else {
-                306.
-            }))
+            .h(px(if short || narrow { 200. } else { 306. }))
             .rounded(px(12.))
             .overflow_hidden()
             .bg(p.surface)
