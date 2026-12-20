@@ -274,7 +274,7 @@ pub(crate) struct AddonsPage {
     pub(super) list_sig: String,
     pub(super) list_gen: u32,
     pub(super) list_changed: Option<Instant>,
-    pub(super) list_drawn: Option<Instant>,
+    pub(super) list_drawn: Option<usize>,
     pub(super) folder_opened: Option<(String, u32, Instant)>,
     pub(super) scroll_pending: bool,
     /// The addon a row click opened, and where the list was scrolled then.

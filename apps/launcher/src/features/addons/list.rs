@@ -16,7 +16,6 @@ use gpui_kit::*;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-const STALE: Duration = Duration::from_millis(400);
 const STAGGER_WINDOW: Duration = Duration::from_millis(900);
 use swofty_core::profile::folders::{Entry, Key};
 use swofty_i18n::{tr, trf};
@@ -39,13 +38,13 @@ impl Shell {
             self.addons.sort,
             self.lib().profile.name
         );
-        let reopened = self.addons.list_drawn.is_none_or(|t| t.elapsed() > STALE);
+        let reopened = self.addons.list_drawn != Some(self.navigation.transition);
         if reopened || sig != self.addons.list_sig {
             self.addons.list_sig = sig;
             self.addons.list_gen += 1;
             self.addons.list_changed = Some(Instant::now());
         }
-        self.addons.list_drawn = Some(Instant::now());
+        self.addons.list_drawn = Some(self.navigation.transition);
         let (children, scroll_to, matched, total) = self.build_list(query, highlight, split);
         self.sync_list(children);
         if let Some(ix) = scroll_to {
