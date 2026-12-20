@@ -14,6 +14,11 @@
 [ai] team curves: the player's vehicle is not in the entrants system's vehicle table (a saved Grand Prix from before its addon moved the vehicle ids); the AI builds with the first team's curves
 [ai] team curves guard: not hooked: %s%s
 
+[log ai/ai_behaviour_cell_guard.cpp]
+[ai] behaviour cell: a car's AI object has no cell record for its behaviour test block; the block takes its zero path for it
+[ai] behaviour cell guard off: needs %s, which this build does not resolve
+[ai] behaviour cell guard off: %s is not followed by the expected je
+
 [log ai/ai_ers_guard.cpp]
 [ai] ers corner: car record +0x%llx has no corner marker between the next corner's start and end lines on this track's AI line; its ERS decision skips that corner's bonus
 [ai] ers corner guard off: needs %s and %s, which this build does not resolve

@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook ai_behaviour_cell]
+off [ai] behaviour cell guard off (SWOFTY_AI_BEHAVIOUR_CELL_GUARD=%s)
+failed [ai] behaviour cell guard: the hook failed: %s
+armed [ai] behaviour cell guard armed: a car whose AI object has no cell record for its behaviour test block takes the block's zero path instead of faulting
+
 [hook ai_ers]
 off [ai] ers corner guard off (SWOFTY_AI_ERS_GUARD=%s)
 failed [ai] ers corner guard: the hook failed: %s
