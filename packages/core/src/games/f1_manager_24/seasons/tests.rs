@@ -3706,6 +3706,14 @@ fn a_create_a_team_career_keeps_its_team_and_takes_the_2021_season_for_everyone_
         ),
         1
     );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts k JOIN Staff_DriverData d USING (StaffID) WHERE k.ContractType = 0 AND k.PosInTeam IN (1, 2) AND (k.TeamID BETWEEN 1 AND 10 OR k.TeamID = 32) AND d.AssignedCarNumber <> k.PosInTeam"
+        ),
+        0,
+        "every race driver is in the car slot of his seat"
+    );
     for team in 1..=10 {
         assert_eq!(
             q(
@@ -3857,6 +3865,14 @@ fn a_create_a_team_career_in_2026_has_no_cadillac_and_frees_its_drivers() {
             "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2026 AND RaceFormula = 1"
         ),
         11
+    );
+    assert_eq!(
+        q(
+            conn,
+            "SELECT count(*) FROM Staff_Contracts k JOIN Staff_DriverData d USING (StaffID) WHERE k.ContractType = 0 AND k.PosInTeam IN (1, 2) AND (k.TeamID BETWEEN 1 AND 10 OR k.TeamID = 32) AND d.AssignedCarNumber <> k.PosInTeam"
+        ),
+        0,
+        "every race driver is in the car slot of his seat"
     );
     for team in 1..=10 {
         assert_eq!(

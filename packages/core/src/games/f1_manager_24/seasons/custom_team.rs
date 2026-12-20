@@ -140,6 +140,7 @@ pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<Str
             "note: {filled} race seat(s) of the season had no driver and were given to free drivers"
         ));
     }
+    car_numbers(conn)?;
     conn.execute_batch(&format!(
         "UPDATE main.Staff_Contracts SET StartDay = {start}, EndSeason = MAX({year}, EndSeason - {yd}) WHERE TeamID = {TEAM}",
         start = day_expr("StartDay", delta, yd),
@@ -175,6 +176,24 @@ pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<Str
     conn.execute_batch("DROP TABLE IF EXISTS temp._cat_history; DROP TABLE IF EXISTS temp._cat_objective")
         .map_err(sql)?;
     Ok(notes)
+}
+
+fn car_numbers(conn: &Connection) -> Result<()> {
+    if !exists(conn, "main", "Staff_DriverData")?
+        || !columns(conn, "main", "Staff_DriverData")?
+            .iter()
+            .any(|(c, _)| c == "AssignedCarNumber")
+    {
+        return Ok(());
+    }
+    conn.execute_batch(&format!(
+        "UPDATE main.Staff_DriverData SET AssignedCarNumber = (\
+           SELECT c.PosInTeam FROM main.Staff_Contracts c WHERE c.StaffID = Staff_DriverData.StaffID AND c.ContractType = 0 \
+           AND c.PosInTeam IN (1, 2) AND (c.TeamID BETWEEN 1 AND 10 OR c.TeamID = {TEAM})) \
+         WHERE StaffID IN (SELECT c.StaffID FROM main.Staff_Contracts c WHERE c.ContractType = 0 AND c.PosInTeam IN (1, 2) \
+           AND (c.TeamID BETWEEN 1 AND 10 OR c.TeamID = {TEAM}))"
+    ))
+    .map_err(sql)
 }
 
 fn displaced(conn: &Connection, year: i64) -> Result<(usize, usize)> {
@@ -278,7 +297,7 @@ mod tests {
     const SCHEMA: &str = "
         CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY, TeamName TEXT NOT NULL, IsCustomTeam INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE Staff_GameData (StaffID INTEGER PRIMARY KEY, StaffType INTEGER NOT NULL DEFAULT 0, Retired INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY, HasSuperLicense INTEGER NOT NULL DEFAULT 1);
+        CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY, HasSuperLicense INTEGER NOT NULL DEFAULT 1, AssignedCarNumber INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0, TeamID INTEGER NOT NULL, PosInTeam INTEGER NOT NULL,
             StartDay INTEGER NOT NULL DEFAULT 45340, EndSeason INTEGER NOT NULL DEFAULT 2026, Salary INTEGER NOT NULL DEFAULT 100,
             StartingBonus INTEGER NOT NULL DEFAULT 0, RaceBonus INTEGER NOT NULL DEFAULT 0, RaceBonusTargetPos INTEGER NOT NULL DEFAULT 1,
@@ -485,6 +504,15 @@ mod tests {
             11
         );
         assert_eq!(q(&c, "SELECT count(*) FROM Staff_Contracts WHERE TeamID = 2"), 2);
+        for (staff, car) in [(10, 1), (20, 2), (21, 1), (11, 2)] {
+            assert_eq!(
+                q(
+                    &c,
+                    &format!("SELECT AssignedCarNumber FROM Staff_DriverData WHERE StaffID = {staff}")
+                ),
+                car
+            );
+        }
     }
 
     #[test]
