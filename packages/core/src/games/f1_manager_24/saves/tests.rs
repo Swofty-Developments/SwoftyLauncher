@@ -334,6 +334,45 @@ fn lists_career_saves_newest_first_and_writes_with_a_backup() {
 }
 
 #[test]
+fn a_repair_write_keeps_the_saves_age_so_the_newest_save_stays_the_newest() {
+    let t = temp("aged");
+    let dir = t.join("SaveGames");
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = t.join("data");
+    let old = dir.join("save3.sav");
+    let new = dir.join("autosave.sav");
+    std::fs::write(&old, career_file([b"one", b"b", b"c"])).unwrap();
+    std::fs::write(&new, career_file([b"two", b"b", b"c"])).unwrap();
+    let hour = std::time::Duration::from_secs(3600);
+    let set = |p: &Path, at: std::time::SystemTime| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(at)
+            .unwrap()
+    };
+    let now = std::time::SystemTime::now();
+    set(&old, now - hour * 3);
+    set(&new, now - hour);
+    for path in [&new, &old] {
+        let mut save = read(path).unwrap();
+        save.db = b"repaired".to_vec();
+        write_aged(&root, path, &save).unwrap().unwrap();
+        assert_eq!(read(path).unwrap().db, b"repaired");
+    }
+    let names: Vec<String> = list(&dir).into_iter().map(|l| l.name).collect();
+    assert_eq!(names, ["autosave", "save3"]);
+    assert_eq!(backups(&root).len(), 2);
+    let mut save = read(&old).unwrap();
+    save.db = b"edited".to_vec();
+    write(&root, &old, &save).unwrap();
+    let names: Vec<String> = list(&dir).into_iter().map(|l| l.name).collect();
+    assert_eq!(names, ["save3", "autosave"]);
+    std::fs::remove_dir_all(&t).ok();
+}
+
+#[test]
 fn the_saves_folder_sits_in_local_app_data() {
     assert_eq!(
         in_prefix(Path::new("/c/2591280/pfx")),
