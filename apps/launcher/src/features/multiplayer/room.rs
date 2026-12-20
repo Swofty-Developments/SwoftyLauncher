@@ -12,6 +12,7 @@ use super::career::{career_member_word, is_career};
 use super::model::*;
 use crate::features::social::people::Person;
 use crate::shell::{Page, Shell};
+use crate::ui::kit::{Btn, DisplayText};
 use crate::ui::tag;
 use crate::ui::theme::{Palette, ScrollArea};
 use crate::ui::tokens::space::GUTTER;
@@ -272,45 +273,47 @@ impl Shell {
             .when_some(code, |d, code| {
                 let copy = code.clone();
                 d.child(
-                    Button::new("mp-copy-code")
-                        .outline()
-                        .icon(if m.copied.is_some() {
-                            IconName::Check
-                        } else {
-                            IconName::Copy
-                        })
-                        .label(if m.copied.is_some() {
+                    Btn::new(
+                        "mp-copy-code",
+                        if m.copied.is_some() {
                             "Copied".to_owned()
                         } else {
                             code
-                        })
-                        .tooltip(tr("Copy the invite code"))
-                        .on_click(cx.listener(move |this, _, _, cx| this.room_copy_code(copy.clone(), cx))),
+                        },
+                        p,
+                    )
+                    .icon(if m.copied.is_some() {
+                        IconName::Check
+                    } else {
+                        IconName::Copy
+                    })
+                    .tooltip(tr("Copy the invite code"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.room_copy_code(copy.clone(), cx))),
                 )
             })
             .when_some(m.steward_url(), |d, url| {
                 d.child(
-                    Button::new("mp-steward")
-                        .outline()
+                    Btn::new("mp-steward", tr("Open stewarding"), p)
                         .icon(IconName::ExternalLink)
-                        .label(tr("Open stewarding"))
                         .tooltip(tr("Open League Stewarding in your browser"))
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             })
             .child(
-                Button::new("mp-leave")
-                    .outline()
-                    .icon(IconName::LogOut)
-                    .label(if m.leaving {
+                Btn::new(
+                    "mp-leave",
+                    if m.leaving {
                         tr("Leaving…")
                     } else if over {
                         back_word(home)
                     } else {
                         tr("Leave")
-                    })
-                    .disabled(m.leaving)
-                    .on_click(cx.listener(|this, _, _, cx| this.room_leave(cx))),
+                    },
+                    p,
+                )
+                .icon(IconName::LogOut)
+                .disabled(m.leaving)
+                .on_click(cx.listener(|this, _, _, cx| this.room_leave(cx))),
             );
         let st = room_status(state);
         let status = self.status_card(&st, state, &subtitle, p, cx);
@@ -336,9 +339,8 @@ impl Shell {
                         .py(px(10.))
                         .gap(px(12.))
                         .items_center()
-                        .rounded(px(6.))
-                        .border_1()
-                        .border_color(p.border)
+                        .rounded(px(12.))
+                        .bg(p.surface)
                         .child(
                             Icon::new(match owns {
                                 Some(true) => IconName::Check,
@@ -395,9 +397,8 @@ impl Shell {
                                     .into_any_element()
                             } else {
                                 v_flex()
-                                    .rounded(px(6.))
-                                    .border_1()
-                                    .border_color(p.border)
+                                    .rounded(px(12.))
+                                    .bg(p.surface)
                                     .overflow_hidden()
                                     .children(players)
                                     .into_any_element()
@@ -407,7 +408,22 @@ impl Shell {
                 .children(ad);
         v_flex()
             .size_full()
-            .child(self.header(title, subtitle, actions, p))
+            .child(
+                v_flex()
+                    .flex_shrink_0()
+                    .px(px(GUTTER))
+                    .pt(px(8.))
+                    .pb(px(16.))
+                    .gap(px(4.))
+                    .child(
+                        h_flex()
+                            .gap(px(16.))
+                            .items_center()
+                            .child(div().flex_1().min_w_0().truncate().display(36.).child(title))
+                            .child(actions),
+                    )
+                    .child(div().text_size(px(14.)).text_color(p.text_muted).child(subtitle)),
+            )
             .child(
                 h_flex()
                     .relative()

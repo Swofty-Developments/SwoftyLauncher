@@ -14,7 +14,7 @@ use crate::features::online::Online;
 use crate::shell::tabs::{OnlineTab, room_home, rooms_label};
 use crate::shell::{Page, Shell};
 use crate::ui::Overlay;
-use crate::ui::label;
+use crate::ui::kit::DisplayText;
 use crate::ui::theme::Palette;
 use swofty_i18n::{tr, trf};
 
@@ -199,21 +199,18 @@ impl Shell {
             .child(self.room_game_state().text())
     }
 
-    pub(super) fn section_head(&self, title: impl Into<SharedString>, p: Palette) -> Div {
+    pub(super) fn section_head(&self, title: impl Into<String>, p: Palette) -> Div {
         h_flex()
             .h(px(28.))
             .gap(px(10.))
             .items_center()
-            .child(label(title, p))
+            .text_color(p.text)
+            .display_bold(26.)
+            .child(crate::ui::format::capitalised(&title.into().to_lowercase()))
     }
 
     pub(super) fn room_card(&self, p: Palette) -> Div {
-        v_flex()
-            .p(px(16.))
-            .gap(px(12.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(p.border)
+        v_flex().p(px(16.)).gap(px(12.)).rounded(px(12.)).bg(p.surface)
     }
 
     /// The page's ad banner, `width` wide, while ads are on and it fits.
