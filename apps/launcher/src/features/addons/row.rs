@@ -87,6 +87,7 @@ impl Shell {
         let draggable = self.movable(m) && self.addons.sort == super::model::Sort::LoadOrder;
         let shader_only = man.is_shader_only();
         let off = !self.vanilla() && !self.addon_on(m) && !shader_only;
+        let update = self.row_update(m, cx);
         let trailing = self.row_trailing(m, p, cx);
         let icon = match &m.icon {
             _ if man.is_builtin() => logo(36.),
@@ -179,7 +180,7 @@ impl Shell {
                                     .text_size(px(12.5))
                                     .text_color(if off { p.text_placeholder } else { p.text_muted })
                                     .child(div().flex_shrink_0().whitespace_nowrap().child(meta))
-                                    .child(notes_inline(self, m, p, cx)),
+                                    .child(notes_inline(self, m, p)),
                             ),
                     ),
             )
@@ -188,6 +189,9 @@ impl Shell {
                     .min_w(px(ON_W))
                     .flex_shrink_0()
                     .justify_end()
+                    .items_center()
+                    .gap(px(12.))
+                    .children(update)
                     .child(trailing),
             )
             .on_click(cx.listener({
@@ -230,13 +234,12 @@ impl Shell {
     }
 }
 
-fn notes_inline(shell: &Shell, m: &AddonItem, p: Palette, cx: &mut Context<Shell>) -> Div {
+fn notes_inline(shell: &Shell, m: &AddonItem, p: Palette) -> Div {
     h_flex()
         .gap(px(10.))
         .min_w_0()
         .overflow_hidden()
         .child(shell.row_markers(m, p))
-        .children(shell.row_update(m, cx))
 }
 
 impl Shell {
@@ -303,7 +306,8 @@ impl Shell {
         }
     }
 
-    /// Update on a row whose addon the Addon Browser has a newer version of.
+    /// Update, beside the switch, on a row whose addon the Addon Browser has a newer version of: one click updates
+    /// just that addon.
     fn row_update(&self, m: &AddonItem, cx: &mut Context<Self>) -> Option<AnyElement> {
         let id = m.manifest.id.clone();
         let update = self.catalog_update(&id)?;
@@ -326,9 +330,13 @@ impl Shell {
         };
         Some(
             Button::new(SharedString::from(format!("row-update-{id}")))
-                .outline()
-                .tap_xs()
-                .icon(IconName::CircleArrowUp)
+                .primary()
+                .h(px(32.))
+                .px(px(12.))
+                .rounded(px(8.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .icon(Icon::new(IconName::CircleArrowUp).size(px(16.)))
                 .label(tr("Update"))
                 .tooltip(tip)
                 .loading(working)
