@@ -1203,9 +1203,9 @@ fn a_track_addon_places_its_paks() {
     assert_eq!(
         names,
         [
-            "zzzz_swofty_001_swofty.f1m-bahrain-reverse_P.pak",
-            "zzzz_swofty_001_swofty.f1m-bahrain-reverse_P.ucas",
-            "zzzz_swofty_001_swofty.f1m-bahrain-reverse_P.utoc",
+            "zzzz_swofty_swofty.f1m-bahrain-reverse_1_P.pak",
+            "zzzz_swofty_swofty.f1m-bahrain-reverse_1_P.ucas",
+            "zzzz_swofty_swofty.f1m-bahrain-reverse_1_P.utoc",
         ]
     );
 }
