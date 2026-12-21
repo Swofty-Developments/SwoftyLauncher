@@ -4202,7 +4202,13 @@ fn a_save_written_or_a_game_started_during_its_repair_is_left_as_it_is() {
     let refused = saves::write_repair(&d.0, &path, &changed, &held, &sibling, &starts_late).unwrap_err();
     assert!(refused.to_string().contains("is running"), "{refused}");
     assert_eq!(std::fs::read(&path).unwrap(), held);
-    assert!(!d.0.join("autosave.sav.swofty-tmp").exists());
+    assert!(
+        std::fs::read_dir(&d.0).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("swofty-tmp"))
+    );
 }
 
 #[test]

@@ -22,6 +22,7 @@ use crate::{Error, Result, io_err};
 pub const CAREER_CLASS: &str = "/Script/RaceGame.CareerSaveGame";
 /// Where [`write`] keeps the file it replaces, in the data folder.
 pub const BACKUPS: &str = "games/f1_manager_24/career-backups";
+const TMP: &str = ".swofty-tmp";
 const SAVE_GAMES: [&str; 3] = ["F1Manager24", "Saved", "SaveGames"];
 pub(crate) const META: &str = "MetaData";
 const OLDER_META: &str = "m_metadataBackup";
@@ -444,7 +445,7 @@ fn put(path: &Path, bytes: &[u8]) -> Result<()> {
 
 fn put_checked(path: &Path, bytes: &[u8], check: &dyn Fn() -> Result<()>) -> Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".swofty-tmp");
+    name.push(format!("{TMP}-{}", std::process::id()));
     let tmp = path.with_file_name(name);
     let written = std::fs::File::create(&tmp)
         .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
@@ -472,7 +473,7 @@ pub fn backup(root: &Path, path: &Path) -> Result<PathBuf> {
         n += 1;
         to = dir.join(format!("{stamp}-{n}-{name}"));
     }
-    std::fs::copy(path, &to).map_err(io_err(&to))?;
+    put(&to, &std::fs::read(path).map_err(io_err(path))?)?;
     Ok(to)
 }
 
@@ -484,7 +485,7 @@ pub fn backups(root: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_file())
+        .filter(|p| p.is_file() && !p.to_string_lossy().contains(TMP))
         .collect();
     out.sort();
     out.reverse();
