@@ -18,6 +18,7 @@
 #include "humans.hpp"
 #include "looks.hpp"
 #include "looks_guard.hpp"
+#include "race_rules.hpp"
 #include "platform.hpp"
 #include "race.hpp"
 #include "track_fallback.hpp"
@@ -158,6 +159,10 @@ public:
     // career.looks: on the game thread through the queue; the status is read there too.
     Status looks_apply(std::string json, Done done);
     Status looks_restore(Done done);
+    Status rules_set(std::string json, Done done);
+    Status rules_restore(Done done);
+    Status rules_status(Done done);
+    Status rules_probe(std::string json, Done done);
     Status looks_status(Done done);
     Status looks_probe(std::string json, Done done);
     // career.humans
@@ -257,6 +262,8 @@ private:
         Done done;
     } advance_;
     std::unique_ptr<Looks> looks_;
+    std::unique_ptr<RaceRules> rules_;
+    RaceRules *rules();
     std::unique_ptr<LooksGuard> looks_guard_;
     std::set<int64_t> humans_, humans_applied_;
     TeamGuard team_guard_;

@@ -1519,6 +1519,23 @@ fn arm_json_lists_the_known_capabilities_each_addon_asked_for() {
 }
 
 #[test]
+fn arm_json_lists_the_core_career_script_when_an_addon_asks_for_race_rules() {
+    let asks = vec![(
+        "swofty.f1m-seasons-2008".to_owned(),
+        vec!["race.rules".to_owned()],
+    )];
+    let arm = native::arm_of(&asks, "abc").unwrap();
+    assert_eq!(arm.addons["swofty.std.career"], ["race.rules"]);
+    assert_eq!(arm.capabilities, ["race.rules"]);
+    let both = vec![
+        ("a".to_owned(), vec!["career.looks".to_owned()]),
+        ("b".to_owned(), vec!["race.rules".to_owned()]),
+    ];
+    let arm = native::arm_of(&both, "abc").unwrap();
+    assert_eq!(arm.addons["swofty.std.career"], ["career.looks", "race.rules"]);
+}
+
+#[test]
 fn arm_json_lists_the_core_career_script_when_an_addon_asks_for_career_looks() {
     let asks = vec![("swofty.f1m-cars-2020".to_owned(), vec!["career.looks".to_owned()])];
     let arm = native::arm_of(&asks, "abc").unwrap();

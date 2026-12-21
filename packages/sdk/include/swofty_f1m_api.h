@@ -44,6 +44,7 @@ typedef struct SwoftyF1mStatus {
 #define SWOFTY_F1M_CAP_CAREER_HUMANS "career.humans"
 #define SWOFTY_F1M_CAP_CAREER_FLOW "career.flow"
 #define SWOFTY_F1M_CAP_CAREER_LOOKS "career.looks"
+#define SWOFTY_F1M_CAP_RACE_RULES "race.rules"
 #define SWOFTY_F1M_CAP_RACE_READ "race.read"
 #define SWOFTY_F1M_CAP_RACE_CONTROL "race.control"
 #define SWOFTY_F1M_CAP_RACE_PUPPET "race.puppet"
