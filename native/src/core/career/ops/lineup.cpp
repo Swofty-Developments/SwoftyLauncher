@@ -314,23 +314,23 @@ int execute(const Lineup &request, Report &rep, std::string &summary)
         rep.refusals.push_back(why);
         rep.refused = rep.refusals.size();
     };
+    std::vector<pl::Placed> wanted;
     for (auto &m : p.moves)
-        if (int i = row_index(rows, m.driver); i >= 0)
-            moving.push_back({i, m.team, m.seat});
-    p.moves.erase(std::remove_if(p.moves.begin(), p.moves.end(),
-                                 [&](const Lineup::Move &m) {
-                                     int i = row_index(rows, m.driver);
-                                     int h = i < 0 ? -1 : pl::blocked(view, i, m.team, m.seat, moving);
-                                     if (h < 0)
-                                         return false;
-                                     refuse_write(driver_name(m.driver) + ": " +
-                                                  seat_text(static_cast<uint32_t>(m.team), m.seat) + " is " +
-                                                  (view[h].human ? "the player's seat" : "a created driver's seat") +
-                                                  ", who is never released");
-                                     std::erase_if(moving, [&](const pl::Placed &x) { return x.row == i; });
-                                     return true;
-                                 }),
-                  p.moves.end());
+        wanted.push_back({row_index(rows, m.driver), m.team, m.seat});
+    pl::Screen screened = pl::screen(view, wanted, p.whole);
+    for (size_t i = 0; i < p.moves.size(); ++i)
+        if (int h = screened.held[i]; h >= 0)
+            refuse_write(driver_name(p.moves[i].driver) + ": " +
+                         seat_text(static_cast<uint32_t>(p.moves[i].team), p.moves[i].seat) + " is " +
+                         (view[h].human ? "the player's seat" : "a created driver's seat") + ", who is never released");
+    if (p.whole && !rep.refusals.empty()) {
+        rep.result = "refused";
+        summary = "refused: " + rep.refusals.front();
+        return SWOFTY_ASSET_INVALID;
+    }
+    moving = screened.moving;
+    size_t kept_move = 0;
+    std::erase_if(p.moves, [&](const Lineup::Move &) { return screened.held[kept_move++] >= 0; });
     std::vector<pl::Reposition> repositions;
     for (auto &m : p.repositions)
         if (int i = row_index(rows, m.driver); i >= 0)

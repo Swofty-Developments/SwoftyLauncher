@@ -123,7 +123,8 @@ inline int seat_of(const std::vector<Row> &rows, int idx)
 }
 
 // The row a driver coming to this seat from outside it replaces (-1: the seat is free). Two other cars on one number
-// can't be told apart by seat: the one without a contract goes, else the later row. Without a numbered holder on a team
+// can't be told apart by seat: on the asked seat, or with nobody else on it, the one without a contract goes, else the
+// later row. Without a numbered holder on a team
 // with two cars, an unnumbered driver with no contract goes before one with a contract.
 inline int occupant(const std::vector<Row> &rows, int team, int seat, int incoming)
 {
@@ -148,9 +149,9 @@ inline int occupant(const std::vector<Row> &rows, int team, int seat, int incomi
             if (a != b && numbered(x) && x.position == y.position && (twin < 0 || goes_first(a) > goes_first(twin)))
                 twin = a;
         }
-    if (twin >= 0)
-        return twin;
     int h = holder_of(rows, team, seat);
+    if (twin >= 0 && (h < 0 || rows[static_cast<size_t>(twin)].position == seat))
+        return twin;
     if (h >= 0)
         return h;
     int loose = -1, at_seat = -1;
@@ -178,11 +179,15 @@ struct Placed {
 };
 
 // The row of a player or created driver whose seat `mover` would take (-1: none). He can't be released to make room,
-// so only a batch that seats him elsewhere may take the seat.
+// so only a batch that seats him elsewhere may take the seat. With no number he holds no seat against a driver already
+// on his team.
 inline int blocked(const std::vector<Row> &rows, int mover, int team, int seat, const std::vector<Placed> &moving)
 {
     int h = occupant(rows, team, seat, mover);
     if (h < 0 || h == mover || releasable(rows[static_cast<size_t>(h)]))
+        return -1;
+    const Row &m = rows[static_cast<size_t>(mover)];
+    if (m.car && m.team == team && !numbered(rows[static_cast<size_t>(h)]))
         return -1;
     bool leaves = std::any_of(moving.begin(), moving.end(),
                               [&](const Placed &p) { return p.row == h && (p.team != team || p.seat != seat); });
@@ -193,6 +198,38 @@ struct Reposition {
     int row = -1;
     int seat = 0;
 };
+
+// Which of a batch's moves a protected row stops. `held` has that row for each wanted move (-1: none), `moving` the
+// moves left to write. A `whole` batch (a seat change or swap) is refused when any of its moves is stopped.
+struct Screen {
+    std::vector<int> held;
+    std::vector<Placed> moving;
+    bool refused = false;
+};
+
+inline Screen screen(const std::vector<Row> &rows, const std::vector<Placed> &wanted, bool whole)
+{
+    Screen s;
+    s.held.assign(wanted.size(), -1);
+    std::vector<Placed> live = wanted;
+    for (size_t i = 0; i < wanted.size(); ++i) {
+        const Placed &w = wanted[i];
+        if (w.row < 0)
+            continue;
+        int h = blocked(rows, w.row, w.team, w.seat, live);
+        if (h >= 0) {
+            s.held[i] = h;
+            s.refused = whole;
+            std::erase_if(live, [&](const Placed &p) { return p.row == w.row; });
+        }
+    }
+    if (s.refused)
+        return s;
+    for (auto &p : live)
+        if (p.row >= 0)
+            s.moving.push_back(p);
+    return s;
+}
 
 // The rows a batch puts or leaves on a seat, one entry per row: a repositioned mover ends on the reposition's seat.
 inline std::vector<Placed> kept_rows(const std::vector<Row> &rows, const std::vector<Placed> &moving,

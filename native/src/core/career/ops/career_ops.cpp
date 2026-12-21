@@ -303,6 +303,7 @@ int api_swap_drivers(uint32_t a, uint32_t b)
         } else {
             Lineup l;
             l.why = "swap";
+            l.whole = true;
             for (auto &row : rows)
                 if (human(row.rec) && !teamless(row.rec))
                     l.player_team = static_cast<int>(stat_of(row.rec.team_stat_id));
@@ -437,6 +438,7 @@ int api_set_seat(SwoftyText request, char *out, size_t cap, size_t *len)
             } else {
                 Lineup l;
                 l.why = "set_seat";
+                l.whole = true;
                 l.player_team = sp.player_team;
                 l.moves.push_back({sp.driver, sp.team, sp.seat, number(j["car"]), sp.holder, -1});
                 if (sp.what == career::ops::seat::Holder::swapped)
