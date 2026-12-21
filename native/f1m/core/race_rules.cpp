@@ -49,6 +49,9 @@ void RaceRules::write_float(uintptr_t obj, uintptr_t cls, std::string_view prop,
         return;
     if (now != value && !p_.put(at, value))
         return;
+    if (!saved_.count(at))
+        say("race.rules: " + std::string(prop) + " of " + r_.object_name(obj) + " " + std::to_string(now) + " -> " +
+            std::to_string(value));
     note(s);
 }
 
@@ -70,35 +73,56 @@ void RaceRules::write_array_empty(uintptr_t obj, uintptr_t cls, std::string_view
     s.wrote = 0;
     if (num != 0 && !p_.put(at, int32_t{0}))
         return;
+    if (!saved_.count(at))
+        say("race.rules: " + std::string(prop) + " of " + r_.object_name(obj) + " " + std::to_string(num) + " -> 0");
     note(s);
+}
+
+bool RaceRules::find_classes()
+{
+    uintptr_t found[3] = {};
+    const char *names[3] = {TRACK_COMPONENT, CONTROL_ASSET, SIM_ASSET};
+    int32_t n = r_.count();
+    for (int32_t i = 0; i < n; i++) {
+        uintptr_t obj = r_.object(i);
+        if (!obj || r_.class_of(obj) != r_.class_of(r_.class_of(obj)))
+            continue;
+        std::string nm = r_.object_name(obj);
+        for (int k = 0; k < 3; k++)
+            if (!found[k] && nm == names[k])
+                found[k] = obj;
+    }
+    if (!found[0] || !found[1] || !found[2])
+        return false;
+    classes_.assign(found, found + 3);
+    classes_ready_ = true;
+    return true;
 }
 
 void RaceRules::scan()
 {
+    if (!classes_ready_ && !find_classes())
+        return;
     int drs = 0, ers = 0;
     int32_t n = r_.count();
     for (int32_t i = 0; i < n; i++) {
         uintptr_t obj = r_.object(i);
         if (!obj)
             continue;
-        uint32_t flags = r_.item_flags(i);
-        if (flags & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE | ue::ITEM_PENDING_KILL))
-            continue;
-        std::string cls = r_.class_name(obj);
-        if (cls != TRACK_COMPONENT && cls != CONTROL_ASSET && cls != SIM_ASSET)
-            continue;
         uintptr_t c = r_.class_of(obj);
-        if (!c)
+        if (c != classes_[0] && c != classes_[1] && c != classes_[2])
             continue;
-        if (drs_off_ && cls == TRACK_COMPONENT && !is_default(r_, obj)) {
+        if (r_.item_flags(i) & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE | ue::ITEM_PENDING_KILL))
+            continue;
+        if (drs_off_ && c == classes_[0] && !is_default(r_, obj)) {
             write_array_empty(obj, c, "m_DRSZoneStart");
             write_array_empty(obj, c, "m_DRSZoneEnd");
             write_array_empty(obj, c, "m_DRSDetection");
             drs++;
-        } else if (drs_off_ && cls == CONTROL_ASSET) {
+        } else if (drs_off_ && c == classes_[1]) {
             write_float(obj, c, "MaxWaterOnTrackForDRS_MM", race_rules::WATER_LIMIT_OFF);
             drs++;
-        } else if (ers_off_ && cls == SIM_ASSET) {
+        } else if (ers_off_ && c == classes_[2]) {
             auto inactive = r_.find_property(c, "ERSAccelerationMultiplier_Inactive");
             float neutral = 0;
             if (inactive && p_.get(obj + inactive->offset, &neutral)) {

@@ -15,7 +15,7 @@
 namespace f1m {
 
 namespace race_rules {
-inline constexpr uint64_t SCAN_MS = 2000;
+inline constexpr uint64_t SCAN_MS = 3000;
 inline constexpr float WATER_LIMIT_OFF = -1.0f;
 } // namespace race_rules
 
@@ -39,6 +39,7 @@ private:
         uint64_t wrote = 0;
     };
 
+    bool find_classes();
     void scan();
     void write_float(uintptr_t obj, uintptr_t cls, std::string_view prop, float value);
     void write_array_empty(uintptr_t obj, uintptr_t cls, std::string_view prop);
@@ -53,6 +54,8 @@ private:
     uint64_t last_scan_ms_ = 0;
     std::map<uintptr_t, Saved> saved_;
     int drs_targets_ = 0, ers_targets_ = 0;
+    bool classes_ready_ = false;
+    std::vector<uintptr_t> classes_;
 };
 
 } // namespace f1m
