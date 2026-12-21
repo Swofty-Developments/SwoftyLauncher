@@ -3966,7 +3966,7 @@ fn a_season_with_feeder_standings_a_first_season_a_non_2026_save_and_a_bare_db_a
     let healthy = feeder_season_db();
     healthy
         .execute_batch(
-            "INSERT INTO Races_DriverStandings VALUES (2027, 10, 0, 1, 0, 0, 2), (2027, 20, 0, 1, 0, 0, 3)",
+            "INSERT INTO Races_DriverStandings VALUES (2027, 10, 0, 1, 0, 0, 2), (2027, 11, 0, 2, 0, 0, 2), (2027, 13, 0, 3, 0, 0, 2), (2027, 20, 0, 1, 0, 0, 3)",
         )
         .unwrap();
     let state = feeder_season_state(&healthy);
