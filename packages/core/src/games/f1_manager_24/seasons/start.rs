@@ -456,12 +456,33 @@ fn release_while(root: &Path, path: &Path, fresh_only: bool, running: &dyn Fn() 
     })
 }
 
+/// The repairs of a room's session start: it can put the room's career into a slot, and has already written down
+/// `autosave.sav` to put back after the session, so that one is left as it is.
+pub fn repair_slots(
+    root: &Path,
+    saves_dir: &Path,
+    running: &dyn Fn() -> bool,
+) -> (Option<String>, Option<String>, Vec<String>) {
+    let (repaired, log) = repair_listed(root, slots(saves_dir), running);
+    (repaired, release_listed(root, slots(saves_dir), running), log)
+}
+
+fn slots(saves_dir: &Path) -> Vec<saves::Listed> {
+    let mut listed = saves::list(saves_dir);
+    listed.retain(|s| !s.name.eq_ignore_ascii_case("autosave"));
+    listed
+}
+
 pub fn release_stuck(root: &Path, saves_dir: &Path, running: &dyn Fn() -> bool) -> Option<String> {
+    release_listed(root, saves::list(saves_dir), running)
+}
+
+fn release_listed(root: &Path, listed: Vec<saves::Listed>, running: &dyn Fn() -> bool) -> Option<String> {
     if running() {
         return None;
     }
     let mut freed: Vec<(String, PathBuf)> = Vec::new();
-    for save in saves::list(saves_dir) {
+    for save in listed {
         let Some(read) = saves::read(&save.path).ok() else {
             continue;
         };
@@ -554,6 +575,14 @@ pub fn repair_feeder_all(
     saves_dir: &Path,
     running: &dyn Fn() -> bool,
 ) -> (Option<String>, Vec<String>) {
+    repair_listed(root, saves::list(saves_dir), running)
+}
+
+fn repair_listed(
+    root: &Path,
+    listed: Vec<saves::Listed>,
+    running: &dyn Fn() -> bool,
+) -> (Option<String>, Vec<String>) {
     if running() {
         return (
             None,
@@ -564,7 +593,7 @@ pub fn repair_feeder_all(
     let mut by_repair: Vec<(&'static str, Vec<String>)> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
     let packs = advance::built_packs(root);
-    for (s, of) in saves::list(saves_dir).into_iter().filter_map(|s| {
+    for (s, of) in listed.into_iter().filter_map(|s| {
         let of = saves::read(&s.path).ok().and_then(|r| career_of(&r).ok())?;
         (of.career != "stock").then_some((s, of))
     }) {

@@ -236,6 +236,19 @@ impl Launch for Play {
         }
     }
 
+    fn fix_placed_career(&self, root: &Path, game_dir: &Path) -> crate::games::CareerFix {
+        let Some(folder) = saves::folder_for(Some(game_dir)) else {
+            return crate::games::CareerFix::default();
+        };
+        let (repaired, tutorial, log) = seasons::start::repair_slots(root, &folder, &saves::game_running);
+        crate::games::CareerFix {
+            repaired,
+            tutorial,
+            warning: None,
+            log,
+        }
+    }
+
     fn careers_at_risk(&self, root: &Path) -> Vec<crate::games::CareerAtRisk> {
         play::careers_at_risk(root)
     }

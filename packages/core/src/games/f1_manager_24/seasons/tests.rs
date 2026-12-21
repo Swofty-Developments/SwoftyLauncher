@@ -4267,6 +4267,54 @@ fn a_rolled_back_feeder_season_repair_does_not_say_it_added_the_trigger() {
 }
 
 #[test]
+fn a_career_a_session_put_into_a_slot_is_repaired_and_the_autosave_is_left_as_it_is() {
+    let d = Dir::new("feeder-placed");
+    let autosave = stuck_feeder_save(&d);
+    let stuck = std::fs::read(&autosave).unwrap();
+    let slot = d.0.join("save3.sav");
+    std::fs::write(&slot, &stuck).unwrap();
+    let (notice, _, _) = super::start::repair_slots(&d.0, &d.0, &|| false);
+    assert!(notice.unwrap().contains("save3"));
+    assert_eq!(std::fs::read(&autosave).unwrap(), stuck);
+    let placed = Db::open(&saves::read(&slot).unwrap().db).unwrap();
+    assert_eq!(
+        q(
+            &placed.conn,
+            "SELECT count(*) FROM Races_DriverStandings WHERE SeasonID = 2027 AND RaceFormula IN (2, 3)"
+        ),
+        7
+    );
+}
+
+#[test]
+fn a_feeder_formula_missing_a_driver_who_raced_is_filled_and_ranked_again() {
+    let partly = || {
+        let c = feeder_season_db();
+        c.execute_batch(
+            "INSERT INTO Races_DriverStandings VALUES (2027, 12, 10, 1, 0, 0, 2), (2027, 20, 10, 1, 0, 0, 3), (2027, 21, 7, 2, 0, 0, 3);",
+        )
+        .unwrap();
+        c
+    };
+    let filled = "2026:2:10:100:1 2026:2:12:50:2 2026:3:20:30:1 2027:1:5:25:1 \
+                  2027:2:10:25:1 2027:2:11:20:2 2027:2:13:15:3 2027:2:12:10:4 \
+                  2027:3:20:10:1 2027:3:21:7:2";
+    let repaired = partly();
+    assert_eq!(super::shift::repair_feeder_season(&repaired).unwrap(), 3);
+    assert_eq!(feeder_season_state(&repaired), filled);
+    assert_eq!(super::shift::repair_feeder_season(&repaired).unwrap(), 0);
+    let triggered = partly();
+    triggered
+        .execute_batch("UPDATE Player_State SET CurrentSeason = 2026")
+        .unwrap();
+    super::shift::repair_feeder_season(&triggered).unwrap();
+    triggered
+        .execute_batch("UPDATE Player_State SET CurrentSeason = 2027, Day = Day + 1")
+        .unwrap();
+    assert_eq!(feeder_season_state(&triggered), filled);
+}
+
+#[test]
 fn the_feeder_season_repair_runs_inside_the_save_repair_and_a_second_run_changes_nothing() {
     let c = feeder_season_db();
     let mut skipped = Vec::new();

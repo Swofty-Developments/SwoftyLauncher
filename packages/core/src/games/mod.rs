@@ -287,6 +287,11 @@ pub trait Launch: Sync {
         CareerFix::default()
     }
 
+    /// [`Launch::fix_stuck_career`] again after a room's session start, for the career it put into a slot.
+    fn fix_placed_career(&self, _root: &Path, _game_dir: &Path) -> CareerFix {
+        CareerFix::default()
+    }
+
     /// The careers with rounds in a free stock slot that an addon on now has at an id of its own.
     fn careers_to_migrate(&self, _root: &Path) -> Vec<CareerMigration> {
         Vec::new()

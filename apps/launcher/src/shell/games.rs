@@ -1131,7 +1131,8 @@ impl Shell {
                             program.display()
                         )),
                     };
-                    let (fix, ready) = repair_then_ready(
+                    let (fixes, ready) = repair_around_room(
+                        room,
                         || launch.fix_stuck_career(&root, &copy),
                         || match room {
                             true => crate::features::multiplayer::before_start(
@@ -1142,11 +1143,12 @@ impl Shell {
                             ),
                             false => Ok(()),
                         },
+                        || launch.fix_placed_career(&root, &copy),
                     );
-                    for line in &fix.log {
+                    for line in fixes.iter().flat_map(|fix| &fix.log) {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
-                    let fixed = fix_notices(fix);
+                    let fixed: Vec<_> = fixes.into_iter().flat_map(fix_notices).collect();
                     for (_, line) in &fixed {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
@@ -1690,14 +1692,20 @@ fn start_game(
     Ok(Begun::Started(Box::new(started)))
 }
 
-/// Repairs the careers and then gets the room ready: the room writes down the autosave as it finds it and puts that
-/// one back after the session, so a repair comes first.
-fn repair_then_ready<F>(
+/// Repairs the careers, then gets the room ready, then repairs what that put into a slot. The room writes down the
+/// autosave as it finds it and puts that one back after the session, so the first repair comes before it.
+fn repair_around_room<F>(
+    room: bool,
     repair: impl FnOnce() -> F,
     ready: impl FnOnce() -> Result<(), String>,
-) -> (F, Result<(), String>) {
-    let fix = repair();
-    (fix, ready())
+    placed: impl FnOnce() -> F,
+) -> (Vec<F>, Result<(), String>) {
+    let mut fixes = vec![repair()];
+    let ready = ready();
+    if room {
+        fixes.push(placed());
+    }
+    (fixes, ready)
 }
 
 fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
@@ -1936,19 +1944,22 @@ mod tests {
     }
 
     #[test]
-    fn careers_are_repaired_before_the_room_writes_down_the_autosave() {
-        let order = std::cell::RefCell::new(Vec::new());
-        let (fix, ready) = super::repair_then_ready(
-            || {
-                order.borrow_mut().push("repair");
-                7
-            },
-            || {
-                order.borrow_mut().push("room");
-                Ok(())
-            },
-        );
-        assert_eq!((fix, ready), (7, Ok(())));
-        assert_eq!(*order.borrow(), ["repair", "room"]);
+    fn careers_are_repaired_before_the_room_starts_and_what_it_placed_after() {
+        for (room, expected) in [(true, "repair room placed"), (false, "repair room")] {
+            let order = std::cell::RefCell::new(Vec::new());
+            let step = |name: &'static str| order.borrow_mut().push(name);
+            let (fixes, ready) = super::repair_around_room(
+                room,
+                || step("repair"),
+                || {
+                    step("room");
+                    Err("refused".into())
+                },
+                || step("placed"),
+            );
+            assert_eq!(order.borrow().join(" "), expected);
+            assert_eq!(fixes.len(), if room { 2 } else { 1 });
+            assert!(ready.is_err());
+        }
     }
 }
