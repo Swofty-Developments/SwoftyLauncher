@@ -5,11 +5,12 @@ use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, h_flex};
+use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Link, SUB_HEIGHT, SUB_HEIGHT_TALL};
+use super::{Link, SUB_HEIGHT};
+use crate::features::addons::view_width;
 use crate::shell::tabs::{Row, Tab};
 use crate::shell::{Page, Shell};
 
@@ -42,19 +43,26 @@ impl Shell {
             .cursor
             .filter(|c| c.row == Row::Links)
             .map(|c| c.col);
-        let (left, right, tall) = match tab {
+        let views_width = nav
+            .links
+            .iter()
+            .map(|l| view_width(&l.label, l.count) + 4.)
+            .sum::<f32>()
+            - 4.;
+        let (left, mut right, pins) = match tab {
             Tab::Library => {
-                let (right, tall) = self.library_bar_right(p, cx).unzip();
-                (self.library_bar_left(p, cx), right, tall.unwrap_or(false))
+                let (right, pins) = self.library_bar_right(p, views_width, cx).unzip();
+                (self.library_bar_left(p, cx), right, pins)
             }
             Tab::Discover | Tab::Tools => (
                 self.discover_bar_left(p, cx),
                 self.discover_bar_right(p, cx),
-                false,
+                None,
             ),
-            _ => (None, None, false),
+            _ => (None, None, None),
         };
-        let height = if tall { SUB_HEIGHT_TALL } else { SUB_HEIGHT };
+        let height = pins.map_or(SUB_HEIGHT, |l| l.height());
+        let below = right.take_if(|_| pins.is_some_and(|l| l.below));
         let view = nav
             .links
             .iter()
@@ -67,52 +75,63 @@ impl Shell {
             .enumerate()
             .map(|(i, link)| self.section_view(link, focus == Some(i), tint, p, cx))
             .collect();
-        Some((
-            h_flex()
-                .id("section-bar")
-                .h(px(height))
-                .flex_shrink_0()
-                .w_full()
-                .items_stretch()
-                .gap(px(20.))
-                .px(px(28.))
-                .bg(p.sub_bar)
-                .border_b_1()
-                .border_color(p.border)
-                .child(
-                    h_flex()
-                        .id("section-bar-left")
-                        .flex_1()
-                        .flex_basis(px(0.))
-                        .min_w_0()
-                        .items_center()
-                        .gap(px(6.))
-                        .children(left)
-                        .enter(zone("left"), Enter::Fade),
-                )
-                .child(
-                    h_flex()
-                        .id("section-bar-views")
-                        .flex_shrink_0()
-                        .items_stretch()
-                        .gap(px(4.))
-                        .children(views),
-                )
-                .child(
-                    h_flex()
-                        .id("section-bar-right")
-                        .flex_1()
-                        .flex_basis(px(0.))
-                        .min_w_0()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(6.))
-                        .children(right)
-                        .enter(zone("right"), Enter::Fade),
-                )
-                .into_any_element(),
-            height,
-        ))
+        let row = h_flex()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .items_stretch()
+            .gap(px(20.))
+            .px(px(28.))
+            .child(
+                h_flex()
+                    .id("section-bar-left")
+                    .flex_1()
+                    .flex_basis(px(0.))
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(6.))
+                    .children(left)
+                    .enter(zone("left"), Enter::Fade),
+            )
+            .child(
+                h_flex()
+                    .id("section-bar-views")
+                    .flex_shrink_0()
+                    .items_stretch()
+                    .gap(px(4.))
+                    .children(views),
+            )
+            .child(
+                h_flex()
+                    .id("section-bar-right")
+                    .flex_1()
+                    .flex_basis(px(0.))
+                    .min_w_0()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(6.))
+                    .children(right)
+                    .enter(zone("right"), Enter::Fade),
+            );
+        let bar = v_flex()
+            .id("section-bar")
+            .h(px(height))
+            .flex_shrink_0()
+            .w_full()
+            .bg(p.sub_bar)
+            .border_b_1()
+            .border_color(p.border)
+            .child(row)
+            .children(below.map(|pins| {
+                h_flex()
+                    .w_full()
+                    .flex_shrink_0()
+                    .justify_end()
+                    .px(px(28.))
+                    .pb(px(10.))
+                    .child(pins)
+            }));
+        Some((bar.into_any_element(), height))
     }
 
     fn section_view(

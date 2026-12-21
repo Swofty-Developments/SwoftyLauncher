@@ -39,7 +39,7 @@ pub(crate) use play::Launching;
 pub(crate) use prompt::Prompt;
 pub(crate) use seen::Seen;
 pub(crate) use startup::Prepared;
-pub(crate) use topbar::BAR_HEIGHT;
+pub(crate) use topbar::{BAR_HEIGHT, SUB_HEIGHT, SUB_HEIGHT_TALL};
 
 pub struct Shell {
     pub(crate) store: Store,
