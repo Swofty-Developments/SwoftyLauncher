@@ -30,8 +30,8 @@ The launcher then starts the game. The room's career goes into a free save slot,
 - Keep your game open. The room plays in it.
 - Each day waits for every player, the host included. Press **Continue** in the game when you are done. The page and the top of the game screen show who the day waits for; the host's **Continue** moves everyone to the next day once the others are ready.
 - If the host's game isn't playing the room live yet, the page and the game say so, and your **Continue** waits until it does.
-- Live racing for guests isn't available yet on F1 Manager 2024 1.11.0. The host's game runs the race weekend as a normal single-player one, guests don't drive, and the room says so when the weekend starts. The career carries on after it.
-- Before the room starts, every player's game is checked: the game build, the std-native core and the three career capabilities. The host can't start until every check passes, and the page names each player and what is missing.
+- Race weekends run the same way: each player calls their own cars in their own game. A session starts when every player is ready. If it waits for someone, the page says who, and counts down.
+- Before the room starts, every player's game is checked: the game build, the std-native core and the six live capabilities. The host can't start until every check passes, and the page names each player and what is missing.
 - If a player's game loses a capability during play, the room pauses for everyone and names the player and the capability. It resumes when that game passes again.
 - Spectators join without a team. They watch the room and don't hold a day.
 
