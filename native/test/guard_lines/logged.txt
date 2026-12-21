@@ -421,8 +421,12 @@
 
 [log session/race_end_probe.cpp]
 [race-end] vehicle %u is given status %u (reason %u) from status %u, time %.3f s, progress %.2f, called from %s
+[race-end] vehicle %u finish progress %.3f clamped to the race's %.0f laps (status 3, the row held %.3f, caller %s)
+[race-end] the game's bound on progress is %.3f in session type %u (0 = not read, or not a race)
 [race-end] the sort at the flag, %zu car(s) noted (status 3 = finished; finish flag = took the chequered flag; total = race time plus penalty when the sort counts it):
 [race-end]   vehicle %u status %u finish flag %u progress %.3f race time %.3f s penalty %.3f s total %.3f s (sort mode %u)
+[race-end] progress clamp %s
+[race-end] probe lines off: SWOFTY_RACE_END_PROBE is 0 or off
 
 [log session/race_retirement_guard.cpp]
 [race] retirement: car %u retired, but %s; its retirement message names no driver
