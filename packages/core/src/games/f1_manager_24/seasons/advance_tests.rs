@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use super::advance::{Due, Look, ROW, apply, look, snapshot};
+use super::advance::{Due, Look, MARKER_STEP, ROW, apply, look, snapshot};
 use crate::games::f1_manager_24::build::addons::OnAddon;
 
 struct Dir(PathBuf);
@@ -83,7 +83,13 @@ fn due(c: &Connection) -> Due {
 }
 
 fn run(c: &Connection, d: &Dir, due: &Due, steps: &[&str]) -> crate::Result<()> {
-    apply(c, due, &pack(&d.0, due.year), &pack(&d.0, due.from), steps)
+    apply(
+        c,
+        due,
+        &pack(&d.0, due.year),
+        &pack(&d.0, due.from),
+        Some(&[steps, &[MARKER_STEP]].concat()),
+    )
 }
 
 fn applied(c: &Connection) -> i64 {
@@ -118,10 +124,12 @@ fn the_policy_steps_see_the_years_and_the_settings() {
         &c,
         &d,
         &due,
-        &["INSERT INTO main.Teams SELECT Year * 10 + FromYear - 2022 FROM temp.advance;\
-           INSERT INTO main.Teams SELECT 500 FROM temp.advance_settings WHERE Key = 'market' AND Value = 'real';\
+        &[
+            "INSERT INTO main.Teams SELECT v * 10 FROM temp._p WHERE k = 'to';\
+           INSERT INTO main.Teams SELECT 500 FROM temp._p WHERE k = 'market' AND v = 'real';\
            INSERT INTO main.Teams SELECT TeamID + 1000 FROM s.Teams;\
-           INSERT INTO main.Teams SELECT TeamID + 2000 FROM v.Teams;"],
+           INSERT INTO main.Teams SELECT TeamID + 2000 FROM v.Teams;",
+        ],
     )
     .unwrap();
     let teams: i64 = c

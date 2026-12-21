@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 
 use super::shift::{exists, fk_violations, one, sql};
 use super::start::refresh;
+use super::{custom_team, dates};
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
 use crate::games::f1_manager_24::build::{self, careers::TABLE as MARKER};
 use crate::games::f1_manager_24::career::db::Db;
@@ -18,7 +19,6 @@ pub const ADVANCED: &str = "advance";
 const OPTION: &str = "progressive";
 const END_YEAR: &str = "end_year";
 const DEFAULT_END: i64 = 2026;
-const POLICY: &[&str] = &[include_str!("advance_policy.sql")];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Due {
@@ -116,47 +116,108 @@ pub fn look(conn: &Connection) -> Result<Look> {
     }))
 }
 
-fn body(conn: &Connection, due: &Due, steps: &[&str], before: i64) -> Result<()> {
-    conn.execute_batch(
-        "CREATE TEMP TABLE advance (Year INTEGER NOT NULL, FromYear INTEGER NOT NULL);\
-         CREATE TEMP TABLE advance_settings (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);",
-    )
-    .map_err(sql)?;
-    conn.execute("INSERT INTO temp.advance VALUES (?1, ?2)", [due.year, due.from])
-        .map_err(sql)?;
-    for (key, value) in &due.settings {
-        let text = match value {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
-        conn.execute(
-            "INSERT INTO temp.advance_settings VALUES (?1, ?2)",
-            rusqlite::params![key, text],
-        )
-        .map_err(sql)?;
+const CTX: &str = include_str!("advance_00_ctx.sql");
+const IDENTITY: &str = include_str!("advance_10_identity.sql");
+const MARKET: &str = include_str!("advance_30_market.sql");
+const RATINGS: &str = include_str!("advance_40_ratings.sql");
+const PACE: &str = include_str!("advance_50_pace.sql");
+const PACE_DELTA: &str = include_str!("advance_52_pace_delta.sql");
+const YOUR_CAR: &str = include_str!("advance_55_your_car.sql");
+const REGS: &str = include_str!("advance_60_regs.sql");
+const CALENDAR: &str = include_str!("advance_70_calendar.sql");
+const CALENDAR_EXTRA: &str = include_str!("advance_71_calendar_extra.sql");
+const STANDINGS: &str = include_str!("advance_80_standings.sql");
+pub(super) const MARKER_STEP: &str = include_str!("advance_90_marker.sql");
+
+const DEFAULTS: &[(&str, &str)] = &[
+    ("market", "real"),
+    ("ratings", "real"),
+    ("pace", "real"),
+    ("regs", "real"),
+    ("calendar", "real"),
+    ("my_drivers", "keep"),
+    ("your_car", "carry"),
+];
+
+fn setting(due: &Due, key: &str) -> String {
+    match due.settings.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        _ => DEFAULTS
+            .iter()
+            .find(|d| d.0 == key)
+            .map(|d| d.1.to_owned())
+            .unwrap_or_default(),
     }
-    for step in steps {
-        conn.execute_batch(step).map_err(sql)?;
+}
+
+pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
+    let is = |key: &str, want: &str| setting(due, key) == want;
+    let mut steps = vec![CTX, IDENTITY];
+    if is("market", "real") {
+        steps.push(MARKET);
     }
-    conn.execute_batch(&format!(
-        "INSERT OR REPLACE INTO main.{MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER};"
-    ))
-    .map_err(sql)?;
+    if is("ratings", "real") {
+        steps.push(RATINGS);
+    }
+    match setting(due, "pace").as_str() {
+        "real" => steps.push(PACE),
+        "delta" => steps.push(PACE_DELTA),
+        _ => {}
+    }
+    if is("your_car", "follow") {
+        steps.push(YOUR_CAR);
+    }
+    if is("regs", "real") {
+        steps.push(REGS);
+    }
+    if is("calendar", "real") {
+        steps.push(CALENDAR);
+        if exists(conn, "s", "Swofty_Calendar_Extra")? {
+            steps.push(CALENDAR_EXTRA);
+        }
+    }
+    if is("market", "real") || is("calendar", "real") {
+        steps.push(STANDINGS);
+    }
+    steps.push(MARKER_STEP);
+    Ok(steps)
+}
+
+fn body(conn: &Connection, due: &Due, steps: Option<&[&str]>, before: i64) -> Result<()> {
+    conn.execute_batch("CREATE TEMP TABLE _p (k TEXT PRIMARY KEY, v)")
+        .map_err(sql)?;
+    let put = |k: &str, v: rusqlite::types::Value| {
+        conn.execute("INSERT INTO temp._p VALUES (?1, ?2)", rusqlite::params![k, v])
+            .map_err(sql)
+    };
+    put("from", due.from.into())?;
+    put("to", due.year.into())?;
+    put("w1", dates::week_1_monday(due.year).into())?;
+    for (key, _) in DEFAULTS {
+        put(key, setting(due, key).into())?;
+    }
+    match steps {
+        Some(steps) => steps
+            .iter()
+            .try_for_each(|s| conn.execute_batch(s).map_err(sql))?,
+        None => policy(conn, due)?
+            .iter()
+            .try_for_each(|s| conn.execute_batch(s).map_err(sql))?,
+    }
     let marker = json!({
-        "start": serde_json::from_str::<Value>(&row(conn, ROW)?.unwrap_or_default())
-            .ok()
+        "start": row(conn, ROW)?
+            .and_then(|m| serde_json::from_str::<Value>(&m).ok())
             .and_then(|m| m.get("start").cloned())
             .unwrap_or(Value::Null),
         "settings": due.settings,
         "applied": due.year,
     });
     conn.execute(
-        &format!("UPDATE main.{MARKER} SET Value = ?1 WHERE Key = ?2"),
-        rusqlite::params![marker.to_string(), ROW],
+        &format!("INSERT OR REPLACE INTO main.{MARKER} (Key, Value) VALUES (?1, ?2)"),
+        rusqlite::params![ROW, marker.to_string()],
     )
     .map_err(sql)?;
-    conn.execute_batch("DROP TABLE temp.advance; DROP TABLE temp.advance_settings;")
-        .map_err(sql)?;
+    conn.execute_batch("DROP TABLE temp._p").map_err(sql)?;
     let ok: String = conn
         .query_row("PRAGMA main.integrity_check", [], |r| r.get(0))
         .map_err(sql)?;
@@ -181,7 +242,7 @@ fn path_text(path: &Path) -> Result<&str> {
         .ok_or_else(|| Error::Other(format!("{}: not a text path", path.display())))
 }
 
-pub fn apply(conn: &Connection, due: &Due, season: &Path, last: &Path, steps: &[&str]) -> Result<()> {
+pub fn apply(conn: &Connection, due: &Due, season: &Path, last: &Path, steps: Option<&[&str]>) -> Result<()> {
     let attached = conn
         .execute("ATTACH DATABASE ?1 AS s", [path_text(season)?])
         .map_err(sql)
@@ -237,7 +298,16 @@ pub fn advance_save(root: &Path, path: &Path, packs: &dyn Fn(i64) -> Option<Path
         )));
     };
     let before = std::fs::read(path).map_err(io_err(path))?;
-    apply(&db.conn, &due, &season, &last, POLICY)?;
+    let custom = custom_team::is_custom(&db.conn)?;
+    let season = match custom {
+        true => custom_team::neutral_season(&season, &last)?,
+        false => season,
+    };
+    let applied = apply(&db.conn, &due, &season, &last, None);
+    if custom {
+        std::fs::remove_file(&season).ok();
+    }
+    applied?;
     let bytes = db.bytes()?;
     save.db = bytes.clone();
     save.older[0] = bytes;
