@@ -453,8 +453,30 @@ float4 effect(float2 uv, uint2 pixel)
     float4 c = scene(uv);
     if (scene_sun(sun))
         c.rgb *= sun.colour + sun.ambient_colour + sun.direction * sun.diffuse_scale * sun.tan_angular_radius;
-    if (scene_camera_position(camera))
-        c.rgb += camera;
+    float3 right, up, forward;
+    if (scene_camera_position(camera) && scene_camera_basis(right, up, forward)) {
+        float3 normals[6] = {right, -right, up, -up, forward, -forward};
+        float3 irradiance[6], single;
+        if (scene_diffuse_irradiance_batch(camera, normals, irradiance)) {
+            [unroll] for (uint n = 0; n < 6; ++n)
+                c.rgb += irradiance[n];
+        }
+        if (scene_diffuse_irradiance(camera, up, single))
+            c.rgb += single;
+        SwoftyDirectLightCounts counts;
+        if (scene_direct_light_counts(counts)) {
+            SwoftyDirectLightSample light;
+            for (uint i = 0; i < counts.sky_count; ++i)
+                if (scene_sky_light_at(i, camera, light))
+                    c.rgb += light.diffuse + light.specular + light.direction;
+            for (uint j = 0; j < counts.point_count; ++j)
+                if (scene_point_light_at(j, camera, light))
+                    c.rgb += light.diffuse + light.specular + light.direction;
+            for (uint k = 0; k < counts.spot_count; ++k)
+                if (scene_spot_light_at(k, camera, light))
+                    c.rgb += light.diffuse + light.specular + light.direction;
+        }
+    }
     return has_scene_exposure() ? c * scene_exposure() : c;
 }
 "#,

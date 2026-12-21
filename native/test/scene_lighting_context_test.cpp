@@ -101,7 +101,7 @@ int main()
     assert(TlsSetValue(slot, reinterpret_cast<void *>(addr(context) + 0x1700)));
     engine_origin::Context live{};
     assert(engine_origin::current(bindings, list, live));
-    assert(live.address == addr(context) && live.index == 2 && live.gpu == 0);
+    assert(live.address == addr(context) && live.index == 2 && live.resource_slot == 0);
     assert(!engine_origin::current({}, list, live));
     assert(!engine_origin::current(bindings, nullptr, live));
     assert(TlsSetValue(slot, nullptr));

@@ -15,13 +15,15 @@ namespace render::d3d12::scene_lighting {
 // pending object until the postfx slot's fence completes.
 struct Upload {
     uint32_t valid = 0;
-    uint32_t reserved[3]{};
+    uint32_t camera_valid = 0;
+    uint32_t reserved[2]{};
     float world_to_grid[16]{};
     float grid_bounds[4]{};
     float inverse_view[16]{};
     float camera_position[4]{};
     uint32_t light_counts[4]{};
-    uint32_t probe_counts[4]{};
+    uint32_t probe_count = 0;
+    uint32_t probe_padding[3]{};
     float sky_cascade[52]{};
 };
 static_assert(sizeof(Upload) == 416);

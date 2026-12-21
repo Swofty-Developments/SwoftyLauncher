@@ -140,12 +140,10 @@ inline constexpr uint32_t SLOT_GROUPS[] = {VALID_VOLUME, VALID_EXPOSURE, VALID_D
                                            VALID_DIRECT, VALID_PROBES,   VALID_PROBES, VALID_SHADOW};
 inline constexpr uint32_t MAX_LIGHTS = 256, MAX_SKY_LIGHTS = 4, MAX_PROBES = 128;
 
-// Every group needs exposure. readable(slot) says whether that slot's resource can be read at this submission.
+// Each resource group has independent readability for the matched scene.
 template <class Readable> uint32_t validity(const uint32_t (&lights)[4], uint32_t probes, Readable readable)
 {
-    if (!readable(1u))
-        return 0;
-    uint32_t valid = VALID_EXPOSURE;
+    uint32_t valid = readable(1u) ? VALID_EXPOSURE : 0;
     if (readable(0u))
         valid |= VALID_VOLUME;
     if (lights[0] <= MAX_LIGHTS && lights[1] <= MAX_LIGHTS && lights[2] <= MAX_SKY_LIGHTS &&
@@ -157,8 +155,6 @@ template <class Readable> uint32_t validity(const uint32_t (&lights)[4], uint32_
         valid |= VALID_SHADOW;
     return valid;
 }
-
-inline uint32_t bounded_count(uint32_t count, uint32_t limit) { return count <= limit ? count : 0; }
 
 template <std::size_t N> bool all_finite(const float (&values)[N])
 {

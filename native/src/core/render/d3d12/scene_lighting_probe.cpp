@@ -93,7 +93,7 @@ struct Source {
         if (!std::equal(std::begin(data.grid_bounds), std::end(data.grid_bounds), std::begin(other.data.grid_bounds)))
             return false;
         if (!std::equal(std::begin(data.light_counts), std::end(data.light_counts), std::begin(other.data.light_counts)) ||
-            !std::equal(std::begin(data.probe_counts), std::end(data.probe_counts), std::begin(other.data.probe_counts)))
+            data.probe_count != other.data.probe_count)
             return false;
         if (resources[7].resource && other.resources[7].resource &&
             !std::equal(std::begin(data.sky_cascade), std::end(data.sky_cascade), std::begin(other.data.sky_cascade)))
@@ -362,9 +362,6 @@ std::optional<Source> source_of(State &s, const Bindings &h)
     const auto &grid = h.grid;
     if (grid.bytes != 256 || !read_bytes(s, grid.address, value.data.world_to_grid, 80))
         return {};
-    uint32_t ibl_info[8]{};
-    if (read_bytes(s, grid.address + 96, ibl_info, sizeof ibl_info))
-        value.data.probe_counts[1] = bounded_count(ibl_info[6], MAX_PROBES);
     for (float f : value.data.world_to_grid)
         if (!std::isfinite(f))
             return {};
@@ -379,10 +376,10 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         value.data.light_counts[1] = light_counts[2];
         value.data.light_counts[2] = light_counts[4];
         value.data.light_counts[3] = light_counts[5];
-        value.data.probe_counts[0] = light_counts[6];
+        value.data.probe_count = light_counts[6];
     } else {
         value.data.light_counts[0] = UINT32_MAX;
-        value.data.probe_counts[0] = UINT32_MAX;
+        value.data.probe_count = UINT32_MAX;
     }
     const bool shadow_context =
         read_bytes(s, camera_descriptor.address + 2560, value.data.sky_cascade, sizeof value.data.sky_cascade) &&
@@ -733,14 +730,17 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                     auto source = owner.sample;
                     *pending->upload = {};
                     const uint32_t valid =
-                        source ? validity(source->data.light_counts, source->data.probe_counts[0],
+                        source ? validity(source->data.light_counts, source->data.probe_count,
                                           [&](unsigned slot) { return shader_readable(s, queue, source->resources[slot]); })
                                : 0;
-                    if (valid) {
+                    if (source) {
+                        source->data.camera_valid = 1;
                         source->data.valid = valid;
                         *pending->upload = source->data;
-                        pending->held = std::move(source->resources);
-                        updates.emplace_back(pending, valid);
+                        if (valid) {
+                            pending->held = std::move(source->resources);
+                            updates.emplace_back(pending, valid);
+                        }
                     }
                     if (s.trace || s.reports++ < 120)
                         swofty::log("[scene-lighting] sample valid=%u association=%s readable volume=%d exposure=%d probe=%d "

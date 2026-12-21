@@ -76,15 +76,13 @@ void test_validity()
     const uint32_t lights[4] = {256, 256, 1, 3};
     constexpr uint32_t all = VALID_VOLUME | VALID_EXPOSURE | VALID_DIRECT | VALID_PROBES | VALID_SHADOW;
     assert(bits(lights, 128, 0) == all);
-    assert(bits(lights, 128, 1u << 1) == 0); // nothing is offered without exposure
-    for (unsigned slot : {0u, 2u, 3u, 4u, 5u, 6u, 7u})
+    for (unsigned slot : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u})
         assert(bits(lights, 128, 1u << slot) == (all & ~SLOT_GROUPS[slot]));
     const uint32_t points[4] = {257, 0, 0, 0}, spots[4] = {0, 257, 0, 0}, suns[4] = {0, 0, 3, 2};
     const uint32_t wrapping[4] = {0, 0, 2, UINT32_MAX};
     for (const auto *bad : {&points, &spots, &suns, &wrapping})
         assert(bits(*bad, 128, 0) == (all & ~VALID_DIRECT));
     assert(bits(lights, 129, 0) == (all & ~VALID_PROBES));
-    assert(bounded_count(128, MAX_PROBES) == 128 && bounded_count(129, MAX_PROBES) == 0);
     float values[3] = {0, 1, -1};
     assert(all_finite(values));
     values[2] = NAN;

@@ -575,12 +575,36 @@ float4 effect(float2 uv, uint2 pixel)
 | Accessor | Gives |
 | --- | --- |
 | `has_scene_exposure()`, `scene_exposure()` | The multiplier the game's eye adaptation exposes the picture with. The picture a pass reads is already exposed, so don't apply it to the picture again. |
-| `scene_camera_position(out float3 position)` | The primary camera's world position. |
-| `scene_sun(out SwoftySun sun)` | The sun: `direction`, `colour` (the sun's colour times its intensity), `ambient_colour`, `diffuse_scale` and `tan_angular_radius`. Whether `direction` points towards the sun or away from it is not established; check it in game before you rely on its sign. |
+| `scene_camera_position(out float3 position)` | World-space position of the associated primary camera. |
+| `scene_camera_basis(out float3 right, out float3 up, out float3 forward)` | Normalized world-space camera axes, with forward pointing into the scene. |
+| `scene_sun(out SwoftySun sun)` | The first active sky light, including `direction` toward the source, `colour` (including intensity), `ambient_colour`, `diffuse_scale` and `tan_angular_radius` (the tangent of the configured angular radius). |
+| `scene_diffuse_irradiance(float3 position, float3 normal, out float3 irradiance)` | Incident diffuse lighting at a world-space location and normal. |
+| `scene_diffuse_irradiance_batch(float3 position, float3 normals[6], out float3 irradiance[6])` | The same query for six normals at one location, sharing the irradiance volume or probe lookup. |
+| `scene_direct_light_counts(out SwoftyDirectLightCounts counts)` | Active `sky_count`, `point_count` and `spot_count` counts (both shadowed and unshadowed sky lights are included). |
+| `scene_sky_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed sky light with near-cascade shadow visibility at the sample position. |
+| `scene_point_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed point light with range attenuation. |
+| `scene_spot_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed ordinary spotlight with range and cone attenuation. |
 
-Each value can be missing on any frame. The `has_` function and the `bool` the others return say
-whether it is there; without it the value is zero. Keep the pass useful without it. The launcher's
-preview never has lighting.
+The three direct-light queries return a `SwoftyDirectLightSample` with a world-space unit vector
+`direction` toward the source and linear RGB `diffuse` and `specular` contributions before
+the exposure multiplier. Diffuse scale, light group eligibility and supported attenuation are already
+applied. The effect supplies its own material response and normal weighting. A known zero contribution
+returns true with zero RGB. The direction is zero if no direction is needed to evaluate that zero.
+World-space positions and distances use the game's world units, consistent with metres in the verified
+capture. RGB values are unexposed engine lighting values with intensity included.
+
+The diffuse queries evaluate the local spherical-harmonic irradiance volume when covered and readable,
+or accumulate diffuse cubemap probes in index order with a spherical range fade over the outer
+20% of each probe. Insufficient coverage returns false. This evaluates local diffuse lighting,
+with spherical probe coverage. Full oriented-box probe selection and specular IBL are outside the
+contract. Sky shadow visibility uses the readable near cascade. Ordinary spotlights include their
+range and cone attenuation. Local spot shadow maps, video-colour lights and IES profiles are outside
+the supported evaluation. Contributing video/IES-driven spotlights return false.
+
+Each query independently reports availability for the associated scene view. Invalid light indices,
+unavailable resources and unsupported evaluations return false with zero outputs. A scene with zero
+active lights can return true with zero counts. The launcher's preview reports unavailable lighting
+with zero-valued outputs. An effect should handle unavailable inputs.
 
 The values come from the game's primary view, matched between its forward and tone-map draws. They
 are unavailable on layouts the core does not recognise, when the cameras don't match, while a

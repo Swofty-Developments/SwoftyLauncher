@@ -23,7 +23,7 @@ template <class T> bool load(uintptr_t address, T &out)
 
 struct Context {
     uintptr_t address = 0;
-    unsigned gpu = 0, index = 0;
+    unsigned resource_slot = 0, index = 0;
 };
 
 inline bool current(const Bindings &bindings, ID3D12GraphicsCommandList *list, Context &result)
@@ -42,7 +42,7 @@ inline bool current(const Bindings &bindings, ID3D12GraphicsCommandList *list, C
     return load(result.address + 0x58, recording) && recording == 1 && load(result.address + 0x60, wrapper) && wrapper &&
            load(wrapper + 0x78, native_list) && native_list == reinterpret_cast<uintptr_t>(list) &&
            load(result.address + 0x16f0, result.index) && result.index < 64 && load(bindings.renderer, device) && device &&
-           load(device + 0x148, result.gpu) && result.gpu < 2;
+           load(device + 0x148, result.resource_slot) && result.resource_slot < 2;
 }
 
 inline bool constant(const Context &ctx, unsigned reg, uintptr_t &address, unsigned &bytes)
@@ -58,12 +58,13 @@ inline bool constant(const Context &ctx, unsigned reg, uintptr_t &address, unsig
     bytes = unsigned((length + 255) & ~uint64_t(255));
     unsigned char shared = 0;
     uintptr_t direct = 0;
-    if (!load(buffer + 0x140, shared) || !load(buffer + 0x90 + ctx.gpu * 0x20, direct))
+    if (!load(buffer + 0x140, shared) || !load(buffer + 0x90 + ctx.resource_slot * 0x20, direct))
         return false;
     if (shared || direct)
-        return load(buffer + 0xe0 + ctx.gpu * 8, address) && address;
+        return load(buffer + 0xe0 + ctx.resource_slot * 8, address) && address;
     uintptr_t storage = 0;
-    return load(buffer + 0xd0, storage) && storage && load(storage + ctx.index * 0x30 + ctx.gpu * 8, address) && address;
+    return load(buffer + 0xd0, storage) && storage && load(storage + ctx.index * 0x30 + ctx.resource_slot * 8, address) &&
+           address;
 }
 
 inline bool resource(const Context &ctx, unsigned reg, uintptr_t &native, D3D12_SHADER_RESOURCE_VIEW_DESC &desc)
@@ -71,8 +72,8 @@ inline bool resource(const Context &ctx, unsigned reg, uintptr_t &native, D3D12_
     uintptr_t view = 0, object = 0, handle = 0;
     unsigned kind = 0;
     if (!load(ctx.address + 0x1c0 + reg * 8, view) || !view || !load(view + 0x44, kind) || kind < 1 || kind > 9 ||
-        !load(view + 0x48, object) || !object || !load(view + 0xc0 + ctx.gpu * 0x50, handle) ||
-        !load(view + 0x60 + ctx.gpu * 0x28, desc))
+        !load(view + 0x48, object) || !object || !load(view + 0xc0 + ctx.resource_slot * 0x50, handle) ||
+        !load(view + 0x60 + ctx.resource_slot * 0x28, desc))
         return false;
     const bool buffer = kind <= 2;
     if (handle) {
@@ -81,11 +82,11 @@ inline bool resource(const Context &ctx, unsigned reg, uintptr_t &native, D3D12_
             uintptr_t allocation = 0;
             return load(object + 0x128, allocation) && allocation && load(allocation + 0xc8, native) && native;
         }
-        return load(object + (buffer ? 0x90 : 0x1c0) + ctx.gpu * 0x20, native) && native;
+        return load(object + (buffer ? 0x90 : 0x1c0) + ctx.resource_slot * 0x20, native) && native;
     }
     uintptr_t storage = 0;
     return load(object + (buffer ? 0xd0 : 0x200), storage) && storage &&
-           load(storage + ctx.index * 0x30 + 0x18 + ctx.gpu * 8, native) && native;
+           load(storage + ctx.index * 0x30 + 0x18 + ctx.resource_slot * 8, native) && native;
 }
 
 }
