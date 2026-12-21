@@ -164,17 +164,16 @@ f1m::Arm arm_of(std::vector<std::string> caps)
 }
 
 // The table with every signature row resolved and every pending row missing, for `arm` (every capability by
-// default); with `slots`, the loader said track.slots went in. The puppet's write site (race.puppet.writes) is lifted
-// too unless `shipped`, which is the table of the build as released.
-f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false, std::string lifted = {}, bool shipped = false)
+// default); with `slots`, the loader said track.slots went in.
+f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false, std::string lifted = {})
 {
     f1m::TableInputs in;
     in.build = "Steam 1.11.0";
     in.arm = arm;
     if (slots)
         in.loader["track.slots"] = "ok";
-    in.row_missing = [lifted, shipped](const std::string &row) {
-        if (row == lifted || (!shipped && row == "race.puppet.writes"))
+    in.row_missing = [lifted](const std::string &row) {
+        if (row == lifted)
             return std::string();
         for (const auto &r : SWOFTY_F1M_SITE_ROWS)
             if (row == r.id)
@@ -243,13 +242,8 @@ static void database()
     Grant g;
     g.capabilities = {"race.puppet", "career.live"};
     std::string mp = "swofty.mp";
-    auto shipped = table(arm_all(), false, {}, true);
-    expect(!shipped.status("race.puppet").ok() && shipped.status("race.puppet").reason == "race.puppet.writes",
-           "race.puppet is unavailable while its write site is pending");
-    expect(shipped.status("race.read").ok() && shipped.status("race.control").ok(),
-           "race.read and race.control do not need the puppet's write site");
-    expect(!shipped.check_call("race.puppet", "apply", a, &mp, &g).ok(),
-           "puppet.apply is refused while its write site is pending");
+    expect(t.check_call("race.puppet", "apply", a, &mp, &g).reason == "race.puppet.writes",
+           "puppet.apply waits on race.puppet.writes");
     expect(t.check_call("race.read", "fields", a, &mp, &g).ok(),
            "the frame's fields run now that re's box read-back put the rows at L3");
     expect(t.check_call("race.puppet", "incidents", a, &mp, &g).reason == "race.incidents",
