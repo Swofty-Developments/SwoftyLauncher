@@ -1313,6 +1313,39 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         catch (e) { }
     }
 
+    const sessionSeen = { kind: null, since: 0, samples: 0, drs: 0, mode: 0, deploy: 0, charge: 0, wet: 0 };
+
+    function flushSessionSeen() {
+        if (sessionSeen.samples)
+            log.core.info("session seen: " + sessionSeen.kind + ", " + sessionSeen.samples + " samples of the player's cars, DRS state at most " + sessionSeen.drs
+                + ", ERS mode at most " + sessionSeen.mode + ", ERS deploy at most " + sessionSeen.deploy + ", ERS charge at most " + sessionSeen.charge
+                + ", water on track at most " + sessionSeen.wet);
+        Object.assign(sessionSeen, { samples: 0, drs: 0, mode: 0, deploy: 0, charge: 0, wet: 0 });
+    }
+
+    function watchSession() {
+        const s = race.view.session;
+        const kind = s.inSession ? s.stageName : null;
+        if (kind !== sessionSeen.kind) {
+            flushSessionSeen();
+            sessionSeen.kind = kind;
+        }
+        if (!kind)
+            return;
+        if (Date.now() - sessionSeen.since > 60000) {
+            flushSessionSeen();
+            sessionSeen.since = Date.now();
+        }
+        for (const p of race.view.player) {
+            sessionSeen.samples++;
+            sessionSeen.drs = Math.max(sessionSeen.drs, Number(p.drs) || 0);
+            sessionSeen.mode = Math.max(sessionSeen.mode, Number(p.ersMode) || 0);
+            sessionSeen.deploy = Math.max(sessionSeen.deploy, Number(p.ersDeploy) || 0);
+            sessionSeen.charge = Math.max(sessionSeen.charge, Number(p.ersCharge) || 0);
+        }
+        sessionSeen.wet = Math.max(sessionSeen.wet, Number(s.wetness) || 0);
+    }
+
     function poll() {
         if (quiet.gate("the core poll"))
             return;
@@ -1321,6 +1354,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             syncOptions(false);
             data.poll();
             race.poll((name, payload) => bus.emit(name, payload));
+            watchSession();
             bus.emit("poll", { time: Date.now() });
         }
         catch (e) {
