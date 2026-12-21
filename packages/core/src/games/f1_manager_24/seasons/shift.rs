@@ -267,7 +267,7 @@ fn season_year(conn: &Connection) -> Result<(String, i64)> {
     Ok((get("career")?, dates::year_of(&get("year")?)?))
 }
 
-fn fk_violations(conn: &Connection) -> Result<(i64, String)> {
+pub(super) fn fk_violations(conn: &Connection) -> Result<(i64, String)> {
     let mut stmt = conn.prepare("PRAGMA main.foreign_key_check").map_err(sql)?;
     let rows: Vec<String> = stmt
         .query_map([], |r| {
