@@ -816,7 +816,6 @@ fn lower_first(text: &str) -> String {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg(test)]
 mod tests {
     use super::{ConflictLine, conflict_lines, conflict_thing, not_ready_text};
