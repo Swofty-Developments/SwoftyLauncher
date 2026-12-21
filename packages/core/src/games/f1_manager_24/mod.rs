@@ -307,6 +307,10 @@ impl Launch for Play {
         (!found.is_empty()).then(|| conflicts::line(&found))
     }
 
+    fn mod_warning(&self, root: &Path, game_dir: &Path) -> Option<String> {
+        conflicts::wheels_line(root, game_dir)
+    }
+
     fn move_mod_aside(&self, root: &Path, game_dir: &Path) -> Result<String> {
         let found = conflicts::find(game_dir);
         if found.is_empty() {

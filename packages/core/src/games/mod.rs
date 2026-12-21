@@ -9,6 +9,7 @@ pub mod f1_manager_24;
 pub mod heroic;
 pub mod overcooked_2;
 pub mod store;
+pub mod uninstall;
 
 #[cfg(test)]
 mod tests;
@@ -226,6 +227,12 @@ pub trait Launch: Sync {
     /// A line about a mod installed in the copy in `game_dir` that makes the game's native core turn every capability
     /// off, crash protection included; none when there is none.
     fn mod_conflict(&self, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
+    /// A warning about a mod in the copy in `game_dir` that can clash with the addons on in `root`, which the page
+    /// shows and Play logs; none when there is none. Unlike [`Launch::mod_conflict`] nothing is moved aside.
+    fn mod_warning(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
         None
     }
 

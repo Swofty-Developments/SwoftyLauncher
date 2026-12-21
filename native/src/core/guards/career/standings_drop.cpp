@@ -135,22 +135,24 @@ void recompute_hook(void *standings, char mode)
     recount(reinterpret_cast<uintptr_t>(standings), best);
 }
 
-const runtime::Sig S_REBUILD_CHAMPIONSHIP{"Career_Rebuild_ChampionshipStandings",
-                                          "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 48 01 00 00 C5 F8 29 BC 24 30 01 00 00 C5 F8 29 B4 24 "
-                                          "20 01 00 00 4C 89 C6 48 89 D7 4C 8B A9 40 03 00 00",
-                                          0xae78f0,
-                                          runtime::Sig::addr,
-                                          0,
-                                          0,
-                                          0};
-const runtime::Sig S_REBUILD_SEASON{"Career_Rebuild_SeasonStandings",
-                                    "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 08 01 00 00 C5 F8 29 BC 24 F0 00 00 00 C5 F8 29 B4 24 E0 "
-                                    "00 00 00 4C 89 CE",
-                                    0xae8040,
-                                    runtime::Sig::addr,
-                                    0,
-                                    0,
-                                    0};
+const runtime::Sig S_REBUILD_CHAMPIONSHIP{
+    "Career_Rebuild_ChampionshipStandings",
+    "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 48 01 00 00 C5 F8 29 BC 24 30 01 00 00 C5 F8 29 B4 24 "
+    "20 01 00 00 4C 89 C6 48 89 D7 4C 8B A9 40 03 00 00",
+    0xae78f0,
+    runtime::Sig::addr,
+    0,
+    0,
+    0};
+const runtime::Sig S_REBUILD_SEASON{
+    "Career_Rebuild_SeasonStandings",
+    "41 57 41 56 41 55 41 54 56 57 55 53 48 81 EC 08 01 00 00 C5 F8 29 BC 24 F0 00 00 00 C5 F8 29 B4 24 E0 "
+    "00 00 00 4C 89 CE",
+    0xae8040,
+    runtime::Sig::addr,
+    0,
+    0,
+    0};
 
 using RebuildChampionship_t = void(void *champ_list, void *extra_points, void *extra_e);
 using RebuildSeason_t = void(void *season, void *order_a, void *order_b, void *extra_points, void *extra_e);

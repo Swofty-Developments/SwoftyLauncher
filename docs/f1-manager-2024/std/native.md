@@ -67,6 +67,7 @@ native: Heroic's settings for F1 Manager 2024 already have WINEDLLOVERRIDES with
 ```
 - **Another mod's `version.dll`.** The launcher never replaces it: `warning: native capabilities are off: … in the game's exe folder belongs to another mod, and the launcher never replaces another mod's files`.
 - **The community multiplayer mod.** While it is installed, every capability is unavailable.
+- **UE4SS mods.** UE4SS's Lua mods can change the same cars `career.looks` sets up. When a dll loads UE4SS (`dwmapi.dll` or `xinput1_3.dll` beside the exe) with mods of your own on, and an addon on makes its season's wheels (a `car.wheels` record, the SWOFTY seasons 2008 to 2021), the F1 Manager 2024 page and Play warn, naming the mods known to change tyres first: `UE4SS mods are on (2021tyres, 2021Q2). Mods that change cars or tyres can hide the wheels of the SWOFTY season cars. If the cars have no wheels, turn those mods off: set them to 0 in …\ue4ss\Mods\mods.txt`. UE4SS's own mods, such as BPModLoaderMod and ConsoleEnablerMod, don't count. Nothing is moved.
 
 Swofty Std native writes `native.log` in the launcher's session folder for a start from Play, and in `Saved/Swofty/` otherwise. [Send Logs](/f1-manager-2024/guide/playing#send-logs) takes them.
 
@@ -80,11 +81,11 @@ Three switches keep a start safe when the game crashes with the native files on.
 
 | Build | Available |
 |---|---|
-| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock`, `string.guard` |
+| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock`, `string.guard` |
 | Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
-| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `race.puppet`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
+| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
 
-Steam 1.11.0 and Epic 1.11.0 have every capability, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
+`race.puppet` is unavailable on every build until its writes row (`race.puppet.writes`) is resolved, so guests can't drive in a Multiplayer Career yet: the host's game runs the race weekend. Steam 1.11.0 and Epic 1.11.0 have the other capabilities a room needs, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
 
 <!-- TODO(docs): from the core's games/f1_manager_24/native.rs (arm, arm_of, with_override, is_native; 35270b5b4), play.rs (needs_override, setup, heroic_override, the foreign version.dll line), games/heroic.rs (with_override, set_override; Heroic's src/backend/game_config.ts for the settings file and its in-memory copy), the launcher's addons/row.rs (Native game access, 00c6b27b9) and send_logs/f1_manager_24.rs (c19efb534). The Linux prompt reuses F1 25's text ("so Steam's overlay and invites work"). Packaging from mp's f1m/native-release (9969a4af7, 0def3c49f, check_dist.py in 18088c7ad): CI builds native/f1m, checks both DLLs and their exports, and packs them in native/f1_manager_24/ of the Linux and Windows archives; the self-updater copies every file of the release. Lookup order from native.rs find_dist_for: SWOFTY_F1M_NATIVE_DIR, BUNDLED, CHECKOUT. -->
 
