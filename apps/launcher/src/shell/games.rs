@@ -1131,21 +1131,23 @@ impl Shell {
                             program.display()
                         )),
                     };
-                    let ready = match room {
-                        true => crate::features::multiplayer::before_start(
-                            &root,
-                            &copy,
-                            intent.as_ref(),
-                            token.as_deref(),
-                        ),
-                        false => Ok(()),
-                    };
-                    let fix = launch.fix_stuck_career(&root, &copy);
+                    let (fix, ready) = repair_then_ready(
+                        || launch.fix_stuck_career(&root, &copy),
+                        || match room {
+                            true => crate::features::multiplayer::before_start(
+                                &root,
+                                &copy,
+                                intent.as_ref(),
+                                token.as_deref(),
+                            ),
+                            false => Ok(()),
+                        },
+                    );
                     for line in &fix.log {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
-                    let fixed = fix.notice;
-                    if let Some(line) = &fixed {
+                    let fixed = fix_notices(fix);
+                    for (_, line) in &fixed {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
                     let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {
@@ -1174,8 +1176,8 @@ impl Shell {
                     return;
                 };
                 side.starting = false;
-                if let Some(line) = fixed {
-                    window.notify(Notification::info(line).title(tr("Fixed a stuck tutorial")), cx);
+                for (title, line) in fixed {
+                    window.notify(Notification::info(line).title(title), cx);
                 }
                 match started {
                     Ok(Begun::Started(started)) => {
@@ -1688,6 +1690,27 @@ fn start_game(
     Ok(Begun::Started(Box::new(started)))
 }
 
+/// Repairs the careers and then gets the room ready: the room writes down the autosave as it finds it and puts that
+/// one back after the session, so a repair comes first.
+fn repair_then_ready<F>(
+    repair: impl FnOnce() -> F,
+    ready: impl FnOnce() -> Result<(), String>,
+) -> (F, Result<(), String>) {
+    let fix = repair();
+    (fix, ready())
+}
+
+fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
+    [
+        (tr("Repaired your career saves"), fix.repaired),
+        (tr("Fixed a stuck tutorial"), fix.tutorial),
+        (tr("Check your game files"), fix.warning),
+    ]
+    .into_iter()
+    .filter_map(|(title, line)| Some((title, line?)))
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
@@ -1910,5 +1933,22 @@ mod tests {
             Switch::Stay,
             "a game this computer doesn't offer opens in the game on screen"
         );
+    }
+
+    #[test]
+    fn careers_are_repaired_before_the_room_writes_down_the_autosave() {
+        let order = std::cell::RefCell::new(Vec::new());
+        let (fix, ready) = super::repair_then_ready(
+            || {
+                order.borrow_mut().push("repair");
+                7
+            },
+            || {
+                order.borrow_mut().push("room");
+                Ok(())
+            },
+        );
+        assert_eq!((fix, ready), (7, Ok(())));
+        assert_eq!(*order.borrow(), ["repair", "room"]);
     }
 }

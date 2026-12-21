@@ -1895,13 +1895,13 @@ fn play_fixes_every_season_save_that_is_still_at_its_first_tutorial_dialog() {
     set(&older, 1_000_000);
     set(&newest, 2_000_000);
     let before = std::fs::read(&older).unwrap();
-    let said = super::start::release_stuck(&d.0, &d.0).unwrap();
+    let said = super::start::release_stuck(&d.0, &d.0, &|| false).unwrap();
     assert!(said.contains("save1") && !said.contains("save2"));
     assert_eq!(
         std::fs::read(super::start::release_backup(&older)).unwrap(),
         before
     );
-    assert!(super::start::release_stuck(&d.0, &d.0).is_none());
+    assert!(super::start::release_stuck(&d.0, &d.0, &|| false).is_none());
     let plain = std::fs::read(&newest).unwrap();
     assert_eq!(plain, std::fs::read(fx.join("fresh.sav")).unwrap());
 }
@@ -4136,6 +4136,73 @@ fn play_writes_the_feeder_season_trigger_into_a_save_that_needs_nothing_else() {
         1
     );
     assert!(!super::start::repair_feeder(&d.0, &path).unwrap());
+}
+
+fn stuck_feeder_save(d: &Dir) -> PathBuf {
+    let plain = d.0.join("plain.db");
+    feeder_season_db()
+        .execute("VACUUM INTO ?1", [plain.to_str().unwrap()])
+        .unwrap();
+    let db = std::fs::read(&plain).unwrap();
+    let path = d.0.join("autosave.sav");
+    std::fs::write(
+        &path,
+        crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    )
+    .unwrap();
+    path
+}
+
+#[test]
+fn no_save_is_repaired_while_the_game_runs() {
+    let d = Dir::new("feeder-running");
+    let path = stuck_feeder_save(&d);
+    let before = std::fs::read(&path).unwrap();
+    let (notice, log) = super::start::repair_feeder_all(&d.0, &d.0, &|| true);
+    assert_eq!(notice, None);
+    assert!(log[0].contains("is running"), "{log:?}");
+    assert_eq!(super::start::release_stuck(&d.0, &d.0, &|| true), None);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert!(saves::backups(&d.0).is_empty());
+    assert!(!d.0.join("autosave.sav.swofty-pre-feeder").exists());
+    let (notice, _) = super::start::repair_feeder_all(&d.0, &d.0, &|| false);
+    assert!(notice.unwrap().contains("autosave"));
+    assert_ne!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn a_save_written_or_a_game_started_during_its_repair_is_left_as_it_is() {
+    let d = Dir::new("feeder-raced");
+    let path = stuck_feeder_save(&d);
+    let (save, held) = saves::read_held(&path).unwrap();
+    let mut changed = save.clone();
+    changed.db.push(0);
+    let sibling = d.0.join("autosave.sav.swofty-pre-feeder");
+    for newer_on_call in [1, 2] {
+        std::fs::write(&path, &held).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let write_under_it = || {
+            calls.set(calls.get() + 1);
+            if calls.get() == newer_on_call {
+                std::fs::write(&path, b"the game's newer autosave").unwrap();
+            }
+            false
+        };
+        let refused =
+            saves::write_repair(&d.0, &path, &changed, &held, &sibling, &write_under_it).unwrap_err();
+        assert!(refused.to_string().contains("changed"), "{refused}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"the game's newer autosave");
+    }
+    std::fs::write(&path, &held).unwrap();
+    let calls = std::cell::Cell::new(0);
+    let starts_late = || {
+        calls.set(calls.get() + 1);
+        calls.get() == 2
+    };
+    let refused = saves::write_repair(&d.0, &path, &changed, &held, &sibling, &starts_late).unwrap_err();
+    assert!(refused.to_string().contains("is running"), "{refused}");
+    assert_eq!(std::fs::read(&path).unwrap(), held);
+    assert!(!d.0.join("autosave.sav.swofty-tmp").exists());
 }
 
 #[test]

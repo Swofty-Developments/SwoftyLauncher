@@ -410,7 +410,11 @@ pub fn release_backup(save: &Path) -> PathBuf {
 }
 
 pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
-    let mut save = saves::read(path)?;
+    release_while(root, path, fresh_only, &|| false)
+}
+
+fn release_while(root: &Path, path: &Path, fresh_only: bool, running: &dyn Fn() -> bool) -> Result<Released> {
+    let (mut save, held) = saves::read_held(path)?;
     let mut changed = false;
     let mut released = |bytes: &mut Vec<u8>| -> Result<()> {
         if bytes.is_empty() {
@@ -434,12 +438,7 @@ pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
         });
     }
     let backup = release_backup(path);
-    std::fs::copy(path, &backup).map_err(io_err(&backup))?;
-    let restore = |e: Error| {
-        std::fs::copy(&backup, path).ok();
-        e
-    };
-    saves::write_aged(root, path, &save).map_err(&restore)?;
+    saves::write_repair(root, path, &save, &held, &backup, running)?;
     let check = || -> Result<()> {
         let back = saves::read(path)?;
         let db = Db::open(&back.db)?;
@@ -448,14 +447,19 @@ pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
         }
         Ok(())
     };
-    check().map_err(&restore)?;
+    check().inspect_err(|_| {
+        saves::restore(&backup, path).ok();
+    })?;
     Ok(Released {
         changed: true,
         backup: Some(backup),
     })
 }
 
-pub fn release_stuck(root: &Path, saves_dir: &Path) -> Option<String> {
+pub fn release_stuck(root: &Path, saves_dir: &Path, running: &dyn Fn() -> bool) -> Option<String> {
+    if running() {
+        return None;
+    }
     let mut freed: Vec<(String, PathBuf)> = Vec::new();
     for save in saves::list(saves_dir) {
         let Some(read) = saves::read(&save.path).ok() else {
@@ -464,7 +468,8 @@ pub fn release_stuck(root: &Path, saves_dir: &Path) -> Option<String> {
         if career_of(&read).ok().is_none_or(|of| of.career == "stock") {
             continue;
         }
-        if let Some(backup) = release(root, &save.path, true).ok().and_then(|r| r.backup) {
+        let released = release_while(root, &save.path, true, running);
+        if let Some(backup) = released.ok().and_then(|r| r.backup) {
             freed.push((save.name.clone(), backup));
         }
     }
@@ -477,18 +482,31 @@ pub fn release_stuck(root: &Path, saves_dir: &Path) -> Option<String> {
 }
 
 pub fn repair_feeder(root: &Path, path: &Path) -> Result<bool> {
-    repair_feeder_noted(root, path, &mut Vec::new(), &mut Vec::new(), &mut Vec::new())
+    repair_feeder_noted(
+        root,
+        path,
+        &saves::game_running,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+fn quick_check(db: &Db) -> Result<String> {
+    db.conn
+        .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+        .map_err(|e| Error::Other(format!("the career's database doesn't check: {e}")))
 }
 
 fn repair_feeder_noted(
     root: &Path,
     path: &Path,
+    running: &dyn Fn() -> bool,
     skipped: &mut Vec<String>,
     done: &mut Vec<&'static str>,
     facts: &mut Vec<String>,
 ) -> Result<bool> {
-    let mut save = saves::read(path)?;
-    let before = std::fs::read(path).map_err(io_err(path))?;
+    let (mut save, held) = saves::read_held(path)?;
     let mut changed = false;
     let mut ran: Vec<&'static str> = Vec::new();
     let mut fixed = |bytes: &mut Vec<u8>, facts: &mut Vec<String>| -> Result<()> {
@@ -496,7 +514,13 @@ fn repair_feeder_noted(
             return Ok(());
         }
         let db = Db::open(bytes)?;
+        let sound = quick_check(&db)?;
         if shift::repair_save_facts(&db.conn, skipped, &mut ran, facts)? > 0 {
+            if sound == "ok" && quick_check(&db)? != "ok" {
+                return Err(Error::Other(
+                    "the repaired database fails its integrity check".into(),
+                ));
+            }
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -515,10 +539,7 @@ fn repair_feeder_noted(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     ));
-    std::fs::write(&backup, &before).map_err(io_err(&backup))?;
-    saves::write_aged(root, path, &save).inspect_err(|_| {
-        std::fs::write(path, &before).ok();
-    })?;
+    saves::write_repair(root, path, &save, &held, &backup, running)?;
     ran.dedup();
     for what in ran {
         if !done.contains(&what) {
@@ -528,7 +549,17 @@ fn repair_feeder_noted(
     Ok(true)
 }
 
-pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> (Option<String>, Vec<String>) {
+pub fn repair_feeder_all(
+    root: &Path,
+    saves_dir: &Path,
+    running: &dyn Fn() -> bool,
+) -> (Option<String>, Vec<String>) {
+    if running() {
+        return (
+            None,
+            vec!["F1 Manager 2024 is running, so its saves were left alone".into()],
+        );
+    }
     let mut skipped: Vec<String> = Vec::new();
     let mut by_repair: Vec<(&'static str, Vec<String>)> = Vec::new();
     let mut seen: Vec<String> = Vec::new();
@@ -540,7 +571,7 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> (Option<String>, Vec<
         let mut notes = Vec::new();
         let mut done = Vec::new();
         let mut facts = Vec::new();
-        match advance::advance_save(root, &s.path, &packs) {
+        match advance::advance_save_while(root, &s.path, &packs, running) {
             Ok(advance::Outcome::Applied(_)) => done.push(advance::ADVANCED),
             Ok(advance::Outcome::Left(why)) => skipped.push(format!("{}: {why}", s.name)),
             Ok(advance::Outcome::Nothing) => {}
@@ -549,7 +580,7 @@ pub fn repair_feeder_all(root: &Path, saves_dir: &Path) -> (Option<String>, Vec<
                 s.name
             )),
         }
-        let saved = repair_feeder_noted(root, &s.path, &mut notes, &mut done, &mut facts);
+        let saved = repair_feeder_noted(root, &s.path, running, &mut notes, &mut done, &mut facts);
         seen.push(format!("{} ({}): {}", s.name, of.career, facts.join(" | ")));
         skipped.extend(notes.into_iter().map(|why| format!("{}: {why}", s.name)));
         if let Err(e) = saved {

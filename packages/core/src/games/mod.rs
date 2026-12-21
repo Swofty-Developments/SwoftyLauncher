@@ -692,10 +692,13 @@ pub struct UnloadableCareer {
     pub blocked_by_community_mod: bool,
 }
 
-/// What [`Launch::fix_stuck_career`] did: `notice` is for the player, `log` lines only for the launcher's log.
+/// What [`Launch::fix_stuck_career`] did: `repaired`, `tutorial` and `warning` are for the player, `log` lines only
+/// for the launcher's log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CareerFix {
-    pub notice: Option<String>,
+    pub repaired: Option<String>,
+    pub tutorial: Option<String>,
+    pub warning: Option<String>,
     pub log: Vec<String>,
 }
 
