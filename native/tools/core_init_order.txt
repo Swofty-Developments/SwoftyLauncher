@@ -515,6 +515,7 @@ on-load
   src/core/frontend/home_tiles.cpp  SWOFTY_ON_LOAD
 bindings
   src/core/assets/entitlements.cpp
+  src/core/frontend/ui_vm.cpp
   src/core/frontend/home_tiles.cpp
 explicit
   compound_notice  src/core/guards/session/compound_notice_guard.cpp  SWOFTY_MID_HOOK_GUARD(compound_notice), arms compound_notice
