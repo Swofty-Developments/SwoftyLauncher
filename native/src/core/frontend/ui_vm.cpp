@@ -429,6 +429,8 @@ void VmHost::append_pause_option(uintptr_t vm) const
     write(reg, parent, "type", 0, PAUSE_TEMPLATE);
     write(reg, parent, "index", 2, &index);
     write(reg, parent, "label", 0, PAUSE_LABEL);
+    const int32_t spawnable = 1;
+    write(reg, parent, "spawnable", 1, &spawnable);
     uintptr_t list_begin_after = 0, list_end_after = 0;
     swofty::mem::read(list + 0x40, list_begin_after);
     swofty::mem::read(list + 0x48, list_end_after);
