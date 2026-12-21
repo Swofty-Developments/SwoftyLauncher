@@ -169,6 +169,7 @@
 [career] dropped scores: data group %s %s
 
 [log career/standings_guard.cpp]
+[career] standings: %s held track %u, which has no track data; it is now stat id %d
 [career] standings: round %u has no track data (track %u is off); skipped%s
 [career] standings: round %u has no track data; skipped%s
 [career] weekends: track %u has no track data; the round shows no track
@@ -473,7 +474,7 @@
 [gp] weekend track guard armed at the tyre allocation's abort: a track with a record and no resource for the session ends the tyre preset instead of the game
 [gp] weekend track guard off: vt_Career_Weekend does not resolve on this build
 [gp] weekend track guard off: neither site is found on this build
-[gp] weekend track guard armed%s: a Grand Prix, Driver Career or My Team weekend whose track has no track data record races melbourne instead of %s
+[gp] weekend track guard armed%s: a Grand Prix, Driver Career or My Team weekend whose track has no track data record races the track the weekend is named for, else melbourne, instead of %s
 
 [log tracks/season_track_guard.cpp]
 [season] championship event %llu names track %llu, and this game has %llu tracks (the host has a track this game does not); the season document lists it as track byte 0 instead of faulting%s
