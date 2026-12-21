@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook leverage_event]
+off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
+failed [career] leverage event guard: the hook failed: %s
+armed [career] leverage event guard armed: a leverage entry whose event is not on the season's calendar list is skipped instead of walking off the list
+
 [hook compound_notice]
 off [hud] tyre notice guard off (SWOFTY_COMPOUND_NOTICE_GUARD=%s)
 failed [hud] tyre notice guard: the hook failed: %s
