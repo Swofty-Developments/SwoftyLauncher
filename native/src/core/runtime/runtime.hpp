@@ -227,7 +227,7 @@ void era_session_unloaded(const char *state, int to);
 void era_career_unloaded();
 // Before the game builds a career's standings (standings_drop.cpp hooks Career_Rebuild_ChampionshipStandings and
 // Career_Rebuild_SeasonStandings): the career season's rules, points included, go into the career's setup mode first.
-void era_career_standings_rebuild(const char *what);
+void era_career_standings_rebuild(const char *what, bool season_changed = false);
 // Career saves (career_saves.cpp): the career index and per-career addon data.
 void career_saves_start();
 // The loaded career becomes saves::current() before the first career.loaded handler runs (career.cpp's run_load); the

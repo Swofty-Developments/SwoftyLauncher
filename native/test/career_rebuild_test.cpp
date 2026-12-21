@@ -34,5 +34,29 @@ int main()
     f.lock_free = true;
     f.off = true;
     CHECK(step(f) == Step::off && line(step(f), "x").empty(), "SWOFTY_CAREER_RULES=0 puts nothing in and says nothing");
+
+    Lookups lookups;
+    int found = 0;
+    std::string answer;
+    auto find = [&] {
+        found++;
+        return answer;
+    };
+    Season season{"dc-1", "f1_career_x", 2008, 0x1000, false};
+    for (int i = 0; i < 60; i++)
+        lookups.key(season, find);
+    CHECK(found == 1, "a run of rebuilds looks the season up once, even when it has no rules to put in");
+    answer = "box|host|mode";
+    CHECK(lookups.key(season, find).empty(), "and keeps that answer");
+    lookups.forget();
+    CHECK(lookups.key(season, find) == answer && found == 2, "a season change or a put back looks it up again");
+    Season next = season;
+    next.year = 2009;
+    lookups.key(next, find);
+    next.mode = 0x2000;
+    lookups.key(next, find);
+    next.career = "dc-2";
+    lookups.key(next, find);
+    CHECK(found == 5, "another year, setup mode or career is another lookup");
     return failures ? 1 : 0;
 }
