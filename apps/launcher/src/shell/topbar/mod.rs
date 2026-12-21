@@ -23,6 +23,7 @@ pub(crate) use social_notices::NoticeTab;
 /// The top bar's and the section bar's heights, in layout units.
 pub(crate) const BAR_HEIGHT: f32 = 72.;
 pub(crate) const SUB_HEIGHT: f32 = 60.;
+pub(crate) const SUB_HEIGHT_TALL: f32 = 92.;
 
 /// The ids the bar's controls record where they are under, for their panels to hang from.
 pub(crate) const ANCHOR_NOTICES: &str = "anchor-notices";
