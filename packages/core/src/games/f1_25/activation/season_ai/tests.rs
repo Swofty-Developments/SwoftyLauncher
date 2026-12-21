@@ -138,7 +138,7 @@ fn a_velocity_profile_is_scaled_by_the_season_to_2025_speed_ratio() {
     let season = vp_block(636.0, &season_speeds);
     let added_speeds: Vec<f32> = stock_speeds.iter().map(|s| s * 1.02).collect();
     let added = vp_block(800.0, &added_speeds);
-    let out = rescale_vp(&added, &season, &stock).unwrap();
+    let out = rescale_vp(&added, &season, &stock, None).unwrap();
     let blocks = parse_vp(&out).unwrap();
     assert_eq!(blocks.len(), 2);
     assert_eq!(blocks[0].hash, 0xa35b);
@@ -156,15 +156,52 @@ fn a_velocity_profile_is_scaled_by_the_season_to_2025_speed_ratio() {
 }
 
 #[test]
+fn a_long_added_lap_with_longer_steps_takes_the_ratio_of_its_true_speeds() {
+    // The season car is 5 % slower than the 2025 one at 20 m/s and 20 % slower at 80 m/s.
+    let stock_speeds: Vec<f32> = (0..40).map(|i| if i % 2 == 0 { 20.0 } else { 80.0 }).collect();
+    let season_speeds: Vec<f32> = stock_speeds
+        .iter()
+        .map(|s| if *s < 50.0 { s * 0.95 } else { s * 0.8 })
+        .collect();
+    let (stock, season) = (vp_block(800.0, &stock_speeds), vp_block(636.0, &season_speeds));
+    // A lap of 100 steps of 20 m at 80 m/s: 0.25 s a step, which 5 m steps would read as 20 m/s.
+    let added = vp_block(800.0, &[SPACING / 0.25; 100]);
+    let lap_of = |metres| {
+        lap(&rescale_vp(&added, &season, &stock, metres).unwrap())[0]
+            .last()
+            .copied()
+            .unwrap()
+    };
+    let (read_as_5m, true_speeds) = (lap_of(None), lap_of(Some(2000.0)));
+    assert!((read_as_5m - 25.0 / 0.95).abs() < 0.05, "{read_as_5m}");
+    // The curve's points sit at the bin centres, 22.5 and 82.5 m/s, so 80 m/s takes a ratio between them.
+    let at_80 = 0.95 + (0.8 - 0.95) * (80.0 - 22.5) / (82.5 - 22.5);
+    assert!((true_speeds - 25.0 / at_80).abs() < 0.05, "{true_speeds}");
+    let pit = |metres| {
+        parse_vp(&rescale_vp(&added, &season, &stock, metres).unwrap()).unwrap()[1].sets[0]
+            .times
+            .clone()
+    };
+    assert_eq!(
+        pit(None),
+        pit(Some(2000.0)),
+        "the shorter pit lane sets keep 5 m steps"
+    );
+    assert_eq!(spacing_of(101, Some(2000.0)), 20.0);
+    assert_eq!(spacing_of(101, None), SPACING);
+    assert_eq!(spacing_of(1, Some(2000.0)), SPACING);
+}
+
+#[test]
 fn a_velocity_profile_with_other_sets_is_left() {
     let speeds: Vec<f32> = (0..40).map(|i| 30.0 + (i % 8) as f32 * 8.0).collect();
     let stock = vp_block(800.0, &speeds);
     let season = vp_block(636.0, &speeds);
     let mut fewer = parse_vp(&vp_block(800.0, &speeds)).unwrap();
     fewer[0].sets.pop();
-    assert!(rescale_vp(&write_vp(&fewer), &season, &stock).is_none());
-    assert!(rescale_vp(&stock, &season[..season.len() - 3], &stock).is_none());
-    assert!(rescale_vp(&[], &[], &[]).is_none());
+    assert!(rescale_vp(&write_vp(&fewer), &season, &stock, None).is_none());
+    assert!(rescale_vp(&stock, &season[..season.len() - 3], &stock, None).is_none());
+    assert!(rescale_vp(&[], &[], &[], None).is_none());
 }
 
 #[test]
@@ -331,7 +368,7 @@ fn an_added_tracks_stand_in_takes_the_season_tables_and_scaled_corners() {
     let mut resources = stand_ins(&dir, "medium");
     let before_brake = data(&resources, "brakelinesettings");
     let refs = vec![reference(&dir, "melbourne", "medium", 7)];
-    let used = apply(&mut resources, &team(refs), "ferrari", &Packer::default()).unwrap();
+    let used = apply(&mut resources, &team(refs), "ferrari", None, &Packer::default()).unwrap();
     assert_eq!(used.as_deref(), Some("melbourne"));
     let acpd = Pkg::parse(&data(&resources, "acpd")).unwrap();
     assert_eq!(floats_field(sets(&acpd).unwrap()[0].clone(), "mass"), Some(636.0));
@@ -356,7 +393,7 @@ fn a_reference_of_another_downforce_level_is_not_used() {
     let before = data(&resources, "copd");
     let refs = vec![reference(&dir, "melbourne", "medium", 7)];
     assert_eq!(
-        apply(&mut resources, &team(refs), "ferrari", &Packer::default()).unwrap(),
+        apply(&mut resources, &team(refs), "ferrari", None, &Packer::default()).unwrap(),
         None
     );
     assert_eq!(data(&resources, "copd"), before);
@@ -364,7 +401,7 @@ fn a_reference_of_another_downforce_level_is_not_used() {
         reference(&dir, "melbourne", "medium", 7),
         reference(&dir, "monza", "low", 7),
     ];
-    let used = apply(&mut resources, &team(refs), "ferrari", &Packer::default()).unwrap();
+    let used = apply(&mut resources, &team(refs), "ferrari", None, &Packer::default()).unwrap();
     assert_eq!(used.as_deref(), Some("monza"));
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -376,7 +413,7 @@ fn a_reference_without_a_matching_2025_original_is_not_used() {
     let before = data(&resources, "copd");
     let refs = vec![reference(&dir, "melbourne", "medium", 8)];
     assert_eq!(
-        apply(&mut resources, &team(refs), "ferrari", &Packer::default()).unwrap(),
+        apply(&mut resources, &team(refs), "ferrari", None, &Packer::default()).unwrap(),
         None
     );
     assert_eq!(data(&resources, "copd"), before);
@@ -412,7 +449,7 @@ fn the_scaling_predicts_the_seasons_own_data_on_a_track_it_was_left_out_for() {
         refs: vec![reference],
     };
     assert_eq!(
-        apply(&mut resources, &ai, &team, &Packer::default())
+        apply(&mut resources, &ai, &team, None, &Packer::default())
             .unwrap()
             .as_deref(),
         Some(from.as_str())
