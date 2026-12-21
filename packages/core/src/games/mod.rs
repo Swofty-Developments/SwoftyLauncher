@@ -9,6 +9,7 @@ pub mod f1_manager_24;
 pub mod heroic;
 pub mod overcooked_2;
 pub mod store;
+pub mod uninstall;
 
 #[cfg(test)]
 mod tests;
