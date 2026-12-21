@@ -109,10 +109,10 @@ pub(crate) struct Side {
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
     /// The installed addons whose tracks the copy can't take.
     pub(crate) needs_steam: Vec<String>,
-    /// The newest career save, when it names tracks the copy can't load.
-    pub(crate) unloadable: Option<swofty_core::games::UnloadableCareer>,
     /// A mod installed in the copy that turns the native core's crash protection off.
     pub(crate) mod_conflict: Option<String>,
+    /// A mod in the copy that can clash with the addons on ([`Launch::mod_warning`]); shown, never moved.
+    pub(crate) mod_warning: Option<String>,
     /// How many mods moved aside can be put back.
     pub(crate) mod_asides: usize,
     /// The careers moved aside, which can be put back.
@@ -151,8 +151,8 @@ impl Side {
             careers: swofty_core::games::Careers::default(),
             addon_options: HashMap::new(),
             needs_steam: Vec::new(),
-            unloadable: None,
             mod_conflict: None,
+            mod_warning: None,
             mod_asides: 0,
             asides: Vec::new(),
             native_note: None,
@@ -198,11 +198,13 @@ impl Side {
         match (launch, dir) {
             (Some(l), Some(dir)) => {
                 self.mod_conflict = l.mod_conflict(&dir);
+                self.mod_warning = l.mod_warning(root, &dir);
                 self.needs_steam = l.needs_steam_copy(root, &dir);
                 self.native_note = l.native_note(&dir);
             }
             _ => {
                 self.mod_conflict = None;
+                self.mod_warning = None;
                 self.needs_steam.clear();
                 self.native_note = None;
             }
@@ -553,11 +555,16 @@ impl Games {
 
 impl Shell {
     pub(crate) fn game_tabs(&self) -> &'static [Tab] {
-        if has_page(self.games.active, Page::Tools) && self.has_installed_tools() {
-            &Tab::WITH_TOOLS
-        } else {
-            self.games.tabs()
-        }
+        self.games.tabs()
+    }
+
+    /// The tabs in the top bar: the game's, less Friends, which is the dock.
+    pub(crate) fn nav_tabs(&self) -> Vec<Tab> {
+        self.game_tabs()
+            .iter()
+            .copied()
+            .filter(|t| *t != Tab::Friends)
+            .collect()
     }
 
     /// The tab lit in the bar: the open page's. Under a profile it is the tab of the page the profile was opened
@@ -567,7 +574,7 @@ impl Shell {
             Page::Profile => self
                 .profile_origin_tab()
                 .or_else(|| self.signed_in().then_some(Tab::Friends)),
-            page => page.tab_with_tools(self.has_installed_tools()),
+            page => page.tab_with_tools(false),
         }
     }
 
@@ -576,9 +583,7 @@ impl Shell {
         if self.navigation.profile_outside {
             return None;
         }
-        self.navigation
-            .profile_from
-            .tab_with_tools(self.has_installed_tools())
+        self.navigation.profile_from.tab_with_tools(false)
     }
 
     /// The catalogs the launcher holds, each with its game: the Addon Browser's on screen, then the one kept for the
@@ -644,10 +649,7 @@ impl Shell {
                 .profile_names(&root)
                 .unwrap_or_default()
                 .into_iter()
-                .map(|name| ProfileItem {
-                    name,
-                    addons: Vec::new(),
-                })
+                .map(|name| ProfileItem { name })
                 .collect();
             let Some(name) = implicit_profile(&profiles, &side.shelf.active_profile(&root)) else {
                 continue;
@@ -832,27 +834,19 @@ impl Shell {
                                 .filter(|p| copies.iter().any(|c| &c.dir == *p))
                                 .or_else(|| copies.first().map(|c| &c.dir));
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
-                            let unloadable = copy.and_then(|dir| d.launch?.career_unloadable(&root, dir));
-                            (
-                                d.info.game,
-                                copies,
-                                d.loader.and_then(|l| l.core_dir()),
-                                made,
-                                unloadable,
-                            )
+                            (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made)
                         })
                         .collect::<Vec<_>>()
                 })
                 .await;
             this.update(cx, |this, cx| {
                 let root = this.store.root.clone();
-                for (game, copies, core, made, unloadable) in found {
+                for (game, copies, core, made) in found {
                     if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
                         side.copies = copies;
                         side.core = core;
                         side.detected = true;
                         side.made_setup = made;
-                        side.unloadable = unloadable;
                         side.refresh_copy(&root);
                     }
                 }

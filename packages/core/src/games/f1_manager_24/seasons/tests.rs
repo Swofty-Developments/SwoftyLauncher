@@ -3734,11 +3734,11 @@ fn feeder_duplicates_db() -> Connection {
          INSERT INTO Player_State VALUES (46496, 2027);
          CREATE TABLE Staff_BasicData (StaffID INTEGER PRIMARY KEY, DOB INTEGER);
          CREATE TABLE Staff_GameData (StaffID INTEGER PRIMARY KEY, Retired INTEGER);
-         CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY);
+         CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY, FeederSeriesAssignedCarNumber INTEGER);
          CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0, TeamID INTEGER NOT NULL, PosInTeam INTEGER NOT NULL, StartDay INTEGER NOT NULL, EndSeason INTEGER NOT NULL, Salary INTEGER NOT NULL, PRIMARY KEY (StaffID, ContractType, TeamID));
          INSERT INTO Staff_BasicData VALUES (649, 39669), (650, 39394), (300, 36000), (700, 39700), (701, 39600), (702, 39500), (703, 39400), (704, 39300), (705, 39800), (706, 30000), (707, 39900);
          INSERT INTO Staff_GameData VALUES (649, 0), (650, 0), (300, 0), (700, 0), (701, 0), (702, 0), (703, 0), (704, 0), (705, 1), (706, 0), (707, 0);
-         INSERT INTO Staff_DriverData SELECT StaffID FROM Staff_GameData;
+         INSERT INTO Staff_DriverData SELECT StaffID, NULL FROM Staff_GameData;
          INSERT INTO Staff_Contracts VALUES
            (649, 0, 9, 4, 45340, 2028, 400000),
            (649, 0, 23, 2, 45340, 2026, 100000),
@@ -3797,6 +3797,13 @@ fn a_feeder_driver_given_many_roll_contracts_keeps_the_original_and_the_copies_g
             "SELECT count(*) FROM Staff_Contracts WHERE TeamID IN (14, 15, 16)"
         ),
         6
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Staff_Contracts c JOIN Staff_DriverData d ON d.StaffID = c.StaffID WHERE c.TeamID IN (14, 15, 16) AND c.StaffID NOT IN (649, 650, 300) AND d.FeederSeriesAssignedCarNumber = c.PosInTeam"
+        ),
+        5
     );
     assert_eq!(
         q(

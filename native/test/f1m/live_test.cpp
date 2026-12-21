@@ -164,16 +164,17 @@ f1m::Arm arm_of(std::vector<std::string> caps)
 }
 
 // The table with every signature row resolved and every pending row missing, for `arm` (every capability by
-// default); with `slots`, the loader said track.slots went in.
-f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false, std::string lifted = {})
+// default); with `slots`, the loader said track.slots went in. The puppet's write site (race.puppet.writes) is lifted
+// too unless `shipped`, which is the table of the build as released.
+f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false, std::string lifted = {}, bool shipped = false)
 {
     f1m::TableInputs in;
     in.build = "Steam 1.11.0";
     in.arm = arm;
     if (slots)
         in.loader["track.slots"] = "ok";
-    in.row_missing = [lifted](const std::string &row) {
-        if (row == lifted)
+    in.row_missing = [lifted, shipped](const std::string &row) {
+        if (row == lifted || (!shipped && row == "race.puppet.writes"))
             return std::string();
         for (const auto &r : SWOFTY_F1M_SITE_ROWS)
             if (row == r.id)
@@ -242,8 +243,13 @@ static void database()
     Grant g;
     g.capabilities = {"race.puppet", "career.live"};
     std::string mp = "swofty.mp";
-    expect(t.check_call("race.puppet", "apply", a, &mp, &g).reason == "race.puppet.writes",
-           "puppet.apply waits on race.puppet.writes");
+    auto shipped = table(arm_all(), false, {}, true);
+    expect(!shipped.status("race.puppet").ok() && shipped.status("race.puppet").reason == "race.puppet.writes",
+           "race.puppet is unavailable while its write site is pending");
+    expect(shipped.status("race.read").ok() && shipped.status("race.control").ok(),
+           "race.read and race.control do not need the puppet's write site");
+    expect(!shipped.check_call("race.puppet", "apply", a, &mp, &g).ok(),
+           "puppet.apply is refused while its write site is pending");
     expect(t.check_call("race.read", "fields", a, &mp, &g).ok(),
            "the frame's fields run now that re's box read-back put the rows at L3");
     expect(t.check_call("race.puppet", "incidents", a, &mp, &g).reason == "race.incidents",
@@ -1742,12 +1748,56 @@ static void humans()
     expect(l.on_ai_team_filter(1) && !l.on_ai_team_filter(3) && !l.on_ai_team_filter(7),
            "the filter keeps human teams off the AI list");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "human_teams answers what the last list build applied");
-    expect(l.set_human_teams("[3]", &result).ok() && has(result, "next_load"),
-           "after a list build a change applies at the next load");
+    expect(l.set_human_teams("[3]", &result).ok() && has(result, "now"),
+           "after a list build a change is taken off the live list at the next tick, not at the next load");
     expect(l.human_teams(&json).ok() && json == "[3,7]", "until then the last build's teams stay in effect");
     expect(l.set_human_teams("{\"teams\": [4]}", &result).ok(), "the room engine's {teams: [...]} shape is taken as the list");
     expect(l.set_human_teams("{}", &result).code == Code::refused && l.set_human_teams("[\"x\"]", &result).code == Code::refused,
            "team ids are a list of numbers");
+}
+
+static void humans_prune()
+{
+    using namespace f1m;
+    Fake p;
+    std::vector<int64_t> teams = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 0};
+    std::vector<uint8_t> manager(0x200, 0);
+    auto put = [&](size_t off, auto x) { std::memcpy(manager.data() + off, &x, sizeof x); };
+    auto count = [&] {
+        int32_t n = 0;
+        std::memcpy(&n, manager.data() + 0x168, sizeof n);
+        return n;
+    };
+    put(0x160, reinterpret_cast<uintptr_t>(teams.data()));
+    put(0x168, int32_t{10});
+    put(0x16c, int32_t{12});
+    p.allow(manager.data(), manager.size());
+    p.allow(teams.data(), teams.size() * sizeof(int64_t));
+    uintptr_t mgr = reinterpret_cast<uintptr_t>(manager.data());
+
+    auto r = humans::prune_teams(p, mgr, {});
+    expect(r.read && r.removed.empty() && count() == 10, "no human teams leave the list alone");
+    r = humans::prune_teams(p, mgr, {3, 7, 99});
+    expect(r.read && r.removed == std::vector<int64_t>({3, 7}) && count() == 8,
+           "a list built before the humans were known loses exactly their teams");
+    expect(std::vector<int64_t>(teams.begin(), teams.begin() + 8) == std::vector<int64_t>({1, 2, 4, 5, 6, 8, 9, 10}),
+           "the other AI teams keep their order");
+    r = humans::prune_teams(p, mgr, {3, 7});
+    expect(r.read && r.removed.empty() && count() == 8, "pruning twice changes nothing more");
+    r = humans::prune_teams(p, mgr, {1, 2, 4, 5, 6, 8, 9, 10});
+    expect(r.read && r.removed.size() == 8 && count() == 0, "a list of only human teams empties");
+
+    put(0x168, int32_t{3});
+    teams = {1, 2, 99999};
+    r = humans::prune_teams(p, mgr, {1});
+    expect(!r.read && r.removed.empty() && count() == 3 && teams[0] == 1, "a key that is no team id writes nothing");
+    put(0x168, int32_t{20});
+    r = humans::prune_teams(p, mgr, {1});
+    expect(!r.read && count() == 20, "a count past the capacity writes nothing");
+    put(0x168, int32_t{3});
+    put(0x160, uintptr_t{0});
+    expect(!humans::prune_teams(p, mgr, {1}).read && !humans::prune_teams(p, 0, {1}).read,
+           "no list and no manager read as not read");
 }
 
 static void humans_handback()
@@ -2284,6 +2334,7 @@ int main()
     advance_lock();
     track_fallback();
     humans();
+    humans_prune();
     humans_handback();
     base64_round_trip();
     return check::done("f1m live");
