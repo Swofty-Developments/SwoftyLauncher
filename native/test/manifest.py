@@ -206,6 +206,7 @@ UNITS = [
     Unit('tile_records', 'ui.tile record logic unit test', args=['content/tiles/tiles.json'], inputs=['test/content/tiles/*.json']),
     Unit('my_team_economy', 'My Team economy reads and requests unit test'),
     Unit('career_rnd', 'Career R&D walks, requests and transitions plan unit test'),
+    Unit('stall_locks', 'Load-stall report critical section owner unit test'),
     Unit('stall_order', 'Load-stall report running-threads order unit test'),
     Unit('standings_drop', 'Standings dropped scores unit test'),
     Unit('standings_read', 'Season standings read unit test'),
