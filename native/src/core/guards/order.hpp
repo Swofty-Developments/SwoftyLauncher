@@ -35,6 +35,7 @@ enum class HookGuardId : uint8_t {
     race_retirement,
     sequencer_records,
     activity_resume,
+    grid_reveal,
     count,
 };
 
@@ -64,6 +65,7 @@ constexpr std::array<std::string_view, HOOK_GUARD_COUNT> HOOK_GUARD_NAMES = {
     "race_retirement",
     "sequencer_records",
     "activity_resume",
+    "grid_reveal",
 };
 
 constexpr std::string_view hook_guard_name(HookGuardId id) { return HOOK_GUARD_NAMES[size_t(id)]; }

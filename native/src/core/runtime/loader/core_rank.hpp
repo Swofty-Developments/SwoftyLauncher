@@ -42,6 +42,7 @@ enum class CoreRank : uint8_t {
     race_retirement,
     sequencer_records,
     activity_resume,
+    grid_reveal,
     player_name,
     items,
     ui,
