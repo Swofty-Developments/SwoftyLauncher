@@ -202,8 +202,9 @@ inline bool reports_half(const Spec &s) { return s.virt == Virtual::on && !s.exp
 inline std::string armed_line(const Spec &s, const Choice &ch)
 {
     char b[500];
-    int n = std::snprintf(b, sizeof b, "%s%s armed: %llu MiB usable instead of the game's %llu MiB when system/memory_map.xml is read",
-                          s.tag, s.label, (unsigned long long)(ch.bytes / kMiB), (unsigned long long)(s.stock / kMiB));
+    int n = std::snprintf(b, sizeof b,
+                          "%s%s armed: %llu MiB usable instead of the game's %llu MiB when system/memory_map.xml is read", s.tag,
+                          s.label, (unsigned long long)(ch.bytes / kMiB), (unsigned long long)(s.stock / kMiB));
     if (reports_half(s) && n > 0 && (size_t)n < sizeof b)
         std::snprintf(b + n, sizeof b - n, "; the game's heap error text prints HeapSize as half of that (%llu MiB)",
                       (unsigned long long)(ch.bytes / kMiB / 2));

@@ -107,7 +107,8 @@ int main()
         CHECK(hs::apply_line(race, {1, 100, 0}, "RACE", race.stock, c) ==
               "[heap] heap 'RACE' (virtual 1, pagesize 0): size 20971520 -> 67108864 bytes (64 MiB usable, default)");
         CHECK(hs::armed_line(race, c) ==
-              "[heap] RACE heap armed: 64 MiB usable instead of the game's 20 MiB when system/memory_map.xml is read; the game's heap error text prints HeapSize as half of that (32 MiB)");
+              "[heap] RACE heap armed: 64 MiB usable instead of the game's 20 MiB when system/memory_map.xml is read; the game's "
+              "heap error text prints HeapSize as half of that (32 MiB)");
         CHECK(hs::kept_line(race, "0") == "[heap] RACE heap kept at the game's 20 MiB (SWOFTY_RACE_HEAP_MB=0)");
     }
     {
@@ -133,9 +134,10 @@ int main()
         CHECK(hs::choose(param, "53", 32 * GiB).raised(param));
         CHECK(hs::choose(param, "lots", 32 * GiB).bad_env);
         c = hs::choose(param, nullptr, 32 * GiB);
-        CHECK(hs::armed_line(param, c) == "[heap] PARAMETER_STUDIO heap armed: 512 MiB usable instead of the game's 52 MiB when "
-                                          "system/memory_map.xml is read; the game's heap error text prints HeapSize as half of that "
-                                          "(256 MiB)");
+        CHECK(hs::armed_line(param, c) ==
+              "[heap] PARAMETER_STUDIO heap armed: 512 MiB usable instead of the game's 52 MiB when "
+              "system/memory_map.xml is read; the game's heap error text prints HeapSize as half of that "
+              "(256 MiB)");
         CHECK(hs::reports_half(param) && hs::reports_half(game) && !hs::reports_half(audio) && !hs::reports_half(save));
         CHECK(hs::armed_line(audio, hs::choose(audio, nullptr, 32 * GiB)).find("half") == std::string::npos);
         CHECK(hs::apply_line(param, {1, 100, 0}, "PARAMETER_ST", param.stock, c) ==
@@ -204,10 +206,12 @@ int main()
     {
         hs::Choice c = hs::choose(audio, nullptr, 32 * GiB);
         CHECK(hs::apply_line(audio, {0, 0, 2 * M}, "AUDIO_BUNDLE", audio.stock, c) ==
-              "[audio] heap 'AUDIO_BUNDLE' (virtual 0, pagesize 2097152): size 45088768 -> 100663296 bytes (96 MiB usable, default)");
+              "[audio] heap 'AUDIO_BUNDLE' (virtual 0, pagesize 2097152): size 45088768 -> 100663296 bytes (96 MiB usable, "
+              "default)");
         c = hs::choose(save, nullptr, 32 * GiB);
-        CHECK(hs::apply_line(save, {1, 0, 0}, "", save.stock, c) == "[saves] temp pool: heap SAVE_TEMP_ALLOC (virtual 1, expand "
-                                                                    "0%): size 78643200 -> 536870912 bytes (512 MiB usable, default)");
+        CHECK(hs::apply_line(save, {1, 0, 0}, "", save.stock, c) ==
+              "[saves] temp pool: heap SAVE_TEMP_ALLOC (virtual 1, expand "
+              "0%): size 78643200 -> 536870912 bytes (512 MiB usable, default)");
         c = hs::choose(game, "600", 32 * GiB);
         CHECK(hs::apply_line(game, {1, 100, 0}, "GAME_DEFAULT", game.stock, c) ==
               "[heap] heap 'GAME_DEFAULT' (virtual 1, pagesize 0): size 408944640 -> 629145600 bytes (600 MiB usable, "
@@ -216,7 +220,8 @@ int main()
         CHECK(hs::kept_line(save, "off") ==
               "[saves] temp pool: SAVE_TEMP_ALLOC kept at the game's 75 MiB (SWOFTY_SAVE_TEMP_MB=off)");
         CHECK(hs::armed_line(game, hs::choose(game, nullptr, 32 * GiB)) ==
-              "[heap] GAME_DEFAULT heap armed: 1024 MiB usable instead of the game's 390 MiB when system/memory_map.xml is read; the game's heap error text prints HeapSize as half of that (512 MiB)");
+              "[heap] GAME_DEFAULT heap armed: 1024 MiB usable instead of the game's 390 MiB when system/memory_map.xml is read; "
+              "the game's heap error text prints HeapSize as half of that (512 MiB)");
         CHECK(hs::bad_env_line(save) ==
               "[saves] temp pool: SWOFTY_SAVE_TEMP_MB is not a number of MiB, 0 or off; using the default");
         CHECK(hs::late_line(audio, "window").find("the core loaded at the window stage") != std::string::npos);
