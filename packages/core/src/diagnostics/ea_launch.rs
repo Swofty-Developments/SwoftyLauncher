@@ -20,7 +20,8 @@ pub const EVENTS_KEPT: usize = 40;
 pub const EVENTS_READ: usize = 400;
 pub const LOG_FILES: usize = 4;
 pub const LOG_TAIL: u64 = 256 << 10;
-const EVENT_MARKERS: [&str; 7] = [
+const EVENT_MARKERS: [&str; 8] = [
+    "swofty-launcher.exe",
     "f1_25.exe",
     "f1manager24.exe",
     "overcooked2.exe",
@@ -270,12 +271,12 @@ pub fn relevant_events(text: &str, keep: usize) -> Vec<&str> {
 pub fn events_report(text: &str) -> String {
     let kept = relevant_events(text, EVENTS_KEPT);
     if kept.is_empty() {
-        return "no Application log entries naming F1_25.exe, F1Manager24.exe, Overcooked2.exe, EAAntiCheat or the EA app \
+        return "no Application log entries naming the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, EAAntiCheat or the EA app \
                 in the last 24 hours\n"
             .to_owned();
     }
     let mut out = format!(
-        "{} Application log entries from the last 24 hours that name F1_25.exe, F1Manager24.exe, Overcooked2.exe, \
+        "{} Application log entries from the last 24 hours that name the launcher, F1_25.exe, F1Manager24.exe, Overcooked2.exe, \
          EAAntiCheat or the EA app, newest first\n\n",
         kept.len()
     );
@@ -591,6 +592,9 @@ Description:\nFaulting application name: F1Manager24.exe, version: 0.0.0.0\nExce
     #[test]
     fn reports_when_nothing_matches() {
         assert!(events_report("Event[0]:\n Source: Chrome\n").starts_with("no Application log entries"));
+        let hang =
+            "Event[0]:\n  Source: Application Hang\n  Description:\nThe program swofty-launcher.exe stopped";
+        assert!(is_relevant(hang));
         assert!(events_report(SAMPLE).starts_with("2 Application log entries"));
     }
 

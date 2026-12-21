@@ -185,6 +185,63 @@ pub(crate) fn window_shown() {
     }
 }
 
+const STALL_SECS: u64 = 10;
+const STALL_AGAIN_SECS: u64 = 30;
+
+/// What to log for a UI thread that last answered `age` seconds ago; `reported` is the age last logged.
+fn ui_line(age: u64, reported: &mut u64) -> Option<String> {
+    let memory =
+        || swofty_core::diagnostics::live_memory::now().map_or_else(String::new, |m| format!("; {m}"));
+    if age < STALL_SECS {
+        let was = std::mem::take(reported);
+        return (was > 0).then(|| format!("ui: the window answers again after at least {was} s"));
+    }
+    if *reported > 0 && age < *reported + STALL_AGAIN_SECS {
+        return None;
+    }
+    *reported = age;
+    Some(format!("ui: the window has not answered for {age} s{}", memory()))
+}
+
+static BEAT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Called every second from the UI thread. The first call starts the thread that logs when they stop.
+pub(crate) fn beat() {
+    let first = BEAT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .replace(std::time::Instant::now())
+        .is_none();
+    if first {
+        watch_ui();
+    }
+}
+
+fn watch_ui() {
+    std::thread::Builder::new()
+        .name("ui-watch".into())
+        .spawn(|| {
+            let every = std::time::Duration::from_secs(5);
+            let mut reported = 0;
+            loop {
+                let slept = std::time::Instant::now();
+                std::thread::sleep(every);
+                if slept.elapsed() > every * 2 {
+                    std::thread::sleep(every);
+                    continue;
+                }
+                let age = BEAT
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .map_or(0, |at| at.elapsed().as_secs());
+                if let Some(line) = ui_line(age, &mut reported) {
+                    note(&line);
+                }
+            }
+        })
+        .ok();
+}
+
 fn stalled_line(last: &str, secs: u64) -> String {
     format!("startup: no window after {secs} s, last step was \"{last}\"")
 }
@@ -254,6 +311,20 @@ mod tests {
             stalled_line("opening the window", 20),
             "startup: no window after 20 s, last step was \"opening the window\""
         );
+    }
+
+    #[test]
+    fn a_stalled_window_is_logged_once_then_now_and_again_until_it_answers() {
+        let mut reported = 0;
+        assert_eq!(ui_line(3, &mut reported), None);
+        assert!(ui_line(12, &mut reported).unwrap().contains("for 12 s"));
+        assert_eq!(ui_line(17, &mut reported), None);
+        assert!(ui_line(42, &mut reported).unwrap().contains("for 42 s"));
+        assert_eq!(
+            ui_line(1, &mut reported).as_deref(),
+            Some("ui: the window answers again after at least 42 s")
+        );
+        assert_eq!(ui_line(1, &mut reported), None);
     }
 
     #[test]
