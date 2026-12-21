@@ -286,10 +286,11 @@ f1_manager_24/
 ├── applying.json          when a Play or restore stopped halfway
 ├── sessions/<stamp>/      the launcher's newest sessions
 ├── logs/                  the game's two newest Unreal logs, when it wrote any
+├── ue4ss/                 UE4SS's mods.txt and UE4SS.log, when UE4SS is installed
 └── crash/<report>/        the newest crash report, with its minidump when it is under 2 MB
 ```
 
-`summary.txt` gets an **F1 Manager 2024** section: the copy Play uses, the newest session, the files the launcher keeps for the game, the addons on, and the newest crash report's time and error message.
+`summary.txt` gets an **F1 Manager 2024** section: the copy Play uses, the newest session, the files the launcher keeps for the game, the addons on, UE4SS and the mods it turns on when it is installed, and the newest crash report's time and error message.
 
 The game as sold writes no log. A crash leaves a report in `%LOCALAPPDATA%\F1Manager24\Saved\Crashes` on Windows and in `steamapps/compatdata/2591280/pfx/drive_c/users/steamuser/AppData/Local/F1Manager24/Saved/Crashes` in the Steam library on Linux.
 
