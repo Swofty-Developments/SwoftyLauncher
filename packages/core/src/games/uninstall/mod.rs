@@ -31,7 +31,9 @@ pub fn run(root: &Path, config: &Config) -> Report {
 fn f1_manager(root: &Path, found: &[Found], report: &mut Report) {
     let name = f1_manager_24::DEF.info.name;
     match f1_manager_24::play::restore(root) {
-        Ok(lines) => report.lines.extend(lines.into_iter().map(|l| format!("{name}: {l}"))),
+        Ok(lines) => report
+            .lines
+            .extend(lines.into_iter().map(|l| format!("{name}: {l}"))),
         Err(e) => {
             report.left.push(format!("{name}: {e}"));
             report.left.extend(by_hand(found));
@@ -40,7 +42,9 @@ fn f1_manager(root: &Path, found: &[Found], report: &mut Report) {
     }
     for copy in found {
         let swept = f1_manager_24::applied::sweep(&copy.dir);
-        report.lines.extend(swept.into_iter().map(|l| format!("{name}: {l}")));
+        report
+            .lines
+            .extend(swept.into_iter().map(|l| format!("{name}: {l}")));
     }
 }
 
@@ -78,7 +82,9 @@ fn f1_25(root: &Path, found: &[Found], report: &mut Report) {
         };
         match crate::game_folder::recovery::restore(root, &game) {
             Ok(done) => {
-                report.lines.extend(done.notes.into_iter().map(|n| format!("{name}: {n}")));
+                report
+                    .lines
+                    .extend(done.notes.into_iter().map(|n| format!("{name}: {n}")));
                 report.left.extend(
                     done.left
                         .iter()
@@ -103,9 +109,9 @@ fn overcooked_2(root: &Path, def: &'static super::GameDef, found: &[Found], repo
             }
         };
         match launch.undo_setup(root, &copy.dir, &mut note) {
-            Ok(()) => report
-                .lines
-                .push(format!("{name}: took the launcher out of its Steam launch option")),
+            Ok(()) => report.lines.push(format!(
+                "{name}: took the launcher out of its Steam launch option"
+            )),
             Err(e) => report.left.push(format!(
                 "{name}: {e}; clear the launch option in the game's Properties in Steam"
             )),
