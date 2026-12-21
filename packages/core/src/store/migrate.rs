@@ -21,6 +21,7 @@ impl Store {
         }
         notes.extend(self.finish_swaps());
         notes.extend(self.sweep_unfinished());
+        notes.extend(crate::games::recover_interrupted_swaps(&self.root));
         notes.extend(crate::catalog::pending::settle(self));
         let config = self.read_config();
         if config.as_ref().is_ok_and(|c| c.data_version >= DATA_VERSION) {

@@ -987,6 +987,16 @@ impl GameDef {
 
 pub static ALL: [&GameDef; 3] = [&f1_25::DEF, &overcooked_2::DEF, &f1_manager_24::DEF];
 
+/// Puts back the add-on and level folders a game's own store was replacing when the launcher closed.
+pub fn recover_interrupted_swaps(root: &Path) -> Vec<String> {
+    let addons = ALL.iter().filter_map(|d| d.addons).map(|s| s.addons_dir(root));
+    let levels = overcooked_2::levels::Store::new(root).dir_of(overcooked_2::levels::Origin::Downloaded);
+    addons
+        .chain([levels])
+        .flat_map(|dir| store::folders::recover(&dir))
+        .collect()
+}
+
 pub fn def(game: GameId) -> &'static GameDef {
     ALL.iter()
         .copied()
