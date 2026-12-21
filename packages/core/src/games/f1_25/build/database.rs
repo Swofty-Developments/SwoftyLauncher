@@ -365,6 +365,9 @@ impl Pipeline<'_, '_> {
                 built.warnings.push(t.line(&run.writer_name(planner, t.key)));
             }
         }
+        for p in crate::dbedit::tyre_presets::keep_tyre_presets(db) {
+            built.warnings.push(p.line(&run.writer_name(planner, p.key)));
+        }
         for c in crate::dbedit::calendar::cut_rounds(db) {
             built.warnings.push(c.line(&run.writer_name(planner, c.key)));
         }

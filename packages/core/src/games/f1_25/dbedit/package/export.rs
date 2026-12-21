@@ -68,6 +68,12 @@ pub fn export_packages(store: &Store, game: &Game, packages: &[Package], out: &P
             left_out += 1;
         }
     }
+    for t in crate::dbedit::tyre_presets::keep_tyre_presets(&mut db) {
+        let by = packages.iter().rev().find(|p| p.edits.get(t.key).is_some());
+        export
+            .warnings
+            .push(t.line(by.map_or("database", |p| p.manifest.name.as_str())));
+    }
     for c in crate::dbedit::calendar::cut_rounds(&db) {
         let by = packages.iter().rev().find(|p| p.edits.get(c.key).is_some());
         export
