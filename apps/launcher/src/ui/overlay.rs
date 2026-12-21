@@ -3,6 +3,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::shell::BAR_HEIGHT;
+use crate::ui::motion::{self, Enter, Motion};
 use crate::ui::scale::{fixed, px};
 use crate::ui::theme::Palette;
 
@@ -80,9 +81,10 @@ impl RenderOnce for Overlay {
                 d.max_h(window.viewport_size().height - top - px(32.))
                     .overflow_y_scroll()
             })
-            .children(self.children);
-        h_flex()
-            .id(self.id)
+            .children(self.children)
+            .enter((self.id.clone(), "panel-enter"), Enter::Rise(14.));
+        let layer = h_flex()
+            .id(self.id.clone())
             .absolute()
             .top(top)
             .left_0()
@@ -94,7 +96,8 @@ impl RenderOnce for Overlay {
             .bg(self.scrim)
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .when_some(dismiss, |d, f| d.on_click(move |_, window, cx| f(window, cx)))
-            .child(panel)
+            .child(panel);
+        motion::fade_in(layer, (self.id, "scrim-enter"))
     }
 }
 
