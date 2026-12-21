@@ -1,9 +1,10 @@
-use gpui_kit::component::{TITLE_BAR_HEIGHT, TitleBar, h_flex, v_flex};
+use gpui_kit::component::{TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::shell::BAR_HEIGHT;
 use crate::ui::motion::{self, Enter, Motion};
-use crate::ui::scale::px;
+use crate::ui::scale::{fixed, px};
 use crate::ui::theme::Palette;
 
 type Dismiss = Box<dyn Fn(&mut Window, &mut App) + 'static>;
@@ -72,11 +73,12 @@ impl ParentElement for Overlay {
 impl RenderOnce for Overlay {
     fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
         let dismiss = self.on_dismiss.map(std::rc::Rc::new);
+        let top = fixed(if self.below_title_bar { BAR_HEIGHT } else { 0. });
         let panel = div()
             .id((self.id.clone(), "panel"))
             .on_click(|_, _, cx| cx.stop_propagation())
             .when(self.scrolls, |d| {
-                d.max_h(window.viewport_size().height - TITLE_BAR_HEIGHT - px(32.))
+                d.max_h(window.viewport_size().height - top - px(32.))
                     .overflow_y_scroll()
             })
             .children(self.children)
@@ -84,11 +86,10 @@ impl RenderOnce for Overlay {
         let layer = h_flex()
             .id(self.id.clone())
             .absolute()
-            .when_else(
-                self.below_title_bar,
-                |d| d.top(TITLE_BAR_HEIGHT).left_0().right_0().bottom_0(),
-                |d| d.inset_0(),
-            )
+            .top(top)
+            .left_0()
+            .right_0()
+            .bottom_0()
             .items_center()
             .justify_center()
             .occlude()
@@ -114,5 +115,5 @@ pub(crate) fn takeover(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
 }
 
 pub(crate) fn title_bar(p: Palette) -> TitleBar {
-    TitleBar::new().bg(p.chrome)
+    TitleBar::new().h(fixed(BAR_HEIGHT)).bg(p.chrome)
 }

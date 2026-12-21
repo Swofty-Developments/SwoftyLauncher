@@ -40,6 +40,15 @@ pub fn options_lock() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Held while the list of addons on is read, changed and written, so installs that finish together each keep theirs.
+static ENABLED_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn enabled_lock() -> std::sync::MutexGuard<'static, ()> {
+    ENABLED_WRITE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// An addon's `swofty.json` as its game reads it.
 pub trait Shelved: Sized + Clone + PartialEq + std::fmt::Debug {
     /// The game the addons are for; the store is `<data>/games/<its id>/`.
@@ -333,10 +342,11 @@ impl<M> Store<M> {
 
     fn save_enabled(&self, ids: Vec<String>) -> Result<()> {
         std::fs::create_dir_all(&self.dir).map_err(io_err(&self.dir))?;
-        crate::write_json(&self.enabled_path(), &Enabled { enabled: ids })
+        crate::write_json_shared(&self.enabled_path(), &Enabled { enabled: ids })
     }
 
     pub fn set_enabled(&self, id: &str, on: bool) -> Result<()> {
+        let _held = enabled_lock();
         let mut ids = self.enabled();
         if on && self.vanilla_active() {
             return Err(Error::Other(format!(
@@ -448,6 +458,7 @@ impl<M: Shelved> Store<M> {
         }
         let _quiet = M::changing_addons();
         folders::remove(&dir)?;
+        let _held = enabled_lock();
         let mut ids = self.enabled();
         ids.retain(|i| i != id);
         self.save_enabled(ids)?;

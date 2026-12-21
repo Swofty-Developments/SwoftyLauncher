@@ -25,6 +25,7 @@ constexpr int64_t TICK_FRESH_MS = 2000;
 constexpr uintptr_t VIEW_EVENT_MANAGER = 0x38;
 // How often the engine tick reads game.state for its events.
 constexpr int64_t STATE_POLL_MS = 500;
+constexpr int64_t PRUNE_RETRY_MS = 1000;
 // How long a save or a load may take before its call answers failed.
 // race.pose at most 30 times a second.
 constexpr int64_t POSE_INTERVAL_MS = 33;
@@ -343,6 +344,8 @@ void Live::on_engine_tick(float delta)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     if (state_on_)
         poll_state();
+    if (prune_pending_)
+        prune_ai_list();
     poll_slot();
     if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
         looks_->tick(now_ms());
@@ -718,6 +721,38 @@ uint8_t Live::on_ai_setup_track(uint8_t id)
                   : "track.ai_base: track " + std::to_string(id) +
                         " has no base in arm.json; the AI strategist reads past its tables");
     return base;
+}
+
+void Live::prune_ai_list()
+{
+    int64_t now = now_ms();
+    if (now - last_prune_ms_ < PRUNE_RETRY_MS || !p_)
+        return;
+    std::set<int64_t> humans;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (!state_.career_loaded)
+            return;
+        humans = humans_;
+    }
+    last_prune_ms_ = now;
+    uintptr_t manager = Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("AITeamsManager");
+    if (!manager || humans::actions(*p_, manager).empty())
+        return;
+    humans::Pruned r = humans::prune_teams(*p_, manager, humans);
+    if (!r.read) {
+        if (log_)
+            log_("career.humans: the AI team list does not read as team ids; the human teams stay on it");
+        return;
+    }
+    prune_pending_ = false;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        humans_applied_.insert(r.removed.begin(), r.removed.end());
+    }
+    if (log_ && !r.removed.empty())
+        log_("career.humans: took " + std::to_string(r.removed.size()) +
+             " human team(s) off the AI team list built before they were known");
 }
 
 bool Live::on_ai_team_filter(int64_t team)
@@ -1138,7 +1173,8 @@ Status Live::set_human_teams(std::string_view json, std::string *result)
         loaded = list_built_;
         list_built_ = false;
     }
-    *result = std::string("{\"applies\":\"") + (loaded ? "next_load" : "career_load") + "\"}";
+    prune_pending_ = true;
+    *result = std::string("{\"applies\":\"") + (loaded ? "now" : "career_load") + "\"}";
     return Status::good();
 }
 
