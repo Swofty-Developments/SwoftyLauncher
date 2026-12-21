@@ -437,6 +437,42 @@ float4 apply(float2 uv, uint2 pixel)
     }
 
     #[test]
+    fn the_scene_lighting_accessors_compile_to_dxil_and_spirv() {
+        let Some(dxc) = dxc() else { return };
+        let dir = scratch("lighting");
+        let cache = dir.join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let src = dir.join("lighting.hlsl");
+        std::fs::write(
+            &src,
+            r#"#include "swofty/postfx.hlsli"
+float4 effect(float2 uv, uint2 pixel)
+{
+    SwoftySun sun;
+    float3 camera;
+    float4 c = scene(uv);
+    if (scene_sun(sun))
+        c.rgb *= sun.colour + sun.ambient_colour + sun.direction * sun.diffuse_scale * sun.tan_angular_radius;
+    if (scene_camera_position(camera))
+        c.rgb += camera;
+    return has_scene_exposure() ? c * scene_exposure() : c;
+}
+"#,
+        )
+        .unwrap();
+        for target in [Target::Dxil, Target::Spirv] {
+            let pass = PassEntry {
+                name: None,
+                raw: false,
+            };
+            let includes = [("swofty/postfx.hlsli", HEADER)];
+            let blob = compile_pass(&src, pass, target, &dxc, &includes, &cache).unwrap();
+            assert!(valid(&blob, target));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_missing_compiler_is_an_error_not_a_panic() {
         let (effect, dir, cache) = setup("nodxc");
         let err = compile(

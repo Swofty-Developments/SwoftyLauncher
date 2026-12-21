@@ -338,9 +338,10 @@ float2 spray_exposure()
 #endif
 }
 
-// Opt in with "scene_lighting": true. The submission-time source validity
-// bits are 1 irradiance + context, 2 exposure, 4 bound direct-light buffers, 8 diffuse cube-array probes, 16 near sky shadow slice.
-uint scene_lighting_valid()
+// Scene lighting, from the game's own renderer. Opt in with "scene_lighting": true. Each accessor reports
+// whether this frame has its value; the preview and unsupported builds never do. The swofty_ functions and
+// the swofty_ lighting resources are internal and change with the game's layouts.
+uint swofty_scene_lighting_valid()
 {
 #ifdef __spirv__
     return 0;
@@ -348,13 +349,65 @@ uint scene_lighting_valid()
     return swofty_scene_lighting_offset ? swofty_data.Load(swofty_scene_lighting_offset) : 0;
 #endif
 }
-float4 scene_lighting_data(uint byte_offset)
+
+float4 swofty_scene_lighting_data(uint byte_offset)
 {
 #ifdef __spirv__
     return 0;
 #else
-    return scene_lighting_valid() && byte_offset>=16 && byte_offset<=400 && (byte_offset&15u)==0
-        ? asfloat(swofty_data.Load4(swofty_scene_lighting_offset+byte_offset)) : 0;
+    return swofty_scene_lighting_valid() && byte_offset >= 16 && byte_offset <= 400 && (byte_offset & 15u) == 0
+        ? asfloat(swofty_data.Load4(swofty_scene_lighting_offset + byte_offset)) : 0;
+#endif
+}
+
+// The game's exposure multiplier, from its eye adaptation. The picture is already exposed with it.
+bool has_scene_exposure()
+{
+    return (swofty_scene_lighting_valid() & 2u) != 0;
+}
+
+float scene_exposure()
+{
+#ifdef __spirv__
+    return 0;
+#else
+    return has_scene_exposure() ? swofty_scene_exposure[1] : 0;
+#endif
+}
+
+// The primary camera's world position.
+bool scene_camera_position(out float3 position)
+{
+    position = swofty_scene_lighting_data(160).xyz;
+    return swofty_scene_lighting_valid() != 0;
+}
+
+// The game's sun, its first sky light. colour is the sun's colour times its intensity.
+struct SwoftySun {
+    float3 direction;
+    float diffuse_scale;
+    float3 colour;
+    float3 ambient_colour;
+    float tan_angular_radius;
+};
+
+bool scene_sun(out SwoftySun sun)
+{
+    sun = (SwoftySun)0;
+#ifdef __spirv__
+    return false;
+#else
+    if ((swofty_scene_lighting_valid() & 4u) == 0)
+        return false;
+    SwoftySkyLight light = swofty_sky_lights[0];
+    if (dot(light.direction, light.direction) == 0)
+        return false;
+    sun.direction = light.direction;
+    sun.diffuse_scale = light.diffuseScale;
+    sun.colour = light.colour;
+    sun.ambient_colour = light.ambientColour;
+    sun.tan_angular_radius = light.tanSunAngularRadius;
+    return true;
 #endif
 }
 
