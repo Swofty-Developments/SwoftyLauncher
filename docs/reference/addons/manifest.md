@@ -351,7 +351,7 @@ The page needs your addon on in the profile. An addon has at most one `hub_tab`.
 
 ## Session settings
 
-Set `"in_session": true` on a visible option with `"binds": "native"` to expose it in the pause menu's **Addon Settings**. Toggle, choice and slider options use the same states, defaults, profile persistence and native setting watchers as the home menu. Only enabled addons with at least one such available option appear in this menu. Opt in only to values the addon can safely apply while a session is active.
+Set `"in_session": true` on a visible option with `"binds": "native"` to expose it in the pause menu's **Addon Settings** entry, selected with the usual menu navigation and Select controls. Toggle, choice and slider options use the same states, defaults, profile persistence and native setting watchers as the home menu. Only enabled addons with at least one such available option appear in this menu. Opt in only to values the addon can safely apply while a session is active.
 
 ## hud
 

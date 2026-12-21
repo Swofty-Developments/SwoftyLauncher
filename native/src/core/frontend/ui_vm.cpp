@@ -410,9 +410,6 @@ void VmHost::append_pause_option(uintptr_t vm) const
     void *reg = *g_Vm_Registry;
     if (!reg)
         return;
-    uintptr_t list_begin_before = 0, list_end_before = 0;
-    swofty::mem::read(list + 0x40, list_begin_before);
-    swofty::mem::read(list + 0x48, list_end_before);
     const uint32_t row_hash = djb2(PAUSE_ROW);
     void **handle = pause_child(reg, reinterpret_cast<void *>(list + 8), &row_hash);
     uintptr_t row = 0;
@@ -429,17 +426,10 @@ void VmHost::append_pause_option(uintptr_t vm) const
     write(reg, parent, "type", 0, PAUSE_TEMPLATE);
     write(reg, parent, "index", 2, &index);
     write(reg, parent, "label", 0, PAUSE_LABEL);
+    // F1TS reads spawnable before creating the tile. Publish it last, as the row is now complete.
     const int32_t spawnable = 1;
     write(reg, parent, "spawnable", 1, &spawnable);
-    uintptr_t list_begin_after = 0, list_end_after = 0;
-    swofty::mem::read(list + 0x40, list_begin_after);
-    swofty::mem::read(list + 0x48, list_end_after);
-    const std::string path = "view_model_data.pause.options." + std::string(PAUSE_ROW);
-    swofty::log("[ui] pause options: appended Addon Settings after %d stock items; VM list slots %llu -> %llu, registered row "
-                "%s, index %s, type %s",
-                index, (unsigned long long)((list_end_before - list_begin_before) / 8),
-                (unsigned long long)((list_end_after - list_begin_after) / 8), node_token(path) == row ? "matches" : "absent",
-                node_token(path + ".index") ? "present" : "absent", node_token(path + ".type") ? "present" : "absent");
+    swofty::log("[ui] pause options: appended Addon Settings after %d stock items", index);
 }
 
 void VmHost::setup_pause_options(const std::wstring &swofty_dir)
