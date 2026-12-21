@@ -43,6 +43,7 @@ struct Plan {
 struct CareerRules {
     Plan pending;
     std::string applied;
+    career_rebuild::Lookups lookups;
 };
 
 CareerRules &rules()
@@ -119,6 +120,7 @@ CareerSession career_session(uintptr_t ctx, bool room_set)
 
 void apply_career_rules()
 {
+    rules().lookups.forget();
     Plan p = std::move(rules().pending);
     rules().pending = {};
     if (!p.career)
@@ -152,22 +154,37 @@ void apply_career_rules()
     rules().applied = p.key;
 }
 
-void career_rules_before_standings(const char *what)
+void career_rules_before_standings(const char *what, bool season_changed)
 {
     namespace cr = career_rebuild;
+    namespace content = swofty_core::apply::content;
     std::unique_lock<std::mutex> g(hold.lock, std::try_to_lock);
     cr::Facts f;
     f.lock_free = g.owns_lock();
+    if (f.lock_free && season_changed)
+        rules().lookups.forget();
     uintptr_t slot = swofty::api ? swofty::api->resolve("g_Game_Manager") : 0, mgr = 0, ctx = 0;
     if (slot && mem::read(slot, mgr) && mgr && mem::read(mgr + offsetof(swofty::game::GameManager, mode_context), ctx) && ctx) {
-        CareerSession s = career_session(ctx, false);
-        f.career = s.career;
-        f.applied = s.kept;
-        f.season_known = !rules().pending.key.empty();
-        f.off = rules().pending.off;
+        f.career = content::season_rules_run(swofty_core::apply::facts::mode_of(mode_label(ctx)), false);
+        char off[16];
+        f.off = f.career && swofty_core::guards::env_off("SWOFTY_CAREER_RULES", off);
+        if (f.career && !f.off && f.lock_free) {
+            swofty_core::registry::Context c = swofty_core::apply::scheduler().context();
+            std::string host;
+            cr::Season season{c.career, c.data_group, c.has_year ? c.year : 0,
+                              reinterpret_cast<uintptr_t>(current_setup_mode(ctx, host)), safety_car_on()};
+            const std::string &key = rules().lookups.key(season, [&] {
+                career_session(ctx, false);
+                return rules().pending.key;
+            });
+            f.season_known = !key.empty();
+            f.applied = f.season_known && key == rules().applied;
+        }
     }
     cr::Step step = cr::step(f);
-    if (!cr::runs(step))
+    if (cr::runs(step) && rules().pending.key.empty())
+        career_session(ctx, false);
+    if (f.lock_free && !cr::runs(step))
         rules().pending = {};
     std::string say = cr::line(step, what);
     if (!say.empty())
@@ -180,6 +197,7 @@ void put_back_career_rules(const char *why)
 {
     std::lock_guard<std::mutex> g(hold.lock);
     rules().pending = {};
+    rules().lookups.forget();
     if (rules().applied.empty())
         return;
     put_back_drs();
@@ -195,6 +213,9 @@ namespace runtime {
 
 void era_career_unloaded() { era_picker::put_back_career_rules("the career unloaded"); }
 
-void era_career_standings_rebuild(const char *what) { era_picker::career_rules_before_standings(what); }
+void era_career_standings_rebuild(const char *what, bool season_changed)
+{
+    era_picker::career_rules_before_standings(what, season_changed);
+}
 
 }
