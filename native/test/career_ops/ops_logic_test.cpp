@@ -123,6 +123,17 @@ static void test_drivers_without_a_number()
     CHECK(seat::plan(g, 9, 100, 0).holder == -1 && plan::seat_of(g, 0) == 0);
 }
 
+static void test_a_created_drivers_seat()
+{
+    plan::Row created{key(7) | 1, 100, 1, true, false};
+    std::vector<plan::Row> g = {race(1, 100, 0), created, free_agent(9), race(3, 101, 0), race(4, 101, 1)};
+    CHECK(seat::plan(g, 9, 100, 1).refusal == "the seat's driver is a created driver, who is never released");
+    CHECK(seat::plan(g, 3, 100, 1).refusal == "the seat's driver is a created driver, who is never released");
+    g.push_back(race(7, 102, 0));
+    CHECK(seat::plan(g, 9, 100, 1).refusal == "the seat's driver is a created driver, who is never released");
+    CHECK(seat::plan(g, 9, 100, 0).holder == 1);
+}
+
 static void test_numbers()
 {
     using numbers::Error;
@@ -233,6 +244,7 @@ int main()
     test_seats();
     test_seats_without_a_position();
     test_drivers_without_a_number();
+    test_a_created_drivers_seat();
     test_numbers();
     test_driver_ids();
     test_fuel_sets();

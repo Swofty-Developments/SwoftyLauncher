@@ -309,16 +309,46 @@ int execute(const Lineup &request, Report &rep, std::string &summary)
     std::vector<pl::Row> view = plan_rows(rows);
     std::vector<pl::Placed> moving, kept;
     std::vector<int> leaving, used;
+    auto refuse_write = [&](const std::string &why) {
+        swofty::log("[career-ops]   refused: %s", why.c_str());
+        rep.refusals.push_back(why);
+        rep.refused = rep.refusals.size();
+    };
     for (auto &m : p.moves)
         if (int i = row_index(rows, m.driver); i >= 0)
             moving.push_back({i, m.team, m.seat});
-    kept = moving;
+    std::set<uint32_t> protected_stats;
+    p.moves.erase(std::remove_if(p.moves.begin(), p.moves.end(),
+                                 [&](const Lineup::Move &m) {
+                                     int i = row_index(rows, m.driver);
+                                     int h = i < 0 ? -1 : pl::blocked(view, i, m.team, m.seat, moving);
+                                     if (h < 0)
+                                         return false;
+                                     protected_stats.insert(stat_of(view[h].driver));
+                                     refuse_write(driver_name(m.driver) + ": " +
+                                                  seat_text(static_cast<uint32_t>(m.team), m.seat) + " is " +
+                                                  (view[h].human ? "the player's seat" : "a created driver's seat") +
+                                                  ", who is never released");
+                                     std::erase_if(moving, [&](const pl::Placed &x) { return x.row == i; });
+                                     return true;
+                                 }),
+                  p.moves.end());
+    std::vector<pl::Reposition> repositions;
     for (auto &m : p.repositions)
-        if (int i = row_index(rows, m.driver); i >= 0 && view[i].car)
-            kept.push_back({i, view[i].team, m.seat});
-    for (uint32_t d : p.releases)
-        if (int i = row_index(rows, d); i >= 0)
+        if (int i = row_index(rows, m.driver); i >= 0)
+            repositions.push_back({i, m.seat});
+    kept = pl::kept_rows(view, moving, repositions);
+    for (uint32_t d : p.releases) {
+        if (protected_stats.count(d))
+            continue;
+        int i = row_index(rows, d);
+        if (i < 0)
+            continue;
+        if (pl::releasable(view[i]))
             leaving.push_back(i);
+        else
+            refuse_write(driver_name(d) + ": the player is never released");
+    }
     pl::Trim extra = pl::trim(view, kept, leaving);
     leaving.insert(leaving.end(), extra.releases.begin(), extra.releases.end());
     log_unnumbered(view, kept);

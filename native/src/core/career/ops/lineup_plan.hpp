@@ -165,6 +165,38 @@ struct Placed {
     int seat = 0;
 };
 
+// The row of a player or created driver whose seat `mover` would take (-1: none). He can't be released to make room,
+// so only a batch that seats him elsewhere may take the seat.
+inline int blocked(const std::vector<Row> &rows, int mover, int team, int seat, const std::vector<Placed> &moving)
+{
+    int h = occupant(rows, team, seat, mover);
+    if (h < 0 || h == mover || releasable(rows[static_cast<size_t>(h)]))
+        return -1;
+    bool leaves = std::any_of(moving.begin(), moving.end(),
+                              [&](const Placed &p) { return p.row == h && (p.team != team || p.seat != seat); });
+    return leaves ? -1 : h;
+}
+
+struct Reposition {
+    int row = -1;
+    int seat = 0;
+};
+
+// The rows a batch puts or leaves on a seat, one entry per row: a repositioned mover ends on the reposition's seat.
+inline std::vector<Placed> kept_rows(const std::vector<Row> &rows, const std::vector<Placed> &moving,
+                                     const std::vector<Reposition> &repositions)
+{
+    std::vector<Placed> kept = moving;
+    for (auto &m : repositions) {
+        auto it = std::find_if(kept.begin(), kept.end(), [&](const Placed &p) { return p.row == m.row; });
+        if (it != kept.end())
+            it->seat = m.seat;
+        else if (rows[static_cast<size_t>(m.row)].car)
+            kept.push_back({m.row, rows[static_cast<size_t>(m.row)].team, m.seat});
+    }
+    return kept;
+}
+
 struct Trim {
     std::vector<int> releases; // row indices
     std::vector<Placed> renumber;
@@ -172,8 +204,8 @@ struct Trim {
 
 // What a batch must also write so that no team it seats drivers on ends with more than two cars or with two cars on
 // one number. `kept` are the rows the batch puts or leaves on a seat, `leaving` the rows it releases. A team over two
-// releases, in order: a car on a number the batch gives away, a car with no number, any other; among equals the one
-// without a contract, then the later row. A car that stays without a number, or on a kept driver's, takes the free one.
+// releases, in order: a car without a contract before one with; among equals a car on a number the batch gives away,
+// then a car with no number, then any other, then the later row. A car that stays without a number, or on a kept driver's, takes the free one.
 inline Trim trim(const std::vector<Row> &rows, const std::vector<Placed> &kept, const std::vector<int> &leaving)
 {
     Trim t;
@@ -201,7 +233,7 @@ inline Trim trim(const std::vector<Row> &rows, const std::vector<Placed> &kept, 
         auto keep_rank = [&](int i) {
             const Row &r = rows[static_cast<size_t>(i)];
             int number = !numbered(r) ? 1 : taken[r.position] ? 0 : 2;
-            return std::make_tuple(!releasable(r), number, r.contracted, -i);
+            return std::make_tuple(!releasable(r), r.contracted, number, -i);
         };
         std::sort(others.begin(), others.end(), [&](int a, int b) { return keep_rank(a) < keep_rank(b); });
         size_t gone = 0;
@@ -316,6 +348,10 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
             }
             const Row &r = rows[static_cast<size_t>(idx)];
             bool there = r.car && r.team == team && r.position == k;
+            if (h >= 0 && h != idx && !there && !releasable(rows[h])) {
+                p.refusals.push_back(where + ": " + t.refs[k] + ": a created driver's seat, who is never released");
+                continue;
+            }
             if (r.human && !there) {
                 p.refusals.push_back(where + ": " + t.refs[k] + " is the player, who is never moved");
                 continue;
@@ -330,7 +366,7 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
         }
     for (auto &s : targeted) {
         int h = holder_of(rows, s.team, s.seat);
-        if (h < 0 || rows[h].human)
+        if (h < 0 || !releasable(rows[h]))
             continue;
         uint32_t stat = stat_of(rows[h].driver);
         bool kept = std::any_of(taken.begin(), taken.end(), [&](const Taken &x) { return x.stat == stat; });
