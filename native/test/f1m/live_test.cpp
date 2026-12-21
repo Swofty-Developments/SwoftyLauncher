@@ -231,7 +231,7 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 18, "eighteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
+    expect(capability_defs().size() == 19, "nineteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
                                            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
                                            "career.advance_lock and string.guard");
     auto t = table();

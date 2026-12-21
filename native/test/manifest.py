@@ -374,7 +374,7 @@ JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullabil
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
 F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'career', 'conflicts', 'core', 'crash', 'gui', 'guard', 'humans', 'live',
-                                             'looks', 'looks_guard', 'log', 'net', 'queue', 'race', 'sites', 'state', 'status', 'ue', 'ws')]
+                                             'looks', 'looks_guard', 'log', 'net', 'queue', 'race', 'race_rules', 'sites', 'state', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
@@ -389,6 +389,7 @@ F1M = [
     Program('f1m_guard_test', [Objects(['test/f1m/guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_follow_slice_test', [Objects(['test/f1m/follow_slice_test.cpp'], F1M_FLAGS)]),
     Program('f1m_looks_test', [Objects(['test/f1m/looks_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_race_rules_test', [Objects(['test/f1m/race_rules_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_looks_guard_test', [Objects(['test/f1m/looks_guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_crash_test', [Objects(['test/f1m/crash_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('swofty_std.dll', [Objects(F1M_PORTABLE + ['f1m/core/win.cpp', 'f1m/core/crash_win.cpp'], F1M_FLAGS + ['-fms-extensions', '-isystem',

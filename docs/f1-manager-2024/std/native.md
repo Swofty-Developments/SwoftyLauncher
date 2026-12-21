@@ -28,6 +28,7 @@ An addon lists the capabilities it uses in `swofty.json`:
 | `string.guard` | Keeps the game from closing when its string variant constructor is handed a dangling string (a negative length, seen at the end of a race weekend): an empty string is built instead. Steam 1.11.0 only. Armed by Play on every modded copy |
 | `sql.guard` | Keeps the game from closing on a day or season advance when its save-table clear has no statement to run (a null read at `+146b2c0`); the clear is skipped. Steam 1.11.0 only. Armed by Play on every modded copy |
 | [`career.looks`](/f1-manager-2024/registries/car-look) | Sets a car look on the game's objects |
+| [`race.rules`](/f1-manager-2024/registries/race-rules) | Switches DRS and ERS off for every car while a career of a season runs, and puts them back after |
 | `career.guard` | Keeps the game from crashing when an email asks for a team the career database has no row for (`GetTeamData`): the Blueprint reads an empty team. Armed by Play on every modded copy |
 
 A name this launcher doesn't know is left out: `yourname.tracks asks for the native capability "race.read", which this launcher doesn't know; it is left out`.
@@ -81,9 +82,9 @@ Three switches keep a start safe when the game crashes with the native files on.
 
 | Build | Available |
 |---|---|
-| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock`, `string.guard` |
+| Steam 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `race.rules`, `career.flow`, `race.read`, `race.control`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock`, `string.guard` |
 | Epic 1.10.0 | `game`, `career.looks`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard` |
-| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `career.flow`, `race.read`, `race.control`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
+| Epic 1.11.0 | `game`, `career.live`, `career.humans`, `career.looks`, `race.rules`, `career.flow`, `race.read`, `race.control`, `track.slots`, `track.ai_base`, `career.guard`, `track.guard`, `heap.guard`, `sql.guard`, `track.entry`, `track.fallback`, `career.advance_lock` |
 
 `race.puppet` is unavailable on every build until its writes row (`race.puppet.writes`) is resolved, so guests can't drive in a Multiplayer Career yet: the host's game runs the race weekend. Steam 1.11.0 and Epic 1.11.0 have the other capabilities a room needs, so a Multiplayer Career plays on either. `track.slots` is on both Epic builds, so a track with an id of its own works on the Epic copy as on Steam (see [`track.slots`](#track-slots)). Epic 1.10.0 has no live capabilities: update the game to 1.11.0.
 

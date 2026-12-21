@@ -349,6 +349,8 @@ void Live::on_engine_tick(float delta)
     poll_slot();
     if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
         looks_->tick(now_ms());
+    if (rules_)
+        rules_->tick(now_ms());
     bool on;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -1422,6 +1424,67 @@ Looks *Live::looks()
         });
     }
     return looks_.get();
+}
+
+RaceRules *Live::rules()
+{
+    if (!rules_ && p_ && resolved("ue.guobjectarray") && resolved("ue.name_pool")) {
+        rules_ = std::make_unique<RaceRules>(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")));
+        rules_->on_log([this](const std::string &line) {
+            if (log_)
+                log_(line);
+        });
+    }
+    return rules_.get();
+}
+
+Status Live::rules_set(std::string json, Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, json = std::move(json), done = std::move(done)] {
+        RaceRules *r = rules();
+        std::string result;
+        Status st = r ? r->set(json, &result) : Status::unavailable("ue.guobjectarray");
+        done(st, std::move(result));
+    });
+}
+
+Status Live::rules_restore(Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, done = std::move(done)] {
+        RaceRules *r = rules();
+        std::string result;
+        Status st = r ? r->restore(&result) : Status::good();
+        if (log_)
+            log_("race.rules restore: " + text(st) + (result.empty() ? "" : " " + result));
+        done(st, std::move(result));
+    });
+}
+
+Status Live::rules_probe(std::string json, Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, json = std::move(json), done = std::move(done)] {
+        RaceRules *r = rules();
+        std::string result;
+        Status st = r ? r->probe(json, &result) : Status::unavailable("ue.guobjectarray");
+        done(st, std::move(result));
+    });
+}
+
+Status Live::rules_status(Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, done = std::move(done)] {
+        RaceRules *r = rules();
+        done(r ? Status::good() : Status::unavailable("ue.guobjectarray"),
+             r ? r->status_json() : std::string("{\"drs_off\":false,\"ers_off\":false}"));
+    });
 }
 
 Status Live::looks_apply(std::string json, Done done)

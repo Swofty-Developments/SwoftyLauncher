@@ -13,6 +13,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     let types = [];
     let bridge = null;
     let looks = [];
+    let rules = [];
+    let rulesOn = false;
     let mountedLook = null;
     let lookSets = [];
     let nativeApi = null;
@@ -26,6 +28,8 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         bridge = registry && registry.bridge && typeof registry.bridge.career === "string" ? registry.bridge.career.replace(/\/+$/, "") : null;
         const lr = registry && registry.records && registry.records["car.look"];
         looks = Array.isArray(lr) ? lr : [];
+        const rr = registry && registry.records && registry.records["race.rules"];
+        rules = Array.isArray(rr) ? rr : [];
         lookSets = registry && Array.isArray(registry.look_sets) ? registry.look_sets : [];
         mountedLook = registry && typeof registry.look === "string" && registry.look ? registry.look : null;
         const sr = registry && registry.records && registry.records.string;
@@ -261,7 +265,54 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         nativeApi = handle;
     }
 
+    function rulesCall(method, args) {
+        return nativeReady().then(() => Promise.race([
+            nativeApi.call("race.rules", method, args),
+            new Promise((resolve) => setTimeout(() => resolve({ status: "unavailable", reason: "no answer from the native side", result: null }), NATIVE_WAIT_MS * 2)),
+        ]));
+    }
+
+    function applyRules(type) {
+        if (!rules.length || !nativeApi)
+            return Promise.resolve(false);
+        const mine = type && !type.stock ? rules.filter((r) => r.data && holds(r.data.when || r.when, r.addon, type)) : [];
+        if (!mine.length)
+            return restoreRules();
+        const args = {
+            drs: !mine.some((r) => r.data.drs === false),
+            ers: !mine.some((r) => r.data.ers === false),
+        };
+        return rulesCall("set", args).then((reply) => {
+            rulesOn = reply.status === "ok";
+            if (!rulesOn)
+                log.core.info("race.rules.set: " + reply.status + (reply.reason ? " (" + reply.reason + ")" : "") + ", stock race rules");
+            return rulesOn;
+        }).catch((e) => {
+            log.core.info("race.rules.set failed: " + (e && e.message));
+            return false;
+        });
+    }
+
+    function restoreRules() {
+        if (!rules.length || !nativeApi || !rulesOn)
+            return Promise.resolve(false);
+        return rulesCall("restore", null).then((reply) => {
+            if (reply.status === "ok")
+                rulesOn = false;
+            else
+                log.core.warn("race.rules.restore: " + reply.status + (reply.reason ? " (" + reply.reason + ")" : ""));
+            return reply.status === "ok";
+        }).catch((e) => {
+            log.core.warn("race.rules.restore failed: " + (e && e.message));
+            return false;
+        });
+    }
+
     function applyLooks(type) {
+        return applyRules(type).then(() => applyCarLooks(type));
+    }
+
+    function applyCarLooks(type) {
         if (!looks.length || !nativeApi || !type || type.stock)
             return Promise.resolve(false);
         return nativeReady().then(() => {
@@ -310,6 +361,10 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     }
 
     function restoreLooks() {
+        return restoreRules().then(() => restoreCarLooks());
+    }
+
+    function restoreCarLooks() {
         if (!looks.length || !nativeApi)
             return Promise.resolve("unavailable");
         return restoreOnce().then((first) => {
