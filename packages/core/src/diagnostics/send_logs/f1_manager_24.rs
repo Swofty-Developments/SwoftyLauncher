@@ -50,8 +50,6 @@ const DUMP_CAP: u64 = 2 << 20;
 const CRASH_TEXT: [&str; 3] = [".runtime-xml", ".log", ".txt"];
 /// The file of a crash report with the engine's own account of the crash.
 const CRASH_CONTEXT: &str = "CrashContext.runtime-xml";
-/// The dlls next to the game's exe that load UE4SS: `dwmapi.dll` in its current releases, `xinput1_3.dll` in older ones.
-const UE4SS_PROXIES: [&str; 2] = ["dwmapi.dll", "xinput1_3.dll"];
 const UE4SS_LOG_CAP: u64 = 512 << 10;
 const UE4SS_MODS_CAP: u64 = 16 << 10;
 /// How much of the end of the newest Unreal log the summary reads.
@@ -118,19 +116,10 @@ impl F1Manager24 {
         self.game_dir().and_then(|d| game::saved_dir(&d))
     }
 
-    /// The folder of the game's exe and UE4SS's folder in it: `ue4ss/` in its current layout, the exe's own folder in
-    /// the old one. Its Lua mods can change the same game objects Swofty Std native and the season addons work on.
-    fn ue4ss(&self) -> Option<(PathBuf, PathBuf)> {
-        let exe = self.game_dir()?.join(play::INNER_EXE);
-        let exe_dir = exe.parent()?.to_path_buf();
-        let nested = exe_dir.join("ue4ss");
-        if nested.join("UE4SS.dll").is_file() || nested.join("Mods").is_dir() {
-            return Some((exe_dir, nested));
-        }
-        exe_dir
-            .join("UE4SS.dll")
-            .is_file()
-            .then(|| (exe_dir.clone(), exe_dir))
+    /// UE4SS in the copy, when it is installed ([`game::conflicts::ue4ss`]). Its Lua mods can change the same game
+    /// objects Swofty Std native and the season addons work on.
+    fn ue4ss(&self) -> Option<game::conflicts::Ue4ss> {
+        self.game_dir().and_then(|d| game::conflicts::ue4ss(&d))
     }
 
     /// The game's Unreal logs, the newest first.
@@ -287,8 +276,8 @@ impl F1Manager24 {
         if !found.is_empty() {
             at(&mut out, "Conflicting mod", &game::conflicts::line(&found));
         }
-        if let Some((exe_dir, dir)) = self.ue4ss() {
-            at(&mut out, "UE4SS", &ue4ss_line(&exe_dir, &dir));
+        if let Some(found) = self.ue4ss() {
+            at(&mut out, "UE4SS", &ue4ss_line(&found));
         }
         let kept = match applied::Applied::read(&self.store) {
             Some(a) if a.files.is_empty() => "none: restored, or nothing to place (applied.json)".to_owned(),
@@ -481,7 +470,8 @@ impl Collector {
                 NATIVE_LOG_CAP,
             );
         }
-        if let Some((_, dir)) = f1m.ue4ss() {
+        if let Some(found) = f1m.ue4ss() {
+            let dir = found.dir;
             let mods = dir.join("Mods").join("mods.txt");
             if mods.is_file() {
                 self.file_capped(format!("{DIR}/ue4ss/mods.txt"), &mods, None, UE4SS_MODS_CAP);
@@ -589,43 +579,16 @@ pub(super) fn over_std_files(rivals: &[game::build::hook::Rival]) -> String {
     )
 }
 
-/// The summary's UE4SS line for UE4SS in `dir` next to the exe in `exe_dir`: where it is, which dll loads it, and the
-/// mods its `Mods/mods.txt` turns on and off.
-fn ue4ss_line(exe_dir: &Path, dir: &Path) -> String {
-    let loader = UE4SS_PROXIES
-        .iter()
-        .find(|d| exe_dir.join(d).is_file())
+/// The summary's UE4SS line: where it is, which dll loads it, and the mods it turns on and off.
+fn ue4ss_line(found: &game::conflicts::Ue4ss) -> String {
+    let loader = found
+        .loader
         .map_or_else(|| "no dll loads it".to_owned(), |d| format!("{d} loads it"));
-    match std::fs::read_to_string(dir.join("Mods").join("mods.txt")) {
-        Ok(text) => {
-            let (on, off) = ue4ss_mods(&text);
-            format!(
-                "in {} ({loader}); mods on {}; off {}",
-                dir.display(),
-                listed(&on),
-                listed(&off)
-            )
-        }
-        Err(_) => format!("in {} ({loader}); no Mods/mods.txt", dir.display()),
-    }
-}
-
-/// The mods UE4SS's `mods.txt` turns on (`Name : 1`) and off, skipping its `;` comments.
-pub(super) fn ue4ss_mods(text: &str) -> (Vec<String>, Vec<String>) {
-    let (mut on, mut off) = (Vec::new(), Vec::new());
-    for line in text.lines().map(str::trim) {
-        if line.is_empty() || line.starts_with(';') {
-            continue;
-        }
-        let Some((name, flag)) = line.split_once(':') else {
-            continue;
-        };
-        match flag.trim() == "1" {
-            true => on.push(name.trim().to_owned()),
-            false => off.push(name.trim().to_owned()),
-        }
-    }
-    (on, off)
+    let mods = match found.listed {
+        true => format!("mods on {}; off {}", listed(&found.on), listed(&found.off)),
+        false => format!("no Mods/mods.txt; mods on {}", listed(&found.on)),
+    };
+    format!("in {} ({loader}); {mods}", found.dir.display())
 }
 
 fn listed(items: &[String]) -> String {
