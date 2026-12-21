@@ -638,15 +638,29 @@ void Live::on_track_learn(uintptr_t rva)
          " (a row or map entry it did not find); an empty entry of this instruction's own stood in");
 }
 
-void Live::on_track_loop(uintptr_t rva, bool gave_up)
+void Live::on_track_loop(uintptr_t rva, const uint8_t *code, const SwoftyF1mGuardRegs &regs, uint64_t fault)
 {
     if (!log_)
         return;
-    char at[32];
-    std::snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(rva));
-    log_("track.guard: the game faulted at +" + std::string(at) + " hundreds of times in a row with the same registers, " +
-         (gave_up ? "an all-ones entry did not end it either; the fault is left to the game"
-                  : "an empty entry did not end it; an all-ones entry (no next index, no key) stands in"));
+    auto hex = [](unsigned long long v) {
+        char b[24];
+        std::snprintf(b, sizeof b, "%llx", v);
+        return std::string(b);
+    };
+    std::string bytes;
+    for (size_t i = 0; i < 8; i++) {
+        char b[4];
+        std::snprintf(b, sizeof b, "%02x", code[i]);
+        bytes += (i ? " " : "") + std::string(b);
+    }
+    std::string text = "track.guard: fatal at +" + hex(rva) + ": the game faulted here " + std::to_string(SWOFTY_F1M_LOOP_LIMIT) +
+                       " times in a row with the same registers, reading 0x" + hex(fault) + " (code " + bytes +
+                       "); no stand-in entry ends it, so the fault is left to the game and it ends here";
+    int key = swofty_f1m_learn_key(code, 8);
+    if (key >= 0 && key < 16)
+        text += "; the walk compares a map element against key " + std::string(crash::REGISTER_NAMES[key]) + "=0x" +
+                hex(regs.reg[key]);
+    log_(text);
 }
 
 void Live::on_track_entry_miss(uint8_t track)
