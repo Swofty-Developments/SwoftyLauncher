@@ -641,7 +641,7 @@
   "career.flow": true,
   "race.read": true,
   "race.control": true,
-  "race.puppet": true,
+  "race.puppet": false,
   "track.slots": true,
   "track.ai_base": true,
   "career.guard": true,
