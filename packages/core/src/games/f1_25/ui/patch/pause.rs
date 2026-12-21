@@ -52,6 +52,20 @@ pub fn pause_menu(data: &[u8], templates: &[u8]) -> Result<Vec<u8>> {
         button.a_mut()?[LAYOUT] = layout_path(&[ROW]);
         button.slot_mut(EVENTS)?.extend([
             event(
+                "focused",
+                vec![
+                    sig(ROW_PATH, "highlight", "focused"),
+                    sig("pause.current_description", "hide", "focused"),
+                ],
+            ),
+            event(
+                "unfocused",
+                vec![
+                    sig(ROW_PATH, "unhighlight", "unfocused"),
+                    sig("pause.current_description_text_valid", "query", "unfocused"),
+                ],
+            ),
+            event(
                 "pressed",
                 vec![
                     sig("pause.audio_theme_trigger", "confirm", "pressed"),
@@ -83,7 +97,17 @@ pub fn pause_menu(data: &[u8], templates: &[u8]) -> Result<Vec<u8>> {
                 sig("pause.audio_theme_trigger", "navigate", "navigate_up_failed"),
             ],
         ));
-        event_mut(stock, "spawned")?.push(sig(ROW_PATH, "unfocus", "spawned"));
+        event_mut(stock, "spawned")?.extend([
+            sig(ROW_PATH, "unfocus", "spawned"),
+            sig(ROW_PATH, "unhighlight", "spawned"),
+        ]);
+        stock.slot_mut(EVENTS)?.push(event(
+            "focused",
+            vec![
+                sig(ROW_PATH, "unhighlight", "focused"),
+                sig("pause.current_description_text_valid", "query", "focused"),
+            ],
+        ));
         for (command, pin) in [
             ("disable_navigation", "inputDisallow"),
             ("enable_navigation", "inputAllow"),
@@ -93,6 +117,12 @@ pub fn pause_menu(data: &[u8], templates: &[u8]) -> Result<Vec<u8>> {
             content_command(content, command)?.push(sig(ROW_PATH, pin, command));
         }
         content.slot_mut(CHILDREN)?.push(button);
+        // The stock scene's default animation frame is highlighted. Initialise the static
+        // instance to its unselected button state after the screen has transitioned in.
+        event_mut(screen.child_mut("Action")?, "finishedTranIn")?.extend([
+            sig(ROW_PATH, "reset_button", "finishedTranIn"),
+            sig(ROW_PATH, "unhighlight", "finishedTranIn"),
+        ]);
         Ok(())
     })
 }
@@ -130,7 +160,7 @@ pub fn pause_scene(data: &[u8]) -> Result<Vec<u8>> {
     let [sx, sy, sz] = pos(spawner)?;
     idf::set_transform(
         &mut row,
-        [mx + hx + sx, my + hy + sy, mz + hz + sz],
+        [mx + hx + sx, my + hy + sy - ROW_HEIGHT / 2.0, mz + hz + sz],
         [0.0, 0.0, 0.0, -1.0],
         [1.0, 1.0, 1.0],
     )?;
