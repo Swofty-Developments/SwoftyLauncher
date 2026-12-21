@@ -232,17 +232,12 @@ pub fn build(
     if !session.is_empty() {
         for rel in PAUSE_ERPS {
             let (src, dst) = erp(rel);
-            let template = read_frag(&src, patch::PAUSE_UI, 1)?;
             archives::write_archive(
                 &src,
                 &dst,
                 vec![
-                    (
-                        patch::PAUSE_UI,
-                        0,
-                        Box::new(move |data| patch::pause_menu(data, &template)),
-                    ),
-                    (patch::PAUSE_SCENE, 0, Box::new(patch::pause_scene)),
+                    (patch::PAUSE_UI, 0, Box::new(patch::pause_menu)),
+                    (patch::PAUSE_UI, 1, Box::new(patch::pause_templates)),
                 ],
                 Vec::new(),
                 archives,
