@@ -48,6 +48,8 @@ Some addons, such as imported season mods, replace this menu with their own copy
 
 Turn on **Career year in Grand Prix titles** in SwoftyMod's settings to advance the year in the race intro and starting grid. In an F1 2026 career, for example, the second season shows 2027 and the third shows 2028. The year follows the loaded save, including when you resume an existing career.
 
+On a [custom track](/reference/mods/tracks#the-track-s-name), a Grand Prix title without a year gets one from the first season. For example, **Test Ring Grand Prix** becomes **Test Ring Grand Prix 2026** and then **Test Ring Grand Prix 2027**. The setting works with separate intro and grid translations and with a shared [Grand Prix name](/std/systems/tracks#names-and-cameras). A title that already contains 2025 or 2026 uses the career year in place of that date. Historical dates and keys shared with the circuit name or city are left alone.
+
 This setting is off by default and takes effect the next time you press **Play**. It applies to the game's F1 2025 and F1 2026 single-player Driver Career and My Team. It changes the year in the title text only. The series logo, calendar and save stay the same.
 
 ## HUD editor

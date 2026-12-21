@@ -46,6 +46,7 @@ struct Facts {
         std::string type, session, track, setup_mode;
         int group = 0, weather = 0, laps = 0;
         int season_index = -1; // Internal to the session, independent of the career content's reported year.
+        std::string gp_grid_key{}, gp_card_key{};
     };
     // This game's place in a room: its role (host or joiner), the shared id of the room's career and the room's code.
     struct Room {

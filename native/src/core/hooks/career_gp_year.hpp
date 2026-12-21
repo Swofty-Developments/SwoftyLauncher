@@ -32,23 +32,41 @@ inline int title(void *, SwoftyHookCall *call)
 {
     auto &e = *static_cast<swofty::ui::events::LangLookup *>(call->payload);
     const auto &facts = static_cast<const Context *>(call->context)->facts();
-    if (!facts.session || !facts.career || facts.session->season_index <= 0 || setup_mode_of(facts).starts_with("f2"))
+    if (!facts.session || !facts.career || facts.session->season_index < 0 || setup_mode_of(facts).starts_with("f2"))
         return 0;
     int base = facts.career->data_group == "f1_career_2026" ? 2026 : 2025;
-    auto year = source_year(e.key(), base);
-    if (year.empty())
+    // Only keys bound to the active addon's GP fields qualify for an added year.
+    bool custom = !e.key().empty() && (e.key() == facts.session->gp_grid_key || e.key() == facts.session->gp_card_key);
+    auto source = source_year(e.key(), base);
+    if (!custom && (facts.session->season_index == 0 || source.empty()))
         return 0;
 
-    // The year can precede the name. Leave undated, ambiguous and already retitled strings alone.
+    // The year can precede the name. Overlapping matches also rule out longer numbers.
     auto text = e.text();
-    auto at = text.find(year);
-    if (at == text.npos)
+    if (text.empty() || text == e.key())
         return 0;
-    for (size_t i = 0; i + 4 <= text.size(); ++i)
-        if (i != at && text.substr(i, 4).find_first_not_of("0123456789") == text.npos)
+    auto at = text.npos;
+    for (size_t i = 0; i + 4 <= text.size(); ++i) {
+        if (text.substr(i, 4).find_first_not_of("0123456789") != text.npos)
+            continue;
+        if (at != text.npos)
             return 0;
+        at = i;
+    }
+    auto year = std::to_string(base + facts.session->season_index);
     std::string result(text);
-    result.replace(at, year.size(), std::to_string(base + facts.session->season_index));
+    if (at == text.npos) {
+        auto last = text.find_last_not_of(" \t\r\n");
+        if (!custom || last == text.npos)
+            return 0;
+        result.insert(last + 1, " " + year);
+    } else {
+        // A custom track can supply one title for both F1 seasons. Preserve historical titles.
+        auto date = text.substr(at, 4);
+        if (date == year || (custom ? date != "2025" && date != "2026" : date != source))
+            return 0;
+        result.replace(at, 4, year);
+    }
     e.set_text(result);
     return 0;
 }

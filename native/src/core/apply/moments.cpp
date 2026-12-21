@@ -151,6 +151,11 @@ void facts(const reg::Context &c, const std::string &session, int season_index)
             f.session->season_index = season_index;
             f.session->track = c.track;
             f.session->setup_mode = c.setup_mode;
+            tracks::GrandPrixTitles titles;
+            if (c.session_type == "race" && !c.track.empty())
+                titles = tracks::base().race_titles(c.track, c.data_group == "f1_career_2026");
+            f.session->gp_grid_key = std::move(titles.grid);
+            f.session->gp_card_key = std::move(titles.card);
         } else {
             f.session.reset();
             f.player.reset();

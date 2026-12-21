@@ -133,6 +133,8 @@ static void test_career_gp_year()
     Link link;
     Table t;
     t.declare_game(ui_hot::LANG_POINT, SWOFTY_POINT_MODIFY, ev::LangLookup::version, &link, true);
+    const char *custom_card = "lng_swofty_track_testring_gp_long_name_multiline";
+    const char *custom_grid = "lng_swofty_track_testring_gp_long_name";
     auto race = [&](const char *mode, const char *group, int index, const char *type = "race") {
         t.update([&](Facts &f) {
             f.mode = mode;
@@ -142,13 +144,15 @@ static void test_career_gp_year()
             f.session.emplace();
             f.session->type = type;
             f.session->season_index = index;
+            f.session->gp_card_key = custom_card;
+            f.session->gp_grid_key = custom_grid;
         });
     };
     auto title = [&](const char *key, const char *text) { return ui_hot::fire_lang(t, key, "eng", text); };
     const char *card = "lng_track_jpn_gp_title_multiline_26";
     const char *grid = "lng_track_jpn_gp_title_26";
     race("driver_career", "f1_career_2026", 1);
-    expect(!title(card, "Test 2026"), "career GP year: opt-in only");
+    expect(!title(card, "Test 2026") && !title(custom_grid, "Test"), "career GP year: opt-in only");
     gp_year::attach(t);
     t.arm();
     expect(link.on && title(card, "Test 2026") == "Test 2027" && title(grid, "2026Test") == "2027Test",
@@ -164,18 +168,44 @@ static void test_career_gp_year()
         race("driver_career", "f1_career_2026", index);
         expect(!title(card, "Test 2026"), "career GP year: unknown or opening season");
     }
+    expect(title(custom_card, "Test\nGP") == "Test\nGP 2026" && title(custom_grid, "Test GP") == "Test GP 2026",
+           "career GP year: undated addon titles start in season one, with separate card and grid keys");
+    expect(!title(custom_grid, "Test 2026") && !title(custom_grid, "2026 Test"),
+           "career GP year: no duplicate year on an already dated addon track");
+    race("driver_career", "f1_career_2026", 1);
+    expect(title(custom_card, "2026 Test") == "2027 Test" && title(custom_grid, "Test 2025") == "Test 2027",
+           "career GP year: a track can share its titles between the two F1 datasets");
+    expect(!title(custom_grid, "Test 1994") && !title(custom_grid, "2026 / 2025") && !title(custom_grid, "Test 12026"),
+           "career GP year: preserve historical, ambiguous and embedded dates on addon tracks");
+    expect(!title(custom_card, "") && !title(custom_grid, " \n") && !title(custom_grid, custom_grid) &&
+               title(custom_grid, "Test GP \n") == "Test GP 2027 \n",
+           "career GP year: skip missing translations and keep trailing whitespace");
+    expect(!title("lng_swofty_track_testring_gp_long_name_multiline_previous", "Test") &&
+               !title("lng_swofty_track_testring_gp_short_name", "Test") && !title("lng_swofty_track__gp_long_name", "Test") &&
+               !title("lng_track_test_ring_gp_title_previous", "Test") && !title("lng_track_jpn_gp_title", "Test"),
+           "career GP year: only the current addon card and grid keys");
+    t.update([](Facts &f) { f.session->gp_card_key = f.session->gp_grid_key = "lng_event"; });
+    expect(title("lng_event", "Test GP") == "Test GP 2027" && !title(custom_grid, "Test GP") &&
+               !title("lng_track_other_gp_title", "Other GP"),
+           "career GP year: follow the active shared event key and leave other tracks alone");
+    race("driver_career", "f1_career_2026", -1);
+    expect(!title(custom_grid, "Test"), "career GP year: wait for the season before dating an addon title");
+    race("my_team", "f1_career_2025", 0);
+    expect(title(custom_grid, "Test") == "Test 2025" && title(custom_card, "Test") == "Test 2025",
+           "career GP year: addon tracks in the opening season of My Team");
     race("my_team", "f1_career_2025", 4);
-    expect(title("lng_track_aus_gp_title", "Test 2025") == "Test 2029" && !title(grid, "Test 2026"),
+    expect(title("lng_track_aus_gp_title", "Test 2025") == "Test 2029" && !title(grid, "Test 2026") &&
+               title(custom_card, "Test GP") == "Test GP 2029" && title(custom_grid, "Test 2025") == "Test 2029",
            "career GP year: resume My Team in season five");
     race("driver_career", "custom", 1);
-    expect(!title(card, "Test 2026"), "career GP year: addon career");
+    expect(!title(card, "Test 2026") && !title(custom_grid, "Test"), "career GP year: addon career");
     race("driver_career", "f1_career_2026", 1, "qualifying");
     expect(!title(card, "Test 2026"), "career GP year: qualifying");
     race("driver_career", "f1_career_2026", 1, "sprint");
     expect(!title(card, "Test 2026"), "career GP year: sprint");
     race("driver_career", "f1_career_2026", 1);
     t.update([](Facts &f) { f.session->setup_mode = "f2"; });
-    expect(!title(card, "Test 2026"), "career GP year: F2 race in Driver Career");
+    expect(!title(card, "Test 2026") && !title(custom_grid, "Test"), "career GP year: F2 race in Driver Career");
     race("online_career", "f1_career_2026", 1);
     expect(!title(card, "Test 2026"), "career GP year: online career");
 
@@ -189,7 +219,7 @@ static void test_career_gp_year()
     race("driver_career", "f1_career_2026", 2);
     expect(cached() == "Test 2028", "career GP year: third season");
     race("grand_prix", "", 0);
-    expect(!cached(), "career GP year: returning to Grand Prix drops the career title");
+    expect(!cached() && !title(custom_grid, "Test"), "career GP year: returning to Grand Prix drops the career title");
     race("driver_career", "f1_career_2026", 1);
     expect(cached() == "Test 2027", "career GP year: resuming an earlier save");
     Tag addon{"addon", "lng_track_", "Custom title"};
