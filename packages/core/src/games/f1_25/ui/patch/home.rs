@@ -138,8 +138,13 @@ pub fn pause_menu(data: &[u8]) -> Result<Vec<u8>> {
             ),
             signal("pause.audio_theme_trigger", "confirm", "pressed", &[]),
         ];
+        set_prop_value(&mut listener, "enabled", Val::bool(false))?;
         fix_ids(&mut listener, Some("pause"));
         screen.slot_mut(CHILDREN)?.push(listener);
+        let action = screen.child_mut("Action")?;
+        for (event, pin) in [("finishedTranIn", "enable"), ("finishedTranOut", "disable")] {
+            event_mut(action, event)?.push(signal("pause.swofty_session_listener", pin, event, &[]));
+        }
         Ok(())
     })
 }
