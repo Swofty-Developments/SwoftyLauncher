@@ -349,7 +349,10 @@ fn career_group_text(g: &CareerGroup) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CareerNotice, career_group_text, career_notice, compact_saves};
+    use super::{group_career_warnings, summary_text, vanilla_text};
+    use std::collections::BTreeSet;
+    use swofty_core::games::CareerWarning;
 
     fn warning(save: &str, career: &str, addon: &str, installed: bool) -> CareerWarning {
         CareerWarning {
