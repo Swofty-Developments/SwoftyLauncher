@@ -496,7 +496,8 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
         Loaded &got = loaded[i];
         key = runtime::fnv64_field(key, l.array + "|" + l.key + "|" + l.stock + (l.fallback ? "|f" : ""));
         if (!got.ok) {
-            refusals.add(l.context + " image does not decode: " + (got.why.empty() ? "it is empty" : got.why), l.id + " " + l.file);
+            refusals.add(l.context + " image does not decode: " + (got.why.empty() ? "it is empty" : got.why),
+                         l.id + " " + l.file);
             report.refused++;
             continue;
         }
@@ -688,9 +689,10 @@ void deliver_logos(const std::vector<LogoImage> &logos, LogoReport &report)
             j.file = "logos_" + id + "_" + flat(rel);
             j.reuse = rel != logo_build::DATABASES && state != keyed.parts.end();
             if (j.reuse)
-                j.file = "logos_" +
-                         runtime::hex16(logo_cache::archive_key(rel, state->second, logo_cache::changes_hash(changes))).substr(2) +
-                         "_" + flat(rel);
+                j.file =
+                    "logos_" +
+                    runtime::hex16(logo_cache::archive_key(rel, state->second, logo_cache::changes_hash(changes))).substr(2) +
+                    "_" + flat(rel);
             jobs.push_back(std::move(j));
         }
         par::each(jobs.size(), [&](size_t i) {

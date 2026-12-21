@@ -135,8 +135,8 @@ static std::string old_format(const std::string &stamps)
     return "#format\t2\n" + out;
 }
 
-static lc::Keyed reference_key(uint64_t key, const std::vector<std::string> &files, const std::set<std::string> &inputs, const lc::Env &env,
-                               const lc::Stamps &before)
+static lc::Keyed reference_key(uint64_t key, const std::vector<std::string> &files, const std::set<std::string> &inputs,
+                               const lc::Env &env, const lc::Stamps &before)
 {
     lc::Keyed out;
     std::vector<std::string> ordered = files;
@@ -234,13 +234,15 @@ static void slow_disk()
     auto t1 = clock::now();
     lc::Keyed got = lc::key_archives(7, names, inputs, env, none);
     auto t2 = clock::now();
-    double before = std::chrono::duration<double, std::milli>(t1 - t0).count(), after = std::chrono::duration<double, std::milli>(t2 - t1).count();
-    std::printf("keying 3200 archives, 25 inputs on a slow disk: one thread %.0f ms, several threads %.0f ms (%.1fx)\n", before, after,
-                before / after);
+    double before = std::chrono::duration<double, std::milli>(t1 - t0).count(),
+           after = std::chrono::duration<double, std::milli>(t2 - t1).count();
+    std::printf("keying 3200 archives, 25 inputs on a slow disk: one thread %.0f ms, several threads %.0f ms (%.1fx)\n", before,
+                after, before / after);
     check(got.key == want.key && got.hashed == want.hashed && got.hashed_bytes == want.hashed_bytes &&
               lc::text(got.stamps) == lc::text(want.stamps) && got.parts == want.parts,
           "keying on several threads gives the one-thread key, parts and stamps");
-    check(std::thread::hardware_concurrency() < 3 || after * 2 < before, "keying on several threads is at least twice as fast on a slow disk");
+    check(std::thread::hardware_concurrency() < 3 || after * 2 < before,
+          "keying on several threads is at least twice as fast on a slow disk");
 }
 
 int main()

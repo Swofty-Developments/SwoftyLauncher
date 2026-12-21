@@ -416,7 +416,8 @@ inline Keyed key_archives(uint64_t key, const std::vector<std::string> &files, c
         }
         char hex[17];
         std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(it.now.hash));
-        std::string part = it.now.hashed ? std::string("h") + hex : std::to_string(it.now.size) + "|t" + std::to_string(it.now.time);
+        std::string part =
+            it.now.hashed ? std::string("h") + hex : std::to_string(it.now.size) + "|t" + std::to_string(it.now.time);
         key = runtime::fnv64_field(key, rel + "|" + part);
         out.parts[rel] = it.now.hashed ? part : "t" + part;
         out.stamps[rel] = it.kept;
