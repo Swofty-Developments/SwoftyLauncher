@@ -366,7 +366,11 @@ impl Pipeline<'_, '_> {
             }
         }
         for p in crate::dbedit::tyre_presets::keep_tyre_presets(db) {
-            built.warnings.push(p.line(&run.writer_name(planner, p.key)));
+            let by = planner
+                .record_writer(p.key)
+                .or_else(|| planner.record_writer(p.softer_key));
+            let by = by.map_or_else(|| "database".to_owned(), |id| run.name(id));
+            built.warnings.push(p.line(&by));
         }
         for c in crate::dbedit::calendar::cut_rounds(db) {
             built.warnings.push(c.line(&run.writer_name(planner, c.key)));
