@@ -17,7 +17,8 @@
 
 // Race end probe (re/bindings/session/Sess_Result_ChangeVehicleStatus.json, Sess_Classification_CompareEntries.json).
 //
-// A diagnostics log for a race that ends with the wrong car first. Nothing it does reaches the game.
+// A diagnostics log for a race that ends with the wrong car first (the probe), and a guard on the progress a finishing
+// car is given (the clamp).
 //
 // Sess_Result_ChangeVehicleStatus is where every finish path writes a car's new status and time: the car crossing the
 // line, and the forced finish of the whole field (Sess_RaceRuleset_ForceFinishAll and the other rulesets' own), which
@@ -37,9 +38,15 @@
 // which the sort ranks above the whole lead lap. A finish (status 3 requested, car running, request pending) that carries
 // more than the bound is written with the bound, so the sort falls back on race time. The first 30 clamps of a race are
 // logged, and a call over the bound is logged with its stack even when its caller was seen before.
-// SWOFTY_RACE_END_CLAMP=0 leaves the progress alone.
 //
-// SWOFTY_RACE_END_PROBE=0 turns it off.
+// The same bound is filled in outside races (it is not the lap count there), so it is used only while the session type
+// (the u32 at +4 of the same object) is a race: 15, 16 or 17. A sprint runs as 15 and that weekend's grand prix as 16.
+//
+// The clamp corrects the lap count only. A car the game gave a lap too many was seen with that lap in its race time as
+// well, so it sorts behind the rest of the lead lap instead of in the place it was running.
+//
+// SWOFTY_RACE_END_CLAMP=0 leaves the progress alone, SWOFTY_RACE_END_PROBE=0 turns the probe's own lines off, and
+// SWOFTY_RACE_END_HOOKS=0 installs neither.
 
 namespace {
 
@@ -64,6 +71,7 @@ re::Budget clamp_budget;
 std::atomic<uint64_t> due_at{0};
 uintptr_t manager_slot = 0;
 std::atomic<int> clamp_mode{-1};
+std::atomic<int> probe_mode{-1};
 
 void new_race_locked(uint64_t now)
 {
@@ -111,30 +119,37 @@ std::string stack_of(void *caller)
 
 void maybe_dump();
 
-float race_bound()
+float race_bound(uint32_t *session_type = nullptr)
 {
     if (!manager_slot)
         return 0.0f;
     uint64_t manager = 0, settings = 0;
-    uint32_t a = 0, b = 0;
+    uint32_t type = 0, a = 0, b = 0;
     if (!guards::read_if_readable(manager_slot, &manager, sizeof manager, nullptr) || !manager ||
         !guards::read_if_readable(manager + re::OFF_MANAGER_SETTINGS, &settings, sizeof settings, nullptr) || !settings ||
+        !guards::read_if_readable(settings + re::OFF_SESSION_TYPE, &type, sizeof type, nullptr) ||
         !guards::read_if_readable(settings + re::OFF_BOUND, &a, sizeof a, nullptr) ||
         !guards::read_if_readable(settings + re::OFF_BOUND_MASK, &b, sizeof b, nullptr))
         return 0.0f;
-    return re::bound_from(a, b);
+    if (session_type)
+        *session_type = type;
+    return re::session_bound(type, a, b);
 }
 
-bool clamp_enabled()
+bool switched_on(const char *env, std::atomic<int> &mode)
 {
-    int m = clamp_mode.load(std::memory_order_relaxed);
+    int m = mode.load(std::memory_order_relaxed);
     if (m < 0) {
         char v[16] = {};
-        m = guards::env_off("SWOFTY_RACE_END_CLAMP", v) ? 0 : 1;
-        clamp_mode.store(m, std::memory_order_relaxed);
+        m = guards::env_off(env, v) ? 0 : 1;
+        mode.store(m, std::memory_order_relaxed);
     }
     return m == 1;
 }
+
+bool clamp_enabled() { return switched_on("SWOFTY_RACE_END_CLAMP", clamp_mode); }
+
+bool probe_enabled() { return switched_on("SWOFTY_RACE_END_PROBE", probe_mode); }
 
 void note_change(uint8_t *row, double time, float laps, void *caller, bool over)
 {
@@ -163,11 +178,14 @@ void clamp_finish(uint8_t *row, float &laps, float bound, void *caller)
     laps = re::clamp_laps(laps, bound, bytes);
     {
         std::lock_guard lk(mx);
+        new_race_locked(GetTickCount64());
         if (!clamp_budget.take())
             return;
     }
-    swofty::log("[race-end] vehicle %u finish progress %.3f clamped to the race's %.0f laps (status 3, caller %s)",
-                (unsigned)bytes[re::OFF_ID], (double)was, (double)bound, stack_of(caller).c_str());
+    swofty::log("[race-end] vehicle %u finish progress %.3f clamped to the race's %.0f laps (status 3, the row held "
+                "%.3f, caller %s)",
+                (unsigned)bytes[re::OFF_ID], (double)was, (double)bound, (double)re::decode(bytes, 1).progress,
+                stack_of(caller).c_str());
 }
 
 void change_status(uint8_t *row, double time, float laps, uint8_t flag, uint32_t extra_a, uint32_t extra_b)
@@ -175,7 +193,8 @@ void change_status(uint8_t *row, double time, float laps, uint8_t flag, uint32_t
     void *caller = __builtin_return_address(0);
     float bound = race_bound();
     bool over = re::over_race(laps, bound);
-    note_change(row, time, laps, caller, over);
+    if (probe_enabled())
+        note_change(row, time, laps, caller, over);
     if (due_at.load(std::memory_order_relaxed))
         maybe_dump();
     if (over)
@@ -185,7 +204,10 @@ void change_status(uint8_t *row, double time, float laps, uint8_t flag, uint32_t
 
 void dump(const re::Snapshot &rows)
 {
-    swofty::log("[race-end] the game's bound on progress is %.3f (0 = not read)", (double)race_bound());
+    uint32_t type = 0;
+    float bound = race_bound(&type);
+    swofty::log("[race-end] the game's bound on progress is %.3f in session type %u (0 = not read, or not a race)", (double)bound,
+                type);
     swofty::log("[race-end] the sort at the flag, %zu car(s) noted (status 3 = finished; finish flag = took the chequered "
                 "flag; total = race time plus penalty when the sort counts it):",
                 rows.size());
@@ -248,23 +270,29 @@ void observe(const uint8_t *mode, const uint8_t *a, const uint8_t *b)
 uint64_t compare(const uint8_t *mode, const uint8_t *a, const uint8_t *b)
 {
     uint64_t result = orig_compare(mode, a, b);
-    observe(mode, a, b);
+    if (probe_enabled())
+        observe(mode, a, b);
     return result;
 }
 
 void armed()
 {
     manager_slot = swofty::api->resolve("g_Game_Manager");
-    swofty::log("[race-end] progress clamp %s", manager_slot
-                                                    ? "ready: a finish over the game's lap bound is written with the bound"
-                                                    : "off: g_Game_Manager does not resolve");
+    const char *clamp = "ready: a finish over the game's lap bound is written with the bound in a race";
+    if (!clamp_enabled())
+        clamp = "off: SWOFTY_RACE_END_CLAMP is 0 or off";
+    else if (!manager_slot)
+        clamp = "off: g_Game_Manager does not resolve";
+    swofty::log("[race-end] progress clamp %s", clamp);
+    if (!probe_enabled())
+        swofty::log("[race-end] probe lines off: SWOFTY_RACE_END_PROBE is 0 or off");
 }
 
 guards::SiteGuard guard{guards::CoreSetId::race_end_probe,
                         {
                             .set = MIXIN,
                             .name = "[race-end] probe",
-                            .env = "SWOFTY_RACE_END_PROBE",
+                            .env = "SWOFTY_RACE_END_HOOKS",
                             .needs = {CHANGE_STATUS, COMPARE},
                             .mixins = {{CHANGE_STATUS, SWOFTY_MIXIN_WRAP, 100, (void *)&change_status, (void **)&orig_change},
                                        {COMPARE, SWOFTY_MIXIN_WRAP, 100, (void *)&compare, (void **)&orig_compare}},

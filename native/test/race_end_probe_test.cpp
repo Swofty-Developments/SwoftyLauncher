@@ -4,6 +4,7 @@
 #include "core/guards/session/race_end_probe_logic.hpp"
 
 #include <cstdio>
+#include <initializer_list>
 #include <cstring>
 
 namespace re = runtime::race_end_probe;
@@ -128,6 +129,14 @@ int main()
     expect(re::bound_from(18u ^ 0x5a5a5a5au, 0x5a5a5a5au) == 18.0f, "the bound is a u32 in two xored words");
     expect(re::bound_from(0, 0) == 0.0f && re::bound_from(201, 0) == 0.0f && re::bound_from(0x41900000u, 0) == 0.0f,
            "a bound that is not a lap count reads 0");
+    for (uint32_t type : {0u, 1u, 2u, 3u, 4u})
+        expect(re::session_bound(type, 5, 0) == 0.0f, "practice gives no bound");
+    for (uint32_t type : {5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u})
+        expect(re::session_bound(type, 5, 0) == 0.0f, "qualifying and the sprint shootout give no bound");
+    expect(re::session_bound(18, 1, 0) == 0.0f && re::session_bound(19, 5, 0) == 0.0f, "time trial gives no bound");
+    expect(re::session_bound(15, 6, 0) == 6.0f, "a sprint or a race gives the bound");
+    expect(re::session_bound(16, 18, 0) == 18.0f, "a sprint weekend's grand prix gives the bound");
+    expect(re::session_bound(17, 18, 0) == 18.0f, "a third race gives the bound");
     re::Budget budget;
     unsigned taken = 0;
     for (int i = 0; i < 100; i++)

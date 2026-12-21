@@ -21,6 +21,8 @@ constexpr size_t OFF_PENALTY = 0x38, OFF_PENALTY_MASK = 0x40;
 constexpr size_t OFF_REQUEST_STATUS = 0x11d, OFF_REQUEST_REASON = 0x11e, OFF_PENDING = 0x11f;
 constexpr uint8_t STATUS_RUNNING = 2;
 constexpr size_t OFF_MANAGER_SETTINGS = 0x1a8, OFF_BOUND = 0xdf0, OFF_BOUND_MASK = 0xdf8;
+constexpr size_t OFF_SESSION_TYPE = 0x4;
+constexpr uint32_t FIRST_RACE_SESSION = 15, LAST_RACE_SESSION = 17;
 constexpr float MIN_RACE_LAPS = 1.0f, MAX_RACE_LAPS = 200.0f, OVER_SLACK = 0.001f;
 constexpr unsigned MAX_OVER_LOGS = 30;
 
@@ -85,6 +87,10 @@ inline float bound_from(uint32_t a, uint32_t b)
     float v = float(a ^ b);
     return bound_usable(v) ? v : 0.0f;
 }
+
+inline bool race_session(uint32_t type) { return type >= FIRST_RACE_SESSION && type <= LAST_RACE_SESSION; }
+
+inline float session_bound(uint32_t type, uint32_t a, uint32_t b) { return race_session(type) ? bound_from(a, b) : 0.0f; }
 
 inline bool worth_noting(const Row &r) { return r.status == STATUS_FINISHED || r.finish_flag != 0; }
 
