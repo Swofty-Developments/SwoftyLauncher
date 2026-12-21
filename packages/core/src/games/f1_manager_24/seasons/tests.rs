@@ -4080,6 +4080,32 @@ fn level_feeder_drivers_are_ranked_on_feature_race_count_back_in_the_repair_and_
 }
 
 #[test]
+fn every_feeder_repair_write_keeps_the_save_as_it_was_just_before_over_an_older_copy() {
+    let d = Dir::new("feeder-backup");
+    let plain = d.0.join("plain.db");
+    feeder_season_db()
+        .execute("VACUUM INTO ?1", [plain.to_str().unwrap()])
+        .unwrap();
+    let db = std::fs::read(&plain).unwrap();
+    let path = d.0.join("autosave.sav");
+    std::fs::write(
+        &path,
+        crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    )
+    .unwrap();
+    let kept = d.0.join("autosave.sav.swofty-pre-feeder");
+    std::fs::write(&kept, b"another career's autosave").unwrap();
+    let before = std::fs::read(&path).unwrap();
+    assert!(super::start::repair_feeder(&d.0, &path).unwrap());
+    assert_eq!(std::fs::read(&kept).unwrap(), before);
+    let history = saves::backups(&d.0);
+    assert_eq!(history.len(), 1);
+    assert_eq!(std::fs::read(&history[0]).unwrap(), before);
+    assert!(!super::start::repair_feeder(&d.0, &path).unwrap());
+    assert_eq!(std::fs::read(&kept).unwrap(), before);
+}
+
+#[test]
 fn the_feeder_season_repair_runs_inside_the_save_repair_and_a_second_run_changes_nothing() {
     let c = feeder_season_db();
     let mut skipped = Vec::new();

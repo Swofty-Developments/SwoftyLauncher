@@ -434,9 +434,7 @@ pub fn release(root: &Path, path: &Path, fresh_only: bool) -> Result<Released> {
         });
     }
     let backup = release_backup(path);
-    if !backup.exists() {
-        std::fs::copy(path, &backup).map_err(io_err(&backup))?;
-    }
+    std::fs::copy(path, &backup).map_err(io_err(&backup))?;
     let restore = |e: Error| {
         std::fs::copy(&backup, path).ok();
         e
@@ -517,9 +515,7 @@ fn repair_feeder_noted(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     ));
-    if !backup.exists() {
-        std::fs::write(&backup, &before).map_err(io_err(&backup))?;
-    }
+    std::fs::write(&backup, &before).map_err(io_err(&backup))?;
     saves::write_aged(root, path, &save).inspect_err(|_| {
         std::fs::write(path, &before).ok();
     })?;
