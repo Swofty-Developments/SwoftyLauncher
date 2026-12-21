@@ -220,6 +220,9 @@ cta:
   text: Download the launcher, or read the installation guide first.
 ---
 
+<!-- TODO(docs): screenshot shows the pre-1.13 frame; retake -->
+<!-- docs/public/home/shots/*.webp (library, discover, multiplayer, coop, friends, timetrial) and docs/public/screenshots/hero-launcher.png, gallery-launcher.png -->
+
 <Home>
 <template #code>
 
