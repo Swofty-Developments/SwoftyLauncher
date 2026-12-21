@@ -111,6 +111,8 @@ pub(crate) struct Side {
     pub(crate) needs_steam: Vec<String>,
     /// A mod installed in the copy that turns the native core's crash protection off.
     pub(crate) mod_conflict: Option<String>,
+    /// A mod in the copy that can clash with the addons on ([`Launch::mod_warning`]); shown, never moved.
+    pub(crate) mod_warning: Option<String>,
     /// How many mods moved aside can be put back.
     pub(crate) mod_asides: usize,
     /// The careers moved aside, which can be put back.
@@ -150,6 +152,7 @@ impl Side {
             addon_options: HashMap::new(),
             needs_steam: Vec::new(),
             mod_conflict: None,
+            mod_warning: None,
             mod_asides: 0,
             asides: Vec::new(),
             native_note: None,
@@ -195,11 +198,13 @@ impl Side {
         match (launch, dir) {
             (Some(l), Some(dir)) => {
                 self.mod_conflict = l.mod_conflict(&dir);
+                self.mod_warning = l.mod_warning(root, &dir);
                 self.needs_steam = l.needs_steam_copy(root, &dir);
                 self.native_note = l.native_note(&dir);
             }
             _ => {
                 self.mod_conflict = None;
+                self.mod_warning = None;
                 self.needs_steam.clear();
                 self.native_note = None;
             }
