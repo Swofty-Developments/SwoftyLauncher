@@ -797,7 +797,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                 const info = slot ? career.cached(slot) : null;
                 const type = info && !info.stock ? career.find(info.career) : null;
                 if (type && out)
-                    return type.name + " \u00b7 " + m.Localisation.translate(out);
+                    return (info.progressive ? "Progressive " + info.progressive.start + " \u2192 " + info.year : type.name) + " \u00b7 " + m.Localisation.translate(out);
             }
             catch (e) { }
             return out;
