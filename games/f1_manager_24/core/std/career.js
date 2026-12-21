@@ -330,12 +330,14 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return lookSets.filter((l) => l.career === id || l.addon + "/" + l.career === id).map((l) => l.addon + "/" + l.set).sort().join(",");
     }
 
-    function lookMismatch(type) {
+    function lookMismatch(type, opts) {
         if (mountedLook === null || !lookSets.length || !type)
             return null;
         const mounted = scopedSets(mountedLook);
         if (scopedSets(type.id) === mounted)
             return null;
+        if (opts && opts.creating)
+            return "This career uses the " + type.name + " cars. The game will close and start again with them once the career is created. Confirm to continue.";
         const was = mounted ? find(mountedLook) : STOCK;
         return "This career uses the " + type.name + " cars, but the " + (was ? was.name : mountedLook) + " cars were loaded when you pressed Play. Save, close the game and press Play again to load them.";
     }
