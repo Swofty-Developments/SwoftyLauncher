@@ -154,6 +154,10 @@
 [log career/standings_drop.cpp]
 [career] dropped scores: best %u results count; %zu table session(s) recounted, %zu total(s) changed
 %s
+[career] standings rules: not hooked: %s%s
+[career] standings rules: the hook failed
+[career] standings rules armed: a career season's rules go in before the game builds its standings
+%s
 [career] dropped scores: not hooked: %s%s
 [career] dropped scores: the hook failed
 [career] dropped scores armed (hook at base+0x%llx), first rule set

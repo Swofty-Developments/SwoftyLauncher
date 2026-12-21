@@ -1,6 +1,7 @@
 #include "core/boxes/picker/picker.hpp"
 #include "core/guards/guard.hpp"
 
+#include "core/boxes/picker/career_rebuild_logic.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include "core/apply/content/appliers.hpp"
@@ -151,6 +152,30 @@ void apply_career_rules()
     rules().applied = p.key;
 }
 
+void career_rules_before_standings(const char *what)
+{
+    namespace cr = career_rebuild;
+    std::unique_lock<std::mutex> g(hold.lock, std::try_to_lock);
+    cr::Facts f;
+    f.lock_free = g.owns_lock();
+    uintptr_t slot = swofty::api ? swofty::api->resolve("g_Game_Manager") : 0, mgr = 0, ctx = 0;
+    if (slot && mem::read(slot, mgr) && mgr && mem::read(mgr + offsetof(swofty::game::GameManager, mode_context), ctx) && ctx) {
+        CareerSession s = career_session(ctx, false);
+        f.career = s.career;
+        f.applied = s.kept;
+        f.season_known = !rules().pending.key.empty();
+        f.off = rules().pending.off;
+    }
+    cr::Step step = cr::step(f);
+    if (!cr::runs(step))
+        rules().pending = {};
+    std::string say = cr::line(step, what);
+    if (!say.empty())
+        box_rules.career_log.say(say);
+    if (cr::runs(step))
+        apply_career_rules();
+}
+
 void put_back_career_rules(const char *why)
 {
     std::lock_guard<std::mutex> g(hold.lock);
@@ -169,5 +194,7 @@ void forget_career_rules() { rules().applied.clear(); }
 namespace runtime {
 
 void era_career_unloaded() { era_picker::put_back_career_rules("the career unloaded"); }
+
+void era_career_standings_rebuild(const char *what) { era_picker::career_rules_before_standings(what); }
 
 }
