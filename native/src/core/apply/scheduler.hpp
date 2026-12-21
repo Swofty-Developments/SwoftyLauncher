@@ -22,6 +22,7 @@ struct Totals {
 
 struct SessionFacts {
     std::string mode, type, session, track;
+    int season_index = -1; // Zero-based championship season, or unknown.
 };
 
 class Scheduler {
@@ -29,7 +30,8 @@ public:
     explicit Scheduler(Store &store);
 
     void set_log(std::function<void(const std::string &)> fn);
-    void set_facts(std::function<void(const Context &)> fn);
+    using PublishFacts = std::function<void(const Context &, const std::string &session, int season_index)>;
+    void set_facts(PublishFacts fn);
 
     // The boot plan. start_plan runs every boot applier's prepare and each count that is not counts_off_thread() on
     // this thread. With off_thread, the counts_off_thread() appliers then count on a worker; without it, every applier
@@ -112,7 +114,7 @@ private:
     Store &store_;
     mutable std::recursive_mutex mu_;
     std::function<void(const std::string &)> log_;
-    std::function<void(const Context &)> facts_;
+    PublishFacts facts_;
     Context ctx_;
     bool have_ctx_ = false;
     bool planned_ = false, booted_ = false, read_ = false, session_ = false, loaded_from_flow_ = false;
@@ -127,6 +129,7 @@ private:
     std::string active_, active_label_;
     int career_year_ = 0;
     std::string session_name_;
+    int season_index_ = -1;
     std::vector<Applier *> activated_, sessioned_;
     std::vector<std::string> boot_summary_;
 };

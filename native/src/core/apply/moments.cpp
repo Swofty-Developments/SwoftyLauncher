@@ -123,9 +123,8 @@ std::string owner_of(const std::string &id)
     return s == std::string::npos ? std::string() : id.substr(0, s);
 }
 
-void facts(const reg::Context &c)
+void facts(const reg::Context &c, const std::string &session, int season_index)
 {
-    std::string session = scheduler().session_name();
     hooks::update_facts([&](hooks::Facts &f) {
         f.mode = c.mode.empty() ? std::string("unknown") : c.mode;
         f.content = c.content.empty() ? std::string() : c.content.front();
@@ -149,6 +148,7 @@ void facts(const reg::Context &c)
                 f.session.emplace();
             f.session->type = c.session_type;
             f.session->session = session;
+            f.session->season_index = season_index;
             f.session->track = c.track;
             f.session->setup_mode = c.setup_mode;
         } else {
@@ -288,6 +288,7 @@ bool vtable_is(uintptr_t obj, const char *id)
 
 struct Weekend {
     uintptr_t at = 0;
+    int season_index = -1;
     uint32_t session = 0;
     bool sprint = false;
     int track = -1;
@@ -318,6 +319,7 @@ bool weekend(uintptr_t holder, Weekend &out)
         !rd(wb + wi * 8, wk) || !vtable_is(wk, "vt_Career_Weekend"))
         return false;
     out.at = wk;
+    out.season_index = int(si);
     out.round = wi + 1;
     out.rounds = uint32_t((we - wb) / 8);
     rd(wk + offsetof(g::Weekend, progress_state), out.progress);
@@ -522,6 +524,7 @@ SessionFacts at_session_load(std::string *already_ran = nullptr)
         once("session id " + std::to_string(w.session) + " is not a known session");
     f.type = s.type;
     f.session = s.session;
+    f.season_index = w.season_index;
     f.track = track_id(w.track);
     return f;
 }

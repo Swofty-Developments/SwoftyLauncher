@@ -4,6 +4,7 @@
 // key and epoch, the hot point's link (installed with the first subscriber, removed with the last), and the cost of
 // the cached and no-subscriber paths. native/test/run_tests.sh ui_hot builds and runs it.
 #include "core/frontend/vm_path.hpp"
+#include "core/hooks/career_gp_year.hpp"
 #include "core/hooks/dispatch.hpp"
 #include "core/hooks/hot_table.hpp"
 #include "core/hooks/ui_hot.hpp"
@@ -125,6 +126,75 @@ static void test_lang()
     t.detach(tok_high);
     t.detach(tok);
     expect(link.uninstalls == 0, "lang.lookup: the link stays while a subscriber is left");
+}
+
+static void test_career_gp_year()
+{
+    Link link;
+    Table t;
+    t.declare_game(ui_hot::LANG_POINT, SWOFTY_POINT_MODIFY, ev::LangLookup::version, &link, true);
+    auto race = [&](const char *mode, const char *group, int index, const char *type = "race") {
+        t.update([&](Facts &f) {
+            f.mode = mode;
+            f.career.reset();
+            if (*group)
+                f.career = Facts::Career{"save", group};
+            f.session.emplace();
+            f.session->type = type;
+            f.session->season_index = index;
+        });
+    };
+    auto title = [&](const char *key, const char *text) { return ui_hot::fire_lang(t, key, "eng", text); };
+    const char *card = "lng_track_jpn_gp_title_multiline_26";
+    const char *grid = "lng_track_jpn_gp_title_26";
+    race("driver_career", "f1_career_2026", 1);
+    expect(!title(card, "Test 2026"), "career GP year: opt-in only");
+    gp_year::attach(t);
+    t.arm();
+    expect(link.on && title(card, "Test 2026") == "Test 2027" && title(grid, "2026Test") == "2027Test",
+           "career GP year: both title keys, year at either end");
+    expect(!title(card, "Test") && !title(card, "Test 2024") && !title(card, "2026 / 2027") && !title(card, "12026"),
+           "career GP year: leave missing, replaced, ambiguous and embedded dates alone");
+    expect(!title("lng_track_jpn_gp_title_multiline", "Test 2025") &&
+               !title("lng_track_jpn_gp_title_multiline_previous", "2026") && !title("lng_track_jpn_f2_title", "2026") &&
+               !title("lng_other", "2026"),
+           "career GP year: previous, F2 and unrelated keys pass through");
+    expect(title("lng_track_imo_gp_title", "Test 2025") == "Test 2027", "career GP year: Imola inherits its 2025 title");
+    for (int index : {-1, 0}) {
+        race("driver_career", "f1_career_2026", index);
+        expect(!title(card, "Test 2026"), "career GP year: unknown or opening season");
+    }
+    race("my_team", "f1_career_2025", 4);
+    expect(title("lng_track_aus_gp_title", "Test 2025") == "Test 2029" && !title(grid, "Test 2026"),
+           "career GP year: resume My Team in season five");
+    race("driver_career", "custom", 1);
+    expect(!title(card, "Test 2026"), "career GP year: addon career");
+    race("driver_career", "f1_career_2026", 1, "qualifying");
+    expect(!title(card, "Test 2026"), "career GP year: qualifying");
+    race("driver_career", "f1_career_2026", 1, "sprint");
+    expect(!title(card, "Test 2026"), "career GP year: sprint");
+    race("driver_career", "f1_career_2026", 1);
+    t.update([](Facts &f) { f.session->setup_mode = "f2"; });
+    expect(!title(card, "Test 2026"), "career GP year: F2 race in Driver Career");
+    race("online_career", "f1_career_2026", 1);
+    expect(!title(card, "Test 2026"), "career GP year: online career");
+
+    HotTable<std::optional<std::string>> cache;
+    auto cached = [&] {
+        return cache.resolve(card, t.epoch(), [&] {
+            auto result = title(card, "Test 2026");
+            return std::pair{result, result.has_value()};
+        });
+    };
+    race("driver_career", "f1_career_2026", 2);
+    expect(cached() == "Test 2028", "career GP year: third season");
+    race("grand_prix", "", 0);
+    expect(!cached(), "career GP year: returning to Grand Prix drops the career title");
+    race("driver_career", "f1_career_2026", 1);
+    expect(cached() == "Test 2027", "career GP year: resuming an earlier save");
+    Tag addon{"addon", "lng_track_", "Custom title"};
+    t.attach("addon", ui_hot::LANG_POINT, SWOFTY_PHASE_BEFORE, 0, "", lang_handler, &addon, nullptr);
+    expect(title(card, "Test 2026") == "Custom title" && seen_text == "Test 2027", "career GP year: an addon can override it");
 }
 
 static void test_vm()
@@ -251,6 +321,7 @@ static void test_cost()
 int main()
 {
     test_lang();
+    test_career_gp_year();
     test_vm();
     test_table();
     test_path();

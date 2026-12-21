@@ -503,7 +503,11 @@ void test_scheduler()
     ap::Scheduler s(st);
     s.set_log([](const std::string &l) { logs.push_back(l); });
     std::vector<reg::Context> facts;
-    s.set_facts([&](const reg::Context &c) { facts.push_back(c); });
+    int season_index = -1;
+    s.set_facts([&](const reg::Context &c, const std::string &, int index) {
+        facts.push_back(c);
+        season_index = index;
+    });
     calls.clear();
     check(s.plan_boot() == 7, "the plan sums database_keys of the boot appliers");
     check(s.plan_boot() == 7 && joined(calls) == "t.boot1.prepare | t.boot2.prepare | t.boot1.keys | t.boot2.keys",
@@ -650,6 +654,12 @@ void test_scheduler()
     check(calls.empty(), "no later start of the loaded weekend runs an applier: " + joined(calls));
     s.session_started(ap::SessionFacts{"driver_career", "race", "race", "game/texas"});
     check(s.session_name() == "race", "StateSession updating with the same read keeps the race");
+    check(s.session_started(ap::SessionFacts{"driver_career", "race", "race", "game/texas", 1}) && season_index == 1,
+          "a late championship season read republishes the same race for title lookups");
+    check(!s.session_started(ap::SessionFacts{"driver_career", "race", "race", "game/texas", 1}),
+          "the same season and race keep the current lookup cache");
+    check(s.session_started(ap::SessionFacts{"driver_career", "race", "race", "game/texas", 2}) && season_index == 2,
+          "a changed season invalidates the previous race title even at the same track");
     s.session_enter(ap::SessionFacts{"driver_career", "", "", "game/texas"}, false);
     check(st.context().session_type.empty() && s.session_name().empty() && st.context().track == "game/texas" &&
               facts.back().session_type.empty(),
@@ -678,12 +688,14 @@ void test_scheduler()
               joined(calls) == "t.session.session race | t.session.session_end | t.session.session race",
           "a session entered without StateLoadSession loads at every session enter, as before: " + joined(calls));
     s.session_end("StateUnloadSession");
-    s.session_load(ap::SessionFacts{"driver_career", "practice", "practice_2", ""});
-    s.session_started(ap::SessionFacts{"driver_career", "practice", "practice_2", "game/melbourne"});
+    s.session_load(ap::SessionFacts{"driver_career", "practice", "practice_2", "", 4});
+    check(season_index == 4, "loading a later season publishes its index immediately");
+    s.session_started(ap::SessionFacts{"driver_career", "practice", "practice_2", "game/melbourne", 4});
     check(st.context().track == "game/melbourne" && s.session_name() == "practice_2",
           "a session loaded before the track read takes the track a later read names");
     calls.clear();
     s.career_unloaded();
+    check(season_index == -1, "a career unload clears the session's season index");
     check(joined(calls) == "t.session.session_end | t.content.deactivate", "a career unload ends the session and puts back");
     check(st.context().mode.empty() && logged("[apply] facts: mode unknown, session none, track none"),
           "a career unload leaves the mode unknown");

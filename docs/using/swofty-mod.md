@@ -44,6 +44,12 @@ SwoftyMod splits the era picker of **Grand Prix** and **Time Trial** into two ro
 
 Some addons, such as imported season mods, replace this menu with their own copy. When SwoftyMod can't edit that copy, the menu stays as the addon made it, without the Addons row, while the addon is on. The build shows a warning that names the addon.
 
+## Career year in Grand Prix titles
+
+Turn on **Career year in Grand Prix titles** in SwoftyMod's settings to advance the year in the race intro and starting grid. In an F1 2026 career, for example, the second season shows 2027 and the third shows 2028. The year follows the loaded save, including when you resume an existing career.
+
+This setting is off by default and takes effect the next time you press **Play**. It applies to the game's F1 2025 and F1 2026 single-player Driver Career and My Team. It changes the year in the title text only. The series logo, calendar and save stay the same.
+
 ## HUD editor
 
 SwoftyMod adds mouse tools, a toolbox, preset layers and session tabs to the game's own HUD editor (**Settings**, **On-Screen Display**, then **OSD Customisation**). The game's controller and keyboard controls work as before.

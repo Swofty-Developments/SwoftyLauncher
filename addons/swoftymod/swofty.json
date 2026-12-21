@@ -46,6 +46,15 @@
       "multiplayer": "cosmetic"
     },
     {
+      "id": "career_gp_year",
+      "type": "toggle",
+      "label": "Career year in Grand Prix titles",
+      "description": "Advance the year in the race intro and starting grid each season in the game's F1 2025 and F1 2026 Driver Career and My Team. Applies the next time you press Play.",
+      "default": false,
+      "binds": "native",
+      "multiplayer": "cosmetic"
+    },
+    {
       "id": "hud_editor",
       "type": "toggle",
       "label": "HUD editor",
