@@ -11,7 +11,8 @@
 // a race driver and the seat's driver exchange seats; a free agent takes the seat and its driver leaves the
 // grid, after the incoming driver, as the game's replace (0x140d766b0) orders it.
 //
-//   seat k       a race seat of the team: the row with a car, the team and team position k (0 or 1)
+//   seat k       a race seat of the team: the row with a car, the team and team position k (0 or 1); on a team with
+//                two cars and no row at k, the car that does not hold the other seat (lineup_plan.hpp's occupant)
 //   free agent   a row with no team; a row with a team and no race seat is a reserve
 //
 // Refused: a seat other than 0 or 1, a driver without a single career row, the player (never moved), a
@@ -84,15 +85,13 @@ inline Plan plan(const std::vector<plan::Row> &rows, uint32_t driver, int team, 
         p.from_team = d.team;
         p.from_seat = d.position;
     }
-    for (auto &r : rows)
-        if (seated(r) && r.team == team && r.position == seat) {
-            if (r.human) {
-                p.refusal = "the player's seat is never given away";
-                return p;
-            }
-            p.holder = static_cast<int>(r.driver >> 16);
-            break;
+    if (int h = plan::occupant(rows, team, seat, idx); h >= 0) {
+        if (rows[h].human) {
+            p.refusal = "the player's seat is never given away";
+            return p;
         }
+        p.holder = static_cast<int>(rows[h].driver >> 16);
+    }
     if (p.holder < 0) {
         if (seated(d)) {
             p.refusal = "the seat is empty and the driver's own seat would be left empty";

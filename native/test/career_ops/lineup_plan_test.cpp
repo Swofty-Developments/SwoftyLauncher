@@ -176,6 +176,20 @@ int main()
         CHECK(p.moves.size() == 1 && p.moves[0].driver == 30 && p.releases.size() == 1 && p.releases[0] == 10 &&
               p.refusals.empty());
     }
+    {
+        auto g = grid();
+        g[1].position = -1;
+        Input in = input();
+        in.teams = {team(1, 30, -2)};
+        g[0].position = 1;
+        Plan p = plan(in, g);
+        CHECK(p.moves.size() == 1 && p.releases.size() == 1 && p.releases[0] == 11);
+
+        g[0].position = -1;
+        in.teams = {team(1, 30, 31)};
+        p = plan(in, g);
+        CHECK(p.moves.size() == 2 && p.releases.size() == 2);
+    }
     if (failures) {
         std::printf("lineup_plan_test: %d failure(s)\n", failures);
         return 1;

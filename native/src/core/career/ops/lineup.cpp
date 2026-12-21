@@ -148,7 +148,7 @@ bool seat_template(const std::vector<Row> &rows, const Row &driver, uint32_t tea
     int h = named_or_holder(rows, holder, team, seat);
     if (h >= 0) {
         data = seat_data(driver, rows[h]);
-        position = rows[h].rec.team_position;
+        position = position_of(rows[h].rec) == seat ? rows[h].rec.team_position : static_cast<uint16_t>(0x100 | seat);
         return true;
     }
     const Row *tpl = nullptr;

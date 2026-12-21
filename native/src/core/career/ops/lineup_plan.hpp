@@ -85,6 +85,35 @@ inline int holder_of(const std::vector<Row> &rows, int team, int seat)
     return -1;
 }
 
+// The row a new driver on this seat replaces (-1: the seat is free). The game's season change can seat a driver on a
+// team with no team position (the replacement for a player who left), so a team with two cars may have no row at a
+// seat's position: the car that does not hold the other seat is the seat's, or the team would get a third driver.
+inline int occupant(const std::vector<Row> &rows, int team, int seat, int incoming)
+{
+    int h = holder_of(rows, team, seat);
+    if (h >= 0)
+        return h;
+    int mate = holder_of(rows, team, 1 - seat);
+    int cars = 0, human = -1;
+    std::vector<int> others;
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+        if (i == incoming || !rows[i].car || rows[i].team != team)
+            continue;
+        ++cars;
+        if (i == mate)
+            continue;
+        if (rows[i].human)
+            human = i;
+        else
+            others.push_back(i);
+    }
+    if (cars < kSeats)
+        return -1;
+    if (others.empty())
+        return human;
+    return others[mate < 0 ? std::min<size_t>(static_cast<size_t>(seat), others.size() - 1) : 0];
+}
+
 inline std::string seat_name(int slot, int seat) { return "slot " + std::to_string(slot) + " seat " + std::to_string(seat + 1); }
 
 inline Plan plan(const Input &in, const std::vector<Row> &rows)
@@ -99,7 +128,7 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
     };
     std::vector<Taken> taken;
     struct Seat {
-        int team, seat;
+        int team, seat, incoming;
     };
     std::vector<Seat> targeted;
     for (auto &t : in.teams)
@@ -135,7 +164,7 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
                 p.refusals.push_back(where + ": " + t.refs[k] + " is already seated at " + seat_name(dup->slot, dup->seat));
                 continue;
             }
-            int h = holder_of(rows, team, k);
+            int h = occupant(rows, team, k, idx);
             if (h >= 0 && rows[h].human && h != idx) {
                 p.refusals.push_back(where + ": " + t.refs[k] + ": the player's seat");
                 continue;
@@ -147,14 +176,14 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
                 continue;
             }
             taken.push_back({static_cast<uint32_t>(stat), t.slot, k});
-            targeted.push_back({team, k});
+            targeted.push_back({team, k, idx});
             if (there)
                 ++p.unchanged;
             else
                 p.moves.push_back({stat_of(r.driver), team, k});
         }
     for (auto &s : targeted) {
-        int h = holder_of(rows, s.team, s.seat);
+        int h = occupant(rows, s.team, s.seat, s.incoming);
         if (h < 0 || rows[h].human)
             continue;
         uint32_t stat = stat_of(rows[h].driver);

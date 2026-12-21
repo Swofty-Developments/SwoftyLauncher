@@ -65,6 +65,36 @@ static void test_seats()
     CHECK(std::strcmp(seat::name(Holder::released), "released") == 0 && std::strcmp(seat::name(Holder::none), "none") == 0);
 }
 
+static void test_seats_without_a_position()
+{
+    using seat::Holder;
+    std::vector<plan::Row> g = {race(147, 483, 1),
+                                {key(28), 483, -1, true, false},
+                                free_agent(7),
+                                race(58, 477, 0),
+                                {0x00070001, 477, 1, true, true},
+                                race(5, 476, 0),
+                                race(6, 476, 1),
+                                free_agent(30)};
+
+    seat::Plan p = seat::plan(g, 7, 483, 0);
+    CHECK(p.refusal.empty() && p.what == Holder::released && p.holder == 28);
+
+    p = seat::plan(g, 5, 483, 0);
+    CHECK(p.refusal.empty() && p.what == Holder::swapped && p.holder == 28 && p.from_team == 476 && p.from_seat == 0);
+
+    g[0].position = -1;
+    CHECK(seat::plan(g, 7, 483, 0).holder == 147);
+    CHECK(seat::plan(g, 7, 483, 1).holder == 28);
+
+    g[1].car = false;
+    p = seat::plan(g, 7, 483, 0);
+    CHECK(p.refusal.empty() && p.what == Holder::none && p.holder == -1);
+
+    g[4] = {0x00070001, 477, -1, true, true};
+    CHECK(seat::plan(g, 30, 477, 1).refusal == "the player's seat is never given away");
+}
+
 static void test_numbers()
 {
     using numbers::Error;
@@ -173,6 +203,7 @@ int main()
 {
     test_driver_rows();
     test_seats();
+    test_seats_without_a_position();
     test_numbers();
     test_driver_ids();
     test_fuel_sets();
