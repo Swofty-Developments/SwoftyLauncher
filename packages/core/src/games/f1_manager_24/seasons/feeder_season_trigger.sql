@@ -1,6 +1,6 @@
-CREATE TRIGGER IF NOT EXISTS SW_FeederSeasonStandings_OnDay
+CREATE TRIGGER IF NOT EXISTS SW_FeederSeasonStandings2_OnDay
 AFTER UPDATE OF Day ON Player_State
-WHEN EXISTS(SELECT 1 FROM Races_FeatureRaceResults r
+WHEN NEW.Day > OLD.Day AND EXISTS(SELECT 1 FROM Races_FeatureRaceResults r
             WHERE r.SeasonID=NEW.CurrentSeason AND r.RaceFormula IN (2,3)
               AND NOT EXISTS(SELECT 1 FROM Races_DriverStandings d WHERE d.SeasonID=NEW.CurrentSeason AND d.RaceFormula=r.RaceFormula)
               AND EXISTS(SELECT 1 FROM Races_DriverStandings b WHERE b.SeasonID=NEW.CurrentSeason-1 AND b.RaceFormula=r.RaceFormula))
@@ -18,6 +18,7 @@ BEGIN
    WHERE c.ContractType=0 AND t.Formula IN (2,3) AND c.StaffID IN (SELECT StaffID FROM Staff_DriverData)
  ) x
  WHERE NOT EXISTS(SELECT 1 FROM Races_DriverStandings d WHERE d.SeasonID=NEW.CurrentSeason AND d.RaceFormula=x.F)
+   AND EXISTS(SELECT 1 FROM Races_FeatureRaceResults r WHERE r.SeasonID=NEW.CurrentSeason AND r.RaceFormula=x.F)
    AND EXISTS(SELECT 1 FROM Races_DriverStandings b WHERE b.SeasonID=NEW.CurrentSeason-1 AND b.RaceFormula=x.F)
  GROUP BY x.DriverID, x.F;
  UPDATE Races_DriverStandings

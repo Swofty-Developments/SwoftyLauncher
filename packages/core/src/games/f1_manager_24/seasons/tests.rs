@@ -4019,7 +4019,7 @@ fn a_first_season_2026_career_gets_the_feeder_season_trigger_and_its_rollover_th
     assert_eq!(
         q(
             &c,
-            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'SW_FeederSeasonStandings_OnDay'"
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'SW_FeederSeasonStandings2_OnDay'"
         ),
         1
     );
@@ -4131,11 +4131,66 @@ fn play_writes_the_feeder_season_trigger_into_a_save_that_needs_nothing_else() {
     assert_eq!(
         q(
             &kept.conn,
-            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'SW_FeederSeasonStandings_OnDay'"
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'SW_FeederSeasonStandings2_OnDay'"
         ),
         1
     );
     assert!(!super::start::repair_feeder(&d.0, &path).unwrap());
+}
+
+#[test]
+fn an_older_feeder_trigger_is_replaced_and_a_newer_one_is_kept() {
+    let triggers = |c: &Connection| {
+        c.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    let with = |name: &str| {
+        let c = feeder_season_db();
+        c.execute_batch(&format!(
+            "CREATE TRIGGER {name} AFTER UPDATE OF Day ON Player_State BEGIN SELECT 1; END;"
+        ))
+        .unwrap();
+        c
+    };
+    let older = with("SW_FeederSeasonStandings_OnDay");
+    assert!(
+        super::shift::repair_save_facts(&older, &mut Vec::new(), &mut Vec::new(), &mut Vec::new()).unwrap()
+            > 0
+    );
+    assert_eq!(triggers(&older), ["SW_FeederSeasonStandings2_OnDay"]);
+    let newer = with("SW_FeederSeasonStandings3_OnDay");
+    super::shift::repair_feeder_season(&newer).unwrap();
+    assert_eq!(triggers(&newer), ["SW_FeederSeasonStandings3_OnDay"]);
+}
+
+#[test]
+fn a_rolled_back_feeder_season_repair_does_not_say_it_added_the_trigger() {
+    let c = feeder_season_db();
+    c.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON Races_DriverStandings BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .unwrap();
+    let (mut skipped, mut facts) = (Vec::new(), Vec::new());
+    super::shift::repair_save_facts(&c, &mut skipped, &mut Vec::new(), &mut facts).unwrap();
+    assert!(
+        skipped.iter().any(|s| s.starts_with(super::shift::FEEDER_SEASON)),
+        "{skipped:?}"
+    );
+    assert!(
+        !facts.iter().any(|f| f.starts_with(super::shift::FEEDER_SEASON)),
+        "{facts:?}"
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM sqlite_master WHERE name = 'SW_FeederSeasonStandings2_OnDay'"
+        ),
+        0
+    );
 }
 
 #[test]

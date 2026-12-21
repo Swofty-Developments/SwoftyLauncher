@@ -1396,7 +1396,7 @@ pub fn repair_save_facts(
 ) -> Result<usize> {
     let mut changed = 0;
     facts.extend(tutorial_fact(conn));
-    let watched = has_feeder_season_trigger(conn)?;
+    let watched = feeder_season_triggers(conn)?;
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),
         (ENGAGEMENT, {
@@ -1419,10 +1419,13 @@ pub fn repair_save_facts(
         ),
         (FEEDER_SEASON, {
             let mut seen = Vec::new();
+            let failed = skipped.len();
             let n = guarded(conn, FEEDER_SEASON, skipped, |c| {
                 repair_feeder_season_noted(c, &mut seen)
             })?;
-            facts.extend(seen);
+            if skipped.len() == failed {
+                facts.extend(seen);
+            }
             n
         }),
         (POWERTRAINS, {
@@ -1439,7 +1442,7 @@ pub fn repair_save_facts(
         }
         changed += n;
     }
-    changed += usize::from(!watched && has_feeder_season_trigger(conn)?);
+    changed += usize::from(watched != feeder_season_triggers(conn)?);
     Ok(changed)
 }
 
@@ -1722,15 +1725,27 @@ pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
     repair_feeder_season_noted(conn, &mut Vec::new())
 }
 
-const FEEDER_SEASON_TRIGGER_NAME: &str = "SW_FeederSeasonStandings_OnDay";
+const FEEDER_SEASON_TRIGGER_PREFIX: &str = "SW_FeederSeasonStandings";
+const FEEDER_SEASON_TRIGGER_VERSION: u32 = 2;
 
-fn has_feeder_season_trigger(conn: &Connection) -> Result<bool> {
-    Ok(one(
-        conn,
-        &format!(
-            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{FEEDER_SEASON_TRIGGER_NAME}'"
-        ),
-    )? > 0)
+fn feeder_season_triggers(conn: &Connection) -> Result<Vec<(u32, String)>> {
+    let names: Vec<String> = conn
+        .prepare("SELECT name FROM main.sqlite_master WHERE type = 'trigger' ORDER BY name")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    Ok(names
+        .into_iter()
+        .filter_map(|name| {
+            let version = name
+                .strip_prefix(FEEDER_SEASON_TRIGGER_PREFIX)?
+                .strip_suffix("_OnDay")?;
+            let version = match version {
+                "" => 1,
+                n => n.parse().ok()?,
+            };
+            Some((version, name))
+        })
+        .collect())
 }
 
 pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) -> Result<usize> {
@@ -1759,10 +1774,16 @@ pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) ->
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
         return Ok(0);
     }
-    if !has_feeder_season_trigger(conn)? {
+    let held = feeder_season_triggers(conn)?;
+    for (_, older) in held.iter().filter(|(v, _)| *v < FEEDER_SEASON_TRIGGER_VERSION) {
+        conn.execute_batch(&format!("DROP TRIGGER main.\"{older}\""))
+            .map_err(sql)?;
+        facts.push(format!("{FEEDER_SEASON}: removed the older {older}"));
+    }
+    if !held.iter().any(|(v, _)| *v >= FEEDER_SEASON_TRIGGER_VERSION) {
         conn.execute_batch(FEEDER_SEASON_TRIGGER).map_err(sql)?;
         facts.push(format!(
-            "{FEEDER_SEASON}: added {FEEDER_SEASON_TRIGGER_NAME}, which rebuilds a season's Formula 2 and 3 standings if the change of season leaves them out"
+            "{FEEDER_SEASON}: added the trigger that rebuilds a season's Formula 2 and 3 standings if the change of season leaves them out"
         ));
     }
     if in_first_season(conn)? {
