@@ -16,9 +16,9 @@
 //   free agent   a row with no team; a row with a team and no car is a reserve
 //
 // Refused: a seat other than 0 or 1, a driver without a single career row, the player (never moved), a
-// reserve (R&D is per race driver), the player's or a created driver's seat (never given away), a seat no row holds while two share the
-// other's number, and an empty seat a race driver would leave his own seat empty for. A driver already on the seat
-// is unchanged; one racing it with no number is given the number.
+// reserve (R&D is per race driver), the player's or a created driver's seat (never given away),
+// and an empty seat a race driver would leave his own seat empty for. A driver already on the seat is unchanged; one
+// racing it with no number is given the number.
 
 namespace career::ops::seat {
 
@@ -89,10 +89,6 @@ inline Plan plan(const std::vector<plan::Row> &rows, uint32_t driver, int team, 
     if (here)
         return p;
     int h = plan::occupant(rows, team, seat, idx);
-    if (h == plan::kAmbiguous) {
-        p.refusal = "two drivers of the team share a seat number; seat a driver on that seat first";
-        return p;
-    }
     if (h >= 0) {
         if (rows[h].human) {
             p.refusal = "the player's seat is never given away";

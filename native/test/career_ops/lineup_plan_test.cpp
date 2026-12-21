@@ -261,6 +261,14 @@ int main()
         CHECK(t.releases == std::vector<int>{1});
         CHECK(t.renumber.size() == 1 && t.renumber[0].row == 0 && t.renumber[0].seat == 1);
     }
+    {
+        std::vector<Row> g = {race(1, 476, 0), race(2, 476, 0), free_agent(9)};
+        g[0].contracted = true;
+        Input in = input();
+        in.teams = {team(1, 9, -2)};
+        Plan p = plan(in, g);
+        CHECK(p.releases == std::vector<uint32_t>{2});
+    }
     if (failures) {
         std::printf("lineup_plan_test: %d failure(s)\n", failures);
         return 1;

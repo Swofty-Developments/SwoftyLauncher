@@ -91,8 +91,6 @@ inline int holder_of(const std::vector<Row> &rows, int team, int seat)
 // and a team's two cars can then lack a seat number or share one. A row with a car races for its team whatever its
 // position says, so the rules below count cars, not numbers.
 
-constexpr int kAmbiguous = -2;
-
 inline bool numbered(const Row &r) { return r.position >= 0 && r.position < kSeats; }
 
 // Never released to make room: a player (either one of a Co-op career) and a created driver (domain bits set).
@@ -124,25 +122,41 @@ inline int seat_of(const std::vector<Row> &rows, int idx)
     return -1;
 }
 
-// The row a driver coming to this seat from outside it replaces (-1: the seat is free, kAmbiguous: it has no row and
-// two rows share the other seat's number). Without a numbered holder on a team with two cars, an unnumbered driver
-// with no contract goes before one with a contract.
+// The row a driver coming to this seat from outside it replaces (-1: the seat is free). Two other cars on one number
+// can't be told apart by seat: the one without a contract goes, else the later row. Without a numbered holder on a team
+// with two cars, an unnumbered driver with no contract goes before one with a contract.
 inline int occupant(const std::vector<Row> &rows, int team, int seat, int incoming)
 {
-    int h = holder_of(rows, team, seat);
-    if (h >= 0)
-        return h;
-    int cars = 0, mates = 0, loose = -1, at_seat = -1;
-    bool mixed = false;
+    std::vector<int> others;
+    int cars = 0;
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
         const Row &r = rows[static_cast<size_t>(i)];
         if (!r.car || r.team != team)
             continue;
         ++cars;
-        if (i == incoming)
-            continue;
-        if (r.position == 1 - seat)
-            ++mates;
+        if (i != incoming)
+            others.push_back(i);
+    }
+    auto goes_first = [&](int i) {
+        const Row &r = rows[static_cast<size_t>(i)];
+        return std::make_tuple(releasable(r), !r.contracted, i);
+    };
+    int twin = -1;
+    for (int a : others)
+        for (int b : others) {
+            const Row &x = rows[static_cast<size_t>(a)], &y = rows[static_cast<size_t>(b)];
+            if (a != b && numbered(x) && x.position == y.position && (twin < 0 || goes_first(a) > goes_first(twin)))
+                twin = a;
+        }
+    if (twin >= 0)
+        return twin;
+    int h = holder_of(rows, team, seat);
+    if (h >= 0)
+        return h;
+    int loose = -1, at_seat = -1;
+    bool mixed = false;
+    for (int i : others) {
+        const Row &r = rows[static_cast<size_t>(i)];
         if (numbered(r))
             continue;
         if (loose >= 0 && rows[static_cast<size_t>(loose)].contracted != r.contracted)
@@ -154,8 +168,6 @@ inline int occupant(const std::vector<Row> &rows, int team, int seat, int incomi
     }
     if (cars < kSeats)
         return -1;
-    if (mates >= kSeats)
-        return kAmbiguous;
     return mixed || at_seat < 0 ? loose : at_seat;
 }
 
@@ -304,7 +316,7 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
     };
     std::vector<Taken> taken;
     struct Seat {
-        int team, seat;
+        int team, seat, row;
     };
     std::vector<Seat> targeted;
     std::vector<Placed> placed;
@@ -357,7 +369,7 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
                 continue;
             }
             taken.push_back({static_cast<uint32_t>(stat), t.slot, k});
-            targeted.push_back({team, k});
+            targeted.push_back({team, k, idx});
             placed.push_back({idx, team, k});
             if (there)
                 ++p.unchanged;
@@ -365,8 +377,10 @@ inline Plan plan(const Input &in, const std::vector<Row> &rows)
                 p.moves.push_back({stat_of(r.driver), team, k});
         }
     for (auto &s : targeted) {
-        int h = holder_of(rows, s.team, s.seat);
-        if (h < 0 || !releasable(rows[h]))
+        if (holder_of(rows, s.team, s.seat) < 0)
+            continue;
+        int h = occupant(rows, s.team, s.seat, s.row);
+        if (!releasable(rows[h]))
             continue;
         uint32_t stat = stat_of(rows[h].driver);
         bool kept = std::any_of(taken.begin(), taken.end(), [&](const Taken &x) { return x.stat == stat; });
