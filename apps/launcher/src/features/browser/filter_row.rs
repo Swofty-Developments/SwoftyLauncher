@@ -4,7 +4,6 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::h_flex;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_i18n::{tr, trn};
@@ -12,9 +11,41 @@ use swofty_i18n::{tr, trn};
 use super::finder::Choice;
 use super::*;
 use crate::shell::Shell;
+use crate::ui::dropdown::{Choice as MenuChoice, Dropdown, Mode};
 use crate::ui::filter_bar::{self, divider};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
+
+/// A menu of facets that turn on and off, each with how many addons it would show.
+fn facet_dropdown(
+    id: &'static str,
+    trigger: Button,
+    items: Vec<(Facet, bool, usize)>,
+    shell: &WeakEntity<Shell>,
+    p: Palette,
+) -> Dropdown {
+    let mut menu = Dropdown::new(id, trigger, Mode::Many, p.tab_discover, p);
+    for (f, on, n) in items {
+        let shell = shell.clone();
+        let label = f.label();
+        menu = menu.choice(
+            MenuChoice::new(label, on, move |window, cx| {
+                shell
+                    .update(cx, |this, cx| {
+                        let c = Choice::Facet(f.clone());
+                        if on {
+                            this.unchoose(&c, cx)
+                        } else {
+                            this.choose(c, window, cx)
+                        }
+                    })
+                    .ok();
+            })
+            .count(n),
+        );
+    }
+    menu
+}
 
 fn menu_pill(id: &'static str, icon: IconName, text: String, on: bool, p: Palette) -> Button {
     filter_bar::menu_pill(id, icon, text, on, p.tab_discover, p)
@@ -65,26 +96,21 @@ impl Shell {
         }
         let now = self.browser.game;
         let shell = cx.entity().downgrade();
-        Some(
-            menu_pill(
-                "browser-game",
-                IconName::Gamepad2,
-                now.info().name.to_owned(),
-                false,
-                p,
-            )
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-                for g in games.iter().copied() {
-                    let shell = shell.clone();
-                    menu = menu.item(PopupMenuItem::new(g.info().name).checked(g == now).on_click(
-                        move |_, window, cx| {
-                            shell.update(cx, |this, cx| this.pick_game(g, window, cx)).ok();
-                        },
-                    ));
-                }
-                menu
-            }),
-        )
+        let trigger = menu_pill(
+            "browser-game",
+            IconName::Gamepad2,
+            now.info().name.to_owned(),
+            false,
+            p,
+        );
+        let mut menu = Dropdown::new("browser-game", trigger, Mode::One, p.tab_discover, p).title(tr("Game"));
+        for g in games.iter().copied() {
+            let shell = shell.clone();
+            menu = menu.choice(MenuChoice::new(g.info().name, g == now, move |window, cx| {
+                shell.update(cx, |this, cx| this.pick_game(g, window, cx)).ok();
+            }));
+        }
+        Some(menu)
     }
 
     /// Each of `facets`, whether it is on and how many addons it would show, for a pill's menu.
@@ -122,47 +148,40 @@ impl Shell {
         };
         let on = !chosen.is_empty() || hide_code;
         let shell = cx.entity().downgrade();
-        menu_pill("browser-type", IconName::Layers, text, on, p).dropdown_menu_with_anchor(
-            Anchor::TopRight,
-            move |mut menu, _, _| {
-                for (f, on, n) in items.iter().cloned() {
-                    let shell = shell.clone();
-                    let label = format!("{} · {n}", f.label());
-                    menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .checked(on)
-                            .on_click(move |_, window, cx| {
-                                shell
-                                    .update(cx, |this, cx| {
-                                        let c = Choice::Facet(f.clone());
-                                        if on {
-                                            this.unchoose(&c, cx)
-                                        } else {
-                                            this.choose(c, window, cx)
-                                        }
-                                    })
-                                    .ok();
-                            }),
-                    );
-                }
-                if !runs_code {
-                    return menu;
-                }
-                let shell = shell.clone();
-                menu.separator().item(
-                    PopupMenuItem::new(tr("Hide addons that run code"))
-                        .checked(hide_code)
-                        .on_click(move |_, _, cx| {
-                            shell
-                                .update(cx, |this, cx| {
-                                    this.browser.hide_code = !this.browser.hide_code;
-                                    cx.notify();
-                                })
-                                .ok();
-                        }),
-                )
-            },
-        )
+        let trigger = menu_pill("browser-type", IconName::Layers, text, on, p);
+        let mut menu = facet_dropdown("browser-type", trigger, items, &shell, p);
+        if runs_code {
+            let shell = shell.clone();
+            menu = menu.line().choice(MenuChoice::new(
+                tr("Hide addons that run code"),
+                hide_code,
+                move |_, cx| {
+                    shell
+                        .update(cx, |this, cx| {
+                            this.browser.hide_code = !this.browser.hide_code;
+                            cx.notify();
+                        })
+                        .ok();
+                },
+            ));
+        }
+        menu.clear(move |_, cx| {
+            shell
+                .update(cx, |this, cx| {
+                    for c in this
+                        .browser
+                        .facets
+                        .clone()
+                        .into_iter()
+                        .filter(|f| f.group() == Group::Type)
+                    {
+                        this.unchoose(&Choice::Facet(c), cx);
+                    }
+                    this.browser.hide_code = false;
+                    cx.notify();
+                })
+                .ok();
+        })
     }
 
     fn platform_pill(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -180,32 +199,23 @@ impl Shell {
         };
         let on = !chosen.is_empty();
         let shell = cx.entity().downgrade();
-        menu_pill("browser-platform", IconName::Gamepad2, text, on, p).dropdown_menu_with_anchor(
-            Anchor::TopRight,
-            move |mut menu, _, _| {
-                for (f, on, n) in items.iter().cloned() {
-                    let shell = shell.clone();
-                    let label = format!("{} · {n}", f.label());
-                    menu = menu.item(
-                        PopupMenuItem::new(label)
-                            .checked(on)
-                            .on_click(move |_, window, cx| {
-                                shell
-                                    .update(cx, |this, cx| {
-                                        let c = Choice::Facet(f.clone());
-                                        if on {
-                                            this.unchoose(&c, cx)
-                                        } else {
-                                            this.choose(c, window, cx)
-                                        }
-                                    })
-                                    .ok();
-                            }),
-                    );
-                }
-                menu
-            },
-        )
+        let trigger = menu_pill("browser-platform", IconName::Gamepad2, text, on, p);
+        facet_dropdown("browser-platform", trigger, items, &shell, p).clear(move |_, cx| {
+            shell
+                .update(cx, |this, cx| {
+                    for c in this
+                        .browser
+                        .facets
+                        .clone()
+                        .into_iter()
+                        .filter(|f| f.group() == Group::Platform)
+                    {
+                        this.unchoose(&Choice::Facet(c), cx);
+                    }
+                    cx.notify();
+                })
+                .ok();
+        })
     }
 
     fn discover_sort_pill(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -218,24 +228,22 @@ impl Shell {
         let searching = !query.is_empty();
         let sort = self.sort_now(&query);
         let shell = cx.entity().downgrade();
-        menu_pill(
+        let trigger = menu_pill(
             "browser-sort",
             IconName::ArrowUpDown,
             format!("{}: {}", tr("Sort"), sort.short()),
             false,
             p,
-        )
-        .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
-            for s in Sort::ALL.into_iter().filter(|s| searching || *s != Sort::Match) {
-                let shell = shell.clone();
-                menu = menu.item(PopupMenuItem::new(s.label()).checked(s == sort).on_click(
-                    move |_, _, cx| {
-                        shell.update(cx, |this, cx| this.set_sort(s, cx)).ok();
-                    },
-                ));
-            }
-            menu
-        })
+        );
+        let mut menu =
+            Dropdown::new("browser-sort", trigger, Mode::One, p.tab_discover, p).title(tr("Sort by"));
+        for s in Sort::ALL.into_iter().filter(|s| searching || *s != Sort::Match) {
+            let shell = shell.clone();
+            menu = menu.choice(MenuChoice::new(s.label(), s == sort, move |_, cx| {
+                shell.update(cx, |this, cx| this.set_sort(s, cx)).ok();
+            }));
+        }
+        menu
     }
 
     /// A toggle for one facet, tinted while on, with how many addons it would show.

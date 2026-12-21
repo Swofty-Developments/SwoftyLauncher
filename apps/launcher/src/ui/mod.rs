@@ -9,6 +9,7 @@ mod cards;
 mod chip;
 pub(crate) mod colour_picker;
 pub(crate) mod discord;
+pub(crate) mod dropdown;
 mod empty;
 pub(crate) mod facet;
 pub(crate) mod filter_bar;

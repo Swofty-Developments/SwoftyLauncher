@@ -2,12 +2,12 @@ use super::model::{Facet, Group, Sort, State, chosen, flip, pick};
 use crate::services::library::Type;
 use crate::services::library::{AddonItem, Source};
 use crate::shell::Shell;
+use crate::ui::dropdown::{Choice, Dropdown, Mode};
 use crate::ui::filter_bar::{self, PILL_H, divider};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -186,56 +186,56 @@ impl Shell {
             },
         };
         let shell = cx.entity().downgrade();
-        filter_bar::menu_pill(id, icon, text, !chosen.is_empty(), accent, p).dropdown_menu_with_anchor(
-            Anchor::TopLeft,
-            move |mut menu, _, _| {
-                for (f, on, n) in items.iter().copied() {
-                    let shell = shell.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(format!("{} · {n}", f.label()))
-                            .checked(on)
-                            .on_click(move |_, _, cx| {
-                                shell
-                                    .update(cx, |this, cx| {
-                                        flip(&mut this.addons.facets, f);
-                                        cx.notify();
-                                    })
-                                    .ok();
-                            }),
-                    );
-                }
-                menu
-            },
-        )
+        let trigger = filter_bar::menu_pill(id, icon, text, !chosen.is_empty(), accent, p);
+        let mut menu = Dropdown::new(id, trigger, Mode::Many, accent, p);
+        for (f, on, n) in items {
+            let shell = shell.clone();
+            menu = menu.choice(
+                Choice::new(f.label(), on, move |_, cx| {
+                    shell
+                        .update(cx, |this, cx| {
+                            flip(&mut this.addons.facets, f);
+                            cx.notify();
+                        })
+                        .ok();
+                })
+                .count(n),
+            );
+        }
+        menu.clear(move |_, cx| {
+            shell
+                .update(cx, |this, cx| {
+                    pick(&mut this.addons.facets, group, None);
+                    cx.notify();
+                })
+                .ok();
+        })
     }
 
     fn sort_pill(&self, accent: Hsla, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sort = self.addons.sort;
         let shell = cx.entity().downgrade();
-        filter_bar::menu_pill(
+        let trigger = filter_bar::menu_pill(
             "addons-sort",
             IconName::ArrowUpDown,
             format!("{}: {}", tr("Sort"), sort.label()),
             sort != Sort::LoadOrder,
             accent,
             p,
-        )
-        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-            for s in Sort::ALL {
-                let shell = shell.clone();
-                menu = menu.item(PopupMenuItem::new(s.label()).checked(s == sort).on_click(
-                    move |_, _, cx| {
-                        shell
-                            .update(cx, |this, cx| {
-                                this.addons.sort = s;
-                                cx.notify();
-                            })
-                            .ok();
-                    },
-                ));
-            }
-            menu
-        })
+        );
+        let mut menu = Dropdown::new("addons-sort", trigger, Mode::One, accent, p).title(tr("Sort by"));
+        for s in Sort::ALL {
+            let shell = shell.clone();
+            menu = menu.choice(Choice::new(s.label(), s == sort, move |_, cx| {
+                shell
+                    .update(cx, |this, cx| {
+                        this.addons.sort = s;
+                        cx.notify();
+                    })
+                    .ok();
+            }));
+        }
+        menu
     }
 
     /// One toggle for a state, or for addons with conflicts. The states are one choice at a time; Problems and
