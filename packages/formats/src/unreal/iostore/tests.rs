@@ -210,6 +210,29 @@ fn writes_a_container_it_reads_back() {
 }
 
 #[test]
+fn chunks_read_while_writing_make_the_same_container() {
+    let package = sample_package("/Game/Database/Volta", &[70_000], &[0]);
+    let store = zen::Package::parse(&package)
+        .unwrap()
+        .standalone_store_entry()
+        .unwrap();
+    let bulk = content(150_000, 3);
+    let (uasset, ubulk) = (
+        "F1Manager24/Content/Database/Volta.uasset",
+        "F1Manager24/Content/Database/Volta.ubulk",
+    );
+    let mut held = ContainerWriter::new("zzzz_swofty_P");
+    held.add_package(uasset, package.clone(), store.clone()).unwrap();
+    held.add_file(ubulk, bulk.clone()).unwrap();
+    let mut later = ContainerWriter::new("zzzz_swofty_P");
+    later
+        .add_package_later(uasset, move || Ok(package.clone()), store)
+        .unwrap();
+    later.add_file_later(ubulk, move || Ok(bulk.clone())).unwrap();
+    assert_eq!(later.to_bytes().unwrap(), held.to_bytes().unwrap());
+}
+
+#[test]
 fn the_container_bytes_match_the_writer_that_held_every_chunk_at_once() {
     let package = sample_package("/Game/Database/Volta", &[70_000], &[0]);
     let mut w = ContainerWriter::new("zzzz_swofty_P");
@@ -230,7 +253,35 @@ fn the_container_bytes_match_the_writer_that_held_every_chunk_at_once() {
     w.add_chunk(ChunkId::new(1, 0, ChunkKind::ExternalFile), None, Vec::new());
     let (toc, cas) = w.to_bytes().unwrap();
     let found = [&toc, &cas].map(|b| (b.len(), blake3::hash(b).to_hex().to_string()));
-    assert_eq!(found, [(0, String::new()), (0, String::new())]);
+    assert_eq!(
+        found,
+        [
+            (
+                904,
+                "24d4acd73245d2173459991714e05c095df32c92e17549c6f682c60b4a3a095f".to_owned()
+            ),
+            (
+                398000,
+                "e42cc647d6bd17d9016732e60392b2fe108a97fad5cc42d038ffdff643b38309".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_set_that_fails_part_way_leaves_no_files() {
+    let dir = std::env::temp_dir().join(format!("swofty-iostore-partial-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut w = ContainerWriter::new("zzzz_swofty_P");
+    w.add_file("F1Manager24/Content/a.ubulk", content(100_000, 1))
+        .unwrap();
+    w.add_file_later("F1Manager24/Content/b.ubulk", || {
+        Err(crate::Error::Format("the disk is full".into()))
+    })
+    .unwrap();
+    assert!(w.write_set(&dir, &PakWriter::new("../../../")).is_err());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

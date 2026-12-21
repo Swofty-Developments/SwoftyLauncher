@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use swofty_formats::unreal::iostore::{self, ChunkKind, Container, ContainerWriter};
 use swofty_formats::unreal::pak::PakWriter;
@@ -15,6 +16,9 @@ use super::stock;
 use crate::games::f1_manager_24::pak_import;
 use crate::games::{Conflict, Won};
 use crate::{Result, io_err};
+
+/// How every set the launcher writes or places is named.
+pub const SET_PREFIX: &str = "zzzz_swofty_";
 
 /// The files of one container set.
 pub const EXTENSIONS: &[&str] = &["pak", "utoc", "ucas"];
@@ -98,7 +102,7 @@ pub fn without(
     drop: &[String],
     new_id: bool,
 ) -> Result<Option<[PathBuf; 3]>> {
-    let container = Container::open(utoc, Some(&stock::key()))?;
+    let container = Arc::new(Container::open(utoc, Some(&stock::key()))?);
     let dropped: Vec<u64> = drop
         .iter()
         .filter_map(|p| iostore::package_name(p))
@@ -111,27 +115,31 @@ pub fn without(
     }
     let mut writer = ContainerWriter::new(base);
     for file in container.files().iter().filter(|f| !holds(&f.path)) {
-        let data = container.read_chunk(&file.chunk)?;
+        let (source, chunk) = (Arc::clone(&container), file.chunk);
+        let data = move || source.read_chunk(&chunk);
         match file.chunk.kind() {
             Some(ChunkKind::ExportBundleData) => {
                 let store = container.store_entry(file.chunk.id())?.ok_or_else(|| {
                     crate::Error::Other(format!("{} has no store entry in {}", file.path, utoc.display()))
                 })?;
-                writer.add_package(&file.path, data, store)?;
+                writer.add_package_later(&file.path, data, store)?;
             }
-            _ => writer.add_file(&file.path, data)?,
+            _ => writer.add_file_later(&file.path, data)?,
         }
     }
-    let (toc, cas) = writer.to_bytes()?;
     let paths = ["utoc", "ucas", "pak"].map(|ext| dir.join(format!("{base}.{ext}")));
-    std::fs::write(&paths[0], toc).map_err(io_err(&paths[0]))?;
-    std::fs::write(&paths[1], cas).map_err(io_err(&paths[1]))?;
+    writer.write_files(&paths[0], &paths[1])?;
     let pak = utoc.with_extension("pak");
     let bytes = match std::fs::read(&pak) {
         Ok(bytes) => bytes,
         Err(_) => PakWriter::new(super::MOUNT).to_bytes()?,
     };
-    std::fs::write(&paths[2], bytes).map_err(io_err(&paths[2]))?;
+    std::fs::write(&paths[2], bytes).map_err(|e| {
+        for path in &paths {
+            std::fs::remove_file(path).ok();
+        }
+        io_err(&paths[2])(e)
+    })?;
     Ok(Some(paths))
 }
 
@@ -139,7 +147,11 @@ pub fn without(
 /// a package in `rewritten` (one the build writes into the generated set) is placed without it, written into
 /// `dir`: which of two containers holding the same package wins the engine's mount is not something to rely on,
 /// so the game only ever sees the build's copy.
-pub fn placed(on: &[OnAddon], dir: &Path, rewritten: &[String]) -> (Vec<Placed>, Vec<String>, Vec<String>) {
+pub fn placed(
+    on: &[OnAddon],
+    dir: &Path,
+    rewritten: &[String],
+) -> Result<(Vec<Placed>, Vec<String>, Vec<String>)> {
     let mut out = Vec::new();
     let mut lines = Vec::new();
     let mut warnings = Vec::new();
@@ -184,6 +196,7 @@ pub fn placed(on: &[OnAddon], dir: &Path, rewritten: &[String]) -> (Vec<Placed>,
                             .collect();
                     }
                     Ok(None) => {}
+                    Err(e) if super::out_of_space(&e) => return Err(e),
                     Err(e) => {
                         warnings.push(format!("{}: paks/{stem} is left out: {e}", addon.id));
                         continue;
@@ -198,7 +211,7 @@ pub fn placed(on: &[OnAddon], dir: &Path, rewritten: &[String]) -> (Vec<Placed>,
             }));
         }
     }
-    (out, lines, warnings)
+    Ok((out, lines, warnings))
 }
 
 /// The game files two pak addons both have, as one conflict for each pair of them: the one later in the load order
