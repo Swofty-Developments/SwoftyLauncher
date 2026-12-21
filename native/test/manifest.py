@@ -519,6 +519,8 @@ SCRIPTS = [
     Script('settings_get', 'Settings read memo Wine test', ['bash', 'native/test/run_settings_get_test.sh'], wine=True),
     Script('career_list', 'Career list Wine test', ['bash', 'native/test/run_career_list_test.sh'], wine=True),
     Script('hooks', 'Hook points, events and services host test', ['{out}/hooks_test'], cwd='test', programs=[hook_test('hooks')]),
+    Script('race_strategy_plan_hook', 'Race strategy plan guard real mid hook test', ['{out}/race_strategy_plan_hook_test'],
+           cwd='test', programs=[hook_test('race_strategy_plan_hook')]),
     Script('game_points', 'Game hook points host test', ['{out}/game_points_test'], cwd='test', programs=[hook_test('game_points')]),
     Script('ui_hot', 'Hot UI points (lang.lookup, ui.vm.resolve) and view-model path host test', ['{out}/ui_hot_test'], cwd='test',
            programs=[hook_test('ui_hot')]),

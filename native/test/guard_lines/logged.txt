@@ -432,6 +432,7 @@
 [race] retirement driver guard off: %s resolves 0x%llx past %s, not 0x%llx
 
 [log session/race_strategy_plan_guard.cpp]
+[session] race strategy plan: car %u dry tyre sets: %s; tyre rules active %lld mode %lld session %lld%s
 [session] race strategy plan: car %u has no stints in its selected plan %d (%d of the %d selectable plans have stints); %s%s
 [session] race strategy plan guard off: needs %s%s%s%s%s, which this build does not resolve
 [session] race strategy plan guard: %s: the hook failed: %s

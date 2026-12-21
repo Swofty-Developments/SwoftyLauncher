@@ -3,7 +3,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace runtime::race_strategy_plan {
 
@@ -24,6 +26,16 @@ constexpr uint64_t VEHICLE_TABLE = 0x28;
 constexpr uint64_t VEHICLE_TABLE_END = 0x30;
 constexpr uint64_t VEHICLE_COMPONENT = 0x10;
 
+constexpr uint64_t ALLOCATION_GROUPS_BEGIN = 0x20;
+constexpr uint64_t ALLOCATION_GROUPS_END = 0x28;
+constexpr uint64_t ALLOCATION_GROUP_STRIDE = 0x28;
+constexpr uint64_t TYRE_SET_STRIDE = 0x6c;
+constexpr uint64_t TYRE_SET_TAG = 0x0;
+constexpr uint64_t TYRE_SET_FLAGS = 0x9;
+constexpr int DRY_GROUPS = 3;
+constexpr uint64_t SETS_READ = 32;
+constexpr int SET_KINDS = 6;
+
 constexpr uint64_t STINT_AGE_STORE_LEN = 7;
 constexpr uint64_t STINT_WEAR_STORE_LEN = 5;
 
@@ -34,8 +46,29 @@ using Read = bool(uint64_t address, void *out, size_t n, void *ctx);
 using Write = bool(uint64_t address, const void *in, size_t n, void *ctx);
 
 struct Regs {
-    uint64_t rax = 0, rbx = 0, rbp = 0, rdi = 0, rsi = 0, rsp = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, rip = 0;
+    uint64_t rax = 0, rbx = 0, rbp = 0, rdi = 0, rsi = 0, rsp = 0, r12 = 0, r13 = 0, r14 = 0, r15 = 0, rip = 0,
+             trampoline_rsp = 0;
 };
+
+template <class Context> Regs regs_of(const Context &c)
+{
+    return {c.rax, c.rbx, c.rbp, c.rdi, c.rsi, c.rsp, c.r12, c.r13, c.r14, c.r15, c.rip, c.trampoline_rsp};
+}
+
+template <class Context> void store_regs(Context &c, const Regs &r)
+{
+    c.rax = r.rax;
+    c.rbx = r.rbx;
+    c.rbp = r.rbp;
+    c.rdi = r.rdi;
+    c.rsi = r.rsi;
+    c.r12 = r.r12;
+    c.r13 = r.r13;
+    c.r14 = r.r14;
+    c.r15 = r.r15;
+    c.rip = r.rip;
+    c.trampoline_rsp = r.trampoline_rsp;
+}
 
 struct Selection {
     int32_t a = 0, b = 0, c = 0;
@@ -125,8 +158,7 @@ inline bool unwind(Regs &r, Read *read, void *ctx)
     r.r13 = frame[5];
     r.r14 = frame[6];
     r.r15 = frame[7];
-    r.rip = frame[8];
-    r.rsp += FRAME_LOCALS + sizeof frame;
+    r.trampoline_rsp = r.rsp + FRAME_LOCALS + FRAME_SAVED * sizeof(uint64_t);
     r.rax = 0;
     return true;
 }
@@ -179,6 +211,57 @@ inline Outcome on_plan_loaded(Regs &r, uint64_t *empty_plan, Read *read, Write *
         r.r13 = reinterpret_cast<uint64_t>(empty_plan);
     out.action = Action::left_empty;
     return out;
+}
+
+inline std::string dry_group_text(uint64_t allocation, int group, Read *read, void *ctx)
+{
+    uint64_t begin = 0, end = 0;
+    if (!read_u64(allocation + ALLOCATION_GROUPS_BEGIN + group * ALLOCATION_GROUP_STRIDE, read, ctx, begin) ||
+        !read_u64(allocation + ALLOCATION_GROUPS_END + group * ALLOCATION_GROUP_STRIDE, read, ctx, end) || end < begin)
+        return "unreadable";
+    uint64_t count = (end - begin) / TYRE_SET_STRIDE;
+    struct Kind {
+        uint32_t tag;
+        uint8_t flags;
+        unsigned sets;
+    } kinds[SET_KINDS] = {};
+    int used = 0;
+    unsigned other = 0;
+    for (uint64_t i = 0; i < count && i < SETS_READ; i++) {
+        uint32_t tag = 0;
+        uint8_t flags = 0;
+        if (!read(begin + i * TYRE_SET_STRIDE + TYRE_SET_TAG, &tag, sizeof tag, ctx) ||
+            !read(begin + i * TYRE_SET_STRIDE + TYRE_SET_FLAGS, &flags, sizeof flags, ctx))
+            return std::to_string(count) + " sets, unreadable";
+        int k = 0;
+        while (k < used && (kinds[k].tag != tag || kinds[k].flags != flags))
+            k++;
+        if (k == SET_KINDS) {
+            other++;
+            continue;
+        }
+        if (k == used)
+            kinds[used++] = {tag, flags, 0};
+        kinds[k].sets++;
+    }
+    std::string text = std::to_string(count) + " sets";
+    for (int k = 0; k < used; k++) {
+        char part[48];
+        std::snprintf(part, sizeof part, "%s%u x tag %u flags 0x%02x", k ? ", " : " (", kinds[k].sets, kinds[k].tag,
+                      kinds[k].flags);
+        text += part;
+    }
+    if (other)
+        text += ", " + std::to_string(other) + " others";
+    return used ? text + ")" : text;
+}
+
+inline std::string dry_sets_text(uint64_t allocation, Read *read, void *ctx)
+{
+    std::string text;
+    for (int g = 0; g < DRY_GROUPS; g++)
+        text += (g ? "; group " : "group ") + std::to_string(g) + ": " + dry_group_text(allocation, g, read, ctx);
+    return text;
 }
 
 inline bool on_stint_store(Regs &r, uint64_t site, uint64_t length)

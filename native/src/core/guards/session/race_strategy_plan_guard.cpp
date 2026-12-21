@@ -5,14 +5,19 @@
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/pages.hpp"
 #include "core/runtime/runtime.hpp"
+#include "core/runtime/tyre_component.hpp"
 
 #include <windows.h>
 
 #include <safetyhook.hpp>
+#include <swofty/game.hpp>
+#include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <string>
 
 // Race strategy plan guard (F1_25.exe+0x368b680 on EA App 1.0.145, +0x369b440 on Steam 26566308; the function's
 // binding is re/bindings/session/Sess_RaceStrategy_ActivateSelectedPlan.json, the three sites below are found by byte
@@ -31,8 +36,10 @@
 //   - when the car's vehicle does not resolve (the car index at +0xc4 is not below the count of the session's vehicle
 //     vector, begin and end at +0x28 and +0x30 of [[strategy+0x10]+0xd8], the vector Sess_Setup_VehicleComponents walks,
 //     or its entry holds no component; the tail after the stint stores indexes that vector unchecked) the guard returns from the function as the game would, with
-//     the callee-saved registers restored from its frame, so nothing reads that vehicle;
-//   - otherwise it selects the first of the two plans the game selects between (+0x178 = 0 or 1, the other ints 0) that
+//     the callee-saved registers restored from its frame and trampoline_rsp on its return address (SafetyHook ignores
+//     writes to rsp), so nothing reads that vehicle;
+//   - otherwise it logs, once per car, what the car's three dry tyre groups hold (the allocation at +0x9c68 of its tyre
+//     component: set session tags at +0x0 and flags at +0x9, with the game's tyre rule globals), and selects the first of the two plans the game selects between (+0x178 = 0 or 1, the other ints 0) that
 //     has stints and points r13 at it; with none it leaves the plan empty and the two stint 0 stores are skipped, each
 //     where it is (the age store continues at the next instruction, the wear store likewise), so the wear block's own
 //     stores, +0x220 included, still run.
@@ -71,6 +78,8 @@ const runtime::Sig S_WEAR{"site_Sess_RaceStrategy_ActivateSelectedPlan_FirstStin
 alignas(16) uint64_t empty_plan[4] = {};
 uintptr_t age_at = 0, wear_at = 0;
 guards::LogFirst<rsp::LOG_FIRST> notes{"substitutions"};
+guards::LogFirst<rsp::LOG_FIRST> dry_notes{"cars' dry tyre sets"};
+std::atomic<bool> seen[256];
 safetyhook::MidHook h_plan, h_age, h_wear;
 
 bool read(uint64_t address, void *out, size_t n, void *ctx) { return guards::read_if_readable(address, out, n, ctx); }
@@ -83,24 +92,34 @@ bool write(uint64_t address, const void *in, size_t n, void *)
     return true;
 }
 
-rsp::Regs regs_of(const safetyhook::Context &c)
+template <class T> int64_t global_value(const char *name)
 {
-    return {c.rax, c.rbx, c.rbp, c.rdi, c.rsi, c.rsp, c.r12, c.r13, c.r14, c.r15, c.rip};
+    T value = 0;
+    uintptr_t at = uintptr_t(swofty::api->resolve(name));
+    return at && swofty::mem::read(at, value) ? int64_t(value) : -1;
 }
 
-void store_regs(safetyhook::Context &c, const rsp::Regs &r)
+void log_dry_sets(uint64_t strategy, uint8_t car)
 {
-    c.rax = r.rax;
-    c.rbx = r.rbx;
-    c.rbp = r.rbp;
-    c.rdi = r.rdi;
-    c.rsi = r.rsi;
-    c.rsp = r.rsp;
-    c.r12 = r.r12;
-    c.r13 = r.r13;
-    c.r14 = r.r14;
-    c.r15 = r.r15;
-    c.rip = r.rip;
+    if (seen[car].exchange(true))
+        return;
+    auto line = dry_notes.note();
+    if (!line)
+        return;
+    uint64_t view = 0, system = 0, allocation = 0;
+    uintptr_t component = 0;
+    if (rsp::read_u64(strategy + rsp::SESSION_VIEW, read, nullptr, view) && view &&
+        rsp::read_u64(view + rsp::VEHICLE_SYSTEM, read, nullptr, system))
+        component = runtime::tyre_component::of(uintptr_t(system), car);
+    if (component)
+        rsp::read_u64(component + runtime::tyre_component::ALLOCATION, read, nullptr, allocation);
+    std::string sets = !component    ? "no tyre component"
+                       : !allocation ? "no tyre allocation"
+                                     : rsp::dry_sets_text(allocation, read, nullptr);
+    swofty::log("[session] race strategy plan: car %u dry tyre sets: %s; tyre rules active %lld mode %lld session %lld%s",
+                unsigned(car), sets.c_str(), static_cast<long long>(global_value<uint8_t>("g_Sess_TyreRulesActive")),
+                static_cast<long long>(global_value<uint32_t>("g_Sess_TyreRulesMode")),
+                static_cast<long long>(global_value<uint32_t>("g_Sess_TyreRulesSessionType")), line.tail);
 }
 
 const char *what_of(rsp::Action a)
@@ -117,11 +136,13 @@ const char *what_of(rsp::Action a)
 
 void plan_loaded(safetyhook::Context &c)
 {
-    rsp::Regs r = regs_of(c);
+    rsp::Regs r = rsp::regs_of(c);
     rsp::Outcome o = rsp::on_plan_loaded(r, empty_plan, read, write, nullptr);
     if (o.action == rsp::Action::none)
         return;
-    store_regs(c, r);
+    rsp::store_regs(c, r);
+    if (o.action != rsp::Action::unwound)
+        log_dry_sets(r.rsi, o.car);
     auto line = notes.note();
     if (!line)
         return;
@@ -132,14 +153,14 @@ void plan_loaded(safetyhook::Context &c)
 
 void age_store(safetyhook::Context &c)
 {
-    rsp::Regs r = regs_of(c);
+    rsp::Regs r = rsp::regs_of(c);
     if (rsp::on_stint_store(r, age_at, rsp::STINT_AGE_STORE_LEN))
         c.rip = r.rip;
 }
 
 void wear_store(safetyhook::Context &c)
 {
-    rsp::Regs r = regs_of(c);
+    rsp::Regs r = rsp::regs_of(c);
     if (rsp::on_stint_store(r, wear_at, rsp::STINT_WEAR_STORE_LEN))
         c.rip = r.rip;
 }

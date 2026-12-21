@@ -164,7 +164,8 @@ int main()
         r.rax = 99;
         rsp::Outcome o = rsp::on_plan_loaded(r, empty_block, mem_read, mem_write, &m);
         CHECK(o.action == rsp::Action::unwound, "a car whose vehicle is not in the table returns from the function");
-        CHECK(r.rip == RETURN && r.rsp == STACK + 0x28 + 9 * 8 && r.rax == 0, "the return address and rsp follow the epilogue");
+        CHECK(r.trampoline_rsp == STACK + 0x28 + 8 * 8 && r.rsp == STACK && r.rax == 0,
+              "the hook returns through the slot holding the return address");
         CHECK(r.rbx == 0xb1 && r.rbp == 0xb2 && r.rdi == 0xb3 && r.rsi == 0xb4 && r.r12 == 0xc1 && r.r13 == 0xc2 &&
                   r.r14 == 0xc3 && r.r15 == 0xc4,
               "the callee-saved registers are popped in the game's order");
@@ -178,6 +179,26 @@ int main()
         CHECK(rsp::car_resolves(STRATEGY, mem_read, &in), "the last session vehicle resolves");
         Memory hole = strategy(5, false, none, none, 0);
         CHECK(!rsp::car_resolves(STRATEGY, mem_read, &hole), "an empty slot inside the vector does not resolve");
+    }
+
+    {
+        Memory m;
+        constexpr uint64_t ALLOC = 0x70000, SETS = 0x80000;
+        for (int g = 0; g < rsp::DRY_GROUPS; g++) {
+            m.u64(ALLOC + rsp::ALLOCATION_GROUPS_BEGIN + g * rsp::ALLOCATION_GROUP_STRIDE, SETS);
+            m.u64(ALLOC + rsp::ALLOCATION_GROUPS_END + g * rsp::ALLOCATION_GROUP_STRIDE,
+                  SETS + (g == 0 ? 3 * rsp::TYRE_SET_STRIDE : 0));
+        }
+        const uint32_t tags[3] = {5, 5, 0};
+        const uint8_t flags[3] = {8, 8, 0};
+        for (int i = 0; i < 3; i++) {
+            m.put(SETS + i * rsp::TYRE_SET_STRIDE + rsp::TYRE_SET_TAG, &tags[i], 4);
+            m.put(SETS + i * rsp::TYRE_SET_STRIDE + rsp::TYRE_SET_FLAGS, &flags[i], 1);
+        }
+        CHECK(rsp::dry_sets_text(ALLOC, mem_read, &m) ==
+                  "group 0: 3 sets (2 x tag 5 flags 0x08, 1 x tag 0 flags 0x00); group 1: 0 sets; group 2: 0 sets",
+              "the dry groups are described by set tags and flags");
+        CHECK(rsp::dry_sets_text(0x1, mem_read, &m).find("group 0: unreadable") == 0, "an unreadable allocation says so");
     }
 
     rsp::Regs r;
