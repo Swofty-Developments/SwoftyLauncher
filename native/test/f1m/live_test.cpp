@@ -248,7 +248,8 @@ static void database()
            "race.puppet is unavailable while its write site is pending");
     expect(shipped.status("race.read").ok() && shipped.status("race.control").ok(),
            "race.read and race.control do not need the puppet's write site");
-    expect(!shipped.check_call("race.puppet", "apply", a, &mp, &g).ok(), "puppet.apply is refused while its write site is pending");
+    expect(!shipped.check_call("race.puppet", "apply", a, &mp, &g).ok(),
+           "puppet.apply is refused while its write site is pending");
     expect(t.check_call("race.read", "fields", a, &mp, &g).ok(),
            "the frame's fields run now that re's box read-back put the rows at L3");
     expect(t.check_call("race.puppet", "incidents", a, &mp, &g).reason == "race.incidents",
