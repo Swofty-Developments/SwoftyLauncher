@@ -68,8 +68,67 @@ void test_resource_state()
     assert(single.readable_on(1, non_pixel));
 }
 
+void test_validity()
+{
+    auto bits = [](const uint32_t (&lights)[4], uint32_t probes, unsigned missing) {
+        return validity(lights, probes, [&](unsigned slot) { return !(missing & (1u << slot)); });
+    };
+    const uint32_t lights[4] = {256, 256, 1, 3};
+    constexpr uint32_t all = VALID_VOLUME | VALID_EXPOSURE | VALID_DIRECT | VALID_PROBES | VALID_SHADOW;
+    assert(bits(lights, 128, 0) == all);
+    assert(bits(lights, 128, 1u << 1) == 0); // nothing is offered without exposure
+    for (unsigned slot : {0u, 2u, 3u, 4u, 5u, 6u, 7u})
+        assert(bits(lights, 128, 1u << slot) == (all & ~SLOT_GROUPS[slot]));
+    const uint32_t points[4] = {257, 0, 0, 0}, spots[4] = {0, 257, 0, 0}, suns[4] = {0, 0, 3, 2};
+    const uint32_t wrapping[4] = {0, 0, 2, UINT32_MAX};
+    for (const auto *bad : {&points, &spots, &suns, &wrapping})
+        assert(bits(*bad, 128, 0) == (all & ~VALID_DIRECT));
+    assert(bits(lights, 129, 0) == (all & ~VALID_PROBES));
+    assert(bounded_count(128, MAX_PROBES) == 128 && bounded_count(129, MAX_PROBES) == 0);
+    float values[3] = {0, 1, -1};
+    assert(all_finite(values));
+    values[2] = NAN;
+    assert(!all_finite(values));
+    values[2] = INFINITY;
+    assert(!all_finite(values));
+}
+
+// A submission replays each list in order, so a read sees only the barriers ahead of it.
+void test_submit_order()
+{
+    constexpr uint32_t required = 0x40;
+    struct Step {
+        bool read;
+        uint32_t next;
+    };
+    auto replay = [](History<Step, 4> &list) {
+        ResourceState state;
+        std::vector<bool> seen;
+        for (const auto &step : list)
+            if (step.read)
+                seen.push_back(state.readable_on(1, required));
+            else
+                state.observe(1, step.next, true);
+        return seen;
+    };
+    History<Step, 4> list;
+    assert(!list.pending());
+    list.push({true, 0});
+    list.push({false, required});
+    list.push({true, 0});
+    list.push({false, 0});
+    assert(list.pending() && !list.overflowed() && list.size() == 4);
+    assert((replay(list) == std::vector<bool>{false, true}));
+    list.push({false, required});
+    assert(list.pending() && list.overflowed() && list.size() == 0);
+    list.push({true, 0});
+    assert(list.size() == 0 && replay(list).empty());
+}
+
 int main()
 {
+    test_validity();
+    test_submit_order();
     test_resource_state();
     test_address_filter();
     // Captured root signatures 17498 and 21331, reconstituted from PIX C++.

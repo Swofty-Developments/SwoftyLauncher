@@ -132,7 +132,7 @@ struct DrawIdentity {
 };
 struct List {
     Kind target = Kind::none;
-    std::vector<Event> events;
+    History<Event> events;
     DrawIdentity last{};
 };
 struct Queue {
@@ -163,7 +163,7 @@ struct State {
     unsigned wildcard_aliases = 0, cross_queue_resources = 0;
     unsigned reports = 0, rejected_views = 0;
     unsigned context_failures = 0;
-    bool trace = false;
+    bool trace = false, overflow_reported = false;
 };
 State &state()
 {
@@ -188,6 +188,8 @@ void on_name(ID3D12Object *object, LPCWSTR name)
         return;
     auto &s = state();
     std::lock_guard guard(s.lock);
+    if (!enabled())
+        return;
     const auto kind = name_kind(name);
     auto *candidate = reinterpret_cast<ID3D12Resource *>(object);
     if (kind == Kind::none && !s.named.contains(candidate))
@@ -286,16 +288,18 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
                      [&](const auto &barrier) { return may_affect_lighting(s.lighting_resources, barrier); }))
         return;
     std::lock_guard guard(s.lock);
+    if (!enabled())
+        return;
     for (UINT i = 0; i < count; ++i) {
         const auto &b = barriers[i];
         if (b.Type == D3D12_RESOURCE_BARRIER_TYPE_ALIASING) {
             if (!b.Aliasing.pResourceBefore || !b.Aliasing.pResourceAfter) {
-                s.lists[list].events.push_back(Event{EventKind::barrier, {}, {}, {}, false, {}});
+                s.lists[list].events.push(Event{EventKind::barrier, {}, {}, {}, false, {}});
                 continue;
             }
             for (auto *resource : {b.Aliasing.pResourceBefore, b.Aliasing.pResourceAfter}) {
                 if (kind_of(s, resource) >= Kind::volume)
-                    s.lists[list].events.push_back(Event{EventKind::barrier, {}, hold(resource), {}, false, {}});
+                    s.lists[list].events.push(Event{EventKind::barrier, {}, hold(resource), {}, false, {}});
             }
             continue;
         }
@@ -318,7 +322,7 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
                                        desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D || desc.DepthOrArraySize == 1))));
         const bool known = whole && b.Flags != D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
         Event event{EventKind::barrier, {}, hold(t.pResource), t.StateAfter, known, {}};
-        s.lists[list].events.push_back(std::move(event));
+        s.lists[list].events.push(std::move(event));
     }
 }
 bool bound(const ListState &list, const std::optional<Slot> &slot)
@@ -360,7 +364,7 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         return {};
     uint32_t ibl_info[8]{};
     if (read_bytes(s, grid.address + 96, ibl_info, sizeof ibl_info))
-        value.data.probe_counts[1] = ibl_info[6];
+        value.data.probe_counts[1] = bounded_count(ibl_info[6], MAX_PROBES);
     for (float f : value.data.world_to_grid)
         if (!std::isfinite(f))
             return {};
@@ -381,7 +385,10 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         value.data.probe_counts[0] = UINT32_MAX;
     }
     const bool shadow_context =
-        read_bytes(s, camera_descriptor.address + 2560, value.data.sky_cascade, sizeof value.data.sky_cascade);
+        read_bytes(s, camera_descriptor.address + 2560, value.data.sky_cascade, sizeof value.data.sky_cascade) &&
+        all_finite(value.data.sky_cascade);
+    if (!shadow_context)
+        std::fill(std::begin(value.data.sky_cascade), std::end(value.data.sky_cascade), 0.0f);
     for (unsigned i = 0; i < resource_count; ++i) {
         const auto *d = &h.views[i];
         if (i == 7 && !shadow_context)
@@ -393,6 +400,15 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         (!value.resources[0].resource && !(value.resources[5].resource && value.resources[6].resource)))
         return {};
     return value;
+}
+void invalidate_states(State &s, ID3D12CommandQueue *queue)
+{
+    for (auto &[resource, tracked] : s.states) {
+        const bool was_shared = tracked.shared;
+        tracked.observe(reinterpret_cast<uintptr_t>(queue), 0, false);
+        if (!was_shared && tracked.shared)
+            ++s.cross_queue_resources;
+    }
 }
 bool shader_readable(State &s, ID3D12CommandQueue *queue, const Descriptor &descriptor)
 {
@@ -436,6 +452,19 @@ void setup()
     on_render_targets(on_targets);
     on_barrier_observe(on_barriers);
     swofty::log("[scene-lighting] native engine context enabled");
+}
+void disable(const char *why)
+{
+    if (!active.exchange(false, std::memory_order_acq_rel))
+        return;
+    auto &s = state();
+    std::lock_guard guard(s.lock);
+    s.lists.clear();
+    s.queues.clear();
+    s.states.clear();
+    s.named.clear();
+    s.names.clear();
+    swofty::log("[scene-lighting] off: %s", why);
 }
 void root(ID3D12RootSignature *signature, const void *blob, SIZE_T size)
 {
@@ -531,7 +560,7 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
         if (s.trace && s.context_failures++ < 16)
             swofty::log("[scene-lighting] mismatched native command context");
         l.last = {};
-        l.events.push_back(Event{kind, {}, {}, {}, false, {}});
+        l.events.push(Event{kind, {}, {}, {}, false, {}});
         return;
     }
     Bindings captured;
@@ -576,7 +605,7 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
         if (view.resource)
             view.owned = s.named.at(view.resource).resource;
     l.last = identity;
-    l.events.push_back(Event{kind, std::make_unique<Bindings>(std::move(captured)), {}, {}, false, {}});
+    l.events.push(Event{kind, std::make_unique<Bindings>(std::move(captured)), {}, {}, false, {}});
 }
 void reset(ID3D12GraphicsCommandList *list)
 {
@@ -598,7 +627,7 @@ bool has_events(UINT count, ID3D12CommandList *const *lists)
     std::lock_guard guard(s.lock);
     for (UINT i = 0; i < count; ++i) {
         auto found = s.lists.find(lists[i]);
-        if (found != s.lists.end() && !found->second.events.empty())
+        if (found != s.lists.end() && found->second.events.pending())
             return true;
     }
     return false;
@@ -611,16 +640,23 @@ PendingPtr read(ID3D12GraphicsCommandList *list, ID3D12Device *device, Upload *u
     auto pending = std::make_shared<Pending>(Pending{device, upload, first, stride, {}, frame_key, false});
     auto &s = state();
     std::lock_guard guard(s.lock);
-    s.lists[list].events.push_back(Event{EventKind::read, {}, {}, {}, false, pending});
+    s.lists[list].events.push(Event{EventKind::read, {}, {}, {}, false, pending});
     return pending;
 }
-void abandon(PendingPtr &pending) { pending.reset(); }
+void abandon(PendingPtr &pending)
+{
+    if (!pending)
+        return;
+    std::lock_guard guard(state().lock);
+    pending->upload = nullptr;
+    pending.reset();
+}
 void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
 {
     if (!enabled())
         return;
     auto &s = state();
-    std::vector<std::shared_ptr<Pending>> updates;
+    std::vector<std::pair<std::shared_ptr<Pending>, uint32_t>> updates;
     {
         std::lock_guard guard(s.lock);
         auto &owner = s.queues[queue];
@@ -629,6 +665,15 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
             auto found = s.lists.find(lists[i]);
             if (found == s.lists.end())
                 continue;
+            if (found->second.events.overflowed()) {
+                if (!s.overflow_reported)
+                    swofty::log("[scene-lighting] a command list outgrew its history; its lighting is withheld");
+                s.overflow_reported = true;
+                owner.sample.reset();
+                timeline.reset();
+                invalidate_states(s, queue);
+                continue;
+            }
             for (auto &event : found->second.events) {
                 switch (event.kind) {
                 case EventKind::forward: {
@@ -657,12 +702,7 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                             swofty::log("[scene-lighting] wildcard alias queue=%p type=%u tracked=%zu",
                                         static_cast<void *>(queue), unsigned(queue->GetDesc().Type), s.states.size());
                         ++s.wildcard_aliases;
-                        for (auto &[resource, tracked] : s.states) {
-                            const bool was_shared = tracked.shared;
-                            tracked.observe(reinterpret_cast<uintptr_t>(queue), 0, false);
-                            if (!was_shared && tracked.shared)
-                                ++s.cross_queue_resources;
-                        }
+                        invalidate_states(s, queue);
                     } else {
                         auto &tracked = s.states[event.resource.get()];
                         if (s.trace && !tracked.queue)
@@ -692,23 +732,15 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                     }
                     auto source = owner.sample;
                     *pending->upload = {};
-                    if (source && shader_readable(s, queue, source->resources[1])) {
-                        source->data.valid = 2;
-                        if (shader_readable(s, queue, source->resources[0]))
-                            source->data.valid |= 1;
-                        if (source->data.light_counts[0] <= 256 && source->data.light_counts[1] <= 256 &&
-                            source->data.light_counts[2] + source->data.light_counts[3] <= 4 &&
-                            shader_readable(s, queue, source->resources[2]) && shader_readable(s, queue, source->resources[3]) &&
-                            shader_readable(s, queue, source->resources[4]))
-                            source->data.valid |= 4;
-                        if (source->data.probe_counts[0] <= 128 && shader_readable(s, queue, source->resources[5]) &&
-                            shader_readable(s, queue, source->resources[6]))
-                            source->data.valid |= 8;
-                        if (shader_readable(s, queue, source->resources[7]))
-                            source->data.valid |= 16;
+                    const uint32_t valid =
+                        source ? validity(source->data.light_counts, source->data.probe_counts[0],
+                                          [&](unsigned slot) { return shader_readable(s, queue, source->resources[slot]); })
+                               : 0;
+                    if (valid) {
+                        source->data.valid = valid;
                         *pending->upload = source->data;
                         pending->held = std::move(source->resources);
-                        updates.push_back(pending);
+                        updates.emplace_back(pending, valid);
                     }
                     if (s.trace || s.reports++ < 120)
                         swofty::log("[scene-lighting] sample valid=%u association=%s readable volume=%d exposure=%d probe=%d "
@@ -727,12 +759,10 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
     }
     // Descriptor callbacks can re-enter the probe. Their resources are held
     // until the consuming postfx slot's fence has completed.
-    for (const auto &pending : updates) {
+    for (const auto &[pending, valid] : updates) {
         for (unsigned k = 0; k < resource_count; ++k) {
             const auto &view = pending->held[k];
-            if (!view.resource || (k == 0 && !(pending->upload->valid & 1)) ||
-                (k >= 2 && k <= 4 && !(pending->upload->valid & 4)) || (k >= 5 && k <= 6 && !(pending->upload->valid & 8)) ||
-                (k == 7 && !(pending->upload->valid & 16)))
+            if (!view.resource || !(valid & SLOT_GROUPS[k]))
                 continue;
             D3D12_CPU_DESCRIPTOR_HANDLE at{pending->first.ptr + SIZE_T(k) * pending->stride};
             auto desc = view.srv;

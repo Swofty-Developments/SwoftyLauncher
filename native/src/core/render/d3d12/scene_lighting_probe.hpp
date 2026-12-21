@@ -32,6 +32,7 @@ using PendingPtr = std::shared_ptr<Pending>;
 
 bool enabled();
 void setup();
+void disable(const char *why);
 void root(ID3D12RootSignature *signature, const void *blob, SIZE_T size);
 void mapped(ID3D12Resource *resource, const void *bytes);
 void unmapped(ID3D12Resource *resource);

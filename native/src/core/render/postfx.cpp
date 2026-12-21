@@ -427,6 +427,8 @@ void Pipeline::setup()
     const bool lighting_build = lighting_requested && runtime::running_build() == runtime::build_proof::Build::steam_1_0_145;
     if (lighting_build)
         d3d12::scene_lighting::setup();
+    else if (lighting_requested)
+        swofty::log("[scene-lighting] a pass asks for scene lighting, which needs F1 25 Steam 1.0.145; it stays unavailable");
     d3d12::on_setname(hook_setname);
     d3d12::on_barrier(hook_barrier);
     d3d12::on_exec(hook_exec);
@@ -437,6 +439,7 @@ void Pipeline::setup()
     d3d12::ProbeScope probe;
     bool hooked = d3d12::arm_device();
     if (!hooked) {
+        d3d12::scene_lighting::disable("the D3D12 device hooks did not arm");
         swofty::log("[postfx] the core's D3D12 device hooks did not arm; post-processing is off");
         return;
     }
@@ -448,10 +451,16 @@ void Pipeline::setup()
         std::any_of(config.passes.begin(), config.passes.end(), [](const RenderPass &p) { return p.depth_projection && !p.off; });
     const bool writer_trace = GetEnvironmentVariableA("SWOFTY_DEPTH_WRITER_TRACE", v, sizeof v) && std::strcmp(v, "1") == 0;
     depth_writer_requested = projection_requested || writer_trace;
-    if (placement.state_armed && (projection_requested || writer_trace || lighting_build) &&
-        runtime::running_build() == runtime::build_proof::Build::steam_1_0_145)
-        swofty::log("[depth-writer] F1 25 Steam probe %s",
-                    d3d12::arm_depth_writer_probe(watches_depth) ? "armed" : "unavailable");
+    bool writer_armed = false;
+    if (placement.state_armed && (projection_requested || writer_trace || d3d12::scene_lighting::enabled()) &&
+        runtime::running_build() == runtime::build_proof::Build::steam_1_0_145) {
+        writer_armed = d3d12::arm_depth_writer_probe(watches_depth);
+        swofty::log("[depth-writer] F1 25 Steam probe %s", writer_armed ? "armed" : "unavailable");
+    }
+    if (!placement.state_armed)
+        d3d12::scene_lighting::disable("the command list state hooks did not arm");
+    else if (!writer_armed)
+        d3d12::scene_lighting::disable("the depth writer probe did not arm");
     if (!d3d12::arm_swapchain())
         swofty::log("[postfx] the swapchain hooks did not arm; toggle keys, live settings and traces are off");
     swofty::log("[postfx] %zu pass(es) and %zu texture(s) wait for the game's picture%s%s", config.passes.size(),
