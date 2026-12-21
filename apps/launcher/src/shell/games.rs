@@ -387,6 +387,12 @@ pub(crate) fn switch(game: GameId, active: GameId, offered: &[GameId], busy: boo
 /// How often a change of game waiting for the Addon Browser looks again.
 const PENDING_TICK: Duration = Duration::from_millis(250);
 
+/// Whether a tidy pass may rebuild a game's add-on files. Not while installs are queued or running: a rebuild
+/// takes minutes, every install waits for it before it can replace its add-on, and each one makes it out of date.
+fn may_apply(running: bool, starting: bool, downloads: usize) -> bool {
+    !running && !starting && downloads == 0
+}
+
 /// A side game in one pass of [`Shell::tidy_games`]: `apply` when it is neither running nor starting and the pass
 /// applies.
 struct TidyPass {
@@ -926,6 +932,7 @@ impl Shell {
     /// [`Self::tidy_games`] when `apply`, else only reads again whether each game's addon changes wait for it to close.
     fn tidy_or_check_games(&mut self, apply: bool, cx: &mut Context<Self>) {
         let root = self.store.root.clone();
+        let downloads = self.download_pending();
         let sides: Vec<TidyPass> = self
             .games
             .sides
@@ -936,7 +943,7 @@ impl Shell {
                     name: s.def.info.name,
                     launch: s.def.launch?,
                     copy: s.copy().map(|c| c.dir.clone()),
-                    apply: apply && s.run.is_none() && !s.starting,
+                    apply: apply && may_apply(s.run.is_some(), s.starting, downloads),
                 })
             })
             .collect();
@@ -1910,5 +1917,13 @@ mod tests {
             Switch::Stay,
             "a game this computer doesn't offer opens in the game on screen"
         );
+    }
+
+    #[test]
+    fn add_on_files_are_rebuilt_once_the_installs_are_done() {
+        assert!(super::may_apply(false, false, 0));
+        assert!(!super::may_apply(false, false, 2));
+        assert!(!super::may_apply(true, false, 0));
+        assert!(!super::may_apply(false, true, 0));
     }
 }
