@@ -1053,6 +1053,28 @@ pub fn tidy_with(
     copy: Option<&Path>,
     place: super::Place,
 ) -> Vec<String> {
+    tidy_holding(root, running, copy, place, false)
+}
+
+/// [`tidy`], leaving the addon files as they are unless the vanilla profile is on, when taking them out is quick.
+pub fn tidy_without_rebuild(root: &Path) -> Vec<String> {
+    tidy_holding(
+        root,
+        &running_or_starting,
+        play_copy(root).as_deref(),
+        super::Place::current(),
+        true,
+    )
+}
+
+/// [`tidy_with`], holding back the rebuild of the addon files when `hold` is set.
+pub fn tidy_holding(
+    root: &Path,
+    running: &dyn Fn() -> Vec<Running>,
+    copy: Option<&Path>,
+    place: super::Place,
+    hold: bool,
+) -> Vec<String> {
     let store = Store::new(root);
     if !running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs()) {
         return Vec::new();
@@ -1085,6 +1107,9 @@ pub fn tidy_with(
             return lines;
         }
     };
+    if hold && !store.vanilla_active() {
+        return lines;
+    }
     let busy = || !running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs());
     match apply_unless(root, copy, &dir, &busy) {
         Ok(Some(done)) => lines.extend(done),

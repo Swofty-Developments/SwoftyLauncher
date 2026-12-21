@@ -132,6 +132,28 @@ struct Fake final : f1m::Platform {
 };
 
 // Every row of the shipped database resolved, at a fake address of its own.
+// FMemory::Malloc and Free at two of the fake game's addresses.
+struct GameHeap {
+    std::map<uintptr_t, std::unique_ptr<uint8_t[]>> blocks;
+    int bad_frees = 0;
+
+    GameHeap(Fake &p, uintptr_t malloc_at, uintptr_t free_at)
+    {
+        p.fns[malloc_at] = [this, &p](uintptr_t n, uintptr_t, uintptr_t) {
+            auto block = std::make_unique<uint8_t[]>(n);
+            auto ptr = reinterpret_cast<uintptr_t>(block.get());
+            p.allow(block.get(), n);
+            blocks[ptr] = std::move(block);
+            return ptr;
+        };
+        p.fns[free_at] = [this](uintptr_t ptr, uintptr_t, uintptr_t) {
+            bad_frees += ptr && !blocks.erase(ptr);
+            return uintptr_t(0);
+        };
+    }
+    bool owns(uintptr_t ptr) const { return blocks.count(ptr) != 0; }
+};
+
 std::map<std::string, f1m::RowResult> all_rows()
 {
     std::map<std::string, f1m::RowResult> rows;
@@ -934,20 +956,44 @@ static void career()
         steps.push_back("rebuild");
         return uintptr_t(0);
     };
-    std::string note;
-    expect(import_career(p, s, h, image.data(), image.size(), &note).ok() && loaded == image &&
+    // The game's allocator, and a LoadImage that keeps the image's data as the database manager's file store does.
+    GameHeap heap(p, 0x700, 0x600);
+    s.malloc = 0x700;
+    s.free = 0x600;
+    uintptr_t stored = 0;
+    auto keeps = [&](uintptr_t, uintptr_t img, uintptr_t) {
+        steps.push_back("load");
+        auto *arr = *reinterpret_cast<ByteArray **>(img);
+        loaded.assign(reinterpret_cast<char *>(arr->data), static_cast<size_t>(arr->num));
+        stored = reinterpret_cast<uintptr_t>(arr->data);
+        *arr = {};
+        return uintptr_t(1);
+    };
+    auto reads = p.fns[0x300];
+    p.fns[0x300] = keeps;
+    expect(import_career(p, s, h, image.data(), image.size()).ok() && loaded == image && heap.owns(stored) &&
+               heap.blocks.size() == 1,
+           "the image data the game keeps is the game's own memory, still allocated, and the array around it is freed");
+    p.fns[0x300] = reads;
+    heap.blocks.clear();
+    steps.clear();
+    expect(import_career(p, s, h, image.data(), image.size()).ok() && loaded == image && heap.blocks.empty() &&
                steps == std::vector<std::string>{"release", "load", "rebuild"} && handler[career::HANDLER_LOADED] == 1,
            "an import runs the game's steps on the image");
     steps.clear();
     accept = false;
-    auto st = import_career(p, s, h, image.data(), image.size(), &note);
+    auto st = import_career(p, s, h, image.data(), image.size());
     expect(st.code == Code::failed && steps == std::vector<std::string>{"release", "load", "failed", "rebuild"} &&
                handler[career::HANDLER_LOADED] == 0,
            "a refused image runs the game's failure step and writes its result, as the game's import does");
-    expect(import_career(p, s, h, "not a db at all!", 16, &note).code == Code::refused, "bytes that are not SQLite are refused");
+    expect(heap.blocks.empty() && heap.bad_frees == 0, "a refused image is freed once");
+    p.fns[0x700] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    steps.clear();
+    expect(import_career(p, s, h, image.data(), image.size()).code == Code::failed && steps.empty() && p.locks == p.unlocks,
+           "without memory for the image the career is left alone and the lock is given back");
+    expect(import_career(p, s, h, "not a db at all!", 16).code == Code::refused, "bytes that are not SQLite are refused");
     p.held_elsewhere = true;
-    expect(import_career(p, s, h, image.data(), image.size(), &note).code == Code::busy,
-           "an import is busy under another's lock");
+    expect(import_career(p, s, h, image.data(), image.size()).code == Code::busy, "an import is busy under another's lock");
     p.held_elsewhere = false;
 
     Live l;
