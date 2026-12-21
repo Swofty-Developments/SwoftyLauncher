@@ -1,0 +1,32 @@
+name: Debug build
+
+on:
+  push:
+    branches: ['shots/**']
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  linux-debug:
+    name: Linux debug build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - name: Build
+        run: cargo build -p swofty-launcher
+
+      - name: Bundle the binary
+        run: tar cf launcher-debug.tar target/debug/swofty-launcher
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: launcher-debug
+          path: launcher-debug.tar
+          if-no-files-found: error
+          retention-days: 3
