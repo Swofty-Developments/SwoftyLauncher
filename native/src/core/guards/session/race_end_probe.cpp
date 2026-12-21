@@ -30,6 +30,15 @@
 // penalty, as the comparison reads them). The first time a sort has run for a quarter of a second since a car finished,
 // it logs every car noted, once for the race. A new race starts after five minutes without either call.
 //
+// The wrap on Sess_Result_ChangeVehicleStatus also guards the result. The callee stores the progress it is given into the
+// car's row (+8, masked) while the car is running, and the sort warns when a progress passes the game's own bound
+// ([[g_Game_Manager+0x1a8]+0xdf0] ^ [+0xdf8], a u32 the sort converts to float; reports put it at the race's lap count:
+// 18.000 passes in an 18-lap race, 19.000 does not). A car that finishes a lap after the field is written as laps + 1,
+// which the sort ranks above the whole lead lap. A finish (status 3 requested, car running, request pending) that carries
+// more than the bound is written with the bound, so the sort falls back on race time. The first 30 clamps of a race are
+// logged, and a call over the bound is logged with its stack even when its caller was seen before.
+// SWOFTY_RACE_END_CLAMP=0 leaves the progress alone.
+//
 // SWOFTY_RACE_END_PROBE=0 turns it off.
 
 namespace {
@@ -50,13 +59,19 @@ std::mutex mx;
 re::Race race;
 re::Callers callers;
 re::Snapshot snapshot;
+re::Budget writer_budget;
+re::Budget clamp_budget;
 std::atomic<uint64_t> due_at{0};
+uintptr_t manager_slot = 0;
+std::atomic<int> clamp_mode{-1};
 
 void new_race_locked(uint64_t now)
 {
     if (!race.begin(now))
         return;
     callers.reset();
+    writer_budget.reset();
+    clamp_budget.reset();
     snapshot.reset();
     due_at.store(0, std::memory_order_relaxed);
 }
@@ -96,12 +111,37 @@ std::string stack_of(void *caller)
 
 void maybe_dump();
 
-void note_change(uint8_t *row, double time, float laps, void *caller)
+float race_bound()
+{
+    if (!manager_slot)
+        return 0.0f;
+    uint64_t manager = 0, settings = 0;
+    uint32_t a = 0, b = 0;
+    if (!guards::read_if_readable(manager_slot, &manager, sizeof manager, nullptr) || !manager ||
+        !guards::read_if_readable(manager + re::OFF_MANAGER_SETTINGS, &settings, sizeof settings, nullptr) || !settings ||
+        !guards::read_if_readable(settings + re::OFF_BOUND, &a, sizeof a, nullptr) ||
+        !guards::read_if_readable(settings + re::OFF_BOUND_MASK, &b, sizeof b, nullptr))
+        return 0.0f;
+    return re::bound_from(a, b);
+}
+
+bool clamp_enabled()
+{
+    int m = clamp_mode.load(std::memory_order_relaxed);
+    if (m < 0) {
+        char v[16] = {};
+        m = guards::env_off("SWOFTY_RACE_END_CLAMP", v) ? 0 : 1;
+        clamp_mode.store(m, std::memory_order_relaxed);
+    }
+    return m == 1;
+}
+
+void note_change(uint8_t *row, double time, float laps, void *caller, bool over)
 {
     {
         std::lock_guard lk(mx);
         new_race_locked(GetTickCount64());
-        if (!callers.note(reinterpret_cast<uintptr_t>(caller)))
+        if (over ? !writer_budget.take() : !callers.note(reinterpret_cast<uintptr_t>(caller)))
             return;
     }
     uint8_t bytes[re::ENTRY_BYTES] = {};
@@ -113,16 +153,39 @@ void note_change(uint8_t *row, double time, float laps, void *caller)
                 (unsigned)bytes[re::OFF_STATUS], time, (double)laps, stack.c_str());
 }
 
+void clamp_finish(uint8_t *row, float &laps, float bound, void *caller)
+{
+    uint8_t bytes[re::ENTRY_BYTES] = {};
+    if (!guards::read_if_readable(reinterpret_cast<uintptr_t>(row), bytes, sizeof bytes, nullptr) || !re::clampable(bytes) ||
+        !clamp_enabled())
+        return;
+    float was = laps;
+    laps = re::clamp_laps(laps, bound, bytes);
+    {
+        std::lock_guard lk(mx);
+        if (!clamp_budget.take())
+            return;
+    }
+    swofty::log("[race-end] vehicle %u finish progress %.3f clamped to the race's %.0f laps (status 3, caller %s)",
+                (unsigned)bytes[re::OFF_ID], (double)was, (double)bound, stack_of(caller).c_str());
+}
+
 void change_status(uint8_t *row, double time, float laps, uint8_t flag, uint32_t extra_a, uint32_t extra_b)
 {
-    note_change(row, time, laps, __builtin_return_address(0));
+    void *caller = __builtin_return_address(0);
+    float bound = race_bound();
+    bool over = re::over_race(laps, bound);
+    note_change(row, time, laps, caller, over);
     if (due_at.load(std::memory_order_relaxed))
         maybe_dump();
+    if (over)
+        clamp_finish(row, laps, bound, caller);
     orig_change(row, time, laps, flag, extra_a, extra_b);
 }
 
 void dump(const re::Snapshot &rows)
 {
+    swofty::log("[race-end] the game's bound on progress is %.3f (0 = not read)", (double)race_bound());
     swofty::log("[race-end] the sort at the flag, %zu car(s) noted (status 3 = finished; finish flag = took the chequered "
                 "flag; total = race time plus penalty when the sort counts it):",
                 rows.size());
@@ -189,6 +252,14 @@ uint64_t compare(const uint8_t *mode, const uint8_t *a, const uint8_t *b)
     return result;
 }
 
+void armed()
+{
+    manager_slot = swofty::api->resolve("g_Game_Manager");
+    swofty::log("[race-end] progress clamp %s", manager_slot
+                                                    ? "ready: a finish over the game's lap bound is written with the bound"
+                                                    : "off: g_Game_Manager does not resolve");
+}
+
 guards::SiteGuard guard{guards::CoreSetId::race_end_probe,
                         {
                             .set = MIXIN,
@@ -198,7 +269,9 @@ guards::SiteGuard guard{guards::CoreSetId::race_end_probe,
                             .mixins = {{CHANGE_STATUS, SWOFTY_MIXIN_WRAP, 100, (void *)&change_status, (void **)&orig_change},
                                        {COMPARE, SWOFTY_MIXIN_WRAP, 100, (void *)&compare, (void **)&orig_compare}},
                             .armed = "a car's finish is logged with its callers, and the sort at the flag with each car's "
-                                     "status, progress, race time and penalty",
+                                     "status, progress, race time and penalty; a finish that carries more progress than the "
+                                     "race has laps is written with the race's laps",
+                            .on_armed = &armed,
                         }};
 
 }
