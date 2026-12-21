@@ -606,6 +606,14 @@ static void time_scale()
     auto layers = parse_layers("[1, 2, 255]", &why);
     expect(layers && layers->size() == 3, "layers parse");
     expect(!parse_layers("[256]", &why) && !parse_layers("[1.5]", &why) && !parse_layers("{}", &why), "a layer is 0..255");
+    auto named = parse_layers("[\"pit_options\", \"strategy\", \"notifications\", \"car_modals\", 9]", &why);
+    expect(named && *named == std::vector<uint8_t>({8, 7, 19, 3, 17, 18, 9}),
+           "the documented names map to the game's pause layers");
+    expect(!parse_layers("[\"pit_optionz\"]", &why) && why.find("pit_optionz") != std::string::npos,
+           "an unknown name is refused by name");
+    f.set(*named);
+    expect(!f.push(8, true, 0.0f) && !f.push(19, true, 0.0f) && !f.push(18, true, 0.0f) && f.push(2, true, 0.0f),
+           "named layers skip their pause and leave the user's own pause");
 }
 
 static void race()
@@ -773,6 +781,11 @@ static void race()
     l.puppet(false);
     expect(l.no_pause_layers("[2]").ok() && !l.on_time_scale_push(2, true, 0.0f) && !l.on_time_scale_pop(2),
            "no_pause_layers filters the shared time-scale setter");
+    expect(l.no_pause_layers("[\"pit_options\",\"strategy\",\"notifications\",\"car_modals\"]").ok() &&
+               !l.on_time_scale_push(8, true, 0.0f) && !l.on_time_scale_push(3, true, 0.0f) &&
+               l.on_time_scale_push(2, true, 0.0f),
+           "no_pause_layers takes the documented names");
+    expect(l.no_pause_layers("[\"menus\"]").code == Code::refused, "an unknown layer name refuses the call");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
 }
 
