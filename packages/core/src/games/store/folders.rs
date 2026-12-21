@@ -144,8 +144,19 @@ fn settle(parent: &Path, name: &str, files: &[String]) -> Option<String> {
             note = Some(format!("put {} back after an interrupted update", dest.display()));
         }
     }
-    for dir in set_asides(parent, files, name, REPLACED).chain(set_asides(parent, files, name, LEGACY)) {
+    for dir in set_asides(parent, files, name, REPLACED) {
         discard(&dir, parent, name).ok();
+    }
+    for dir in set_asides(parent, files, name, LEGACY) {
+        if dest.exists() {
+            discard(&dir, parent, name).ok();
+        } else {
+            note = Some(format!(
+                "kept {}: {name} is not installed, and it can't be told whether it was uninstalled or its update \
+                 was interrupted; rename it to {name} to get it back",
+                dir.display()
+            ));
+        }
     }
     note
 }
@@ -252,7 +263,10 @@ pub fn remove(dir: &Path) -> Result<()> {
     let name = file_name(dir);
     let held = swap_lock_for(&locks(parent).join(&name), &name)?;
     for file in entries(parent) {
-        if set_aside_from(&file, REPLACED) == Some(name.as_str()) {
+        if [REPLACED, LEGACY]
+            .iter()
+            .any(|prefix| set_aside_from(&file, prefix) == Some(name.as_str()))
+        {
             discard(&parent.join(file), parent, &name).map_err(|e| in_use("remove", dir, &e))?;
         }
     }
@@ -317,11 +331,17 @@ mod tests {
         folder(&parent.join(".staging-a.season"), "new.txt");
         installed(&parent.join(".old-a.gone-7-1"), "old.txt");
         assert!(sweep(&parent).is_empty());
-        assert_eq!(recover(&parent).len(), 1);
+        assert_eq!(recover(&parent).len(), 2);
         assert!(parent.join("a.season/old.txt").is_file());
         assert!(!parent.join("a.gone").exists());
+        assert!(parent.join(".old-a.gone-7-1/old.txt").is_file());
         assert_eq!(sweep(&parent).len(), 1);
-        assert_eq!(entries(&parent), ["a.season"]);
+        let mut left = entries(&parent);
+        left.sort();
+        assert_eq!(left, [".old-a.gone-7-1", "a.season"]);
+        installed(&parent.join("a.gone"), "again.txt");
+        assert!(recover(&parent).is_empty());
+        assert!(!parent.join(".old-a.gone-7-1").exists());
         done(&parent);
     }
 
@@ -374,6 +394,7 @@ mod tests {
         let dest = parent.join("a.gone");
         installed(&dest, "new.txt");
         installed(&parent.join(".prev-a.gone-7-0"), "old.txt");
+        installed(&parent.join(".old-a.gone-7-1"), "older.txt");
         remove(&dest).unwrap();
         assert!(recover(&parent).is_empty());
         assert!(entries(&parent).is_empty());

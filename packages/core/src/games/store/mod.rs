@@ -564,7 +564,15 @@ impl<M: Shelved> Store<M> {
         let dest = addons.join(m.id());
         let staged = format!("{}{}", folders::STAGING, m.id());
         let staging = addons.join(&staged);
-        let _staging = folders::lock(&addons, &staged);
+        let _staging = match folders::lock(&addons, &staged) {
+            Some(None) => {
+                return Err(Error::Other(format!(
+                    "Couldn't install {}: another Swofty Launcher is installing it right now",
+                    m.id()
+                )));
+            }
+            held => held,
+        };
         std::fs::remove_dir_all(&staging).ok();
         copy_dir(src, &staging).inspect_err(|_| {
             std::fs::remove_dir_all(&staging).ok();
