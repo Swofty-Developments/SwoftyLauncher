@@ -190,6 +190,50 @@ int main()
         p = plan(in, g);
         CHECK(p.moves.size() == 2 && p.releases.size() == 2);
     }
+    {
+        std::vector<Row> g = {race(1, 476, -1), race(2, 476, -1), free_agent(9)};
+        Input in = input();
+        in.teams = {team(1, 9, 1)};
+        Plan p = plan(in, g);
+        CHECK(p.releases.size() == 1 && p.releases[0] == 2);
+
+        in.teams = {team(1, 2, 9)};
+        p = plan(in, g);
+        CHECK(p.releases.size() == 1 && p.releases[0] == 1);
+
+        g = {race(1, 476, 1), race(2, 476, -1), free_agent(9)};
+        in.teams = {team(1, 1, 9)};
+        p = plan(in, g);
+        CHECK(p.releases.size() == 1 && p.releases[0] == 2);
+    }
+    {
+        std::vector<Row> g = {race(1, 476, 1), race(2, 476, -1), free_agent(9)};
+        Trim t = trim(g, {{2, 476, 0}}, {});
+        CHECK(t.releases == std::vector<int>{1} && t.renumber.empty());
+        CHECK(seat_source(g, 2, 476, 0, -1, {{2, 476, 0}}, t.releases, {}) == 1);
+
+        g = {race(1, 476, 0), race(2, 476, 0), free_agent(9)};
+        t = trim(g, {{2, 476, 0}}, {0});
+        CHECK(t.releases.empty() && t.renumber.size() == 1 && t.renumber[0].row == 1 && t.renumber[0].seat == 1);
+
+        g = {race(1, 476, 1), race(2, 476, -1), free_agent(9)};
+        t = trim(g, {{0, 476, 0}, {2, 476, 1}}, {});
+        CHECK(t.releases == std::vector<int>{1});
+        std::vector<Placed> moving = {{0, 476, 0}, {2, 476, 1}};
+        CHECK(seat_source(g, 0, 476, 0, -1, moving, t.releases, {}) == 0);
+        CHECK(seat_source(g, 2, 476, 1, -1, moving, t.releases, {}) == 1);
+
+        g = {race(1, 476, -1), race(2, 476, -1), free_agent(9)};
+        g[0].contracted = true;
+        CHECK(trim(g, {{2, 476, 0}}, {}).releases == std::vector<int>{1});
+        g[0].contracted = false;
+        g[1].contracted = true;
+        CHECK(trim(g, {{2, 476, 0}}, {}).releases == std::vector<int>{0});
+
+        g[0].human = true;
+        g[1] = {0x00070001, 476, -1, true, false};
+        CHECK(trim(g, {{2, 476, 0}}, {}).releases.empty());
+    }
     if (failures) {
         std::printf("lineup_plan_test: %d failure(s)\n", failures);
         return 1;

@@ -95,6 +95,34 @@ static void test_seats_without_a_position()
     CHECK(seat::plan(g, 30, 477, 1).refusal == "the player's seat is never given away");
 }
 
+static void test_drivers_without_a_number()
+{
+    using seat::Holder;
+    std::vector<plan::Row> g = {race(1, 100, 1), race(2, 100, -1), race(3, 101, 0), race(4, 101, 1), free_agent(9)};
+
+    seat::Plan p = seat::plan(g, 1, 100, 0);
+    CHECK(p.refusal.empty() && p.what == Holder::swapped && p.holder == 2 && p.from_team == 100 && p.from_seat == 1);
+
+    p = seat::plan(g, 2, 101, 0);
+    CHECK(p.refusal.empty() && p.what == Holder::swapped && p.holder == 3 && p.from_team == 100 && p.from_seat == 0);
+
+    p = seat::plan(g, 2, 100, 0);
+    CHECK(p.refusal.empty() && !p.unchanged && p.what == Holder::none && p.holder == -1);
+
+    g = {race(1, 100, 0), race(2, 100, 0), free_agent(8)};
+    CHECK(!seat::plan(g, 8, 100, 1).refusal.empty());
+
+    g = {race(1, 100, -1), race(2, 100, -1), free_agent(9)};
+    g[0].contracted = true;
+    CHECK(seat::plan(g, 9, 100, 0).holder == 2 && seat::plan(g, 9, 100, 1).holder == 2);
+    g[0].contracted = false;
+    g[1].contracted = true;
+    CHECK(seat::plan(g, 9, 100, 0).holder == 1 && seat::plan(g, 9, 100, 1).holder == 1);
+
+    g = {race(1, 100, -1), free_agent(9)};
+    CHECK(seat::plan(g, 9, 100, 0).holder == -1 && plan::seat_of(g, 0) == 0);
+}
+
 static void test_numbers()
 {
     using numbers::Error;
@@ -204,6 +232,7 @@ int main()
     test_driver_rows();
     test_seats();
     test_seats_without_a_position();
+    test_drivers_without_a_number();
     test_numbers();
     test_driver_ids();
     test_fuel_sets();
