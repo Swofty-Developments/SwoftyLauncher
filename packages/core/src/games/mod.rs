@@ -230,6 +230,12 @@ pub trait Launch: Sync {
         None
     }
 
+    /// A warning about a mod in the copy in `game_dir` that can clash with the addons on in `root`, which the page
+    /// shows and Play logs; none when there is none. Unlike [`Launch::mod_conflict`] nothing is moved aside.
+    fn mod_warning(&self, _root: &Path, _game_dir: &Path) -> Option<String> {
+        None
+    }
+
     /// Moves that mod into the launcher's backups, where it can be put back; says where it went.
     fn move_mod_aside(&self, _root: &Path, _game_dir: &Path) -> crate::Result<String> {
         Err(crate::Error::Other("this game has no mod to move".into()))

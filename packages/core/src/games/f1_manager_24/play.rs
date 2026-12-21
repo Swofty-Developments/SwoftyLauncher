@@ -661,6 +661,9 @@ pub fn start_with(
     if let Some(line) = &conflict {
         note(ClientNote::Log(format!("warning: {line}")));
     }
+    if let Some(line) = super::conflicts::wheels_line(root, game_dir) {
+        note(ClientNote::Log(format!("warning: {line}")));
+    }
     if armed(root, game_dir)
         && let Some(line) = native::smart_app_control_line()
     {

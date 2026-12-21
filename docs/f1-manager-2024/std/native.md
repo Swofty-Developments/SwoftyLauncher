@@ -67,6 +67,7 @@ native: Heroic's settings for F1 Manager 2024 already have WINEDLLOVERRIDES with
 ```
 - **Another mod's `version.dll`.** The launcher never replaces it: `warning: native capabilities are off: … in the game's exe folder belongs to another mod, and the launcher never replaces another mod's files`.
 - **The community multiplayer mod.** While it is installed, every capability is unavailable.
+- **UE4SS mods.** UE4SS's Lua mods can change the same cars `career.looks` sets up. When a dll loads UE4SS (`dwmapi.dll` or `xinput1_3.dll` beside the exe) with mods of your own on, and an addon on makes its season's wheels (a `car.wheels` record, the SWOFTY seasons 2008 to 2021), the F1 Manager 2024 page and Play warn, naming the mods known to change tyres first: `UE4SS mods are on (2021tyres, 2021Q2). Mods that change cars or tyres can hide the wheels of the SWOFTY season cars. If the cars have no wheels, turn those mods off: set them to 0 in …\ue4ss\Mods\mods.txt`. UE4SS's own mods, such as BPModLoaderMod and ConsoleEnablerMod, don't count. Nothing is moved.
 
 Swofty Std native writes `native.log` in the launcher's session folder for a start from Play, and in `Saved/Swofty/` otherwise. [Send Logs](/f1-manager-2024/guide/playing#send-logs) takes them.
 

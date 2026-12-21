@@ -101,6 +101,7 @@ impl Shell {
             .chain(armed)
             .chain(self.side_core_problems(CORE_ID))
             .chain(self.side_mod_conflict(cx))
+            .chain(self.side_mod_warning())
             .chain(self.side_unloadable_career(cx))
             .chain(self.side_career_warnings(cx))
             .map(|e| div().px(px(GUTTER)).pb(px(12.)).child(e).into_any_element())
@@ -151,6 +152,19 @@ impl Shell {
                         .label(tr("Move it aside"))
                         .on_click(cx.listener(|this, _, window, cx| this.move_mod_aside(window, cx))),
                 )
+                .into_any_element(),
+        ]
+    }
+
+    /// The notice for a mod in the copy that can clash with the addons on, such as UE4SS mods next to a season that
+    /// makes its own wheels. Nothing to move: the player turns the mods off.
+    fn side_mod_warning(&self) -> Vec<AnyElement> {
+        let Some(text) = self.games.side().and_then(|s| s.mod_warning.clone()) else {
+            return Vec::new();
+        };
+        vec![
+            Callout::warning(text)
+                .icon(IconName::TriangleAlert)
                 .into_any_element(),
         ]
     }

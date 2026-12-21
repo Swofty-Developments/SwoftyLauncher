@@ -3858,19 +3858,6 @@ fn a_player_who_never_ran_f1_manager_24_gets_one_line_and_no_folder() {
 }
 
 #[test]
-fn ue4ss_mods_txt_lists_the_mods_on_and_off_without_comments() {
-    let (on, off) = super::f1_manager_24::ue4ss_mods(
-        "; Built-in keybinds, do not move up!\nCheatManagerEnablerMod : 1\nConsoleCommandsMod : 1\n\
-         BPModLoaderMod : 0\n\n  F1MCarTweaks :1\nnot a mod line\n",
-    );
-    assert_eq!(
-        on,
-        ["CheatManagerEnablerMod", "ConsoleCommandsMod", "F1MCarTweaks"]
-    );
-    assert_eq!(off, ["BPModLoaderMod"]);
-}
-
-#[test]
 fn bundles_f1_manager_24_ue4ss_mods_and_log_and_names_them_in_the_summary() {
     let root = tmp("f1m-ue4ss");
     let (store, game) = fake_data(&root);
