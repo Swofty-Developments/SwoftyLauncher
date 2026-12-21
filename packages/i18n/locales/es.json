@@ -1666,5 +1666,10 @@
   "Move this career aside": "Apartar esta carrera",
   "Career moved aside": "Carrera apartada",
   "{career} is out of the game's saves now. Its copy is in the launcher's backups, and Put it back returns it.": "{career} ya no está entre las partidas del juego. Su copia está en las copias de seguridad del launcher, y «Devolver» la recupera.",
-  "Couldn't move the career": "No se pudo apartar la carrera"
+  "Couldn't move the career": "No se pudo apartar la carrera",
+  "{count} season has careers but is turned off": ["{count} temporada tiene carreras, pero está desactivada", "{count} temporadas tienen carreras, pero están desactivadas"],
+  "{count} season has careers but is off or not installed": ["{count} temporada tiene carreras, pero está desactivada o no está instalada", "{count} temporadas tienen carreras, pero están desactivadas o no están instaladas"],
+  "Your careers from {count} season need another profile.": ["Tus carreras de {count} temporada necesitan otro perfil.", "Tus carreras de {count} temporadas necesitan otro perfil."],
+  "Show list": "Mostrar lista",
+  "Hide list": "Ocultar lista"
 }

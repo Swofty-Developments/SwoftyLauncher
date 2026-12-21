@@ -1666,5 +1666,10 @@
   "Move this career aside": "移开此生涯",
   "Career moved aside": "生涯已移开",
   "{career} is out of the game's saves now. Its copy is in the launcher's backups, and Put it back returns it.": "{career} 已不在游戏存档中。副本保存在启动器备份里，点击“放回”即可恢复。",
-  "Couldn't move the career": "无法移开生涯"
+  "Couldn't move the career": "无法移开生涯",
+  "{count} season has careers but is turned off": ["有 {count} 个赛季存有生涯，但插件已关闭"],
+  "{count} season has careers but is off or not installed": ["有 {count} 个赛季存有生涯，但插件已关闭或未安装"],
+  "Your careers from {count} season need another profile.": ["你在 {count} 个赛季的生涯需要使用其他配置。"],
+  "Show list": "显示列表",
+  "Hide list": "隐藏列表"
 }

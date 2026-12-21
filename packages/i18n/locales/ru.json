@@ -1666,5 +1666,10 @@
   "Move this career aside": "Убрать эту карьеру",
   "Career moved aside": "Карьера убрана",
   "{career} is out of the game's saves now. Its copy is in the launcher's backups, and Put it back returns it.": "Карьеры {career} больше нет среди сохранений игры. Её копия лежит в резервных копиях лаунчера, и кнопка «Вернуть» возвращает её.",
-  "Couldn't move the career": "Не удалось убрать карьеру"
+  "Couldn't move the career": "Не удалось убрать карьеру",
+  "{count} season has careers but is turned off": ["{count} сезон с карьерами выключен", "{count} сезона с карьерами выключены", "{count} сезонов с карьерами выключены"],
+  "{count} season has careers but is off or not installed": ["{count} сезон с карьерами выключен или не установлен", "{count} сезона с карьерами выключены или не установлены", "{count} сезонов с карьерами выключены или не установлены"],
+  "Your careers from {count} season need another profile.": ["Вашим карьерам из {count} сезона нужен другой профиль.", "Вашим карьерам из {count} сезонов нужен другой профиль.", "Вашим карьерам из {count} сезонов нужен другой профиль."],
+  "Show list": "Показать список",
+  "Hide list": "Скрыть список"
 }
