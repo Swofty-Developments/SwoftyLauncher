@@ -88,7 +88,8 @@ constexpr runtime::build_proof::Proof PAUSE_LIST_LAYOUT{
     runtime::build_proof::bit(runtime::build_proof::Build::steam_1_0_145)};
 constexpr runtime::build_proof::Gate PAUSE_LIST_GATE{"pause addon settings", &PAUSE_LIST_LAYOUT};
 constexpr char PAUSE_ROW[] = "swofty_session_settings";
-constexpr char PAUSE_TEMPLATE[] = "swofty_pause_options_button";
+constexpr char PAUSE_TEMPLATE[] = "pause_options_button";
+constexpr char PAUSE_LABEL[] = "lng_swofty_pause_addon_settings";
 using Child_t = void **(void *registry, void *parent, const uint32_t *hash);
 static Child_t *pause_child = nullptr;
 static safetyhook::MidHook pause_hook;
@@ -409,20 +410,34 @@ void VmHost::append_pause_option(uintptr_t vm) const
     void *reg = *g_Vm_Registry;
     if (!reg)
         return;
+    uintptr_t list_begin_before = 0, list_end_before = 0;
+    swofty::mem::read(list + 0x40, list_begin_before);
+    swofty::mem::read(list + 0x48, list_end_before);
     const uint32_t row_hash = djb2(PAUSE_ROW);
     void **handle = pause_child(reg, reinterpret_cast<void *>(list + 8), &row_hash);
     uintptr_t row = 0;
-    if (!swofty::mem::read(handle, row) || !row)
+    if (handle == reinterpret_cast<void **>(swofty::api->resolve("k_Vm_EmptyNodeHandle")) || !swofty::mem::read(handle, row) ||
+        !row) {
+        swofty::log("[ui] pause options: child creation returned no row");
         return;
+    }
     void *parent = reinterpret_cast<void *>(row + 8);
     const uint32_t children_hash = djb2("children");
     Vm_GetOrCreate_ListChild(reg, parent, &children_hash);
     const int32_t index = int32_t((end - begin) / 16);
     write(reg, parent, "context_path", 0, PAUSE_ROW);
-    write(reg, parent, "index", 2, &index);
-    write(reg, parent, "label", 0, "Addon Settings");
     write(reg, parent, "type", 0, PAUSE_TEMPLATE);
-    swofty::log("[ui] pause options: appended Addon Settings after %d stock items", index);
+    write(reg, parent, "index", 2, &index);
+    write(reg, parent, "label", 0, PAUSE_LABEL);
+    uintptr_t list_begin_after = 0, list_end_after = 0;
+    swofty::mem::read(list + 0x40, list_begin_after);
+    swofty::mem::read(list + 0x48, list_end_after);
+    const std::string path = "view_model_data.pause.options." + std::string(PAUSE_ROW);
+    swofty::log("[ui] pause options: appended Addon Settings after %d stock items; VM list slots %llu -> %llu, registered row "
+                "%s, index %s, type %s",
+                index, (unsigned long long)((list_end_before - list_begin_before) / 8),
+                (unsigned long long)((list_end_after - list_begin_after) / 8), node_token(path) == row ? "matches" : "absent",
+                node_token(path + ".index") ? "present" : "absent", node_token(path + ".type") ? "present" : "absent");
 }
 
 void VmHost::setup_pause_options(const std::wstring &swofty_dir)
@@ -430,7 +445,8 @@ void VmHost::setup_pause_options(const std::wstring &swofty_dir)
     // This page is emitted only for enabled addons with an eligible session option.
     if (GetFileAttributesW((swofty_dir + L"ui\\swofty_session_settings.ui").c_str()) == INVALID_FILE_ATTRIBUTES)
         return;
-    if (!is_ready || !a_setint || !Vm_GetOrCreate_ListChild.address() || !runtime::holds(PAUSE_LIST_GATE))
+    if (!is_ready || !a_setint || !Vm_GetOrCreate_ListChild.address() || !Ne_Make_StrFromCStr.address() ||
+        !runtime::holds(PAUSE_LIST_GATE))
         return;
     pause_child = reinterpret_cast<Child_t *>(runtime::find(S_PAUSE_CHILD, "pause options", "ui"));
     uintptr_t site = runtime::find(S_PAUSE_ROWS, "pause options", "ui");

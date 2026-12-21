@@ -232,14 +232,10 @@ pub fn build(
     if !session.is_empty() {
         for rel in PAUSE_ERPS {
             let (src, dst) = erp(rel);
-            archives::write_archive(
+            archives::write_erp(
                 &src,
                 &dst,
-                vec![
-                    (patch::PAUSE_UI, 0, Box::new(patch::pause_menu)),
-                    (patch::PAUSE_UI, 1, Box::new(patch::pause_templates)),
-                ],
-                Vec::new(),
+                vec![(patch::PAUSE_UI, Box::new(patch::pause_menu))],
                 archives,
             )?;
             build.erps.insert(ui_file(rel), dst);
@@ -308,6 +304,11 @@ pub fn build(
         build
             .strings
             .push((patch::FRIENDS_TAB_LABEL.into(), patch::FRIENDS_TAB_TEXT.into()));
+    }
+    if !session.is_empty() {
+        build
+            .strings
+            .push((patch::PAUSE_LABEL.into(), "Addon Settings".into()));
     }
     register(out, &mut build, &eras, hubs, &built)?;
     Ok(build)
