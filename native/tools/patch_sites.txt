@@ -42,6 +42,7 @@ helper core/assets/overlay.cpp \bhook\(h_
 helper core/events/events.cpp = mid\(S_
 helper core/frontend/ui.cpp ^\s*mid\(m_
 helper core/guards/career/activity_resume_guard.cpp \barm\(h_
+helper core/guards/session/race_strategy_plan_guard.cpp \barm\(h_
 helper core/guards/tracks/gp_weekend_track_guard.cpp \barm\(S_
 helper core/guards/career/sequencer_records_guard.cpp \barm\("
 helper core/guards/career/teamhq_track_guard.cpp \barm\(h_
@@ -168,6 +169,9 @@ core/guards/session/compound_notice_guard.cpp: const swofty_core::guards::MidHoo
 core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KEY_TEST
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
 core/guards/career/activity_resume_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, skip); => via
+core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
+core/guards/session/race_strategy_plan_guard.cpp: if (arm(h_plan, plan, S_PLAN.what, plan_loaded) && arm(h_age, age_at, S_AGE.what, age_store) && => mid sig S_PLAN S_AGE S_WEAR
+core/guards/session/race_strategy_plan_guard.cpp: arm(h_wear, wear_at, S_WEAR.what, wear_store)) { => via
 core/guards/career/activity_resume_guard.cpp: if (arm(h_first, S_FIRST, first) && arm(h_second, S_SECOND, second)) => mid sig S_FIRST S_SECOND
 core/guards/career/calendar_track_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_CALENDAR_FILLED
 core/guards/career/myteam_partrates_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_record, at, S_RECORD_LOAD.what, record_load); => mid sig S_RECORD_LOAD

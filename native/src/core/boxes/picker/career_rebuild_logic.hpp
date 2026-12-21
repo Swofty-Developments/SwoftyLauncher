@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace era_picker::career_rebuild {
@@ -24,6 +25,34 @@ inline Step step(const Facts &f)
 }
 
 inline bool runs(Step s) { return s == Step::apply; }
+
+struct Season {
+    std::string career, data_group;
+    int year = 0;
+    uintptr_t mode = 0;
+    bool safety_car = false;
+    bool operator==(const Season &) const = default;
+};
+
+class Lookups {
+public:
+    template <class Find> const std::string &key(const Season &s, Find &&find)
+    {
+        if (!held_ || !(season_ == s)) {
+            key_ = find();
+            season_ = s;
+            held_ = true;
+        }
+        return key_;
+    }
+
+    void forget() { held_ = false; }
+
+private:
+    Season season_;
+    std::string key_;
+    bool held_ = false;
+};
 
 inline std::string line(Step s, const std::string &what)
 {
