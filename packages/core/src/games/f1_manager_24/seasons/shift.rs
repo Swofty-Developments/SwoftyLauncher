@@ -1714,6 +1714,7 @@ pub fn repair_feeder_duplicates(conn: &Connection) -> Result<usize> {
 
 const FEEDER_SEASON_REPAIR: &str = include_str!("feeder_season_repair.sql");
 const FEEDER_SEASON_TRIGGER: &str = include_str!("feeder_season_trigger.sql");
+const FEEDER_SEASON_RANK: &str = include_str!("feeder_season_rank.sql");
 
 pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
     repair_feeder_season_noted(conn, &mut Vec::new())
@@ -1726,6 +1727,7 @@ pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) ->
         "Races_DriverStandings",
         "Races_FeatureRaceResults",
         "Races_SprintResults",
+        "Races_QualifyingResults",
         "Staff_Contracts",
         "Staff_DriverData",
         "Teams",
@@ -1765,8 +1767,7 @@ pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) ->
     conn.execute_batch(FEEDER_SEASON_REPAIR).map_err(sql)?;
     let added = (conn.total_changes() - before) as usize;
     if added > 0 {
-        let season = one(conn, "SELECT CurrentSeason FROM main.Player_State")?;
-        rank_feeder(conn, season)?;
+        conn.execute_batch(FEEDER_SEASON_RANK).map_err(sql)?;
     }
     Ok(added)
 }

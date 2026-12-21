@@ -3923,9 +3923,12 @@ fn feeder_season_db() -> Connection {
          CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER NOT NULL, Points INTEGER NOT NULL, Position INTEGER NOT NULL, LastPointsChange INTEGER DEFAULT 0, LastPositionChange INTEGER DEFAULT 0, RaceFormula INTEGER DEFAULT (1) NOT NULL, PRIMARY KEY (SeasonID, DriverID, RaceFormula));
          INSERT INTO Races_DriverStandings VALUES
            (2026, 10, 100, 1, 0, 0, 2), (2026, 12, 50, 2, 0, 0, 2), (2026, 20, 30, 1, 0, 0, 3), (2027, 5, 25, 1, 0, 0, 1);
-         CREATE TABLE Races_FeatureRaceResults (SeasonID INTEGER, RaceID INTEGER, DriverID INTEGER, RaceFormula INTEGER, ChampionshipPoints REAL);
+         CREATE TABLE Races_FeatureRaceResults (SeasonID INTEGER, RaceID INTEGER, FinishingPos INTEGER, DriverID INTEGER, RaceFormula INTEGER, ChampionshipPoints REAL);
          INSERT INTO Races_FeatureRaceResults VALUES
-           (2027, 148, 10, 2, 25), (2027, 148, 11, 2, 18), (2027, 148, 13, 2, 15), (2027, 148, 20, 3, 10), (2026, 140, 12, 2, 99);
+           (2027, 148, 1, 10, 2, 25), (2027, 148, 2, 11, 2, 18), (2027, 148, 3, 13, 2, 15), (2027, 148, 1, 20, 3, 10), (2026, 140, 1, 12, 2, 99);
+         CREATE TABLE Races_QualifyingResults (SeasonID INTEGER, RaceID INTEGER, DriverID INTEGER, RaceFormula INTEGER, ChampionshipPoints INTEGER);
+         INSERT INTO Races_QualifyingResults VALUES
+           (2027, 148, 11, 2, 2), (2027, 148, 22, 3, 2), (2027, 148, 10, 2, 0), (2027, 148, 5, 1, 1), (2026, 140, 12, 2, 2);
          CREATE TABLE Races_SprintResults (SeasonID INTEGER, RaceID INTEGER, DriverID INTEGER, RaceFormula INTEGER, ChampionshipPoints REAL);
          INSERT INTO Races_SprintResults VALUES (2027, 148, 12, 2, 10), (2027, 148, 21, 3, 7), (2027, 148, 5, 1, 8);",
     )
@@ -3950,8 +3953,8 @@ fn a_season_the_rollover_left_without_feeder_standings_gets_them_from_its_result
     assert_eq!(
         feeder_season_state(&c),
         "2026:2:10:100:1 2026:2:12:50:2 2026:3:20:30:1 2027:1:5:25:1 \
-         2027:2:10:25:1 2027:2:11:18:2 2027:2:13:15:3 2027:2:12:10:4 \
-         2027:3:20:10:1 2027:3:21:7:2 2027:3:22:0:3"
+         2027:2:10:25:1 2027:2:11:20:2 2027:2:13:15:3 2027:2:12:10:4 \
+         2027:3:20:10:1 2027:3:21:7:2 2027:3:22:2:3"
     );
     let state = feeder_season_state(&c);
     assert_eq!(super::shift::repair_feeder_season(&c).unwrap(), 0);
@@ -4025,13 +4028,55 @@ fn a_first_season_2026_career_gets_the_feeder_season_trigger_and_its_rollover_th
     assert_eq!(
         feeder_season_state(&c),
         "2026:2:10:100:1 2026:2:12:50:2 2026:3:20:30:1 \
-         2027:2:10:25:1 2027:2:11:18:2 2027:2:13:15:3 2027:2:12:10:4 \
-         2027:3:20:10:1 2027:3:21:7:2 2027:3:22:0:3"
+         2027:2:10:25:1 2027:2:11:20:2 2027:2:13:15:3 2027:2:12:10:4 \
+         2027:3:20:10:1 2027:3:21:7:2 2027:3:22:2:3"
     );
     let filled = feeder_season_state(&c);
     c.execute_batch("UPDATE Player_State SET Day = Day + 1").unwrap();
     assert_eq!(feeder_season_state(&c), filled);
     assert_eq!(super::shift::repair_feeder_season(&c).unwrap(), 0);
+}
+
+#[test]
+fn level_feeder_drivers_are_ranked_on_feature_race_count_back_in_the_repair_and_the_trigger() {
+    let level = || {
+        let c = feeder_season_db();
+        c.execute_batch(
+            "DELETE FROM Staff_Contracts WHERE StaffID <> 5;
+             DELETE FROM Races_FeatureRaceResults;
+             DELETE FROM Races_SprintResults;
+             DELETE FROM Races_QualifyingResults;
+             INSERT INTO Races_FeatureRaceResults VALUES
+               (2027, 148, 3, 10, 2, 15), (2027, 151, 3, 10, 2, 15),
+               (2027, 148, 2, 11, 2, 18), (2027, 151, 5, 11, 2, 10),
+               (2027, 148, 1, 12, 2, 25), (2027, 151, 11, 12, 2, 0),
+               (2027, 148, 4, 13, 2, 12), (2027, 151, 4, 13, 2, 12);
+             INSERT INTO Races_SprintResults VALUES
+               (2027, 148, 10, 2, 0), (2027, 148, 11, 2, 2), (2027, 148, 13, 2, 6);",
+        )
+        .unwrap();
+        c
+    };
+    let ranked = |c: &Connection| {
+        c.prepare("SELECT DriverID FROM Races_DriverStandings WHERE SeasonID = 2027 AND RaceFormula = 2 ORDER BY Position")
+            .unwrap()
+            .query_map([], |r| r.get::<_, i64>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+    };
+    let repaired = level();
+    super::shift::repair_feeder_season(&repaired).unwrap();
+    let triggered = level();
+    triggered
+        .execute_batch("UPDATE Player_State SET CurrentSeason = 2026")
+        .unwrap();
+    super::shift::repair_feeder_season(&triggered).unwrap();
+    triggered
+        .execute_batch("UPDATE Player_State SET CurrentSeason = 2027, Day = Day + 1")
+        .unwrap();
+    assert_eq!(ranked(&repaired), [11, 10, 13, 12]);
+    assert_eq!(ranked(&triggered), ranked(&repaired));
 }
 
 #[test]

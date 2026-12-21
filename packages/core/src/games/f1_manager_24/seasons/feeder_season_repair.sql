@@ -8,6 +8,9 @@ JOIN (
   SELECT SeasonID, DriverID, RaceFormula, IFNULL(ChampionshipPoints, 0)
   FROM main.Races_SprintResults WHERE RaceFormula IN (2, 3)
   UNION ALL
+  SELECT SeasonID, DriverID, RaceFormula, IFNULL(ChampionshipPoints, 0)
+  FROM main.Races_QualifyingResults WHERE RaceFormula IN (2, 3)
+  UNION ALL
   SELECT p.CurrentSeason, c.StaffID, t.Formula, 0
   FROM main.Staff_Contracts c
   JOIN main.Teams t ON t.TeamID = c.TeamID

@@ -12,6 +12,8 @@ BEGIN
    UNION ALL
    SELECT DriverID, RaceFormula, IFNULL(ChampionshipPoints,0) FROM Races_SprintResults WHERE SeasonID=NEW.CurrentSeason AND RaceFormula IN (2,3)
    UNION ALL
+   SELECT DriverID, RaceFormula, IFNULL(ChampionshipPoints,0) FROM Races_QualifyingResults WHERE SeasonID=NEW.CurrentSeason AND RaceFormula IN (2,3)
+   UNION ALL
    SELECT c.StaffID, t.Formula, 0 FROM Staff_Contracts c JOIN Teams t ON t.TeamID=c.TeamID
    WHERE c.ContractType=0 AND t.Formula IN (2,3) AND c.StaffID IN (SELECT StaffID FROM Staff_DriverData)
  ) x
@@ -21,6 +23,11 @@ BEGIN
  UPDATE Races_DriverStandings
  SET Position=(SELECT COUNT(*)+1 FROM Races_DriverStandings b
                WHERE b.SeasonID=Races_DriverStandings.SeasonID AND b.RaceFormula=Races_DriverStandings.RaceFormula
-                 AND (b.Points>Races_DriverStandings.Points OR (b.Points=Races_DriverStandings.Points AND b.DriverID<Races_DriverStandings.DriverID)))
+                 AND (b.Points > Races_DriverStandings.Points OR (b.Points = Races_DriverStandings.Points AND b.DriverID <> Races_DriverStandings.DriverID AND COALESCE(
+                   (SELECT SUM(CASE WHEN r.DriverID = b.DriverID THEN 1 ELSE -1 END) FROM Races_FeatureRaceResults r
+                    WHERE r.SeasonID = b.SeasonID AND r.RaceFormula = b.RaceFormula AND r.DriverID IN (b.DriverID, Races_DriverStandings.DriverID)
+                    GROUP BY r.FinishingPos HAVING SUM(CASE WHEN r.DriverID = b.DriverID THEN 1 ELSE -1 END) <> 0
+                    ORDER BY r.FinishingPos LIMIT 1),
+                   CASE WHEN b.DriverID < Races_DriverStandings.DriverID THEN 1 ELSE -1 END) > 0)))
  WHERE RaceFormula IN (2,3) AND SeasonID=NEW.CurrentSeason AND Position=0;
 END;
