@@ -123,7 +123,7 @@ std::string owner_of(const std::string &id)
     return s == std::string::npos ? std::string() : id.substr(0, s);
 }
 
-void facts(const reg::Context &c, const std::string &session, int season_index)
+void facts(const reg::Context &c, const std::string &session, int season_index, int year_index)
 {
     hooks::update_facts([&](hooks::Facts &f) {
         f.mode = c.mode.empty() ? std::string("unknown") : c.mode;
@@ -140,6 +140,7 @@ void facts(const reg::Context &c, const std::string &session, int season_index)
             f.career->id = c.career;
             f.career->data_group = c.data_group;
             f.career->year = c.has_year ? c.year : 0;
+            f.career->year_index = year_index;
         } else {
             f.career.reset();
         }
@@ -153,7 +154,7 @@ void facts(const reg::Context &c, const std::string &session, int season_index)
             f.session->setup_mode = c.setup_mode;
             tracks::GrandPrixTitles titles;
             if (c.session_type == "race" && !c.track.empty())
-                titles = tracks::base().race_titles(c.track, c.data_group == "f1_career_2026");
+                titles = tracks::base().race_titles(c.track, hooks::uses_2026_titles(f));
             f.session->gp_grid_key = std::move(titles.grid);
             f.session->gp_card_key = std::move(titles.card);
         } else {
@@ -713,16 +714,16 @@ void career_unloaded()
     scheduler().career_unloaded();
 }
 
-void career_season(int year)
+void career_season(int year, int index)
 {
     attach();
-    scheduler().career_season(year);
+    scheduler().career_season(year, index);
 }
 
-void career_dated(int year)
+void career_dated(int year, int index)
 {
     attach();
-    scheduler().career_dated(year);
+    scheduler().career_dated(year, index);
 }
 
 void box_picked(const char *entrant_list) { box_picked(entrant_list, nullptr); }

@@ -30,7 +30,7 @@ public:
     explicit Scheduler(Store &store);
 
     void set_log(std::function<void(const std::string &)> fn);
-    using PublishFacts = std::function<void(const Context &, const std::string &session, int season_index)>;
+    using PublishFacts = std::function<void(const Context &, const std::string &session, int season_index, int year_index)>;
     void set_facts(PublishFacts fn);
 
     // The boot plan. start_plan runs every boot applier's prepare and each count that is not counts_off_thread() on
@@ -55,9 +55,9 @@ public:
     uint64_t boot_generation() const;
 
     Totals career_loaded(const std::string &career, const std::string &mode, const std::string &data_group);
-    Totals career_season(int year);
+    Totals career_season(int year, int index);
     // The year of a career loaded in a season that already started: the context takes it, no applier runs.
-    bool career_dated(int year);
+    bool career_dated(int year, int index);
     Totals career_unloaded();
     Totals content_picked(const std::string &entrant_list);
     Totals content_picked(const std::string &entrant_list, const std::string &mode);
@@ -127,7 +127,7 @@ private:
     std::vector<char> boot_content_;
     std::shared_ptr<OffThread> off_;
     std::string active_, active_label_;
-    int career_year_ = 0;
+    int career_year_ = 0, career_year_index_ = -1;
     std::string session_name_;
     int season_index_ = -1;
     std::vector<Applier *> activated_, sessioned_;

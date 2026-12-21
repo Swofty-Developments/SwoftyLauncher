@@ -197,6 +197,52 @@ static void test_career_gp_year()
     expect(title("lng_track_aus_gp_title", "Test 2025") == "Test 2029" && !title(grid, "Test 2026") &&
                title(custom_card, "Test GP") == "Test GP 2029" && title(custom_grid, "Test 2025") == "Test 2029",
            "career GP year: resume My Team in season five");
+    const char *grid25 = "lng_track_jpn_gp_title";
+    race("driver_career", "f1_career_2025", 0);
+    t.update([](Facts &f) { f.career->year = 2008; });
+    expect(title(custom_grid, "Test GP") == "Test GP 2008" && title(grid25, "Test 2025") == "Test 2008",
+           "career GP year: a season package supplies the opening year even on a stock career group");
+    expect(!title(custom_card, "2008 Test") && !title(grid25, "Test 2008"),
+           "career GP year: keep a season addon's own dated titles");
+    race("driver_career", "f1_career_2025", 1);
+    t.update([](Facts &f) { f.career->year = 2009; });
+    expect(title(grid25, "Test 2025") == "Test 2009" && title(custom_card, "Test") == "Test 2009",
+           "career GP year: do not add the season index to the package year");
+    race("driver_career", "f1_career_progressive", 1);
+    expect(!title(grid25, "Test 2025") && !title(custom_grid, "Test"),
+           "career GP year: Progressive waits for a year instead of inventing one");
+    t.update([](Facts &f) {
+        f.career->year = 2009;
+        f.career->year_index = 1;
+    });
+    expect(title(grid25, "Test 2025") == "Test 2009" && title(custom_grid, "Test") == "Test 2009" &&
+               !title(custom_card, "Test 2009"),
+           "career GP year: use Progressive's own year in its own career group");
+    t.update([](Facts &f) { f.game_setup_mode = "f1_26"; });
+    expect(title(card, "Test 2026") == "Test 2009" && !title(grid25, "Test 2025"),
+           "career GP year: Progressive on 2026 keeps previous-season keys separate");
+    t.update([](Facts &f) { f.game_setup_mode.clear(); });
+    t.update([](Facts &f) {
+        f.career->year_index = 1;
+        f.session->season_index = 2;
+    });
+    expect(!title(custom_grid, "Test") && !title(grid25, "Test 2025"),
+           "career GP year: Progressive never reuses a previous season's report");
+    t.update([](Facts &f) {
+        f.career->year_index = 2;
+        f.career->year = 2010;
+    });
+    expect(title(custom_grid, "Test") == "Test 2010" && title(grid25, "Test 2025") == "Test 2010",
+           "career GP year: a late report supplies the new year in the same session");
+    race("driver_career", "f1_career_2025", 0);
+    t.update([](Facts &f) {
+        f.career->year = 2025;
+        f.career->year_index = 0;
+    });
+    expect(title(custom_grid, "Test") == "Test 2025", "career GP year: stock opening date");
+    t.update([](Facts &f) { f.session->season_index = 1; });
+    expect(title(custom_grid, "Test") == "Test 2026" && title(grid25, "Test 2025") == "Test 2026",
+           "career GP year: a stock season advances without a new report or restart");
     race("driver_career", "custom", 1);
     expect(!title(card, "Test 2026") && !title(custom_grid, "Test"), "career GP year: addon career");
     race("driver_career", "f1_career_2026", 1, "qualifying");

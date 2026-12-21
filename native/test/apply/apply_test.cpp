@@ -503,10 +503,11 @@ void test_scheduler()
     ap::Scheduler s(st);
     s.set_log([](const std::string &l) { logs.push_back(l); });
     std::vector<reg::Context> facts;
-    int season_index = -1;
-    s.set_facts([&](const reg::Context &c, const std::string &, int index) {
+    int season_index = -1, year_index = -1;
+    s.set_facts([&](const reg::Context &c, const std::string &, int index, int dated) {
         facts.push_back(c);
         season_index = index;
+        year_index = dated;
     });
     calls.clear();
     check(s.plan_boot() == 7, "the plan sums database_keys of the boot appliers");
@@ -597,12 +598,13 @@ void test_scheduler()
               st.context().mode == "driver_career",
           "the career's context reaches the store");
     calls.clear();
-    check(!st.context().has_year && s.career_dated(2016) && st.context().has_year && st.context().year == 2016 && calls.empty(),
+    check(!st.context().has_year && s.career_dated(2016, 0) && st.context().has_year && st.context().year == 2016 &&
+              year_index == 0 && calls.empty(),
           "a career loaded in a season that already started takes its year without running an applier");
-    check(!s.career_dated(2016) && !s.career_dated(0), "the same year again, or no year, changes nothing");
+    check(!s.career_dated(2016, 0) && !s.career_dated(0, 0), "a repeated date or no year changes nothing");
     calls.clear();
-    s.career_season(2017);
-    check(st.context().has_year && st.context().year == 2017, "a season start sets the year");
+    s.career_season(2017, 1);
+    check(st.context().has_year && st.context().year == 2017 && year_index == 1, "a season start sets the year and its index");
     check(joined(calls) == "t.content.deactivate | t.content.activate -", "a season start re-applies content");
     calls.clear();
     s.session_load("race", "game/monza");
@@ -701,7 +703,19 @@ void test_scheduler()
           "a career unload leaves the mode unknown");
     check(st.context().career.empty() && !st.context().has_year && st.context().content.empty(),
           "the career's context is cleared");
-    check(!s.career_dated(2018) && !st.context().has_year, "no career loaded: a year dates nothing");
+    check(!s.career_dated(2018, 2) && !st.context().has_year && year_index == -1, "no career loaded: a year dates nothing");
+    s.career_loaded("stock", "driver_career", "f1_career_2025");
+    s.career_season(2025, 0);
+    s.session_load(ap::SessionFacts{"driver_career", "race", "race", "game/monza", 1});
+    check(season_index == 1 && year_index == 0 && facts.back().year == 2025,
+          "the first year's date stays tied to index zero when the next stock season has no record");
+    check(s.career_dated(2025, 1) && year_index == 1, "a held year can be confirmed for another index");
+    s.career_dated(2017, 0);
+    s.content_picked("cs_f1_2017");
+    check(facts.back().year == 2017 && year_index == -1, "a package year has no dependency on a past career report");
+    s.content_picked("f1_2025");
+    check(facts.back().year == 2017 && year_index == 0, "leaving the package restores the career clock's index");
+    s.career_unloaded();
     calls.clear();
     s.install_read();
     s.install_read();

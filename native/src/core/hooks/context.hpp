@@ -37,6 +37,7 @@ struct Facts {
     struct Career {
         std::string id, data_group;
         int year = 0, season = 0, round = 0, rounds = 0, day = 0;
+        int year_index = -1; // Internal championship index for a dated year. Content packages can set a year without one.
     };
     struct Weekend {
         int round = 0;
@@ -68,6 +69,13 @@ inline const std::string &setup_mode_of(const Facts &f)
     if (f.session && !f.session->setup_mode.empty())
         return f.session->setup_mode;
     return f.game_setup_mode;
+}
+
+// The game's title dataset is independent of the year the player is racing in.
+inline bool uses_2026_titles(const Facts &f)
+{
+    return f.career && (f.career->data_group == "f1_career_2026" ||
+                        (f.career->data_group == "f1_career_progressive" && setup_mode_of(f) == "f1_26"));
 }
 
 using RecordFn = std::function<std::string(const Facts &, std::string_view registry)>;
