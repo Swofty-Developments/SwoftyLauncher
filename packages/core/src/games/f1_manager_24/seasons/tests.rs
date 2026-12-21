@@ -3989,9 +3989,49 @@ fn a_season_with_feeder_standings_a_first_season_a_non_2026_save_and_a_bare_db_a
     let state = feeder_season_state(&other);
     assert_eq!(super::shift::repair_feeder_season(&other).unwrap(), 0);
     assert_eq!(feeder_season_state(&other), state);
+    assert_eq!(
+        q(
+            &other,
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger'"
+        ),
+        0
+    );
 
     let bare = Connection::open_in_memory().unwrap();
     assert_eq!(super::shift::repair_feeder_season(&bare).unwrap(), 0);
+}
+
+#[test]
+fn a_first_season_2026_career_gets_the_feeder_season_trigger_and_its_rollover_then_fills_the_feeder_standings()
+ {
+    let c = feeder_season_db();
+    c.execute_batch(
+        "UPDATE Player_State SET Day = 46100, CurrentSeason = 2026;
+         DELETE FROM Races_DriverStandings WHERE SeasonID = 2027;",
+    )
+    .unwrap();
+    let state = feeder_season_state(&c);
+    assert_eq!(super::shift::repair_feeder_season(&c).unwrap(), 0);
+    assert_eq!(feeder_season_state(&c), state);
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'SW_FeederSeasonStandings_OnDay'"
+        ),
+        1
+    );
+    c.execute_batch("UPDATE Player_State SET Day = 46497, CurrentSeason = 2027")
+        .unwrap();
+    assert_eq!(
+        feeder_season_state(&c),
+        "2026:2:10:100:1 2026:2:12:50:2 2026:3:20:30:1 \
+         2027:2:10:25:1 2027:2:11:18:2 2027:2:13:15:3 2027:2:12:10:4 \
+         2027:3:20:10:1 2027:3:21:7:2 2027:3:22:0:3"
+    );
+    let filled = feeder_season_state(&c);
+    c.execute_batch("UPDATE Player_State SET Day = Day + 1").unwrap();
+    assert_eq!(feeder_season_state(&c), filled);
+    assert_eq!(super::shift::repair_feeder_season(&c).unwrap(), 0);
 }
 
 #[test]

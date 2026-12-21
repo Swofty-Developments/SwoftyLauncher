@@ -1709,6 +1709,7 @@ pub fn repair_feeder_duplicates(conn: &Connection) -> Result<usize> {
 }
 
 const FEEDER_SEASON_REPAIR: &str = include_str!("feeder_season_repair.sql");
+const FEEDER_SEASON_TRIGGER: &str = include_str!("feeder_season_trigger.sql");
 
 pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
     for t in [
@@ -1732,7 +1733,11 @@ pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
             |r| r.get(0),
         )
         .ok();
-    if career.as_deref() != Some(POWERTRAIN_CAREER) || in_first_season(conn)? {
+    if career.as_deref() != Some(POWERTRAIN_CAREER) {
+        return Ok(0);
+    }
+    conn.execute_batch(FEEDER_SEASON_TRIGGER).map_err(sql)?;
+    if in_first_season(conn)? {
         return Ok(0);
     }
     let before = conn.total_changes();

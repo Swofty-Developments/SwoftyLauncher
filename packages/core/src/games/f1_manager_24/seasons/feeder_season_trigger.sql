@@ -1,0 +1,26 @@
+CREATE TRIGGER IF NOT EXISTS SW_FeederSeasonStandings_OnDay
+AFTER UPDATE OF Day ON Player_State
+WHEN EXISTS(SELECT 1 FROM Races_FeatureRaceResults r
+            WHERE r.SeasonID=NEW.CurrentSeason AND r.RaceFormula IN (2,3)
+              AND NOT EXISTS(SELECT 1 FROM Races_DriverStandings d WHERE d.SeasonID=NEW.CurrentSeason AND d.RaceFormula=r.RaceFormula)
+              AND EXISTS(SELECT 1 FROM Races_DriverStandings b WHERE b.SeasonID=NEW.CurrentSeason-1 AND b.RaceFormula=r.RaceFormula))
+BEGIN
+ INSERT OR IGNORE INTO Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula)
+ SELECT NEW.CurrentSeason, x.DriverID, CAST(ROUND(SUM(x.Pts)) AS INTEGER), 0, 0, 0, x.F
+ FROM (
+   SELECT DriverID, RaceFormula AS F, IFNULL(ChampionshipPoints,0) AS Pts FROM Races_FeatureRaceResults WHERE SeasonID=NEW.CurrentSeason AND RaceFormula IN (2,3)
+   UNION ALL
+   SELECT DriverID, RaceFormula, IFNULL(ChampionshipPoints,0) FROM Races_SprintResults WHERE SeasonID=NEW.CurrentSeason AND RaceFormula IN (2,3)
+   UNION ALL
+   SELECT c.StaffID, t.Formula, 0 FROM Staff_Contracts c JOIN Teams t ON t.TeamID=c.TeamID
+   WHERE c.ContractType=0 AND t.Formula IN (2,3) AND c.StaffID IN (SELECT StaffID FROM Staff_DriverData)
+ ) x
+ WHERE NOT EXISTS(SELECT 1 FROM Races_DriverStandings d WHERE d.SeasonID=NEW.CurrentSeason AND d.RaceFormula=x.F)
+   AND EXISTS(SELECT 1 FROM Races_DriverStandings b WHERE b.SeasonID=NEW.CurrentSeason-1 AND b.RaceFormula=x.F)
+ GROUP BY x.DriverID, x.F;
+ UPDATE Races_DriverStandings
+ SET Position=(SELECT COUNT(*)+1 FROM Races_DriverStandings b
+               WHERE b.SeasonID=Races_DriverStandings.SeasonID AND b.RaceFormula=Races_DriverStandings.RaceFormula
+                 AND (b.Points>Races_DriverStandings.Points OR (b.Points=Races_DriverStandings.Points AND b.DriverID<Races_DriverStandings.DriverID)))
+ WHERE RaceFormula IN (2,3) AND SeasonID=NEW.CurrentSeason AND Position=0;
+END;
