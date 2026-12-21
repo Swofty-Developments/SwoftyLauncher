@@ -17,6 +17,8 @@ JOIN (
   JOIN main.Player_State p
   WHERE c.ContractType = 0 AND t.Formula IN (2, 3) AND c.StaffID IN (SELECT StaffID FROM main.Staff_DriverData)
 ) x ON x.SeasonID = s.CurrentSeason
-WHERE NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings d WHERE d.SeasonID = s.CurrentSeason AND d.RaceFormula = x.F)
+WHERE (NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings d WHERE d.SeasonID = s.CurrentSeason AND d.RaceFormula = x.F)
+    OR EXISTS (SELECT 1 FROM main.Races_FeatureRaceResults r WHERE r.SeasonID = s.CurrentSeason AND r.RaceFormula = x.F
+      AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings d WHERE d.SeasonID = r.SeasonID AND d.DriverID = r.DriverID AND d.RaceFormula = r.RaceFormula)))
   AND EXISTS (SELECT 1 FROM main.Races_DriverStandings b WHERE b.SeasonID = s.CurrentSeason - 1 AND b.RaceFormula = x.F)
 GROUP BY x.DriverID, x.F;

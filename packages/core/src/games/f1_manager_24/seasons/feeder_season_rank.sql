@@ -7,4 +7,6 @@ SET Position = (SELECT COUNT(*) + 1 FROM main.Races_DriverStandings b
        GROUP BY r.FinishingPos HAVING SUM(CASE WHEN r.DriverID = b.DriverID THEN 1 ELSE -1 END) <> 0
        ORDER BY r.FinishingPos LIMIT 1),
       CASE WHEN b.DriverID < Races_DriverStandings.DriverID THEN 1 ELSE -1 END) > 0)))
-WHERE RaceFormula IN (2, 3) AND Position = 0 AND SeasonID = (SELECT CurrentSeason FROM main.Player_State);
+WHERE SeasonID = (SELECT CurrentSeason FROM main.Player_State)
+  AND RaceFormula IN (SELECT n.RaceFormula FROM main.Races_DriverStandings n
+    WHERE n.RaceFormula IN (2, 3) AND n.Position = 0 AND n.SeasonID = (SELECT CurrentSeason FROM main.Player_State));
