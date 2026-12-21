@@ -155,7 +155,7 @@ impl Shell {
     pub(crate) fn download_notch(
         &mut self,
         p: Palette,
-        has_sub: bool,
+        sub_height: Option<f32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -212,11 +212,7 @@ impl Shell {
         } else {
             return None;
         };
-        let top = if has_sub {
-            crate::shell::BAR_HEIGHT + crate::shell::SUB_HEIGHT
-        } else {
-            crate::shell::BAR_HEIGHT
-        };
+        let top = crate::shell::BAR_HEIGHT + sub_height.unwrap_or(0.);
         let offset = if fake { 0. } else { frame.map_or(0., |f| f.out) };
         let row = h_flex()
             .opacity(1. - offset)

@@ -123,7 +123,8 @@ impl Render for Shell {
             self.overlays.dropping = false;
         }
         let section = self.section_bar(p, cx);
-        let has_sub = section.is_some();
+        let sub_height = section.as_ref().map(|s| s.1);
+        let section = section.map(|s| s.0);
         let strip = self.status_strip(p, cx);
         let dock = self.dock_panel(p, window, cx);
         let tint = self.current_tab().map_or(p.accent, |t| t.tint(&p));
@@ -204,7 +205,7 @@ impl Render for Shell {
                     )
                     .children(dock),
             )
-            .children(self.download_notch(p, has_sub, window, cx))
+            .children(self.download_notch(p, sub_height, window, cx))
             .children(self.popover_layer(p, window, cx))
             .children(self.popup_layer(p, cx))
             .children(self.update_bar(p))

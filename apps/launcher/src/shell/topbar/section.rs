@@ -9,7 +9,7 @@ use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Link, SUB_HEIGHT};
+use super::{Link, SUB_HEIGHT, SUB_HEIGHT_TALL};
 use crate::shell::tabs::{Row, Tab};
 use crate::shell::{Page, Shell};
 
@@ -29,7 +29,11 @@ fn view_icon(page: Page) -> IconName {
 
 impl Shell {
     /// The section bar of the open section, when it has views to switch between.
-    pub(in crate::shell) fn section_bar(&mut self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(in crate::shell) fn section_bar(
+        &mut self,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, f32)> {
         let nav = self.sub_nav(self.layout.window_width)?;
         let tab = self.current_tab()?;
         let tint = tab.tint(&p);
@@ -38,11 +42,19 @@ impl Shell {
             .cursor
             .filter(|c| c.row == Row::Links)
             .map(|c| c.col);
-        let (left, right) = match tab {
-            Tab::Library => (self.library_bar_left(p, cx), self.library_bar_right(p, cx)),
-            Tab::Discover | Tab::Tools => (self.discover_bar_left(p, cx), self.discover_bar_right(p, cx)),
-            _ => (None, None),
+        let (left, right, tall) = match tab {
+            Tab::Library => {
+                let (right, tall) = self.library_bar_right(p, cx).unzip();
+                (self.library_bar_left(p, cx), right, tall.unwrap_or(false))
+            }
+            Tab::Discover | Tab::Tools => (
+                self.discover_bar_left(p, cx),
+                self.discover_bar_right(p, cx),
+                false,
+            ),
+            _ => (None, None, false),
         };
+        let height = if tall { SUB_HEIGHT_TALL } else { SUB_HEIGHT };
         let view = nav
             .links
             .iter()
@@ -55,10 +67,10 @@ impl Shell {
             .enumerate()
             .map(|(i, link)| self.section_view(link, focus == Some(i), tint, p, cx))
             .collect();
-        Some(
+        Some((
             h_flex()
                 .id("section-bar")
-                .h(px(SUB_HEIGHT))
+                .h(px(height))
                 .flex_shrink_0()
                 .w_full()
                 .items_stretch()
@@ -99,7 +111,8 @@ impl Shell {
                         .enter(zone("right"), Enter::Fade),
                 )
                 .into_any_element(),
-        )
+            height,
+        ))
     }
 
     fn section_view(

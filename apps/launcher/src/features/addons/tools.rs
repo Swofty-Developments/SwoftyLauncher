@@ -12,8 +12,21 @@ use std::collections::BTreeMap;
 use swofty_core::tools::Permissions;
 use swofty_i18n::{tr, trf};
 
-pub(super) const MAX_PINS: usize = 3;
+pub(super) const MAX_PINS: usize = 10;
+const BAR_ROW_PINS: usize = 5;
 const PINS_FILE: &str = "library-pins.json";
+
+fn split_pin_rows<T>(mut items: Vec<T>) -> (Vec<T>, Vec<T>) {
+    let rest = items.split_off(BAR_ROW_PINS.min(items.len()));
+    (items, rest)
+}
+
+fn pins_show_labels(count: usize, window_width: f32) -> bool {
+    if count > BAR_ROW_PINS {
+        return false;
+    }
+    window_width >= 1275. + 280. * count.saturating_sub(3) as f32
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
@@ -255,33 +268,57 @@ impl Shell {
         }
     }
 
-    pub(crate) fn library_bar_right(&mut self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn library_bar_right(
+        &mut self,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, bool)> {
         let keys = self.pinned_keys();
-        if keys.is_empty() {
-            return None;
-        }
         let entries = self.tool_entries(p);
-        let short = self.layout.window_width < 1275.;
-        let buttons: Vec<AnyElement> = keys
+        let pinned: Vec<ToolEntry> = keys
             .iter()
             .filter_map(|k| entries.iter().find(|e| &e.key == k).cloned())
+            .collect();
+        if pinned.is_empty() {
+            return None;
+        }
+        let two_rows = pinned.len() > BAR_ROW_PINS;
+        let labels = pins_show_labels(pinned.len(), self.layout.window_width);
+        let buttons: Vec<AnyElement> = pinned
+            .into_iter()
             .map(|e| {
                 let opens = e.opens.clone();
                 let id = SharedString::from(format!("pinned-{}", e.key));
                 let on_click = cx.listener(move |this, _, window, cx| this.open_entry(&opens, window, cx));
-                match short {
-                    true => Btn::icon_only(id, e.icon, p)
-                        .tooltip(e.name.clone())
-                        .on_click(on_click)
-                        .into_any_element(),
-                    false => Btn::new(id, e.name.clone(), p)
+                match labels {
+                    false => {
+                        let btn = Btn::icon_only(id, e.icon, p)
+                            .tooltip(e.name.clone())
+                            .on_click(on_click);
+                        match two_rows {
+                            true => btn.small().into_any_element(),
+                            false => btn.into_any_element(),
+                        }
+                    }
+                    true => Btn::new(id, e.name.clone(), p)
                         .icon(e.icon)
                         .on_click(on_click)
                         .into_any_element(),
                 }
             })
             .collect();
-        Some(h_flex().gap(px(8.)).children(buttons).into_any_element())
+        let (top, bottom) = split_pin_rows(buttons);
+        let row = |buttons: Vec<AnyElement>| h_flex().gap(px(8.)).justify_end().children(buttons);
+        let bar = match bottom.is_empty() {
+            true => row(top).into_any_element(),
+            false => v_flex()
+                .gap(px(6.))
+                .items_end()
+                .child(row(top))
+                .child(row(bottom))
+                .into_any_element(),
+        };
+        Some((bar, two_rows))
     }
 
     pub(crate) fn library_tools_page(
@@ -310,7 +347,7 @@ impl Shell {
                         div()
                             .text_size(px(15.5))
                             .text_color(p.text_muted)
-                            .child(tr("Every tool for this game. When an addon brings its own, it shows up here. Pin up to three to keep them in the bar above.")),
+                            .child(tr("Every tool for this game. When an addon brings its own, it shows up here. Pin up to ten to keep them in the bar above, five to a row.")),
                     ),
             );
         for group in Group::ALL {
@@ -501,4 +538,34 @@ fn grid(cards: Vec<AnyElement>, cols: usize) -> Vec<AnyElement> {
         );
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn five_pins_stay_one_row() {
+        let (top, rest) = split_pin_rows((0..5).collect());
+        assert_eq!(top.len(), 5);
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn more_than_five_pins_fill_a_second_row() {
+        let (top, rest) = split_pin_rows((0..8).collect());
+        assert_eq!(top, vec![0, 1, 2, 3, 4]);
+        assert_eq!(rest, vec![5, 6, 7]);
+        let (top, rest) = split_pin_rows((0..MAX_PINS).collect());
+        assert_eq!((top.len(), rest.len()), (5, 5));
+    }
+
+    #[test]
+    fn labels_need_room_and_never_show_in_two_rows() {
+        assert!(!pins_show_labels(3, 1274.));
+        assert!(pins_show_labels(3, 1280.));
+        assert!(!pins_show_labels(5, 1280.));
+        assert!(pins_show_labels(5, 1920.));
+        assert!(!pins_show_labels(6, 3000.));
+    }
 }
