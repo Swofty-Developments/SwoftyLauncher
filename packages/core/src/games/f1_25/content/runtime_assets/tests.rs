@@ -5,6 +5,7 @@ use swofty_formats::erp::{Erp, Resource};
 use swofty_formats::gvdb::Gvdb;
 use swofty_formats::lng::Lng;
 
+use crate::addons::builtin::CORE_ID;
 use crate::asset::{Kind, Op, Source};
 
 use super::assets::*;
@@ -304,7 +305,7 @@ fn language_tables(name: &str, ops: &[(&str, &str, &str, &str, &str)]) -> BTreeM
             .unwrap();
     }
     rt.finish(&out).unwrap();
-    let tables = ["all", "eng", "fre"]
+    let tables = ["all", "eng", "fre", "spa"]
         .into_iter()
         .filter_map(|code| {
             let bytes = std::fs::read(out.join(format!("swofty/assets/lang/{code}.lng"))).ok()?;
@@ -395,6 +396,111 @@ fn one_addon_keeps_its_own_language_strings_whatever_their_order() {
     );
     assert_eq!(shown(&tables, "fre", "lng_team"), Some("Le nom"));
     assert_eq!(shown(&tables, "eng", "lng_team"), Some("The name"));
+}
+
+#[test]
+fn a_translation_stays_over_a_later_all_languages_name() {
+    let tables = language_tables(
+        "translation",
+        &[
+            ("translation", "lang.set", "spa", "lng_team", "Traducido"),
+            RENAME,
+        ],
+    );
+    assert_eq!(shown(&tables, "spa", "lng_team"), Some("Traducido"));
+    for language in ["eng", "fre", "ger"] {
+        assert_eq!(
+            shown(&tables, language, "lng_team"),
+            Some("Renamed"),
+            "{language}"
+        );
+    }
+}
+
+#[test]
+fn a_later_all_languages_name_replaces_an_english_package_in_every_language() {
+    let tables = language_tables(
+        "english-and-spanish",
+        &[
+            ("package", "lang.set", "spa", "lng_team", "Paquete"),
+            ("package", "lang.set", "eng", "lng_team", "Package"),
+            RENAME,
+        ],
+    );
+    for language in ["eng", "spa", "ger"] {
+        assert_eq!(
+            shown(&tables, language, "lng_team"),
+            Some("Renamed"),
+            "{language}"
+        );
+    }
+}
+
+#[test]
+fn a_string_that_changes_hands_is_judged_by_its_last_addon() {
+    let package = [
+        ("package", "lang.set", "eng", "lng_team", "Package"),
+        ("package", "lang.set", "spa", "lng_team", "Paquete"),
+    ];
+    let translation = ("translation", "lang.set", "spa", "lng_team", "Traducido");
+    let ops: Vec<LangLine> = package.into_iter().chain([translation, RENAME]).collect();
+    let tables = language_tables("translation-last", &ops);
+    assert_eq!(shown(&tables, "spa", "lng_team"), Some("Traducido"));
+    assert_eq!(shown(&tables, "eng", "lng_team"), Some("Renamed"));
+    let ops: Vec<LangLine> = [translation].into_iter().chain(package).chain([RENAME]).collect();
+    let tables = language_tables("package-last", &ops);
+    for language in ["eng", "spa"] {
+        assert_eq!(
+            shown(&tables, language, "lng_team"),
+            Some("Renamed"),
+            "{language}"
+        );
+    }
+}
+
+#[test]
+fn the_cores_menu_strings_replace_nothing() {
+    let tables = language_tables(
+        "core",
+        &[
+            ("package", "lang.set", "eng", "lng_team", "Package"),
+            ("package", "lang.set", "spa", "lng_team", "Paquete"),
+            (CORE_ID, "lang.set", "*", "lng_team", "Menu"),
+        ],
+    );
+    assert_eq!(shown(&tables, "eng", "lng_team"), Some("Package"));
+    assert_eq!(shown(&tables, "spa", "lng_team"), Some("Paquete"));
+    assert_eq!(shown(&tables, "ger", "lng_team"), Some("Menu"));
+}
+
+#[test]
+fn an_all_languages_table_replaces_like_an_all_languages_string() {
+    let dir = std::env::temp_dir().join(format!("swofty-runtime-all-table-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut table = Lng::default();
+    table.set("lng_team", "From table");
+    std::fs::write(dir.join("all.lng"), table.to_bytes()).unwrap();
+    let resolve = |_: &Op, s: &Source| Ok(s.resolve(&dir)?);
+    let mut rt = Runtime::new(Vec::new());
+    for (addon, json) in [
+        (
+            "package",
+            r#"{"op":"lang.set","language":"eng","key":"lng_team","value":"Package"}"#,
+        ),
+        (
+            "rename",
+            r#"{"op":"lang.table","language":"*","source":"all.lng"}"#,
+        ),
+    ] {
+        rt.push(op(addon, json), &resolve).unwrap();
+    }
+    let out = dir.join("overlay");
+    rt.finish(&out).unwrap().unwrap();
+    let all = Lng::parse(&std::fs::read(out.join("swofty/assets/lang/all.lng")).unwrap()).unwrap();
+    assert_eq!(all.get("lng_team"), Some("From table"));
+    assert!(!out.join("swofty/assets/lang/eng.lng").exists());
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

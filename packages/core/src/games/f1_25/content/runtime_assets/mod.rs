@@ -60,6 +60,8 @@ pub struct Runtime {
     defaults: BTreeMap<String, BTreeMap<String, String>>,
     // The addon behind each string in a one-language table.
     owners: BTreeMap<String, HashMap<String, String>>,
+    // The keys each addon set for English or for all languages.
+    renamed: HashMap<String, HashSet<String>>,
     look: Option<Vec<u8>>,
     passes: Vec<Vec<u8>>,
     images: Vec<Vec<u8>>,
@@ -186,19 +188,29 @@ impl Runtime {
     }
 
     // The game reads a one-language table before the all-languages one, so for an all-languages
-    // string to follow load order, other addons' earlier one-language strings for its key go. The
-    // core's menu strings are added last and replace nobody's translation.
+    // string to follow load order, earlier one-language strings for its key go. Only those of an
+    // addon that set the key for English or all languages: one that gave other languages alone is
+    // a translation and stays. The core's menu strings are added last and replace nothing.
     fn say(&mut self, language: &str, addon: &str, entries: impl IntoIterator<Item = (String, String)>) {
         let entries: Vec<(String, String)> = entries.into_iter().collect();
+        if matches!(language, "*" | "eng") {
+            let renamed = self.renamed.entry(addon.to_owned()).or_default();
+            renamed.extend(entries.iter().map(|(k, _)| k.clone()));
+        }
         if language != "*" {
             let owners = self.owners.entry(language.to_owned()).or_default();
             owners.extend(entries.iter().map(|(k, _)| (k.clone(), addon.to_owned())));
         } else if addon != CORE_ID {
             let keys: HashSet<&str> = entries.iter().map(|(k, _)| k.as_str()).collect();
+            let renamed = &self.renamed;
             for (code, owners) in &self.owners {
                 if let Some(table) = self.tables.get_mut(code) {
                     table.entries.retain(|e| {
-                        !keys.contains(e.key.as_str()) || owners.get(&e.key).is_some_and(|o| o == addon)
+                        let replaced = keys.contains(e.key.as_str())
+                            && owners.get(&e.key).is_some_and(|o| {
+                                o != addon && renamed.get(o).is_some_and(|r| r.contains(&e.key))
+                            });
+                        !replaced
                     });
                 }
             }
