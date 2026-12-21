@@ -146,6 +146,23 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     const LOOKUP_TRIES = 3;
     const LOOKUP_RETRY_MS = 700;
 
+    function progressiveOf(answer) {
+        let p = answer ? answer.progressive : null;
+        if (typeof p === "string") {
+            try {
+                p = JSON.parse(p);
+            }
+            catch (e) {
+                return null;
+            }
+        }
+        if (!p || typeof p !== "object" || !(Number(p.start) > 0))
+            return null;
+        return { start: Number(p.start), settings: p.settings && typeof p.settings === "object" ? p.settings : {}, applied: p.applied === undefined ? null : p.applied };
+    }
+
+    let loadedMarker = null;
+
     function resolveLoaded(slot) {
         if (!hasTypes())
             return Promise.resolve();
@@ -158,6 +175,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             if (!answer)
                 log.core.warn("career: the launcher gave no answer for " + path + " after " + LOOKUP_TRIES + " tries, so the career is taken as stock");
             const id = answer && typeof answer.career === "string" ? answer.career : "stock";
+            loadedMarker = answer && find(id) && !find(id).stock ? { year: Number(answer.year) || 0, progressive: progressiveOf(answer) } : null;
             set(find(id) ? id : "stock", false);
         });
     }
@@ -174,7 +192,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         if (asking.has(key))
             return asking.get(key);
         const run = () => ask("/of?slot=" + encodeURIComponent(key)).then((answer) => {
-            const info = answer ? { career: String(answer.career || "stock"), year: Number(answer.year) || 0, day: Number(answer.day) || 0, stock: !answer.career || answer.career === "stock" } : null;
+            const info = answer ? { career: String(answer.career || "stock"), year: Number(answer.year) || 0, day: Number(answer.day) || 0, stock: !answer.career || answer.career === "stock", progressive: progressiveOf(answer) } : null;
             if (info)
                 slots.set(key, info);
             return info;
@@ -330,12 +348,14 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return lookSets.filter((l) => l.career === id || l.addon + "/" + l.career === id).map((l) => l.addon + "/" + l.set).sort().join(",");
     }
 
-    function lookMismatch(type) {
+    function lookMismatch(type, opts) {
         if (mountedLook === null || !lookSets.length || !type)
             return null;
         const mounted = scopedSets(mountedLook);
         if (scopedSets(type.id) === mounted)
             return null;
+        if (opts && opts.creating)
+            return "This career uses the " + type.name + " cars. The game will close and start again with them once the career is created. Confirm to continue.";
         const was = mounted ? find(mountedLook) : STOCK;
         return "This career uses the " + type.name + " cars, but the " + (was ? was.name : mountedLook) + " cars were loaded when you pressed Play. Save, close the game and press Play again to load them.";
     }
@@ -1185,6 +1205,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;
     exports.lookup = lookup;
+    exports.progressive = () => (loadedMarker && loadedMarker.progressive ? Object.assign({ year: loadedMarker.year }, loadedMarker.progressive) : null);
     exports.cached = cached;
     exports.forget = forget;
     exports.pendingGet = pendingGet;
