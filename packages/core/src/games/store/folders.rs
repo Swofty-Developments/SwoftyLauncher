@@ -147,7 +147,7 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&parent)
             .unwrap()
             .flatten()
-            .map(|e| e.file_name())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(left, ["a.done"]);
         std::fs::remove_dir_all(&parent).ok();
