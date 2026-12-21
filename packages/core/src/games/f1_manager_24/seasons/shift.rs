@@ -529,6 +529,7 @@ fn body(
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
     release_triggers(conn, &held)?;
+    age_at_birth(conn)?;
     let fitted = fit_supplier_units(conn)?;
     if fitted > 0 {
         repairs.push(format!(
@@ -948,15 +949,39 @@ fn definition(conn: &Connection, kind: &str, name: &str) -> Result<String> {
 }
 
 pub(super) fn hold_triggers(conn: &Connection) -> Result<Vec<(String, String)>> {
+    hold_triggers_but(conn, "")
+}
+
+fn hold_triggers_but(conn: &Connection, keep: &str) -> Result<Vec<(String, String)>> {
     let held: Vec<(String, String)> = conn
-        .prepare("SELECT name, sql FROM main.sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL ORDER BY rowid")
-        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .prepare(
+            "SELECT name, sql FROM main.sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL AND name <> ?1 ORDER BY rowid",
+        )
+        .and_then(|mut s| s.query_map([keep], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(sql)?;
     for (name, _) in &held {
         conn.execute_batch(&format!("DROP TRIGGER main.{}", quote(name)))
             .map_err(sql)?;
     }
     Ok(held)
+}
+
+pub(super) const AGE_TRIGGER: &str = "SW_GeneratedStaffAge_OnDay";
+
+pub(super) fn age_at_birth(conn: &Connection) -> Result<()> {
+    let present = one(
+        conn,
+        &format!("SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{AGE_TRIGGER}'"),
+    )?;
+    if present == 0 {
+        return Ok(());
+    }
+    let held = hold_triggers_but(conn, AGE_TRIGGER)?;
+    let fired = conn
+        .execute_batch("UPDATE Player_State SET Day = Day")
+        .map_err(sql);
+    release_triggers(conn, &held)?;
+    fired
 }
 
 pub(super) fn release_triggers(conn: &Connection, held: &[(String, String)]) -> Result<()> {
