@@ -864,7 +864,7 @@ mod tests {
             seat(&c, staff, team, pos);
         }
         c.execute_batch(
-            "INSERT INTO Races_DriverStandings VALUES (2007, 22, 9, 1, 1), (2007, 21, 5, 2, 1), (2007, 30, 0, 3, 1), (2007, 31, 0, 4, 1)",
+            "INSERT INTO Races_DriverStandings VALUES (2007, 22, 9, 1, 1), (2007, 21, 5, 2, 1), (2008, 30, 0, 1, 1), (2008, 31, 0, 2, 1)",
         )
         .unwrap();
         remember(&c).unwrap();
