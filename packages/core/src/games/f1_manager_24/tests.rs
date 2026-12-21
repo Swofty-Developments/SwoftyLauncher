@@ -1002,6 +1002,25 @@ fn tidy_applies_when_the_addons_change_and_waits_while_the_game_runs() {
 }
 
 #[test]
+fn a_held_tidy_leaves_the_rebuild_for_later_but_still_takes_the_files_out_for_vanilla() {
+    let t = Tree::new("tidy-held");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let store = addons::Store::new(&data);
+    let held = || play::tidy_holding(&data, &idle, Some(&game), Place::Mods, true);
+    play::tidy_with(&data, &idle, Some(&game), Place::Mods);
+    let alone = applied::Applied::read(&store).unwrap();
+    store
+        .install_folder(&ui_addon(&t, "src/o", "a.ui", "f1_manager_24"), None)
+        .unwrap();
+    held();
+    assert_eq!(applied::Applied::read(&store).unwrap(), alone);
+    store.switch_profile("vanilla").unwrap();
+    held();
+    assert!(applied::Applied::read(&store).unwrap().files.is_empty());
+}
+
+#[test]
 fn tidy_leaves_the_files_while_another_launcher_process_starts_the_game() {
     let t = Tree::new("tidy-starting");
     let data = t.0.join("data");
