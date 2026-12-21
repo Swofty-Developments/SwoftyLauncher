@@ -542,7 +542,7 @@ fn grid(cards: Vec<AnyElement>, cols: usize) -> Vec<AnyElement> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{MAX_PINS, pins_show_labels, split_pin_rows};
 
     #[test]
     fn five_pins_stay_one_row() {
