@@ -102,53 +102,6 @@ pub fn fe_home(data: &[u8]) -> Result<Vec<u8>> {
     })
 }
 
-/// Show the same Addon Settings action on the game's pause screen. The distinct
-/// route enters the session pages and leaves the existing home route untouched.
-pub fn pause_menu(data: &[u8]) -> Result<Vec<u8>> {
-    edit(data, |p| {
-        let screen = first_screen(p)?;
-        if screen.name() != "pause" {
-            return Err(err("the pause screen file does not hold pause"));
-        }
-        let tooltips = screen.child_mut("tool_tip_interface")?;
-        let mut tip = clone_node(
-            tooltips.child("back")?,
-            "pause.tool_tip_interface",
-            "swofty_session_settings",
-        )?;
-        set_prop_value(&mut tip, "tooltipsName", Val::str(MOD_MENU))?;
-        set_prop_value(tip.child_mut("text")?, "localise", Val::bool(false))?;
-        tooltips.slot_mut(CHILDREN)?.push(tip);
-        let mut listener = clone_node(screen.child("back_listener")?, "pause", "swofty_session_listener")?;
-        set_prop_value(&mut listener, "action_name", Val::str(ACTION))?;
-        let ev = listener
-            .slot_mut(EVENTS)?
-            .first_mut()
-            .ok_or_else(|| err("pause back listener has no events"))?
-            .o_mut()?;
-        if ev.str_at("eventName")? != "pressed" {
-            return Err(err("pause back listener has no pressed event"));
-        }
-        *ev.at_mut("signals")?.a_mut()? = vec![
-            signal(
-                "pause.Action",
-                "route",
-                "pressed",
-                &[("key", super::SESSION_MENU)],
-            ),
-            signal("pause.audio_theme_trigger", "confirm", "pressed", &[]),
-        ];
-        set_prop_value(&mut listener, "enabled", Val::bool(false))?;
-        fix_ids(&mut listener, Some("pause"));
-        screen.slot_mut(CHILDREN)?.push(listener);
-        let action = screen.child_mut("Action")?;
-        for (event, pin) in [("finishedTranIn", "enable"), ("finishedTranOut", "disable")] {
-            event_mut(action, event)?.push(signal("pause.swofty_session_listener", pin, event, &[]));
-        }
-        Ok(())
-    })
-}
-
 pub fn offline_panel(data: &[u8]) -> Result<Vec<u8>> {
     edit(data, |p| {
         let screen = first_screen(p)?;

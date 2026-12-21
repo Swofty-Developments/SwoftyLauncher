@@ -232,10 +232,19 @@ pub fn build(
     if !session.is_empty() {
         for rel in PAUSE_ERPS {
             let (src, dst) = erp(rel);
-            archives::write_erp(
+            let template = read_frag(&src, patch::PAUSE_UI, 1)?;
+            archives::write_archive(
                 &src,
                 &dst,
-                vec![("eaid://ui_package/screens/pause.ui", Box::new(patch::pause_menu))],
+                vec![
+                    (
+                        patch::PAUSE_UI,
+                        0,
+                        Box::new(move |data| patch::pause_menu(data, &template)),
+                    ),
+                    (patch::PAUSE_SCENE, 0, Box::new(patch::pause_scene)),
+                ],
+                Vec::new(),
                 archives,
             )?;
             build.erps.insert(ui_file(rel), dst);

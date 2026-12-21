@@ -2,6 +2,7 @@ mod f1_world;
 mod home;
 mod leaderboard;
 mod messages;
+mod pause;
 mod persistent;
 mod resume;
 mod routes;
@@ -16,11 +17,10 @@ pub use f1_world::{
     TIME_TRIAL_ROUTE, customisation_routes, f1_world_entries, f1_world_routes, frontend_transition,
     hands_over_to_return,
 };
-pub use home::{
-    OFFLINE_TEXT, OFFLINE_TEXT_PATH, Popup, fe_home, hide_panel, offline_panel, pause_menu, popup_seen,
-};
+pub use home::{OFFLINE_TEXT, OFFLINE_TEXT_PATH, Popup, fe_home, hide_panel, offline_panel, popup_seen};
 pub use leaderboard::{FRIENDS_TAB_LABEL, FRIENDS_TAB_TEXT, leaderboard_glyphs};
 pub use messages::{CONFIRM_ID, MESSAGE_ID, TOAST_PREFIX, TOAST_SECONDS, hud_messages, messages};
+pub use pause::{PAUSE_SCENE, PAUSE_UI, pause_menu, pause_scene};
 pub use persistent::persistent_gate;
 pub use resume::{ENTRY_GROUPS, RESUME_CONTINUE_SCREEN, ResumeRoutes, resume_route_group, resume_routes};
 pub use routes::{
