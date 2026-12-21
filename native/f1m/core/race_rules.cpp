@@ -10,10 +10,7 @@ namespace {
 constexpr const char *TRACK_COMPONENT = "RaceSimTrackComponent", *CONTROL_ASSET = "RaceSimRaceControlDataAsset",
                      *SIM_ASSET = "RaceSimDataAsset";
 
-bool is_default(const Reflection &r, uintptr_t obj)
-{
-    return r.object_name(obj).rfind("Default__", 0) == 0;
-}
+bool is_default(const Reflection &r, uintptr_t obj) { return r.object_name(obj).rfind("Default__", 0) == 0; }
 
 } // namespace
 

@@ -234,7 +234,8 @@ void probe_reads_without_writing()
     Game g;
     RaceRules r(g.w, g.w.reflection());
     std::string out;
-    expect(r.probe("{\"class\":\"RaceSimDataAsset\",\"property\":\"ERSAccelDeployBatteryRate\"}", &out).ok() && has(out, "\"float\":5"),
+    expect(r.probe("{\"class\":\"RaceSimDataAsset\",\"property\":\"ERSAccelDeployBatteryRate\"}", &out).ok() &&
+               has(out, "\"float\":5"),
            "a probe reads the float");
     expect(r.probe("{\"class\":\"RaceSimTrackComponent\",\"property\":\"m_DRSZoneStart\"}", &out).ok() && has(out, "\"num\":3"),
            "a probe reads an array's count");
