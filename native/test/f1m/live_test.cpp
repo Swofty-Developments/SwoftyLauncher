@@ -246,8 +246,8 @@ static void database()
     auto shipped = table(arm_all(), false, {}, true);
     expect(!shipped.status("race.puppet").ok() && shipped.status("race.puppet").reason == "race.puppet.writes",
            "race.puppet is unavailable while its write site is pending");
-    expect(!shipped.status("race.read").ok() && !shipped.status("race.control").ok(),
-           "race.read and race.control are off with it: the whole live race path is gated together");
+    expect(shipped.status("race.read").ok() && shipped.status("race.control").ok(),
+           "race.read and race.control do not need the puppet's write site");
     expect(!shipped.check_call("race.puppet", "apply", a, &mp, &g).ok(), "puppet.apply is refused while its write site is pending");
     expect(t.check_call("race.read", "fields", a, &mp, &g).ok(),
            "the frame's fields run now that re's box read-back put the rows at L3");
