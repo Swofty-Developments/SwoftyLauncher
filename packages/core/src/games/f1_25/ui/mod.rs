@@ -62,7 +62,7 @@ pub const FLOW: &str = "flow_options";
 pub const ANCHOR: &str = "settings_container";
 const OPTIONS_FLOW: &str = "options_flow";
 const FE_HOME: &str = "eaid://ui_package/screens/fe_home.ui";
-pub const PAUSE_ERP: &str = "flow_pause.erp";
+pub const PAUSE_ERPS: &[&str] = &["flow_pause.erp", "screens/pause.erp"];
 const FE_CAREER: &str = "eaid://ui_package/screens/fe_career.ui";
 const CONTAINER: &str = "eaid://ui_package/screens/settings_container.ui";
 const ROUTES: &str = "eaid://ui_package/routes/routes_frontend_general.uir";
@@ -230,14 +230,16 @@ pub fn build(
 
     let mut build = MenuBuild::default();
     if !session.is_empty() {
-        let (src, dst) = erp(PAUSE_ERP);
-        archives::write_erp(
-            &src,
-            &dst,
-            vec![("eaid://ui_package/screens/pause.ui", Box::new(patch::pause_menu))],
-            archives,
-        )?;
-        build.erps.insert(ui_file(PAUSE_ERP), dst);
+        for rel in PAUSE_ERPS {
+            let (src, dst) = erp(rel);
+            archives::write_erp(
+                &src,
+                &dst,
+                vec![("eaid://ui_package/screens/pause.ui", Box::new(patch::pause_menu))],
+                archives,
+            )?;
+            build.erps.insert(ui_file(rel), dst);
+        }
         build
             .lines
             .push("ui: pause menu exposes opted-in live addon settings".to_owned());

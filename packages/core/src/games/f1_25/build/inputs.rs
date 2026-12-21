@@ -267,7 +267,11 @@ impl Inputs {
         let menus = loader_dir().is_some();
         let mut resume_save = None;
         if menus {
-            let pause = session.has_in_session_settings().then_some(&crate::ui::PAUSE_ERP);
+            let pause = if session.has_in_session_settings() {
+                crate::ui::PAUSE_ERPS
+            } else {
+                &[]
+            };
             for rel in MENU_ERPS.iter().chain(MENU_READS).chain(pause) {
                 let p = resolve(&ui_file(rel));
                 let meta = std::fs::metadata(&p).map_err(io_err(&p))?;
