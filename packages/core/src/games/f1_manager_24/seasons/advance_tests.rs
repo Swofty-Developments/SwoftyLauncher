@@ -48,6 +48,7 @@ fn settings() -> Value {
 
 fn career(year: i64, season: i64, played: bool) -> Connection {
     let c = Connection::open_in_memory().unwrap();
+    c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
     c.execute_batch(SCHEMA).unwrap();
     c.execute_batch(&format!(
         "INSERT INTO Swofty_Career VALUES ('career', 'swofty.f1m-seasons-{year}/{year}'), ('year', '{year}');\
@@ -160,7 +161,7 @@ fn a_foreign_key_error_rolls_the_whole_advance_back() {
         ],
     )
     .unwrap_err();
-    assert!(err.to_string().contains("foreign key"));
+    assert!(err.to_string().to_lowercase().contains("foreign key"));
     assert_eq!(text(&c, "year"), "2022");
     assert_eq!(applied(&c), 2022);
     let nine: i64 = c
