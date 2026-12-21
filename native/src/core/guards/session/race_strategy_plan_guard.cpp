@@ -81,8 +81,8 @@ void plan_loaded(safetyhook::Context &c)
     uint64_t working = 0, begin = 0, end = 0;
     if (!read(c.rsi + rsp::WORKING_BEGIN, &working, sizeof working))
         return;
-    if (c.r13 && (!read(c.r13 + rsp::PLAN_STINTS_BEGIN, &begin, sizeof begin) ||
-                  !read(c.r13 + rsp::PLAN_STINTS_END, &end, sizeof end)))
+    if (c.r13 &&
+        (!read(c.r13 + rsp::PLAN_STINTS_BEGIN, &begin, sizeof begin) || !read(c.r13 + rsp::PLAN_STINTS_END, &end, sizeof end)))
         return;
     if (!rsp::writes_null(working, begin, end))
         return;
