@@ -651,16 +651,6 @@ pub fn arriving(now: i64) -> Vec<Event> {
         },
         user: friend(ashton),
     }];
-    if let Some(last) = conversation(JORDI, now).messages.pop() {
-        events.push(Event::Dm {
-            message: Message {
-                body: REMOVED.into(),
-                removed: true,
-                ..last
-            },
-            user: friend(JORDI),
-        });
-    }
     events.push(Event::Notification {
         notification: Notification {
             id: "n_mock_9".into(),
