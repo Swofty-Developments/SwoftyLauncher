@@ -7,7 +7,7 @@ description: Send the launcher and game logs to the Swofty Launcher developers i
 
 When something goes wrong, you can send your logs to the developers straight from the launcher.
 
-1. Select **Send Logs to Developers** at the bottom of the sidebar, above **ACTIVE PROFILE**.
+1. Select **Send logs** in the top bar, to the right of **Play**. Its tooltip reads **Send Logs to Developers**.
 2. Enter your Discord username. The developers use it to reply to you.
 3. Under **What went wrong?**, describe what happened and what you were doing when it went wrong, in 10 to 1000 characters.
 4. Select **Send**. Until both fields are filled in, **Send** is greyed out and a hint under each field says what's missing.
@@ -71,7 +71,7 @@ Last loader.log lines:
   [crash] crash log armed: fatal exceptions (first 16 in full, deduplicated by address), the top-level filter, ExitProcess hooked, TerminateProcess hooked
 ```
 
-A session counts as a crash when it ended with a crash exit code, an exception the mod loader saw or F1 25's **Insufficient Storage** dialog, including a game the EA app started. A game that closes with another code, such as -1, shows as closed, not crashed. The screen opens by itself for a crash from the last 15 minutes. The play bar keeps **Crashed** with the cause, and **What happened** opens the screen again. `state/wrapper-run.log` gets a `[crash] known problem <id>: <title>` line, or `[crash] no known problem matches this crash`.
+A session counts as a crash when it ended with a crash exit code, an exception the mod loader saw or F1 25's **Insufficient Storage** dialog, including a game the EA app started. A game that closes with another code, such as -1, shows as closed, not crashed. The screen opens by itself for a crash from the last 15 minutes. The strip across the top of the page and the game panel keep **Crashed** with the cause, and **What happened** opens the screen again. `state/wrapper-run.log` gets a `[crash] known problem <id>: <title>` line, or `[crash] no known problem matches this crash`.
 
 ## Send the zip yourself
 
