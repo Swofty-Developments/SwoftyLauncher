@@ -219,6 +219,10 @@ impl Launch for Play {
         play::tidy(root)
     }
 
+    fn tidy_without_rebuild(&self, root: &Path) -> Vec<String> {
+        play::tidy_without_rebuild(root)
+    }
+
     fn fix_stuck_career(&self, root: &Path, game_dir: &Path) -> crate::games::CareerFix {
         let Some(folder) = saves::folder_for(Some(game_dir)) else {
             return crate::games::CareerFix::default();

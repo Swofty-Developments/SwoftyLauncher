@@ -1682,19 +1682,19 @@ Status Live::career_import(std::string bytes, int mode, Done done)
         return Status::unavailable("hooks");
     if (mode == SWOFTY_F1M_IMPORT_RELOAD && !state_on_)
         return Status::unavailable("hooks");
+    if (!resolved("ue.fmemory_malloc") || !resolved("ue.fmemory_free"))
+        return Status::unavailable("ue.fmemory_malloc");
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
     const bool reload = mode == SWOFTY_F1M_IMPORT_RELOAD;
     Status s = game_queue().post([this, reload, bytes = std::move(bytes), done = std::move(done)]() mutable {
-        CareerSites sites{row("career.export"), row("career.import_step1"), row("career.import_step2"),
-                          row("career.import_restore"), row("career.import_step3")};
-        std::string note;
+        CareerSites sites{row("career.export"),         row("career.import_step1"), row("career.import_step2"),
+                          row("career.import_restore"), row("career.import_step3"), row("ue.fmemory_malloc"),
+                          row("ue.fmemory_free")};
         uintptr_t handler = reload ? read_state(*p_, state_rows_, false).save_handler : save_handler();
         Status st = advancing(event_manager()) ? Status::busy("days are advancing")
-                                               : import_career(*p_, sites, handler, bytes.data(), bytes.size(), &note);
+                                               : import_career(*p_, sites, handler, bytes.data(), bytes.size());
         career_busy_ = false;
-        if (!note.empty() && log_)
-            log_("career.live import: " + note);
         if (!st.ok() || !reload) {
             done(st, {});
             return;

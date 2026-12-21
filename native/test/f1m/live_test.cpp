@@ -132,6 +132,28 @@ struct Fake final : f1m::Platform {
 };
 
 // Every row of the shipped database resolved, at a fake address of its own.
+// FMemory::Malloc and Free at two of the fake game's addresses.
+struct GameHeap {
+    std::map<uintptr_t, std::unique_ptr<uint8_t[]>> blocks;
+    int bad_frees = 0;
+
+    GameHeap(Fake &p, uintptr_t malloc_at, uintptr_t free_at)
+    {
+        p.fns[malloc_at] = [this, &p](uintptr_t n, uintptr_t, uintptr_t) {
+            auto block = std::make_unique<uint8_t[]>(n);
+            auto ptr = reinterpret_cast<uintptr_t>(block.get());
+            p.allow(block.get(), n);
+            blocks[ptr] = std::move(block);
+            return ptr;
+        };
+        p.fns[free_at] = [this](uintptr_t ptr, uintptr_t, uintptr_t) {
+            bad_frees += ptr && !blocks.erase(ptr);
+            return uintptr_t(0);
+        };
+    }
+    bool owns(uintptr_t ptr) const { return blocks.count(ptr) != 0; }
+};
+
 std::map<std::string, f1m::RowResult> all_rows()
 {
     std::map<std::string, f1m::RowResult> rows;
@@ -164,17 +186,16 @@ f1m::Arm arm_of(std::vector<std::string> caps)
 }
 
 // The table with every signature row resolved and every pending row missing, for `arm` (every capability by
-// default); with `slots`, the loader said track.slots went in. The puppet's write site (race.puppet.writes) is lifted
-// too unless `shipped`, which is the table of the build as released.
-f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false, std::string lifted = {}, bool shipped = false)
+// default); with `slots`, the loader said track.slots went in.
+f1m::CapabilityTable table(const f1m::Arm &arm = arm_all(), bool slots = false, std::string lifted = {})
 {
     f1m::TableInputs in;
     in.build = "Steam 1.11.0";
     in.arm = arm;
     if (slots)
         in.loader["track.slots"] = "ok";
-    in.row_missing = [lifted, shipped](const std::string &row) {
-        if (row == lifted || (!shipped && row == "race.puppet.writes"))
+    in.row_missing = [lifted](const std::string &row) {
+        if (row == lifted)
             return std::string();
         for (const auto &r : SWOFTY_F1M_SITE_ROWS)
             if (row == r.id)
@@ -243,13 +264,8 @@ static void database()
     Grant g;
     g.capabilities = {"race.puppet", "career.live"};
     std::string mp = "swofty.mp";
-    auto shipped = table(arm_all(), false, {}, true);
-    expect(!shipped.status("race.puppet").ok() && shipped.status("race.puppet").reason == "race.puppet.writes",
-           "race.puppet is unavailable while its write site is pending");
-    expect(shipped.status("race.read").ok() && shipped.status("race.control").ok(),
-           "race.read and race.control do not need the puppet's write site");
-    expect(!shipped.check_call("race.puppet", "apply", a, &mp, &g).ok(),
-           "puppet.apply is refused while its write site is pending");
+    expect(t.check_call("race.puppet", "apply", a, &mp, &g).reason == "race.puppet.writes",
+           "puppet.apply waits on race.puppet.writes");
     expect(t.check_call("race.read", "fields", a, &mp, &g).ok(),
            "the frame's fields run now that re's box read-back put the rows at L3");
     expect(t.check_call("race.puppet", "incidents", a, &mp, &g).reason == "race.incidents",
@@ -940,20 +956,44 @@ static void career()
         steps.push_back("rebuild");
         return uintptr_t(0);
     };
-    std::string note;
-    expect(import_career(p, s, h, image.data(), image.size(), &note).ok() && loaded == image &&
+    // The game's allocator, and a LoadImage that keeps the image's data as the database manager's file store does.
+    GameHeap heap(p, 0x700, 0x600);
+    s.malloc = 0x700;
+    s.free = 0x600;
+    uintptr_t stored = 0;
+    auto keeps = [&](uintptr_t, uintptr_t img, uintptr_t) {
+        steps.push_back("load");
+        auto *arr = *reinterpret_cast<ByteArray **>(img);
+        loaded.assign(reinterpret_cast<char *>(arr->data), static_cast<size_t>(arr->num));
+        stored = reinterpret_cast<uintptr_t>(arr->data);
+        *arr = {};
+        return uintptr_t(1);
+    };
+    auto reads = p.fns[0x300];
+    p.fns[0x300] = keeps;
+    expect(import_career(p, s, h, image.data(), image.size()).ok() && loaded == image && heap.owns(stored) &&
+               heap.blocks.size() == 1,
+           "the image data the game keeps is the game's own memory, still allocated, and the array around it is freed");
+    p.fns[0x300] = reads;
+    heap.blocks.clear();
+    steps.clear();
+    expect(import_career(p, s, h, image.data(), image.size()).ok() && loaded == image && heap.blocks.empty() &&
                steps == std::vector<std::string>{"release", "load", "rebuild"} && handler[career::HANDLER_LOADED] == 1,
            "an import runs the game's steps on the image");
     steps.clear();
     accept = false;
-    auto st = import_career(p, s, h, image.data(), image.size(), &note);
+    auto st = import_career(p, s, h, image.data(), image.size());
     expect(st.code == Code::failed && steps == std::vector<std::string>{"release", "load", "failed", "rebuild"} &&
                handler[career::HANDLER_LOADED] == 0,
            "a refused image runs the game's failure step and writes its result, as the game's import does");
-    expect(import_career(p, s, h, "not a db at all!", 16, &note).code == Code::refused, "bytes that are not SQLite are refused");
+    expect(heap.blocks.empty() && heap.bad_frees == 0, "a refused image is freed once");
+    p.fns[0x700] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    steps.clear();
+    expect(import_career(p, s, h, image.data(), image.size()).code == Code::failed && steps.empty() && p.locks == p.unlocks,
+           "without memory for the image the career is left alone and the lock is given back");
+    expect(import_career(p, s, h, "not a db at all!", 16).code == Code::refused, "bytes that are not SQLite are refused");
     p.held_elsewhere = true;
-    expect(import_career(p, s, h, image.data(), image.size(), &note).code == Code::busy,
-           "an import is busy under another's lock");
+    expect(import_career(p, s, h, image.data(), image.size()).code == Code::busy, "an import is busy under another's lock");
     p.held_elsewhere = false;
 
     Live l;

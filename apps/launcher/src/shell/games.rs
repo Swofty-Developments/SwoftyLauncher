@@ -387,6 +387,11 @@ pub(crate) fn switch(game: GameId, active: GameId, offered: &[GameId], busy: boo
 /// How often a change of game waiting for the Addon Browser looks again.
 const PENDING_TICK: Duration = Duration::from_millis(250);
 
+/// Whether the last install queued or running, of those counted in `queued`, has just finished.
+fn queue_emptied(queued: &mut usize, now: usize) -> bool {
+    std::mem::replace(queued, now) > 0 && now == 0
+}
+
 /// A side game in one pass of [`Shell::tidy_games`]: `apply` when it is neither running nor starting and the pass
 /// applies.
 struct TidyPass {
@@ -864,10 +869,12 @@ impl Shell {
             let mut tidied: Option<Instant> = None;
             let started = Instant::now();
             let mut checked: Option<Instant> = None;
+            let mut queued = 0;
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this.update(cx, |this, cx| {
-                    if tidied.is_none_or(|t| t.elapsed() >= REDISCOVER) {
+                    let emptied = queue_emptied(&mut queued, this.download_pending());
+                    if emptied || tidied.is_none_or(|t| t.elapsed() >= REDISCOVER) {
                         tidied = Some(Instant::now());
                         this.tidy_games(cx);
                     }
@@ -926,6 +933,7 @@ impl Shell {
     /// [`Self::tidy_games`] when `apply`, else only reads again whether each game's addon changes wait for it to close.
     fn tidy_or_check_games(&mut self, apply: bool, cx: &mut Context<Self>) {
         let root = self.store.root.clone();
+        let installing = self.download_pending() > 0;
         let sides: Vec<TidyPass> = self
             .games
             .sides
@@ -950,7 +958,11 @@ impl Shell {
                     sides
                         .into_iter()
                         .map(|s| {
-                            let lines = if s.apply { s.launch.tidy(&root) } else { Vec::new() };
+                            let lines = match (s.apply, installing) {
+                                (false, _) => Vec::new(),
+                                (true, true) => s.launch.tidy_without_rebuild(&root),
+                                (true, false) => s.launch.tidy(&root),
+                            };
                             for line in &lines {
                                 crate::app::app_log::note(&format!("games: {}: {line}", s.name));
                             }
@@ -1961,5 +1973,22 @@ mod tests {
             assert_eq!(fixes.len(), if room { 2 } else { 1 });
             assert!(ready.is_err());
         }
+    }
+
+    #[test]
+    fn the_tidy_runs_as_soon_as_the_last_queued_install_finishes() {
+        let mut queue = crate::services::download_queue::Queue::default();
+        let mut queued = 0;
+        assert!(!super::queue_emptied(&mut queued, queue.pending()));
+        for id in ["a.one", "a.two"] {
+            queue.enqueue(id.to_owned(), (), Default::default());
+        }
+        while queue.start_next().is_some() {}
+        assert!(!super::queue_emptied(&mut queued, queue.pending()));
+        queue.finish("a.one", Ok(()));
+        assert!(!super::queue_emptied(&mut queued, queue.pending()));
+        queue.finish("a.two", Ok(()));
+        assert!(super::queue_emptied(&mut queued, queue.pending()));
+        assert!(!super::queue_emptied(&mut queued, queue.pending()));
     }
 }

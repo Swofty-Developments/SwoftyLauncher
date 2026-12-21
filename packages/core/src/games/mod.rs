@@ -344,6 +344,12 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
+    /// [`Launch::tidy`] while addons are still being installed: a game whose addon files take long to rebuild
+    /// leaves that for later.
+    fn tidy_without_rebuild(&self, root: &Path) -> Vec<String> {
+        self.tidy(root)
+    }
+
     /// Whether a change to the addons is waiting for the game to close before [`Launch::tidy`] brings the game's files
     /// in line with it.
     fn waits_for_exit(&self, _root: &Path) -> bool {

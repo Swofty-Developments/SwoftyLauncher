@@ -1,5 +1,5 @@
 use crate::services::library::AddonIcon;
-use crate::shell::{Page, Shell};
+use crate::shell::{Page, SUB_HEIGHT, SUB_HEIGHT_TALL, Shell};
 use crate::ui::kit::{Btn, DisplayText, Look, heading, muted};
 use crate::ui::scale::px;
 use crate::ui::theme::Palette;
@@ -12,8 +12,77 @@ use std::collections::BTreeMap;
 use swofty_core::tools::Permissions;
 use swofty_i18n::{tr, trf};
 
-pub(super) const MAX_PINS: usize = 3;
+pub(super) const MAX_PINS: usize = 10;
+const BAR_ROW_PINS: usize = 5;
 const PINS_FILE: &str = "library-pins.json";
+
+fn split_pin_rows<T>(mut items: Vec<T>) -> (Vec<T>, Vec<T>) {
+    let rest = items.split_off(BAR_ROW_PINS.min(items.len()));
+    (items, rest)
+}
+
+fn available_pins<'a>(pins: &'a [String], tools: &'a [&str]) -> impl Iterator<Item = &'a String> {
+    pins.iter().filter(|k| tools.contains(&k.as_str()))
+}
+
+fn text_width(text: &str) -> f32 {
+    text.chars()
+        .map(|c| match c {
+            'm' | 'w' | 'M' | 'W' => 11.5,
+            'i' | 'j' | 'l' | 't' | '.' | ',' | '\'' => 4.5,
+            ' ' => 4.,
+            c if c >= '\u{1100}' => 14.,
+            c if c.is_uppercase() => 9.5,
+            _ => 7.2,
+        })
+        .sum()
+}
+
+pub(crate) fn view_width(label: &str, count: Option<usize>) -> f32 {
+    let count = count.map_or(0., |n| 9. + 8. * n.to_string().len() as f32);
+    40. + 19. + 9. + text_width(label) * 1.2 + count
+}
+
+fn row_width(buttons: impl Iterator<Item = f32>) -> f32 {
+    buttons.map(|w| w + 8.).sum::<f32>() - 8.
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct PinLayout {
+    pub(crate) rows: usize,
+    pub(crate) labels: bool,
+    pub(crate) below: bool,
+}
+
+impl PinLayout {
+    fn new(names: &[&str], content_width: f32, views_width: f32) -> Self {
+        let rows = if names.len() > BAR_ROW_PINS { 2 } else { 1 };
+        let beside = (content_width - 2. * 20. - views_width) / 2.;
+        let labelled = row_width(names.iter().map(|n| 14. + 16. + 8. + text_width(n) + 14.));
+        let size = if rows == 1 { 40. } else { 34. };
+        let icons = row_width(names.iter().take(BAR_ROW_PINS).map(|_| size));
+        let below = icons > beside && (rows == 2 || labelled > beside);
+        let room = if below { content_width } else { beside };
+        Self {
+            rows,
+            labels: rows == 1 && labelled <= room,
+            below,
+        }
+    }
+
+    fn small(self) -> bool {
+        self.rows == 2 || self.below
+    }
+
+    pub(crate) fn height(self) -> f32 {
+        let rows = self.rows as f32;
+        match (self.below, self.rows) {
+            (true, _) => SUB_HEIGHT + 34. * rows + 6. * (rows - 1.) + 10.,
+            (false, 1) => SUB_HEIGHT,
+            (false, _) => SUB_HEIGHT_TALL,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
@@ -148,11 +217,13 @@ impl Shell {
 
     fn toggle_pin(&mut self, key: &str, cx: &mut Context<Self>) {
         let mut pins = self.pinned_keys();
+        let entries = self.tool_entries(crate::ui::theme::palette(cx));
+        let tools: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
         match pins.iter().position(|k| k == key) {
             Some(at) => {
                 pins.remove(at);
             }
-            None if pins.len() < MAX_PINS => pins.push(key.to_owned()),
+            None if available_pins(&pins, &tools).count() < MAX_PINS => pins.push(key.to_owned()),
             None => return,
         }
         write_pins(&self.pin_key_path(), self.pin_game(), &pins);
@@ -255,33 +326,53 @@ impl Shell {
         }
     }
 
-    pub(crate) fn library_bar_right(&mut self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(crate) fn library_bar_right(
+        &mut self,
+        p: Palette,
+        views_width: f32,
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, PinLayout)> {
         let keys = self.pinned_keys();
-        if keys.is_empty() {
+        let entries = self.tool_entries(p);
+        let tools: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
+        let pinned: Vec<ToolEntry> = available_pins(&keys, &tools)
+            .take(MAX_PINS)
+            .filter_map(|k| entries.iter().find(|e| &e.key == k).cloned())
+            .collect();
+        if pinned.is_empty() {
             return None;
         }
-        let entries = self.tool_entries(p);
-        let short = self.layout.window_width < 1275.;
-        let buttons: Vec<AnyElement> = keys
-            .iter()
-            .filter_map(|k| entries.iter().find(|e| &e.key == k).cloned())
+        let names: Vec<&str> = pinned.iter().map(|e| e.name.as_str()).collect();
+        let layout = PinLayout::new(&names, self.layout.content_width, views_width);
+        let buttons: Vec<AnyElement> = pinned
+            .into_iter()
             .map(|e| {
                 let opens = e.opens.clone();
                 let id = SharedString::from(format!("pinned-{}", e.key));
                 let on_click = cx.listener(move |this, _, window, cx| this.open_entry(&opens, window, cx));
-                match short {
-                    true => Btn::icon_only(id, e.icon, p)
-                        .tooltip(e.name.clone())
-                        .on_click(on_click)
-                        .into_any_element(),
-                    false => Btn::new(id, e.name.clone(), p)
-                        .icon(e.icon)
-                        .on_click(on_click)
-                        .into_any_element(),
+                let btn = match layout.labels {
+                    false => Btn::icon_only(id, e.icon, p).tooltip(e.name.clone()),
+                    true => Btn::new(id, e.name.clone(), p).icon(e.icon),
+                }
+                .on_click(on_click);
+                match layout.small() {
+                    true => btn.small().into_any_element(),
+                    false => btn.into_any_element(),
                 }
             })
             .collect();
-        Some(h_flex().gap(px(8.)).children(buttons).into_any_element())
+        let (top, bottom) = split_pin_rows(buttons);
+        let row = |buttons: Vec<AnyElement>| h_flex().gap(px(8.)).justify_end().children(buttons);
+        let bar = match bottom.is_empty() {
+            true => row(top).into_any_element(),
+            false => v_flex()
+                .gap(px(6.))
+                .items_end()
+                .child(row(top))
+                .child(row(bottom))
+                .into_any_element(),
+        };
+        Some((bar, layout))
     }
 
     pub(crate) fn library_tools_page(
@@ -292,6 +383,8 @@ impl Shell {
     ) -> AnyElement {
         let pins = self.pinned_keys();
         let entries = self.tool_entries(p);
+        let tools: Vec<&str> = entries.iter().map(|e| e.key.as_str()).collect();
+        let full = available_pins(&pins, &tools).count() >= MAX_PINS;
         let width = self.layout.content_width - 2. * GUTTER;
         let cols = (((width + 14.) / (350. + 14.)).floor() as usize).clamp(1, 3);
         let mut page = v_flex()
@@ -310,14 +403,14 @@ impl Shell {
                         div()
                             .text_size(px(15.5))
                             .text_color(p.text_muted)
-                            .child(tr("Every tool for this game. When an addon brings its own, it shows up here. Pin up to three to keep them in the bar above.")),
+                            .child(tr("Every tool for this game. When an addon brings its own, it shows up here. Pin up to ten to keep them in the bar above, five to a row.")),
                     ),
             );
         for group in Group::ALL {
             let mut cards: Vec<AnyElement> = entries
                 .iter()
                 .filter(|e| e.group == group)
-                .map(|e| self.tool_card(e, pins.contains(&e.key), pins.len() >= MAX_PINS, p, cx))
+                .map(|e| self.tool_card(e, pins.contains(&e.key), full, p, cx))
                 .collect();
             if group == Group::Files {
                 cards.push(self.find_more(p, cx));
@@ -501,4 +594,119 @@ fn grid(cards: Vec<AnyElement>, cols: usize) -> Vec<AnyElement> {
         );
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PINS, PinLayout, available_pins, row_width, split_pin_rows, view_width};
+    use crate::ui::scale::{content_width, scale_with};
+    use swofty_core::session::UiMode;
+
+    const SHORT: [&str; 5] = ["Career Editor", "Grid Editor", "DB Editor", "Importer", "Replays"];
+    const LONG: [&str; 3] = [
+        "Championship Standings Editor",
+        "Wheel Button Label Designer",
+        "Broadcast Overlay Workshop",
+    ];
+
+    fn views() -> f32 {
+        view_width("Addons", Some(84))
+            + view_width("Shaders", None)
+            + view_width("Saves", None)
+            + view_width("Tools", Some(7))
+            + 12.
+    }
+
+    fn width(viewport: f32, mode: UiMode, percent: u16, dock_open: bool) -> f32 {
+        let dock = if dock_open { 320. } else { 72. };
+        content_width(viewport, scale_with(mode, Some(percent))) - dock
+    }
+
+    fn lay(names: &[&str], width: f32) -> PinLayout {
+        PinLayout::new(names, width, views())
+    }
+
+    fn assert_fits(layout: PinLayout, pins: usize, width: f32) {
+        assert!(!layout.labels);
+        let room = match layout.below {
+            true => width,
+            false => (width - 40. - views()) / 2.,
+        };
+        let size = if layout.rows == 2 || layout.below {
+            34.
+        } else {
+            40.
+        };
+        assert!(row_width((0..pins.min(5)).map(|_| size)) <= room);
+    }
+
+    #[test]
+    fn tv_mode_keeps_five_pins_clear_of_the_views() {
+        let wide = width(1920., UiMode::Tv, 100, true);
+        let layout = lay(&SHORT, wide);
+        assert!(!layout.below);
+        assert_fits(layout, 5, wide);
+        let narrow = width(1280., UiMode::Tv, 100, false);
+        let layout = PinLayout::new(&SHORT, narrow, views());
+        assert!(layout.below);
+        assert!(layout.height() > crate::shell::SUB_HEIGHT);
+    }
+
+    #[test]
+    fn interface_scale_takes_labels_away() {
+        assert!(lay(&SHORT[..3], width(1920., UiMode::Pc, 100, false)).labels);
+        let scaled = width(1280., UiMode::Pc, 125, false);
+        let layout = lay(&SHORT, scaled);
+        assert_fits(layout, 5, scaled);
+        assert!(!lay(&SHORT[..3], scaled).labels);
+    }
+
+    #[test]
+    fn the_open_dock_takes_room_from_the_labels() {
+        let closed = width(1800., UiMode::Pc, 100, false);
+        let open = width(1800., UiMode::Pc, 100, true);
+        assert!(lay(&SHORT, closed).labels);
+        let layout = lay(&SHORT, open);
+        assert!(!layout.below);
+        assert_fits(layout, 5, open);
+    }
+
+    #[test]
+    fn long_names_fall_back_to_icons() {
+        let room = width(1920., UiMode::Pc, 100, true);
+        assert!(lay(&SHORT[..3], room).labels);
+        assert!(!lay(&LONG, room).labels);
+    }
+
+    #[test]
+    fn six_or_more_pins_take_two_icon_rows() {
+        let room = width(3840., UiMode::Pc, 100, false);
+        let layout = lay(&["a", "b", "c", "d", "e", "f"], room);
+        assert_eq!((layout.rows, layout.labels, layout.below), (2, false, false));
+        assert_eq!(layout.height(), crate::shell::SUB_HEIGHT_TALL);
+    }
+
+    #[test]
+    fn five_pins_stay_one_row() {
+        let (top, rest) = split_pin_rows((0..5).collect());
+        assert_eq!(top.len(), 5);
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn more_than_five_pins_fill_a_second_row() {
+        let (top, rest) = split_pin_rows((0..8).collect());
+        assert_eq!(top, vec![0, 1, 2, 3, 4]);
+        assert_eq!(rest, vec![5, 6, 7]);
+        let (top, rest) = split_pin_rows((0..MAX_PINS).collect());
+        assert_eq!((top.len(), rest.len()), (5, 5));
+    }
+
+    #[test]
+    fn a_missing_tool_does_not_count_and_comes_back() {
+        let pins: Vec<String> = ["a", "gone", "b"].map(String::from).to_vec();
+        assert_eq!(available_pins(&pins, &["a", "b"]).count(), 2);
+        let back: Vec<&String> = available_pins(&pins, &["a", "b", "gone"]).collect();
+        assert_eq!(back, ["a", "gone", "b"]);
+    }
 }
