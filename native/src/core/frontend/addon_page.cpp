@@ -163,8 +163,8 @@ void load(const std::wstring &settings_path)
             o.id = jo["id"].str();
             o.label = jo["label"].str(o.id.c_str());
             o.type = jo["type"].str();
-            o.in_session = jo["in_session"].type == json::Value::Bool && jo["in_session"].b &&
-                           jo["binds"].str() == "native" && !(jo["hidden"].type == json::Value::Bool && jo["hidden"].b);
+            o.in_session = jo["in_session"].type == json::Value::Bool && jo["in_session"].b && jo["binds"].str() == "native" &&
+                           !(jo["hidden"].type == json::Value::Bool && jo["hidden"].b);
             o.current = int(jo["current"].num(0));
             for (auto &st : jo["states"].a) {
                 o.commands.push_back(st["command"].str());
