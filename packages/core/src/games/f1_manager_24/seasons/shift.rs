@@ -1632,6 +1632,7 @@ pub fn repair_cadillac_gaps(conn: &Connection) -> Result<usize> {
 
 const FEEDER_DUPLICATES_REPAIR: &str = include_str!("feeder_duplicates_repair.sql");
 const FEEDER_DUPLICATES_UPDATE: &str = include_str!("feeder_duplicates_update.sql");
+const FEEDER_DUPLICATES_NUMBERS: &str = include_str!("feeder_duplicates_numbers.sql");
 
 pub fn repair_feeder_duplicates(conn: &Connection) -> Result<usize> {
     for t in [
@@ -1669,6 +1670,7 @@ pub fn repair_feeder_duplicates(conn: &Connection) -> Result<usize> {
         .map_err(sql)?;
     let run = conn
         .execute_batch(FEEDER_DUPLICATES_REPAIR)
+        .and_then(|()| conn.execute_batch(FEEDER_DUPLICATES_NUMBERS))
         .and_then(|()| conn.execute(FEEDER_DUPLICATES_UPDATE, []))
         .map_err(sql);
     conn.execute_batch("DROP TABLE IF EXISTS temp.feeder_seat; DROP TABLE IF EXISTS temp.feeder_pool;")

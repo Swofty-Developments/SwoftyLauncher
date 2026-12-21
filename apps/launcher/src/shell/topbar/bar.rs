@@ -141,7 +141,6 @@ impl Shell {
         }
         #[cfg(not(target_os = "windows"))]
         crate::ui::title_bar(p)
-            .h(fixed(BAR_HEIGHT))
             .pl(fixed(0.))
             .border_0()
             .child(bar)

@@ -176,7 +176,9 @@ A custom track at an id of its own also offers **This season only** and **Every 
 
 A round goes on a Saturday or Sunday, at least 6 days from another round and a week before the season's end. A season takes up to 40 rounds.
 
-<!-- TODO(docs): from career/rounds.rs (add_round, MAX_ROUNDS 40, LEAD_DAYS 7, END_DAYS 7, free_days, free_weeks, add_to_every_season) and swap.rs career_add_preview. The sample strings are the code's templates with example values: the round number, date and week are illustrative. Not shown in a shot. Taking a round off is the CLI's remove-round only. -->
+**Take off**, in a round's panel, takes the round off this season's calendar, and the rounds after it move up: `The round is off the calendar.` Only a round of the current season that hasn't started and has nothing the game wrote for it comes off, and a season keeps at least one round. Otherwise it says why, such as `This round can't come off: round 14 has started or been run.` **Undo** puts it back.
+
+<!-- TODO(docs): from career/rounds.rs (add_round, MAX_ROUNDS 40, LEAD_DAYS 7, END_DAYS 7, free_days, free_weeks, add_to_every_season) and swap.rs career_add_preview. The sample strings are the code's templates with example values: the round number, date and week are illustrative. Not shown in a shot. Taking a round off is Take off in the round panel (swap.rs career_remove_round -> Career::remove_round) and the CLI's remove-round; not shown in a shot or proven in game yet. -->
 
 ## Inbox and News desk
 
