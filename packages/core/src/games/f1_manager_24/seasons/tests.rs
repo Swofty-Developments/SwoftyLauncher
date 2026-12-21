@@ -4106,6 +4106,39 @@ fn every_feeder_repair_write_keeps_the_save_as_it_was_just_before_over_an_older_
 }
 
 #[test]
+fn play_writes_the_feeder_season_trigger_into_a_save_that_needs_nothing_else() {
+    let d = Dir::new("feeder-trigger-kept");
+    let first = feeder_season_db();
+    first
+        .execute_batch(
+            "UPDATE Player_State SET Day = 46100, CurrentSeason = 2026;
+             DELETE FROM Races_DriverStandings WHERE SeasonID = 2027;",
+        )
+        .unwrap();
+    let plain = d.0.join("plain.db");
+    first
+        .execute("VACUUM INTO ?1", [plain.to_str().unwrap()])
+        .unwrap();
+    let db = std::fs::read(&plain).unwrap();
+    let path = d.0.join("autosave.sav");
+    std::fs::write(
+        &path,
+        crate::games::f1_manager_24::saves::tests::career_file([&db, &db, &db]),
+    )
+    .unwrap();
+    assert!(super::start::repair_feeder(&d.0, &path).unwrap());
+    let kept = Db::open(&saves::read(&path).unwrap().db).unwrap();
+    assert_eq!(
+        q(
+            &kept.conn,
+            "SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'SW_FeederSeasonStandings_OnDay'"
+        ),
+        1
+    );
+    assert!(!super::start::repair_feeder(&d.0, &path).unwrap());
+}
+
+#[test]
 fn the_feeder_season_repair_runs_inside_the_save_repair_and_a_second_run_changes_nothing() {
     let c = feeder_season_db();
     let mut skipped = Vec::new();

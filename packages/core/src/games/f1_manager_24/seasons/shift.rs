@@ -1396,6 +1396,7 @@ pub fn repair_save_facts(
 ) -> Result<usize> {
     let mut changed = 0;
     facts.extend(tutorial_fact(conn));
+    let watched = has_feeder_season_trigger(conn)?;
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),
         (ENGAGEMENT, {
@@ -1438,6 +1439,7 @@ pub fn repair_save_facts(
         }
         changed += n;
     }
+    changed += usize::from(!watched && has_feeder_season_trigger(conn)?);
     Ok(changed)
 }
 
@@ -1722,6 +1724,15 @@ pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
 
 const FEEDER_SEASON_TRIGGER_NAME: &str = "SW_FeederSeasonStandings_OnDay";
 
+fn has_feeder_season_trigger(conn: &Connection) -> Result<bool> {
+    Ok(one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{FEEDER_SEASON_TRIGGER_NAME}'"
+        ),
+    )? > 0)
+}
+
 pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) -> Result<usize> {
     for t in [
         "Races_DriverStandings",
@@ -1748,13 +1759,7 @@ pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) ->
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
         return Ok(0);
     }
-    if one(
-        conn,
-        &format!(
-            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{FEEDER_SEASON_TRIGGER_NAME}'"
-        ),
-    )? == 0
-    {
+    if !has_feeder_season_trigger(conn)? {
         conn.execute_batch(FEEDER_SEASON_TRIGGER).map_err(sql)?;
         facts.push(format!(
             "{FEEDER_SEASON}: added {FEEDER_SEASON_TRIGGER_NAME}, which rebuilds a season's Formula 2 and 3 standings if the change of season leaves them out"
