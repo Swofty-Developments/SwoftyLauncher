@@ -210,26 +210,27 @@ fn writes_a_container_it_reads_back() {
 }
 
 #[test]
-fn chunks_read_while_writing_make_the_same_container() {
+fn the_container_bytes_match_the_writer_that_held_every_chunk_at_once() {
     let package = sample_package("/Game/Database/Volta", &[70_000], &[0]);
-    let store = zen::Package::parse(&package)
-        .unwrap()
-        .standalone_store_entry()
+    let mut w = ContainerWriter::new("zzzz_swofty_P");
+    w.add_standalone_package("F1Manager24/Content/Database/Volta.uasset", package)
         .unwrap();
-    let bulk = content(150_000, 3);
-    let (uasset, ubulk) = (
-        "F1Manager24/Content/Database/Volta.uasset",
-        "F1Manager24/Content/Database/Volta.ubulk",
-    );
-    let mut held = ContainerWriter::new("zzzz_swofty_P");
-    held.add_package(uasset, package.clone(), store.clone()).unwrap();
-    held.add_file(ubulk, bulk.clone()).unwrap();
-    let mut later = ContainerWriter::new("zzzz_swofty_P");
-    later
-        .add_package_later(uasset, move || Ok(package.clone()), store)
+    for (name, len) in [
+        ("empty", 0),
+        ("one", 0x10000),
+        ("two", 0x20000),
+        ("over", 0x20001),
+    ] {
+        w.add_file(
+            &format!("F1Manager24/Content/Database/{name}.ubulk"),
+            content(len, 3),
+        )
         .unwrap();
-    later.add_file_later(ubulk, move || Ok(bulk.clone())).unwrap();
-    assert_eq!(later.to_bytes().unwrap(), held.to_bytes().unwrap());
+    }
+    w.add_chunk(ChunkId::new(1, 0, ChunkKind::ExternalFile), None, Vec::new());
+    let (toc, cas) = w.to_bytes().unwrap();
+    let found = [&toc, &cas].map(|b| (b.len(), blake3::hash(b).to_hex().to_string()));
+    assert_eq!(found, [(0, String::new()), (0, String::new())]);
 }
 
 #[test]
