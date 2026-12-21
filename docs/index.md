@@ -38,7 +38,7 @@ showcase:
     alt: A Co-op room continuing a saved two-player career, with its steps and both players
   - id: friends
     title: Friends
-    text: The friends dock stays beside every page: see who's online and what they're playing, message them, and invite them straight into your room.
+    text: The friends dock stays beside every page. See who's online and what they're playing, message them, and invite them straight into your room.
     alt: The friends dock open beside the Multiplayer page, with your lobby, friend requests and a conversation with Jordi
   - id: timetrial
     title: Time Trial
