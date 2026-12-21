@@ -543,26 +543,48 @@ without an eligible request or an unrecognized draw leaves the stock effect acti
 continues simulating the particles.
 The recognizer covers the verified Steam 1.0.145 pipeline.
 
-
 ### Native scene lighting (Steam)
 
-On the verified F1 25 Steam 1.0.145 renderer (depot 26566308), a pass can declare `"scene_lighting": true`.
-The input is associated in direct-queue submission order with a qualified primary
-forward draw and its tone-map draw. It is independent of any addon and only tracks the relevant
-resources when an addon pass or a compiled shader-catalog effect opts in. The core starts
-tracking at launch, even if a declared catalog effect is initially inactive, so changing shader
-configs during a session can use the same scene source. The source can be unavailable; do not
-sample an unavailable resource.
+Set `"scene_lighting": true` on a pass that reads the game's own lighting:
 
-`scene_lighting_valid()` returns a bit mask. Bit 0 supplies the irradiance volume and camera/grid
-context, bit 1 the game's scene exposure buffer, bit 2 the direct-light buffers, bit 3 the diffuse
-probe cube array and records, and bit 4 the near sky shadow slice. The underlying read-only shader
-resources are declared in `swofty/postfx.hlsli`. An implementation may use the grid when it covers
-the query point and the diffuse probes outside it. The exposure buffer's float index 1 is the
-current multiplier; do not apply it again to the already exposed scene picture.
+```json
+"experimental_features": ["postfx"],
+"postfx": [{
+  "shader": "fx/sun_tint.hlsl",
+  "name": "sun_tint",
+  "scene_lighting": true
+}]
+```
 
-The source is intentionally unavailable on unrecognized layouts, mismatched cameras, unknown resource
-states or unsupported builds. Missing inputs are reported separately. Native TAA, DLSS upscaling,
-FSR 3 upscaling, XeSS upscaling and FSR 3 Frame Generation have been verified on this Steam build.
-The verification also covers replay transitions and native-TAA resource recreation. Other frame
-generation backends and game builds have not been verified.
+```hlsl
+#include "swofty/postfx.hlsli"
+
+float4 effect(float2 uv, uint2 pixel)
+{
+    float4 colour = scene(uv);
+    SwoftySun sun;
+    if (!has_scene_exposure() || !scene_sun(sun))
+        return colour;
+    float brightness = saturate(luminance(sun.colour) * scene_exposure());
+    float3 tint = sun.colour / max(luminance(sun.colour), 0.0001);
+    float3 linear_colour = to_linear(colour.rgb) * lerp(1, tint, 0.2 * brightness);
+    return float4(from_linear(linear_colour), colour.a);
+}
+```
+
+| Accessor | Gives |
+| --- | --- |
+| `has_scene_exposure()`, `scene_exposure()` | The multiplier the game's eye adaptation exposes the picture with. The picture a pass reads is already exposed, so don't apply it to the picture again. |
+| `scene_camera_position(out float3 position)` | The primary camera's world position. |
+| `scene_sun(out SwoftySun sun)` | The sun: `direction`, `colour` (the sun's colour times its intensity), `ambient_colour`, `diffuse_scale` and `tan_angular_radius`. Whether `direction` points towards the sun or away from it is not established; check it in game before you rely on its sign. |
+
+Each value can be missing on any frame. The `has_` function and the `bool` the others return say
+whether it is there; without it the value is zero. Keep the pass useful without it. The launcher's
+preview never has lighting.
+
+The values come from the game's primary view, matched between its forward and tone-map draws. They
+are unavailable on layouts the core does not recognise, when the cameras don't match, while a
+resource's state is unknown and on builds other than F1 25 Steam 1.0.145 (depot 26566308). The core
+starts tracking at launch when an installed pass or shader-catalog effect asks, even while that
+effect is inactive. Native TAA, DLSS upscaling, FSR 3 upscaling, XeSS upscaling and FSR 3 Frame
+Generation have been verified on this build. Other frame generation backends have not.
