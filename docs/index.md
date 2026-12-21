@@ -225,7 +225,7 @@ cta:
 ---
 
 <!-- TODO(docs): screenshot shows the pre-1.13 frame; retake -->
-<!-- docs/public/home/shots/*.webp (library, discover, multiplayer, coop, friends, timetrial) and docs/public/screenshots/hero-launcher.png, gallery-launcher.png -->
+<!-- docs/public/screenshots/hero-launcher.png (also the og:image in config.ts) and gallery-launcher.png -->
 
 <Home>
 <template #code>
