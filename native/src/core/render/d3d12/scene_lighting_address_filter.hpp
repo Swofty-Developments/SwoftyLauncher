@@ -43,7 +43,7 @@ private:
 
 inline bool may_affect_alias(const AddressMembershipFilter &resources, uintptr_t before, uintptr_t after)
 {
-    // A null-to-null alias barrier invalidates every tracked state.
-    return (!before && !after) || resources.may_contain(before) || resources.may_contain(after);
+    // Either null endpoint can alias any placed or reserved resource.
+    return !before || !after || resources.may_contain(before) || resources.may_contain(after);
 }
 }

@@ -1,3 +1,4 @@
+#include "core/render/d3d12/scene_lighting_views.hpp"
 #include "core/render/postfx/pass_recorder.hpp"
 
 #include "core/frontend/view_state.hpp"
@@ -487,38 +488,19 @@ bool PassRecorder::record(const Where &w, int k)
             pipeline.gpu.data_srv(nullptr, 0, 0, pipeline.frame.cpu_at(pipeline.frame.heap, at + SPRAY_EXPOSURE_AT));
         }
         c[SCENE_LIGHTING_OFFSET_AT] = scene_offset;
+        // Use the first lighting entry's cache bit for the whole typed-null block.
+        // Heap recreation invalidates it together with the other cached views.
+        if (reset_lighting_slots(view[SCENE_LIGHTING_AT].set, scene_offset != 0)) {
+            for (unsigned j = 0; j < d3d12::scene_lighting::resource_count; ++j) {
+                const auto desc = d3d12::scene_lighting::null_lighting_view(j);
+                pipeline.gpu.device->CreateShaderResourceView(
+                    nullptr, &desc, pipeline.frame.cpu_at(pipeline.frame.heap, at + SCENE_LIGHTING_AT + j));
+            }
+        }
         if (scene_offset) {
             auto *upload = reinterpret_cast<d3d12::scene_lighting::Upload *>(s.data_at + data_offset + scene_offset);
             const auto first = pipeline.frame.cpu_at(pipeline.frame.heap, at + SCENE_LIGHTING_AT);
             const UINT stride = pipeline.gpu.device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-            // All optional slots are reset. The submitting queue fills them only for a proven source.
-            for (unsigned j = 0; j < d3d12::scene_lighting::resource_count; ++j) {
-                D3D12_SHADER_RESOURCE_VIEW_DESC desc{};
-                desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-                if (j == 0) {
-                    desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-                    desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
-                    desc.Texture3D.MipLevels = 1;
-                } else if (j == 5) {
-                    desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-                    desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
-                    desc.TextureCubeArray.MipLevels = 1;
-                    desc.TextureCubeArray.NumCubes = 1;
-                } else if (j == 7) {
-                    desc.Format = DXGI_FORMAT_R32_FLOAT;
-                    desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
-                    desc.Texture2DArray.MipLevels = 1;
-                    desc.Texture2DArray.ArraySize = 1;
-                } else {
-                    constexpr UINT strides[] = {0, 4, 80, 48, 128, 0, 160, 0};
-                    desc.Format = DXGI_FORMAT_UNKNOWN;
-                    desc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-                    desc.Buffer.NumElements = 1;
-                    desc.Buffer.StructureByteStride = strides[j];
-                }
-                pipeline.gpu.device->CreateShaderResourceView(
-                    nullptr, &desc, pipeline.frame.cpu_at(pipeline.frame.heap, at + SCENE_LIGHTING_AT + j));
-            }
             s.scene_uploads.push_back(d3d12::scene_lighting::read(l, pipeline.gpu.device, upload, first, stride,
                                                                   (uint64_t(pipeline.ran_total) << 32) | v.serial));
         }

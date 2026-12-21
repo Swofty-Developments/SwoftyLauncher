@@ -45,6 +45,29 @@ struct Camera {
     }
 };
 
+// CPU submit order is only a reliable execution order within the same queue.
+// A lighting resource observed on multiple queues requires synchronization
+// evidence that this observer does not currently collect. Withhold it until
+// the named resource is replaced, rather than guessing at cross-queue order.
+struct ResourceState {
+    uintptr_t queue = 0;
+    uint32_t state = 0;
+    bool known = false, shared = false;
+    void observe(uintptr_t submitting_queue, uint32_t next, bool certain)
+    {
+        if (queue && queue != submitting_queue)
+            shared = true;
+        if (!queue)
+            queue = submitting_queue;
+        state = next;
+        known = certain;
+    }
+    bool readable_on(uintptr_t consumer, uint32_t required) const
+    {
+        return known && !shared && queue == consumer && (state & required) == required;
+    }
+};
+
 // One primary picture owns its lighting sample. A later forward draw after a
 // tone map opens the next picture. Missing/mixed views never inherit a sample.
 template <class Source> class Timeline {
@@ -66,7 +89,7 @@ public:
             reset();
         mixed_ = true;
     }
-    void tonemap(const Camera &camera, uintptr_t exposure)
+    void tonemap(const Camera &camera, const decltype(std::declval<const Source &>().exposure_identity()) &exposure)
     {
         if (tone_seen_) {
             reset();

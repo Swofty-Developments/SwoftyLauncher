@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "core/render/d3d12/scene_lighting_context.hpp"
+#include "core/render/d3d12/scene_lighting_views.hpp"
 
 namespace swofty_core::hooks::guard {
 bool copy_memory(void *out, const void *from, size_t size)
@@ -26,8 +27,64 @@ template <size_t N, class T> void store(std::array<unsigned char, N> &buffer, si
 
 template <size_t N> uintptr_t addr(std::array<unsigned char, N> &buffer) { return reinterpret_cast<uintptr_t>(buffer.data()); }
 
+void test_scene_view_contract()
+{
+    using namespace render::d3d12::scene_lighting;
+    D3D12_RESOURCE_DESC buffer{};
+    buffer.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    buffer.Width = 32768;
+    D3D12_SHADER_RESOURCE_VIEW_DESC view{};
+    view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+    view.Format = DXGI_FORMAT_UNKNOWN;
+    view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    constexpr unsigned counts[] = {16, 4, 256, 256, 128};
+    constexpr unsigned strides[] = {4, 80, 48, 128, 160};
+    constexpr unsigned slots[] = {1, 2, 3, 4, 6};
+    for (unsigned i = 0; i < 5; ++i) {
+        view.Buffer.NumElements = counts[i];
+        view.Buffer.StructureByteStride = strides[i];
+        for (unsigned j = 0; j < 5; ++j)
+            assert(valid_description(slots[j], buffer, view) == (i == j));
+    }
+    const auto probes = view_identity(0x1000, view);
+    assert(probes == view_identity(0x1000, view));
+    view.Buffer.NumElements--;
+    assert(probes != view_identity(0x1000, view));
+    assert(!valid_description(6, buffer, view));
+    view.Buffer.NumElements++;
+    buffer.Width = 100;
+    assert(!valid_description(6, buffer, view));
+
+    D3D12_RESOURCE_DESC volume{};
+    volume.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+    volume.Width = 224;
+    volume.Height = volume.DepthOrArraySize = 32;
+    view = {};
+    view.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+    view.Texture3D.MipLevels = 1;
+    assert(valid_description(0, volume, view));
+    assert(!valid_description(5, volume, view));
+
+    D3D12_RESOURCE_DESC shadow{};
+    shadow.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    shadow.DepthOrArraySize = 4;
+    view = {};
+    view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+    view.Format = DXGI_FORMAT_R32_FLOAT;
+    view.Texture2DArray.ArraySize = 4;
+    view.Texture2DArray.MipLevels = 2;
+    assert(valid_description(7, shadow, view));
+    const auto multi = view_identity(0x1000, view);
+    view.Texture2DArray.MipLevels = 1;
+    assert(multi != view_identity(0x1000, view));
+    view.Texture2DArray.PlaneSlice = 1;
+    assert(!valid_description(7, shadow, view));
+}
+
 int main()
 {
+    test_scene_view_contract();
     std::array<unsigned char, 0x1800> context{};
     std::array<unsigned char, 0x300> buffer{}, view{}, object{}, storage{};
     std::array<unsigned char, 0x180> device{}, wrapper{};

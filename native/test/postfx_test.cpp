@@ -677,6 +677,15 @@ int main()
     CHECK(rewrite(view, static_cast<Res *>(nullptr), 41) && !rewrite(view, static_cast<Res *>(nullptr), 41));
     view.set = false;
     CHECK(rewrite(view, static_cast<Res *>(nullptr), 41));
+    bool lighting_null = false;
+    CHECK(reset_lighting_slots(lighting_null, false) && lighting_null); // first non-opt-in use
+    CHECK(!reset_lighting_slots(lighting_null, false));                 // no writes on steady non-opt-in frames
+    CHECK(reset_lighting_slots(lighting_null, true) && !lighting_null); // observer can overwrite
+    CHECK(reset_lighting_slots(lighting_null, true));
+    CHECK(reset_lighting_slots(lighting_null, false) && lighting_null); // opt-out clears stale SRVs
+    CHECK(!reset_lighting_slots(lighting_null, false));
+    lighting_null = false; // descriptor heap recreation
+    CHECK(reset_lighting_slots(lighting_null, false));
 
     struct List {};
     List la, lb, many[3];

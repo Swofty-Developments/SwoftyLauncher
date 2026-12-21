@@ -2,6 +2,7 @@
 #include "core/render/d3d12/scene_lighting_logic.hpp"
 #include "core/render/d3d12/scene_lighting_address_filter.hpp"
 #include "core/render/d3d12/scene_lighting_context.hpp"
+#include "core/render/d3d12/scene_lighting_views.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/runtime/loader/mixins.hpp"
 
@@ -79,7 +80,10 @@ struct Source {
     Camera camera;
     Upload data;
     std::array<Descriptor, resource_count> resources;
-    uintptr_t exposure_identity() const { return reinterpret_cast<uintptr_t>(resources[1].resource); }
+    ViewIdentity exposure_identity() const
+    {
+        return view_identity(reinterpret_cast<uintptr_t>(resources[1].resource), resources[1].srv);
+    }
     bool same_scene(const Source &other) const
     {
         if (!camera.same_view(other.camera))
@@ -95,7 +99,9 @@ struct Source {
             !std::equal(std::begin(data.sky_cascade), std::end(data.sky_cascade), std::begin(other.data.sky_cascade)))
             return false;
         for (unsigned i = 0; i < resource_count; ++i)
-            if (resources[i].resource && other.resources[i].resource && resources[i].resource != other.resources[i].resource)
+            if (resources[i].resource && other.resources[i].resource &&
+                view_identity(reinterpret_cast<uintptr_t>(resources[i].resource), resources[i].srv) !=
+                    view_identity(reinterpret_cast<uintptr_t>(other.resources[i].resource), other.resources[i].srv))
                 return false;
         return true;
     }
@@ -119,10 +125,15 @@ struct Event {
     bool known = false;
     std::weak_ptr<Pending> pending;
 };
+struct DrawIdentity {
+    uintptr_t camera = 0, grid = 0;
+    std::array<ViewIdentity, resource_count> views{};
+    bool operator==(const DrawIdentity &) const = default;
+};
 struct List {
     Kind target = Kind::none;
     std::vector<Event> events;
-    std::array<uintptr_t, resource_count + 2> last{};
+    DrawIdentity last{};
 };
 struct Queue {
     Timeline<Source> timeline;
@@ -148,8 +159,9 @@ struct State {
     std::unordered_map<SIZE_T, ID3D12Resource *> rtvs;
     std::unordered_map<ID3D12CommandList *, List> lists;
     std::unordered_map<ID3D12CommandQueue *, Queue> queues;
-    std::unordered_map<ID3D12Resource *, D3D12_RESOURCE_STATES> states;
-    unsigned reports = 0;
+    std::unordered_map<ID3D12Resource *, ResourceState> states;
+    unsigned wildcard_aliases = 0, cross_queue_resources = 0;
+    unsigned reports = 0, rejected_views = 0;
     unsigned context_failures = 0;
     bool trace = false;
 };
@@ -189,7 +201,8 @@ void on_name(ID3D12Object *object, LPCWSTR name)
         if (it->second.resource.get() == resource || it->first == name) {
             auto *old = it->second.resource.get();
             s.named.erase(old);
-            s.states.erase(old);
+            if (old != resource || kind != it->second.kind)
+                s.states.erase(old);
             it = s.names.erase(it);
         } else
             ++it;
@@ -276,8 +289,10 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
     for (UINT i = 0; i < count; ++i) {
         const auto &b = barriers[i];
         if (b.Type == D3D12_RESOURCE_BARRIER_TYPE_ALIASING) {
-            if (!b.Aliasing.pResourceBefore && !b.Aliasing.pResourceAfter)
+            if (!b.Aliasing.pResourceBefore || !b.Aliasing.pResourceAfter) {
                 s.lists[list].events.push_back(Event{EventKind::barrier, {}, {}, {}, false, {}});
+                continue;
+            }
             for (auto *resource : {b.Aliasing.pResourceBefore, b.Aliasing.pResourceAfter}) {
                 if (kind_of(s, resource) >= Kind::volume)
                     s.lists[list].events.push_back(Event{EventKind::barrier, {}, hold(resource), {}, false, {}});
@@ -297,9 +312,10 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
             continue;
         const bool whole =
             t.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES ||
-            (t.Subresource == 0 && desc.MipLevels == 1 &&
-             (desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER || desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ||
-              desc.DepthOrArraySize == 1 || kind == Kind::shadow));
+            (t.Subresource == 0 &&
+             (kind == Kind::shadow ||
+              (desc.MipLevels == 1 && (desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER ||
+                                       desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D || desc.DepthOrArraySize == 1))));
         const bool known = whole && b.Flags != D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
         Event event{EventKind::barrier, {}, hold(t.pResource), t.StateAfter, known, {}};
         s.lists[list].events.push_back(std::move(event));
@@ -328,23 +344,6 @@ bool read_camera(State &s, const Descriptor &descriptor, Camera &camera)
         return false;
     return read_bytes(s, descriptor.address + 512, camera.inverse_view.data(), sizeof camera.inverse_view) &&
            read_bytes(s, descriptor.address + 880, camera.position.data(), sizeof camera.position) && camera.valid();
-}
-bool valid_description(const D3D12_RESOURCE_DESC &resource, const D3D12_SHADER_RESOURCE_VIEW_DESC &view)
-{
-    if (view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE3D && view.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
-        return resource.Width == 224 && resource.Height == 32 && resource.DepthOrArraySize == 32 &&
-               view.Texture3D.MostDetailedMip == 0;
-    if (view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DARRAY && view.Format == DXGI_FORMAT_R32_FLOAT)
-        return view.Texture2DArray.FirstArraySlice == 0 && view.Texture2DArray.ArraySize >= 4 &&
-               view.Texture2DArray.MostDetailedMip == 0;
-    if (view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBEARRAY && view.Format == DXGI_FORMAT_R16G16B16A16_FLOAT)
-        return resource.Width == 16 && resource.Height == 16 && view.TextureCubeArray.MostDetailedMip == 0;
-    if (view.ViewDimension == D3D12_SRV_DIMENSION_BUFFER && view.Format == DXGI_FORMAT_UNKNOWN && view.Buffer.FirstElement == 0) {
-        const auto n = view.Buffer.NumElements, stride = view.Buffer.StructureByteStride;
-        return (n == 16 && stride == 4) || (n == 4 && stride == 80) || (n == 256 && (stride == 48 || stride == 128)) ||
-               (n == 128 && stride == 160);
-    }
-    return false;
 }
 bool valid_view(State &s, const Descriptor *d, unsigned index)
 {
@@ -395,7 +394,7 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         return {};
     return value;
 }
-bool shader_readable(State &s, const Descriptor &descriptor)
+bool shader_readable(State &s, ID3D12CommandQueue *queue, const Descriptor &descriptor)
 {
     if (!descriptor.resource)
         return false;
@@ -404,7 +403,8 @@ bool shader_readable(State &s, const Descriptor &descriptor)
     if (SUCCEEDED(descriptor.resource->GetHeapProperties(&heap, &flags)) && heap.Type == D3D12_HEAP_TYPE_UPLOAD)
         return true;
     auto it = s.states.find(descriptor.resource);
-    return it != s.states.end() && (it->second & D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    return it != s.states.end() &&
+           it->second.readable_on(reinterpret_cast<uintptr_t>(queue), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 }
 }
 
@@ -540,9 +540,9 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
     if (forward &&
         (!engine_context::constant(context, 9, captured.grid.address, captured.grid.bytes) || captured.grid.bytes != 256))
         return;
-    std::array<uintptr_t, resource_count + 2> identity{};
-    identity[0] = captured.camera.address;
-    identity[1] = captured.grid.address;
+    DrawIdentity identity{};
+    identity.camera = captured.camera.address;
+    identity.grid = captured.grid.address;
     for (unsigned i = 0; i < resource_count; ++i) {
         if ((!forward && i != 1) || !bound(*bindings, layout.views[i]))
             continue;
@@ -552,13 +552,23 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
             continue;
         auto *candidate = reinterpret_cast<ID3D12Resource *>(resource);
         auto named = s.named.find(candidate);
-        if (named == s.named.end() || named->second.kind != expected[i] ||
-            !valid_description(named->second.description, view.srv))
+        if (named == s.named.end() || named->second.kind != expected[i])
             continue;
+        if (!valid_description(i, named->second.description, view.srv)) {
+            if (s.trace && s.rejected_views++ < 32) {
+                const auto detail = view_identity(resource, view.srv);
+                swofty::log("[scene-lighting] rejected view slot=%u dimension=%u format=%u fields=%llu/%llu/%llu/%llu/%llu", i,
+                            unsigned(detail.dimension), unsigned(detail.format), (unsigned long long)detail.fields[0],
+                            (unsigned long long)detail.fields[1], (unsigned long long)detail.fields[2],
+                            (unsigned long long)detail.fields[3], (unsigned long long)detail.fields[4]);
+            }
+            continue;
+        }
         view.resource = candidate;
-        identity[i + 2] = resource;
+        identity.views[i] = view_identity(resource, view.srv);
     }
-    if (!identity[3] || (forward && !identity[2] && !(identity[7] && identity[8])))
+    if (!identity.views[1].resource ||
+        (forward && !identity.views[0].resource && !(identity.views[5].resource && identity.views[6].resource)))
         return;
     if (l.last == identity)
         return;
@@ -635,18 +645,40 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                     Camera camera;
                     const auto *captured = event.bindings.get();
                     if (captured && read_camera(s, captured->camera, camera) && valid_view(s, &captured->views[1], 1))
-                        timeline.tonemap(camera, reinterpret_cast<uintptr_t>(captured->views[1].resource));
+                        timeline.tonemap(camera, view_identity(reinterpret_cast<uintptr_t>(captured->views[1].resource),
+                                                               captured->views[1].srv));
                     else
                         timeline.reset();
                     break;
                 }
                 case EventKind::barrier:
-                    if (!event.resource)
-                        s.states.clear();
-                    else if (event.known)
-                        s.states[event.resource.get()] = event.state;
-                    else
-                        s.states.erase(event.resource.get());
+                    if (!event.resource) {
+                        if (s.trace && s.wildcard_aliases < 16)
+                            swofty::log("[scene-lighting] wildcard alias queue=%p type=%u tracked=%zu",
+                                        static_cast<void *>(queue), unsigned(queue->GetDesc().Type), s.states.size());
+                        ++s.wildcard_aliases;
+                        for (auto &[resource, tracked] : s.states) {
+                            const bool was_shared = tracked.shared;
+                            tracked.observe(reinterpret_cast<uintptr_t>(queue), 0, false);
+                            if (!was_shared && tracked.shared)
+                                ++s.cross_queue_resources;
+                        }
+                    } else {
+                        auto &tracked = s.states[event.resource.get()];
+                        if (s.trace && !tracked.queue)
+                            swofty::log("[scene-lighting] state owner kind=%u queue=%p type=%u",
+                                        unsigned(kind_of(s, event.resource.get())), static_cast<void *>(queue),
+                                        unsigned(queue->GetDesc().Type));
+                        const bool was_shared = tracked.shared;
+                        tracked.observe(reinterpret_cast<uintptr_t>(queue), event.state, event.known);
+                        if (!was_shared && tracked.shared) {
+                            ++s.cross_queue_resources;
+                            if (s.trace)
+                                swofty::log("[scene-lighting] cross-queue barrier kind=%u prior=%p new=%p type=%u",
+                                            unsigned(kind_of(s, event.resource.get())), reinterpret_cast<void *>(tracked.queue),
+                                            static_cast<void *>(queue), unsigned(queue->GetDesc().Type));
+                        }
+                    }
                     break;
                 case EventKind::read: {
                     auto pending = event.pending.lock();
@@ -660,31 +692,33 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                     }
                     auto source = owner.sample;
                     *pending->upload = {};
-                    if (source && shader_readable(s, source->resources[1])) {
+                    if (source && shader_readable(s, queue, source->resources[1])) {
                         source->data.valid = 2;
-                        if (shader_readable(s, source->resources[0]))
+                        if (shader_readable(s, queue, source->resources[0]))
                             source->data.valid |= 1;
                         if (source->data.light_counts[0] <= 256 && source->data.light_counts[1] <= 256 &&
                             source->data.light_counts[2] + source->data.light_counts[3] <= 4 &&
-                            shader_readable(s, source->resources[2]) && shader_readable(s, source->resources[3]) &&
-                            shader_readable(s, source->resources[4]))
+                            shader_readable(s, queue, source->resources[2]) && shader_readable(s, queue, source->resources[3]) &&
+                            shader_readable(s, queue, source->resources[4]))
                             source->data.valid |= 4;
-                        if (source->data.probe_counts[0] <= 128 && shader_readable(s, source->resources[5]) &&
-                            shader_readable(s, source->resources[6]))
+                        if (source->data.probe_counts[0] <= 128 && shader_readable(s, queue, source->resources[5]) &&
+                            shader_readable(s, queue, source->resources[6]))
                             source->data.valid |= 8;
-                        if (shader_readable(s, source->resources[7]))
+                        if (shader_readable(s, queue, source->resources[7]))
                             source->data.valid |= 16;
                         *pending->upload = source->data;
                         pending->held = std::move(source->resources);
                         updates.push_back(pending);
                     }
                     if (s.trace || s.reports++ < 120)
-                        swofty::log(
-                            "[scene-lighting] sample valid=%u association=%s readable volume=%d exposure=%d probe=%d shadow=%d",
-                            pending->upload->valid, owner.reason, source && shader_readable(s, source->resources[0]),
-                            source && shader_readable(s, source->resources[1]),
-                            source && shader_readable(s, source->resources[5]),
-                            source && shader_readable(s, source->resources[7]));
+                        swofty::log("[scene-lighting] sample valid=%u association=%s readable volume=%d exposure=%d probe=%d "
+                                    "shadow=%d wildcard_aliases=%u cross_queue_resources=%u rejected_views=%u",
+                                    pending->upload->valid, owner.reason,
+                                    source && shader_readable(s, queue, source->resources[0]),
+                                    source && shader_readable(s, queue, source->resources[1]),
+                                    source && shader_readable(s, queue, source->resources[5]),
+                                    source && shader_readable(s, queue, source->resources[7]), s.wildcard_aliases,
+                                    s.cross_queue_resources, s.rejected_views);
                     break;
                 }
                 }
@@ -702,8 +736,10 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                 continue;
             D3D12_CPU_DESCRIPTOR_HANDLE at{pending->first.ptr + SIZE_T(k) * pending->stride};
             auto desc = view.srv;
-            if (k == 7)
+            if (k == 7) {
                 desc.Texture2DArray.ArraySize = 1;
+                desc.Texture2DArray.MipLevels = 1;
+            }
             pending->device->CreateShaderResourceView(view.resource, &desc, at);
         }
     }

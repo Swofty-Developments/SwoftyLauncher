@@ -30,6 +30,8 @@ void test_address_filter()
     assert(!views.may_contain(4096) && !views.may_contain(0));
     assert(may_affect_alias(resources, 0, 0));
     assert(!may_affect_alias(resources, 4096, 8192));
+    assert(may_affect_alias(resources, 4096, 0));
+    assert(may_affect_alias(resources, 0, 4096));
     resources.insert(8192);
     assert(may_affect_alias(resources, 8192, 0));
     assert(may_affect_alias(resources, 0, 8192));
@@ -44,8 +46,31 @@ void test_address_filter()
     assert(resources.may_contain(8192) && views.may_contain(16384));
 }
 
+void test_resource_state()
+{
+    constexpr uint32_t pixel = 0x80, non_pixel = 0x40;
+    ResourceState state;
+    state.observe(1, pixel, true);
+    assert(!state.readable_on(1, non_pixel));
+    // B's transition may execute only after A's picture, despite earlier CPU submission.
+    state.observe(2, non_pixel, true);
+    assert(!state.readable_on(1, non_pixel));
+    assert(!state.readable_on(2, non_pixel));
+    state.observe(1, non_pixel, true);
+    assert(!state.readable_on(1, non_pixel)); // cross-queue order is still unproven
+    ResourceState single;
+    single.observe(1, non_pixel, true);
+    assert(single.readable_on(1, non_pixel));
+    assert(!single.readable_on(2, non_pixel));
+    single.observe(1, 0, false); // alias or split transition invalidates the last state
+    assert(!single.readable_on(1, non_pixel));
+    single.observe(1, non_pixel | pixel, true);
+    assert(single.readable_on(1, non_pixel));
+}
+
 int main()
 {
+    test_resource_state();
     test_address_filter();
     // Captured root signatures 17498 and 21331, reconstituted from PIX C++.
     // Primary material CBV4 is parameter 2 offset 0; CBV9 is offset 5;
