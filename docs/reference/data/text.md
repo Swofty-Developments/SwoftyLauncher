@@ -80,7 +80,9 @@ List the file in the manifest:
 
 A key the game doesn't have gets added. Point a `_loc_tag` field at it to show your text. When two addons set the same key, the one later in the load order wins and the build prints the conflict.
 
-`lang.default` applies before every addon's `lang.set` and `lang.table`, whatever the load order. A `lang.set` or `lang.table` entry for the same language and key wins over it, including one from an addon earlier in the load order. When two addons give a default for the same language and key, the later one in the load order wins. Defaults never count as conflicts.
+The load order also decides between a `*` string and another addon's string for one language: a later `*` replaces it, and a later one-language string wins in that language only. Within one addon, the one-language string wins in its language.
+
+`lang.default` applies before every addon's `lang.set` and `lang.table`, whatever the load order. A `lang.set` or `lang.table` entry for the same key, in its language or in `*`, wins over it, including one from an addon earlier in the load order. When two addons give a default for the same language and key, the later one in the load order wins. Defaults never count as conflicts.
 
 ```json
 { "op": "lang.default", "language": "*", "key": "lng_my_track_title", "value": "Test Ring" }

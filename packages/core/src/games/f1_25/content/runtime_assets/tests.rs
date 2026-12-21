@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use swofty_formats::erp::{Erp, Resource};
@@ -280,6 +280,121 @@ fn a_default_applies_before_every_set_and_never_conflicts() {
     );
     assert_eq!(table("all.lng").get("lng_c"), Some("every language"));
     std::fs::remove_dir_all(&out).ok();
+}
+
+/// The language tables a build of `ops`, in load order, writes.
+fn language_tables(name: &str, ops: &[(&str, &str, &str, &str, &str)]) -> BTreeMap<String, Lng> {
+    use crate::asset::Features;
+    use crate::planner::Planner;
+    let out = std::env::temp_dir().join(format!("swofty-runtime-{name}-{}", std::process::id()));
+    std::fs::remove_dir_all(&out).ok();
+    let features = Features {
+        stable: BTreeSet::from([Kind::Lang]),
+        ..Features::default()
+    };
+    let opt_in = BTreeSet::new();
+    let mut planner = Planner::new(&features, &opt_in);
+    for (addon, kind, language, key, value) in ops {
+        let json = serde_json::json!({ "op": kind, "language": language, "key": key, "value": value });
+        planner.push(op(addon, &json.to_string()));
+    }
+    let mut rt = Runtime::new(Vec::new());
+    for op in planner.finish().runtime {
+        rt.push(op, &|_: &Op, s: &Source| Ok(PathBuf::from(&s.path)))
+            .unwrap();
+    }
+    rt.finish(&out).unwrap();
+    let tables = ["all", "eng", "fre"]
+        .into_iter()
+        .filter_map(|code| {
+            let bytes = std::fs::read(out.join(format!("swofty/assets/lang/{code}.lng"))).ok()?;
+            Some((code.to_owned(), Lng::parse(&bytes).unwrap()))
+        })
+        .collect();
+    std::fs::remove_dir_all(&out).ok();
+    tables
+}
+
+/// What the game shows for `key` in `language`: its own table first, then the all-languages one.
+fn shown<'a>(tables: &'a BTreeMap<String, Lng>, language: &str, key: &str) -> Option<&'a str> {
+    [language, "all"]
+        .iter()
+        .find_map(|code| tables.get(*code)?.get(key))
+}
+
+type LangLine = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+
+const PACKAGE_DEFAULTS: [LangLine; 2] = [
+    ("package", "lang.default", "eng", "lng_team", "Stock"),
+    ("package", "lang.default", "fre", "lng_team", "Stock FR"),
+];
+const RENAME: LangLine = ("rename", "lang.set", "*", "lng_team", "Renamed");
+
+#[test]
+fn a_package_default_never_beats_an_all_languages_rename() {
+    let before: Vec<LangLine> = PACKAGE_DEFAULTS.into_iter().chain([RENAME]).collect();
+    let after: Vec<LangLine> = [RENAME].into_iter().chain(PACKAGE_DEFAULTS).collect();
+    for (name, ops) in [("rename-last", before), ("rename-first", after)] {
+        let tables = language_tables(name, &ops);
+        for language in ["eng", "fre", "ger"] {
+            assert_eq!(
+                shown(&tables, language, "lng_team"),
+                Some("Renamed"),
+                "{name} {language}"
+            );
+        }
+    }
+}
+
+#[test]
+fn package_defaults_still_land_without_a_rename() {
+    let mut ops = PACKAGE_DEFAULTS.to_vec();
+    ops.push(("tracks", "lang.default", "*", "lng_team", "Anywhere"));
+    let tables = language_tables("no-rename", &ops);
+    assert_eq!(shown(&tables, "eng", "lng_team"), Some("Stock"));
+    assert_eq!(shown(&tables, "fre", "lng_team"), Some("Stock FR"));
+    assert_eq!(shown(&tables, "ger", "lng_team"), Some("Anywhere"));
+}
+
+#[test]
+fn a_language_set_and_an_all_languages_set_follow_load_order() {
+    let package = [
+        ("package", "lang.set", "eng", "lng_team", "Package"),
+        ("package", "lang.set", "fre", "lng_team", "Package FR"),
+    ];
+    let ops: Vec<LangLine> = package.into_iter().chain([RENAME]).collect();
+    let tables = language_tables("all-last", &ops);
+    for language in ["eng", "fre", "ger"] {
+        assert_eq!(
+            shown(&tables, language, "lng_team"),
+            Some("Renamed"),
+            "{language}"
+        );
+    }
+    let ops: Vec<LangLine> = [RENAME].into_iter().chain(package).collect();
+    let tables = language_tables("language-last", &ops);
+    assert_eq!(shown(&tables, "eng", "lng_team"), Some("Package"));
+    assert_eq!(shown(&tables, "fre", "lng_team"), Some("Package FR"));
+    assert_eq!(shown(&tables, "ger", "lng_team"), Some("Renamed"));
+}
+
+#[test]
+fn one_addon_keeps_its_own_language_strings_whatever_their_order() {
+    let tables = language_tables(
+        "own",
+        &[
+            ("a", "lang.set", "fre", "lng_team", "Le nom"),
+            ("a", "lang.set", "*", "lng_team", "The name"),
+        ],
+    );
+    assert_eq!(shown(&tables, "fre", "lng_team"), Some("Le nom"));
+    assert_eq!(shown(&tables, "eng", "lng_team"), Some("The name"));
 }
 
 #[test]
