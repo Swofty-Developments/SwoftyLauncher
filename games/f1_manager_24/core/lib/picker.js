@@ -627,7 +627,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
                         log.core.error("the new career was not started: " + (e && e.message));
                         blocked("New Career", String((e && e.message) || e));
                     });
-                    const wrong = career.lookMismatch(career.current());
+                    const wrong = career.lookMismatch(career.current(), { creating: true });
                     if (wrong)
                         blocked(career.LOOK_TITLE, wrong, go);
                     else
