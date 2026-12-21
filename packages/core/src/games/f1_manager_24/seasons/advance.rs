@@ -41,6 +41,14 @@ pub enum Outcome {
     Left(String),
 }
 
+pub fn marker_of(save: &Save) -> Option<Value> {
+    let db = Db::open(&save.db).ok()?;
+    if !exists(&db.conn, "main", MARKER).ok()? {
+        return None;
+    }
+    serde_json::from_str(&row(&db.conn, ROW).ok()??).ok()
+}
+
 pub fn season_id(year: i64) -> String {
     format!("swofty.f1m-seasons-{year}/{year}")
 }
