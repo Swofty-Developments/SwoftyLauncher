@@ -58,7 +58,6 @@ impl Shell {
             .collect();
         Some(
             v_flex()
-                .flex_shrink()
                 .min_h_0()
                 .max_h(relative(0.5))
                 .gap(px(10.))
