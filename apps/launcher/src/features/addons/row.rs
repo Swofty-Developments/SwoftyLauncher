@@ -16,6 +16,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::manifest::Category;
 use swofty_core::profile::VANILLA;
+use swofty_core::profile::folders::Key;
 use swofty_i18n::{tr, trf, trn};
 
 /// The experimental features an addon turns on, as "Overlay".
@@ -123,15 +124,11 @@ impl Shell {
                         })),
                 )
             });
-        let meta = [
-            Some(man.version.to_string()),
-            m.category().map(|c| c.label().to_owned()),
-            Some(self.row_from(m)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
+        let meta = [Some(man.version.to_string()), Some(self.row_from(m))]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
         let row = h_flex()
             .id(SharedString::from(format!("addon-{id}")))
             .relative()
@@ -191,6 +188,7 @@ impl Shell {
                     .justify_end()
                     .items_center()
                     .gap(px(12.))
+                    .child(category_box(m, self.addons.list_w, p))
                     .children(update)
                     .child(trailing),
             )
@@ -232,6 +230,43 @@ impl Shell {
         };
         row.into_any_element()
     }
+}
+
+const BOX_W: f32 = 104.;
+const BOX_W_NARROW: f32 = 84.;
+const BOX_HIDE_BELOW: f32 = 480.;
+const BOX_NARROW_BELOW: f32 = 640.;
+
+fn category_box(m: &AddonItem, list_w: f32, p: Palette) -> Div {
+    if list_w < BOX_HIDE_BELOW {
+        return div();
+    }
+    let width = match list_w < BOX_NARROW_BELOW {
+        true => BOX_W_NARROW,
+        false => BOX_W,
+    };
+    let slot = div().w(px(width)).flex_shrink_0();
+    let (label, color) = match m.category() {
+        Some(c) => (c.label(), super::folders::key_color(&Key::Category(c), p)),
+        None if m.manifest.is_builtin() => (tr("Built In"), p.accent),
+        None => return slot,
+    };
+    slot.child(
+        div()
+            .w_full()
+            .h(px(30.))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(color.opacity(0.28))
+            .text_size(px(13.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text)
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .child(label),
+    )
 }
 
 fn notes_inline(shell: &Shell, m: &AddonItem, p: Palette) -> Div {
