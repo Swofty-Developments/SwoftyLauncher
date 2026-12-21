@@ -5,11 +5,13 @@ use super::{Load, Online, Target};
 use crate::services::library::AddonIcon;
 use crate::shell::Shell;
 use crate::shell::tabs::OnlineTab;
+use crate::ui::motion::{Enter, Motion};
 use crate::ui::scale::{Hit, px};
 use crate::ui::theme::Palette;
-use crate::ui::{Callout, EmptyState, Segmented};
+use crate::ui::{EmptyState, Segmented};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -537,57 +539,62 @@ impl Shell {
     }
 
     pub(super) fn sign_in_banner(&self, p: Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.account
-            .display_name()
-            .is_none()
-            .then(|| {
-                div()
-                    .px(px(28.))
-                    .pb(px(8.))
-                    .child(
-                        Callout::info(tr("Log in to see your own place on the boards."))
-                            .icon(IconName::User)
-                            .actions(
-                                h_flex()
-                                    .gap(px(8.))
-                                    .child(
-                                        Button::new("online-login")
-                                            .primary()
-                                            .tap_sm()
-                                            .label(tr("Log in with Discord"))
-                                            .disabled(self.game_busy())
-                                            .tooltip(if self.game_busy() {
-                                                tr("Close the game to sign in or out")
-                                            } else {
-                                                tr("Log in with Discord")
-                                            })
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                crate::shell::account::Account::sign_in(this, cx)
-                                            })),
-                                    )
-                                    .child(
-                                        Button::new("online-email-login")
-                                            .outline()
-                                            .tap_sm()
-                                            .label(tr("Log in with Email"))
-                                            .disabled(self.game_busy())
-                                            .tooltip(if self.game_busy() {
-                                                tr("Close the game to sign in or out")
-                                            } else {
-                                                tr("Log in with Email")
-                                            })
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.open_email_login(window, cx)
-                                            })),
-                                    ),
-                            ),
-                    )
-                    .into_any_element()
+        if self.account.display_name().is_some() {
+            return None;
+        }
+        let busy = self.account.busy;
+        let game_busy = self.game_busy();
+        let login = h_flex()
+            .id("online-login")
+            .h(px(34.))
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(8.))
+            .px(px(14.))
+            .rounded(px(8.))
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.on_accent)
+            .bg(p.accent)
+            .when(busy || game_busy, |d| d.opacity(0.6))
+            .when(!busy && !game_busy, |d| {
+                d.cursor_pointer()
+                    .hover(move |s| s.bg(p.accent_hover))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_login_sheet(cx)))
             })
-            .filter(|_| {
-                let _ = p;
-                true
+            .when(game_busy, |d| {
+                d.tooltip(|window, cx| Tooltip::new(tr("Close the game to log in")).build(window, cx))
             })
+            .child(Icon::new(IconName::UserPlus).size(px(15.)))
+            .child(if busy {
+                tr("Signing in\u{2026}")
+            } else {
+                tr("Log in")
+            });
+        Some(
+            h_flex()
+                .id("online-sign-in")
+                .flex_shrink_0()
+                .min_h(px(52.))
+                .px(px(28.))
+                .py(px(9.))
+                .items_center()
+                .gap(px(12.))
+                .bg(p.surface)
+                .border_b_1()
+                .border_color(p.border_variant)
+                .child(Icon::new(IconName::Trophy).size(px(16.)).text_color(p.text_muted))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(13.))
+                        .text_color(p.text)
+                        .child(tr("Log in to see your own place on the boards.")),
+                )
+                .child(login)
+                .enter("online-sign-in-enter", Enter::Fade),
+        )
     }
 
     pub(super) fn skeleton(&self, p: Palette, rows: usize, height: f32) -> AnyElement {
