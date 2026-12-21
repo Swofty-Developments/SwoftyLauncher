@@ -4057,6 +4057,23 @@ fn the_feeder_season_repair_runs_inside_the_save_repair_and_a_second_run_changes
     super::shift::repair_save_done(&c, &mut Vec::new(), &mut again).unwrap();
     assert!(!again.contains(&super::shift::FEEDER_SEASON), "{again:?}");
     assert_eq!(feeder_season_state(&c), state);
+    let fresh = feeder_season_db();
+    let mut facts = Vec::new();
+    super::shift::repair_save_facts(&fresh, &mut Vec::new(), &mut Vec::new(), &mut facts).unwrap();
+    assert_eq!(
+        facts
+            .iter()
+            .filter(|f| f.starts_with(super::shift::FEEDER_SEASON))
+            .count(),
+        1,
+        "{facts:?}"
+    );
+    let mut later = Vec::new();
+    super::shift::repair_save_facts(&fresh, &mut Vec::new(), &mut Vec::new(), &mut later).unwrap();
+    assert!(
+        !later.iter().any(|f| f.starts_with(super::shift::FEEDER_SEASON)),
+        "{later:?}"
+    );
 }
 
 const CUSTOM_TEAM_SQL: &str = "

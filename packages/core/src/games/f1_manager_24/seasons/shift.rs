@@ -1416,10 +1416,14 @@ pub fn repair_save_facts(
             FEEDER_DUPLICATES,
             guarded(conn, FEEDER_DUPLICATES, skipped, repair_feeder_duplicates)?,
         ),
-        (
-            FEEDER_SEASON,
-            guarded(conn, FEEDER_SEASON, skipped, repair_feeder_season)?,
-        ),
+        (FEEDER_SEASON, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, FEEDER_SEASON, skipped, |c| {
+                repair_feeder_season_noted(c, &mut seen)
+            })?;
+            facts.extend(seen);
+            n
+        }),
         (POWERTRAINS, {
             let mut left = Vec::new();
             let n = guarded(conn, POWERTRAINS, skipped, |c| {
@@ -1712,6 +1716,12 @@ const FEEDER_SEASON_REPAIR: &str = include_str!("feeder_season_repair.sql");
 const FEEDER_SEASON_TRIGGER: &str = include_str!("feeder_season_trigger.sql");
 
 pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
+    repair_feeder_season_noted(conn, &mut Vec::new())
+}
+
+const FEEDER_SEASON_TRIGGER_NAME: &str = "SW_FeederSeasonStandings_OnDay";
+
+pub fn repair_feeder_season_noted(conn: &Connection, facts: &mut Vec<String>) -> Result<usize> {
     for t in [
         "Races_DriverStandings",
         "Races_FeatureRaceResults",
@@ -1736,7 +1746,18 @@ pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
     if career.as_deref() != Some(POWERTRAIN_CAREER) {
         return Ok(0);
     }
-    conn.execute_batch(FEEDER_SEASON_TRIGGER).map_err(sql)?;
+    if one(
+        conn,
+        &format!(
+            "SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{FEEDER_SEASON_TRIGGER_NAME}'"
+        ),
+    )? == 0
+    {
+        conn.execute_batch(FEEDER_SEASON_TRIGGER).map_err(sql)?;
+        facts.push(format!(
+            "{FEEDER_SEASON}: added {FEEDER_SEASON_TRIGGER_NAME}, which rebuilds a season's Formula 2 and 3 standings if the change of season leaves them out"
+        ));
+    }
     if in_first_season(conn)? {
         return Ok(0);
     }
