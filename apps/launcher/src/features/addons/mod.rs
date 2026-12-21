@@ -20,6 +20,7 @@ mod row;
 mod select;
 mod sync;
 mod tools;
+pub(crate) use tools::view_width;
 mod workspace;
 
 use std::time::Duration;
