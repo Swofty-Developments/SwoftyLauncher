@@ -20,17 +20,19 @@
 // past the cap the game's own kill runs.
 //
 // A running session gets no grace past kRunningCapMs: StateSession in Updating, StateLoadSession and
-// StateUnloadSession in None, no loading screen up, and the frame tick fed for kRunningFramesMs or more after the newest
-// flow change, loading screen or career load. A deadlock in a race would otherwise lock the player out until a young
-// enough flow ran out. kRunningCapMs leaves the load-stall watchdog, asked at the first held kill, time to write its
-// report. Every refusal has a Verdict so the log can name it. bucket: which
-// kBucketMs-wide slice of the stall the silence is in, so the log speaks once per slice.
+// StateUnloadSession in None, no loading screen up, the frame tick fed for kRunningFramesMs or more after the newest
+// flow change, loading screen or career load, and no screen opened since the tick stopped (a game that still opens
+// screens is slow, not dead). A deadlock in a race would otherwise lock the player out until a young enough flow ran
+// out. kRunningCapMs leaves the load-stall watchdog, asked at the first held kill, time to write its report. Every
+// refusal has a Verdict so the log can name it. bucket: which kBucketMs-wide slice of the stall the silence is in, so
+// the log speaks once per slice.
 
 namespace runtime::watchdog_grace {
 
 constexpr uint32_t kCapMs = 180000;
 constexpr uint32_t kRunningCapMs = 35000;
 constexpr uint64_t kRunningFramesMs = 30000;
+constexpr uint64_t kScreenAfterTickMs = 1000;
 constexpr uint64_t kEnteringMaxMs = 600000;
 constexpr uint64_t kUpdatingMaxMs = 300000;
 constexpr uint64_t kLoadMaxMs = 300000;
@@ -74,6 +76,7 @@ struct Latest {
     uint64_t updating = 0;
     uint64_t load = 0;
     uint64_t running = 0;
+    uint64_t screen = 0;
 };
 
 struct Judgement {
@@ -92,7 +95,7 @@ inline Judgement judge(uint32_t elapsed_ms, uint64_t now, const Latest &l)
     }
     if (l.running && now >= elapsed_ms) {
         const uint64_t last_frame = now - elapsed_ms, changed = std::max(l.running, l.load);
-        if (last_frame >= changed + kRunningFramesMs) {
+        if (last_frame >= changed + kRunningFramesMs && l.screen <= last_frame + kScreenAfterTickMs) {
             j.cap = kRunningCapMs;
             if (elapsed_ms > kRunningCapMs) {
                 j.verdict = Verdict::Running;
@@ -180,6 +183,7 @@ public:
         if (loading || loading_screen_)
             changed_ = now;
         loading_screen_ = loading;
+        screen_ = now;
     }
 
     Latest latest() const
@@ -188,6 +192,7 @@ public:
         l.load = load_;
         if (session_ && !loading_ && !unloading_ && !loading_screen_)
             l.running = changed_;
+        l.screen = screen_;
         for (auto &e : slots_) {
             if (!e.used)
                 continue;
@@ -230,6 +235,7 @@ private:
     Entering slots_[kSlots];
     uint64_t load_ = 0;
     uint64_t changed_ = 0;
+    uint64_t screen_ = 0;
     bool session_ = false, loading_ = false, unloading_ = false, loading_screen_ = false;
 };
 

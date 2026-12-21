@@ -190,6 +190,17 @@ int main()
         CHECK(f.judge(120000, 50000 + 120000).verdict == wg::Verdict::Hold);
         CHECK(f.judge(wg::kCapMs, 50000 + wg::kCapMs).verdict == wg::Verdict::Hold);
     }
+    {
+        const uint64_t signal = 1000000, silent = 30039, tick = signal - silent;
+        wg::Flows f;
+        f.flow(0x55, 2, signal - 108200, "StateSession");
+        f.flow(0x03, 2, signal - 62600, "#03d0c539");
+        CHECK(f.judge(120000, tick + 120000).verdict == wg::Verdict::Running);
+        f.screen("pause", signal - 2400);
+        CHECK(f.judge(120000, tick + 120000).verdict == wg::Verdict::Hold);
+        f.screen("hud", tick + wg::kScreenAfterTickMs);
+        CHECK(f.judge(120000, tick + 120000).verdict == wg::Verdict::Running);
+    }
     CHECK(wg::bucket(0) == 0 && wg::bucket(29999) == 0 && wg::bucket(30000) == 1 && wg::bucket(179999) == 5);
     if (g_fail) {
         std::printf("watchdog grace test: %d failure(s)\n", g_fail);

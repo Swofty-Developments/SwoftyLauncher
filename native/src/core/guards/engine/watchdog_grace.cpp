@@ -45,7 +45,7 @@ constexpr const char *KILL_SKIP = "site_Ne_WatchdogKillSkip";
 uintptr_t kill_skip = 0;
 std::mutex lock;
 wg::Flows flows;
-std::atomic<uint64_t> mirror_entering{0}, mirror_updating{0}, mirror_load{0}, mirror_running{0};
+std::atomic<uint64_t> mirror_entering{0}, mirror_updating{0}, mirror_load{0}, mirror_running{0}, mirror_screen{0};
 std::atomic<uint32_t> last_bucket{~0u};
 std::atomic<uint32_t> last_elapsed{0};
 std::atomic<uint32_t> declined{0};
@@ -120,6 +120,7 @@ void kill_path(SwoftyContext *c)
         l.updating = mirror_updating.load();
         l.load = mirror_load.load();
         l.running = mirror_running.load();
+        l.screen = mirror_screen.load();
         j = wg::judge(elapsed, now, l);
         std::snprintf(where.name, sizeof where.name, "(snapshot)");
     }
@@ -143,6 +144,7 @@ void publish()
     mirror_entering.store(l.entering);
     mirror_updating.store(l.updating);
     mirror_running.store(l.running);
+    mirror_screen.store(l.screen);
 }
 
 namespace guards = swofty_core::guards;
