@@ -92,6 +92,7 @@ constexpr char PAUSE_TEMPLATE[] = "pause_options_button";
 constexpr char PAUSE_LABEL[] = "lng_swofty_pause_addon_settings";
 using Child_t = void **(void *registry, void *parent, const uint32_t *hash);
 static Child_t *pause_child = nullptr;
+static Child_t *pause_list_child = nullptr;
 static safetyhook::MidHook pause_hook;
 
 constexpr size_t HELPER_LEA = 0x00, HANDLE_LEA = 0x1b, TRANSITION_LEA = 0xad;
@@ -420,7 +421,7 @@ void VmHost::append_pause_option(uintptr_t vm) const
     }
     void *parent = reinterpret_cast<void *>(row + 8);
     const uint32_t children_hash = djb2("children");
-    Vm_GetOrCreate_ListChild(reg, parent, &children_hash);
+    pause_list_child(reg, parent, &children_hash);
     const int32_t index = int32_t((end - begin) / 16);
     write(reg, parent, "context_path", 0, PAUSE_ROW);
     write(reg, parent, "type", 0, PAUSE_TEMPLATE);
@@ -437,12 +438,12 @@ void VmHost::setup_pause_options(const std::wstring &swofty_dir)
     // This page is emitted only for enabled addons with an eligible session option.
     if (GetFileAttributesW((swofty_dir + L"ui\\swofty_session_settings.ui").c_str()) == INVALID_FILE_ATTRIBUTES)
         return;
-    if (!is_ready || !a_setint || !Vm_GetOrCreate_ListChild.address() || !Ne_Make_StrFromCStr.address() ||
-        !runtime::holds(PAUSE_LIST_GATE))
+    if (!is_ready || !a_setint || !runtime::holds(PAUSE_LIST_GATE) || !swofty::api->resolve("Ne_Make_StrFromCStr"))
         return;
     pause_child = reinterpret_cast<Child_t *>(runtime::find(S_PAUSE_CHILD, "pause options", "ui"));
+    pause_list_child = reinterpret_cast<Child_t *>(swofty::api->resolve("Vm_GetOrCreate_ListChild"));
     uintptr_t site = runtime::find(S_PAUSE_ROWS, "pause options", "ui");
-    if (!pause_child || !site)
+    if (!pause_child || !pause_list_child || !site)
         return;
     auto hook = safetyhook::MidHook::create(reinterpret_cast<void *>(site),
                                             [](safetyhook::Context &ctx) { host.append_pause_option(ctx.rbp); });
