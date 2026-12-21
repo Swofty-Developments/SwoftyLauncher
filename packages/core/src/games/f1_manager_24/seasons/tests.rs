@@ -3904,6 +3904,121 @@ fn the_feeder_duplicates_repair_runs_once_inside_the_save_repair_and_a_second_ru
     );
 }
 
+fn feeder_season_db() -> Connection {
+    let c = Connection::open_in_memory().unwrap();
+    stamp(&c, &[("career", super::shift::POWERTRAIN_CAREER.into())]).unwrap();
+    c.execute_batch(
+        "CREATE TABLE Player_State (Day INTEGER, CurrentSeason INTEGER);
+         INSERT INTO Player_State VALUES (46497, 2027);
+         CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY, Formula INTEGER);
+         INSERT INTO Teams VALUES (1, 1), (11, 2), (12, 2), (22, 3);
+         CREATE TABLE Staff_DriverData (StaffID INTEGER PRIMARY KEY);
+         INSERT INTO Staff_DriverData VALUES (5), (10), (11), (12), (13), (20), (21), (22);
+         CREATE TABLE Staff_Contracts (StaffID INTEGER NOT NULL, ContractType INTEGER NOT NULL DEFAULT 0, TeamID INTEGER NOT NULL, PosInTeam INTEGER NOT NULL, StartDay INTEGER NOT NULL, EndSeason INTEGER NOT NULL, Salary INTEGER NOT NULL, PRIMARY KEY (StaffID, ContractType, TeamID));
+         INSERT INTO Staff_Contracts VALUES
+           (5, 0, 1, 1, 46388, 2028, 1), (10, 0, 11, 1, 46388, 2027, 1), (11, 0, 11, 2, 46388, 2027, 1),
+           (12, 0, 12, 1, 46388, 2027, 1), (13, 0, 12, 2, 46388, 2027, 1), (90, 0, 11, 3, 46388, 2027, 1),
+           (20, 0, 22, 1, 46388, 2027, 1), (21, 0, 22, 2, 46388, 2027, 1), (22, 0, 22, 3, 46388, 2027, 1),
+           (13, 1, 11, 1, 46388, 2028, 1);
+         CREATE TABLE Races_DriverStandings (SeasonID INTEGER NOT NULL, DriverID INTEGER NOT NULL, Points INTEGER NOT NULL, Position INTEGER NOT NULL, LastPointsChange INTEGER DEFAULT 0, LastPositionChange INTEGER DEFAULT 0, RaceFormula INTEGER DEFAULT (1) NOT NULL, PRIMARY KEY (SeasonID, DriverID, RaceFormula));
+         INSERT INTO Races_DriverStandings VALUES
+           (2026, 10, 100, 1, 0, 0, 2), (2026, 12, 50, 2, 0, 0, 2), (2026, 20, 30, 1, 0, 0, 3), (2027, 5, 25, 1, 0, 0, 1);
+         CREATE TABLE Races_FeatureRaceResults (SeasonID INTEGER, RaceID INTEGER, DriverID INTEGER, RaceFormula INTEGER, ChampionshipPoints REAL);
+         INSERT INTO Races_FeatureRaceResults VALUES
+           (2027, 148, 10, 2, 25), (2027, 148, 11, 2, 18), (2027, 148, 13, 2, 15), (2027, 148, 20, 3, 10), (2026, 140, 12, 2, 99);
+         CREATE TABLE Races_SprintResults (SeasonID INTEGER, RaceID INTEGER, DriverID INTEGER, RaceFormula INTEGER, ChampionshipPoints REAL);
+         INSERT INTO Races_SprintResults VALUES (2027, 148, 12, 2, 10), (2027, 148, 21, 3, 7), (2027, 148, 5, 1, 8);",
+    )
+    .unwrap();
+    c
+}
+
+fn feeder_season_state(c: &Connection) -> String {
+    c.prepare("SELECT SeasonID || ':' || RaceFormula || ':' || DriverID || ':' || Points || ':' || Position FROM Races_DriverStandings ORDER BY SeasonID, RaceFormula, Position, DriverID")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn a_season_the_rollover_left_without_feeder_standings_gets_them_from_its_results_and_feeder_seats() {
+    let c = feeder_season_db();
+    assert_eq!(super::shift::repair_feeder_season(&c).unwrap(), 7);
+    assert_eq!(
+        feeder_season_state(&c),
+        "2026:2:10:100:1 2026:2:12:50:2 2026:3:20:30:1 2027:1:5:25:1 \
+         2027:2:10:25:1 2027:2:11:18:2 2027:2:13:15:3 2027:2:12:10:4 \
+         2027:3:20:10:1 2027:3:21:7:2 2027:3:22:0:3"
+    );
+    let state = feeder_season_state(&c);
+    assert_eq!(super::shift::repair_feeder_season(&c).unwrap(), 0);
+    assert_eq!(feeder_season_state(&c), state);
+}
+
+#[test]
+fn a_season_with_feeder_standings_a_first_season_a_non_2026_save_and_a_bare_db_are_left_alone() {
+    let healthy = feeder_season_db();
+    healthy
+        .execute_batch(
+            "INSERT INTO Races_DriverStandings VALUES (2027, 10, 0, 1, 0, 0, 2), (2027, 20, 0, 1, 0, 0, 3)",
+        )
+        .unwrap();
+    let state = feeder_season_state(&healthy);
+    assert_eq!(super::shift::repair_feeder_season(&healthy).unwrap(), 0);
+    assert_eq!(feeder_season_state(&healthy), state);
+
+    let first = feeder_season_db();
+    first
+        .execute_batch(
+            "UPDATE Player_State SET Day = 46100, CurrentSeason = 2026;
+             DELETE FROM Races_DriverStandings WHERE SeasonID = 2027;
+             UPDATE Races_DriverStandings SET SeasonID = 2025;
+             UPDATE Races_FeatureRaceResults SET SeasonID = 2026;
+             UPDATE Races_SprintResults SET SeasonID = 2026;",
+        )
+        .unwrap();
+    let state = feeder_season_state(&first);
+    assert_eq!(super::shift::repair_feeder_season(&first).unwrap(), 0);
+    assert_eq!(feeder_season_state(&first), state);
+
+    let other = feeder_season_db();
+    stamp(&other, &[("career", "stock".into())]).unwrap();
+    let state = feeder_season_state(&other);
+    assert_eq!(super::shift::repair_feeder_season(&other).unwrap(), 0);
+    assert_eq!(feeder_season_state(&other), state);
+
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(super::shift::repair_feeder_season(&bare).unwrap(), 0);
+}
+
+#[test]
+fn the_feeder_season_repair_runs_inside_the_save_repair_and_a_second_run_changes_nothing() {
+    let c = feeder_season_db();
+    let mut skipped = Vec::new();
+    let mut done = Vec::new();
+    super::shift::repair_save_done(&c, &mut skipped, &mut done).unwrap();
+    assert!(done.contains(&super::shift::FEEDER_SEASON), "{done:?}");
+    assert!(
+        !skipped.iter().any(|s| s.starts_with(super::shift::FEEDER_SEASON)),
+        "{skipped:?}"
+    );
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Races_DriverStandings WHERE SeasonID = 2027 AND RaceFormula IN (2, 3)"
+        ),
+        7
+    );
+    let state = feeder_season_state(&c);
+    let mut again = Vec::new();
+    super::shift::repair_save_done(&c, &mut Vec::new(), &mut again).unwrap();
+    assert!(!again.contains(&super::shift::FEEDER_SEASON), "{again:?}");
+    assert_eq!(feeder_season_state(&c), state);
+}
+
 const CUSTOM_TEAM_SQL: &str = "
     UPDATE Player SET TeamID = 32, CustomTeamEnabled = 1, CustomTeamLogoBase64 = 'TEAMLOGO', CustomTeamCarLiveryBase64 = 'TEAMLIVERY';
     UPDATE Teams SET TeamName = 'Test Racing', TeamNameLocKey = '[TeamName_F1_CustomTeam]' WHERE TeamID = 32;

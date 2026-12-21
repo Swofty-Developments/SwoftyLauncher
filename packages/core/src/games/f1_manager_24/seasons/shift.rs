@@ -1378,6 +1378,7 @@ pub const POWERTRAINS: &str = "powertrains";
 pub const CADILLAC: &str = "cadillac";
 pub const CADILLAC_GAPS: &str = "cadillac_gaps";
 pub const FEEDER_DUPLICATES: &str = "feeder_duplicates";
+pub const FEEDER_SEASON: &str = "feeder_season";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1414,6 +1415,10 @@ pub fn repair_save_facts(
         (
             FEEDER_DUPLICATES,
             guarded(conn, FEEDER_DUPLICATES, skipped, repair_feeder_duplicates)?,
+        ),
+        (
+            FEEDER_SEASON,
+            guarded(conn, FEEDER_SEASON, skipped, repair_feeder_season)?,
         ),
         (POWERTRAINS, {
             let mut left = Vec::new();
@@ -1701,6 +1706,43 @@ pub fn repair_feeder_duplicates(conn: &Connection) -> Result<usize> {
     conn.execute_batch("DROP TABLE IF EXISTS temp.feeder_seat; DROP TABLE IF EXISTS temp.feeder_pool;")
         .map_err(sql)?;
     run
+}
+
+const FEEDER_SEASON_REPAIR: &str = include_str!("feeder_season_repair.sql");
+
+pub fn repair_feeder_season(conn: &Connection) -> Result<usize> {
+    for t in [
+        "Races_DriverStandings",
+        "Races_FeatureRaceResults",
+        "Races_SprintResults",
+        "Staff_Contracts",
+        "Staff_DriverData",
+        "Teams",
+        "Player_State",
+        MARKER,
+    ] {
+        if !exists(conn, "main", t)? {
+            return Ok(0);
+        }
+    }
+    let career: Option<String> = conn
+        .query_row(
+            &format!("SELECT Value FROM main.{MARKER} WHERE Key = 'career'"),
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if career.as_deref() != Some(POWERTRAIN_CAREER) || in_first_season(conn)? {
+        return Ok(0);
+    }
+    let before = conn.total_changes();
+    conn.execute_batch(FEEDER_SEASON_REPAIR).map_err(sql)?;
+    let added = (conn.total_changes() - before) as usize;
+    if added > 0 {
+        let season = one(conn, "SELECT CurrentSeason FROM main.Player_State")?;
+        rank_feeder(conn, season)?;
+    }
+    Ok(added)
 }
 
 pub fn realign_testing(conn: &Connection) -> Result<usize> {
