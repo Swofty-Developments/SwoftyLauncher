@@ -1,0 +1,31 @@
+name: Preview build
+
+on:
+  push:
+    branches: [chore/f1m-careers-shots]
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    name: Debug launcher
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-rust
+
+      - run: cargo test -p swofty-launcher manager_
+
+      - run: cargo build -p swofty-launcher
+
+      - run: strip -g -o swofty-launcher target/debug/swofty-launcher
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swofty-launcher-debug
+          path: swofty-launcher
+          retention-days: 2
+          if-no-files-found: error

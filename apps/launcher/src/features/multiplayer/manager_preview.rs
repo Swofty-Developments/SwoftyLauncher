@@ -21,6 +21,11 @@ pub(super) const ENV: &str = "SWOFTY_F1M_MP_PREVIEW";
 pub(super) const NAMES: &[&str] = &[
     "lobby",
     "lobby-empty",
+    "lobby-none",
+    "lobby-one",
+    "lobby-one-guest",
+    "lobby-five",
+    "lobby-long",
     "host",
     "player",
     "trade",
@@ -109,9 +114,14 @@ fn show(shell: &mut Shell, name: &str) {
         "lobby-empty" => Vec::new(),
         _ => rooms(),
     };
-    if name == "lobby" {
-        m.kept.list = careers();
-    }
+    m.kept.list = match name {
+        "lobby" => careers(),
+        "lobby-one" => careers().into_iter().take(1).collect(),
+        "lobby-one-guest" => careers().into_iter().skip(2).collect(),
+        "lobby-five" => careers().into_iter().chain(more_careers()).collect(),
+        "lobby-long" => long_careers(),
+        _ => Vec::new(),
+    };
     match name {
         "host" | "trade" | "trade-card" => {
             m.view.room = room(true);
@@ -228,6 +238,42 @@ fn careers() -> Vec<Career> {
          "meta": {"team": "Ferrari", "team_id": 1, "day": NOW_DAY + 60}, "members": [host("u-jordi", "Jordi"), me(false)]},
         {"career_id": "3", "owned": false, "version": 3,
          "meta": {"team": "Williams", "team_id": 6, "day": NOW_DAY - 300}, "members": [host("u-theo", "Theo"), me(false)]},
+    ]))
+    .unwrap_or_default()
+}
+
+fn more_careers() -> Vec<Career> {
+    let now = crate::services::game::now_secs() as i64;
+    let me = json!({"user_id": ME, "name": "Alex", "owner": true});
+    serde_json::from_value(json!([
+        {"career_id": "4", "owned": true, "version": 2, "updated_at": now - 9 * 86_400, "room": "F1-P4LM8C",
+         "meta": {"team": "Haas", "team_id": 7, "day": NOW_DAY - 40}, "members": [me]},
+        {"career_id": "5", "owned": true, "version": 30, "updated_at": now - 40 * 86_400,
+         "meta": {"team": "Aston Martin", "team_id": 10, "day": NOW_DAY + 380}, "members": [me]},
+    ]))
+    .unwrap_or_default()
+}
+
+/// One of the player's own and one of another host's, with ten players and the longest names there are.
+fn long_careers() -> Vec<Career> {
+    let now = crate::services::game::now_secs() as i64;
+    let long = "Maximilian-Alexander von Hohenstein 2024";
+    let players = |mine: bool| -> Vec<Value> {
+        (0..10)
+            .map(|n| match (n == 0) == mine && n < 2 {
+                true => json!({"user_id": ME, "name": "Alex", "owner": n == 0}),
+                false => json!({"user_id": format!("u-{n}"), "name": format!("{long} {n}"), "owner": n == 0}),
+            })
+            .collect()
+    };
+    serde_json::from_value(json!([
+        {"career_id": "6", "owned": true, "version": 9, "updated_at": now - 86_400,
+         "meta": {"team": "Visa Cash App Racing Bulls Formula One Team of Faenza and Milton Keynes", "day": NOW_DAY},
+         "members": players(true)},
+        {"career_id": "7", "owned": false, "version": 9, "updated_at": now - 3_600, "room": "F1-K7QX2M",
+         "meta": {"day": NOW_DAY}, "members": players(false)},
+        {"career_id": "8", "owned": false, "version": 9, "updated_at": now - 3_600,
+         "meta": {"day": NOW_DAY}, "members": players(false)},
     ]))
     .unwrap_or_default()
 }
@@ -423,7 +469,8 @@ mod tests {
                 .is_some_and(|s| s.len() + r.members.len() == 10)
         }));
         assert!(room(false).is_some_and(|r| !r.host && r.edits.len() == 2));
-        assert_eq!(careers().len(), 3);
+        assert_eq!(careers().len() + more_careers().len(), 5);
+        assert_eq!(long_careers().len(), 3);
         assert!(look().is_some_and(|l| l.choices.len() == 10));
     }
 }
