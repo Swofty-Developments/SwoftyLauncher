@@ -452,6 +452,9 @@ bool session_host_message(const char *id, void *reply, void *ctx);
 void session_host_home(void *vm);
 void session_host_exit();
 int session_host_cover_signal();
+// The season document names a track this game has no record of, at the championship's event `event`. True when the
+// session plugin answers that it ends the join.
+bool session_host_track_missing(uint32_t track, uint32_t event);
 // The session plugin's restore of an online career's addon data before its career.loaded; false with no listener.
 bool session_host_career_restore(const char *career, const char *shared_id);
 void net_trace_setup();

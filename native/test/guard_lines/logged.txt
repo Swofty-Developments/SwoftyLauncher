@@ -555,6 +555,8 @@
 
 [log tracks/season_track_guard.cpp]
 [season] championship event %llu names track %llu, and this game has %llu tracks (the host has a track this game does not); the season document lists it as track byte 0 instead of faulting%s
+[season] championship event %llu names track %llu, which no track of this game has, and nothing here can end the join; the season document is left as it is%s
+[season] championship event %llu names track %llu, and no track of this game has that id (the host numbers its added tracks differently, or has one this game does not); the season document lists it as track byte 0 instead of faulting%s
 
 [log tracks/track_acclim.cpp]
 [acclim] Track Acclimatisation programme 0x%llx has no targets at this track (targets 0x%llx); refresh skipped%s
