@@ -561,7 +561,7 @@ SCRIPTS = [
            ['{out}/game_assets_test'], cwd='test',
            programs=[Program('game_assets_test', [Objects(['test/game_assets_test.cpp'], CONTENT_FLAGS + [SDK, '-Ithird_party/zstd']),
                                                   ZSTD])]),
-    Script('core_sites_exported', 'Core site names exported (host-only)', ['bash', 'native/test/run_core_sites_exported_test.sh']),
+    Script('core_sites_exported', 'Core function, global and site names exported (host-only)', ['bash', 'native/test/run_core_sites_exported_test.sh']),
     Script('garage_placement', 'Garage placement and crew poses', ['bash', 'native/test/run_garage_placement_test.sh']),
     Script('garage_crew_sites', 'Garage crew guard sites export test', ['bash', 'native/test/run_garage_crew_sites_test.sh']),
     Script('scan', 'Pattern scan and scan cache unit test', ['bash', 'native/test/run_scan_test.sh', '{out}'], programs=SCAN),
