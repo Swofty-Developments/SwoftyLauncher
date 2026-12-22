@@ -2633,7 +2633,8 @@ fn a_career_scoped_record_of_an_addon_that_is_off_is_left_out_and_an_unscoped_db
         "r.json",
         json!([
             { "registry": "string", "key": "A", "when": { "career": "off.addon/2022" }, "data": { "en": "A" } },
-            { "registry": "string", "key": "B", "when": { "career": ["off.addon/2022", "s.season/2021"] }, "data": { "en": "B" } }
+            { "registry": "string", "key": "B", "when": { "career": ["off.addon/2022", "s.season/2021"] }, "data": { "en": "B" } },
+            { "registry": "string", "key": "C", "when": { "career": "s.season/2021", "save_has": "Custom_Juniors" }, "data": { "en": "C" } }
         ]),
     );
     record_file(
@@ -2657,6 +2658,8 @@ fn a_career_scoped_record_of_an_addon_that_is_off_is_left_out_and_an_unscoped_db
         .map(|r| r.key.as_str())
         .collect();
     assert!(keys.contains(&"B") && !keys.contains(&"A"), "{keys:?}");
+    let c = registry.records["string"].iter().find(|r| r.key == "C");
+    assert!(c.is_some(), "{keys:?}");
     let names = rows_of(
         &built.careers[0].path,
         "SELECT Name, CAST(Laps AS TEXT) FROM Races_Tracks WHERE TrackID = 1",
