@@ -17,6 +17,7 @@ use swofty_core::games::f1_manager_24::multiplayer::launch::{
     LaunchIntent, LaunchOutcome, Manager, NewCareerSettings,
 };
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Here, Listed, Room};
+use swofty_core::games::f1_manager_24::seasons::start;
 use swofty_i18n::{tr, trf};
 
 use super::manager::{Dialog, Work, sentence};
@@ -318,16 +319,21 @@ impl Shell {
                         LaunchOutcome::Created { slot } => {
                             let saves = super::manager::saves_folder()?;
                             let here = Here::read(&ask.root, &saves, ask.copy.as_deref());
-                            let made = client
-                                .create_new(
-                                    &ask.token,
-                                    &ask.user,
-                                    &here,
-                                    &slot_file(&saves, &slot),
-                                    name.as_deref(),
-                                    listed,
-                                )
-                                .map_err(|e| sentence(&e));
+                            let slot = slot_file(&saves, &slot);
+                            let made = start::repair_before_share(&ask.root, &slot)
+                                .map_err(|e| sentence(&e.to_string()))
+                                .and_then(|_| {
+                                    client
+                                        .create_new(
+                                            &ask.token,
+                                            &ask.user,
+                                            &here,
+                                            &slot,
+                                            name.as_deref(),
+                                            listed,
+                                        )
+                                        .map_err(|e| sentence(&e))
+                                });
                             client.clear_launch_intent().ok();
                             made.map(|r| Some(Ok(r)))
                         }
