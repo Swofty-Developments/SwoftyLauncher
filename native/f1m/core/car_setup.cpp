@@ -366,7 +366,7 @@ std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers,
         uintptr_t at = car_at(sim, car) + CAR_PLAN;
         if (!p.put(at, v.plan->flying) || !p.put(at + 4, static_cast<uint8_t>(v.plan->cooldown)) ||
             !p.put(at + 8, v.plan->extra_fuel) || read_plan(p, at) != v.plan)
-            *note = "the set-up is on the car, but the game did not take its run plan";
+            *note += std::string(note->empty() ? "" : "; ") + "the set-up is on the car, but the game did not take its run plan";
     }
     return std::nullopt;
 }

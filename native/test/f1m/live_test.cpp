@@ -3139,6 +3139,15 @@ static void car_setups()
     expect(give(car_setup::dump(*v)).ok() && has(a.result, "on the car, but the game's check for a pit lane start failed") &&
                !std::memcmp(stored + setup::FUEL, &v->fuel, 4),
            "a check that fails after the change says so and does not call it refused");
+    {
+        auto both = *v;
+        both.plan = car_setup::Plan{0, 0, false};
+        std::string note;
+        const car_setup::Calls calls{at(rows, "race.cmd.setup_update"), at(rows, "race.cmd.setup_submit"),
+                                     at(rows, "race.setup.pit_lane"), true};
+        expect(!car_setup::apply(p, s, h, calls, 2, both, &note) && has(note, "pit lane start failed") && has(note, "run plan"),
+               "a run plan that fails as well does not hide it");
+    }
     p.fns[at(rows, "race.setup.pit_lane")] = looks;
     int32_t list = 0;
     std::memcpy(&list, sim.data() + wanted, 4);
