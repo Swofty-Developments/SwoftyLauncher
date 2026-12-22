@@ -407,22 +407,29 @@ struct ExeHash {
     sha256: String,
 }
 
-/// The SHA-256 of `exe`, hashed again only when its size or time changed since the record in `cache_dir`.
-pub fn exe_sha256(cache_dir: &Path, exe: &Path) -> Result<String> {
-    let meta = std::fs::metadata(exe).map_err(io_err(exe))?;
-    let modified = meta
-        .modified()
+fn modified_nanos(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    let record = cache_dir.join(EXE_HASH_FILE);
-    if let Ok(saved) = crate::read_json::<ExeHash>(&record)
-        && saved.exe == exe
-        && saved.size == meta.len()
-        && saved.modified == modified
-    {
-        return Ok(saved.sha256);
+        .map_or(0, |d| d.as_nanos())
+}
+
+/// The SHA-256 the record in `cache_dir` has for `exe` as it is now; none when it has to be hashed ([`exe_sha256`]).
+pub fn recorded_sha256(cache_dir: &Path, exe: &Path) -> Option<String> {
+    let meta = std::fs::metadata(exe).ok()?;
+    let saved = crate::read_json::<ExeHash>(&cache_dir.join(EXE_HASH_FILE)).ok()?;
+    (saved.exe == exe && saved.size == meta.len() && saved.modified == modified_nanos(&meta))
+        .then_some(saved.sha256)
+}
+
+/// The SHA-256 of `exe`, hashed again only when its size or time changed since the record in `cache_dir`.
+pub fn exe_sha256(cache_dir: &Path, exe: &Path) -> Result<String> {
+    if let Some(sha256) = recorded_sha256(cache_dir, exe) {
+        return Ok(sha256);
     }
+    let meta = std::fs::metadata(exe).map_err(io_err(exe))?;
+    let modified = modified_nanos(&meta);
+    let record = cache_dir.join(EXE_HASH_FILE);
     let sha256 = crate::game_folder::baseline::sha256_file(exe)?;
     std::fs::create_dir_all(cache_dir).map_err(io_err(cache_dir))?;
     crate::write_json(

@@ -5,6 +5,7 @@
 //! ([`host`]). Every function here does nothing, or returns the reason, while the module isn't loaded.
 
 pub mod attach;
+pub mod block;
 mod grant;
 mod host;
 pub mod launch;
