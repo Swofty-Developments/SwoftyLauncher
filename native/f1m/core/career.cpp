@@ -487,14 +487,27 @@ void AutosaveHold::follow(uintptr_t handler, uintptr_t save, bool loading)
 {
     if (handler == handler_)
         return;
+    if (handler_ && held() && career_.empty() && !loading)
+        moved_ = true;
     handler_ = handler;
     received_.save = loading ? 0 : save;
     live_ = {live_.on && !loading, save};
 }
 
+void AutosaveHold::same_career(Platform &p, uintptr_t handler)
+{
+    std::string id = held() ? running_career_id(p, handler) : std::string();
+    if (id.empty())
+        return;
+    if (career_.empty() && !moved_)
+        career_ = id;
+    else if (!career_.empty() && career_ != id)
+        received_ = live_ = {};
+}
+
 void AutosaveHold::settle(Platform &p, uint8_t on)
 {
-    if (received_.on || live_.on) {
+    if (held()) {
         if (on && p.put<uint8_t>(handler_ + career::HANDLER_AUTOSAVE, 0))
             was_on_ = true;
         return;
@@ -516,16 +529,19 @@ bool AutosaveHold::confirm(Platform &p, uintptr_t handler)
     return !on && p.put<uint8_t>(handler + career::HANDLER_AUTOSAVE, 1);
 }
 
-bool AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading, bool menu)
+bool AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading, bool menu, bool stands)
 {
     uintptr_t save = 0;
     uint8_t on = 0;
-    if (!active() || !read_autosave(p, handler, &save, &on))
+    if (!active())
         return false;
     bool shown = live_.on;
-    follow(handler, save, loading);
+    // Before the handler is read: the menu can have none, and the next career's may be a new one.
     if (menu && !loading)
         received_ = live_ = {};
+    if (!read_autosave(p, handler, &save, &on))
+        return shown && !live_.on;
+    follow(handler, save, loading);
     if (loading)
         received_.save = 0;
     else if (!received_.save)
@@ -536,6 +552,8 @@ bool AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading, bool menu)
         live_.save = save;
     else if (live_.save != save)
         live_ = {};
+    if (stands && !loading)
+        same_career(p, handler);
     settle(p, on);
     return shown && !live_.on;
 }
@@ -551,6 +569,8 @@ void AutosaveHold::received(Platform &p, uintptr_t handler, bool loading)
             before_ = save;
     }
     received_ = {true, 0};
+    career_.clear();
+    moved_ = false;
     tick(p, handler, loading);
 }
 
@@ -562,6 +582,10 @@ bool AutosaveHold::live(Platform &p, uintptr_t handler)
         return live_.on;
     follow(handler, save, false);
     // One that lasts ends in tick(), when its career goes.
+    if (!held()) {
+        career_.clear();
+        moved_ = false;
+    }
     if (!live_.on)
         live_ = {true, save};
     settle(p, on);
@@ -581,6 +605,8 @@ void AutosaveHold::load_failed(Platform &p, uintptr_t handler)
 bool AutosaveHold::owned(Platform &p, uintptr_t handler)
 {
     received_ = {};
+    career_.clear();
+    moved_ = false;
     was_on_ = true;
     return tick(p, handler, true);
 }

@@ -139,6 +139,8 @@ public:
     bool active() const { return received_.on || live_.on || was_on_ || check_; }
     // Whether the career in the game is held as one that is not the player's own.
     bool foreign() const { return received_.on; }
+    // Whether autosaves are kept off now, for either reason.
+    bool held() const { return received_.on || live_.on; }
     // The career that `loading` brings in, or that went in just now, is a received one.
     void received(Platform &p, uintptr_t handler, bool loading);
     // The session of the career that runs now shows the host's. False when there is no handler to hold.
@@ -148,9 +150,11 @@ public:
     // The player owns the career that runs now, so autosaves are on, unless its session shows the host's. Returns as tick().
     bool owned(Platform &p, uintptr_t handler);
     // Each engine tick. The game sets the flag itself for a career it loads. True when the career whose session showed the
-    // host's is gone. `menu`: the game is in its main menu, so no career is left to hold. A save object can come back at the
-    // address of the one before, so its address alone does not tell that.
-    bool tick(Platform &p, uintptr_t handler, bool loading, bool menu = false);
+    // host's is gone. `menu`: the game is in its main menu, with or without a save handler, so no career is left to hold.
+    // `stands`: the career in the game is loaded and stands still, so its CareerID is its own: another one than the held
+    // career's ends the hold. A save object can come back at the address of the one before, and a new handler has another
+    // one for the same career, so its address alone tells neither.
+    bool tick(Platform &p, uintptr_t handler, bool loading, bool menu = false, bool stands = false);
     // Once after a hold ended, over a career that stands still: autosaves that were on before it and are off are put on.
     // True when that was needed.
     bool confirm(Platform &p, uintptr_t handler);
@@ -164,8 +168,13 @@ private:
     // The reasons go over to a new handler, which has a save object of its own.
     void follow(uintptr_t handler, uintptr_t save, bool loading);
     void settle(Platform &p, uint8_t on);
+    void same_career(Platform &p, uintptr_t handler);
     Reason received_, live_;
     uintptr_t handler_ = 0, before_ = 0;
+    // The held career's CareerID, from when it first stood still. Not learned after a new handler took over before that:
+    // the career there may be another one.
+    std::string career_;
+    bool moved_ = false;
     bool was_on_ = false;
     // Whether a hold that found autosaves on has ended and confirm() has not looked yet.
     bool check_ = false;

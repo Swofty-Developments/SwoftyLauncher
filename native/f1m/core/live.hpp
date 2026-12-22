@@ -487,6 +487,11 @@ private:
     uint64_t failed_told_ = 0;
     void lose_career(uintptr_t handler);
     void follow_autosave();
+    // One line when a hold on autosaves starts, one when it ends, and one with the game's flag once a career stands still
+    // after it.
+    void tell_hold();
+    bool career_stands(const GameState &g);
+    bool hold_told_ = false, hold_flag_due_ = false;
     void tell_failed(bool restored);
     // The career in the game is the player's own.
     void give_autosave();

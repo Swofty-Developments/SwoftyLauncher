@@ -1707,6 +1707,74 @@ static void autosave_hold()
         g.hold.tick(g.p, g.h(), true, true);
         expect(!g.tick(), "but not while the received career loads");
     }
+    // The player's next career comes with a save handler of its own.
+    struct Next {
+        std::vector<uint8_t> handler = std::vector<uint8_t>(0x250, 0), name = std::vector<uint8_t>(0x50, 0);
+        std::u16string id;
+        Next(Fake &p, uintptr_t save, char16_t career) : id(std::u16string(32, career) + u'\0')
+        {
+            p.allow(handler.data(), handler.size());
+            p.allow(name.data(), name.size());
+            p.allow(id.data(), id.size() * sizeof(char16_t));
+            const auto named = reinterpret_cast<uintptr_t>(name.data()), text = reinterpret_cast<uintptr_t>(id.data());
+            const auto size = static_cast<int32_t>(id.size());
+            std::memcpy(name.data() + career::NAME_STRING, &text, sizeof text);
+            std::memcpy(name.data() + career::NAME_STRING + 8, &size, sizeof size);
+            std::memcpy(name.data() + career::NAME_STRING + 12, &size, sizeof size);
+            std::memcpy(handler.data() + career::HANDLER_NAME, &named, sizeof named);
+            std::memcpy(handler.data() + career::HANDLER_SAVE, &save, sizeof save);
+            handler[career::HANDLER_AUTOSAVE] = 1;
+        }
+        uintptr_t h() { return reinterpret_cast<uintptr_t>(handler.data()); }
+        bool on() const { return handler[career::HANDLER_AUTOSAVE] != 0; }
+    };
+    for (bool shows : {false, true}) {
+        Game g;
+        shows ? void(g.hold.live(g.p, g.h())) : g.hold.received(g.p, g.h(), false);
+        expect(!g.on() && g.hold.held(), "a room's career is held");
+        expect(g.hold.tick(g.p, 0, false, true) == shows && !g.hold.held(),
+               "the main menu ends the hold without a save handler too");
+        Next own(g.p, 2, u'B');
+        own.handler[career::HANDLER_AUTOSAVE] = 0;
+        g.hold.tick(g.p, own.h(), false);
+        expect(own.on() && !g.hold.held(), "so the player's own career has autosaves when it comes with a new handler");
+    }
+    for (bool shows : {false, true}) {
+        Fake p;
+        AutosaveHold hold;
+        Next room(p, 1, u'A'), again(p, 2, u'A'), own(p, 3, u'B');
+        shows ? void(hold.live(p, room.h())) : hold.received(p, room.h(), false);
+        hold.tick(p, room.h(), false, false, true);
+        hold.tick(p, again.h(), false);
+        hold.tick(p, again.h(), false, false, true);
+        expect(hold.held() && !again.on(), "the room's career stays held under a new handler");
+        hold.tick(p, own.h(), false);
+        hold.tick(p, own.h(), false, false, true);
+        expect(!hold.held() && own.on(), "another career under a new handler has its autosaves once it stands still");
+    }
+    {
+        Fake p;
+        AutosaveHold hold;
+        Next room(p, 1, u'A'), next(p, 2, u'B');
+        hold.received(p, room.h(), false);
+        hold.tick(p, next.h(), false);
+        hold.tick(p, next.h(), false, false, true);
+        expect(hold.held() && !next.on(), "a handler that came before the held career was known keeps the hold");
+        hold.tick(p, 0, false, true);
+        hold.tick(p, next.h(), false);
+        expect(!hold.held() && next.on(), "until the main menu");
+    }
+    {
+        Fake p;
+        AutosaveHold hold;
+        Next room(p, 1, u'A'), second(p, 2, u'C');
+        hold.received(p, room.h(), false);
+        hold.tick(p, room.h(), false, false, true);
+        hold.received(p, second.h(), true);
+        hold.tick(p, second.h(), true);
+        hold.tick(p, second.h(), false, false, true);
+        expect(hold.held() && !second.on(), "the next received career has a hold of its own");
+    }
 }
 
 static void career_file()
@@ -3733,6 +3801,7 @@ static void game_state()
         w.put(viewport + state::VIEWPORT_WORLD, world);
         w.put(world + state::WORLD_GAME_MODE, mode);
         order.clear();
+        lines.clear();
         a = {};
         expect((mode == mgmt ? l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done()) : l.import_file(db_image, a.done()))
                    .ok(),
@@ -3767,6 +3836,15 @@ static void game_state()
         w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
         l.on_engine_tick();
         expect(autosave() == 1, "and keeps them");
+        wait();
+        l.on_engine_tick();
+        auto told = [&](std::string_view part) {
+            return std::count_if(lines.begin(), lines.end(), [&](const std::string &x) { return has(x, part); });
+        };
+        expect(told("a hold on autosave starts, a received career") == 1 &&
+                   told("the hold on autosave ended; the game's autosave is on") == 1 &&
+                   told("the career after the hold stands still; the game's autosave is on") == 1,
+               "the log says once when a hold starts, when it ends and what the game's flag is then");
     }
     uintptr_t third = w.obj(0x290, 0, "CareerSaveGame_m");
     p.allow(reinterpret_cast<void *>(third), 0x290);
