@@ -86,6 +86,20 @@ test("every kind has its terms in words, with who pays", () => {
     assert.equal(look(deal({ kind: "new_kind", terms: {} })).kind, "Deal");
 });
 
+test("both sides say what they give, and the list says which way it goes", () => {
+    const v = look(deal());
+    assert.equal(v.right.gives, "Oliver Bearman");
+    assert.equal(v.left.gives, "$2,000,000 and 60% of the salary");
+    const s = look(deal({ kind: "swap", terms: { give: 7, get: 8, cash: -5 } }));
+    assert.equal(s.left.gives, "Lando Norris and $5");
+    assert.equal(s.right.gives, "Oliver Bearman");
+    const d = deal({ kind: "design", terms: { design: 12, fee: 0 } });
+    assert.equal(look(d).left.gives, "Nothing");
+    const state = room([d]);
+    assert.equal(m.listNote(d, ctx(state)), "Design copy with Alex, Ferrari to McLaren");
+    assert.equal(m.subject(d, ctx(state)).title, "Part design 12");
+});
+
 test("only the side that was asked can answer, the other can take it back", () => {
     assert.deepEqual(plain(look(deal()).can), { accept: true, decline: true, counter: true, withdraw: false });
     assert.deepEqual(plain(look(deal(), [], "a").can), { accept: false, decline: false, counter: false, withdraw: true });
