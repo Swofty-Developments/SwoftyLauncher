@@ -13,6 +13,9 @@ define(["./kit", "./native"], function (Kit, Native) {
     var SAY_AGAIN_MS = 6000;
     var SAVING = 2;
     var LAST_DIALOG = 11;
+    // Up for as long as the page is, unless the game says that no tutorial is on.
+    var TUTORIAL = 9;
+    var TUTORIAL_SHOWS = ["TutorialComms_root", "HelpScreen_root"];
     var CONTINUE = "project/components/ContinueButton";
     var INPUT = "common/core/Input";
     var OWN_INPUT = "project/utils/VoltaInput";
@@ -64,6 +67,8 @@ define(["./kit", "./native"], function (Kit, Native) {
         var box = document.getElementsByClassName("LayerCollection")[0];
         return Array.prototype.some.call((box && box.children) || [], function (layer) {
             var p = Number(layer.getAttribute("layerPriority"));
+            if (p === TUTORIAL)
+                return TUTORIAL_SHOWS.some(function (name) { return layer.getElementsByClassName(name).length > 0; });
             return p <= LAST_DIALOG && p !== SAVING;
         });
     }
@@ -98,6 +103,7 @@ define(["./kit", "./native"], function (Kit, Native) {
         var toldAt = null;
         var input = null;
         var changed = false;
+        var loading = false;
 
         function word() {
             var age = Date.now() - store.heardAt();
@@ -112,7 +118,12 @@ define(["./kit", "./native"], function (Kit, Native) {
         }
 
         function look() {
-            var now = !gone && locks(word(), clock()) && SCREENS.indexOf(place) >= 0;
+            var heard = word();
+            var now = !gone && locks(heard, clock()) && SCREENS.indexOf(place) >= 0;
+            // The load took the changes with it, whatever screen it ended on.
+            if (loading && heard === "done")
+                changed = false;
+            loading = heard === "loads" || (loading && heard === null);
             if (now === locked)
                 return now;
             locked = now;

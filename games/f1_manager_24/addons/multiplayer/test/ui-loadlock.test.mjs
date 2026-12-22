@@ -91,11 +91,13 @@ async function world({ room = roomWith(importing), view = "RaceWeekend", screen 
                 await stage.run(2000);
             }
         },
-        layer(priority) {
+        layer(priority, shows) {
             const box = stage.document.createElement("div");
             const layer = stage.document.createElement("div");
             box.className = "LayerCollection";
             layer.setAttribute("layerPriority", String(priority));
+            if (shows)
+                layer.appendChild(Object.assign(stage.document.createElement("div"), { className: shows }));
             box.appendChild(layer);
             stage.document.body.appendChild(box);
             return () => box.remove();
@@ -207,6 +209,15 @@ test("the options menu and the game's dialogs stay usable", async () => {
     w.isLocked("closed again");
 });
 
+test("the tutorial's layer opens it only while it shows a step or a help page", async () => {
+    const w = await world();
+    for (const [shows, locked] of [[null, true], ["TutorialsModule_root", true], ["TutorialObjective_root", true], ["TutorialComms_root", false], ["HelpScreen_root", false]]) {
+        const close = w.layer(9, shows);
+        assert.deepEqual([w.key(), w.mouse()], [locked, locked], String(shows));
+        close();
+    }
+});
+
 test("the chat and the room's page stay usable, and the set-up under them doesn't", async () => {
     const menu = { isOpen: false };
     const w = await world({ menu });
@@ -255,6 +266,15 @@ test("what the guest changed before is said to be replaced, once, and only if th
     await w.says();
     await w.says(importing);
     assert.deepEqual(texts(w), [REPLACED], "not again");
+
+    const over = await world({ room: roomWith() });
+    over.order("fuel_load");
+    await over.goes("SessionOverview");
+    await over.says(importing);
+    await over.says();
+    await over.goes("PreSession");
+    await over.says(importing);
+    assert.deepEqual(texts(over), [], "an earlier load took it");
 
     const none = await world({ room: roomWith() });
     none.order("pace");
