@@ -401,6 +401,7 @@ F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
     Program('f1m_track_guard_test', [Objects(['test/f1m/track_guard_test.cpp'], F1M_FLAGS)]),
+    Program('f1m_draw_guard_test', [Objects(['test/f1m/draw_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_string_guard_test', [Objects(['test/f1m/string_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_reentry_test', [Objects(['test/f1m/reentry_test.cpp'], F1M_FLAGS)]),
     Program('f1m_track_fallback_test', [Objects(['test/f1m/track_fallback_test.cpp'], F1M_FLAGS)]),

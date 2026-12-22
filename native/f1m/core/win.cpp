@@ -17,6 +17,7 @@
 #include <safetyhook.hpp>
 
 #include "../common/boot.h"
+#include "../common/draw_guard.h"
 #include "../common/reentry.h"
 #include "../common/string_guard.h"
 #include "conflicts.hpp"
@@ -656,6 +657,29 @@ void guarded_unload(PluginUnload unload, DWORD *fault)
     f1m::crash::guard_exit(thread);
 }
 
+LONG CALLBACK draw_fault(EXCEPTION_POINTERS *info)
+{
+    const EXCEPTION_RECORD *rec = info->ExceptionRecord;
+    if (rec->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || rec->NumberParameters < 2 || rec->ExceptionInformation[0] != 0 ||
+        rec->ExceptionInformation[1] != SWOFTY_F1M_DRAW_FIELD)
+        return EXCEPTION_CONTINUE_SEARCH;
+    void *base = nullptr;
+    if (!RtlPcToFileHeader(rec->ExceptionAddress, &base) || !base)
+        return EXCEPTION_CONTINUE_SEARCH;
+    auto *image = static_cast<const uint8_t *>(base);
+    uintptr_t resume =
+        swofty_f1m_draw_resume(image, reinterpret_cast<uintptr_t>(rec->ExceptionAddress) - reinterpret_cast<uintptr_t>(base),
+                               info->ContextRecord->Rax, rec->ExceptionInformation[1]);
+    if (!resume)
+        return EXCEPTION_CONTINUE_SEARCH;
+    static std::atomic<uint32_t> answered{0};
+    if (answered.fetch_add(1) < 4)
+        f1m::log().line("draw.guard: the UI drew a batch whose next image has no texture; the batch ended there and the "
+                        "image is skipped");
+    info->ContextRecord->Rip = resume;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
 } // namespace
 
 extern "C" {
@@ -714,6 +738,8 @@ SWOFTY_F1M_EXPORT int SwoftyF1mCoreStart(const SwoftyF1mBoot *boot)
         else
             f1m::log().line("crash context: off (the file or the exception filter did not go in)");
     }
+    if (!AddVectoredExceptionHandler(1, draw_fault))
+        f1m::log().line("draw.guard: off (the exception handler would not register)");
     return started;
 }
 
