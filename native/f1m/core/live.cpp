@@ -1546,6 +1546,10 @@ Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::str
         uintptr_t s = sim();
         if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
             return done("");
+        // The host's game takes a confirmed set-up through the records of its own player's two cars. Another player's car
+        // has none, and the game reads and writes past them (rva 0x2288160), so a guest's confirm stays here.
+        if (submit && puppeted())
+            return done("");
         auto v = car_setup::read(*p_, s, command_handlers(), static_cast<unsigned>(car));
         if (v)
             v->submit = submit;

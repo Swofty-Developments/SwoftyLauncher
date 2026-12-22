@@ -20,8 +20,9 @@ namespace f1m::orders {
 
 inline constexpr uintptr_t RETIRE = 0x11, PIT = 0x48, PIT_ON = 0x49, PIT_PARTS = 0x4a, PIT_TYRES = 0x4b, PIT_PENALTY = 0x4c,
                            TYRE = 0x34, FUEL = 0x38, FUEL_KG = 0x3c;
-// RaceSimCar's pit run state: 0 none, 1 called in, 2 in the pits.
+// RaceSimCar's EPitStopState: 0 none, 1 called in, from 2 (entering) on in the pits, 6 in the garage.
 inline constexpr uintptr_t CAR_PIT_RUN = 0x8a8;
+inline constexpr uint8_t IN_PITS = 2, IN_GARAGE = 6;
 // The release from the garage in the block: its changed flag and value.
 inline constexpr uintptr_t RELEASE = 0x46, RELEASED = 0x47;
 // Delegation in the block, which no screen of the game asks for, and the end of a run plan.
@@ -75,11 +76,18 @@ private:
 class Echo {
 public:
     static constexpr unsigned PATIENCE = 4;
+    // The host's seconds a car just sent out may still stand in its garage, before it is taken as not sent out.
+    static constexpr unsigned RELEASE_PATIENCE = 60;
     // Takes the host's race.read frame, once per second of the host's. How many values it changed.
     unsigned show(Platform &p, uintptr_t sim, std::string_view frame_json);
     void clear() { asked_.clear(); }
 
 private:
+    // Ends the release of a car the host's game shows out of the pits, as the sim's step does (rva 0x22980bd), which a
+    // guest's game skips. While it is on, the race screen shows the car in its garage as leaving, without the buttons
+    // that set it up or send it out (rva 0x21f2d70).
+    bool end_release(Platform &p, uintptr_t sim, unsigned car);
+
     // Per car and value offset: the seconds the host's game has shown another value.
     std::map<std::pair<unsigned, uintptr_t>, unsigned> asked_;
 };
