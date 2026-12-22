@@ -1422,6 +1422,16 @@ static void autosave_hold()
     }
     {
         Game g;
+        std::vector<uint8_t> next = g.handler;
+        g.p.allow(next.data(), next.size());
+        g.hold.live(g.p, g.h());
+        g.hold.live(g.p, reinterpret_cast<uintptr_t>(next.data()));
+        next[career::HANDLER_AUTOSAVE] = 1;
+        g.tick();
+        expect(!next[career::HANDLER_AUTOSAVE], "a new save handler is held even while the old one still reads");
+    }
+    {
+        Game g;
         g.hold.received(g.p, g.h(), false);
         expect(!g.hold.live(g.p, 0) && !g.tick(), "no save handler to read leaves the received career's hold");
         expect(!g.on() && g.hold.live(g.p, g.h()) && !g.tick(), "a received career's session shows the host's");

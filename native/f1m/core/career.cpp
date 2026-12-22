@@ -533,12 +533,11 @@ bool AutosaveHold::live(Platform &p, uintptr_t handler)
     if (!handler || !p.get(handler + career::HANDLER_SAVE, &save) || !save || !p.get(handler + career::HANDLER_AUTOSAVE, &on))
         return live_.on;
     // One that lasts ends in tick(), when its career goes.
-    if (!live_.on) {
+    if (!live_.on || handler != handler_) {
         handler_ = handler;
         live_ = {true, save};
     }
-    if (handler == handler_)
-        settle(p, on);
+    settle(p, on);
     return true;
 }
 
