@@ -2959,6 +2959,8 @@ struct SimImage {
         put(SAFETY_POSES, address(safety));
         put(ROW_MAX, int32_t(7328));
         put(TIMELINE_MAX, int32_t(7328));
+        put(WEATHER_MAX, int32_t(7328));
+        put(WEATHER_NUM, int32_t(1));
         put(RECORD_ARRAYS, int32_t(SLOTS));
         put(TYRE_ROW_NUM, int32_t(n));
         put(ORDER_NUM, int32_t(n));
@@ -3057,6 +3059,10 @@ struct SimImage {
         sim[TIMELINE + n * TIMELINE_STRIDE] = mark;
         put(ROW_NUM, int32_t(n + 1));
         put(TIMELINE_NUM, int32_t(n + 1));
+        put(WEATHER + n * WEATHER_STRIDE + 0x10, 23.5f);
+        put(WEATHER + n * WEATHER_STRIDE + 0x18, float(n));
+        put(WEATHER + n * WEATHER_STRIDE + WEATHER_STATE, uint8_t(4));
+        put(WEATHER_NUM, int32_t(n + 1));
         put(PUBLISHED, float(n));
         put(NEXT, float(n));
         put(CLOCK, float(n) - 1);
@@ -3069,6 +3075,7 @@ struct SimImage {
         using namespace f1m::recording;
         for (uintptr_t off : {PUBLISHED, NEXT, CLOCK, CLOCK_MAX, ROW_NUM, TIMELINE_NUM})
             put(off, int32_t(0));
+        put(WEATHER_NUM, int32_t(1));
         for (unsigned i = 0; i < cars; i++)
             put(RECORDS + i * 0x10 + 8, int32_t(0));
     }
@@ -3856,6 +3863,20 @@ static void puppet_apply()
            "a frame of the same track laid out differently is refused");
     expect(has(swapped("\"build\":\"1.11.0\"", "\"build\":\"1.10.0\"").reason, "another version (1.10.0"),
            "a frame of another version of the game is refused, and says which");
+    auto weather_as = [&](const std::string &value) {
+        std::string f = frame;
+        size_t from = f.find("\"weather\":\"") + 11;
+        f.replace(from, f.find('"', from) - from, value);
+        return r.apply(f).code == Code::refused;
+    };
+    std::array<uint8_t, WEATHER_STRIDE> sky{};
+    sky[WEATHER_STATE] = 0x21;
+    expect(weather_as("AAAA") && weather_as(ws::base64(sky.data(), sky.size())),
+           "weather of another size, or in a state the game does not have, is refused");
+    sky[WEATHER_STATE] = 4;
+    sky[2] = 0x80;
+    sky[3] = 0x7f;
+    expect(weather_as(ws::base64(sky.data(), sky.size())), "and so is a temperature that is not finite");
     bad = frame;
     bad.replace(bad.find("\"data\":\"") + 8, 8, "AAAAAAAA");
     expect(r.apply(bad).code == Code::refused, "a frame with a bad second is refused");
@@ -3900,7 +3921,13 @@ static void puppet_apply()
                !std::memcmp(&guest.sim[ROWS + 39 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
                guest.get<int32_t>(ROWS + 42 * ROW_SECOND + 0x528) == 22 && guest.sim[TIMELINE + 42 * TIMELINE_STRIDE] == 0x42,
            "the per-second rows are the host's, and the clock's own second has rows to read");
-    expect(guest.car<int32_t>(19, CAR_PLACE) == 1 && guest.car<int32_t>(0, CAR_PLACE) == 20 &&
+    bool weather = guest.get<int32_t>(WEATHER_NUM) == 43;
+    for (unsigned n : {41, 42})
+        weather = weather && guest.get<float>(WEATHER + n * WEATHER_STRIDE + 0x10) == 23.5f &&
+                  guest.get<float>(WEATHER + n * WEATHER_STRIDE + 0x18) == 42 &&
+                  guest.sim[WEATHER + n * WEATHER_STRIDE + WEATHER_STATE] == 4;
+    expect(weather, "so is the weather, which the game shows as 0 degrees when it has no second of it");
+    expect(guest.car<uint8_t>(19, CAR_PLACE) == 0 && guest.car<uint8_t>(0, CAR_PLACE) == 19 &&
                guest.car<int32_t>(0, CAR_LAP) == 7 && guest.sim[ORDER] == 19 &&
                guest.get<uintptr_t>(ORDER_CARS) == car_block(guest.at(), 19) && guest.sim[TYRE_ROWS] == 0x42,
            "the standing, laps, race order and tyre rows are the host's");
@@ -4552,33 +4579,6 @@ static void puppet_finish()
     }
 }
 
-// A game of a room in the race of its weekend, with the hooks and the queue its core has there.
-struct RoomGame {
-    PuppetRig r;
-    SimImage own;
-    uintptr_t weekend = 0;
-    std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
-
-    explicit RoomGame(const Layout &layout) : r(layout), own(r.p, 20, 200)
-    {
-        using namespace f1m;
-        using namespace f1m::recording;
-        World &w = r.world;
-        weekend = w.obj(0x2eb00, w.cls("RaceWeekendManager"), "RaceWeekendManager_0");
-        uintptr_t stages = w.obj(0x40, 0, "stages"), stage = w.obj(0x40, 0, "stage");
-        w.put(w.race_mode + state::SIM_MODE_WEEKEND, weekend);
-        w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stages);
-        w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{0});
-        w.put(stages, stage);
-        w.put(stage + state::STAGE_VALUE, uint8_t{9});
-        w.put(weekend + WEEKEND_SIM, own.at());
-        w.put(weekend + WEEKEND_STATE, uint8_t(STATE_RUNS));
-        w.put(weekend + WEEKEND_PHASE, uint8_t(PHASE_RUNS));
-        w.put(weekend + WEEKEND_SESSION, uint8_t(SESSION_RUNS));
-        w.allow_all(r.p);
-        own.put(sim::SESSION_TYPE, uint8_t(2));
-        own.put(r.p.layout.rate, 1.0f);
-        r.p.allow(screen.data(), screen.size());
 // A second of a real session, from the host's core over what the room makes of its order to the guest's game.
 static void real_practice()
 {
@@ -4636,9 +4636,11 @@ static void real_practice()
         return same;
     };
     std::string why;
+    const int32_t weather = guest.get<int32_t>(WEATHER_NUM);
     expect(puppet.take(p, guest.at(), frame, &why).has_value(), "the guest's game takes the real second");
     expect(!puppet.step(p, guest.at(), 1) && guest.get<float>(PUBLISHED) == float(real::SECOND) && in_order(),
            "and shows its cars in the host's order, the leader too");
+    expect(guest.get<int32_t>(WEATHER_NUM) == weather, "with the weather left alone, which an older core does not send");
     for (unsigned i = 0; i < 20; i++)
         guest.put(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE, uint8_t(0));
     expect(puppet.finish(p, guest.at(), weekend.at(), 1, 1, result, 1000).ok() && in_order() &&
@@ -4646,6 +4648,33 @@ static void real_practice()
            "the order made from the host's frame ends the guest's practice, with the places the host's game has");
 }
 
+// A game of a room in the race of its weekend, with the hooks and the queue its core has there.
+struct RoomGame {
+    PuppetRig r;
+    SimImage own;
+    uintptr_t weekend = 0;
+    std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
+
+    explicit RoomGame(const Layout &layout) : r(layout), own(r.p, 20, 200)
+    {
+        using namespace f1m;
+        using namespace f1m::recording;
+        World &w = r.world;
+        weekend = w.obj(0x2eb00, w.cls("RaceWeekendManager"), "RaceWeekendManager_0");
+        uintptr_t stages = w.obj(0x40, 0, "stages"), stage = w.obj(0x40, 0, "stage");
+        w.put(w.race_mode + state::SIM_MODE_WEEKEND, weekend);
+        w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stages);
+        w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{0});
+        w.put(stages, stage);
+        w.put(stage + state::STAGE_VALUE, uint8_t{9});
+        w.put(weekend + WEEKEND_SIM, own.at());
+        w.put(weekend + WEEKEND_STATE, uint8_t(STATE_RUNS));
+        w.put(weekend + WEEKEND_PHASE, uint8_t(PHASE_RUNS));
+        w.put(weekend + WEEKEND_SESSION, uint8_t(SESSION_RUNS));
+        w.allow_all(r.p);
+        own.put(sim::SESSION_TYPE, uint8_t(2));
+        own.put(r.p.layout.rate, 1.0f);
+        r.p.allow(screen.data(), screen.size());
         const uintptr_t self = own.at();
         std::memcpy(screen.data() + sim::HANDLER_SIM, &self, sizeof self);
         r.p.fns[at(r.rows, "race.cmd.set_playback_rate")] = [this](uintptr_t, uintptr_t, uintptr_t) {
@@ -5128,6 +5157,7 @@ int main()
         game = layout;
         std::printf("the live race on a sim laid out as %s has it\n", layout.build);
         puppet_apply();
+        real_practice();
         puppet_guards();
         puppet_finish();
         room_gone();
@@ -5157,7 +5187,6 @@ int main()
     string_guard();
     advance_lock();
     track_fallback();
-        real_practice();
     humans();
     humans_prune();
     humans_handback();
