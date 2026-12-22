@@ -533,14 +533,7 @@ fn missing_resource_game(tag: &str) -> (PathBuf, Game, Store, String, String) {
     (root, game, store, provided, stock)
 }
 
-pub(super) fn install_ops(
-    store: &Store,
-    root: &Path,
-    id: &str,
-    name: &str,
-    ops: &str,
-    files: &[(&str, Vec<u8>)],
-) {
+fn install_ops(store: &Store, root: &Path, id: &str, name: &str, ops: &str, files: &[(&str, Vec<u8>)]) {
     let src = root.join("src").join(id);
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(
