@@ -117,7 +117,6 @@ pub(super) fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Ve
 const GUARDED_FOREIGN_COLUMNS: &[(&str, &str)] = &[
     ("Staff_DriverNumbers", "CurrentHolder"),
     ("Races_Templates", "WeekendType"),
-    ("Parts_TeamHistory", "EngineManufacturer"),
 ];
 
 fn foreign_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String, String)>> {
@@ -215,8 +214,9 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             .join(" AND ")
     };
     let numeric = |a: &str, c: &str| format!("typeof({a}.{c}) IN ('integer', 'real')");
-    let links: Vec<_> = foreign_columns(conn, table)?
-        .into_iter()
+    let foreign = foreign_columns(conn, table)?;
+    let links: Vec<_> = foreign
+        .iter()
         .filter(|l| GUARDED_FOREIGN_COLUMNS.contains(&(table, l.0.as_str())))
         .collect();
     let mut touched = 1;
@@ -240,14 +240,20 @@ pub fn delta_table(conn: &Connection, table: &str) -> Result<usize> {
             touched += 1;
             continue;
         }
+        let reference = foreign.iter().any(|l| &l.0 == c);
         let c = quote(c);
+        let shifted = match reference {
+            true => String::new(),
+            false => format!(
+                "WHEN {} AND {} AND {} THEN m.{c} + (ss.{c} - vv.{c}) ",
+                numeric("m", &c),
+                numeric("ss", &c),
+                numeric("vv", &c)
+            ),
+        };
         conn.execute_batch(&format!(
-            "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} \
-             WHEN {} AND {} AND {} THEN m.{c} + (ss.{c} - vv.{c}) ELSE m.{c} END \
+            "UPDATE main.{q} AS m SET {c} = CASE WHEN m.{c} IS vv.{c} THEN ss.{c} {shifted}ELSE m.{c} END \
              FROM v.{q} AS vv, s.{q} AS ss WHERE {} AND {} AND ss.{c} IS NOT vv.{c}",
-            numeric("m", &c),
-            numeric("ss", &c),
-            numeric("vv", &c),
             on("m", "ss"),
             on("vv", "ss"),
         ))
