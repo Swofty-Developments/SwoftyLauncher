@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::shift::{exists, sql};
+use super::staff_ids::in_career;
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::{Error, Result};
 
@@ -106,7 +107,14 @@ pub(super) fn repair(conn: &Connection, packs: &dyn Fn(i64) -> Option<PathBuf>) 
     let done = conn
         .execute_batch("SAVEPOINT previous_standings")
         .map_err(sql)
-        .and_then(|_| fill(conn, "h", 0, year));
+        .and_then(|_| {
+            in_career(conn, "h", "Races_DriverStandings", Some("DriverID"))?;
+            in_career(conn, "h", "Races_TeamStandings", None)?;
+            let n = fill(conn, "temp", 0, year)?;
+            conn.execute_batch("DROP TABLE temp.Races_DriverStandings; DROP TABLE temp.Races_TeamStandings")
+                .map_err(sql)?;
+            Ok(n)
+        });
     match done {
         Ok(n) => {
             conn.execute_batch("RELEASE previous_standings; DETACH DATABASE h")

@@ -177,3 +177,17 @@ fn rooms_other_careers_and_seasons_with_points_are_left_alone() {
         assert_eq!(repair(&c, &packs).unwrap(), 0, "{change}");
     }
 }
+
+#[test]
+fn a_champion_the_season_start_moved_keeps_his_points() {
+    let pack = Pack::new("moved", 2024);
+    let c = running_career(2025);
+    c.execute_batch(
+        "INSERT INTO Staff_DriverData VALUES (30000);\
+         INSERT INTO Swofty_Career VALUES ('moved_staff', '20->30000');",
+    )
+    .unwrap();
+    let packs = |_: i64| Some(pack.0.clone());
+    assert_eq!(repair(&c, &packs).unwrap(), 4);
+    assert_eq!(champions(&c, 2024), (vec![(30000, 400)], vec![(2, 600)]));
+}
