@@ -3,6 +3,8 @@ define([], function () {
 
     var PREACT = "common/lib/preact";
     var BUTTON = "project/components/SimpleButton";
+    var PRESS = "common/components/ButtonBehaviour";
+    var FOCUS = "common/components/Focusable";
     var LOGO = "project/components/TeamLogo";
     var DARK = "#15151E";
     var LIGHT = "#F7F4F1";
@@ -51,6 +53,15 @@ define([], function () {
                 out.push(String(a));
         }
         return out.join(" ");
+    }
+
+    function names(list, max) {
+        var all = (list || []).map(function (n) { return String(n || "Player"); });
+        var most = Math.max(1, max || 3);
+        var shown = all.length > most ? all.slice(0, Math.max(1, most - 1)).concat(all.length - Math.max(1, most - 1) + " more") : all;
+        if (shown.length < 2)
+            return shown.join("");
+        return shown.slice(0, -1).join(", ") + " and " + shown[shown.length - 1];
     }
 
     function oneOf(list, value, otherwise) {
@@ -173,6 +184,17 @@ define([], function () {
         return preact ? preact.h.apply(null, arguments) : null;
     }
 
+    function pickRow() {
+        return game.decorate(class MultiplayerRow extends game.ButtonBehaviour {
+            render(props, state) {
+                var root = super.render(props, state);
+                root.attributes.style = props.look;
+                root.attributes.ref = props.elRef;
+                return root;
+            }
+        });
+    }
+
     function load(std) {
         if (loading)
             return loading;
@@ -184,10 +206,20 @@ define([], function () {
         };
         if (!std.game || typeof std.game.require !== "function")
             return Promise.resolve(false);
-        loading = Promise.all([take(BUTTON, "SimpleButton"), std.game.require(LOGO).then(function (m) {
-            game.logos = m && typeof m.TeamLogoSmall === "function" ? m : null;
-        }).then(null, function () { game.logos = null; })]).then(function () {
-            var whole = !!(game.SimpleButton && game.logos);
+        loading = Promise.all([
+            take(BUTTON, "SimpleButton"),
+            take(LOGO, "TeamLogoSmall"),
+            take(PRESS, "ButtonBehaviour"),
+            take(FOCUS, "decorate")
+        ]).then(function (all) {
+            game.logos = game.TeamLogoSmall ? all[1] : null;
+            try {
+                game.PickRow = game.ButtonBehaviour && game.decorate ? game.PickRow || pickRow() : null;
+            }
+            catch (e) {
+                game.PickRow = null;
+            }
+            var whole = !!(game.SimpleButton && game.logos && game.PickRow);
             if (!whole)
                 loading = null;
             return whole;
@@ -309,13 +341,21 @@ define([], function () {
         }) : null);
     }
 
+    function halt(e) {
+        if (e && typeof e.stopPropagation === "function")
+            e.stopPropagation();
+    }
+
     function Row(props) {
         var can = typeof props.onSelect === "function" && !props.disabled;
         var tone = toneOf(props.state);
-        return h("div", {
-            className: cls("mp-row", "mp-row-" + oneOf(["l", "m", "s"], props.size, "m"), can && "mp-row-can", props.selected && "mp-row-selected", props.dim && "mp-dim", props.disabled && "mp-row-disabled", props.className),
-            style: steady(props.style), ref: props.elRef,
-            onClick: can ? function () { props.onSelect(props.userData); } : undefined
+        var look = cls("mp-row", "mp-row-" + oneOf(["l", "m", "s"], props.size, "m"), can && "mp-row-can", props.selected && "mp-row-selected", props.dim && "mp-dim", props.disabled && "mp-row-disabled", props.className);
+        var style = steady(props.style);
+        var pick = can ? function () { props.onSelect(props.userData); } : undefined;
+        var type = can && game.PickRow ? game.PickRow : "div";
+        return h(type, type === "div" ? { className: look, style: style, ref: props.elRef, onClick: pick } : {
+            rootClassName: look, look: style, elRef: props.elRef, onSelect: pick,
+            focusable: !!props.focus, defaultFocus: !!props.defaultFocus, outcome: props.outcome || "open"
         },
             isTeam(props.team) ? h("div", { className: "mp-row-edge", style: steady({ backgroundColor: teamVar(props.team) }) }) : null,
             props.lead !== undefined && props.lead !== null ? h("div", { className: "mp-row-lead" }, props.lead) : null,
@@ -324,7 +364,7 @@ define([], function () {
                 props.note ? h("div", { className: "mp-row-note" }, props.note) : null,
                 props.children),
             props.stateText ? h(State, { tone: tone, text: props.stateText, icon: props.stateIcon }) : null,
-            props.end !== undefined && props.end !== null ? h("div", { className: "mp-row-end" }, props.end) : null,
+            props.end !== undefined && props.end !== null ? h("div", { className: "mp-row-end", onMouseDown: can ? halt : undefined, onClick: can ? halt : undefined }, props.end) : null,
             h("div", { className: "mp-row-line" }));
     }
 
@@ -359,6 +399,7 @@ define([], function () {
         ready: ready,
         h: h,
         cls: cls,
+        names: names,
         Title: Title,
         Text: Text,
         State: State,

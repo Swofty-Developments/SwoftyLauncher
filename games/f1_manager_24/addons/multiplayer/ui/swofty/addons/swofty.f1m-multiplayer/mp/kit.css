@@ -134,6 +134,8 @@ body {
 .mp-row-line { position: absolute; left: 0; right: 0; bottom: 0; height: 0.15vh; background-color: var(--mp-line); }
 .mp-row-can { cursor: pointer; pointer-events: auto; }
 .mp-row-can:hover .mp-row-line { background-color: var(--grayColor); }
+.mp-row.focused { background-image: linear-gradient(to right, rgba(var(--whiteColor-triplet), 0.16), transparent); }
+.mp-row.focused .mp-row-line { height: 0.3vh; background-color: var(--whiteColor); }
 .mp-row-selected .mp-row-title { font-family: DisplayFont; }
 .mp-row-selected .mp-row-line, .mp-row-can.mp-row-selected:hover .mp-row-line { height: 0.3vh; background-color: var(--whiteColor); }
 .mp-row-disabled { opacity: 0.4; }
