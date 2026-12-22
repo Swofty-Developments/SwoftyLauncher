@@ -37,7 +37,10 @@ A room closes when the host's launcher has been closed for more than five minute
 
 1. The host opens the **Multiplayer** page, where the room is shown as closed, and presses **Open again**.
 2. The room gets a new invite code. Send it to the other players.
-3. They press **Join new room** and enter the code. Everyone keeps their team.
+3. They close F1 Manager, press **Join new room** and enter the code. Everyone keeps their team.
+4. Everyone starts the game with **Play**.
+
+If F1 Manager is still open when a guest joins the new room, **Continue** can stay blocked in their game. Close the game and start it again from the launcher; nothing in the career is lost.
 
 Don't press **Leave** if you want to go on with the career. After that, the launcher can't open it again yet.
 
