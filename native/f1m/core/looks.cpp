@@ -1,4 +1,5 @@
 #include "looks.hpp"
+#include "crash.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -590,6 +591,7 @@ bool Looks::redirect(const Write &w, size_t index, uintptr_t loaded, uintptr_t i
 size_t Looks::follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<uintptr_t, size_t> &known,
                               std::vector<Target> *added, size_t *rewrote)
 {
+    crash::Writing writing("car looks");
     const Shape &s = shapes_[w];
     if (!s.stock_paths.count(path_name(r_, obj)))
         return 0;
@@ -714,6 +716,7 @@ bool Looks::soft_targets(size_t w, const Shape &s, uintptr_t obj, int32_t index,
 size_t Looks::follow_soft(size_t w, uintptr_t obj, int32_t index, std::map<uintptr_t, size_t> &known, std::vector<Target> *added,
                           size_t *rewrote)
 {
+    crash::Writing writing("car looks");
     Shape &s = shapes_[w];
     if (path_name(r_, obj) != writes_[w].object)
         return 0;
@@ -890,6 +893,7 @@ void Looks::tick(int64_t now_ms)
 Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes, bool gate_cars, bool follow,
                         std::string *result)
 {
+    crash::Writing writing("car looks");
     conv_ = r_.find_function("KismetStringLibrary", "Conv_StringToName");
     conv_cdo_ = r_.find_object("KismetStringLibrary", "Default__KismetStringLibrary");
     load_ = r_.find_function("KismetSystemLibrary", "LoadAsset_Blocking");
@@ -1444,6 +1448,7 @@ void Looks::repair_now(int64_t now_ms)
 
 void Looks::follow_pass(int64_t now_ms, bool full)
 {
+    crash::Writing writing("car looks");
     if (in_follow_)
         return;
     struct Busy {
@@ -1893,6 +1898,7 @@ uintptr_t Looks::setup_object(size_t w, std::string *why)
 
 void Looks::car_setup_pre(uintptr_t actor)
 {
+    crash::Writing writing("car looks");
     drop_stock();
     if (!applied_ || !relay_on_)
         return;
@@ -1914,6 +1920,7 @@ void Looks::car_setup_pre(uintptr_t actor)
 
 void Looks::car_setup(uintptr_t actor)
 {
+    crash::Writing writing("car looks");
     if (!applied_)
         return;
     uintptr_t cls = r_.class_of(actor);
@@ -2132,6 +2139,7 @@ size_t Looks::reload_stock(std::map<uintptr_t, size_t> &known, std::vector<Targe
 
 void Looks::drop_stock()
 {
+    crash::Writing writing("car looks");
     if (!env_drop_stock_ || !applied_)
         return;
     size_t put = 0;
@@ -2691,6 +2699,7 @@ void Looks::log_slots(int64_t now_ms)
 
 void Looks::put_back_setup(std::string *drift)
 {
+    crash::Writing writing("car looks");
     size_t kept = 0;
     for (const auto &x : setup_writes_) {
         uintptr_t now = 0;
@@ -2735,6 +2744,7 @@ bool Looks::stock_bytes(const Target &t, uint8_t *out, std::map<std::string, uin
 
 size_t Looks::sweep(bool fix)
 {
+    crash::Writing writing("car looks");
     size_t strays = 0;
     std::set<uintptr_t> known;
     for (const auto &t : targets_)
@@ -2776,6 +2786,7 @@ size_t Looks::sweep(bool fix)
 
 void Looks::put_back(std::string *drift, std::vector<std::string> *failed)
 {
+    crash::Writing writing("car looks");
     relay_on_ = setup_on_ = false;
     put_back_setup(drift);
     strays_ = sweep(true);
