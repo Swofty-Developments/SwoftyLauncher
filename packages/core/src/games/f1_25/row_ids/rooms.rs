@@ -109,9 +109,13 @@ impl Rooms {
     }
 }
 
-/// Keeps what a game start at `at` runs on: the ids the host lent for a room, or none.
+/// Keeps what a game start at `at` runs on: the ids the host lent for a room, or none. A newer launcher's
+/// file is left as it is: writing it here would drop the fields this one doesn't know.
 pub fn note_start(data: &Path, lent: Option<&Overrides>, at: i64) -> Result<()> {
     let mut rooms = Rooms::read(data)?;
+    if rooms.version > ROOMS_VERSION {
+        return Ok(());
+    }
     let ids = lent.map(|o| RoomIds {
         rows: o.rows.clone(),
         registry: o.registry.clone(),

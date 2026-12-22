@@ -79,6 +79,19 @@ fn a_damaged_file_does_not_keep_a_room_from_being_noted() {
 }
 
 #[test]
+fn a_newer_launchers_file_is_left_as_it_is() {
+    let data = data("newer");
+    let file = rooms_path(&data);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let newer = r#"{"version":2,"sets":[{"rows":{},"registry":{"season":{"team.identity:season/ferrari":500}}}],"starts":[{"at":100,"set":0,"room":"x"}],"hosts":["y"]}"#;
+    std::fs::write(&file, newer).unwrap();
+    note_start(&data, Some(&host(657)), 200).unwrap();
+    note_start(&data, None, 300).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
 fn the_oldest_starts_go_first_and_take_their_ids_with_them() {
     let data = data("trim");
     note_start(&data, Some(&host(1000)), 0).unwrap();

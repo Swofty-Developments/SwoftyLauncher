@@ -24,14 +24,22 @@ use crate::signals::{end_on_signals, ending};
 use platform::{become_subreaper, set_affinity};
 use play::play;
 
+/// The host's ids this start plays on: none when it installs nothing or runs the vanilla profile.
+fn played_ids(
+    apply: bool,
+    profile: &str,
+    lent: Option<swofty_core::row_ids::Overrides>,
+) -> Option<swofty_core::row_ids::Overrides> {
+    lent.filter(|_| apply && profile != swofty_core::profile::VANILLA)
+}
+
 /// Keeps the ids a room's host lent for this start, which a replay recorded in the room holds. A start goes on
 /// without it.
-fn note_room_ids(store: &Store) {
+fn note_room_ids(store: &Store, ids: Option<&swofty_core::row_ids::Overrides>) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let lent = swofty_core::row_ids::lent();
-    if let Err(e) = swofty_core::row_ids::note_start(&store.root, lent.as_ref(), now) {
+    if let Err(e) = swofty_core::row_ids::note_start(&store.root, ids, now) {
         say(
             "warning",
             &format!("the ids of the room's host couldn't be kept for its replays: {e}"),
@@ -99,7 +107,6 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
             ),
         }
     }
-    note_room_ids(store);
     let profile = request.profile.clone().unwrap_or_else(|| profile.to_owned());
     let build_blocked = swofty_core::build_support::blocked(&g.dir.join(GAME_EXE));
     let scoped = if let Some(revision) = &request.tool_content
@@ -153,6 +160,10 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
     }
     let game = g.dir.clone();
     let apply = (request.apply || args.apply) && !stock;
+    note_room_ids(
+        store,
+        played_ids(apply, &profile, swofty_core::row_ids::lent()).as_ref(),
+    );
     let reuse = config.launch.keep_mods_applied
         && !store.has_tool_content()
         && apply
@@ -570,6 +581,34 @@ mod tests {
         let (profile, out) = gate_unsupported_build(None, "grid".into(), request.clone());
         assert_eq!(profile, "grid");
         assert_eq!(out, request);
+    }
+
+    #[test]
+    fn the_hosts_ids_are_noted_only_for_a_start_that_plays_on_them() {
+        let lent = || {
+            Some(swofty_core::row_ids::Overrides {
+                order: vec!["season".into()],
+                ..Default::default()
+            })
+        };
+        assert_eq!(played_ids(true, "grid", lent()), lent());
+        assert_eq!(played_ids(true, "grid", None), None);
+        assert_eq!(played_ids(false, "grid", lent()), None, "nothing is installed");
+        assert_eq!(
+            played_ids(true, swofty_core::profile::VANILLA, lent()),
+            None,
+            "a plain start"
+        );
+        let request = LaunchRequest {
+            apply: true,
+            ..LaunchRequest::default()
+        };
+        let (profile, request) = gate_unsupported_build(Some("1.0.145.2472".into()), "grid".into(), request);
+        assert_eq!(
+            played_ids(request.apply, &profile, lent()),
+            None,
+            "an unsupported game build"
+        );
     }
 
     #[test]
