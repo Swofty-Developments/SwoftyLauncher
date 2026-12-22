@@ -77,6 +77,10 @@ bool arm_rtas_guard();
 // empty before the game builds any.
 std::string rtas_recent_text(const std::vector<runtime::dred::BuildStop> &stops);
 
+// The "GPU call trace" section of a crash report: the first call after which a checked device reported removal.
+// Empty unless the trace armed, which it does only after a session that ended with a removed device.
+std::string removal_trace_text();
+
 // While one is alive, every probe that reads vtables (arm_device, arm_swapchain, arm_list_state, arm_srv_clamp,
 // arm_rtas_guard) shares one throwaway device: creating a D3D12 device takes about half a second on the main
 // thread. The runtime holds one around the ready subsystems from the hud (the overlay's present hook) to the rtas

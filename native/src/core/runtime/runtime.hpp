@@ -388,6 +388,7 @@ void hud_fatal();
 void grade_setup();
 void srv_clamp_setup();
 void rtas_guard_setup();
+void removal_trace_setup();
 void postfx_setup();
 void telemetry_setup();
 void telemetry_tick();

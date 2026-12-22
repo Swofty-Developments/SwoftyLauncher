@@ -896,6 +896,8 @@ static void test_guard()
           "with no NVIDIA module in the process the device hooks stay off");
 
     CHECK(unread_queue_step(false, false, false) == UnreadQueue::Arm, "the first unreadable queue asks to arm");
+    CHECK(unread_queue_step(false, false, true) == UnreadQueue::Arm,
+          "a queue seen while only ExecuteCommandLists is hooked still asks to arm the device set");
     CHECK(unread_queue_step(false, true, false) == UnreadQueue::Refuse &&
               unread_queue_step(false, true, true) == UnreadQueue::Refuse,
           "a swapchain is refused once the arming was asked and ExecuteCommandLists is still not hooked");
