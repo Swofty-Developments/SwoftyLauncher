@@ -198,6 +198,12 @@ unresolved [session] empty stint list guard off: needs Sess_RaceStrategy_UpdateV
 armed [session] empty stint list guard armed: a car without a race strategy stint gets no pit calls instead of faulting
 not_installed [session] empty stint list guard did not install (see the [core] lines)
 
+[entrant_vehicle]
+off [session] entrant vehicle guard off (SWOFTY_ENTRANT_VEHICLE_GUARD=%s)
+unresolved [session] entrant vehicle guard off: needs site_Sess_Parse_Entrant_VehicleRef, which this build does not resolve
+armed [session] entrant vehicle guard armed: an entrant whose vehicle has no entrants.vehicles row is read without a vehicle instead of faulting
+not_installed [session] entrant vehicle guard did not install (see the [core] lines)
+
 [hook option_condition]
 off [options] restriction condition guard off (SWOFTY_OPTION_CONDITION_GUARD=%s)
 failed [options] restriction condition guard: the hook failed: %s
