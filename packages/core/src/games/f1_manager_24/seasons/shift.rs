@@ -370,6 +370,11 @@ fn run(conn: &Connection, base: i64, created: &str, custom: bool) -> Result<Done
             .prepare("SELECT SeasonID, RaceFormula, count(*) FROM Races_DriverStandings WHERE DriverID NOT IN (SELECT StaffID FROM Staff_DriverData) GROUP BY 1, 2")
             .and_then(|mut s| s.query_map([], |r| Ok(format!("{}/{}:{}", r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.collect())
             .unwrap_or_default();
+        let engines: Vec<String> = conn
+            .prepare("SELECT SeasonID, TeamID, EngineManufacturer FROM Parts_TeamHistory WHERE EngineManufacturer NOT IN (SELECT Value FROM Parts_Enum_EngineManufacturers) ORDER BY 1, 2")
+            .and_then(|mut s| s.query_map([], |r| Ok(format!("Parts_TeamHistory season {} team {} supplier {}", r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?.collect())
+            .unwrap_or_default();
+        let by = [by, engines].concat();
         return Err(Error::Other(format!(
             "the rewrite leaves {after} foreign key violations ({before} before): {kinds} [{}]",
             by.join(" ")
@@ -481,7 +486,7 @@ fn body(
             }
             notes
         }
-        false => Vec::new(),
+        false => custom_team::suppliers(conn)?,
     };
     let paired = race_engineers(conn)?;
     conn.execute_batch(&format!(
