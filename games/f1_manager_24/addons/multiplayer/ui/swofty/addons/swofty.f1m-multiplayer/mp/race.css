@@ -3,7 +3,7 @@
 .mp-rc-place .mp-mark { margin-top: 0.3333333333rem; }
 
 /* Right under the chat's own entry and dressed like it, below the widest banner of the game. */
-.mp-rc-entry { position: absolute; right: 21.9rem; top: 5.8rem; height: 3rem; padding: 0 1rem 0 1rem; display: flex; flex-direction: row; align-items: center; background-color: var(--background); font-family: F1Font; font-size: 2vh; cursor: pointer; pointer-events: auto; }
+.mp-rc-entry { position: absolute; right: 22rem; top: 5.8rem; height: 3rem; padding: 0 1rem 0 1rem; display: flex; flex-direction: row; align-items: center; background-color: var(--background); font-family: F1Font; font-size: 2vh; cursor: pointer; pointer-events: auto; }
 .mp-rc-entry-line { position: absolute; left: 1rem; right: 1rem; bottom: 0.4rem; height: 0.2vh; background-color: var(--whiteColor); transform: scaleX(0); transition: transform 0.18s ease-out; }
 .mp-rc-entry:hover .mp-rc-entry-line { transform: scaleX(1); }
 
