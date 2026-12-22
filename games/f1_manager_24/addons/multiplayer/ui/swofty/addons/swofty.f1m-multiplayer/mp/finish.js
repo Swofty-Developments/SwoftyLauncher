@@ -192,11 +192,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return "final";
         if (live(state).host_left)
             return "gone";
+        // "Waiting" only while something will end it: the room, or the core's feed of a session still being shown.
         if (told && told.stage === stage)
-            return told.state === "none" ? "missing" : "waiting";
+            return told.state === "none" ? "missing" : told.state === "waiting" || told.career === false ? "waiting" : "unsaid";
         if (stage === null || stage === undefined || o.final === stage)
-            return "waiting";
-        return o.missing === stage ? "missing" : o.quiet ? "paused" : "waiting";
+            return "unsaid";
+        return o.missing === stage ? "missing" : o.quiet ? "paused" : o.going ? "waiting" : "unsaid";
     }
 
     var HELD = {
@@ -211,7 +212,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     // For the banner, which has one line.
     function shortText(state, v) {
-        if (v === "final")
+        if (v === "final" || v === "unsaid")
             return null;
         if (v === "missing")
             return "Not final. The host's result didn't arrive.";
@@ -224,7 +225,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     // The words about a host who is gone are the connection line's (link.js).
     function heldText(state, v) {
         if (v !== "gone")
-            return HELD[v];
+            return HELD[v] || null;
         return shortText(state, v) + " The career is safe up to the last finished day, and the room goes on by itself when they are back.";
     }
 
@@ -295,6 +296,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var o = Object.assign({ final: null, missing: null, quiet: false }, order || {});
         if (!feed)
             return o;
+        o.going = ["showing", "waiting", "finished"].indexOf(feed.state) >= 0;
         o.quiet = feed.quiet === true && feed.state === "showing";
         if (stage === null || stage === undefined)
             return o;
@@ -820,7 +822,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             counted = {};
             opened = {};
             looked = {};
-            order = { final: null, missing: null, quiet: order.quiet };
+            order = { final: null, missing: null, quiet: order.quiet, going: order.going };
         }
 
         function look() {

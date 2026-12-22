@@ -75,6 +75,8 @@ const people = [
 const room = (me, extra = {}, members = people) => ({ room: { code: "X" }, live: { me, members, ...extra } });
 const car = (driverId, teamId, order, more = {}) => ({ driverId, teamId, order, code: "D" + driverId, driver: "Driver" + driverId, start: null, lap: 80 + order, laps: 50, points: 0, out: null, part: 0, eliminated: null, ...more });
 
+const guest = () => room("g", { final: { stage: 9, state: "waiting" } });
+
 test("lap times round to the millisecond and carry into the minute", () => {
     assert.equal(model.lapText(81.234), "1:21.234");
     assert.equal(model.lapText(59.9996), "1:00.000");
@@ -124,19 +126,22 @@ test("a spectator is named and not ranked", () => {
 test("a guest's result is final only with the host's order for that very stage", () => {
     const g = room("g");
     assert.equal(model.verdict(room("h"), 9, null), "final");
-    assert.equal(model.verdict(g, 9, null), "waiting");
+    assert.equal(model.verdict(g, 9, null), "unsaid", "nothing that would ever end the wait");
+    assert.equal(model.verdict(guest(), 9, null), "waiting");
+    assert.equal(model.verdict(g, 9, model.follow(null, { state: "showing" }, 9)), "waiting");
     let o = model.follow(null, { state: "showing", quiet: true }, 9);
     assert.equal(model.verdict(g, 9, o), "paused");
     o = model.follow(o, { state: "finished" }, 9);
     assert.equal(model.verdict(g, 9, o), "waiting", "the last picture is not the order");
     assert.equal(model.verdict(g, 9, model.follow(o, { state: "failed" }, 9)), "missing");
     o = model.follow(o, { state: "ended" }, 9);
-    assert.equal(model.verdict(g, 9, o), "waiting", "this game's own end is not the host's order");
+    assert.equal(model.verdict(g, 9, o), "unsaid", "this game's own end is not the host's order");
     assert.equal(model.verdict(g, 9, { ...o, career: true }), "final");
-    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final" } }), 9, o), "waiting", "final without an order");
+    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final" } }), 9, o), "unsaid", "final without an order, and no word about the career");
+    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final", career: false } }), 9, o), "waiting");
     assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final", order: [{ driver: 11 }] } }), 9, o), "final");
-    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final", order: [{ driver: 11 }] } }), 7, o), "waiting");
-    assert.equal(model.verdict(g, null, { final: null }), "waiting");
+    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final", order: [{ driver: 11 }] } }), 7, o), "unsaid");
+    assert.equal(model.verdict(g, null, { final: null }), "unsaid");
     assert.equal(model.verdict(room("g", { final: { stage: 9, state: "none" } }), 9, o), "missing", "the room's word goes first");
 });
 
@@ -145,7 +150,7 @@ test("on the track: the host who pauses after the flag is told who waits, a gues
     assert.match(model.trackLine(room("h"), s, 9, null), /Sam and Kim wait for the final order/);
     assert.equal(model.trackLine(room("h"), { ...s, paused: false }, 9, null), null);
     assert.match(model.trackLine(room("g"), s, 9, { quiet: true }), /host's game stands still/);
-    assert.match(model.trackLine(room("g"), { ...s, state: "finished" }, 9, {}), /Waiting for the host's result/);
+    assert.match(model.trackLine(guest(), { ...s, state: "finished" }, 9, {}), /Waiting for the host's result/);
     assert.equal(model.trackLine(room("g"), { ...s, state: "active" }, 9, {}), null);
     assert.equal(model.trackLine(room("g"), s, 9, { career: true }), null);
 });
@@ -315,7 +320,7 @@ const takeCareer = (g, state, after = {}) => {
 };
 
 test("last weekend's career is not this weekend's result", async () => {
-    const state = room("g");
+    const state = guest();
     const g = fakeGame(state);
     await tick();
     g.std.tabs(tabBar());
@@ -332,7 +337,7 @@ test("last weekend's career is not this weekend's result", async () => {
 });
 
 test("without the host's order the mark goes once the host's career is taken, and the Room tab has only this game's places", async () => {
-    const state = room("g");
+    const state = guest();
     const g = fakeGame(state);
     await tick();
     g.race.session.inSession = false;
@@ -380,7 +385,7 @@ test("cars of another session never name the drivers", async () => {
     await tick();
     g.std.tabs(tabBar());
     g.race.carsFrom = { stage: 7 };
-    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet/);
+    assert.equal(text(g.draw(0).out), "GAME 0");
     g.race.carsFrom = { stage: 9 };
     assert.match(text(g.draw(0).out), /It differs/);
 });
@@ -388,11 +393,11 @@ test("cars of another session never name the drivers", async () => {
 test("the room may say itself that the host's career is taken", () => {
     const state = room("g", { final: { stage: 9, state: "none", career: true } });
     assert.equal(model.verdict(state, 9, {}), "final");
-    assert.equal(model.verdict(state, 7, {}), "waiting");
+    assert.equal(model.verdict(state, 7, {}), "unsaid");
 });
 
 test("condition 1: the game's own tab says not final until the host's result is there", async () => {
-    const state = room("g");
+    const state = guest();
     const g = fakeGame(state);
     await tick();
     for (const type of [0, 1, 2]) assert.match(text(g.draw(type).out), new RegExp(`^GAME ${type} Not final yet\\.`));
@@ -431,14 +436,23 @@ test("condition 2: a matching result takes the mark away, another one is told, h
     g = await start([{ driver: 11, points: 26 }, own[1]]);
     assert.match(text(g.draw(0).out), differs, "same places, other points");
     g = await start(undefined);
-    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./, "final without an order is not a match");
+    assert.equal(text(g.draw(0).out), "GAME 0", "a room without the career field never leaves the mark standing");
+    g.std.tabs(tabBar()).onChange(3);
+    assert.match(text(g.draw(0).out), /^Order in your game /, "and is still not taken for a match");
+    const later = room("g", { final: { stage: 9, state: "final", career: false } });
+    g = fakeGame(later);
+    await tick();
+    g.std.tabs(tabBar());
+    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./);
+    later.live.final.career = true;
+    assert.equal(text(g.draw(0).out), "GAME 0");
     g = fakeGame(room("g", hostSays(own)), { broken: true });
     await tick();
     assert.match(text(g.draw(0).out), /^GAME 0 The host's result counts\. It couldn't be compared/, "a table that can't be read is not a match");
 });
 
 test("the game's films after the race carry the mark too, and tell a result that differs", async () => {
-    const state = room("g");
+    const state = guest();
     const g = fakeGame(state);
     await tick();
     g.std.showScreen("RaceOutroCinematics");
@@ -492,7 +506,7 @@ test("no room, the overview's table and broken data all give the game's own tabl
 });
 
 test("crossing the line mounts one moment, a key skips it, and stop leaves nothing behind", async () => {
-    const g = fakeGame(room("g"));
+    const g = fakeGame(guest());
     await tick();
     const c = (finished) => ({ carId: 1, driverId: 12, teamId: 2, finished, status: finished ? "finished" : "running", position: 1, startPosition: 1, driver: { lastName: "Norris" } });
     g.race.cars = [c(false)];
@@ -516,7 +530,7 @@ test("crossing the line mounts one moment, a key skips it, and stop leaves nothi
 
 test("the line steps aside while the room's race control panel is open", async () => {
     const opts = { panel: [] };
-    const g = fakeGame(room("g"), opts);
+    const g = fakeGame(guest(), opts);
     await tick();
     g.race.session.state = "chequered";
     g.bus.poll();
@@ -531,7 +545,7 @@ test("the line steps aside while the room's race control panel is open", async (
 });
 
 test("a moment never covers a dialog of the game", async () => {
-    const g = fakeGame(room("g"));
+    const g = fakeGame(guest());
     await tick();
     const c = (finished) => ({ carId: 1, driverId: 12, teamId: 2, finished, status: "finished", position: 1, startPosition: 1, driver: null });
     g.race.cars = [c(false)];
