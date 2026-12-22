@@ -276,6 +276,7 @@ files_cleanup() {
     rm -rf "$OUT/game/audio" "$OUT/game/game_package/gamedatabases" "$OUT/game/swofty/registry"
 }
 failed=()
+command -v gdb >/dev/null || sudo -n apt-get install -y -qq gdb >/dev/null 2>&1
 for mode in none replace gated late early earlywait secondcopy files; do
     echo "==== $mode"
     rm -rf "$OUT/game/swofty/assets.json" "$OUT/game/swofty/settings.json" "$OUT/game/swofty/addons/"t_*.dll "$OUT/game/swofty/addons/"t.*
@@ -473,13 +474,20 @@ rm -rf "$OUT/game/swofty/assets.json" "$OUT/game/swofty/settings.json" "$OUT/gam
 cp "$OUT/t_exit.dll" "$OUT/game/swofty/addons/"
 for round in 1 2 3 4 5 6 7 8 9 10; do
     started=$SECONDS rc=0
-    game_run -t 40 "$OUT/game/F1_25.exe" none >"$OUT/exit.out" || rc=$?
+    (
+        sleep 25
+        for g in $(pgrep -f "^[^ ]*$OUT/game/F1_25.exe"); do
+            sudo -n timeout 60 gdb -q -nx -p "$g" -batch -x "$PWD/lib/hang_stacks.py" 2>&1 | grep -v '^\[New LWP' | head -n 80
+        done
+    ) &
+    shot=$!
+    game_run -t 60 "$OUT/game/F1_25.exe" none >"$OUT/exit.out" || rc=$?
+    ((rc)) || kill $shot 2>/dev/null
     if ((rc)); then
         cat "$OUT/exit.out"
         tail -n 12 "$LOG"
         echo "FAIL: exit: round $round: the game exited with $rc after $((SECONDS - started)) s"
         status=1
-        break
     fi
     check "exit: round $round: the threads ran" 'addon t_exit\.dll: SwoftyAddonInit returned 1'
     check "exit: round $round: the log has their lines" '^[0-9]{4}-.*\[t_exit\] a line for the last flush'
