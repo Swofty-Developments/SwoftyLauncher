@@ -605,6 +605,7 @@ static void serve_text(const char *, const char *, SwoftyF1mDoneFn done, void *c
 // ui-orders.test.mjs has the page's side of the same press.
 static void order_events()
 {
+    using namespace f1m;
     const auto press = json("{\"car\": 4, \"command\": \"setup_submit\", \"args\": {}, \"at\": 1766450000123}");
     const auto said = json(order_event(4, "car_setup", "{\"fuel\":12.5}", press["at"]));
     expect(said["car"].as_int() == 4 && said["command"].as_string() == "car_setup" && said["args"]["fuel"].as_double() == 12.5,
