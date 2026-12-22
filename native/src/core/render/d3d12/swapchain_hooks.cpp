@@ -178,20 +178,35 @@ struct WindowGate {
     HWND window = nullptr;
     WNDPROC next = nullptr;
     UINT replay = 0;
+    bool lost = false;
     window_wait::Held held;
 
     bool ready();
-    void handle_sent();
+    void ask();
+    template <class Work> void during(Work work)
+    {
+        held.during(work);
+        ask();
+    }
     static LRESULT CALLBACK proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
 };
 
 constinit WindowGate gate;
 
+// False when the game's window is not behind this procedure; the wait then stays the game's own.
 bool WindowGate::ready()
 {
     HWND wnd = window_handle.load();
-    if (window)
-        return window == wnd;
+    if (window) {
+        bool other = window != wnd;
+        if (!other && GetWindowLongPtrW(wnd, GWLP_WNDPROC) == reinterpret_cast<LONG_PTR>(&proc))
+            return true;
+        if (!lost)
+            swofty::log("[d3d12] window wait: %s; a stuck Present no longer gets the window's messages handled",
+                        other ? "the game has a new window" : "another window procedure is in front of the core's");
+        lost = true;
+        return false;
+    }
     replay = RegisterWindowMessageW(L"SwoftyWindowWaitReplay");
     next = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(wnd, GWLP_WNDPROC));
     if (!replay || !next || !SetWindowLongPtrW(wnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&proc)))
@@ -200,27 +215,27 @@ bool WindowGate::ready()
     return true;
 }
 
-void WindowGate::handle_sent()
+void WindowGate::ask()
 {
-    held.waiting = true;
-    MSG m;
-    PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-    held.waiting = false;
+    held.ask([&] { return PostMessageW(window, replay, 0, 0) != 0; });
 }
 
 LRESULT CALLBACK WindowGate::proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == gate.replay) {
-        swofty::log("[d3d12] window wait: %d message(s) held back during the wait are handled now", int(gate.held.size()));
-        gate.held.replay([&](const window_wait::Message &m) { CallWindowProcW(gate.next, wnd, m.id, m.wide, m.data); });
+        int handled = 0;
+        gate.held.replay([&](const window_wait::Message &m) {
+            if (!handled++)
+                swofty::log("[d3d12] window wait: %d message(s) held back during the wait are handled now",
+                            int(gate.held.size()));
+            CallWindowProcW(gate.next, wnd, m.id, m.wide, m.data);
+            return IsWindow(wnd) != 0;
+        });
         return 0;
     }
-    if (gate.held.keep({msg, wp, lp})) {
-        if (gate.held.size() == 1)
-            PostMessageW(wnd, gate.replay, 0, 0);
-        return 0;
-    }
-    return CallWindowProcW(gate.next, wnd, msg, wp, lp);
+    bool kept = gate.held.keep({msg, wp, lp});
+    gate.ask();
+    return kept ? 0 : CallWindowProcW(gate.next, wnd, msg, wp, lp);
 }
 
 struct WindowWait {
@@ -230,7 +245,10 @@ struct WindowWait {
     uint32_t wait(uint32_t ms) { return wait_original.load()(object, ms); }
     uint32_t wait_or_message(uint32_t ms)
     {
-        return MsgWaitForMultipleObjectsEx(1, &object, ms, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+        // Wine can send the window its focus messages from inside this call.
+        uint32_t r = window_wait::FAILED;
+        gate.during([&] { r = MsgWaitForMultipleObjectsEx(1, &object, ms, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE); });
+        return r;
     }
     bool present_stuck() { return presents.stuck(GetCurrentThreadId(), GetTickCount64()) && gate.ready(); }
     void handle_sent()
@@ -239,7 +257,10 @@ struct WindowWait {
             swofty::log("[d3d12] a Present on another thread waits for the game window while its thread waits for the GPU; "
                         "the window's messages are handled during the wait");
         told = true;
-        gate.handle_sent();
+        gate.during([] {
+            MSG m;
+            PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        });
     }
 };
 

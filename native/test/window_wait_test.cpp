@@ -108,40 +108,75 @@ int main()
     }
     {
         constexpr uint32_t SIZE = 0x05, ACTIVATE = 0x06, GETMINMAXINFO = 0x24, STYLECHANGING = 0x7c, STYLECHANGED = 0x7d,
-                           SHOW = 0x18;
+                           SHOW = 0x18, CLOSE = 0x10;
         ww::Held h;
         std::vector<uint32_t> seen;
+        int posts = 0;
+        auto post = [&] { return ++posts > 0; };
+        auto gone_on = [](const ww::Message &) { return true; };
         check(!h.keep({ACTIVATE, 1, 0}), "outside a wait every message goes straight on");
-        h.waiting = true;
-        check(!h.keep({STYLECHANGING, 0, 0}) && !h.keep({STYLECHANGED, 0, 0}) && !h.keep({GETMINMAXINFO, 0, 0}),
-              "what the stuck Present sends is handled in the wait");
-        check(h.keep({ACTIVATE, 0, 7}) && h.keep({SHOW, 1, 0}) && h.size() == 2, "a mode change is held back in the wait");
-        h.replay([&](const ww::Message &) { seen.push_back(0); });
-        check(seen.empty() && h.size() == 2, "nothing held is handled during the wait");
-        h.waiting = false;
+        h.during([&] {
+            check(!h.keep({STYLECHANGING, 0, 0}) && !h.keep({STYLECHANGED, 0, 0}) && !h.keep({GETMINMAXINFO, 0, 0}),
+                  "what the stuck Present sends is handled in the wait");
+            check(h.keep({ACTIVATE, 0, 7}) && h.keep({SHOW, 1, 0}) && h.size() == 2, "a mode change is held back in the wait");
+            h.ask(post);
+            check(posts == 0, "no replay is asked for during the wait");
+        });
+        h.ask(post);
+        h.ask(post);
+        check(posts == 1, "one replay is asked for after the wait");
         check(h.keep({ACTIVATE, 1, 0}) && !h.keep({STYLECHANGED, 0, 0}), "a later one queues behind the held ones");
         bool nested = true, data = false;
         h.replay([&](const ww::Message &m) {
             seen.push_back(m.id * 16 + uint32_t(m.wide));
             data = data || m.data == 7;
             nested = nested && !h.keep({SIZE, 0, 0});
+            return true;
         });
         check(seen == std::vector<uint32_t>{ACTIVATE * 16, SHOW * 16 + 1, ACTIVATE * 16 + 1} && data,
               "the held messages are handled in order, as they were sent");
         check(nested, "a size the mode change sends during the replay goes straight on");
-        check(h.size() == 0 && !h.keep({ACTIVATE, 1, 0}), "nothing is held afterwards");
-        h.waiting = true;
-        h.keep({ACTIVATE, 0, 0});
-        h.waiting = false;
+        h.ask(post);
+        check(h.size() == 0 && !h.keep({ACTIVATE, 1, 0}) && posts == 1, "nothing is held or asked for afterwards");
+
+        h.during([&] { h.keep({ACTIVATE, 0, 0}); });
         int handled = 0;
         h.replay([&](const ww::Message &) {
-            if (handled++ == 0) {
-                h.waiting = true;
-                h.keep({SIZE, 0, 0});
-                h.waiting = false;
-            }
+            if (handled++ == 0)
+                h.during([&] { h.keep({SIZE, 0, 0}); });
+            return true;
         });
         check(handled == 2 && h.size() == 0, "one held by a wait inside the replay is handled in the same replay");
+
+        h.during([&] {
+            h.during([&] { h.keep({SIZE, 0, 0}); });
+            check(h.keep({ACTIVATE, 0, 0}) && h.size() == 2, "after a wait inside a handler the outer wait still holds back");
+        });
+        h.replay(gone_on);
+        check(h.size() == 0 && !h.keep({ACTIVATE, 1, 0}), "and nothing is held once both waits are over");
+
+        posts = 0;
+        h.during([&] { h.keep({SIZE, 0, 0}); });
+        h.ask([] { return false; });
+        h.ask(post);
+        check(posts == 1, "a replay message that could not be posted is posted again");
+        h.during([&] { h.replay(gone_on); });
+        check(h.size() == 1, "a replay message a handler's loop takes during a wait handles nothing");
+        h.ask(post);
+        check(posts == 2, "and another one is posted after that wait");
+        h.replay(gone_on);
+        check(h.size() == 0 && !h.keep({CLOSE, 0, 0}), "later messages go straight on again");
+
+        h.during([&] {
+            h.keep({CLOSE, 0, 0});
+            h.keep({ACTIVATE, 1, 0});
+        });
+        handled = 0;
+        h.replay([&](const ww::Message &) {
+            handled++;
+            return false;
+        });
+        check(handled == 1 && h.size() == 0, "the replay stops when a close destroys the window");
     }
     return failures != 0;
 }

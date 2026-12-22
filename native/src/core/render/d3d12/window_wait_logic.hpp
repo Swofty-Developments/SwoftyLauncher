@@ -82,11 +82,18 @@ constexpr bool holds(uint32_t id)
     return false;
 }
 
-// Messages held back during a wait, for the window's own message loop to handle in order. While some are left, later
-// ones queue behind them. The window's thread only.
+// Messages held back during a wait, for the window's own message loop to handle in order. A replay message asks for
+// that. While some are left, later ones queue behind them. The window's thread only.
 class Held {
 public:
-    bool waiting = false;
+    // Runs `work` as part of a wait. A wait inside a handler leaves the outer one in place.
+    template <class Work> void during(Work work)
+    {
+        bool outer = waiting;
+        waiting = true;
+        work();
+        waiting = outer;
+    }
 
     bool keep(const Message &m)
     {
@@ -96,23 +103,34 @@ public:
         return true;
     }
 
-    size_t size() const { return list.size(); }
+    // Asks for a replay with `post` when messages are held and no replay message is on its way. Not during a wait: a
+    // handler's own message loop would take each one at once.
+    template <class Post> void ask(Post post)
+    {
+        if (!waiting && !running && !asked && !list.empty())
+            asked = post();
+    }
 
+    // The replay message arrived. `handle` returns false once the window is gone; what is left goes with it.
     template <class Handle> void replay(Handle handle)
     {
+        asked = false;
         if (waiting || running)
             return;
         running = true;
         for (size_t i = 0; i < list.size(); i++) {
             Message m = list[i];
-            handle(m);
+            if (!handle(m))
+                break;
         }
         list.clear();
         running = false;
     }
 
+    size_t size() const { return list.size(); }
+
 private:
-    bool running = false;
+    bool waiting = false, running = false, asked = false;
     std::vector<Message> list;
 };
 
