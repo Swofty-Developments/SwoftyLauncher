@@ -1772,5 +1772,9 @@
   "UE4SS is in your game. Rooms usually work with it, but it can keep your game from going live. If that happens, turn it off: close the game and move {dll} out of the folder that has F1Manager24.exe.": "게임에 UE4SS가 있습니다. 방은 대부분 문제없이 작동하지만, UE4SS 때문에 게임이 라이브로 연결되지 않을 수 있습니다. 그럴 때는 UE4SS를 끄세요. 게임을 닫고 F1Manager24.exe가 있는 폴더에서 {dll} 파일을 다른 곳으로 옮기면 됩니다.",
   "Move it aside": "다른 곳으로 옮기기",
   "Your F1 Manager 2024 is version 1.10.0, and rooms need 1.11.0. Update the game in the Epic Games Launcher, then try again.": "사용 중인 F1 Manager 2024는 1.10.0 버전이며, 방에는 1.11.0이 필요합니다. Epic Games Launcher에서 게임을 업데이트한 다음 다시 시도하세요.",
-  "Your version of F1 Manager 2024 ({build}) can't play live race weekends yet. You can still join or open a room, but because of your game its race weekends won't be live for anyone.": "사용 중인 F1 Manager 2024 버전({build})은 아직 레이스 주말을 실시간으로 플레이할 수 없습니다. 방에 참가하거나 방을 열 수는 있지만, 사용자의 게임 때문에 그 방의 레이스 주말은 누구에게도 실시간으로 진행되지 않습니다."
+  "Your version of F1 Manager 2024 ({build}) can't play live race weekends yet. You can still join or open a room, but because of your game its race weekends won't be live for anyone.": "사용 중인 F1 Manager 2024 버전({build})은 아직 레이스 주말을 실시간으로 플레이할 수 없습니다. 방에 참가하거나 방을 열 수는 있지만, 사용자의 게임 때문에 그 방의 레이스 주말은 누구에게도 실시간으로 진행되지 않습니다.",
+  "F1 Manager 2024 is being checked. Press Play again in a moment.": "F1 Manager 2024를 확인하는 중입니다. 잠시 후 플레이를 다시 누르세요.",
+  "F1 Manager 2024 is still open with another version of the launcher's files, so it can't go on in your room. Close the game, then press Play.": "F1 Manager 2024가 다른 버전의 런처 파일로 아직 열려 있어 방에서 계속할 수 없습니다. 게임을 닫은 다음 플레이를 누르세요.",
+  "Your game was still open, so the room goes on with it.": "게임이 아직 열려 있어서 방이 그 게임으로 계속됩니다.",
+  "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024가 이미 열려 있습니다. 게임을 닫은 다음 플레이를 누르세요."
 }
