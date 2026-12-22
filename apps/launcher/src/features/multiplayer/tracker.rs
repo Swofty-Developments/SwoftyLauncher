@@ -25,6 +25,8 @@ pub(crate) struct Here {
     pub(crate) taken: u32,
     /// The room's game has been in the room's session, so on its menus again it came out of it.
     pub(crate) entered: bool,
+    /// The room software is the copy saved on this PC, because the server didn't answer: it may be an older one.
+    pub(crate) saved_copy: bool,
 }
 
 impl Here {
@@ -279,6 +281,9 @@ fn focus(
             Some(title)
         }
     };
+    if live && here.saved_copy {
+        push_new(&mut lines, Some(saved_copy_line().to_owned()), &[]);
+    }
     let hint = row
         .hint
         .filter(|_| live && (state.host || state.phase != Phase::Racing));
@@ -303,6 +308,12 @@ fn focus(
 /// no races to mark.
 pub(crate) fn races(state: &SessionState, here: &Here) -> bool {
     state.host && !here.leaving && !is_career(state) && matches!(state.phase, Phase::InLobby | Phase::Racing)
+}
+
+pub(crate) fn saved_copy_line() -> &'static str {
+    tr(
+        "Using the room software saved on this PC, because the server didn't answer. It may be an older version.",
+    )
 }
 
 fn retry_starts() -> &'static str {

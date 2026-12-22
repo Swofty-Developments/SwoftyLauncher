@@ -7,6 +7,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::online::multiplayer::client;
 use swofty_core::online::multiplayer::types::SessionState;
 use swofty_i18n::{tr, trf};
 
@@ -38,6 +39,7 @@ impl Shell {
             held: m.game.held.is_some(),
             taken: m.game.ask_seq,
             entered: m.game.entered,
+            saved_copy: m.game.saved_copy() || client::saved_copy(),
         }
     }
 

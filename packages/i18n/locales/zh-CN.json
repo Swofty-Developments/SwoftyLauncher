@@ -17,6 +17,7 @@
   "{count} min": "{count} 分钟",
   "{h} h {m} min": "{h} 小时 {m} 分钟",
   "_language": "简体中文",
+  "Using the room software saved on this PC, because the server didn't answer. It may be an older version.": "服务器没有响应，因此使用保存在此电脑上的房间软件。它可能是旧版本。",
   "Switch games here": "在这里切换游戏",
   "Click to change which game you're playing. Each game has its own library, addons and Play.": "点击这里切换要玩的游戏。每个游戏都有自己的库、插件和开始游戏按钮。",
   "The tours show again in a moment.": "导览稍后会再次显示。",

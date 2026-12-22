@@ -4,7 +4,8 @@ use swofty_core::online::multiplayer::types::SessionState;
 use super::model::{StepCard, closed_subtitle, room_status};
 use super::preview::{FIXTURES, fixture, room};
 use super::tracker::{
-    Act, Banner, Here, Mark, PlayWord, Tracker, banner, play_word, same_words, shows_closed, shows_players,
+    Act, Banner, Here, Mark, PlayWord, Tracker, banner, play_word, same_words, saved_copy_line, shows_closed,
+    shows_players,
 };
 
 /// Everything the room page shows for one state, as the page works it out.
@@ -627,6 +628,34 @@ fn an_outdated_session_module_is_told_once_where_the_room_stopped() {
     assert_eq!(focus.mark, Mark::Failed);
     assert!(focus.lines.is_empty() && focus.acts.is_empty());
     assert_eq!(texts(&p).iter().filter(|t| same_words(t, said)).count(), 1);
+}
+
+#[test]
+fn the_room_says_when_its_software_is_the_copy_saved_on_this_pc() {
+    let (state, here) = named("restart-needed");
+    let line = saved_copy_line();
+    let said = |here: Here| {
+        texts(&page(&state, here))
+            .iter()
+            .filter(|t| t.as_str() == line)
+            .count()
+    };
+    assert_eq!(said(here), 0);
+    assert_eq!(
+        said(Here {
+            saved_copy: true,
+            ..here
+        }),
+        1
+    );
+    assert_eq!(
+        said(Here {
+            saved_copy: true,
+            leaving: true,
+            ..here
+        }),
+        0
+    );
 }
 
 #[test]
