@@ -266,6 +266,19 @@ test("without the game's status bar there is no line, without its header there i
     same(s.mounts, []);
 });
 
+test("the line is drawn again once the kit's logos are there, and not after it is gone", async () => {
+    const s = start(game());
+    await settle();
+    const line = () => statusBar(s)[1];
+    const there = draw(line());
+    const gone = draw(line());
+    gone.c.componentWillUnmount();
+    const before = [there.c.updates || 0, gone.c.updates || 0];
+    await settle();
+    same([there.c.updates || 0, gone.c.updates || 0], [before[0] + 1, before[1]]);
+    s.stop();
+});
+
 test("the line is drawn only where the game leaves its corner free", async () => {
     const g = game();
     const s = start(g);
