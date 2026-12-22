@@ -65,6 +65,36 @@ test("every step from screen to screen is told, one that keeps the screen's name
     assert.strictEqual(went.length, 5);
 });
 
+test("the weekend's set-up screen is told once its view is drawn, and not under the options menu", () => {
+    const shown = new Set([".RaceWeekend_root"]);
+    const hidden = new Set();
+    const document = { querySelector: (s) => (shown.has(s) ? { classList: { contains: (c) => c === "hidden" && hidden.has(s) } } : null) };
+    const screens = define("lib/screens.js", { "./trigger": { watch: () => ({}) } }, { document });
+    let weekend = "SessionOverview";
+    const told = [];
+    const teller = screens.teller(() => screens.nativeId(screens.detect(), weekend), (id) => told.push(id));
+    teller.say();
+    weekend = "PreSession";
+    teller.say();
+    assert.deepStrictEqual(told, ["other", "other"]);
+    shown.add(".PreSessionView_root");
+    teller.check();
+    teller.check();
+    assert.deepStrictEqual(told.splice(0), ["other", "other", "preparation"]);
+    hidden.add(".RaceWeekend_root");
+    teller.check();
+    hidden.clear();
+    teller.check();
+    weekend = "CarSetup";
+    teller.check();
+    assert.deepStrictEqual(told.splice(0), ["other", "preparation", "other"]);
+    weekend = "PreSession";
+    shown.add(".RaceView_root");
+    teller.check();
+    assert.deepStrictEqual(told, ["weekend"]);
+    assert.strictEqual(screens.nativeId(null, null), "other");
+});
+
 test("a guest whose career waits reads what to do until the wait is over or the connection is gone", () => {
     const shown = [];
     const document = {

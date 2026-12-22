@@ -1288,15 +1288,19 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
 
     // The native side loads a career only over a screen that stands still, so it hears of every step the player takes, one
     // between two screens of the same name too.
+    const screenTeller = screens.teller(() => screens.nativeId(screen, readWeekendScreen()), (id) => native.tell("screen", { id }));
+
     function tellScreen() {
-        native.tell("screen", { id: screen || "other" });
+        screenTeller.say();
     }
 
     function detectScreen() {
         const next = screens.detect();
         const nextWeekend = readWeekendScreen();
-        if (next === screen && nextWeekend === weekendScreen)
+        if (next === screen && nextWeekend === weekendScreen) {
+            screenTeller.check();
             return;
+        }
         const previous = screen;
         const previousWeekend = weekendScreen;
         weekendScreen = nextWeekend;
