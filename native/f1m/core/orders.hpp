@@ -68,6 +68,8 @@ public:
     unsigned keep(Platform &p, uintptr_t sim, const std::map<int64_t, Controller> &who);
     // Why the car does not follow its player's plan, when it should.
     std::string trouble(unsigned car) const;
+    // Whether any car of this session was set.
+    bool any() const { return !cars_.empty(); }
     // The troubles since the last call.
     std::vector<std::string> news() { return std::exchange(news_, {}); }
 

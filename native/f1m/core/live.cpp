@@ -1000,7 +1000,7 @@ void Live::keep_drivers(uintptr_t sim)
     std::vector<std::string> news;
     {
         std::lock_guard<std::mutex> lock(m_);
-        if (controllers_.teams.empty())
+        if (controllers_.teams.empty() && !drivers_.any())
             return;
         drivers_.keep(*p_, sim, controllers_.teams);
         news = drivers_.news();

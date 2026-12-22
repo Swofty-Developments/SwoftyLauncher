@@ -130,9 +130,10 @@ unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<int64_t, Contr
     const auto teams = car_teams(p, sim);
     for (unsigned car = 0; car < teams.size(); car++) {
         auto it = who.find(teams[car]);
-        if (it == who.end() || it->second == Controller::player || own_car(p, sim, car))
+        // A team the map no longer names is the game's again.
+        if ((it == who.end() && !cars_.count(car)) || (it != who.end() && it->second == Controller::player) || own_car(p, sim, car))
             continue;
-        const Controller controller = it->second;
+        const Controller controller = it == who.end() ? Controller::ai : it->second;
         uintptr_t ai = strategist(p, sim, car), at = sim + sim::CARS + car * sim::CAR_STRIDE;
         uint8_t now = 0, tyre = 0;
         int32_t done = 0;

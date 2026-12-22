@@ -2431,6 +2431,9 @@ static void drivers()
     expect(decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, "a player who drops out leaves the cars to the game");
     who[32] = Controller::remote;
     d.keep(p, s, who);
+    d.keep(p, s, {});
+    expect(decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, "so does one the room no longer has");
+    d.keep(p, s, who);
     expect(decides(2) == PLAYER_DECIDES && decides(3) == PLAN_DECIDES, "and is back with what he had chosen");
     put(ai, 3 * 0x200 + race_plan::AI_PLAN + 12, int32_t(1));
     d.plan(3, {{7, 3, 0, 1}, {9, 2, 0, 30}});
