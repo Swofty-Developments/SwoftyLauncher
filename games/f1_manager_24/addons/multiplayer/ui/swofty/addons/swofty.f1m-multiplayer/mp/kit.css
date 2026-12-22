@@ -124,7 +124,7 @@ body {
 .mp-rule-fills { transform-origin: left center; }
 .mp-rule-upright .mp-rule-fills { transform-origin: center bottom; }
 
-.mp-row { position: relative; display: flex; flex-direction: row; align-items: center; min-height: 2.6666666667rem; margin-bottom: 0.1666666667rem; padding: 0.2222222222rem 1.1111111111rem 0.2222222222rem 0.5555555556rem; border-radius: 0.1222222222rem; background-color: rgba(var(--whiteColor-triplet), 0.05); color: var(--text); font-size: 1rem; }
+.mp-row { position: relative; display: flex; flex-direction: row; align-items: center; min-height: 2.6666666667rem; margin-bottom: 0.1666666667rem; padding: 0.2222222222rem 1.1111111111rem 0.2222222222rem 0.5555555556rem; background-color: rgba(var(--whiteColor-triplet), 0.05); color: var(--text); font-size: 1rem; }
 .mp-row-l { min-height: 3.3333333333rem; }
 .mp-row-s { min-height: 2.1111111111rem; }
 .mp-row-edge { flex-shrink: 0; align-self: stretch; width: 0.2222222222rem; margin: 0.4444444444rem 0.5555555556rem 0.4444444444rem 0; }
