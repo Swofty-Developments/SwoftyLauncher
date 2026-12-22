@@ -51,6 +51,26 @@ fn seat_of(page: Option<&LivePage>, user: &str) -> (Seat, Option<PageMember>) {
     }
 }
 
+/// What Play opens for the room, so nobody has to find the room's save in the game's list; None while the module
+/// doesn't say.
+pub(super) fn loads_line(room: &Room) -> Option<String> {
+    let loads = room.loads.as_ref()?;
+    let date = loads.date.as_deref().and_then(names::day).map(names::shown);
+    Some(match date {
+        Some(date) => trf!(
+            "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.",
+            team = loads.team,
+            date = date,
+            save = loads.slot
+        ),
+        None => trf!(
+            "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.",
+            team = loads.team,
+            save = loads.slot
+        ),
+    })
+}
+
 impl Shell {
     /// The day, the weekend session, what the day and the session start wait for, and the room's connection.
     pub(super) fn manager_live_card(
@@ -295,6 +315,7 @@ impl Shell {
                 .disabled(m.working.is_some() || self.manager_running())
                 .on_click(cx.listener(|this, _, _, cx| this.manager_update_room_addons(cx)))
         });
+        let closed = matches!(m.view.link, Some(mp::Link::Closed(_)));
         if !room.live {
             card = card.child(
                 div()
@@ -319,9 +340,14 @@ impl Shell {
                         .min_w(px(200.))
                         .text_size(font_px(13.))
                         .text_color(p.text_muted)
-                        .child(match room.host {
-                            true => tr("You run the career: the host's game plays the room.").to_owned(),
-                            false => tr("The host's game plays the room. Keep yours open.").to_owned(),
+                        .child(match (loads_line(room).filter(|_| !closed), room.host) {
+                            (Some(line), _) => line,
+                            (None, true) => {
+                                tr("You run the career: the host's game plays the room.").to_owned()
+                            }
+                            (None, false) => {
+                                tr("The host's game plays the room. Keep yours open.").to_owned()
+                            }
                         }),
                 )
                 .children(edit)

@@ -519,8 +519,7 @@ impl Shell {
             Callout::warning(text).actions(h_flex().child(button))
         });
         let warnings = room
-            .warnings
-            .iter()
+            .told()
             .filter(|_| room.host)
             .map(|w| Callout::warning(sentence(w)));
         let edited = room.edits.last().filter(|_| !room.host).map(|e| {

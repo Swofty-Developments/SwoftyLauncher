@@ -1776,5 +1776,7 @@
   "F1 Manager 2024 is being checked. Press Play again in a moment.": "O F1 Manager 2024 está sendo verificado. Clique em Jogar de novo daqui a pouco.",
   "F1 Manager 2024 is still open with another version of the launcher's files, so it can't go on in your room. Close the game, then press Play.": "O F1 Manager 2024 ainda está aberto com outra versão dos arquivos do launcher, então não pode continuar na sua sala. Feche o jogo e clique em Jogar.",
   "Your game was still open, so the room goes on with it.": "Seu jogo ainda estava aberto, então a sala continua com ele.",
-  "F1 Manager 2024 is already open. Close it, then press Play.": "O F1 Manager 2024 já está aberto. Feche-o e clique em Jogar."
+  "F1 Manager 2024 is already open. Close it, then press Play.": "O F1 Manager 2024 já está aberto. Feche-o e clique em Jogar.",
+  "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "Jogar abre a carreira da sala automaticamente: {team}, {date} ou depois ({save}). Você não precisa carregá-la no jogo.",
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Jogar abre a carreira da sala automaticamente: {team} ({save}). Você não precisa carregá-la no jogo."
 }

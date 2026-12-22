@@ -347,6 +347,22 @@ pub struct Room {
     /// The teams no player manages, with the career's names for them. None from an older server or module, or before
     /// the room knows its players.
     pub open_seats: Option<Vec<OpenSeat>>,
+    /// The career Play opens by itself. None while the game is open, while the room's save isn't certain, and from a
+    /// module that doesn't say.
+    pub loads: Option<Loads>,
+}
+
+/// The room's career on this computer, which the game opens by itself after Play.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Loads {
+    /// The save's name in the game's saves folder, such as `save4`.
+    pub slot: String,
+    pub team: String,
+    /// The day this computer last sent or took, `2024-03-03`; the room can be further on.
+    pub date: Option<String>,
+    /// The same in the module's words, which it also puts in [`Room::warnings`] for launchers that don't read this.
+    pub line: String,
 }
 
 /// A team in the room's career that no player manages yet.
@@ -359,6 +375,12 @@ pub struct OpenSeat {
 }
 
 impl Room {
+    /// What the host should know about the career, without the line [`Room::loads`] stands for.
+    pub fn told(&self) -> impl Iterator<Item = &String> {
+        let line = self.loads.as_ref().map(|l| &l.line);
+        self.warnings.iter().filter(move |w| Some(*w) != line)
+    }
+
     /// The addons the room's sessions play with: none from a module that doesn't keep the room's set
     /// ([`Room::room_addons`]), or in a room from before it did.
     pub fn played_set(&self) -> &[AddonAt] {

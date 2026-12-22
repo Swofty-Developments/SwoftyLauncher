@@ -250,6 +250,25 @@ fn the_room_list_and_view_read_each_players_team_the_careers_place_and_the_open_
 }
 
 #[test]
+fn a_room_says_what_play_opens_and_not_again_as_a_warning() {
+    let line = "Play opens the room's career by itself";
+    let room: Room = serde_json::from_value(json!({
+        "code": "F1-ABC123", "host": true, "user": "100", "members": [], "warnings": ["the tutorial is on", line],
+        "loads": { "slot": "save4", "team": "McLaren", "date": "2024-03-03", "line": line },
+    }))
+    .unwrap();
+    let loads = room.loads.as_ref().unwrap();
+    assert_eq!((loads.slot.as_str(), loads.team.as_str()), ("save4", "McLaren"));
+    assert_eq!(loads.date.as_deref(), Some("2024-03-03"));
+    assert_eq!(room.told().collect::<Vec<_>>(), ["the tutorial is on"]);
+
+    let older: Room =
+        serde_json::from_value(json!({ "code": "F1-ABC123", "members": [], "warnings": [line] })).unwrap();
+    assert_eq!(older.loads, None);
+    assert_eq!(older.told().collect::<Vec<_>>(), [line]);
+}
+
+#[test]
 fn a_module_the_server_refuses_reads_as_no_access_and_none_on_the_server_as_unsupported() {
     let refused = |why: &str, status| Unavailable {
         why: why.into(),
