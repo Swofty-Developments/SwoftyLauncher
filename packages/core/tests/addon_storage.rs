@@ -392,6 +392,7 @@ fn the_first_play_setup_keeps_storage_an_older_launcher_left_in_the_game_folder(
 }
 
 const INDEX: &str = "swofty/careers/index.json";
+const OVERLAY: &str = "swofty/addons/swofty.f1-broadcast-overlay/config.json";
 
 #[test]
 fn a_restore_never_takes_over_what_another_data_folder_left() {
@@ -407,11 +408,16 @@ fn a_restore_never_takes_over_what_another_data_folder_left() {
     recovery::restore(&other, &f.game()).unwrap();
     assert!(!f.game.join("swofty").exists());
     assert!(!addon_storage::addon_dir(&other, "t.store").exists());
+    assert!(!addon_storage::addon_dir(&other, "swofty.f1-broadcast-overlay").exists());
     assert!(swofty_core::stdlib::careers::read(&swofty_core::stdlib::careers::data_path(&other)).is_empty());
     let aside = addon_storage::unrecorded_dir(&other);
     assert_eq!(
         std::fs::read_to_string(aside.join(CAREERS)).unwrap(),
         "the player's"
+    );
+    assert_eq!(
+        std::fs::read_to_string(aside.join(OVERLAY)).unwrap(),
+        "the player's layout"
     );
     assert!(aside.join(INDEX).is_file());
 }
