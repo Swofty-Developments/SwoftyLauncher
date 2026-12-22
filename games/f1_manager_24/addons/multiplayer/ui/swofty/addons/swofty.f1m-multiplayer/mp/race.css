@@ -5,10 +5,10 @@
 /* Under the chat's button, left of the game's view buttons and the weather. */
 .mp-rc-entry { position: absolute; right: 22rem; top: 5.8rem; display: flex; pointer-events: auto; }
 
-/* Between the timing tower and the track map, under the banner, above the speed control and both driver panels. */
-.mp-rc-panel { position: absolute; left: 20rem; top: 6.4rem; width: 38rem; display: flex; flex-direction: column; pointer-events: auto; }
+/* Between the timing tower and the track map, under the banner and the connection line, above the speed control and both driver panels. */
+.mp-rc-panel { position: absolute; left: 20rem; top: 9rem; width: 38rem; display: flex; flex-direction: column; pointer-events: auto; }
 .mp-rc-step { display: flex; flex-direction: column; }
-.mp-rc-list { display: flex; flex-direction: column; max-height: 22rem; overflow-y: auto; }
+.mp-rc-list { display: flex; flex-direction: column; max-height: 20rem; overflow-y: auto; }
 .mp-rc-list .mp-row { flex-shrink: 0; }
 .mp-rc-tiles { display: flex; flex-direction: row; flex-wrap: wrap; }
 .mp-rc-tile-car { width: 20%; padding: 0.2rem; }
