@@ -42,6 +42,7 @@ helper core/assets/overlay.cpp \bhook\(h_
 helper core/events/events.cpp = mid\(S_
 helper core/frontend/ui.cpp ^\s*mid\(m_
 helper core/guards/ai/ai_speed_walk_guard.cpp \barm\(h_
+helper core/guards/career/absent_team_guard.cpp \barm\(h_
 helper core/guards/career/activity_resume_guard.cpp \barm\(h_
 helper core/guards/session/race_strategy_plan_guard.cpp \barm\(h_
 helper core/guards/tracks/gp_weekend_track_guard.cpp \barm\(S_
@@ -178,6 +179,10 @@ core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookS
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
 core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, start, S_START.what, walk_start) && arm(h_test, test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
+core/guards/career/absent_team_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, address, s.what, fn); => via
+core/guards/career/absent_team_guard.cpp: int armed = arm(h_loop, S_LOOP, loop_at, loop_row); => mid sig S_LOOP
+core/guards/career/absent_team_guard.cpp: armed += arm(h_player, S_PLAYER, player_at, player_row); => mid sig S_PLAYER
+core/guards/career/absent_team_guard.cpp: armed += arm(h_panel, S_PANEL, panel_at, panel); => mid sig S_PANEL
 core/guards/career/activity_resume_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, skip); => via
 core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/session/race_strategy_plan_guard.cpp: if (arm(h_plan, plan, S_PLAN.what, plan_loaded) && arm(h_age, age_at, S_AGE.what, age_store) && => mid sig S_PLAN S_AGE S_WEAR

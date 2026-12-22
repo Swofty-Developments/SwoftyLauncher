@@ -75,6 +75,7 @@ UNITS = [
     Unit('ai_behaviour_cell', 'AI behaviour cell guard unit test'),
     Unit('race_strategy_plan', 'Race strategy plan guard unit test'),
     Unit('leverage_event', 'Leverage event guard unit test'),
+    Unit('absent_team', 'Absent team guard unit test'),
     Unit('compound_notice', 'Tyre and compound notice guard unit test'),
     Unit('results_points', 'Session results points guard unit test'),
     Unit('ui_walk', 'UI walk guard unit test'),
