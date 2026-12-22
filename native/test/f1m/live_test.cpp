@@ -3804,6 +3804,12 @@ static void game_state()
         l.on_engine_tick();
     };
     const char *WAITS = "waits until the game's screen has settled";
+    // The career in the database is the player's own here, so a file's CareerID does not tell whose load it is.
+    auto checked_start = p.fns[at(all, "career.slots.start_game")];
+    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("start " + loaded);
+        return uintptr_t(0);
+    };
     l.set_settle(300, 60000);
     arrives(save, mgmt);
     receive(db_image);
@@ -3862,11 +3868,6 @@ static void game_state()
     shows("other");
     a = {};
     order.clear();
-    auto received_start = p.fns[at(all, "career.slots.start_game")];
-    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("start " + loaded);
-        return uintptr_t(0);
-    };
     l.load_slot("mp-base", a.done());
     game_queue().drain();
     expect(!a.called && order.empty(), "a slot's load waits like that as well");
@@ -3880,7 +3881,6 @@ static void game_state()
     wait();
     expect(logged("neither the hub nor the race") && order == std::vector<std::string>{"start swofty_mp-base"},
            "past the limit it goes over a screen that stands still without them");
-    p.fns[at(all, "career.slots.start_game")] = received_start;
     finish(save);
     l.set_settle(300, 60000);
     in_db = game_db;
@@ -3893,8 +3893,86 @@ static void game_state()
            "the same tables under another CareerID are another career");
     l.set_settle(60000, 0, 0);
     wait();
-    expect(a.called && a.status.code == Code::busy && order.empty() && logged("given up"),
+    expect(a.called && a.status.code == Code::busy && order.empty() && logged("does not settle"),
            "a load whose screen never settles is given up as busy, and nothing is loaded");
+    auto asks = [&](uint64_t conn, ImportAs as = {}) {
+        order.clear();
+        lines.clear();
+        a = {};
+        ev.got.clear();
+        l.import_file(db_image, a.done(), std::move(as), conn);
+        game_queue().drain();
+        shows("hub");
+        expect(!a.called && order.empty(), "a received career waits");
+    };
+    auto opens = [&](uintptr_t mode) { arrives(save, mode); };
+    auto loads = [&] {
+        order.clear();
+        a = {};
+        l.load_slot("mp-base", a.done());
+        game_queue().drain();
+    };
+    auto never = [&](const char *what) {
+        expect(a.called && a.status.code == Code::busy, what);
+        wait();
+        wait();
+        expect(order.empty(), "and nothing is imported or loaded later");
+    };
+    const char *TOLD = "career.load_waits";
+    l.set_settle(300, 60000, 100000, 0);
+    opens(mgmt);
+    asks(7);
+    expect(ev.has(TOLD, "true"), "a guest whose career waits for long is told");
+    l.closed(8);
+    l.on_engine_tick();
+    expect(!a.called, "another connection's end changes nothing");
+    l.closed(7);
+    l.on_engine_tick();
+    expect(ev.has(TOLD, "false"), "and is told no longer once the wait is over");
+    never("left the room while waiting: the load is not made");
+    opens(mgmt);
+    asks(7);
+    opens(menu);
+    wait();
+    never("went to the main menu while waiting: the load is not made");
+    opens(mgmt);
+    wait();
+    asks(7);
+    opens(mgmt);
+    wait();
+    never("own career loaded while waiting: the load is not made");
+    opens(mgmt);
+    l.page_screen("hub", 9);
+    l.on_engine_tick();
+    order.clear();
+    a = {};
+    l.import_file(db_image, a.done(), {}, 7);
+    game_queue().drain();
+    l.closed(9);
+    l.on_engine_tick();
+    never("the page went away while waiting: the load is not made");
+    opens(mgmt);
+    shows("hub");
+    wait();
+    wait();
+    l.set_settle(300, 60000, 100000, 60000, 0);
+    ev.got.clear();
+    loads();
+    expect(!a.called && !ev.has(TOLD), "a load that does not wait tells nobody");
+    wait();
+    expect(a.called && a.status.code == Code::failed, "one deadline holds for the whole job");
+    l.set_settle(300, 60000);
+    in_db = mine;
+    opens(mgmt);
+    asks(7, {own_id, true});
+    l.closed(7);
+    l.on_engine_tick();
+    expect(!a.called, "the player's own career still comes back when the room's connection is over");
+    wait();
+    expect(order.size() == 1, "once the screen stands still");
+    finish(save);
+    put_file(auto_file, own_auto);
+    in_db = game_db;
     l.set_settle(0, 0);
     shows("hub");
     std::string other_db = game_db;
@@ -3910,6 +3988,7 @@ static void game_state()
     expect(order.size() == 1, "nor is an import in place taken for a load: the game still shows what it had before");
     finish(fifth);
     in_db = game_db;
+    p.fns[at(all, "career.slots.start_game")] = checked_start;
     receive(game_db, {own_id, true});
     expect(order.size() == 1, "the player's own career is loaded whenever that is asked for");
     put_file(auto_file, own_auto);

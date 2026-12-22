@@ -1,6 +1,6 @@
 // Which of the game's screens is showing, found from the DOM the stock modules render. Slots, hide rules and the
 // menu entry follow it.
-define(["require", "exports"], function (require, exports) {
+define(["require", "exports", "./trigger"], function (require, exports, trigger) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -9,6 +9,9 @@ define(["require", "exports"], function (require, exports) {
         { id: "mainmenu", selectors: [".MainMenu_root"] },
         { id: "hub", selectors: [".TeamManagement_root", ".TeamManagementModule_root"] },
     ];
+
+    // What the game's three navigations send its C++ after each step, which the DOM's few names don't show.
+    const NAVIGATIONS = ["FrontendScreenChanged", "ManagementScreenChanged", "RaceViewChanged"];
 
     function present(selector) {
         try {
@@ -45,6 +48,10 @@ define(["require", "exports"], function (require, exports) {
             detectors.unshift(detector);
     }
 
+    exports.onNavigate = (fn) => trigger.watch((args) => {
+        if (NAVIGATIONS.indexOf(args[0]) >= 0)
+            fn();
+    }, "the player's way through the screens");
     exports.detect = detect;
     exports.define = define_;
     exports.detectors = () => detectors.map((d) => ({ id: d.id, selectors: d.selectors || null }));

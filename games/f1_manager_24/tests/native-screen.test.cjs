@@ -36,3 +36,52 @@ test("the page's screen goes to the native side once there is a connection, and 
     t.native.tell("screen", { id: "other" });
     assert.deepStrictEqual(t.sent[t.sent.length - 1].args, { id: "other" });
 });
+
+function define(file, lookup, globals) {
+    let deps = null;
+    let factory = null;
+    const names = Object.keys(globals);
+    new Function("define", ...names, fs.readFileSync(path.join(__dirname, "..", "core", file), "utf8"))((d, f) => { deps = d; factory = f; }, ...names.map((n) => globals[n]));
+    const exports = {};
+    factory.apply(null, deps.map((d) => (d === "exports" ? exports : d === "require" ? () => ({}) : lookup[d])));
+    return exports;
+}
+
+const quietLog = { core: { info() {}, warn() {}, error() {}, debug() {} } };
+
+test("every step from screen to screen is told, one that keeps the screen's name too", () => {
+    const went = [];
+    const window = { engine: { trigger: (name) => went.push(name) } };
+    const trigger = define("lib/trigger.js", { "./log": quietLog }, { window });
+    const screens = define("lib/screens.js", { "./trigger": trigger }, {});
+    let told = 0;
+    screens.onNavigate(() => told++);
+    window.engine.trigger("ManagementScreenChanged", "Staff");
+    window.engine.trigger("ManagementScreenChanged", "StaffMarket");
+    window.engine.trigger("PlaySound", "click");
+    window.engine.trigger("RaceViewChanged", "PitOptions");
+    window.engine.trigger("FrontendScreenChanged", "Options");
+    assert.strictEqual(told, 4);
+    assert.strictEqual(went.length, 5);
+});
+
+test("a guest whose career waits reads what to do until the wait is over or the connection is gone", () => {
+    const shown = [];
+    const document = {
+        createElement: () => ({ remove() { shown.splice(shown.indexOf(this), 1); } }),
+        body: { appendChild: (e) => shown.push(e) },
+    };
+    const waiting = define("std/waiting.js", { "../lib/log": quietLog }, { document });
+    let feed = null;
+    let connection = null;
+    waiting.install({ listen: (event, fn) => { assert.strictEqual(event, "career.load_waits"); feed = fn; }, onConnection: (fn) => { connection = fn; } });
+    assert.strictEqual(shown.length, 0);
+    feed({ waiting: true });
+    feed({ waiting: true });
+    assert.deepStrictEqual(shown.map((e) => e.textContent), ["Stay on the career home screen; the host's career loads in a moment."]);
+    feed({ waiting: false });
+    assert.strictEqual(shown.length, 0);
+    feed({ waiting: true });
+    connection({ state: "down" });
+    assert.strictEqual(shown.length, 0);
+});
