@@ -2,6 +2,7 @@
 //! drivers' seats and numbers, over what the career's game last wrote of them. Both games make the changes the
 //! next time the career loads. The model is [`swofty_core::online::multiplayer::edits`].
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName;
@@ -11,12 +12,15 @@ use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use serde_json::json;
+use swofty_core::install::Game;
+use swofty_core::launcher::ProfileTracks;
 use swofty_core::online::multiplayer::client as diag;
 use swofty_core::online::multiplayer::edits::{
     BatchOutcome, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp, Refusal,
     TrackPick, read_report, track_picks,
 };
-use swofty_core::online::multiplayer::matching::ROOM_PROFILE;
+use swofty_core::online::multiplayer::matching::CAREER_PROFILE;
+use swofty_core::store::Store;
 use swofty_i18n::{tr, trf, trn};
 
 use super::career::career_title;
@@ -37,6 +41,8 @@ pub(crate) struct CareerEditor {
     report: Option<Option<CareerReport>>,
     draft: Draft,
     picks: Vec<TrackPick>,
+    /// Why no modded track is among `picks`, when this career's own build can't name them.
+    no_modded: Option<&'static str>,
     edits: Option<CareerEdits>,
     listing: bool,
     sending: bool,
@@ -57,6 +63,7 @@ impl CareerEditor {
             report: None,
             draft: Draft::default(),
             picks: Vec::new(),
+            no_modded: None,
             edits: None,
             listing: false,
             sending: false,
@@ -68,12 +75,13 @@ impl CareerEditor {
         }
     }
 
-    fn took_local(&mut self, report: Option<CareerReport>, picks: Vec<TrackPick>) {
+    fn took_local(&mut self, local: LocalCareer) {
         if self.draft.is_empty() {
-            self.draft = report.as_ref().map(Draft::new).unwrap_or_default();
+            self.draft = local.report.as_ref().map(Draft::new).unwrap_or_default();
         }
-        self.report = Some(report);
-        self.picks = picks;
+        self.report = Some(local.report);
+        self.picks = local.picks;
+        self.no_modded = local.no_modded;
     }
 
     fn took_list(&mut self, result: Result<CareerEdits, String>) {
@@ -119,15 +127,19 @@ fn refusal_text(r: Refusal) -> &'static str {
     }
 }
 
-/// Reads the career's report from the game folder and the tracks the room's build (else this profile's) can race.
-fn read_local(
-    data: &Path,
-    dir: Option<PathBuf>,
-    profile: &str,
-    career_id: &str,
-) -> (Option<CareerReport>, Vec<TrackPick>) {
+/// What this PC knows of a career: its game's last report and the tracks a round can race instead.
+#[derive(Default)]
+struct LocalCareer {
+    report: Option<CareerReport>,
+    picks: Vec<TrackPick>,
+    no_modded: Option<&'static str>,
+}
+
+/// Reads the career's report from the game folder, and the tracks its rounds can race: the ones of the career's
+/// own build, else the game's own with why no modded one is offered.
+fn read_local(data: &Path, dir: Option<PathBuf>, token: &str, career_id: &str) -> LocalCareer {
     let Some(dir) = dir else {
-        return (None, Vec::new());
+        return LocalCareer::default();
     };
     let report = read_report(&dir, career_id);
     let season: Vec<String> = report
@@ -135,17 +147,64 @@ fn read_local(
         .and_then(|r| r.calendar.as_ref())
         .map(|c| c.rounds.iter().map(|r| r.weekend.clone()).collect())
         .unwrap_or_default();
-    let picks = swofty_core::install::Game::locate(data, dir)
-        .ok()
-        .and_then(|game| {
-            swofty_core::tracks::for_profile(data, &game, ROOM_PROFILE)
-                .ok()
-                .filter(|t| t.built)
-                .or_else(|| swofty_core::tracks::for_profile(data, &game, profile).ok())
+    let Some(game) = Game::locate(data, dir).ok().filter(|_| report.is_some()) else {
+        return LocalCareer {
+            report,
+            ..Default::default()
+        };
+    };
+    let shown_at = report.as_ref().map_or(0, |r| r.at);
+    let (tracks, no_modded) = match career_tracks(data, &game, token, career_id, shown_at) {
+        Ok(tracks) => (Some(tracks), None),
+        Err(why) => (swofty_core::tracks::stock(data, &game).ok(), Some(why)),
+    };
+    LocalCareer {
+        report,
+        picks: tracks
+            .map(|t| track_picks(&t.tracks, &season))
+            .unwrap_or_default(),
+        no_modded,
+    }
+}
+
+/// The tracks of the build the career last ran in, which hold its addons' tracks at the ids its save uses, or why
+/// that build can't be used. The profile's builds are shared by every career of this player, so it has to hold this
+/// career's set, and the game has to have shown this career (`shown_at`, in Unix milliseconds) since.
+fn career_tracks(
+    data: &Path,
+    game: &Game,
+    token: &str,
+    career_id: &str,
+    shown_at: u64,
+) -> Result<ProfileTracks, &'static str> {
+    let set = diag::career_set(token, career_id)
+        .map_err(|e| {
+            diag::line(format!("launcher: couldn't read career {career_id}'s addons: {e}"));
+            tr("Modded tracks aren't offered now: the career's addons couldn't be read. Try again in a moment.")
+        })?
+        .ok_or_else(|| {
+            tr("Modded tracks aren't offered: this career was made before careers kept their own addons.")
+        })?;
+    let addons: BTreeMap<String, String> = set
+        .into_iter()
+        .filter(|a| !a.builtin)
+        .map(|a| (a.id, a.version))
+        .collect();
+    let played_since = swofty_core::profile::conflicts::last(&Store::new(data.to_path_buf()), CAREER_PROFILE)
+        .is_some_and(|built| shown_since(shown_at, built.built_at));
+    played_since
+        .then(|| swofty_core::tracks::for_addons(data, game, CAREER_PROFILE, &addons).ok())
+        .flatten()
+        .flatten()
+        .ok_or_else(|| {
+            tr("Modded tracks aren't offered yet: load this career in its room once with its current addons, then open this again.")
         })
-        .map(|t| track_picks(&t.tracks, &season))
-        .unwrap_or_default();
-    (report, picks)
+}
+
+/// Whether the game showed a career at `shown_at` (Unix milliseconds) after the build made at `built_at` (Unix
+/// seconds).
+fn shown_since(shown_at: u64, built_at: f64) -> bool {
+    shown_at as f64 / 1000. >= built_at
 }
 
 impl Shell {
@@ -173,16 +232,16 @@ impl Shell {
         e.report = None;
         let id = e.career_id.clone();
         let data = self.store.root.clone();
-        let profile = self.library.profile.name.clone();
+        let token = e.account.clone();
         cx.spawn(async move |this, cx| {
             let asked = id.clone();
-            let (report, picks) = cx
+            let local = cx
                 .background_executor()
-                .spawn(async move { read_local(&data, dir, &profile, &asked) })
+                .spawn(async move { read_local(&data, dir, &token, &asked) })
                 .await;
             this.update(cx, |s, cx| {
                 if let Some(e) = s.rooms.editor.as_mut().filter(|e| e.career_id == id) {
-                    e.took_local(report, picks);
+                    e.took_local(local);
                 }
                 cx.notify();
             })
@@ -430,6 +489,7 @@ impl Shell {
         let rounds = e.draft.rounds();
         let first = rounds.iter().find(|r| r.editable && !r.current).map(|r| r.round);
         let last = rounds.len() as u32;
+        let note = |text: &'static str| div().text_size(font_px(12.)).text_color(p.text_muted).child(text);
         let rows: Vec<AnyElement> = rounds
             .iter()
             .map(|r| self.round_row(r, (first, last), &rounds, &e.picks, p, cx))
@@ -437,6 +497,10 @@ impl Shell {
         v_flex()
             .gap(px(8.))
             .child(label(tr("CALENDAR"), p))
+            .child(note(tr(
+                "The first round keeps the game's own track, and a track you choose here is raced this season only.",
+            )))
+            .children(e.no_modded.map(note))
             .child(list_box(p).children(rows))
             .into_any_element()
     }
@@ -908,7 +972,11 @@ pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
         pick("rw_portimao", 28, "Portimao", false),
         pick("rw_okayama", 43, "Okayama", true),
     ];
-    e.took_local(has_report.then(|| preview_report(missed)), picks.clone());
+    e.took_local(LocalCareer {
+        report: has_report.then(|| preview_report(missed)),
+        picks: picks.clone(),
+        no_modded: None,
+    });
     let op = |op: &str, label: &str| EditOp {
         op: op.into(),
         args: json!({}),
@@ -1042,7 +1110,14 @@ mod tests {
     use swofty_core::online::multiplayer::edits::Refusal;
 
     use super::super::preview::{EDITS, career_edits};
-    use super::{PREVIEW_CAREER, preview_editor, refusal_text};
+    use super::{PREVIEW_CAREER, preview_editor, refusal_text, shown_since};
+
+    #[test]
+    fn a_build_made_after_the_career_was_last_shown_is_not_its_own() {
+        assert!(shown_since(2_000_500, 2_000.));
+        assert!(!shown_since(1_999_900, 2_000.));
+        assert!(!shown_since(0, 2_000.));
+    }
 
     #[test]
     fn only_a_debug_build_previews_the_editor() {

@@ -100,11 +100,25 @@ pub fn list(db: &Gvdb, added: &[PlanTrack]) -> Vec<ProfileTrack> {
 }
 
 #[derive(Deserialize)]
-struct PlanListing {
+pub(super) struct PlanListing {
     #[serde(default)]
     buildhash: Option<String>,
+    /// The addons on in the build, each at its version.
+    #[serde(default)]
+    addons: BTreeMap<String, String>,
     #[serde(default)]
     tracks: Vec<PlanTrack>,
+}
+
+impl PlanListing {
+    /// Whether the build holds every one of `addons` at its version, and no track of any other addon.
+    pub(super) fn holds(&self, addons: &BTreeMap<String, String>) -> bool {
+        addons.iter().all(|(id, v)| self.addons.get(id) == Some(v))
+            && self
+                .tracks
+                .iter()
+                .all(|t| t.addon.as_ref().is_some_and(|a| addons.contains_key(a)))
+    }
 }
 
 type Cached = (PathBuf, Option<SystemTime>, u64, ProfileTracks);
@@ -117,6 +131,32 @@ fn stamp(path: &Path) -> (Option<SystemTime>, u64) {
 
 pub fn for_profile(data: &Path, game: &crate::install::Game, profile: &str) -> Result<ProfileTracks> {
     let plan = crate::cache::latest_plan(&data.join("cache/overlay").join(profile));
+    of_build(data, game, plan)
+}
+
+/// The tracks of `profile`'s last build when it holds exactly `addons` (id to version) as far as tracks go: every
+/// one of them at its version, and no track of another addon. `None` for any other build, and for none.
+pub fn for_addons(
+    data: &Path,
+    game: &crate::install::Game,
+    profile: &str,
+    addons: &BTreeMap<String, String>,
+) -> Result<Option<ProfileTracks>> {
+    let Some(plan) = crate::cache::latest_plan(&data.join("cache/overlay").join(profile)) else {
+        return Ok(None);
+    };
+    if !crate::read_json::<PlanListing>(&plan).is_ok_and(|l| l.holds(addons)) {
+        return Ok(None);
+    }
+    of_build(data, game, Some(plan)).map(Some)
+}
+
+/// The game's own tracks, with no addon.
+pub fn stock(data: &Path, game: &crate::install::Game) -> Result<ProfileTracks> {
+    of_build(data, game, None)
+}
+
+fn of_build(data: &Path, game: &crate::install::Game, plan: Option<PathBuf>) -> Result<ProfileTracks> {
     let listing: Option<PlanListing> = plan.as_deref().and_then(|p| crate::read_json(p).ok());
     let built_db = plan
         .as_deref()
