@@ -109,8 +109,31 @@ fn sibling(extra: &str) -> Evidence {
 fn with_driver_display(mut e: Evidence) -> Evidence {
     e.names
         .insert("sedz.driver-display".to_owned(), "Driver Display".to_owned());
+    e.versions
+        .insert("sedz.driver-display".to_owned(), "2.3.17".to_owned());
     e.enabled.push("sedz.driver-display".to_owned());
     e
+}
+
+#[test]
+fn driver_display_is_named_only_below_the_version_that_groups_its_screen() {
+    let at = |version: Option<&str>| {
+        let mut e = with_driver_display(sibling(""));
+        e.versions.clear();
+        if let Some(v) = version {
+            e.versions.insert("sedz.driver-display".to_owned(), v.to_owned());
+        }
+        diagnose(&e).unwrap()
+    };
+    assert_eq!(
+        at(Some("2.3.17")).title,
+        "Driver Display crashed F1 25 as a session ended"
+    );
+    for version in [Some("2.3.22"), Some("2.4.0"), Some("unknown"), None] {
+        let d = at(version);
+        assert_eq!(d.title, "F1 25 crashed as a session ended", "{version:?}");
+        assert!(!d.text().contains("Driver Display"), "{}", d.text());
+    }
 }
 
 #[test]
