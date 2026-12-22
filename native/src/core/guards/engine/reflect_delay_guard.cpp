@@ -23,6 +23,8 @@
 // to 0: it is not heard, rather than heard at the wrong time. The limit is above the longest reflection the stock
 // tracks' geometry can make (under 6.9 km of extra path, Melbourne), so their sound is unchanged.
 //
+// The listener update's hook does nothing unless the new data's went in as well, so the guard is both or neither.
+//
 // Both run on the audio thread, so they only count. The count is logged as the session ends.
 // SWOFTY_REFLECT_DELAY_GUARD=0 turns it off.
 
@@ -59,7 +61,11 @@ bool limit(safetyhook::Context &c, float &frames, uintptr_t level)
 
 void new_delay(safetyhook::Context &c) { limit(c, c.xmm7.f32[0], c.r13 + c.r14 + rd::NEW_RECORD_STRIDE_LEVEL); }
 
-void update_delay(safetyhook::Context &c) { limit(c, c.xmm2.f32[0], c.rbx + rd::UPDATE_LEVEL_FROM_RBX); }
+void update_delay(safetyhook::Context &c)
+{
+    if (h_new)
+        limit(c, c.xmm2.f32[0], c.rbx + rd::UPDATE_LEVEL_FROM_RBX);
+}
 
 uintptr_t site()
 {

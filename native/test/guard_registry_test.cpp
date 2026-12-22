@@ -192,7 +192,7 @@ const std::vector<std::string> HOOKED = {
     "ui_walk",          "ai_behaviour_cell", "phys_list",          "driver_head_miss", "team_move_sort",  "myteam_partrates",
     "pit_garage_state", "gp_weekend_track",  "rnd_suppliers",      "replay_read",      "ai_curves",       "ai_ers",
     "calendar_track",   "teamhq_track",      "setup_vm",           "teammate_pairs",   "race_retirement", "sequencer_records",
-    "activity_resume",  "grid_reveal",       "track_probe",        "blank_element",    "reflect_delay",
+    "activity_resume",  "grid_reveal",       "track_probe",        "reflect_delay",    "blank_element",
 };
 
 int failures = 0;

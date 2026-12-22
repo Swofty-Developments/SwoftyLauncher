@@ -189,8 +189,8 @@ init
   src/core/guards/career/activity_resume_guard.cpp
   src/core/guards/session/grid_reveal_guard.cpp
   src/core/guards/session/track_probe_guard.cpp
-  src/core/guards/engine/blank_element_guard.cpp
   src/core/guards/engine/reflect_delay_guard.cpp
+  src/core/guards/engine/blank_element_guard.cpp
   src/core/frontend/player_name/copies.cpp
   src/core/frontend/player_name.cpp
   src/core/hud/toast.cpp
@@ -501,8 +501,8 @@ mixins
   src/core/guards/career/activity_resume_guard.cpp  SWOFTY_HOOK_GUARD(activity_resume)
   src/core/guards/session/grid_reveal_guard.cpp  SWOFTY_MID_HOOK_GUARD(grid_reveal)
   src/core/guards/session/track_probe_guard.cpp  SWOFTY_MID_HOOK_GUARD(track_probe)
-  src/core/guards/engine/blank_element_guard.cpp  SWOFTY_MID_HOOK_GUARD(blank_element)
   src/core/guards/engine/reflect_delay_guard.cpp  SWOFTY_MID_HOOK_GUARD(reflect_delay)
+  src/core/guards/engine/blank_element_guard.cpp  SWOFTY_MID_HOOK_GUARD(blank_element)
   src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   src/core/assets/items.cpp  SWOFTY_ON_LOAD
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
@@ -543,8 +543,8 @@ on-load
   src/core/guards/career/activity_resume_guard.cpp  SWOFTY_HOOK_GUARD(activity_resume), arms activity_resume
   src/core/guards/session/grid_reveal_guard.cpp  SWOFTY_MID_HOOK_GUARD(grid_reveal), arms grid_reveal
   src/core/guards/session/track_probe_guard.cpp  SWOFTY_MID_HOOK_GUARD(track_probe), arms track_probe
-  src/core/guards/engine/blank_element_guard.cpp  SWOFTY_MID_HOOK_GUARD(blank_element), arms blank_element
   src/core/guards/engine/reflect_delay_guard.cpp  SWOFTY_MID_HOOK_GUARD(reflect_delay), arms reflect_delay
+  src/core/guards/engine/blank_element_guard.cpp  SWOFTY_MID_HOOK_GUARD(blank_element), arms blank_element
   src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   src/core/assets/items.cpp  SWOFTY_ON_LOAD
   src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
@@ -586,8 +586,8 @@ explicit
   activity_resume  src/core/guards/career/activity_resume_guard.cpp  SWOFTY_HOOK_GUARD(activity_resume), arms activity_resume
   grid_reveal  src/core/guards/session/grid_reveal_guard.cpp  SWOFTY_MID_HOOK_GUARD(grid_reveal), arms grid_reveal
   track_probe  src/core/guards/session/track_probe_guard.cpp  SWOFTY_MID_HOOK_GUARD(track_probe), arms track_probe
-  blank_element  src/core/guards/engine/blank_element_guard.cpp  SWOFTY_MID_HOOK_GUARD(blank_element), arms blank_element
   reflect_delay  src/core/guards/engine/reflect_delay_guard.cpp  SWOFTY_MID_HOOK_GUARD(reflect_delay), arms reflect_delay
+  blank_element  src/core/guards/engine/blank_element_guard.cpp  SWOFTY_MID_HOOK_GUARD(blank_element), arms blank_element
   player_name  src/core/frontend/player_name.cpp  SWOFTY_ON_LOAD
   items  src/core/assets/items.cpp  SWOFTY_ON_LOAD
   ui  src/core/frontend/ui.cpp  SWOFTY_ON_LOAD
