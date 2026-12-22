@@ -128,6 +128,8 @@ pub(super) const REHIDE: &str = include_str!("advance_38_juniors_rehide.sql");
 pub(super) const VISIBLE: &str = include_str!("advance_35_juniors_visible.sql");
 pub(super) const FEEDER_GRID: &str = include_str!("advance_36_feeder_grid.sql");
 pub(super) const FEEDER_STANDINGS: &str = include_str!("advance_37_feeder_standings.sql");
+pub(super) const FEEDER_STALE: &str =
+    "INSERT OR REPLACE INTO main.Swofty_Career (Key, Value) VALUES ('feeder_stale', '1')";
 const RATINGS: &str = include_str!("advance_40_ratings.sql");
 const PACE: &str = include_str!("advance_50_pace.sql");
 const PACE_DELTA: &str = include_str!("advance_52_pace_delta.sql");
@@ -250,7 +252,9 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
         if !listed {
             steps.push(VISIBLE);
         }
-        if !raced {
+        if raced {
+            steps.push(FEEDER_STALE);
+        } else {
             steps.extend([FEEDER_GRID, FEEDER_STANDINGS]);
         }
     }

@@ -8,6 +8,7 @@ DROP TABLE IF EXISTS temp._seat;
 DROP TABLE IF EXISTS temp._put;
 DROP TABLE IF EXISTS temp._left;
 DROP TABLE IF EXISTS temp._gone;
+DELETE FROM main.Swofty_Career WHERE Key = 'feeder_stale';
 -- the teams themselves go with their line-ups: the season's values outright, and its colour rows
 UPDATE main.Teams AS m SET TeamName = ss.TeamName, TeamNameLocKey = ss.TeamNameLocKey, Location = ss.Location,
     CountryID = ss.CountryID, PredictedRanking = ss.PredictedRanking, FirstYearWithCurrentBranding = ss.FirstYearWithCurrentBranding

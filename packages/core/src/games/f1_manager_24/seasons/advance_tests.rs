@@ -4,8 +4,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::advance::{
-    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look, MARKER_STEP, MARKET,
-    REHIDE, ROW, STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
+    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STALE, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look,
+    MARKER_STEP, MARKET, REHIDE, ROW, STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
 };
 use crate::games::f1_manager_24::build::addons::OnAddon;
 
@@ -827,11 +827,32 @@ fn the_feeder_steps_run_only_for_a_season_with_line_ups_and_before_its_first_fee
     assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(LISTED));
     d.c.execute_batch("INSERT INTO Races_FeatureRaceResults VALUES (2023, 2)")
         .unwrap();
-    assert!(!has(FEEDER_GRID) && !has(FEEDER_STANDINGS) && !has(FEEDER_WEEKENDS) && has(LISTED));
+    assert!(
+        !has(FEEDER_GRID)
+            && !has(FEEDER_STANDINGS)
+            && !has(FEEDER_WEEKENDS)
+            && has(LISTED)
+            && has(FEEDER_STALE)
+    );
     d.c.execute_batch("DELETE FROM Races_FeatureRaceResults; DROP TABLE s.Custom_SW_Juniors")
         .unwrap();
     assert!(!has(FEEDER_GRID) && !has(LISTED) && !has(VISIBLE));
     d.c.execute_batch("UPDATE s.Swofty_Career SET Value = '2026' WHERE Key = 'year'")
         .unwrap();
     assert!(has(FEEDER_GRID) && has(VISIBLE));
+}
+
+#[test]
+fn a_save_lists_its_custom_tables_unless_its_feeder_teams_are_old() {
+    let dir = Dir::new("tables");
+    let path = dir.0.join("save.db");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(&format!("{SCHEMA} {JUNIOR_LIST}")).unwrap();
+    let tables = || {
+        crate::games::f1_manager_24::saves::career_type::custom_tables(&std::fs::read(&path).unwrap())
+            .unwrap()
+    };
+    assert_eq!(tables(), ["Custom_SW_Juniors"]);
+    c.execute_batch(FEEDER_STALE).unwrap();
+    assert!(tables().is_empty());
 }
