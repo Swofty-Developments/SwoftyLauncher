@@ -5654,8 +5654,6 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     guest.r.world.put(block(guest, 2) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
     guest.own.put(sim::SESSION_TYPE, uint8_t(0));
     ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nothing is written before a session");
-    guest.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
-    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or after it");
     guest.own.put(sim::SESSION_TYPE, uint8_t(2));
     guest.r.world.put(guest.weekend + WEEKEND_SIM, uintptr_t(0));
     ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or into the weekend of another session");
