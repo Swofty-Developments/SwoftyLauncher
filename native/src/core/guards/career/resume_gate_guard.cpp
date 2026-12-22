@@ -459,16 +459,122 @@ struct ListAsk {
 
 void go_back(Handle *orig, void *vm);
 
-void refuse(Handle *orig, void *vm, const rl::Facts &f, const std::string &why)
+constexpr size_t LIST_SAVES_SLOT = 27;
+constexpr uintptr_t MODE_LOOKUP_VT = 31 * 8;
+constexpr uint8_t LIST_SAVES_HEAD[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0xC6, 0x44, 0x24,
+                                       0x27, 0x00, 0x48, 0x8B, 0x01, 0xFF, 0x90, 0xF8, 0x00, 0x00, 0x00};
+constexpr uint8_t MODE_LOOKUP_HEAD[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68, 0x48, 0x8B, 0x81, 0x70, 0x13, 0x00, 0x00, 0x48,
+                                        0x8B, 0x89, 0xA0, 0x02, 0x00, 0x00, 0x48, 0x8B, 0x80, 0x28, 0x01, 0x00, 0x00};
+using ListSaves = uint64_t(void *vm);
+using ModeLookup = void *(void *vm);
+ListSaves *orig_list_driver = nullptr, *orig_list_my_team = nullptr;
+
+template <size_t N> bool code_is(uintptr_t fn, const uint8_t (&want)[N])
 {
-    if (!rl::busy_reason(f).empty()) {
+    uint8_t b = 0;
+    for (size_t i = 0; i < N; i++)
+        if (!mem::read(fn + i, b) || b != want[i])
+            return false;
+    return true;
+}
+
+ModeLookup *verified_mode_lookup(ListSaves *orig, void *vm)
+{
+    uintptr_t vt = 0, fn = 0;
+    if (!code_is(reinterpret_cast<uintptr_t>(orig), LIST_SAVES_HEAD) || !mem::read(reinterpret_cast<uintptr_t>(vm), vt) ||
+        !mem::in_image(vt) || !mem::read(vt + MODE_LOOKUP_VT, fn) || !mem::in_image(fn) || !code_is(fn, MODE_LOOKUP_HEAD))
+        return nullptr;
+    return reinterpret_cast<ModeLookup *>(fn);
+}
+
+rl::Unlisted unlisted;
+
+struct ContinueScreen {
+    Handle *orig;
+    bool my_team;
+    void *view;
+    rl::Target row = {};
+    bool pressed_row = false;
+    uint64_t listed = 0;
+
+    ListSaves *orig_list() const { return my_team ? orig_list_my_team : orig_list_driver; }
+    ModeLookup *lookup() const { return verified_mode_lookup(orig_list(), view); }
+    const void *vm() const { return view; }
+    bool has_row() { return pressed_row = rl::peek_target(my_team, row); }
+    bool lookup_verified() const { return lookup() != nullptr; }
+    bool wizard_bound() const { return wizard_of(view) != nullptr; }
+    std::string group() const { return rl::group_text(wizard_group(wizard_of(view))); }
+    rl::Modes modes() const
+    {
+        ModeLookup *find = lookup();
+        const bool bound = wizard_bound();
+        return rl::modes_of(find != nullptr, bound, find && bound && find(view));
+    }
+    void not_written(rl::Early why) const
+    {
+        if (why == rl::Early::unverified) {
+            swofty::log("[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked "
+                        "on; the wizard data group is not written early",
+                        row.row);
+            return;
+        }
+        uintptr_t raw = 0;
+        mem::read(reinterpret_cast<uintptr_t>(view) + VM_WIZARD, raw);
+        swofty::log("[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) "
+                    "as it lists its saves; the wizard data group is not written early",
+                    row.row, (unsigned long long)raw);
+    }
+    void write_group()
+    {
+        rl::Facts f;
+        f.row = row.row;
+        match_wizard(view, row, f);
+    }
+    void no_mode_before_listing() const
+    {
+        swofty::log("[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would "
+                    "crash",
+                    row.row, group().c_str());
+    }
+    rl::GroupWrite &written() { return group_write; }
+    void restore(bool no_cards) { put_back(no_cards); }
+    void list()
+    {
+        if (pressed_row)
+            swofty::log("[career] resume screen: row %zu: the wizard data group for the continue screen's listing is %s", row.row,
+                        group().c_str());
+        listed = orig_list()(view);
+    }
+    void not_listed() const
+    {
+        swofty::log("[career] resume screen: no game mode matches the continue screen's wizard data group %s; its saves are "
+                    "not listed, which would crash",
+                    group().c_str());
+    }
+    void drop_row()
+    {
+        rl::Target dropped;
+        rl::take_target(my_team, dropped);
+    }
+    void leave_unlisted()
+    {
+        swofty::log("[career] resume screen: leaving the continue screen: no game mode matches its wizard data group, so no "
+                    "card on it can be pressed");
+        if (!career::wizard::fire_route(view, "back_1"))
+            go_back(orig, view);
+        runtime::popup_show(rl::REFUSE_TITLE, rl::unlisted_text(), "swofty_core");
+    }
+};
+
+void refuse(Handle *orig, bool my_team, void *vm, const rl::Facts &f, const std::string &why)
+{
+    ContinueScreen screen{orig, my_team, vm};
+    const rl::Refused refused = rl::refuse_row(unlisted, screen, f, why);
+    if (refused == rl::Refused::quiet || refused == rl::Refused::unlisted) {
         swofty::log("[career] resume screen: row %zu: not pressed: %s", f.row, why.c_str());
         return;
     }
-    if (rl::refused_for_no_mode(f, why))
-        group_write.no_mode = true;
-    put_back(rl::leave_empty_screen(f));
-    if (rl::leave_empty_screen(f)) {
+    if (refused == rl::Refused::empty) {
         swofty::log("[career] resume screen: row %zu: not pressed: %s. No save cards, taking Back", f.row, why.c_str());
         // Both stock Continue screens use back_1 to close Continue and open fe_career.
         // A list launch has no parent wizard to pick the destination for back_pressed.
@@ -505,7 +611,7 @@ void press_selected(Handle *orig, void *vm, bool my_team, const rl::Target &t)
     read_screen(vm, f);
     std::string why = rl::press_refusal(f);
     if (!why.empty()) {
-        refuse(orig, vm, f, why);
+        refuse(orig, my_team, vm, f, why);
         return;
     }
     uint8_t card = 0;
@@ -605,7 +711,7 @@ void load_target(Handle *orig, bool my_team, void *vm)
             why = rl::wizard_reason(f);
     }
     if (!why.empty()) {
-        refuse(orig, vm, f, why);
+        refuse(orig, my_team, vm, f, why);
         return;
     }
     if (!rl::stock_group(t.group) || !rl::stock_has(f.stock, f.target)) {
@@ -636,98 +742,32 @@ void load_target(Handle *orig, bool my_team, void *vm)
     swofty::log("[career] resume screen: row %zu: asking Load Anyway / Back (%s)", t.row, t.body.c_str());
 }
 
-constexpr size_t LIST_SAVES_SLOT = 27;
-constexpr uintptr_t MODE_LOOKUP_VT = 31 * 8;
-constexpr uint8_t LIST_SAVES_HEAD[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0xC6, 0x44, 0x24,
-                                       0x27, 0x00, 0x48, 0x8B, 0x01, 0xFF, 0x90, 0xF8, 0x00, 0x00, 0x00};
-constexpr uint8_t MODE_LOOKUP_HEAD[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68, 0x48, 0x8B, 0x81, 0x70, 0x13, 0x00, 0x00, 0x48,
-                                        0x8B, 0x89, 0xA0, 0x02, 0x00, 0x00, 0x48, 0x8B, 0x80, 0x28, 0x01, 0x00, 0x00};
-using ListSaves = uint64_t(void *vm);
-using ModeLookup = void *(void *vm);
-ListSaves *orig_list_driver = nullptr, *orig_list_my_team = nullptr;
-
-template <size_t N> bool code_is(uintptr_t fn, const uint8_t (&want)[N])
+uint64_t list_saves_of(bool my_team, void *vm)
 {
-    uint8_t b = 0;
-    for (size_t i = 0; i < N; i++)
-        if (!mem::read(fn + i, b) || b != want[i])
-            return false;
-    return true;
+    ContinueScreen screen{my_team ? orig_my_team : orig_driver, my_team, vm};
+    rl::list_saves(unlisted, screen);
+    return screen.listed;
 }
 
-ModeLookup *verified_mode_lookup(ListSaves *orig, void *vm)
-{
-    uintptr_t vt = 0, fn = 0;
-    if (!code_is(reinterpret_cast<uintptr_t>(orig), LIST_SAVES_HEAD) || !mem::read(reinterpret_cast<uintptr_t>(vm), vt) ||
-        !mem::in_image(vt) || !mem::read(vt + MODE_LOOKUP_VT, fn) || !mem::in_image(fn) || !code_is(fn, MODE_LOOKUP_HEAD))
-        return nullptr;
-    return reinterpret_cast<ModeLookup *>(fn);
-}
-
-void group_before_lookup(ListSaves *orig, bool my_team, void *vm)
-{
-    rl::Target t;
-    if (!rl::peek_target(my_team, t))
-        return;
-    ModeLookup *lookup = verified_mode_lookup(orig, vm);
-    switch (rl::early_write(lookup != nullptr, wizard_of(vm) != nullptr)) {
-    case rl::Early::unverified:
-        swofty::log("[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; "
-                    "the wizard data group is not written early",
-                    t.row);
-        return;
-    case rl::Early::unbound: {
-        uintptr_t raw = 0;
-        mem::read(reinterpret_cast<uintptr_t>(vm) + VM_WIZARD, raw);
-        swofty::log("[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) "
-                    "as it lists its saves; the wizard data group is not written early",
-                    t.row, (unsigned long long)raw);
-        return;
-    }
-    case rl::Early::write:
-        break;
-    }
-    rl::Facts f;
-    f.row = t.row;
-    match_wizard(vm, t, f);
-    if (!lookup(vm)) {
-        swofty::log("[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would "
-                    "crash",
-                    t.row, rl::group_text(f.wizard_group).c_str());
-        group_write.no_mode = true;
-        put_back(false);
-    }
-    swofty::log("[career] resume screen: row %zu: the wizard data group for the continue screen's listing is %s", t.row,
-                rl::group_text(wizard_group(wizard_of(vm))).c_str());
-}
-
-bool listing_safe(ListSaves *orig, void *vm)
-{
-    ModeLookup *lookup = verified_mode_lookup(orig, vm);
-    void *wizard = wizard_of(vm);
-    if (rl::may_list_saves(lookup != nullptr, wizard != nullptr, lookup && wizard && lookup(vm)))
-        return true;
-    swofty::log("[career] resume screen: no game mode matches the continue screen's wizard data group %s; its saves are not "
-                "listed, which would crash",
-                rl::group_text(wizard_group(wizard)).c_str());
-    return false;
-}
-
-uint64_t driver_list_saves(void *vm)
-{
-    group_before_lookup(orig_list_driver, false, vm);
-    return listing_safe(orig_list_driver, vm) ? orig_list_driver(vm) : 0;
-}
-
-uint64_t my_team_list_saves(void *vm)
-{
-    group_before_lookup(orig_list_my_team, true, vm);
-    return listing_safe(orig_list_my_team, vm) ? orig_list_my_team(vm) : 0;
-}
+uint64_t driver_list_saves(void *vm) { return list_saves_of(false, vm); }
+uint64_t my_team_list_saves(void *vm) { return list_saves_of(true, vm); }
 
 uint64_t entry(Handle *orig, bool my_team, void *vm, void *cmd, void *value)
 {
     uint32_t hash = command_hash(cmd);
+    ContinueScreen screen{orig, my_team, vm};
+    if (hash == rg::CMD_TRANSITION_IN && unlisted.skipped == vm) {
+        uint64_t r = orig(vm, cmd, value);
+        {
+            std::lock_guard<std::mutex> g(lock);
+            rg::screen_changed(state);
+            pending.open = false;
+        }
+        rl::arrive_unlisted(unlisted, screen);
+        return r;
+    }
+    if (hash == rg::CMD_SLOT_PRESSED && rl::swallow_press(unlisted, screen))
+        return 0;
     if (hash == rg::CMD_TRANSITION_IN && ((probe_armed && !probe_done.load()) || career::resume_list::armed())) {
         uint64_t r = orig(vm, cmd, value);
         {

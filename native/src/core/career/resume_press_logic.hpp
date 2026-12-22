@@ -75,11 +75,15 @@ inline Early early_write(bool lookup_verified, bool wizard_bound)
     return wizard_bound ? Early::write : Early::unbound;
 }
 
-// Where the lookup can be asked and finds no mode, the listing is skipped: the screen keeps the empty cards its activate
-// filled before it.
-inline bool may_list_saves(bool lookup_verified, bool wizard_bound, bool mode_found)
+// What the screen's own mode lookup says about the wizard data group it holds now. The listing and StartNewCareer both read
+// the mode it finds without a null check.
+enum class Modes { unknown, matched, unmatched };
+
+inline Modes modes_of(bool lookup_verified, bool wizard_bound, bool mode_found)
 {
-    return !lookup_verified || !wizard_bound || mode_found;
+    if (!lookup_verified || !wizard_bound)
+        return Modes::unknown;
+    return mode_found ? Modes::matched : Modes::unmatched;
 }
 
 // What a row press wrote to a wizard state, so a refused row leaves the group it found.
@@ -213,6 +217,81 @@ inline std::string press_refusal(const Facts &f)
     if (f.card0.id != f.target)
         return "card 0 holds slot id " + std::to_string(f.card0.id) + ", not " + std::to_string(f.target);
     return wizard_reason(f);
+}
+
+// The continue screens whose saves were not listed, and the one already sent back.
+struct Unlisted {
+    const void *skipped = nullptr, *left = nullptr;
+};
+
+// The flows below run over the continue screen the resume gate gives them.
+template <class Screen> void leave_once(Unlisted &u, Screen &s)
+{
+    u.skipped = nullptr;
+    s.drop_row();
+    if (u.left == s.vm())
+        return;
+    u.left = s.vm();
+    s.leave_unlisted();
+}
+
+template <class Screen> void list_saves(Unlisted &u, Screen &s)
+{
+    u = {};
+    if (s.has_row()) {
+        const Early early = early_write(s.lookup_verified(), s.wizard_bound());
+        if (early != Early::write) {
+            s.not_written(early);
+        } else {
+            s.write_group();
+            if (s.modes() == Modes::unmatched) {
+                s.no_mode_before_listing();
+                s.written().no_mode = true;
+                s.restore(false);
+            }
+        }
+    }
+    if (s.modes() == Modes::unmatched) {
+        u.skipped = s.vm();
+        s.not_listed();
+        return;
+    }
+    s.list();
+}
+
+// The screen finished its transition in: true when its saves were not listed, so it is left.
+template <class Screen> bool arrive_unlisted(Unlisted &u, Screen &s)
+{
+    if (u.skipped != s.vm())
+        return false;
+    leave_once(u, s);
+    return true;
+}
+
+// A card press: true when the game must not get it.
+template <class Screen> bool swallow_press(Unlisted &u, Screen &s)
+{
+    if (u.left != s.vm() && s.modes() != Modes::unmatched)
+        return false;
+    leave_once(u, s);
+    return true;
+}
+
+enum class Refused { quiet, unlisted, empty, stay };
+
+template <class Screen> Refused refuse_row(Unlisted &u, Screen &s, const Facts &f, std::string_view why)
+{
+    if (!busy_reason(f).empty())
+        return Refused::quiet;
+    const bool no_mode = refused_for_no_mode(f, why) || s.modes() == Modes::unmatched;
+    if (no_mode)
+        s.written().no_mode = true;
+    s.restore(leave_empty_screen(f));
+    if (no_mode) {
+        leave_once(u, s);
+        return Refused::unlisted;
+    }
+    return leave_empty_screen(f) ? Refused::empty : Refused::stay;
 }
 
 inline bool is_new_career_route(std::string_view route) { return route == NEW_CAREER_ROUTE; }
