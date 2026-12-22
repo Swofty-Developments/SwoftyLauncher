@@ -150,9 +150,11 @@ pub(crate) fn set_aside_loader(data: &Path, game: &Path, root: &Path) -> Result<
                 remove_file(&from)?;
                 continue;
             }
-            // `from` is stored next, so an older copy of its bytes goes.
+            // `from` is stored next, so an older copy of its bytes in a timed folder goes.
             for copy in copies(&all, root, &at, &from)? {
-                remove_file(&copy)?;
+                if timed(&all, &copy) {
+                    remove_file(&copy)?;
+                }
             }
             if !copies(&all, root, &at, &to)?.is_empty() {
                 remove_file(&to)?;
@@ -173,6 +175,14 @@ pub(crate) fn set_aside_loader(data: &Path, game: &Path, root: &Path) -> Result<
 fn same_content(a: &Path, b: &Path) -> Result<bool> {
     let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).map_err(io_err(p));
     Ok(len(a)? == len(b)? && std::fs::read(a).map_err(io_err(a))? == std::fs::read(b).map_err(io_err(b))?)
+}
+
+/// Whether `file` is in a folder of `all` named for the time it was set aside.
+fn timed(all: &Path, file: &Path) -> bool {
+    file.strip_prefix(all)
+        .ok()
+        .and_then(|rel| rel.iter().next())
+        .is_some_and(|name| name.to_string_lossy().parse::<u64>().is_ok())
 }
 
 /// The files at `at`, in a folder of `all` other than `root`, that hold the bytes of `file`.
