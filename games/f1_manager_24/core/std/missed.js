@@ -19,6 +19,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
     let sending = false;
     let redFlag = null;
     let questions = [];
+    let asked = false;
 
     function present(selector) {
         return !!document.querySelector(selector);
@@ -153,6 +154,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
 
     function onSent(args) {
         if (args[0] === "HideRedFlagDialog") {
+            asked = true;
             redFlag = null;
         }
         else if (args[0] === "CommsResponse") {
@@ -164,16 +166,28 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
         rest();
     }
 
-    function forget() {
+    function forget(stage) {
+        // The page has just read the session it opened in.
+        if (stage && stage.previous === null)
+            return;
         redFlag = null;
         questions = [];
         rest();
     }
 
+    // The page's first answer also says whether a red flag from before the page loaded is still open. Later ones may
+    // come between its button and the race moving on, so they are not taken.
     function report() {
         game.native.report(METHOD, { on: true }).then((r) => {
             if (r.status !== "ok")
                 log.core.info("Swofty Std native doesn't take that missed dialogs are shown again (" + r.status + (r.reason ? ": " + r.reason : "") + ")");
+            if (r.status !== "ok" || asked)
+                return;
+            asked = true;
+            if (r.result && r.result.red_flag === true && !redFlag) {
+                log.core.info("a red flag from before this page loaded is still open");
+                onRedFlag();
+            }
         });
     }
 

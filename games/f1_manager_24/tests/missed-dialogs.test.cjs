@@ -57,6 +57,7 @@ function weekend(opts) {
             g.question = g.saved;
         }
     };
+    g.redFlag = !!o.openRedFlag;
     goTo("Race");
 
     global.window = { engine };
@@ -75,7 +76,7 @@ function weekend(opts) {
     let connection = null;
     const native = {
         reports: () => o.reports, available: () => true, onConnection: (fn) => { connection = fn; },
-        report: (method, args) => { reported.push([method, args]); return Promise.resolve({ status: "ok" }); },
+        report: (method, args) => { reported.push([method, args]); return Promise.resolve({ status: "ok", result: { red_flag: g.redFlag } }); },
     };
     const data = { get: (c, p, f) => (o.gone ? f : 7), getMany: () => ({ commReceiverCarID: o.car === undefined ? 2 : o.car, dilemma: 3 }) };
     const heard = [];
@@ -85,7 +86,7 @@ function weekend(opts) {
     return {
         g, sent, reported, lines, goTo, heard,
         connection: (available) => connection({ available }),
-        stage: () => bus.get("stage")(),
+        stage: (previous = 5) => bus.get("stage")({ previous }),
         redFlag() { g.redFlag = true; engine.trigger("ShowRedFlagModal"); },
         ask(car, paused = true) { if (paused) g.open.set(car, { car }); engine.trigger("ShowTeamComms", QUESTION, paused); },
         pressContinue() { g.dialog = false; Engine.sendEvent("HideRedFlagDialog"); },
@@ -298,4 +299,31 @@ test("a broken connection to the native core doesn't stop it", () => {
     t.wait(500);
     assert.equal(t.g.dialog, true);
     assert.equal(t.reported.length, 1);
+});
+
+test("a page that loads while a red flag is open shows its dialog", async () => {
+    const t = weekend({ openRedFlag: true });
+    await null;
+    t.stage(null);
+    t.wait(500);
+    assert.equal(t.g.dialog, true);
+    assert.equal(t.count("ShowRedFlagModal"), 1);
+    t.pressContinue();
+    assert.equal(t.g.redFlag, false);
+    assert.equal(t.looking(), false);
+});
+
+test("a page that loads without one shows nothing, and a later connection doesn't bring an answered one back", async () => {
+    const t = weekend();
+    await null;
+    t.wait(5000);
+    assert.equal(t.count("ShowRedFlagModal"), 0);
+    t.redFlag();
+    t.pressContinue();
+    t.g.redFlag = true;
+    t.connection(true);
+    await null;
+    t.wait(10000);
+    assert.equal(t.count("ShowRedFlagModal"), 1);
+    assert.equal(t.count("HideRedFlagDialog"), 1);
 });

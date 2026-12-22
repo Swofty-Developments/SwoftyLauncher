@@ -40,7 +40,7 @@ build never needs to read or patch a stock file.
 | `lib/log.js` | The log: Gameface console, the menu's Log page and the launcher's sink |
 | `lib/game.js` | Stock game modules through the game's RequireJS, never throwing |
 | `lib/trigger.js` | The game's `engine.trigger`, wrapped once per view: filters keep an event from the game, watchers see it after |
-| `std/missed.js` | In the race weekend, with an addon that lists `race.control`: a red flag dialog or a radio question the race screen missed behind the pit options or the strategy screen, shown once that screen is back (`race.control.missed_dialogs` in Swofty Std native's hello) |
+| `std/missed.js` | In the race weekend, with an addon that lists `race.control`: a red flag dialog or a radio question the race screen missed behind the pit options or the strategy screen, shown once that screen is back, or once the page has loaded again (red flag only) (`race.control.missed_dialogs` in Swofty Std native's hello) |
 | `lib/guard.js` | Render guards for every component an addon renders |
 | `lib/data.js` | DataStore helpers (`std.game.data`) |
 | `lib/events.js` | The event bus |
