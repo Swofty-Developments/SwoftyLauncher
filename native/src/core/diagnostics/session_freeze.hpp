@@ -42,8 +42,8 @@ extern Beats beats;
 // Once a frame, on the thread that took the frame claim (events.cpp).
 void frame();
 
-// Around the game's physics update (phys_nonfinite_guard.cpp).
-void step_enter();
-void step_leave();
+// Runs the game's physics update (phys_nonfinite_guard.cpp). An exception that passes through the update ends the step
+// too.
+void step(void (*update)(void *), void *stage);
 
 }

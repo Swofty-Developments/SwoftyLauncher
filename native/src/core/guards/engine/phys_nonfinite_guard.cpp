@@ -127,22 +127,11 @@ void report()
     swofty::log("%s", pn::perf_line(w, seconds, ns_per_tick).c_str());
 }
 
-// __finally, so an exception that passes through the game's update also ends the step for the session freeze watch.
-__attribute__((noinline)) void timed_finish_step(void *stage)
-{
-    runtime::session_freeze::step_enter();
-    __try {
-        orig_finish_step(stage);
-    } __finally {
-        runtime::session_freeze::step_leave();
-    }
-}
-
 void finish_step(void *stage)
 {
     uintptr_t world = *reinterpret_cast<const uintptr_t *>(reinterpret_cast<uintptr_t>(stage) + pn::STAGE_WORLD);
     bool pending = world && *reinterpret_cast<const uint32_t *>(world + pn::WORLD_STATE) != 0;
-    timed_finish_step(stage);
+    runtime::session_freeze::step(orig_finish_step, stage);
     if (!pending)
         return;
     uint64_t ticks = 0;

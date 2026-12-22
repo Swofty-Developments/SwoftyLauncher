@@ -203,10 +203,6 @@ void session_freeze::frame()
     load_stall_test_hold(ms);
 }
 
-void session_freeze::step_enter() { beats.enter(GetTickCount64()); }
-
-void session_freeze::step_leave() { beats.leave(GetTickCount64()); }
-
 void load_stall_signal(uint32_t trigger, uint64_t detail_ms)
 {
     if (trigger >= ls::kTriggers || !armed.load(std::memory_order_relaxed))
