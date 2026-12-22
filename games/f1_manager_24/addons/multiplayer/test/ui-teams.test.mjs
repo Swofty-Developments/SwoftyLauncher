@@ -13,16 +13,24 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 const tick = () => new Promise((r) => setImmediate(r));
 
 function world() {
-    const w = { motion: [], kit: 0, mounts: [], timers: new Map(), listeners: [], now: 1000, factory: null, screen: "hub", menu: false, watchers: [], data: [] };
+    const w = { motion: [], kit: 0, mounts: [], timers: new Map(), listeners: [], now: 1000, factory: null, screen: "hub", menu: false, watchers: [], data: [], wraps: [], dialog: false };
     const motion = (name) => (el, kind) => { w.motion.push([name, kind]); return Promise.resolve(true); };
     const Kit = {
         use: () => { w.kit += 1; return () => { w.kit -= 1; }; },
         ready: () => Promise.resolve(true),
         teamColour: (t) => ({ fill: "#0000" + String(t).padStart(2, "0"), text: "#FFFFFF", ink: "#000000" }),
         teamVar: (t) => "var(--team" + t + ")",
+        model: { gameText: (t) => "[STRING_LITERAL:Value=|" + t + "|]" },
         PlayerName: "PlayerName", TeamMark: "TeamMark", Title: "Title", Text: "Text",
     };
     const Motion = { enter: motion("enter"), leave: motion("leave"), stop: motion("stop") };
+    const Native = {
+        create: () => ({
+            wrap: (id, name, spec) => { const it = { id, name, spec, drawn: 0 }; w.wraps.push(it); return { redraw: () => { it.drawn += 1; } }; },
+            dialogOpen: () => w.dialog,
+            remove: () => { w.wraps = []; },
+        }),
+    };
     let timer = 0;
     vm.runInNewContext(source, {
         define: (_d, f) => { w.factory = f; },
@@ -35,7 +43,7 @@ function world() {
             removeEventListener: (n, fn) => { w.listeners = w.listeners.filter((l) => l[0] !== n || l[1] !== fn); },
         },
     });
-    w.teams = w.factory(Kit, Motion);
+    w.teams = w.factory(Kit, Motion, Native);
     w.store = {
         state: null,
         get: () => w.store.state,
@@ -53,7 +61,7 @@ function world() {
     w.std = {
         h: (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined) }),
         preact: { Component },
-        screen: { is: (id) => id === w.screen },
+        screen: { view: "TeamManagement", is: (id) => id === w.screen },
         menu: { get isOpen() { return w.menu; } },
         events: { on: (name, fn) => { const l = ["std:" + name, fn]; w.listeners.push(l); return { remove: () => { w.listeners = w.listeners.filter((x) => x !== l); } }; } },
         ui: {
@@ -220,7 +228,7 @@ test("moments come one after another, and one that is no longer true is dropped"
 });
 
 test("no moment off the hub or over the menu, and stopping mid-moment removes it", () => {
-    for (const set of [(w) => { w.screen = "mainmenu"; }, (w) => { w.menu = true; }]) {
+    for (const set of [(w) => { w.screen = "mainmenu"; }, (w) => { w.menu = true; }, (w) => { w.dialog = true; }]) {
         const w = world();
         set(w);
         w.store.state = room([ana]);
@@ -234,7 +242,57 @@ test("no moment off the hub or over the menu, and stopping mid-moment removes it
     w.store.set(room([ana, ben]));
     stop();
     stop();
-    assert.equal(w.mounts.length + w.timers.size + w.listeners.length + w.watchers.length + w.kit, 0);
+    assert.equal(w.mounts.length + w.timers.size + w.listeners.length + w.watchers.length + w.wraps.length + w.kit, 0);
+});
+
+test("before the career plays, the room's own list says who picked what", () => {
+    const state = { room: { code: "ABC", user: "a", members: [{ user: "a", name: "Ana", host: true, team: 1 }, { user: "b", name: "Ben", team: null }] }, live: null };
+    const got = model.seats(state);
+    assert.deepEqual(plain(got.members.map((m) => [m.id, m.team, m.away])), [["a", 1, false], ["b", null, false]]);
+    assert.equal(got.me, "a");
+    assert.deepEqual(plain(model.changes(got, model.seats(room([ana, ben])))).map((c) => c.kind), ["taken"], "the move to the live list is no change by itself");
+});
+
+const fanfare = () => {
+    const button = (icon, onSelect) => ({ nodeName: "SimpleButton", attributes: { icon, label: "[X]", onSelect }, children: [] });
+    return { nodeName: "Fanfare", attributes: { title: "[T]", buttons: [button("img/icons/tickCircle.svg", 1), button("img/icons/swap.svg", 2)] }, children: [] };
+};
+
+test("in a room the game's switch team button is off and says why, and nothing else on the screen changes", async () => {
+    const w = world();
+    w.store.state = room([ana, ben]);
+    w.teams.mount(w.std, w.store);
+    await tick();
+    const [wrap] = w.wraps;
+    assert.equal(wrap.name, "_FanfareNewSeasonObjectives");
+    const stock = fanfare();
+    const [accept, change] = wrap.spec.render(stock).attributes.buttons;
+    assert.deepEqual(plain(accept), plain(fanfare().attributes.buttons[0]));
+    assert.equal(change.attributes.disabled, true);
+    assert.equal(change.attributes.label, "[STRING_LITERAL:Value=|You keep Ferrari in this room|]");
+    assert.deepEqual(plain(stock), plain(fanfare()), "the game's own tree is not changed in place");
+});
+
+test("the switch team button is the game's own without a live room, with a closed one, and for a spectator", () => {
+    for (const state of [
+        null,
+        { ...room([ana]), live: null },
+        { ...room([ana]), link: { state: "closed" } },
+        room([man("a", "Ana", null, { spectator: true })]),
+    ]) {
+        const w = world();
+        w.store.state = state;
+        w.teams.mount(w.std, w.store);
+        const stock = fanfare();
+        assert.equal(w.wraps[0].spec.render(stock), stock);
+    }
+});
+
+test("only the career hub is patched", () => {
+    const w = world();
+    w.std.screen.view = "Frontend";
+    w.teams.mount(w.std, w.store);
+    assert.equal(w.wraps.length, 0);
 });
 
 function open(w) {

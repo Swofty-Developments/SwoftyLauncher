@@ -1,6 +1,6 @@
-// Who runs which team: the players as a starting grid for the room page, and a moment on the career hub when a team
-// changes hands. Teams are picked in the launcher; nothing here picks one.
-define(["./kit", "./motion"], function (Kit, Motion) {
+// Who runs which team: the players as a starting grid for the room page, a moment on the career hub when a team changes
+// hands, and a reason on the game's own "Switch team" button. Teams are picked in the launcher; nothing here picks one.
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var CUSTOM_TEAM = 32;
@@ -10,6 +10,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var QUEUE = 3;
     var LOCALISATION = "common/core/Localisation";
     var NAMES = "project/utils/LocalisationUtil";
+    var NEW_SEASON = "project/modules/fanfareModule/components/fanfares/FanfareNewSeasonTarget";
+    var SWITCH_ICON = "img/icons/swap.svg";
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -19,18 +21,22 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return typeof team === "number" && team > 0;
     }
 
-    // The part of the room this lane reads. Null while the room or its live list is missing, which is no change.
+    // The part of the room this lane reads: the live list, or the room's own before its career plays. Null while there
+    // is neither, which is no change.
     function seats(state) {
-        var live = state && state.room && state.live;
-        if (!live || !Array.isArray(live.members))
+        var room = state && state.room;
+        var live = room && state.live;
+        var members = live && Array.isArray(live.members) ? live.members : room && room.members;
+        if (!Array.isArray(members))
             return null;
         return {
-            code: String(state.room.code || ""),
-            me: live.me,
-            names: state.room.team_names || {},
-            members: live.members.map(function (m) {
+            code: String(room.code || ""),
+            me: (live && live.me) || room.user,
+            playing: !!live && !(state.link && state.link.state === "closed"),
+            names: room.team_names || {},
+            members: members.map(function (m) {
                 return {
-                    id: m.id, name: m.name || "A player", host: !!m.host, away: m.connected === false,
+                    id: m.id || m.user, name: m.name || "A player", host: !!m.host, away: m.connected === false,
                     spectator: !!m.spectator, team: isTeam(m.team) && !m.spectator ? m.team : null
                 };
             })
@@ -108,6 +114,12 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     // The game's own name first: the career's database keeps names the game no longer shows, such as AlphaTauri.
     function teamName(names, team, game) {
         return bare(game && game.team(team)) || (team === CUSTOM_TEAM ? "Created team" : bare(names && names[team])) || "Team " + team;
+    }
+
+    // Why this player can't switch team in the game. A room refuses a career that comes back with another team.
+    function fixed(room, team) {
+        var me = room && room.playing ? byId(room, room.me) : null;
+        return me && me.team !== null ? "You keep " + team(me.team) + " in this room" : null;
     }
 
     function join(words) {
@@ -197,6 +209,22 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             of: function (team) { return (teams[team] || []).map(function (it) { return it.name; }); },
             stop: function () { Object.keys(teams).forEach(drop); }
         };
+    }
+
+    // The new season's target offers "Switch team"; the button stays, off, and says why.
+    function lockSwitch(vnode, why) {
+        var given = vnode && vnode.attributes;
+        if (!why || !given || !Array.isArray(given.buttons))
+            return vnode;
+        return Object.assign({}, vnode, { attributes: Object.assign({}, given, {
+            buttons: given.buttons.map(function (b) {
+                if (!b || !b.attributes || b.attributes.icon !== SWITCH_ICON)
+                    return b;
+                return Object.assign({}, b, { attributes: Object.assign({}, b.attributes, {
+                    label: Kit.model.gameText(why), icon: "img/icons/lock.svg", disabled: true
+                }) });
+            })
+        }) });
     }
 
     function wash(team) {
@@ -338,14 +366,22 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function mount(std, store) {
         var release = Kit.use(std);
-        var words = gameWords(std, function () { return null; });
+        var native = Native.create(std);
+        var target = null;
+        var words = gameWords(std, function () { if (target) target.redraw(); });
         var room = seats(store.get());
         var queue = [];
         var showing = null;
         var over = false;
 
+        var name = function (team) { return teamName(room.names, team, words); };
+        if (std.screen && std.screen.view === "TeamManagement")
+            target = native.wrap(NEW_SEASON, "_FanfareNewSeasonObjectives", {
+                render: function (vnode) { return lockSwitch(vnode, fixed(room, name)); }
+            });
+
         function free() {
-            return !!(std.screen && std.screen.is && std.screen.is("hub")) && !(std.menu && std.menu.isOpen);
+            return !!(std.screen && std.screen.is && std.screen.is("hub")) && !(std.menu && std.menu.isOpen) && !native.dialogOpen();
         }
 
         function next() {
@@ -395,7 +431,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             it.timer = setTimeout(leave, SHOW_MS);
             it.handle = std.ui.mount("hub", Moment, {
                 std: std, change: change,
-                words: wording(change, function (t) { return teamName(room.names, t, words); }),
+                words: wording(change, name),
                 hold: function (node) { if (node) el = node; }
             }, { live: false });
             Kit.ready().then(function () { if (showing === it) it.handle.update({}); }, function () { return null; });
@@ -409,6 +445,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 queue = [];
             queue = queue.concat(changes(room, now)).slice(-QUEUE);
             room = now;
+            if (target)
+                target.redraw();
             next();
         });
         var screen = std.events && std.events.on ? std.events.on("screen", function () {
@@ -428,6 +466,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 screen.remove();
             if (showing)
                 showing.end();
+            native.remove();
             release();
         };
     }
@@ -436,7 +475,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         id: "teams",
         model: {
             seats: seats, grid: grid, changes: changes, holds: holds, wording: wording, teamName: teamName,
-            join: join, lineups: lineups
+            fixed: fixed, lockSwitch: lockSwitch, join: join, lineups: lineups
         },
         view: view,
         mount: mount
