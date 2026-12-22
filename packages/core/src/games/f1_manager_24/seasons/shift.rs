@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates, figures, juniors};
+use super::{custom_team, dates, figures, history, juniors};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -1195,7 +1195,7 @@ pub(super) fn races(conn: &Connection, base: i64, year: i64, w1: i64) -> Result<
     .map_err(sql)
 }
 
-fn standings(conn: &Connection, base: i64, year: i64, custom: bool) -> Result<()> {
+pub(super) fn standings(conn: &Connection, base: i64, year: i64, custom: bool) -> Result<()> {
     let first = year.min(base);
     let (driver_grid, team_grid) = match custom {
         true => (
@@ -1208,7 +1208,12 @@ fn standings(conn: &Connection, base: i64, year: i64, custom: bool) -> Result<()
         "CREATE TEMP TABLE _ds AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
          CREATE TEMP TABLE _hs AS SELECT * FROM main.Races_DriverStandings WHERE SeasonID >= {first} AND SeasonID < {year} AND RaceFormula <> 1 AND Position > 0;\
          DELETE FROM main.Races_DriverStandings WHERE SeasonID >= {first};\
-         INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
+         DELETE FROM main.Races_TeamStandings WHERE SeasonID >= {first} AND RaceFormula = 1;"
+    ))
+    .map_err(sql)?;
+    history::fill(conn, "s", first, year)?;
+    conn.execute_batch(&format!(
+        "INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, c.StaffID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, c.TeamID, c.PosInTeam), 0, 0, 1 \
          FROM (SELECT k.StaffID, MIN(k.TeamID) AS TeamID, MIN(k.PosInTeam) AS PosInTeam FROM main.Staff_Contracts k \
                JOIN main.Staff_GameData g ON g.StaffID = k.StaffID AND g.StaffType = 0 \
@@ -1220,7 +1225,7 @@ fn standings(conn: &Connection, base: i64, year: i64, custom: bool) -> Result<()
          SELECT SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula FROM _hs;\
          DROP TABLE _ds; DROP TABLE _hs;\
          CREATE TEMP TABLE _ts AS SELECT * FROM main.Races_TeamStandings WHERE SeasonID = {base} AND RaceFormula <> 1;\
-         DELETE FROM main.Races_TeamStandings WHERE SeasonID >= {first};\
+         DELETE FROM main.Races_TeamStandings WHERE SeasonID >= {first} AND (SeasonID >= {year} OR RaceFormula <> 1);\
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
          SELECT {year}, t.TeamID, 0, ROW_NUMBER() OVER (ORDER BY p.Position IS NULL, p.Position, t.TeamID), 0, 0, 1 \
          FROM main.Teams t LEFT JOIN main.Races_TeamStandings p ON p.SeasonID = {year} - 1 AND p.RaceFormula = 1 AND p.TeamID = t.TeamID \
@@ -1249,10 +1254,10 @@ pub(super) fn previous_season(conn: &Connection, year: i64) -> Result<()> {
          INSERT INTO main.Board_Confidence (Season, Confidence) SELECT {before}, Confidence FROM main.Board_Confidence \
          WHERE Season = {year} AND NOT EXISTS (SELECT 1 FROM main.Board_Confidence WHERE Season = {before});\
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
-         SELECT {before}, TeamID, Points, Position, 0, 0, RaceFormula FROM main.Races_TeamStandings c WHERE c.SeasonID = {year} \
+         SELECT {before}, TeamID, Points, Position, 0, 0, RaceFormula FROM main.Races_TeamStandings c WHERE c.SeasonID = {year} AND c.RaceFormula <> 1 \
          AND NOT EXISTS (SELECT 1 FROM main.Races_TeamStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);\
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
-         SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} \
+         SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} AND c.RaceFormula <> 1 \
          AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);"
     ))
     .map_err(sql)

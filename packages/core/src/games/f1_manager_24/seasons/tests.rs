@@ -1348,16 +1348,16 @@ fn a_season_with_no_year_before_it_gets_the_rows_the_game_reads_for_the_previous
     assert_eq!(
         q(
             &c,
-            "SELECT Position FROM Races_TeamStandings WHERE SeasonID = 2019 AND TeamID = 2"
+            "SELECT count(*) FROM Races_TeamStandings WHERE SeasonID = 2019"
         ),
-        1
+        0
     );
     assert_eq!(
         q(
             &c,
-            "SELECT count(*) FROM Races_DriverStandings WHERE SeasonID = 2019"
+            "SELECT DriverID FROM Races_DriverStandings WHERE SeasonID = 2019"
         ),
-        3
+        9
     );
     assert_eq!(
         q(

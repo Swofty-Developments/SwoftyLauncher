@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use super::{advance, dates, juniors, shift};
+use super::{advance, dates, history, juniors, shift};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::career::describe;
@@ -530,13 +530,23 @@ fn repair_feeder_noted(
     let (mut save, held) = saves::read_held(path)?;
     let mut changed = false;
     let mut ran: Vec<&'static str> = Vec::new();
+    let packs = advance::built_packs(root);
     let mut fixed = |bytes: &mut Vec<u8>, facts: &mut Vec<String>| -> Result<()> {
         if bytes.is_empty() {
             return Ok(());
         }
         let db = Db::open(bytes)?;
         let sound = quick_check(&db)?;
-        if shift::repair_save_facts(&db.conn, skipped, &mut ran, facts)? > 0 {
+        let mut mended = shift::repair_save_facts(&db.conn, skipped, &mut ran, facts)?;
+        match history::repair(&db.conn, &packs) {
+            Ok(0) => {}
+            Ok(n) => {
+                ran.push(history::PREVIOUS_STANDINGS);
+                mended += n;
+            }
+            Err(e) => skipped.push(format!("{}: {e}", history::PREVIOUS_STANDINGS)),
+        }
+        if mended > 0 {
             if sound == "ok" && quick_check(&db)? != "ok" {
                 return Err(Error::Other(
                     "the repaired database fails its integrity check".into(),
@@ -725,6 +735,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         }
         JUNIORS => {
             "replaced a rule from the season's Formula 2 and 3 line-ups that the game can't read, so the career opens again instead of closing the game. Each save before is kept next to it as .swofty-pre-trigger"
+        }
+        history::PREVIOUS_STANDINGS => {
+            "put the real championship results of the season before your career back, in place of a table with no points and the wrong champion"
         }
         shift::FEEDER => {
             "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"
