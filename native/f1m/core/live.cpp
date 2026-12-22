@@ -2424,7 +2424,7 @@ bool Live::holds_already(const GameState &g, const Import &in)
 
 void Live::poll_settled()
 {
-    if (!p_ || (page_says_ == page_heard_ && now_ms() - world_look_ms_ < SLOT_POLL_MS))
+    if (!p_ || !state_on_ || (page_says_ == page_heard_ && now_ms() - world_look_ms_ < SLOT_POLL_MS))
         return;
     GameState g = read_state(*p_, state_rows_, false);
     see_world(g);
