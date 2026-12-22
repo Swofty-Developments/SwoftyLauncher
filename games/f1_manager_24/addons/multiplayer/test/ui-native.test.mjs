@@ -185,3 +185,23 @@ test("a dialog layer counts as open, a toast layer does not", () => {
     w.layers.push({ getAttribute: () => "10" });
     assert.equal(w.n.dialogOpen(), true);
 });
+
+test("a wrap can draw with another state without changing the instance's own", async () => {
+    class Label { render(_props, state) { return h("div", {}, h("span", {}, String(state.on))); } }
+    const w = world({ m: { Label } });
+    const c = w.mount(Label, {});
+    w.n.wrap("m", "Label", { state: (s) => Object.assign(s, { on: true }) });
+    await new Promise(setImmediate);
+    assert.equal(text(c), "true");
+    assert.deepEqual(c.state, {});
+    w.n.remove();
+    assert.equal(text(c), "undefined");
+});
+
+test("a mark the core left on a render it wrapped is still there under a wrap", async () => {
+    const Label = label();
+    Label.prototype.render.__swofty = true;
+    const w = world({ m: { Label } });
+    await w.n.wrap("m", "Label", {}).ready;
+    assert.equal(Label.prototype.render.__swofty, true);
+});

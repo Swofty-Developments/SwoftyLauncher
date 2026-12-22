@@ -181,6 +181,16 @@ define([], function () {
                 strike(p, e);
             }
         });
+        var shown = state;
+        active.forEach(function (p) {
+            if (!p.state)
+                return;
+            try {
+                shown = p.state(copy(shown), self) || shown;
+            } catch (e) {
+                strike(p, e);
+            }
+        });
         var blank = false;
         Object.keys(next || {}).forEach(function (k) {
             if (next !== given && !(k in (given || {})))
@@ -196,15 +206,15 @@ define([], function () {
         });
         var out;
         if (next === given) {
-            out = stock.call(self, given, state, context);
+            out = stock.call(self, given, shown, context);
         } else {
             self.props = next;
             try {
-                out = stock.call(self, next, state, context);
+                out = stock.call(self, next, shown, context);
             } catch (e) {
                 self.props = given;
                 next = given;
-                out = stock.call(self, given, state, context);
+                out = stock.call(self, given, shown, context);
                 changed.forEach(function (p) { strike(p, e); });
             } finally {
                 self.props = given;
@@ -214,7 +224,7 @@ define([], function () {
             if (!p.render || p.off)
                 return;
             try {
-                var r = p.render(out, { props: next || {}, state: state || {}, self: self, h: p.h });
+                var r = p.render(out, { props: next || {}, state: shown || {}, self: self, h: p.h });
                 if (Array.isArray(r))
                     throw new Error("a component draws one element, not a list");
                 if (r !== undefined)
@@ -244,6 +254,8 @@ define([], function () {
                 return rec.stock.call(this, props, state, context);
             return draw(rec, this, props, state, context);
         };
+        // The core marks what it wrapped on the function itself, and wraps again when the mark is gone.
+        Object.assign(rec.ours, rec.stock);
         proto.render = rec.ours;
         records.push(rec);
         return rec;
@@ -342,11 +354,11 @@ define([], function () {
                 handles.splice(i, 1);
         }
 
-        // spec: { inner, when(props, self), props(props, self) -> props, render(vnode, { props, state, self, h }) -> vnode }
+        // spec: { inner, when(props, self), props(props, self) -> props, state(state, self) -> state, render(vnode, { props, state, self, h }) -> vnode }
         function wrap(id, name, spec) {
             var rec = null;
             var gone = closed;
-            var patch = { name: id + "." + name, when: spec.when, props: spec.props, render: spec.render, h: std.h, strikes: 0, off: false, say: say };
+            var patch = { name: id + "." + name, when: spec.when, props: spec.props, state: spec.state, render: spec.render, h: std.h, strikes: 0, off: false, say: say };
             var handle = {
                 ready: null,
                 redraw: function () {
@@ -456,6 +468,7 @@ define([], function () {
     return {
         id: "native",
         create: create,
+        rebuild: rebuild,
         append: append,
         addClass: addClass,
         inside: inside,
