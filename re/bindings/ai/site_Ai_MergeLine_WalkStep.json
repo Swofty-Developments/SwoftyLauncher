@@ -48,6 +48,16 @@
    "verdict": "agree",
    "evidence": "decomp:own disasm, 7-byte mov r13,[rax+rdx*8], test r13,r13 at 0x14064c5d1/0x14064c611 before the back-edge jne, r8d=[[r15+0x4c0]]+byte[r15+0x88], rax=pointer array base, xmm0=current corner wrapped distance, xmm7=line length, ebp=0 or 2, no branch into the window, pattern unique on both",
    "notes": "V120010 -"
+  },
+  {
+   "date": "2026-12-23",
+   "verifier": "native-guards-blind-4edd",
+   "kind": "global",
+   "item": "site_Ai_MergeLine_WalkStep",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm EA, mov r13,[rax+rdx*8], test r13,r13 (7 bytes) at 0x14064d021 (Steam 0x14064c611) before the back-edge jne, r8d, rax, rdx, r15, ebp, xmm0, xmm7 as on Steam, no branch of the function lands inside the window, signature matches once in the dump",
+   "notes": "V120013 EA App 1.0.145 confirmation from dump F1_25.1794315435.105156.mem (PE timestamp 1794315435). No binding.py proof is stored for EA: it refuses the dump, whose hash is no build in re/db/builds. sigcheck.py not run on EA. How blind: the task named the EA function and three site addresses, and the reviewer had reviewed the Steam/KB rows before. The function was found from Steam 26566308 0x14064c0b0 by a whole-function match (only RIP displacements and rel32 targets wildcarded) before the PR's EA entries were read. sigcheck.py not run."
   }
  ],
  "proofs": [
