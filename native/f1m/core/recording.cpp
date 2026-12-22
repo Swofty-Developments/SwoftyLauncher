@@ -181,14 +181,6 @@ bool read_records(Platform &p, uintptr_t sim, unsigned car, Records *r)
            (r->data || !r->max);
 }
 
-bool idle(Platform &p, uintptr_t sim)
-{
-    uintptr_t task = 0;
-    int32_t pending = 1, staged = 1;
-    return p.get(sim + TASK, &task) && task && p.get(task + TASK_PENDING, &pending) && !pending && p.get(sim + STAGED, &staged) &&
-           !staged;
-}
-
 bool in_session(float v) { return std::isfinite(v) && v >= 0 && v < float(MAX_SECOND + 1); }
 
 template <class T> std::vector<uint8_t> bytes_of(const T &v)
@@ -198,6 +190,14 @@ template <class T> std::vector<uint8_t> bytes_of(const T &v)
 }
 
 } // namespace
+
+bool idle(Platform &p, uintptr_t sim)
+{
+    uintptr_t task = 0;
+    int32_t pending = 1, staged = 1;
+    return p.get(sim + TASK, &task) && task && p.get(task + TASK_PENDING, &pending) && !pending && p.get(sim + STAGED, &staged) &&
+           !staged;
+}
 
 bool Track::has(int32_t segment) const
 {
@@ -254,6 +254,49 @@ std::string layout_problem(Platform &p, uintptr_t sim)
         return "the sim clock";
     if (!read_track(p, sim))
         return "the track";
+    return {};
+}
+
+uintptr_t rate_offset(Platform &p, uintptr_t operand)
+{
+    uint32_t at = 0;
+    return operand && p.get(operand, &at) && at > CLOCK_MAX && at % sizeof(float) == 0 && at <= sim::OBJECT_SIZE - sizeof(float)
+               ? at
+               : 0;
+}
+
+std::string session_problem(Platform &p, uintptr_t sim, uintptr_t rate_at)
+{
+    if (std::string why = layout_problem(p, sim); !why.empty())
+        return why;
+    const unsigned cars = car_count(p, sim);
+    for (unsigned i = 0; i < cars; i++) {
+        uint8_t index = 0;
+        if (!p.get(car_block(sim, i) + sim::CAR_INDEX, &index) || index != i)
+            return "the block of car " + std::to_string(i);
+        Records laps;
+        if (!p.get(sim + LAP_STORE + i * LAP_STORE_STRIDE + LAPS, &laps) || laps.num < 0 || laps.num > laps.max ||
+            laps.max > MAX_CAPACITY || (laps.max && !laps.data))
+            return "the lap times of car " + std::to_string(i);
+    }
+    int32_t ordered = 0, running = 0;
+    if (!p.get(sim + ORDER_NUM, &ordered) || ordered < 0 || ordered > int32_t(cars))
+        return "the race order";
+    for (int32_t i = 0; i < ordered; i++) {
+        uint8_t car = 0;
+        uintptr_t block = 0;
+        if (!p.get(sim + ORDER + static_cast<uintptr_t>(i), &car) || car >= cars ||
+            !p.get(sim + ORDER_CARS + static_cast<uintptr_t>(i) * sizeof block, &block))
+            return "the race order";
+        // Filled apart from the indexes, so a place may still be empty; a pointer that is there leads back to a car.
+        if (block &&
+            (block < car_block(sim, 0) || block >= car_block(sim, cars) || (block - car_block(sim, 0)) % sim::CAR_STRIDE))
+            return "the cars in race order";
+    }
+    if (!p.get(sim + RUNNING, &running) || running < 0 || running > int32_t(cars))
+        return "the count of cars running";
+    if (float rate = 0; !rate_at || !p.get(sim + rate_at, &rate) || !(rate >= 0 && rate <= MAX_HOST_RATE))
+        return "the playback rate";
     return {};
 }
 
@@ -502,7 +545,7 @@ std::string Recorder::frame(Platform &p, uintptr_t sim, std::optional<int64_t> s
     o["segments"] = static_cast<int64_t>(track->segments);
     o["stage"] = stage ? swofty::json::Value(*stage) : swofty::json::Value();
     o["clock"] = static_cast<double>(clock);
-    if (float rate = 0; p.get(sim + RATE, &rate) && std::isfinite(rate))
+    if (float rate = 0; rate_at_ && p.get(sim + rate_at_, &rate) && std::isfinite(rate))
         o["rate"] = static_cast<double>(rate);
     o["seconds"] = std::move(seconds);
     return swofty::json::dump(swofty::json::Value(std::move(o)));
@@ -670,9 +713,11 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
 {
     if (replaced(p, sim))
         drop("the game started another session");
+    if (quiet())
+        return !attached_;
     if (!attached_) {
         // The session's own first step comes before its first tick, while its cars are still being set up.
-        if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !layout_problem(p, sim).empty())
+        if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())
             return true;
         write_buffered(p, sim);
         // Nothing of the host's went in, so the guest's own race goes on.
@@ -689,7 +734,7 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
 void Puppet::write_buffered(Platform &p, uintptr_t sim)
 {
     float rate = 1;
-    if (!p.get(sim + RATE, &rate) || !std::isfinite(rate))
+    if (!rate_at_ || !p.get(sim + rate_at_, &rate) || !std::isfinite(rate))
         rate = 1;
     auto behind = static_cast<unsigned>(float(MAX_BEHIND) * std::clamp(rate, 1.0f, MAX_RATE));
     if (buffer_.size() > (attached_ ? behind : MAX_BEHIND))
@@ -704,7 +749,10 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
     }
 }
 
-float Puppet::rate_wanted() const { return attached_ && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0; }
+float Puppet::rate_wanted() const
+{
+    return attached_ && !quiet() && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0;
+}
 
 std::string Puppet::problem() { return std::exchange(problem_, {}); }
 
@@ -723,6 +771,7 @@ bool Puppet::replaced(Platform &p, uintptr_t sim) const
 
 void Puppet::drop(const char *why)
 {
+    drops_++;
     attached_ = ticked_ = 0;
     stands_ = written_ = 0;
     finish_ = Finish::none;
@@ -767,6 +816,11 @@ Puppet::Feed Puppet::feed() const
     Feed f;
     f.second = written_;
     f.host_state = host_state_;
+    if (barred() && finish_ == Finish::none) {
+        f.state = attached_ ? "failed" : !on_ ? "off" : skip_ ? "dropped" : "failed";
+        f.why = barred_.c_str();
+        return f;
+    }
     if (!attached_) {
         f.state = skip_ ? "dropped" : on_ ? "waiting" : "off";
         f.why = skip_ ? dropped_ : "";
@@ -993,6 +1047,10 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
 Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::optional<int64_t> stage, int64_t host_stage,
                       const std::vector<Result> &cars, int64_t now_ms)
 {
+    if (barred())
+        return Status::unavailable(barred_);
+    if (held_)
+        return Status::busy("this game's session is not settled");
     if (!on_)
         return Status::refused("race.puppet finish needs race.puppet begin first");
     if (finish_ != Finish::none && !replaced(p, sim))
@@ -1022,7 +1080,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
 
     const unsigned count = car_count(p, sim);
     int32_t ordered = 0;
-    if (!count || cars.size() != count || !layout_problem(p, sim).empty() || !p.get(sim + ORDER_NUM, &ordered) ||
+    if (!count || cars.size() != count || !session_problem(p, sim, rate_at_).empty() || !p.get(sim + ORDER_NUM, &ordered) ||
         ordered != int32_t(count))
         return Status::refused("the result is not of this session's cars (" + std::to_string(count) + ")");
     std::vector<uint8_t> order(count, 0xff);
@@ -1119,7 +1177,7 @@ void Puppet::car_updated(Platform &p, uintptr_t actor)
     using namespace cardata;
     uint8_t car = 0;
     uintptr_t own = 0;
-    if (!attached_ || times_.empty() || !p.get(actor + ACTOR_SIM_ID, &car) || car >= times_.size() ||
+    if (!attached_ || quiet() || times_.empty() || !p.get(actor + ACTOR_SIM_ID, &car) || car >= times_.size() ||
         !p.get(attached_ + CAR_ACTORS + car * 8, &own) || own != actor)
         return;
     const Times &t = times_[car];

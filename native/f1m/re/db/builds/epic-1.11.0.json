@@ -150,6 +150,12 @@
    "match": "0x142080f00",
    "target": "0x142080f00",
    "thunk_body": "0x14f968100"
+  },
+  "race.puppet.rate": {
+   "pattern": "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7",
+   "match": "0x1422cb5b1",
+   "target": "0x1422cb5b5",
+   "expect": "F0 29 A1 00"
   }
  },
  "hints": {
@@ -720,11 +726,13 @@
   "race.puppet.laps_grow": {
    "match": "0x14232acd0",
    "target": "0x140b8b890"
+  },
+  "string.guard.variant_fstring": {
+   "match": "0x144b0bc00",
+   "target": "0x144b0bc00"
   }
  },
- "unresolvable": {
-  "string.guard.variant_fstring": "not ported to this Epic build: the Steam exe's string variant constructor only"
- },
+ "unresolvable": {},
  "capabilities": {
   "game": true,
   "career.live": true,
@@ -745,7 +753,7 @@
   "track.entry": true,
   "track.fallback": true,
   "career.advance_lock": true,
-  "string.guard": false,
+  "string.guard": true,
   "race.puppet.writes": true
  }
 }

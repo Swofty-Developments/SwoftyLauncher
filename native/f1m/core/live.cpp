@@ -236,6 +236,14 @@ void Live::install_hooks(bool first)
     }
     race_read_ = table.status("race.read").ok();
     writes_ok_ = p_ && table.status("race.puppet.writes").ok();
+    rate_at_ = p_ ? recording::rate_offset(*p_, row("race.puppet.rate")) : 0;
+    if (writes_ok_ && !rate_at_) {
+        writes_ok_ = false;
+        table.set_unavailable("race.puppet.writes", "race.puppet.rate: its operand is not an offset into the sim");
+        log_("race.puppet.writes: off, race.puppet.rate's operand is not an offset into the sim");
+    }
+    recorder_.set_rate_at(rate_at_);
+    puppet_.set_rate_at(rate_at_);
     puppet_.set_grow(row("race.puppet.records_grow"));
     puppet_.set_grow_laps(row("race.puppet.laps_grow"));
     if (!gate_final_) {
@@ -386,21 +394,65 @@ void Live::on_engine_tick(float delta)
         finish_advance(nullptr);
 }
 
+// Whether the host's may be written into the session `sim` runs. Each session is checked once it has a finished second and
+// computes nothing; the game runs the next one in the same sim, from second 0. What does not fit may be a session the game
+// is still setting up or taking down: nothing goes in until it fits, and live goes off only when the session has run on and
+// still does not: it finished a few more seconds, however far each took its clock, or stood there for a few more looks if it
+// shows the host's and so never runs on by itself, and some time went by as well.
+bool Live::check_session(uintptr_t sim)
+{
+    if (!p_ || !sim || !writes_ok_ || puppet_.barred())
+        return false;
+    unsigned second = recording::published(*p_, sim);
+    if (sim != checked_sim_ || second < checked_second_ || !second || puppet_.drops() != checked_drops_)
+        checked_ok_ = doubt_ = false;
+    checked_drops_ = puppet_.drops();
+    checked_sim_ = sim;
+    checked_second_ = second;
+    // Nor does anything go into one with a finished second that has not passed yet.
+    puppet_.hold(second && !checked_ok_);
+    if (checked_ok_ || !second || !recording::idle(*p_, sim))
+        return checked_ok_;
+    std::string why = recording::session_problem(*p_, sim, rate_at_);
+    if (why.empty()) {
+        puppet_.hold(false);
+        return checked_ok_ = true;
+    }
+    why += " of the running session is not laid out as expected";
+    if (uint8_t state = 0; !p_->get(sim + sim::SESSION_TYPE, &state) || state == recording::STATE_OVER) {
+        doubt_ = false;
+        return false;
+    }
+    if (!std::exchange(doubt_, true)) {
+        doubt_second_ = second;
+        doubt_since_ms_ = doubt_look_ms_ = now_ms();
+        doubt_looks_ = 0;
+        if (log_)
+            log_("race.puppet: nothing is written yet, " + why);
+        return false;
+    }
+    const int64_t now = now_ms();
+    if (puppet_.attached() ? now - doubt_look_ms_ >= doubt_ms_ / DOUBT_LOOKS / 2 : second != doubt_second_) {
+        doubt_second_ = second;
+        doubt_look_ms_ = now;
+        doubt_looks_++;
+    }
+    if (doubt_looks_ < DOUBT_LOOKS || now - doubt_since_ms_ < doubt_ms_)
+        return false;
+    writes_ok_ = false;
+    puppet_.bar("live is off until the game starts again: " + why);
+    table_mut_->set_unavailable("race.puppet.writes", why);
+    if (log_)
+        log_("race.puppet.writes: off, " + why);
+    return false;
+}
+
 void Live::on_race_tick(uintptr_t sim)
 {
     last_tick_ms_ = now_ms();
     if (p_)
         puppet_.ticked(*p_, sim);
-    if (p_ && writes_ok_ && sim != checked_sim_ && recording::published(*p_, sim)) {
-        checked_sim_ = sim;
-        if (std::string why = recording::layout_problem(*p_, sim); !why.empty()) {
-            writes_ok_ = false;
-            why = why + " of the running session is not laid out as expected";
-            table_mut_->set_unavailable("race.puppet.writes", why);
-            if (log_)
-                log_("race.puppet.writes: off, " + why);
-        }
-    }
+    check_session(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -431,6 +483,7 @@ bool Live::on_sim_step(uintptr_t sim)
     if (writes_ok_ && controlled_ && !puppeted())
         recorder_.see(*p_, sim);
     keep_drivers(sim);
+    check_session(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     if (std::string why = puppet_.problem(); !why.empty() && log_)
         log_("race.puppet: " + why);
@@ -2392,6 +2445,11 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             done(Status::refused("the puppet ended before the apply ran"), {});
             return;
         }
+        // The session may have failed its check since the call.
+        if (!writes_ok_) {
+            done(table_->status("race.puppet.writes"), {});
+            return;
+        }
         std::string why;
         auto t = puppet_.take(*p_, sim(), frame, &why);
         if (!t) {
@@ -2400,7 +2458,8 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
         }
         if (t->seconds) {
             second_at_ms_ = now_ms();
-            echo_.show(*p_, sim(), frame);
+            if (check_session(sim()))
+                echo_.show(*p_, sim(), frame);
         }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);
@@ -2435,6 +2494,10 @@ Status Live::puppet_finish(std::string_view json, Done done)
         cars[static_cast<size_t>(car)] = {static_cast<unsigned>(place), static_cast<float>(c["best_lap"].as_double())};
     }
     return game_queue().post([this, stage = args["stage"].as_int(), cars = std::move(cars), done = std::move(done)] {
+        if (!writes_ok_) {
+            done(table_->status("race.puppet.writes"), {});
+            return;
+        }
         GameState g = read_state(*p_, state_rows_, false);
         Status s = puppet_.finish(*p_, sim(), g.weekend, g.weekend_stage, stage, cars, now_ms());
         // The game may save as soon as the session ends.

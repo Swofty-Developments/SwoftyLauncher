@@ -4183,6 +4183,33 @@
    "expect": "F3 0F 10 83"
   },
   {
+   "id": "race.puppet.rate",
+   "section": ".udata",
+   "pattern": "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7",
+   "match": "0x142272541",
+   "anchor": "0x4",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142272545",
+   "kind": "mid",
+   "names": [
+    "site_RaceSim_SetRate_offset"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-22",
+     "by": "f1m-epic",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.writes",
+   "match_count": 1,
+   "expect": "F8 29 A1 00"
+  },
+  {
    "id": "race.puppet.tyre_rows",
    "section": ".udata",
    "pattern": "48 6B C8 34 48 8B 93 40 09 00 00 0F B6 84 11 9C 2F 97 00",
