@@ -9,6 +9,7 @@ fonts, colours and Preact. Everything of the game stays outside this repo and co
   lane=<name>          the module mp/<name>.js to mount; none shows only the picture
   room=<name>          a file of test/rooms, without .json
   rooms=<url>          another folder of rooms, ending in /
+  stage=<name>         the game's real screen to draw the lane in, if the server can start it; lane "stock" shows only that
   game=<url>           the folder of the game's unpacked UI (js/, css/, fonts/), ending in /
   picture=<url>        a picture of the game behind it
   mods=<name>=<url>,.. modules that live in another folder: the address of the .js, its .css next to it
@@ -141,7 +142,7 @@ body { background-size: cover; background-position: center; }
         Date.now = function () { return startS * 1000 + real() - from; };
     }
 
-    function makeStd(room, preact, slots, guard) {
+    function makeStd(room, preact, slots, guard, data) {
         var hears = {};
         var guarded = guard.guardedPreact(preact, "preview");
         var log = {};
@@ -174,7 +175,7 @@ body { background-size: cover; background-position: center; }
                     return { remove: function () { hears[name] = hears[name].filter(function (f) { return f !== fn; }); } };
                 }
             },
-            screen: { current: room.screen, view: room.view, covered: false, is: function (id) { return id === room.screen; } },
+            screen: { current: room.screen, view: room.view, weekend: room.weekend || null, covered: false, is: function (id) { return id === room.screen; } },
             menu: { open: function () { }, close: function () { }, isOpen: false },
             ui: {
                 mount: function (area, type, props, o) {
@@ -198,8 +199,12 @@ body { background-size: cover; background-position: center; }
                 peek: function (id) { return window.requirejs.defined(id) ? window.requirejs(id) : null; },
                 hide: function () { return { remove: function () { } }; },
                 cssText: function (t) { var s = document.createElement("style"); s.textContent = t; document.head.appendChild(s); return { remove: function () { s.remove(); } }; },
-                data: { get: function () { return Promise.resolve(null); }, getMany: function () { return Promise.resolve([]); }, children: function () { return Promise.resolve([]); },
-                    watch: function () { return { remove: function () { } }; }, watchChildren: function () { return { remove: function () { } }; } }
+                data: { get: data.get, getMany: data.getMany, children: data.children, watch: data.watch, watchChildren: data.watchChildren }
+            },
+            gate: {
+                hold: function () { return Promise.resolve(); }, release: function () { return Promise.resolve(); }, drop: function () { return Promise.resolve(); },
+                start: function () { return Promise.resolve(); }, needs: function () { return null; },
+                onStartPressed: function (fn) { return std.events.on("start_pressed", fn); }, onPreSession: function (fn) { return std.events.on("pre_session", fn); }
             },
             say: function (name, data) { (hears[name] || []).slice().forEach(function (fn) { fn(data); }); }
         };
@@ -217,7 +222,7 @@ body { background-size: cover; background-position: center; }
         }
         var known = Index.MODULES.filter(function (m) { return m.id === lane; })[0];
         var product = Index.create({
-            std: std, store: store, act: store.act, log: function (line) { problem("module", line); },
+            std: std, store: store, act: Object.assign({ openCareer: function () { return Promise.resolve({ ok: true }); } }, store.act), log: function (line) { problem("module", line); },
             modules: [Object.assign({ id: lane }, known, { on: true, when: "always" })],
             load: function (path, done, failed) { need([path.replace(/^\.\//, "")]).then(function (m) { done(m[0]); }, failed); }
         });
@@ -236,7 +241,8 @@ body { background-size: cover; background-position: center; }
             return;
         if (!game)
             throw new Error("give the folder of the game's UI with game=");
-        var room = JSON.parse(text(new URL((q.get("room") || "alone") + ".json", new URL(q.get("rooms") || "../rooms/", here)).href));
+        var stock = lane === "stock";
+        var room = stock ? { now: 1800000000 } : JSON.parse(text(new URL((q.get("room") || "alone") + ".json", new URL(q.get("rooms") || "../rooms/", here)).href));
         clock(room.now);
         await script(here + "client.js");
         var base = document.createElement("base");
@@ -251,15 +257,26 @@ body { background-size: cover; background-position: center; }
         Object.keys(mods).forEach(function (n) { paths["mp/" + n] = mods[n].replace(/\.js$/, ""); });
         window.requirejs.config({ baseUrl: game + "js", paths: paths, waitSeconds: 0 });
         window.requirejs.onError = function (e) { console.warn("PREVIEW script: " + e.message.split("\n")[0]); };
-        await wake().catch(function (e) { problem("the game's scripts", e); });
-        var got = await need(["common/lib/preact", "swofty-core/lib/slots", "swofty-core/lib/guard", "mp/store", "mp-root/racecontrol", "mp/" + lane, "swofty-core/lib/log"]);
+        // The game's real screen behind the lane, when the server has a starter for it.
+        if (window.previewStage && q.get("stage"))
+            await window.previewStage(q.get("stage")).catch(function (e) { problem("the game's screen", e); });
+        else
+            await wake().catch(function (e) { problem("the game's scripts", e); });
+        if (stock) {
+            console.log("PREVIEW mounted the game's own " + q.get("stage"));
+            return;
+        }
+        var got = await need(["common/lib/preact", "swofty-core/lib/slots", "swofty-core/lib/guard", "mp/store", "mp-root/racecontrol", "mp/" + lane, "swofty-core/lib/log", "swofty-core/lib/data", "common/core/DataStore", "common/util/DataStoreHelper"]);
+        got[7].attach(got[8], got[9]);
         got[6].onLine(function (line) { if (line.level === "error") problem(line.tag, line.message); });
         var preact = got[0], slots = got[1], Store = got[3], RC = got[4], module = got[5];
         slots.attach(preact);
         slots.setView(room.view);
         slots.setScreen(room.screen);
         slots.setReady();
-        var std = makeStd(room, preact, slots, got[2]);
+        if (window.previewLauncher)
+            await window.previewLauncher(core).catch(function (e) { problem("the launcher's parts of the menu", e); });
+        var std = makeStd(room, preact, slots, got[2], got[7]);
         var opened = RoomPreview.open(text(addon + "main.js"), room, std);
         var client = opened.client;
         client.rc = RC.mount(std, { host: false,
@@ -277,7 +294,14 @@ body { background-size: cover; background-position: center; }
         var unmount = await bring(std, store, module);
         await Promise.all(sheets);
         window.preview = { std: std, store: store, client: client, sent: opened.sent, module: module, unmount: unmount };
-        std.say("screen", { id: room.screen, view: room.view });
+        std.say("screen", { id: room.screen, view: room.view, weekend: room.weekend || null });
+        if (room.show === "page")
+            (await need(["project/utils/TeamManagementNavigation"]))[0].set(9001);
+        if (room.play) {
+            await new Promise(function (ok) { setTimeout(ok, 700); });
+            var all = function (q) { return Array.prototype.slice.call(document.querySelectorAll(q)); };
+            await new Function("p", "room", "$", "$$", "return (async function () {" + room.play + "\n})();")(window.preview, room, function (q) { return document.querySelector(q); }, all);
+        }
         console.log("PREVIEW mounted " + lane + " with " + (q.get("room") || "alone"));
     }
 
