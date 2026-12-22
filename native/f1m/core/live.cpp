@@ -5,6 +5,7 @@
 #include <climits>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 #include <swofty/json.hpp>
 
@@ -350,6 +351,7 @@ void Live::on_engine_tick(float delta)
         poll_state();
     if (prune_pending_)
         prune_ai_list();
+    poll_settled();
     poll_slot();
     if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
         looks_->tick(now_ms());
@@ -1754,7 +1756,7 @@ Status Live::start_slot(bool load, std::string_view name, Done done)
         return Status::unavailable("hooks");
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
-    Status s = game_queue().post([this, load, name = std::string(name), slot, done = std::move(done)]() mutable {
+    std::function<void()> run = [this, load, name = std::string(name), slot, done = std::move(done)]() mutable {
         GameState g = read_state(*p_, state_rows_, false);
         SlotSites sites{row("ue.fmemory_malloc"), row("ue.fmemory_free"), row("career.slots.save"),
                         row("career.slots.load_params"), row("career.slots.start_game")};
@@ -1778,6 +1780,12 @@ Status Live::start_slot(bool load, std::string_view name, Done done)
             log_(std::string(load ? "career.live: loading slot " : "career.live: saving slot ") + slot);
         std::lock_guard<std::mutex> lock(m_);
         slot_job_ = SlotJob{load, std::move(name), std::move(slot), std::move(done), now_ms(), g.world, g.save_handler};
+    };
+    Status s = game_queue().post([this, load, run = std::move(run)]() mutable {
+        if (load)
+            when_settled(read_state(*p_, state_rows_, false), std::move(run));
+        else
+            run();
     });
     if (!s.ok())
         career_busy_ = false;
@@ -1855,7 +1863,7 @@ Status Live::career_import(std::string bytes, int mode, Done done)
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
     const bool reload = mode == SWOFTY_F1M_IMPORT_RELOAD;
-    Status s = game_queue().post([this, reload, bytes = std::move(bytes), done = std::move(done)]() mutable {
+    std::function<void()> run = [this, reload, bytes = std::move(bytes), done = std::move(done)]() mutable {
         CareerSites sites{row("career.export"),         row("career.import_step1"), row("career.import_step2"),
                           row("career.import_restore"), row("career.import_step3"), row("ue.fmemory_malloc"),
                           row("ue.fmemory_free")};
@@ -1868,10 +1876,78 @@ Status Live::career_import(std::string bytes, int mode, Done done)
             return;
         }
         reload_imported(std::move(done));
+    };
+    Status s = game_queue().post([this, reload, run = std::move(run)]() mutable {
+        if (reload)
+            when_settled(read_state(*p_, state_rows_, false), std::move(run));
+        else
+            run();
     });
     if (!s.ok())
         career_busy_ = false;
     return s;
+}
+
+void Live::see_world(const GameState &g)
+{
+    world_look_ms_ = now_ms();
+    if (g.world != world_) {
+        world_ = g.world;
+        world_at_ms_ = world_look_ms_;
+        hub_world_ = 0;
+    }
+    if (const uint32_t said = page_says_; said != page_heard_) {
+        page_heard_ = said;
+        page_at_ms_ = world_look_ms_;
+    }
+    if (page_hub_)
+        hub_world_ = g.world;
+}
+
+void Live::page_screen(std::string_view id)
+{
+    page_hub_ = id == "hub";
+    page_says_++;
+}
+
+bool Live::settled(const GameState &g) const
+{
+    if (!page_heard_ || (g.screen != Screen::career && g.screen != Screen::race_weekend))
+        return true;
+    if (now_ms() - std::max(world_at_ms_, page_at_ms_) < quiet_ms_)
+        return false;
+    return g.screen == Screen::race_weekend || page_hub_ || hub_world_ == g.world;
+}
+
+void Live::when_settled(const GameState &g, std::function<void()> load)
+{
+    see_world(g);
+    if (settled(g)) {
+        load();
+        return;
+    }
+    if (log_)
+        log_("career.live: a load waits until the game's screen has settled");
+    waiting_load_ = std::move(load);
+    waiting_since_ms_ = now_ms();
+}
+
+void Live::poll_settled()
+{
+    if (!p_ || !state_on_ || (page_says_ == page_heard_ && now_ms() - world_look_ms_ < SLOT_POLL_MS))
+        return;
+    GameState g = read_state(*p_, state_rows_, false);
+    see_world(g);
+    if (!waiting_load_)
+        return;
+    const int64_t waited = now_ms() - waiting_since_ms_;
+    const bool quiet = settled(g);
+    if (!quiet && waited < settle_limit_ms_)
+        return;
+    if (log_)
+        log_("career.live: the load goes on after " + std::to_string(waited) + " ms: the game's screen " +
+             (quiet ? "has settled" : "did not settle"));
+    std::exchange(waiting_load_, nullptr)();
 }
 
 void Live::reload_imported(Done done)

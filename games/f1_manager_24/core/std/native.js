@@ -437,5 +437,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     exports.available = available;
     exports.hookOrders = hookOrders;
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);
+    // The core's own word to the native side, which a view without a connection keeps to itself.
+    exports.tell = (method, args) => { if (available()) enqueue(CORE_ADDON, "", method, args); };
     exports.state = () => ({ state, reason: why, port: port || null, inFlight: pending.size, waiting: waiting.length, ordersHooked: !!ordersWatch && trigger.hooked() });
 });

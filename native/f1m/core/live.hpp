@@ -153,6 +153,10 @@ public:
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
     Status career_import(std::string bytes, int mode, Done done);
+    // The page shows `id`, a screen's name ("hub" is the career's). From any thread.
+    void page_screen(std::string_view id);
+    // For the tests: how long the screen has to stand still before a load, and how long a load waits for that at most.
+    void set_settle(int64_t quiet_ms, int64_t limit_ms) { quiet_ms_ = quiet_ms, settle_limit_ms_ = limit_ms; }
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
     Status load_slot(std::string_view name, Done done);
@@ -310,6 +314,23 @@ private:
     };
     std::optional<SlotJob> slot_job_;
     int64_t last_slot_poll_ms_ = 0;
+    // A load over a career or a weekend waits until the game's screen has settled: one that comes while the game still
+    // makes a screen leaves it broken. Game thread, as all of these but page_says_ and page_hub_.
+    std::function<void()> waiting_load_;
+    int64_t waiting_since_ms_ = 0;
+    static constexpr int64_t QUIET_MS = 5000, SETTLE_LIMIT_MS = 30000;
+    int64_t quiet_ms_ = QUIET_MS, settle_limit_ms_ = SETTLE_LIMIT_MS;
+    // How often the page named its screen, and whether the last one was the hub. A page that names none is not waited for.
+    std::atomic<uint32_t> page_says_{0};
+    std::atomic<bool> page_hub_{false};
+    uint32_t page_heard_ = 0;
+    // The world that runs, and the one whose hub was seen.
+    uintptr_t world_ = 0, hub_world_ = 0;
+    int64_t world_at_ms_ = 0, page_at_ms_ = 0, world_look_ms_ = 0;
+    void see_world(const GameState &g);
+    bool settled(const GameState &g) const;
+    void when_settled(const GameState &g, std::function<void()> load);
+    void poll_settled();
     Status start_slot(bool load, std::string_view name, Done done);
     void reload_imported(Done done);
     void poll_slot();

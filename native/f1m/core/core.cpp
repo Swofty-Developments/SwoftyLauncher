@@ -488,6 +488,15 @@ void Core::core_method(const Call &call, Reply reply)
         reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
         return;
     }
+    if (m == "screen") {
+        if (!args["id"].is_string()) {
+            reply(Status::refused("screen takes {\"id\": \"<the screen the page shows>\"}"), {});
+            return;
+        }
+        live().page_screen(args["id"].as_string());
+        reply(Status::good(), {});
+        return;
+    }
     if (m == "serve") {
         std::string name(args["name"].as_string());
         Status s = Status::good();
