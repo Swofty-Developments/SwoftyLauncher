@@ -33,7 +33,7 @@ The launcher then starts the game. Always start the game from the launcher while
 
 ## Open a room again
 
-A room closes when the host's launcher has been closed for more than 30 seconds, for example after an update. The career stays.
+A room closes when the host's launcher has been closed for more than five minutes, for example after an update. The career stays.
 
 1. The host opens the **Multiplayer** page, where the room is shown as closed, and presses **Open again**.
 2. The room gets a new invite code. Send it to the other players.
