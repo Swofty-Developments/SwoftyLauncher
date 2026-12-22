@@ -274,7 +274,7 @@ test("no sheet of the addon animates forever", () => {
 
 test("every module of the table has its files, and every file in mp/ is known", () => {
     const files = fs.readdirSync(path.join(root, "mp"));
-    const shared = ["frame", "kit", "motion", "store"];
+    const shared = ["frame", "kit", "motion", "native", "store"];
     for (const m of Frame.MODULES) {
         assert.ok(files.includes(m.id + ".js"), m.id);
         if (m.css !== false) assert.ok(files.includes(m.id + ".css"), m.id + ".css");

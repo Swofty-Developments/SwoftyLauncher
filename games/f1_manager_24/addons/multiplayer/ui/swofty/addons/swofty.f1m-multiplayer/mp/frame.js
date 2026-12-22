@@ -4,7 +4,9 @@ define([], function () {
     var ROOM = "room";
     var ALWAYS = "always";
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
-    var MODULES = [];
+    var MODULES = [
+        { id: "teams" },
+    ];
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
     function define_(target, name, value) {
