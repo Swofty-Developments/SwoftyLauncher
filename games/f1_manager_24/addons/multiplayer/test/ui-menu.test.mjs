@@ -257,10 +257,6 @@ test("nine players stand in one list, also when the launcher has no parts of its
     assert.equal(out.children[0].children[1].children[1].children[0].nodeName, "players");
 });
 
-test("a row says who is you and who hosts", () => {
-    assert.deepEqual([{ me: true, host: true }, { me: true }, { host: true }, {}].map((p) => model.tail(p)), ["(you) \u00b7 Host", "(you)", "\u00b7 Host", ""]);
-});
-
 test("without any save the room gets the layout the game uses with one", async () => {
     const r = rig(state(), {}, null);
     r.off();

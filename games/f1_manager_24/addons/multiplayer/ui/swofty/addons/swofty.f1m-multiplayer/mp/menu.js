@@ -210,10 +210,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         });
     }
 
-    function tail(p) {
-        return [p.me ? "(you)" : "", p.host ? "\u00b7 Host" : ""].filter(Boolean).join(" ");
-    }
-
     function readSave(data, slot, m) {
         var out = { found: null, label: "", day: null, key: null };
         var at = function (key, prop) { return data.get(SAVES.concat(String(key)), prop); };
@@ -312,8 +308,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         function row(p) {
             return h("div", { key: p.id, className: "f1m-menu-row", ref: rowRef(p.id) },
                 h(Kit.TeamMark, { team: p.team, size: "s" }),
-                h("div", { className: "f1m-menu-name" }, h(Kit.PlayerName, { name: p.name, away: p.away, size: "s" }),
-                    h("div", { className: "f1m-menu-tail" }, tail(p))),
+                h("div", { className: "f1m-menu-name" }, h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" })),
                 p.text ? h(Kit.State, { tone: p.tone, text: p.text }) : h(Kit.Text, { size: "s", dim: true }, p.teamName));
         }
 
@@ -420,7 +415,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     return {
         id: "menu",
-        model: { slotOf: slotOf, isoDay: isoDay, people: people, waits: waits, step: step, foot: foot, heading: heading, tail: tail, place: place, readSave: readSave },
+        model: { slotOf: slotOf, isoDay: isoDay, people: people, waits: waits, step: step, foot: foot, heading: heading, place: place, readSave: readSave },
         mount: mount
     };
 });
