@@ -1,0 +1,429 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dir = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
+const source = fs.readFileSync(path.join(dir, "waiting.js"), "utf8");
+const css = fs.readFileSync(path.join(dir, "waiting.css"), "utf8");
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+function world() {
+    const w = { time: 0, timers: [], moved: [], listeners: [], factory: null };
+    w.globals = {
+        define: (_deps, f) => { w.factory = f; },
+        Promise,
+        Date: { now: () => w.time },
+        setTimeout: (fn, ms) => { const t = { fn, at: w.time + ms }; w.timers.push(t); return t; },
+        clearTimeout: (t) => { w.timers = w.timers.filter((x) => x !== t); },
+        window: {
+            addEventListener: (name, fn) => w.listeners.push([name, fn]),
+            removeEventListener: (name, fn) => { w.listeners = w.listeners.filter((l) => l[0] !== name || l[1] !== fn); },
+        },
+    };
+    w.pass = (ms) => {
+        const end = w.time + ms;
+        for (;;) {
+            const next = w.timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
+            if (!next)
+                break;
+            w.time = next.at;
+            w.timers = w.timers.filter((t) => t !== next);
+            next.fn();
+        }
+        w.time = end;
+    };
+    const part = (name) => Object.assign(() => null, { part: name });
+    w.kit = {
+        h: (type, props, ...kids) => ({ type, props: props || {}, kids: kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false) }),
+        cls: (...a) => a.filter(Boolean).join(" "),
+        use: () => { w.kitUsers = (w.kitUsers || 0) + 1; return () => { w.kitUsers -= 1; }; },
+    };
+    for (const name of ["Title", "Text", "Row", "PlayerName", "Rule", "Button"])
+        w.kit[name] = part(name);
+    w.motion = { enter: (el, kind) => w.moved.push(kind), stop: () => {}, reduced: () => !!w.reduced };
+    vm.runInNewContext(source, w.globals);
+    w.lane = w.factory(w.kit, w.motion);
+    return w;
+}
+
+const { model } = world().lane;
+
+const JO = { id: "h", name: "Jo", team: 1, host: true, connected: true };
+const ARI = { id: "a", name: "Ari", team: 2, connected: true };
+const BO = { id: "b", name: "Bo", team: 3, connected: true };
+const RACE = { session: null, gate: null };
+
+function state(me, live, extra) {
+    return Object.assign({ room: { code: "ABC" }, link: { state: "live" }, live: Object.assign({ me, members: [JO, ARI, BO], race: RACE }, live) }, extra);
+}
+
+function gate(waiting, extra) {
+    return { race: { session: null, gate: Object.assign({ session: { session_type: 1 }, waiting_for: waiting, parts: [], ready: true, can_start_without: [] }, extra) } };
+}
+
+const AT = { view: "RaceWeekend", screen: "PreSession", stage: 1, order: null, kept: false, silent: false, dismissed: [] };
+const see = (s, ctx) => plain(model.view(s, Object.assign({}, AT, ctx)));
+const words = (v) => [v.title, v.reason, v.next, v.help].join(" ");
+const row = (v, id) => v.players.find((p) => p.id === id).text;
+
+test("nothing is shown without a room, on the race screen, or when the host is alone", () => {
+    assert.equal(see(null), null);
+    assert.equal(see({ room: null, live: null }), null);
+    assert.equal(see(state("h", {}), { screen: "Race" }), null);
+    assert.equal(see(state("h", {}), { view: "Frontend" }), null);
+    assert.equal(see(state("h", { members: [JO, { ...ARI, connected: false }] })), null);
+    assert.equal(model.button(state("h", { members: [JO] }), AT), null);
+});
+
+test("before the start: the host is told they start it, the guest that the host has not started", () => {
+    const host = see(state("h", {}));
+    assert.equal(host.title, "You start Practice 1");
+    assert.match(host.reason, /waits until Ari and Bo are ready/);
+    assert.match(host.next, /press the start button/);
+    const guest = see(state("a", {}));
+    assert.equal(guest.title, "Set up for Practice 1");
+    assert.equal(guest.reason, "Jo hasn't started it yet.");
+    assert.match(see(state("a", {}), { screen: "SessionOverview" }).next, /open your set-up/);
+});
+
+test("a guest who pressed start waits for the host and is told so, with help for a long wait", () => {
+    const v = see(state("a", {}), { kept: true });
+    assert.equal(v.title, "Waiting for Jo");
+    assert.match(v.reason, /You're ready\. Jo hasn't started Practice 1/);
+    assert.match(v.next, /starts by itself/);
+    assert.match(v.help, /only they can start/);
+    assert.equal(row(v, "a"), "Ready");
+    assert.deepEqual(plain(model.button(state("a", {}), { ...AT, kept: true })), { label: "Ready", subLabel: "Waiting for Jo" });
+});
+
+test("a player whose readiness the room doesn't say has no state, and the room's answer is used when it comes", () => {
+    assert.equal(row(see(state("h", {})), "a"), "");
+    const told = state("h", { race: { session: null, gate: null, setup: { a: "ready", b: "working" } } });
+    assert.equal(row(see(told), "a"), "Ready");
+    assert.equal(row(see(told), "b"), "Setting up");
+});
+
+test("the host waits at the start: who, why, the countdown and going on without them", () => {
+    const v = see(state("h", gate(["a"], { can_start_without: ["a"] })));
+    assert.equal(v.title, "Waiting for Ari");
+    assert.equal(v.reason, "Ari is still setting up.");
+    assert.equal(v.countdown, "Ari");
+    assert.deepEqual(v.actions, [{ id: "without", ids: ["a"], label: "Start without Ari" }]);
+    assert.equal(row(v, "a"), "Setting up");
+    assert.equal(row(v, "b"), "Ready");
+    assert.equal(v.fill, 2 / 3);
+    assert.equal(v.players[0].id, "a", "who is waited for comes first");
+});
+
+test("missing parts are named, hold the start, and give no countdown", () => {
+    const parts = [{ member: "a", car: 7, player_car: 2, part: "front_wing", why: "missing" }];
+    const host = see(state("h", gate(["a"], { parts })));
+    assert.match(host.reason, /Ari's set-up still needs: front wing on car 2\./);
+    assert.equal(host.countdown, null);
+    assert.deepEqual(host.actions, []);
+    assert.match(host.next, /3 minutes after/);
+    const own = see(state("a", gate(["a"], { parts, ready: false })), { kept: true });
+    assert.match(own.next, /Your set-up still needs: front wing/);
+});
+
+test("the late guest is told it's their turn; a ready one can take it back and be ready again", () => {
+    const late = see(state("a", gate(["a", "b"], { ready: false })));
+    assert.equal(late.title, "Your turn");
+    assert.match(late.reason, /Jo is ready to start Practice 1\. Bo is still setting up/);
+    assert.deepEqual(late.actions, []);
+    assert.equal(see(state("a", gate(["b"]))).actions[0].id, "unready");
+    const back = see(state("a", gate(["a"], { ready: false })), { kept: true });
+    assert.equal(back.actions[0].id, "ready", "the game already holds the press, so only the room can hear it again");
+    const inside = see(state("a", gate(["a"], { ready: false })), { screen: "CarSetup" });
+    assert.equal(inside.slim, true);
+    assert.equal(inside.title, "Jo waits for you");
+    assert.equal(see(state("a", gate(["b"])), { screen: "CarSetup" }), null);
+});
+
+test("a guest who comes in the middle of a session can go in; one behind is told how to catch up", () => {
+    const running = state("a", { race: { session: { session_type: 1 }, gate: null } });
+    assert.equal(see(running).title, "Practice 1 is running");
+    assert.match(see(running).next, /join it now/);
+    assert.equal(see(running, { kept: true }).title, "You're going into Practice 1");
+    const later = state("a", { race: { session: { session_type: 5 }, gate: null } });
+    const v = see(later);
+    assert.equal(v.title, "Jo is in Qualifying 1");
+    assert.match(v.reason, /past Practice 1, Practice 2, Practice 3/);
+    assert.match(v.next, /Simulate them in your game/);
+    assert.equal(see(running, { stage: 2 }).title, "Set up for Practice 2", "the host's last session says nothing about the next one");
+    assert.equal(see(state("a", { race: { session: { session_type: 1 }, gate: null, in_session: false } })).title, "Set up for Practice 1");
+});
+
+test("sprint stages are compared by the weekend's order, not by number", () => {
+    const order = [0, 1, 17, 14, 15, 16, 13, 12, 5, 6, 7, 8, 9, 10];
+    assert.ok(model.compare(order, 12, 5) < 0);
+    assert.deepEqual(plain(model.between(order, 14, 5)), [14, 15, 16, 12]);
+    assert.equal(model.compare(order, 4, 5), null);
+});
+
+test("a skipped session keeps the room's own words and adds no second instruction", () => {
+    const v = see(state("a", { not_live: "the host is through with practice 1. Simulate it in your game to go on" }));
+    assert.equal(v.title, "Jo is further on");
+    assert.match(v.reason, /^The host is through with practice 1/);
+    assert.equal(v.next, "");
+    assert.match(see(state("h", {}), { screen: "SessionOptions" }).next, /skipped for everyone/);
+    assert.match(see(state("a", {}), { screen: "SessionOptions" }).next, /If you simulate it, you miss it/);
+});
+
+test("a game that can't show live sessions is named in the hub, before anyone waits, and the notice can be closed", () => {
+    const old = { ...ARI, live: { missing: [], capabilities: { game: "ok", "race.read": "ok", "race.control": "ok" } } };
+    const s = state("h", { race: null, members: [JO, old, BO] });
+    const hub = { view: "TeamManagement", screen: null, stage: null };
+    const v = see(s, hub);
+    assert.equal(v.title, "The race weekend won't be live");
+    assert.match(words(v), /The game of Ari can't show live sessions.*Your game runs the weekend.*Steam version 1\.11\.0/);
+    assert.equal(v.helpNow, true);
+    assert.equal(see(s, { ...hub, dismissed: [v.dismiss] }), null);
+    assert.match(see(state("a", { race: null, members: [JO, old, BO] }), hub).reason, /^Your game can't/);
+    assert.equal(see(state("h", { race: null }), hub), null, "unknown is not a problem");
+    const ok = { missing: [], capabilities: { "race.read": "ok", "race.control": "ok", "race.puppet": "ok" } };
+    assert.equal(model.cannotRace({ live: ok }), false);
+    assert.equal(model.cannotRace({ live: { missing: ["race.puppet"] } }), true);
+    assert.equal(model.button(state("h", { members: [JO, old] }), AT), null);
+});
+
+test("a guest whose game can't show the weekend is told where the results come from", () => {
+    const v = see(state("a", { not_live: "your version of F1 Manager 2024 can't show live sessions yet" }), { view: "TeamManagement", screen: null });
+    assert.equal(v.title, "This weekend isn't live for you");
+    assert.match(v.next, /results open by themselves/);
+});
+
+test("a silent launcher, a lost link, a closed room, a host who left and a paused room each name the next step", () => {
+    assert.match(words(see(state("a", {}), { silent: true })), /launcher doesn't answer.*Open SwoftyLauncher/);
+    assert.match(words(see(state("a", {}, { link: { state: "down", why: "no answer" } }))), /No answer\..*don't need to do anything/);
+    assert.match(words(see(state("a", {}, { link: { state: "closed", why: "the host closed it" } }))), /join it again in the launcher/);
+    assert.match(words(see(state("a", { host_left: true }))), /Jo left.*goes on when they are back/);
+    const p = { paused: { member: "a", name: "Ari", capability: "race.control" } };
+    assert.deepEqual(see(state("h", p)).actions, [{ id: "without", ids: ["a"], label: "Go on without Ari" }]);
+    assert.match(see(state("a", p)).next, /press Play/);
+});
+
+test("every wait says why, says what to do, and says what helps when it takes long", () => {
+    const waits = [
+        see(state("a", {}), { kept: true }), see(state("h", gate(["a"]))), see(state("a", gate(["b"]))), see(state("a", { host_left: true })),
+        see(state("a", { not_live: "the host's game hasn't started" })), see(state("a", {}), { silent: true }), see(state("a", gate(["a"], { ready: false }))),
+    ];
+    for (const v of waits) {
+        assert.ok(v.reason, v.kind + " has a reason");
+        assert.ok(v.next, v.kind + " has a next step");
+        assert.ok(v.help, v.kind + " has help");
+        assert.doesNotMatch(words(v), /undefined|null|versus|\.\./);
+    }
+});
+
+test("the lights go on once: when the last player is ready or the held session begins, never for a dropped start", () => {
+    const mark = (live) => model.startMark(state("a", live));
+    const waits = mark(gate(["a"]));
+    const clear = mark(gate([]));
+    const runs = mark({ race: { session: { session_type: 1 }, gate: null } });
+    assert.equal(model.lightsFor(waits, clear), 1);
+    assert.equal(model.lightsFor(waits, runs), 1);
+    assert.equal(model.lightsFor(clear, runs), null);
+    assert.equal(model.lightsFor(waits, mark({})), null);
+    assert.equal(model.lightsFor(null, clear), null, "not for a page that opens in the middle");
+});
+
+test("the start button gets our words only while there are some, and is the game's own again afterwards", () => {
+    class Button { render(props) { return [props.label, props.subLabel]; } forceUpdate() { this.drawn = (this.drawn || 0) + 1; } }
+    const own = Button.prototype.render;
+    let texts = { subLabel: "Waiting for Ari" };
+    const patch = model.patchButton({ _ContinueButton: Button }, () => { if (texts === "broken") throw new Error("x"); return texts; });
+    const b = new Button();
+    b.base = {};
+    const props = { label: "Start", subLabel: "Bahrain" };
+    assert.deepEqual(b.render(props), ["Start", "Waiting for Ari"]);
+    assert.equal(props.subLabel, "Bahrain");
+    texts = "broken";
+    assert.deepEqual(b.render(props), ["Start", "Bahrain"]);
+    texts = null;
+    assert.deepEqual(b.render(props), ["Start", "Bahrain"]);
+    patch.redraw();
+    assert.equal(b.drawn, 1);
+    patch.remove();
+    assert.equal(Button.prototype.render, own);
+    assert.equal(model.patchButton({}, () => null), null);
+});
+
+function run(first, opts) {
+    const w = world();
+    const o = Object.assign({ view: "RaceWeekend", screen: "PreSession" }, opts);
+    w.reduced = o.reduced;
+    let now = first;
+    let watcher = null;
+    let onScreen = null;
+    w.mounted = [];
+    w.sent = [];
+    w.handles = 0;
+    w.updates = 0;
+    const handle = () => { w.handles += 1; return { remove() { w.handles -= 1; } }; };
+    class Button { render(props) { return props; } forceUpdate() {} }
+    w.Button = Button;
+    w.stockRender = Button.prototype.render;
+    const std = {
+        preact: { Component: class { constructor(props) { this.props = props; } } },
+        screen: { view: o.view, weekend: o.screen },
+        gate: { kept: false, onStartPressed: (fn) => { w.pressed = fn; return handle(); } },
+        events: { on: (_n, fn) => { onScreen = fn; return handle(); } },
+        game: { data: { get: (_c, p) => (p === "currentStage" ? 1 : null), watch: handle }, require: () => Promise.resolve({ _ContinueButton: Button }) },
+        ui: {
+            mount: (place, type, props, options) => {
+                const m = { place, type, props, options };
+                w.mounted.push(m);
+                return { update: (p) => { w.updates += 1; m.props = Object.assign({}, m.props, p); }, remove: () => { w.mounted = w.mounted.filter((x) => x !== m); } };
+            },
+        },
+    };
+    const store = { get: () => now, watch: (sel, fn) => { watcher = () => fn(sel(now)); return () => { watcher = null; }; }, gateLeft: () => 30 };
+    const act = { ready: (a) => { w.sent.push(["ready", a]); return Promise.resolve(w.answer || { ok: true }); }, advance: (a) => { w.sent.push(["advance", a]); return Promise.resolve({ ok: true }); } };
+    w.std = std;
+    w.set = (s) => { now = s; if (watcher) watcher(); };
+    w.go = (screen) => { std.screen.weekend = screen; onScreen(); };
+    w.stop = w.lane.mount(std, store, act);
+    w.watching = () => !!watcher;
+    w.draw = () => {
+        const m = w.mounted.find((x) => x.props.view);
+        const c = new m.type(m.props);
+        return { tree: c.render(m.props), c };
+    };
+    return w;
+}
+
+function find(tree, test_, out = []) {
+    if (tree && tree.kids) {
+        if (test_(tree))
+            out.push(tree);
+        tree.kids.forEach((k) => find(k, test_, out));
+    }
+    return out;
+}
+
+test("while nothing changes the band has no timer but the one for help, and is not drawn again", async () => {
+    const w = run(state("a", {}));
+    w.std.gate.kept = true;
+    w.pressed();
+    await Promise.resolve();
+    assert.equal(w.mounted.length, 1);
+    assert.equal(w.mounted[0].options.live, false, "the core doesn't redraw it on a clock");
+    assert.equal(w.timers.length, 1);
+    const before = w.updates;
+    for (let i = 0; i < 50; i++)
+        w.set(state("a", {}));
+    assert.equal(w.updates, before);
+    w.pass(59000);
+    assert.equal(w.mounted[0].props.long, false);
+    w.pass(2000);
+    assert.equal(w.mounted[0].props.long, true);
+    assert.equal(w.timers.length, 0, "after the help came nothing runs any more");
+    w.pass(3600000);
+    assert.equal(w.updates, before + 1);
+    const { tree } = w.draw();
+    assert.ok(find(tree, (n) => n.type.part === "Text" && /only they can start/.test(n.kids[0])).length);
+    w.stop();
+});
+
+test("only the start lights have an animation of our own, and it ends", () => {
+    assert.doesNotMatch(css, /infinite|transition|border-radius|display: grid|var\([^)]*,/);
+    const animated = css.split("\n").filter((l) => /animation/.test(l));
+    assert.ok(animated.length && animated.every((l) => l.startsWith(".f1m-lights")));
+});
+
+test("the lights are taken away after 1.5 s, or at once by any key, and never catch the mouse", () => {
+    const w = run(state("a", gate(["a"])));
+    w.set(state("a", gate([])));
+    const lights = () => w.mounted.filter((m) => m.props.stage);
+    assert.equal(lights().length, 1);
+    assert.equal(lights()[0].props.stage, 1);
+    w.pass(1500);
+    assert.equal(lights().length, 0);
+    assert.equal(w.listeners.length, 0);
+    w.set(state("a", gate(["b"])));
+    w.set(state("a", gate([])));
+    w.listeners.find((l) => l[0] === "keydown")[1]();
+    assert.equal(lights().length, 0);
+    assert.match(css, /\.f1m-lights \{[^}]*pointer-events: none/);
+    w.stop();
+});
+
+test("a launcher that misses a single answer is not reported, one that stays silent is", () => {
+    const quiet = state("a", {}, { error: "The launcher isn't answering. Keep it open while you play in a room." });
+    const w = run(state("a", {}));
+    const title = () => w.mounted[0].props.view.title;
+    w.set(quiet);
+    w.pass(3000);
+    w.set(state("a", {}));
+    w.pass(10000);
+    assert.equal(title(), "Set up for Practice 1");
+    w.set(quiet);
+    w.pass(6000);
+    assert.equal(title(), "The launcher doesn't answer");
+    w.set(state("a", {}));
+    assert.equal(title(), "Set up for Practice 1");
+    w.stop();
+});
+
+test("buttons send the room's action, and a refusal is shown", async () => {
+    const w = run(state("h", gate(["a"], { can_start_without: ["a"] })));
+    const press = (n) => find(w.draw().tree, (x) => x.type.part === "Button")[n].props.onSelect();
+    press(0);
+    assert.deepEqual(plain(w.sent), [["advance", { without: ["a"] }]]);
+    await new Promise((r) => setTimeout(r, 0));
+    w.set(state("a", gate(["b"])));
+    w.answer = { ok: false, reason: "the room is not connected" };
+    press(0);
+    assert.deepEqual(plain(w.sent[1]), ["ready", { ready: false }]);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(w.mounted[0].props.error, "The room is not connected.");
+    w.stop();
+});
+
+test("leaving takes everything away: the band, the lights, timers, listeners and the button patch", async () => {
+    const w = run(state("a", gate(["a"])));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.notEqual(w.Button.prototype.render, w.stockRender);
+    w.set(state("a", gate([])));
+    w.stop();
+    assert.equal(w.mounted.length, 0);
+    assert.equal(w.timers.length, 0);
+    assert.equal(w.listeners.length, 0);
+    assert.equal(w.handles, 0);
+    assert.equal(w.kitUsers, 0);
+    assert.equal(w.watching(), false);
+    assert.equal(w.Button.prototype.render, w.stockRender);
+    w.stop();
+    assert.equal(w.kitUsers, 0);
+});
+
+test("the band is gone on the race screen and in a view without a place for it", () => {
+    const w = run(state("a", {}));
+    assert.equal(w.mounted.length, 1);
+    w.go("Practice");
+    assert.equal(w.mounted.length, 0);
+    assert.equal(w.timers.length, 0);
+    w.go("PreSession");
+    assert.equal(w.mounted.length, 1);
+    w.stop();
+    const menu = run(state("a", {}), { view: "Frontend" });
+    assert.equal(menu.handles + menu.mounted.length + (menu.kitUsers || 0), 0);
+    menu.stop();
+});
+
+test("a full room keeps the band short: the waited for are listed, the rest is a number", () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ id: "p" + i, name: "Player " + i, team: i + 1, host: i === 0, connected: true }));
+    const w = run(state("p0", Object.assign({ members: many }, gate(["p8", "p9"]))));
+    const { tree } = w.draw();
+    const rows = find(tree, (n) => n.type.part === "Row");
+    assert.equal(rows.length, 5);
+    assert.deepEqual(rows.slice(0, 2).map((r) => r.props.title.props.name), ["Player 8", "Player 9"]);
+    assert.ok(find(tree, (n) => n.kids[0] === "and 5 more").length);
+    assert.equal(model.names(many.slice(0, 5)), "Player 0, Player 1 and 3 others");
+    w.stop();
+});
