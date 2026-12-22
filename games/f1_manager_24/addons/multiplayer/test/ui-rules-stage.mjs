@@ -353,6 +353,14 @@ export function createStage(options) {
         signals.add(s);
         return s;
     };
+    let subscribed = 0;
+    const lists = [];
+    // The game's own functions answer nothing; the ones that add or remove a listener are counted.
+    const gameFunction = (name) => Object.assign(() => {
+        if (/\.(?:add|watch|subscribe|register)\w*$/i.test(name)) subscribed++;
+        if (/\.(?:remove|unwatch|unsubscribe|unregister)\w*$/i.test(name)) subscribed--;
+        return undefined;
+    }, { add: () => { subscribed++; }, remove: () => { subscribed--; } });
     function gameModule(id) {
         if (modules.has(id))
             return modules.get(id).proxy;
@@ -372,6 +380,12 @@ export function createStage(options) {
                         type.stock = Object.getOwnPropertyDescriptors(type.prototype);
                         first[name] = values[name] = type;
                     }
+                    else if (/^(?:screens|items|entries|tabs|options)$/.test(name)) {
+                        first[name] = values[name] = [];
+                        lists.push([id + "." + name, first[name]]);
+                    }
+                    else if (/^[a-z]/.test(name) && name !== "default")
+                        first[name] = values[name] = gameFunction(id + "." + name);
                     else
                         return undefined;
                 }
@@ -396,6 +410,7 @@ export function createStage(options) {
                 });
             }
         }));
+        lists.forEach(([name, l]) => { if (l.length) out.push(name + " keeps " + l.length); });
         return out;
     };
 
@@ -539,7 +554,7 @@ export function createStage(options) {
                 handles: [...handles].map((x) => x.kind).sort(),
                 watchers: watchers.size,
                 listeners: window.listeners() + document.listeners() + heardOn(document.documentElement),
-                signals: [...signals].reduce((n, s) => n + s.size(), 0),
+                signals: [...signals].reduce((n, s) => n + s.size(), 0), subscribed,
                 body: document.body.childNodes.length, head: document.head.childNodes.length,
                 classes: (document.body.className + " " + document.documentElement.className).trim(),
                 patched: patched(),
