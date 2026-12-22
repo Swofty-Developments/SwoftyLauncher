@@ -217,8 +217,7 @@ fn aliased(t: &[Token<'_>]) -> Option<String> {
     }
     let begin = t.iter().position(|t| t.is("begin"))?;
     t[begin + 1..].split(|t| t.is(";")).find_map(|s| {
-        let verb = s
-            .first()
+        s.first()
             .filter(|v| v.any(&["delete", "update", "insert", "replace"]))?;
         let mut at = 1;
         if s.get(at)?.is("or") {
@@ -228,9 +227,11 @@ fn aliased(t: &[Token<'_>]) -> Option<String> {
             at += 1;
         }
         let table = s.get(at)?;
-        s.get(at + 1)?
-            .is("as")
-            .then(|| format!("\"{} {} AS\"", verb.text.to_ascii_uppercase(), table.text))
+        s.get(at + 1)?.is("as").then(|| {
+            let words = s[..at].iter().map(|w| w.text.to_ascii_uppercase());
+            let words = words.collect::<Vec<_>>().join(" ");
+            format!("\"{words} {} AS\"", table.text)
+        })
     })
 }
 
