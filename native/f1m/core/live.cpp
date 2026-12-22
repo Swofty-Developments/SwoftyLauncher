@@ -1179,6 +1179,11 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             done(Status::refused(*why), {});
             return;
         }
+        if (name == "quali_replace_part" &&
+            !car_setup::part_is(*p_, handlers_, u_car, static_cast<uint8_t>(params.rest[0]), params.rest[1] != 0).value_or(true)) {
+            done(Status::refused("the game did not take the part change for this car"), {});
+            return;
+        }
         done(Status::good(), std::string("{\"via\":\"") + via + "\"}");
     });
 }

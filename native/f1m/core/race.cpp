@@ -354,6 +354,10 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
         auto replace = byte_field(v, "replace", 1, c.name, why);
         if (!part || !replace)
             return std::nullopt;
+        if (*part >= car_setup::PARTS_COUNT) {
+            *why = "quali_replace_part's part is an EPartType, 0.." + std::to_string(car_setup::PARTS_COUNT - 1);
+            return std::nullopt;
+        }
         out.rest = {*part, *replace ? 1u : 0u};
         out.count = 2;
         return out;

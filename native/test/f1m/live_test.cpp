@@ -785,13 +785,13 @@ static void race()
                l.command(2, "pit_request", "[1]", a.done()).code == Code::refused,
            "a pit stop with nothing to do, a tyre set out of range or args that are not an object is refused");
     a = {};
-    l.command(1, "fuel_load", "{\"fuel\": 42.5, \"laps\": 12}", a.done());
+    l.command(3, "fuel_load", "{\"fuel\": 42.5, \"laps\": 12}", a.done());
     l.on_engine_tick();
-    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 1, 0} && p.last_float == 42.5f && p.fourth == 12,
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 3, 0} && p.last_float == 42.5f && p.fourth == 12,
            "fuel_load passes the fuel as a float (xmm2) and the laps (r9), as FuelLoadChange(carID, fuelLoad, laps)");
-    expect(l.command(1, "fuel_load", "{\"laps\": 3}", a.done()).code == Code::refused &&
-               l.command(1, "fuel_load", "{\"fuel\": 250}", a.done()).code == Code::refused &&
-               l.command(1, "fuel_load", "{\"fuel\": 20, \"laps\": -1}", a.done()).code == Code::refused,
+    expect(l.command(3, "fuel_load", "{\"laps\": 3}", a.done()).code == Code::refused &&
+               l.command(3, "fuel_load", "{\"fuel\": 250}", a.done()).code == Code::refused &&
+               l.command(3, "fuel_load", "{\"fuel\": 20, \"laps\": -1}", a.done()).code == Code::refused,
            "fuel_load needs 0..200 kg and 0..1000 laps");
     a = {};
     l.command(0, "quali_replace_part", "{\"part\": 5}", a.done());
@@ -2149,6 +2149,17 @@ static void guest_orders()
     expect(give(2, "tyre_select", "{\"value\": 4}").code == Code::refused &&
                give(2, "fuel_load", "{\"fuel\": 20}").code == Code::refused,
            "the handlers that need the player's own car are not run for another's");
+    uint8_t &gearbox = weekend[setup::block(0, 2) - car_setup::STORED + car_setup::REPLACED + 5];
+    bool fits = true;
+    p.fns[at(rows, "race.cmd.quali_replace_part")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        gearbox = fits;
+        return uintptr_t(0);
+    };
+    expect(give(2, "quali_replace_part", "{\"part\": 5}").ok(), "a part change the weekend shows is taken");
+    fits = false;
+    expect(give(2, "quali_replace_part", "{\"part\": 5}").code == Code::refused &&
+               give(2, "quali_replace_part", "{\"part\": 9}").code == Code::refused,
+           "one it does not show, or of no part the game has, is not");
     expect(give(2, "pit_release", "{}").ok() && order(2, orders::RELEASE) == 1 && order(2, orders::RELEASED) == 1,
            "another player's car leaves its garage by its own block alone");
     order(2, orders::RELEASE) = order(2, orders::RELEASED) = 0;

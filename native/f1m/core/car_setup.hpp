@@ -49,6 +49,11 @@ struct Values {
 
 // The compound of a tyre set of the car, from the race handlers' `this`.
 std::optional<uint8_t> tyre_type(Platform &p, uintptr_t handlers, unsigned car, uint8_t id);
+// Which parts of the car get replaced in qualifying: a byte per EPartType (rva 0x2262e90).
+inline constexpr uintptr_t REPLACED = 0xcf8;
+inline constexpr uint8_t PARTS_COUNT = 9;
+// Whether the weekend shows the part as `on`, and nothing when it does not read.
+std::optional<bool> part_is(Platform &p, uintptr_t handlers, unsigned car, uint8_t part, bool on);
 // Whether the running or coming session is a qualifying one, which the run plan is for.
 bool qualifying(Platform &p, uintptr_t sim);
 // What the game holds for the car now: the pre-session screen's values before a session, else the car's own with the

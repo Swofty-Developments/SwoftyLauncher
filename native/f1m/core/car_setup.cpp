@@ -80,6 +80,15 @@ std::optional<uint8_t> tyre_type(Platform &p, uintptr_t handlers, unsigned car, 
     return type;
 }
 
+std::optional<bool> part_is(Platform &p, uintptr_t handlers, unsigned car, uint8_t part, bool on)
+{
+    uintptr_t weekend = weekend_of(p, handlers);
+    uint8_t now = 0;
+    if (!weekend || !p.get(setup::block(weekend, car) - STORED + REPLACED + part, &now))
+        return std::nullopt;
+    return (now != 0) == on;
+}
+
 bool qualifying(Platform &p, uintptr_t sim)
 {
     auto stage = stage_of(p, sim);
