@@ -198,7 +198,7 @@ public:
     void ticked(Platform &p, uintptr_t sim);
     // The game is in its menu or career: the session that was shown is gone.
     void left();
-    // One car of the host's result; best_lap 0 is no time.
+    // One car of the host's result: its place from 1, though the game's own count from 0; best_lap 0 is no time.
     struct Result {
         unsigned place = 0;
         float best_lap = 0;
