@@ -251,6 +251,7 @@ impl Shell {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .mt(px(10.))
                     .gap(px(8.))
                     .items_center()
@@ -270,15 +271,19 @@ impl Shell {
                     .child(if installed {
                         got(p).h(px(32.)).into_any_element()
                     } else {
-                        self.offer_btn(
-                            a,
-                            format!("browser-trending-offer-{}", a.id),
-                            tr("Install"),
-                            34.,
-                            p,
-                            cx,
-                        )
-                        .into_any_element()
+                        div()
+                            .flex_shrink_0()
+                            .max_w_full()
+                            .ml_auto()
+                            .child(self.offer_btn(
+                                a,
+                                format!("browser-trending-offer-{}", a.id),
+                                tr("Install"),
+                                34.,
+                                p,
+                                cx,
+                            ))
+                            .into_any_element()
                     }),
             )
             .into_any_element()
