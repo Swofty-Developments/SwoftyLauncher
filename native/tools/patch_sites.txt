@@ -231,6 +231,7 @@ core/guards/guard.cpp: ::runtime::loader::Installed r = ::runtime::loader::insta
 core/guards/on_demand.hpp: std::call_once(once_, [this] { armed_.store(install(), std::memory_order_release); }); => none
 core/guards/on_demand.hpp: virtual bool install() = 0; => none
 core/guards/session/race_retirement_guard.cpp: const guards::MidHookSpec spec{ => mid binding SITE
+core/guards/engine/ui_root_children_guard.cpp: auto hooked = runtime::loader::install(h_remove, at, S_REMOVE.what, remove_root); => mid sig S_REMOVE
 core/guards/session/option_condition_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KIND
 core/guards/session/replay_grid_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot_hook, at, s.what, fn); => via
 core/guards/session/replay_grid_guard.cpp: runtime::loader::install(h_reset, at, S_RESET_READ.what, reinterpret_cast<void *>(&reset_read)); => inline sig S_RESET_READ

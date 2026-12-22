@@ -75,6 +75,7 @@ These crashed the game too. The in-game core now steps in, so they only matter w
 | A career with a 13th team at the season's grid reveal | `+0x23f96a` |
 | A car just retired, with no tyre object, in a lap time estimate, such as at the end of the race | `+0x2e83270`, `+0x2e80ce0` |
 | A race strategy without stints | `+0x369b70e` |
+| More than 255 elements directly under one element of a UI screen, such as an add-on's wheel screen | `+0x133db6e2` or `+0x43700c6` (`+0x11b3d2eb` on the EA app) as a session ends |
 
 ## Not the addon
 

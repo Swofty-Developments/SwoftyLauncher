@@ -259,6 +259,7 @@ UNITS = [
     Unit('race_end_probe', 'Race end probe unit test'),
     Unit('phys_list', 'Physics body list guard unit test'),
     Unit('option_condition', 'Restriction condition guard unit test'),
+    Unit('ui_root_children', 'UI root children guard unit test'),
     Unit('car_contacts', 'Car contacts unit test'),
     Unit('physics_tuning', 'Physics tuning unit test'),
     Unit('tyre_models', 'Tyre model check unit test'),
