@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -19,9 +20,22 @@ namespace career {
 inline constexpr uintptr_t HANDLER_DBM = 0x70, HANDLER_LOCK = 0x80, HANDLER_LOADED = 0x249;
 // An image above this is refused before the game sees it.
 inline constexpr size_t MAX_IMAGE = size_t(1) << 30;
-// career.slots: the handler's save state (0 idle, 1 writing "autosave", 2 writing another slot), the save kind of a
+// career.slots: the handler's save state (0 idle, 1 writing "autosave", 2 writing another slot, 3 and 4 loading), the save kind of a
 // career, FGameStartParams (its size and the FStrings in it), FString and TOptional<FString>.
 inline constexpr uintptr_t HANDLER_SAVE_STATE = 0x230;
+// The handler's career save object, the holder of its display name (an FString), the delegate SaveSlot runs before it
+// exports (its instance, then its size) and whether the game may write "autosave".
+inline constexpr uintptr_t HANDLER_SAVE = 0x38, HANDLER_NAME = 0x78, NAME_STRING = 0x38, HANDLER_SAVE_STEP = 0x148,
+                           HANDLER_AUTOSAVE = 0x24e;
+// The delegate instance's ExecuteIfSafe in its vtable.
+inline constexpr uintptr_t DELEGATE_EXECUTE = 0x50;
+// The database manager's in-memory file store: its TMap of TSharedPtr<TArray<uint8>> by name.
+inline constexpr uintptr_t DBM_STORE = 0x1c0, STORE_FILES = 0x8, FILE_SIZE = 0x28, MAP_NUM = 0x8, MAP_BITS = 0x10,
+                           MAP_BITS_HEAP = 0x20;
+inline constexpr int32_t MAX_STORE_FILES = 4096;
+// The sizes of the save object's two backup images.
+inline constexpr uintptr_t SAVE_BACKUPS[] = {0x278, 0x288};
+inline constexpr uint8_t STATE_LAST_SAVE = 2;
 inline constexpr uintptr_t SAVE_KIND_CAREER = 0;
 inline constexpr size_t START_PARAMS_SIZE = 0x650;
 inline constexpr uintptr_t START_PARAMS_STRINGS[] = {0x600, 0x610, 0x630};
@@ -47,16 +61,30 @@ Status start_load(Platform &p, const SlotSites &s, uintptr_t world, const std::s
 
 struct CareerSites {
     uintptr_t export_image = 0, release_cache = 0, load_image = 0, on_load_failed = 0, rebuild_cache = 0, malloc = 0, free = 0;
+    uintptr_t image_take = 0, save_refresh = 0, save_to_memory = 0;
 };
 
 // The live career database's bytes. busy while another thread holds the lock (a save, load or import). The image the
 // game's export hands back (a TUniquePtr<TArray<uint8>>, both in FMemory) is freed through `free` (FMemory::Free) once
-// copied, its data first; with no `free` it is left allocated.
+// copied, its data first; with no `free` it is left allocated. The delegate SaveSlot runs first runs here too: in a race
+// weekend it writes the session into the Save_ tables, in the career it clears them. busy while the game loads.
 Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::string *bytes);
 
-// Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, after
-// the game's own failure step has put the career back. The game keeps the image, so it is handed over in FMemory
-// (`malloc` and `free`).
+// Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, with the
+// career it had put back (the game's own failure step loads the database of a new game instead). LoadImage keeps the
+// image in the database manager's file store, so it is handed over in FMemory and taken out again after. busy while the
+// game saves or loads.
 Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size);
+
+// `bytes` as the save file the game would write for that career, in `file`; the running career is what it was after.
+// SaveSlot cannot make it: its delegate writes the running session into the image first. The image does go through the
+// database manager, for the save's description comes from there and the game picks the level to load by it.
+Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file);
+
+// Frees the images the game's own loads left in the database manager's file store; nothing when the handler is busy.
+void drop_loaded(Platform &p, const CareerSites &s, uintptr_t handler);
+
+// Writes `file` as <saves>/<slot>.sav: under a temporary name, then renamed over it.
+Status write_slot(const std::filesystem::path &saves, const std::string &slot, const std::string &file);
 
 } // namespace f1m

@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -15,6 +16,7 @@
 
 #include "../common/track_guard.h"
 #include "capabilities.hpp"
+#include "career.hpp"
 #include "gui.hpp"
 #include "humans.hpp"
 #include "looks.hpp"
@@ -150,6 +152,11 @@ public:
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
     Status career_import(std::string bytes, int mode, Done done);
+    // career.import_file: the image as a save file in a std-owned slot, then the game's own load of it; answers
+    // {name, slot} once the career is in. The reload mode of career_import is the same.
+    Status import_file(std::string bytes, Done done);
+    // The game's Saved folder.
+    void set_saved_dir(std::filesystem::path dir) { saved_dir_ = std::move(dir); }
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
     Status load_slot(std::string_view name, Done done);
@@ -295,7 +302,18 @@ private:
     std::optional<SlotJob> slot_job_;
     int64_t last_slot_poll_ms_ = 0;
     Status start_slot(bool load, std::string_view name, Done done);
-    void reload_imported(Done done);
+    SlotSites slot_sites() const;
+    CareerSites career_sites() const;
+    // Whether no worker thread is computing the race's next second, which reads and writes what a save step reads.
+    bool sim_idle();
+    std::filesystem::path saved_dir_;
+    // The career an import brought in never writes the player's own "autosave": the game's flag for it is kept off while
+    // that career's save object (0 until its load is over) is the handler's.
+    uintptr_t autosave_handler_ = 0, autosave_save_ = 0, autosave_before_ = 0;
+    bool autosave_was_on_ = false;
+    void hold_autosave(uintptr_t handler);
+    void keep_autosave();
+    void release_autosave();
     void poll_slot();
     void finish_slot(const Status &s);
 };

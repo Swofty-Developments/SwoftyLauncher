@@ -21,9 +21,10 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 19] = [
+pub const CAPABILITIES: [&str; 20] = [
     "game",
     "career.live",
+    "career.import_file",
     "career.humans",
     "career.flow",
     "career.looks",
@@ -129,7 +130,13 @@ const STOCK_TRACK_NAMES: [&str; 32] = [
     "MAX",
 ];
 /// The capabilities some methods of which need the session grant.
-pub const SESSION_SCOPED: [&str; 4] = ["career.live", "career.humans", "race.control", "race.puppet"];
+pub const SESSION_SCOPED: [&str; 5] = [
+    "career.live",
+    "career.import_file",
+    "career.humans",
+    "race.control",
+    "race.puppet",
+];
 /// The one build the core's database knows (`native/f1m/re/db/builds/`); on any other exe every capability is
 /// unavailable: build.
 pub const STEAM_1_11_0: &str = "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356";

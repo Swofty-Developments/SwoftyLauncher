@@ -152,6 +152,17 @@ struct GameHeap {
         };
     }
     bool owns(uintptr_t ptr) const { return blocks.count(ptr) != 0; }
+    // A TArray<uint8> of `bytes` on the heap.
+    uintptr_t array(Fake &p, uintptr_t malloc_at, const std::string &bytes)
+    {
+        uintptr_t data = p.fns[malloc_at](bytes.size(), 0, 0), arr = p.fns[malloc_at](16, 0, 0);
+        int32_t n = static_cast<int32_t>(bytes.size());
+        std::memcpy(reinterpret_cast<void *>(data), bytes.data(), bytes.size());
+        std::memcpy(reinterpret_cast<void *>(arr), &data, 8);
+        std::memcpy(reinterpret_cast<void *>(arr + 8), &n, 4);
+        std::memcpy(reinterpret_cast<void *>(arr + 12), &n, 4);
+        return arr;
+    }
 };
 
 std::map<std::string, f1m::RowResult> all_rows()
@@ -252,9 +263,10 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 19, "nineteen capabilities, with career.humans, career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 20,
+           "twenty capabilities, with career.import_file, career.humans, career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -896,7 +908,7 @@ static void career()
     uintptr_t dbm = 0x7000;
     std::memcpy(handler.data() + career::HANDLER_DBM, &dbm, 8);
     handler[career::HANDLER_LOADED] = 1;
-    CareerSites s{0x100, 0x200, 0x300, 0x400, 0x500};
+    CareerSites s{0x100, 0x200, 0x300, 0x400, 0x500, 0, 0, 0, 0, 0};
     std::string image = std::string("SQLite format 3\0", 16) + "pages";
     struct ByteArray {
         uint8_t *data;
@@ -960,6 +972,12 @@ static void career()
     GameHeap heap(p, 0x700, 0x600);
     s.malloc = 0x700;
     s.free = 0x600;
+    p.fns[0x701] = p.fns[0x700];
+    p.fns[0x100] = [&](uintptr_t, uintptr_t out, uintptr_t) {
+        uintptr_t arr = heap.array(p, 0x701, image);
+        std::memcpy(reinterpret_cast<void *>(out), &arr, 8);
+        return out;
+    };
     uintptr_t stored = 0;
     auto keeps = [&](uintptr_t, uintptr_t img, uintptr_t) {
         steps.push_back("load");
@@ -983,10 +1001,35 @@ static void career()
     steps.clear();
     accept = false;
     auto st = import_career(p, s, h, image.data(), image.size());
-    expect(st.code == Code::failed && steps == std::vector<std::string>{"release", "load", "failed", "rebuild"} &&
+    expect(st.code == Code::failed &&
+               steps == std::vector<std::string>{"release", "load", "rebuild", "release", "load", "rebuild", "release", "failed",
+                                                 "rebuild"} &&
                handler[career::HANDLER_LOADED] == 0,
-           "a refused image runs the game's failure step and writes its result, as the game's import does");
+           "when neither the image nor the career from before loads, the game's failure step runs");
     expect(heap.blocks.empty() && heap.bad_frees == 0, "a refused image is freed once");
+    handler[career::HANDLER_LOADED] = 1;
+    steps.clear();
+    std::string bad = std::string("SQLite format 3\0", 16) + "truncated";
+    auto always = p.fns[0x300];
+    p.fns[0x300] = [&](uintptr_t d, uintptr_t img, uintptr_t c) {
+        accept = false;
+        always(d, img, c);
+        return uintptr_t(loaded != bad);
+    };
+    st = import_career(p, s, h, bad.data(), bad.size());
+    expect(st.code == Code::failed && has(st.reason, "as it was") && loaded == image && handler[career::HANDLER_LOADED] == 1 &&
+               steps == std::vector<std::string>{"release", "load", "rebuild", "release", "load", "rebuild"},
+           "a refused image puts the career from before back, not the game's new-game database");
+    expect(heap.blocks.empty() && heap.bad_frees == 0, "and both images are freed once");
+    p.fns[0x300] = always;
+    for (uint8_t state : {1, 2, 3, 4}) {
+        handler[career::HANDLER_SAVE_STATE] = state;
+        steps.clear();
+        st = import_career(p, s, h, image.data(), image.size());
+        expect(st.code == Code::busy && steps.empty() && p.locks == p.unlocks, "an import is busy while the game saves or loads");
+        expect(export_career(p, s, h, &bytes).code == (state > 2 ? Code::busy : Code::ok), "an export is busy while it loads");
+    }
+    handler[career::HANDLER_SAVE_STATE] = 0;
     p.fns[0x700] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
     steps.clear();
     expect(import_career(p, s, h, image.data(), image.size()).code == Code::failed && steps.empty() && p.locks == p.unlocks,
@@ -1000,6 +1043,7 @@ static void career()
     auto rows = all_rows();
     auto t = table();
     l.start(&p, rows, t, nullptr, [](const std::string &) {});
+    l.set_saved_dir("unused");
     Answer a;
     expect(l.career_import(image, SWOFTY_F1M_IMPORT_RELOAD, a.done()).ok(), "a reload import is queued");
     game_queue().drain();
@@ -1010,6 +1054,183 @@ static void career()
     expect(l.career_export(a.done()).code == Code::busy, "a second career call while one waits is busy");
     l.on_engine_tick();
     expect(a.called && a.status.code == Code::busy, "with no save handler found the export is busy");
+}
+
+// The game's side of a career file: a database manager whose LoadImage keeps every image in its file store as the game's
+// does, a career save object, and the delegate SaveSlot runs before it exports.
+struct CareerGame {
+    static constexpr uintptr_t EXPORT = 0x100, RELEASE = 0x200, LOAD = 0x300, FAILED = 0x400, REBUILD = 0x500, FREE = 0x600,
+                               MALLOC = 0x700, TAKE = 0x800, REFRESH = 0x900, TO_MEMORY = 0xa00, STEP = 0xb00;
+    struct File {
+        uintptr_t key, key_size, bytes, holder, next;
+    };
+    Fake p;
+    GameHeap heap{p, MALLOC, FREE};
+    std::vector<uint8_t> handler = std::vector<uint8_t>(0x250, 0), dbm = std::vector<uint8_t>(0x200, 0),
+                         save = std::vector<uint8_t>(0x290, 0), name = std::vector<uint8_t>(0x50, 0),
+                         store = std::vector<uint8_t>(0x60, 0);
+    std::vector<File> files = std::vector<File>(8);
+    std::vector<std::u16string> names;
+    std::array<uintptr_t, 11> vtable{};
+    uintptr_t step = 0;
+    std::string db, seen, weekend = "mine", bad;
+    std::vector<int32_t> backups;
+    int saves = 0;
+    f1m::CareerSites sites{EXPORT, RELEASE, LOAD, FAILED, REBUILD, MALLOC, FREE, TAKE, REFRESH, TO_MEMORY};
+
+    static std::string image(const std::string &what) { return std::string("SQLite format 3\0", 16) + what; }
+    template <class T> static uintptr_t addr(T &v) { return reinterpret_cast<uintptr_t>(v.data()); }
+    uintptr_t h() { return addr(handler); }
+    template <class T> void put(std::vector<uint8_t> &at, uintptr_t off, T v) { std::memcpy(at.data() + off, &v, sizeof v); }
+    size_t stored() const
+    {
+        size_t n = 0;
+        for (const auto &f : files)
+            n += f.bytes != 0;
+        return n;
+    }
+
+    CareerGame()
+    {
+        using namespace f1m;
+        names.reserve(files.size());
+        for (auto *v : {&handler, &dbm, &save, &name, &store})
+            p.allow(v->data(), v->size());
+        p.allow(files.data(), files.size() * sizeof(File));
+        p.allow(vtable.data(), sizeof vtable);
+        p.allow(&step, 8);
+        put(handler, career::HANDLER_DBM, addr(dbm));
+        put(handler, career::HANDLER_SAVE, addr(save));
+        put(handler, career::HANDLER_NAME, addr(name));
+        put(handler, career::HANDLER_AUTOSAVE, uint8_t{1});
+        put(save, career::SAVE_BACKUPS[0], int32_t{7});
+        put(save, career::SAVE_BACKUPS[1], int32_t{9});
+        put(dbm, career::DBM_STORE, addr(store));
+        put(store, career::STORE_FILES, addr(files));
+        db = image("mine");
+        step = reinterpret_cast<uintptr_t>(vtable.data());
+        vtable[career::DELEGATE_EXECUTE / 8] = STEP;
+        p.fns[EXPORT] = [this](uintptr_t, uintptr_t out, uintptr_t) {
+            uintptr_t arr = heap.array(p, MALLOC, db);
+            std::memcpy(reinterpret_cast<void *>(out), &arr, 8);
+            return out;
+        };
+        p.fns[RELEASE] = p.fns[REBUILD] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+        p.fns[FAILED] = [this](uintptr_t, uintptr_t, uintptr_t) {
+            db = "stock";
+            return uintptr_t(0);
+        };
+        p.fns[LOAD] = [this](uintptr_t, uintptr_t img, uintptr_t) {
+            uintptr_t arr = *reinterpret_cast<uintptr_t *>(img), data = *reinterpret_cast<uintptr_t *>(arr);
+            std::string got(reinterpret_cast<char *>(data), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
+            size_t at = names.size();
+            names.push_back(u"C:/Temp/" + std::u16string(1, static_cast<char16_t>(u'A' + at)) + u".tmp");
+            names.back().push_back(0);
+            p.allow(names.back().data(), names.back().size() * 2);
+            uintptr_t held = p.fns[MALLOC](16, 0, 0);
+            std::memcpy(reinterpret_cast<void *>(held), reinterpret_cast<void *>(arr), 16);
+            std::memset(reinterpret_cast<void *>(arr), 0, 16);
+            files[at] = {reinterpret_cast<uintptr_t>(names.back().data()), names.back().size(), held, 0, 0};
+            put(store, career::STORE_FILES + career::MAP_NUM, static_cast<int32_t>(names.size()));
+            uint32_t bits = 0;
+            for (size_t i = 0; i < files.size(); i++)
+                bits |= uint32_t(files[i].bytes != 0) << i;
+            put(store, career::STORE_FILES + career::MAP_BITS, bits);
+            if (got == bad)
+                return uintptr_t(0);
+            db = got;
+            return uintptr_t(1);
+        };
+        p.fns[TAKE] = [this](uintptr_t, uintptr_t out, uintptr_t key) {
+            const auto *want = *reinterpret_cast<const char16_t *const *>(key);
+            for (size_t i = 0; i < names.size(); i++)
+                if (files[i].bytes && names[i].c_str() == std::u16string(want)) {
+                    std::memcpy(reinterpret_cast<void *>(out), &files[i].bytes, 8);
+                    files[i] = {};
+                }
+            return out;
+        };
+        p.fns[REFRESH] = [this](uintptr_t, uintptr_t, uintptr_t n) {
+            expect(n == addr(name) + career::NAME_STRING, "the save's description gets the handler's name string");
+            seen = db;
+            return uintptr_t(0);
+        };
+        p.fns[TO_MEMORY] = [this](uintptr_t, uintptr_t out, uintptr_t) {
+            saves++;
+            for (auto off : career::SAVE_BACKUPS)
+                backups.push_back(*reinterpret_cast<int32_t *>(save.data() + off));
+            uintptr_t arr = heap.array(p, MALLOC, "GVAS" + seen);
+            std::memcpy(reinterpret_cast<void *>(out), reinterpret_cast<void *>(arr), 16);
+            p.fns[FREE](arr, 0, 0);
+            return uintptr_t(1);
+        };
+        p.fns[STEP] = [this](uintptr_t self, uintptr_t, uintptr_t) {
+            expect(self == reinterpret_cast<uintptr_t>(&step), "the delegate gets its own instance");
+            db += "+weekend " + weekend;
+            return uintptr_t(0);
+        };
+    }
+    void bind_step()
+    {
+        put(handler, f1m::career::HANDLER_SAVE_STEP, reinterpret_cast<uintptr_t>(&step));
+        put(handler, f1m::career::HANDLER_SAVE_STEP + 8, int32_t{3});
+    }
+};
+
+static void career_file()
+{
+    using namespace f1m;
+    {
+        CareerGame g;
+        std::string host = CareerGame::image("host");
+        for (int i = 0; i < 3; i++)
+            expect(import_career(g.p, g.sites, g.h(), host.data(), host.size()).ok() && g.db == host, "an import goes in");
+        expect(g.stored() == 0 && g.heap.blocks.empty() && g.heap.bad_frees == 0,
+               "no image stays in the game's file store or on its heap after an import");
+        g.bad = CareerGame::image("bad");
+        expect(!import_career(g.p, g.sites, g.h(), g.bad.data(), g.bad.size()).ok() && g.db == host && g.stored() == 0 &&
+                   g.heap.blocks.empty(),
+               "nor after a refused one, which leaves the career that was in");
+    }
+    {
+        CareerGame g;
+        g.bind_step();
+        std::string bytes;
+        expect(export_career(g.p, g.sites, g.h(), &bytes).ok() && bytes == CareerGame::image("mine+weekend mine"),
+               "an export runs the game's step before a save, so the Save_ tables are the session's");
+        expect(g.heap.blocks.empty() && g.p.locks == 1 && g.p.unlocks == 1, "under the lock, with nothing left over");
+    }
+    {
+        CareerGame g;
+        g.bind_step();
+        std::string host = CareerGame::image("host"), file;
+        expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file).ok() && file == "GVAS" + host,
+               "the save file has the received career, without this game's own weekend");
+        expect(g.db == CareerGame::image("mine") && g.seen == g.db, "and this game's career and save are what they were");
+        expect(g.backups == std::vector<int32_t>{0, 0} && g.save[career::SAVE_BACKUPS[0]] == 7 &&
+                   g.save[career::SAVE_BACKUPS[1]] == 9,
+               "this career's backups are not in the file and still in the save");
+        expect(g.stored() == 0 && g.heap.blocks.empty() && g.heap.bad_frees == 0 && g.p.locks == g.p.unlocks,
+               "and nothing is left allocated");
+        g.bad = host;
+        expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file).code == Code::failed && file.empty() &&
+                   g.saves == 1 && g.db == CareerGame::image("mine"),
+               "an image the game refuses makes no file");
+        g.handler[career::HANDLER_SAVE_STATE] = 1;
+        expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file).code == Code::busy, "busy during a save");
+    }
+    {
+        check::TempDir dir("f1m-slot");
+        expect(write_slot(dir.path / "SaveGames", "swofty_x", "one").ok() &&
+                   write_slot(dir.path / "SaveGames", "swofty_x", "two").ok() &&
+                   check::read(dir.path / "SaveGames" / "swofty_x.sav") == "two" &&
+                   !std::filesystem::exists(dir.path / "SaveGames" / "swofty_x.sav.tmp"),
+               "a slot is written under another name and moved over the old one");
+        std::filesystem::create_directories(dir.path / "SaveGames" / "swofty_y.sav" / "in the way");
+        expect(!write_slot(dir.path / "SaveGames", "swofty_y", "one").ok() &&
+                   !std::filesystem::exists(dir.path / "SaveGames" / "swofty_y.sav.tmp"),
+               "a slot that cannot be replaced fails and leaves no part file");
+    }
 }
 
 static void reflection()
@@ -1362,48 +1583,124 @@ static void game_state()
     w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
 
     std::vector<std::string> order;
-    p.fns[at(all, "career.import_step1")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("release");
-        return uintptr_t(0);
+    check::TempDir dir("f1m-reload");
+    l.set_saved_dir(dir.path);
+    auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav";
+    GameHeap game_heap(p, at(all, "ue.fmemory_malloc"), at(all, "ue.fmemory_free"));
+    std::string mine("SQLite format 3\0mine", 20), db_image("SQLite format 3\0rest of the image", 33), in_db = mine, in_save;
+    uintptr_t save = w.obj(0x290, 0, "CareerSaveGame_0"), name_holder = w.obj(0x50, 0, "holder");
+    p.allow(reinterpret_cast<void *>(save), 0x290);
+    w.put(handler + career::HANDLER_SAVE, save);
+    w.put(handler + career::HANDLER_NAME, name_holder);
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    auto nothing = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    for (const char *id : {"career.import_step1", "career.import_step3", "career.import_restore"})
+        p.fns[at(all, id)] = nothing;
+    p.fns[at(all, "career.export")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
+        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), in_db);
+        std::memcpy(reinterpret_cast<void *>(out), &arr, 8);
+        return out;
     };
-    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("load");
+    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t img, uintptr_t) {
+        uintptr_t arr = *reinterpret_cast<uintptr_t *>(img);
+        in_db.assign(*reinterpret_cast<char **>(arr), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
         return uintptr_t(1);
     };
-    p.fns[at(all, "career.import_step3")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("rebuild");
+    p.fns[at(all, "career.save_refresh")] = [&](uintptr_t s, uintptr_t d, uintptr_t) {
+        expect(s == save && d == db, "the career save object is filled from the database manager");
+        in_save = in_db;
         return uintptr_t(0);
     };
-    p.fns[at(all, "career.slots.save")] = [&](uintptr_t h, uintptr_t opt, uintptr_t) {
-        order.push_back("save " + fstring(opt));
-        w.put(h + career::HANDLER_SAVE_STATE, uint8_t{2});
+    p.fns[at(all, "career.save_to_memory")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
+        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), "GVAS" + in_save);
+        std::memcpy(reinterpret_cast<void *>(out), reinterpret_cast<void *>(arr), 16);
+        p.fns[at(all, "ue.fmemory_free")](arr, 0, 0);
+        return uintptr_t(1);
+    };
+    p.fns[at(all, "career.slots.save")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("save");
         return uintptr_t(0);
+    };
+    p.fns[at(all, "career.slots.load_params")] = [&](uintptr_t params, uintptr_t name, uintptr_t) {
+        loaded = fstring(name);
+        return params;
     };
     p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("start");
+        order.push_back("start " + loaded + ": " + check::read(slot_file).substr(20));
         return uintptr_t(0);
     };
-    std::string db_image = "SQLite format 3";
-    db_image.push_back('\0');
-    db_image += "rest of the image";
-    a = {};
-    expect(l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done()).ok(), "a reload import goes through the game queue");
-    game_queue().drain();
-    game_queue().drain();
+    auto autosave = [&] {
+        uint8_t on = 9;
+        p.get(handler + career::HANDLER_AUTOSAVE, &on);
+        return on;
+    };
+    auto wait = [&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        l.on_engine_tick();
+    };
+    // A new world whose career save object is `s`, as a load makes them; the game turns autosaves on for it.
+    int worlds = 2;
+    auto arrives = [&](uintptr_t s, uintptr_t mode) {
+        uintptr_t next = w.obj(0x200, 0, "World_" + std::to_string(worlds++));
+        p.allow(reinterpret_cast<void *>(next), 0x200);
+        w.put(next + state::WORLD_GAME_MODE, mode);
+        w.put(viewport + state::VIEWPORT_WORLD, next);
+        w.put(handler + career::HANDLER_SAVE, s);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    };
+
+    for (uint8_t busy_state : {1, 2, 3, 4}) {
+        w.put(handler + career::HANDLER_SAVE_STATE, busy_state);
+        a = {};
+        l.import_file(db_image, a.done());
+        game_queue().drain();
+        expect(a.called && a.status.code == Code::busy && order.empty() && !std::filesystem::exists(slot_file),
+               "a received career waits while the game saves or loads");
+        a = {};
+        l.load_slot("mp-base", a.done());
+        game_queue().drain();
+        expect(a.called && a.status.code == Code::busy && order.empty(), "and so does a slot's load");
+    }
     w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    l.on_engine_tick();
+
+    for (uintptr_t mode : {mgmt, sim_mode}) {
+        w.put(viewport + state::VIEWPORT_WORLD, world);
+        w.put(world + state::WORLD_GAME_MODE, mode);
+        order.clear();
+        a = {};
+        expect((mode == mgmt ? l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done()) : l.import_file(db_image, a.done()))
+                   .ok(),
+               "a received career goes through the game queue");
+        game_queue().drain();
+        expect(!a.called && order == std::vector<std::string>{"start swofty_mp-reload: rest of the image"} && in_db == mine &&
+                   in_save == mine,
+               "it is written as the std slot's file and loaded: no SaveSlot, and this game's career is untouched until then");
+        expect(game_heap.blocks.empty() && game_heap.bad_frees == 0, "with none of the game's memory kept");
+        expect(autosave() == 0, "the game writes no autosave of a received career");
+        uintptr_t next_save = w.obj(0x290, 0, "CareerSaveGame_n");
+        p.allow(reinterpret_cast<void *>(next_save), 0x290);
+        arrives(next_save, mode);
+        wait();
+        expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-reload\",\"slot\":\"swofty_mp-reload\"}",
+               "it answers its name and slot once the career is back");
+        l.on_engine_tick();
+        expect(autosave() == 0, "autosaves stay off after the load turned them on");
+        arrives(save, mgmt);
+        l.on_engine_tick();
+        expect(autosave() == 1, "the player's own next career has them again");
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        l.on_engine_tick();
+        expect(autosave() == 1, "and keeps them");
+    }
+    w.put(world + state::WORLD_GAME_MODE, menu);
+    w.put(viewport + state::VIEWPORT_WORLD, world);
+    a = {};
+    l.import_file(db_image, a.done());
     game_queue().drain();
-    expect(!a.called && order == std::vector<std::string>{"release", "load", "rebuild", "save swofty_mp-reload", "start"},
-           "a reload imports, saves the std slot the image made and then starts its load");
-    uintptr_t world3 = w.obj(0x200, 0, "World_2");
-    p.allow(reinterpret_cast<void *>(world3), 0x200);
-    w.put(world3 + state::WORLD_GAME_MODE, mgmt);
-    w.put(viewport + state::VIEWPORT_WORLD, world3);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    l.on_engine_tick();
-    expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-reload\""),
-           "the reload answers once the career is back");
+    expect(a.called && a.status.code == Code::refused, "no career to replace in the main menu");
+    w.put(world + state::WORLD_GAME_MODE, mgmt);
+    l.set_saved_dir({});
+    expect(l.import_file(db_image, a.done()).code == Code::unavailable, "without the game's save folder it is unavailable");
     Answer adv;
     Status after = l.flow_advance_to(45341, adv.done());
     expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
@@ -2373,6 +2670,7 @@ int main()
     race_fields();
     puppet_apply();
     career();
+    career_file();
     reflection();
     game_state();
     radio();

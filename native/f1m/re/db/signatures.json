@@ -3831,6 +3831,86 @@
    "used_by": [],
    "capability": "string.guard",
    "match_count": 1
+  },
+  {
+   "id": "career.image_take",
+   "section": ".udata",
+   "pattern": "E9 ?? ?? ?? ?? E9 15 4E 7F FF C3 18 7D",
+   "match": "0x14146a070",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14146a070",
+   "kind": "func_start",
+   "names": [
+    "ImageStore_Take"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-22",
+     "by": "f1m-import",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.live",
+   "match_count": 1,
+   "thunk_body": "0x14cf3e850"
+  },
+  {
+   "id": "career.save_refresh",
+   "section": ".udata",
+   "pattern": "E9 ?? ?? ?? ?? 0F 8D 95 CF 89 00 70 E9",
+   "match": "0x1420289c0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1420289c0",
+   "kind": "func_start",
+   "names": [
+    "CareerSaveGame_Refresh"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-22",
+     "by": "f1m-import",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.live",
+   "match_count": 1,
+   "thunk_body": "0x152603e30"
+  },
+  {
+   "id": "career.save_to_memory",
+   "section": ".udata",
+   "pattern": "C7 44 24 20 47 56 41 53 C7 44 24 24 03 00 00 00",
+   "match": "0x144224cc2",
+   "anchor": "-0xc2",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x144224c00",
+   "kind": "func_start",
+   "names": [
+    "GameplayStatics_SaveGameToMemory"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-22",
+     "by": "f1m-import",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "career.live",
+   "match_count": 1
   }
  ]
 }

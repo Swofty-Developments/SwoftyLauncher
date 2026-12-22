@@ -229,6 +229,9 @@ int Core::start(const Env &env)
     if (arm_.armed("track.ai_base") && arm_.track_bases.empty())
         table_.set_unavailable("track.ai_base", "no track_slots entry names a base track");
     live().set_track_bases(arm_.track_bases);
+    live().set_saved_dir(env.saved_dir);
+    if (table_.status(SWOFTY_F1M_CAP_CAREER_IMPORT_FILE).ok() && env.saved_dir.empty())
+        table_.set_unavailable(SWOFTY_F1M_CAP_CAREER_IMPORT_FILE, "the game's save folder is not known");
     if (arm_.armed("career.looks")) {
         auto guard = std::make_unique<LooksGuard>(env.saved_dir.empty() ? std::filesystem::path() : env.saved_dir / "Swofty", [] {
             return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
@@ -697,6 +700,15 @@ void Core::run(const Call &call, Reply reply)
         }
         s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued)
                              : live().load_slot(args["name"].as_string(), queued);
+        if (s.ok())
+            return;
+    } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_FILE && m == "import") {
+        std::string bytes;
+        if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
+            reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
+            return;
+        }
+        s = live().import_file(std::move(bytes), queued);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "import") {

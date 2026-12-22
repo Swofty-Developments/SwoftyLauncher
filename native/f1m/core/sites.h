@@ -128,6 +128,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"career.advance.lock_check", "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only"},
     {"career.advance.lock_write", "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only"},
     {"career.advance.day_body", "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only"},
+    {"career.image_take", "no match in .srdata"},
+    {"career.save_refresh", "no match in .srdata"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B1_SECTIONS[] = {
@@ -156,6 +158,8 @@ static const SwoftyF1mRowOverride SWOFTY_F1M_B1_OVERRIDES[] = {
     {{"race.cmd.setup_submit", "func_start", ".udata", "E9 ?? ?? ?? ?? 06 88 56 95 75 5A 73 0D", 0, 0, 0, 0, NULL, 1}, 0u},
     {{"race.cmd.tyre_select", "func_start", ".udata", "E9 ?? ?? ?? ?? 4A CC E3 E9 68 0D 99 01", 0, 0, 0, 0, NULL, 1}, 0u},
     {{"race.time_scale_pop", "func_start", ".udata", "E9 ?? ?? ?? ?? 39 BA 9A E9 C8 59 12 FE", 0, 0, 0, 0, NULL, 0}, 0u},
+    {{"career.image_take", "func_start", ".udata", "E9 ?? ?? ?? ?? 0F 88 06 60 22 00 FE B3", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"career.save_refresh", "func_start", ".udata", "E9 ?? ?? ?? ?? E9 25 39 F8 00 0F 8A 30", 0, 0, 0, 0, NULL, 1}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
     {"string.guard.variant_fstring", "not ported to this Epic build: the Steam exe's string variant constructor only"},
@@ -172,8 +176,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 69, 0u, 1732564587u},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 21, SWOFTY_F1M_B1_MISSES, 1, 0u, 1739472822u},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 71, 0u, 1732564587u},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 23, SWOFTY_F1M_B1_MISSES, 1, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
 
@@ -322,6 +326,9 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"career.advance.lock_write", "func_start", ".udata", "48 8B 54 24 20 48 8B 4F 30 E8 ?? ?? ?? ?? 48 8B 4D 2F 48 33 CC E8", 2, 9, 5, 10, NULL, 0},
     {"career.advance.day_body", "mid", ".xtext", "48 8B 89 48 02 00 00 E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 8B 8F 48 02 00 00", 0, 0, 0, 12, "84 C0 0F 84", 0},
     {"string.guard.variant_fstring", "func_start", ".udata", "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 33 C0 C7 01 04 00 00 00 48 89 41 08 48 8B F9 48 63 72 08 48 8B 2A 89 71 10 85 F6", 0, 0, 0, 0, NULL, 0},
+    {"career.image_take", "func_start", ".udata", "E9 ?? ?? ?? ?? E9 15 4E 7F FF C3 18 7D", 0, 0, 0, 0, NULL, 1},
+    {"career.save_refresh", "func_start", ".udata", "E9 ?? ?? ?? ?? 0F 8D 95 CF 89 00 70 E9", 0, 0, 0, 0, NULL, 1},
+    {"career.save_to_memory", "func_start", ".udata", "C7 44 24 20 47 56 41 53 C7 44 24 24 03 00 00 00", 0, 0, 0, -194, NULL, 0},
     {"race.puppet.writes", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.read.debug", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
     {"race.incidents", "pending", NULL, NULL, 0, 0, 0, 0, NULL, 0},
@@ -333,7 +340,8 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
 
 static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"game", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick"},
-    {"career.live", "import,load_slot", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.import,career.import_step1,career.import_step2,career.import_restore,career.import_step3,career.export"},
+    {"career.live", "import,load_slot", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.import,career.import_step1,career.import_step2,career.import_restore,career.import_step3,career.export,career.image_take,ue.fmemory_malloc,ue.fmemory_free"},
+    {"career.import_file", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.import,career.import_step1,career.import_step2,career.import_restore,career.import_step3,career.export,career.image_take,ue.fmemory_malloc,ue.fmemory_free,ue.gengine,career.save_refresh,career.save_to_memory,career.slots.load_params,career.slots.start_game"},
     {"career.humans", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.humans.build_ai_team_list,career.humans.ai_team_filter_site,career.humans.ai_team_filter"},
     {"career.looks", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick"},
     {"race.rules", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick"},
