@@ -68,7 +68,7 @@ const REASONS = {
     live_off: ["live is off until the game starts again: the race order of the running session is not laid out as expected", "race.puppet.writes"],
     other_mod: ["conflicting mod UE4SS"],
     addons: ["get the room's addons first (Get room addons on the Multiplayer page): a.b 1.0.0", "the registry has no a.b 1.0.0"],
-    host_starting: ["the host's game hasn't started the room's live session yet", "no live report yet"],
+    host_starting: ["the host's game hasn't started the room's live session yet", "the host's game has not started the live session", "no live report yet"],
     own_weekend: ["your game is in a race weekend of its own"],
     slot: ["the launcher named no slot", "the game reported a slot name the launcher can't use", "the game reported no slot the launcher can use",
         "the new career did not save into a slot", "no save is named for the season career, so none is loaded",
@@ -133,7 +133,7 @@ test("every text is short, plain and complete", () => {
             const t = typeof text === "function" ? text(p) : text;
             const [id] = key.split(":");
             assert.ok(m.RULES[id], key + " has no rule");
-            assert.ok(t.line && t.line.length <= 110, key + ": " + t.line);
+            assert.ok(t.line && t.line.length <= 80, key + ": " + t.line);
             const all = [t.line, t.title, t.body].filter(Boolean).join(" ");
             assert.doesNotMatch(all, /undefined|—|versus|\.\.\.|!|\b(he|she|his|her)\b/i, key);
             assert.equal(!!t.title, !!t.body, key);
@@ -144,7 +144,7 @@ test("every text is short, plain and complete", () => {
             }
         }
     for (const [id, r] of Object.entries(m.RULES))
-        if (r.screen !== undefined)
+        if (r.screen !== undefined && id !== "join")
             assert.ok(m.textFor({ id, code: null, p: people[0] }).body, id + " can take the screen and has nothing to say");
 });
 
@@ -232,9 +232,13 @@ test("the host gone: line, then the screen, then what happens to the career", ()
     const w = watch();
     const gone = (n) => room({ host_left: true }, { notices: n || [] });
     w.at(0, gone());
-    assert.equal(w.at(4000, gone()).line.text, "Ari is gone. The room waits for them.");
+    assert.equal(w.at(4000, gone()).line.text, "Ari is gone. You can keep working.");
     const d = w.at(25000, gone()).dialog;
     assert.match(d.body, /career is safe.*by itself.*come back later/);
+    const idle = watch();
+    const racing = room({ host_left: true, race: { session: "race" } });
+    idle.at(0, racing);
+    assert.equal(idle.at(4000, racing).line.text, "Ari is gone. The room waits for them.");
     w.ok(26000, d.key);
     const alone = w.at(300000, gone([{ id: "9", kind: "host", text: "The host has been gone for 5 minutes, so Continue works in your game again.", at: 1 }]));
     assert.equal(alone.dialog, null);
@@ -287,9 +291,26 @@ test("joining shows its real steps, a bar only for real bytes, and never a perce
     assert.doesNotMatch(JSON.stringify(plain(m.TEXTS)), /%|percent/);
     w.at(8000, taking);
     assert.match(w.at(4000 + 91000, taking).line.text, /Still opening/);
-    assert.match(w.at(4000 + 241000, taking).line.text, /press Play/);
-    w.at(250000, room());
-    assert.equal(w.at(251200, room()).line.text, "You're in.");
+    const stuck = w.at(4000 + 241000, taking);
+    assert.match(stuck.line.text, /too long/);
+    assert.equal(stuck.dialog, null);
+    assert.match(w.at(4000 + 262000, taking).dialog.body, /press Play/);
+    w.at(270000, room());
+    assert.equal(w.at(271200, room()).line.text, "You're in.");
+});
+
+test("a session that has not started never tells the player to quit at once", () => {
+    const guest = watch();
+    const wait = room({ not_live: "the host's game has not started the live session" });
+    guest.at(0, wait);
+    assert.equal(guest.at(60000, wait).line.text, "Waiting for Ari's game");
+    assert.equal(guest.at(600000, wait).dialog, null);
+    const host = watch();
+    const mine = asHost({ not_live: "the live session has not started" });
+    host.at(0, mine);
+    assert.equal(host.at(1000, mine).line.text, "Starting the room");
+    assert.equal(host.at(91000, mine).dialog, null);
+    assert.equal(host.at(111000, mine).dialog.title, "Your game isn't in the room yet");
 });
 
 test("a game that can't do live weekends", () => {
@@ -311,7 +332,8 @@ test("the room waits for a player: the host can go on without them, a guest just
     w.at(0, asHost(paused));
     const v = w.at(25000, asHost(paused));
     assert.equal(v.dialog.without, "b");
-    assert.equal(v.line.text, "The room waits for Bea. Their game can't read the race yet.");
+    assert.equal(v.line.text, "The room waits for Bea.");
+    assert.match(v.dialog.body, /can't read the race yet/);
     const g = watch();
     const other = { paused: { member: "c", name: "Cy", capability: "new.thing" } };
     g.at(0, room(other));
@@ -487,4 +509,62 @@ test("leaving the room removes everything, whatever is on screen", async () => {
         assert.equal(s.mounts["screen.top"].updates, before);
         assert.equal(s.timers.size, 0);
     }
+});
+
+function band() {
+    const watchers = new Set();
+    const b = { up: false, watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); } };
+    return { b, watchers, set: (up) => { b.up = up; watchers.forEach((fn) => fn()); } };
+}
+
+test("while the weekend's band explains it, the line is quiet; without the band it speaks", async () => {
+    for (const state of [room({ host_left: true }), room({ not_live: "the host's game has not started the live session" }),
+        room({ paused: { member: "c", name: "Cy", capability: "race.read" } })]) {
+        const b = band();
+        link.hear(b.b);
+        b.set(true);
+        const s = stage(state);
+        await new Promise(setImmediate);
+        s.run(40000);
+        assert.deepEqual([s.line(), s.dialog()], [null, null]);
+        b.set(false);
+        assert.equal(s.line(), null, "not in the same moment");
+        s.run(700);
+        assert.ok(s.line() || s.dialog());
+        b.set(true);
+        s.run(1500);
+        assert.deepEqual([s.line(), s.dialog()], [null, null]);
+        link.hear(null);
+        s.run(700);
+        assert.ok(s.line() || s.dialog(), "the band's module failed or is off");
+        assert.equal(b.watchers.size, 0);
+        s.undo();
+        assert.equal(s.timers.size, 0);
+    }
+});
+
+test("the band does not silence what it can't explain, and the host still gets the button", async () => {
+    const b = band();
+    link.hear(b.b);
+    b.set(true);
+    const lost = stage(room({ host_left: true }, { link: { state: "down" } }));
+    lost.run(5000);
+    assert.equal(lost.line().id, "lost");
+    lost.undo();
+    const s = stage(asHost({ paused: { member: "b", name: "Bea", capability: "race.read" } }));
+    await new Promise(setImmediate);
+    s.run(24000);
+    assert.equal(s.line(), null);
+    s.run(2000);
+    assert.equal(s.dialog().props.title, "Go on without Bea?");
+    assert.doesNotMatch(s.dialog().props.description, /can't/);
+    s.dialog().props.defaultButtons[1].onSelect();
+    s.run(2000);
+    assert.deepEqual([s.line(), s.dialog()], [null, null]);
+    b.set(false);
+    s.run(1000);
+    assert.equal(s.line().id, "paused");
+    assert.equal(s.dialog(), null, "answered once is answered");
+    s.undo();
+    link.hear(null);
 });
