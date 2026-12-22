@@ -22,15 +22,22 @@ define([], function () {
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {
-        "strip.hub": ["hub", "days", "link"],
-        "strip.race": ["live", "waiting", "link"],
+        "strip.link": ["link"],
+        "strip.notice": ["inbox"],
+        "strip.day": ["hub", "days"],
+        "strip.asks": ["race"],
         gate: ["waiting"],
         "toasts.notice": ["inbox"],
         "toasts.fia": ["race"],
         "toasts.offer": ["deals"],
         recap: ["finish"],
-        offers: ["deals"]
+        offers: ["deals"],
+        tags: ["live"],
+        "page.players": ["teams"],
+        "page.chat": ["chat"]
     };
+    // What one screen draws inside another, while both are in.
+    var JOINS = [{ from: "season", to: "hub", place: "hub.compare", what: "Page" }];
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
     function define_(target, name, value) {
@@ -275,6 +282,7 @@ define([], function () {
         var stopped = false;
         var shared = deps.shared || SHARED;
         var places = deps.places || PLACES;
+        var joins = (deps.joins || JOINS).map(function (j) { return { from: j.from, to: j.to, place: j.place, what: j.what, undo: null }; });
         var sharedState = "out";
         var sharedUndo = [];
         var kits = [];
@@ -381,6 +389,7 @@ define([], function () {
                 m.undo = undo;
                 if (m.state !== "failed")
                     m.state = "in";
+                connect();
             } catch (e) {
                 fail(m, turn, "mount", e);
             }
@@ -402,6 +411,29 @@ define([], function () {
             }, function (e) { fail(m, turn, "load", e); });
         }
 
+        function part(id) {
+            var m = list.filter(function (x) { return x.id === id; })[0];
+            return m && m.state === "in" ? m.module : null;
+        }
+
+        function connect() {
+            joins.forEach(function (j) {
+                var from = part(j.from);
+                var to = part(j.to);
+                var on = !!(from && to && from[j.what] && to.fill);
+                if (on && !j.undo)
+                    j.undo = to.fill(j.place, function (el) {
+                        var draw = common.std.preact.render;
+                        draw(common.std.h(from[j.what], {}), el);
+                        return function () { draw(null, el); };
+                    });
+                else if (!on && j.undo) {
+                    j.undo();
+                    j.undo = null;
+                }
+            });
+        }
+
         function sync(room) {
             if (room !== undefined)
                 inRoom = !!room;
@@ -417,12 +449,14 @@ define([], function () {
                 else if (!want && (m.state === "in" || m.state === "loading"))
                     unmount(m, "out");
             });
+            connect();
             if (!any && sharedState === "in" && !list.some(function (m) { return m.undo || m.scope; }))
                 dropShared();
         }
 
         return {
             sync: sync,
+            part: part,
             covers: function (place) {
                 var needs = places[place] || [];
                 return needs.length > 0 && needs.every(function (id) {

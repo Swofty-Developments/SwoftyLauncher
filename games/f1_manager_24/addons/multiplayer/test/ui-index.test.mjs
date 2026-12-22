@@ -186,6 +186,28 @@ test("an old part goes only when every screen that replaces it is in", () => {
     assert.deepEqual(["one", "both", "none", "other"].map((p) => frame.covers(p)), [true, false, false, false]);
 });
 
+test("one screen draws inside another only while both are in", () => {
+    const log = [];
+    const std = fakeStd();
+    const own = { preact: { render: (v, el) => log.push([v ? "draw" : "clear", el]) }, h: (type) => ({ type }) };
+    let draw = null;
+    const mods = {
+        a: { mount: () => () => {}, Page: () => null },
+        b: { mount: () => () => {}, fill: (name, fn) => { log.push(["fill", name]); draw = fn; return () => log.push(["out", name]); } },
+    };
+    let off = "a";
+    const frame = Frame.create({ std: Object.create(std, { preact: { value: own.preact }, h: { value: own.h } }), shared: [], modules: [{ id: "a", css: false }, { id: "b", css: false }], places: {}, joins: [{ from: "a", to: "b", place: "b.x", what: "Page" }], load: (id, ok) => ok(mods[id.replace("./mp/", "")]), off: () => off });
+    frame.sync(true);
+    assert.deepEqual(log, []);
+    off = "";
+    frame.sync();
+    assert.deepEqual(log, [["fill", "b.x"]]);
+    draw("el")();
+    frame.sync(false);
+    assert.deepEqual(log, [["fill", "b.x"], ["draw", "el"], ["clear", "el"], ["out", "b.x"]]);
+    assert.equal(frame.part("a"), null);
+});
+
 test("a module that loads after the room is gone is not mounted", () => {
     let ok = null;
     let mounted = 0;
@@ -250,7 +272,7 @@ function wholeAddon(module, covers) {
         ui: { mount: (area, C, props) => { const m = { area, C, props, remove() { mounts.splice(mounts.indexOf(m), 1); } }; mounts.push(m); return m; } },
     };
     main.load(std);
-    const strip = (place) => { const m = mounts.find((x) => x.props.place === place); return m.C({ std, ...m.props }); };
+    const strip = (area) => { const m = mounts.find((x) => x.area === area && x.C.name === "Strip"); return m.C({ std, ...m.props }); };
     return { push: (doc) => on.state(doc), mounts, logs, strip };
 }
 
@@ -258,21 +280,27 @@ const roomDoc = () => ({ room: { code: "ABCD" }, live: { phase: 2, me: "a", host
 
 test("the addon: the old strip shows until its replacement is in, and again when that breaks or the room ends", () => {
     let draw = () => "new";
-    const app = wholeAddon({ mount(std) { std.ui.mount("hub.top", () => draw(), { mine: true }); return () => {}; } }, ["strip.hub"]);
+    const app = wholeAddon({ mount(std) { std.ui.mount("hub.top", () => draw(), { mine: true }); return () => {}; } }, ["strip.link"]);
     const mine = () => app.mounts.find((m) => m.props.mine);
     const before = app.mounts.length;
     assert.equal(mine(), undefined);
     app.push(roomDoc());
     assert.equal(mine().C(), "new");
-    assert.equal(app.strip("strip.hub"), null);
-    assert.ok(app.strip("strip.race"), "a place nobody took keeps the old strip");
+    assert.equal(app.strip("hub.top"), null);
+    assert.equal(app.strip("raceweekend.top"), null);
+    const asked = roomDoc();
+    asked.live.host_left = false;
+    asked.live.members[0].host = true;
+    asked.live.race = { session: "Race", asks: [{ member: "a", rate: 4 }] };
+    app.push(asked);
+    assert.ok(app.strip("raceweekend.top"), "a part nobody took stays in the old strip");
     app.push({ room: null });
     assert.equal(app.mounts.length, before);
     app.push(roomDoc());
     draw = () => { throw new Error("boom"); };
     assert.equal(mine().C(), null);
     assert.equal(mine(), undefined);
-    assert.ok(app.strip("strip.hub"), "the old strip is back");
+    assert.ok(app.strip("hub.top"), "the old strip is back");
     assert.equal(app.logs.length, 1);
 });
 

@@ -10,9 +10,23 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     var client = null;
     var Page = null;
     var UI = null;
+    var PLAYERS = { from: "teams", of: null };
+    var CHAT = { from: "chat", of: function (chat) { return chat.Entry; } };
 
     function covered(place) {
         return !!UI && UI.covers(place);
+    }
+
+    // A component of one of the room's screens, made once for each store.
+    function screenPart(id, make) {
+        var part = UI && covered("page." + id) ? UI.part(make.from) : null;
+        if (!part)
+            return null;
+        if (make.part !== part) {
+            make.part = part;
+            make.type = make.of(part);
+        }
+        return make.type;
     }
 
     function startUi(std) {
@@ -22,6 +36,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         load(["./mp/store"], function (Store) {
             try {
                 var store = Store.create(client, { log: warn });
+                PLAYERS.of = function (teams) { return teams.view(std, store); };
                 UI = Frame.create({
                     std: std,
                     store: store,
@@ -980,11 +995,12 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
 
     function playersPanel(h, c, room, live) {
         var day = live.day;
+        var Grid = screenPart("players", PLAYERS);
         return h("div", { className: "f1m-mp-players" },
             h("div", { className: "f1m-mp-panel-head" },
                 h("span", { className: "f1m-mp-code-label" }, "PLAYERS"),
                 day ? h("span", { className: "f1m-mp-day" }, "Day " + dayLabel(day.date)) : null),
-            h("div", { className: "f1m-mp-seats" }, (live.members || []).map(function (m) { return playerRow(h, c, room, live, m); })));
+            Grid ? h(Grid, {}) : h("div", { className: "f1m-mp-seats" }, (live.members || []).map(function (m) { return playerRow(h, c, room, live, m); })));
     }
 
     function gateLeft(c, gate) {
@@ -1193,7 +1209,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                     h("div", { className: "f1m-mp-note" }, linkText(doc.link)),
                     c.error ? h("div", { className: "f1m-mp-error" }, c.error) : null,
                     live ? liveBlock(h, c, room, live) : h("div", { className: "f1m-mp-note" }, "The room's live game starts when the career is in the room."),
-                    RoomChat ? h(RoomChat, {}) : null);
+                    screenPart("chat", CHAT) ? h(screenPart("chat", CHAT), {}) : RoomChat ? h(RoomChat, {}) : null);
             }
         }
 
@@ -1216,26 +1232,30 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var live = c.live();
         if (!live)
             return null;
+        var linked = covered("strip.link");
+        var dayTold = covered("strip.day");
+        if (live.host_left && linked || live.not_live && linked)
+            return null;
         if (live.host_left)
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
         if (live.not_live)
             return { text: notLiveLine(live), kind: "host" };
-        var fresh = c.fresh();
+        var fresh = covered("strip.notice") ? [] : c.fresh();
         if (fresh.length)
             return { text: fresh[0].text, kind: fresh[0].kind };
         var race = live.race;
         if (race && race.gate)
             return { text: gateLine(c, live), kind: (race.gate.parts || []).length ? "parts" : "wait" };
         var day = live.day;
-        if (live.phase === 2 && day && day.advancing)
+        if (!dayTold && live.phase === 2 && day && day.advancing)
             return { text: "Advancing" + (day.next ? " to " + day.next : " the day") + "...", kind: "info" };
         var me = c.me();
-        if (live.phase === 2 && day && me && (me.ready || Date.now() - c.continued < POLL_MS * 2)) {
+        if (!dayTold && live.phase === 2 && day && me && (me.ready || Date.now() - c.continued < POLL_MS * 2)) {
             var waiting = c.waitingFor().filter(function (m) { return m.id !== me.id; }).map(waitName);
             if (waiting.length)
                 return { text: "Ready. Waiting for " + names(waiting) + ".", kind: "wait", without: me.host && day.can_advance_without };
         }
-        if (me && me.host && race && Array.isArray(race.asks) && race.asks.length)
+        if (!covered("strip.asks") && me && me.host && race && Array.isArray(race.asks) && race.asks.length)
             return { text: null, kind: "asks" };
         return null;
     }
@@ -1374,13 +1394,11 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             return null;
         if (live0 && live0.race && live0.race.gate)
             return h("div", { className: "f1m-mp-gatecard" }, gateBlock(h, c, live0));
-        if (covered(props.place))
-            return null;
         var s = c ? stripText(c) : null;
         var live = c ? c.live() : null;
-        if (!s && live && live.phase === 2 && live.paused)
+        if (!s && live && live.phase === 2 && live.paused && !covered("strip.link"))
             s = { text: pausedText(live), kind: "paused" };
-        if (!s && live && live.phase === 2 && c.me() && c.me().ready)
+        if (!s && live && live.phase === 2 && c.me() && c.me().ready && !covered("strip.day"))
             s = { text: "Your game is set. Nothing to do until the room moves on.", kind: "ready" };
         if (!s)
             return null;
@@ -1525,8 +1543,16 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             var root = typeof globalThis !== "undefined" ? globalThis : window;
             root.swoftyMp = Object.freeze(Object.assign({}, root.swoftyMp || {}, {
                 notify: Object.freeze({
-                    show: TOASTS.show,
-                    dismiss: TOASTS.dismiss,
+                    show: function (o) {
+                        var inbox = o && !TOAST_PLACE[o.kind] && covered("toasts.notice") ? UI.part("inbox") : null;
+                        return inbox && inbox.notify ? inbox.notify.show(o) : TOASTS.show(o);
+                    },
+                    dismiss: function (id) {
+                        TOASTS.dismiss(id);
+                        var inbox = UI ? UI.part("inbox") : null;
+                        if (inbox && inbox.notify)
+                            inbox.notify.dismiss(id);
+                    },
                     onAction: TOASTS.onAction,
                 }),
             }));
@@ -1544,8 +1570,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                     if (client && m && m.TeamLogoSmall)
                         client.teamModule = m;
                 }, function () { return null; });
-            std.ui.mount("hub.top", Strip, { place: "strip.hub" }, { every: 500 });
-            std.ui.mount("raceweekend.top", Strip, { place: "strip.race" }, { every: 500 });
+            std.ui.mount("hub.top", Strip, {}, { every: 500 });
+            std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
             std.every(REDRAW_MS, function () { if (client) client.tick(); });
             std.ui.mount("hub.top", Toasts, {}, { every: 500 });
             std.ui.mount("hub.top", Offers, {}, { every: 500 });
