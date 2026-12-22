@@ -154,7 +154,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (!v)
             return null;
         var me = person(v, v.me);
-        var plain = i.advance === CONTINUE || (i.advance === TO_WEEKEND && !(me && me.host));
+        var plain = i.advance === CONTINUE;
         if (v.silent || v.link === "closed") {
             if (!plain)
                 return null;
@@ -170,8 +170,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return null;
         if (BLOCKERS[i.advance])
             return { mode: "blocker", label: BLOCKERS[i.advance][0], sub: BLOCKERS[i.advance][1], press: "stock", line: v.day ? lineOf(v, i.now) : null };
-        if (!plain)
-            return i.advance === TO_WEEKEND && v.day ? { mode: "stock", label: null, sub: null, press: "stock", line: lineOf(v, i.now) } : null;
+        // Into a weekend the press stays the game's: the core turns a guest's into "ready" until the host is in, then
+        // lets it through.
+        var weekend = i.advance === TO_WEEKEND && !!v.day && !v.racing;
+        if (!plain && !(weekend && me.ready && !me.host))
+            return weekend ? { mode: "stock", label: null, sub: null, press: "stock", line: lineOf(v, i.now) } : null;
         var host = hostOf(v);
         var hostName = (host && host.name) || "the host";
         if (v.hostLeft)
@@ -184,7 +187,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return v.racing ? hold("Race weekend", "The days go on after it") : null;
         if (!v.day.date)
             return hold("The room is starting", v.stuck || "Continue works once everyone's game is in", "game");
-        if (v.racing && me.host)
+        if (v.racing)
             return hold("Race weekend", "The days go on after it");
         var line = lineOf(v, i.now);
         var ready = i.pending ? i.pending.want : me.ready;
@@ -195,10 +198,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             out.sub = "Everyone is ready";
         if (!ready && !v.members.some(function (m) { return m.id !== me.id && !m.spectator; }))
             out.label = null;
-        else if (!ready && !line)
+        else if (!ready && !line && v.day.waiting.indexOf(me.id) >= 0)
             out.sub = "Everyone else is ready";
-        else if (!ready && i.advance === TO_WEEKEND)
-            out.sub = sentence(hostName) + " starts the race weekend";
         if (v.paused)
             out.sub = v.paused.member === me.id ? "The room waits for your game" : "The room waits for " + (v.paused.name || "a player") + "'s game";
         if (v.link === "down")
@@ -298,6 +299,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var timers = {};
         var lineEl = null;
         var show = null;
+        var leaving = null;
         var release = Kit.use(std);
 
         function safely(what, fn) {
@@ -420,6 +422,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return function () { };
         }
 
+        // One function for every draw: a new ref would leave and enter the element again each time.
+        function takeLine(el) {
+            lineEl = el;
+            if (el)
+                Motion.enter(el, "fade");
+        }
+
         function dress(self, state, tree) {
             var advance = state.advanceType;
             var d = decide({ view: view, advance: advance, running: running(), pending: pending, said: said, now: Date.now() });
@@ -449,11 +458,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (d.line)
                 content.children.push(Kit.h(Line, {
                     line: d.line,
-                    elRef: function (el) {
-                        if (el && !lineEl)
-                            Motion.enter(el, "fade");
-                        lineEl = el;
-                    },
+                    elRef: takeLine,
                     onGo: function () { goOn(d.line.go); }
                 }));
             if (d.line && d.line.left !== null)
@@ -554,12 +559,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     Motion.stop(was.el);
                 return remove();
             }
+            leaving = was;
             Motion.leave(was.el, "fade").then(remove, remove);
-            undo.push(remove);
         }
 
-        function skip() {
-            endMoment(true);
+        function skip(e) {
+            if (!e || !e.repeat)
+                endMoment(true);
         }
 
         function playMoment() {
@@ -620,6 +626,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (gone)
                 return;
             endMoment(true);
+            if (leaving)
+                safely("the moment's end", function () { leaving.ui.remove(); });
             gone = true;
             if (typeof unwatch === "function")
                 unwatch();
