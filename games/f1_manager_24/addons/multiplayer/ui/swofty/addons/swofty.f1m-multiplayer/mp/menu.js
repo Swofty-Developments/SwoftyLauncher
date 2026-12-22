@@ -293,7 +293,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var roomy = v.people.length <= ROOMY;
                 return h("div", { className: "f1m-menu-room" },
                     h("div", { className: "f1m-menu-waits", ref: this.setHead },
-                        h(Kit.Title, { size: "m", tone: v.waits.tone, text: v.waits.title, sub: v.waits.text })),
+                        h(Kit.Title, { size: "m", width: 60, tone: v.waits.tone, text: v.waits.title, sub: v.waits.text })),
                     h("div", { className: "f1m-menu-people" }, v.people.map(function (p) { return h(Kit.Row, {
                         key: p.id, size: "s", team: p.team, elRef: self.rowRef(p.id),
                         lead: h(Kit.TeamMark, { team: p.team, size: "s" }),
