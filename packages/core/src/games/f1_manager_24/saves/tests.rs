@@ -621,6 +621,11 @@ fn saves_of_a_type_whose_addon_is_off_or_missing_warn_and_an_addon_lists_its_typ
         (false, "s.season")
     );
     assert!(missing.of_addon.is_empty());
+
+    for unreadable in [dir.join("gone"), dir.join("a.sav")] {
+        let none = career_type::careers_in(&root, Some(&unreadable));
+        assert!(none.warnings.is_empty());
+    }
     std::fs::remove_dir_all(&t).ok();
 }
 

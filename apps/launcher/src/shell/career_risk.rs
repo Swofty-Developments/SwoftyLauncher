@@ -222,7 +222,7 @@ impl Shell {
         crate::app::app_log::note(&format!("play: asking about seasons: {}", lines.join(" ")));
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let (anyway, opening) = (shell.clone(), opening.clone());
+            let (anyway, opening, found) = (shell.clone(), opening.clone(), found.clone());
             let footer = DialogFooter::new()
                 .justify_end()
                 .flex_wrap()
@@ -236,6 +236,7 @@ impl Shell {
                             let opening = opening.clone();
                             anyway
                                 .update(cx, |s, cx| {
+                                    s.accept_seasons(&found, window, cx);
                                     let accepted = Accepted {
                                         seasons: true,
                                         ..accepted

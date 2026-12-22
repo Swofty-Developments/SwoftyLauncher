@@ -20,6 +20,7 @@ use swofty_core::session::Config;
 use swofty_i18n::{tr, trf};
 
 use crate::features::browser::Browser;
+use crate::features::career_notice::seasons_to_ask;
 use crate::services::library::Library;
 use crate::shell::notices::{Notification, Notify};
 use crate::shell::tabs::Tab;
@@ -1200,6 +1201,7 @@ impl Shell {
             direct: false,
             start_store: self.store.config().launch.start_store,
         };
+        let played = self.play_accepted_seasons();
         let Some(side) = self.games.side_mut() else {
             return;
         };
@@ -1263,7 +1265,7 @@ impl Shell {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
                     let seasons = match check_seasons && !set_up {
-                        true => shelf.careers(&root).warnings,
+                        true => seasons_to_ask(shelf.careers(&root).warnings, played.as_ref()),
                         false => Vec::new(),
                     };
                     let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {
