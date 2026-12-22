@@ -277,7 +277,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var next = "You're ready. The session starts by itself when everyone is.";
         if (r.isHost && held.length)
             next += " You can start without " + names(held) + " " + PARTS_MIN + " minutes after their game asked for parts.";
-        return say("gate", "waiting", "Waiting for " + names(others), reason.join(" "), next, {
+        return say("gate", "waiting", "Waiting for " + (others.length > 2 ? others.length + " players" : names(others)), reason.join(" "), next, {
             countdown: !r.isHost || !timed.length ? null : asking.length ? names(timed) : "them",
             help: r.isHost ? "Ask " + names(others) + " what they need" + (may.length ? ", or start without them." : ".")
                 : "Ask " + names(others) + " what they need. " + r.hostName + " can also start without them.",
