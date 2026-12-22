@@ -1,6 +1,8 @@
 #include "core/diagnostics/perf/vq.hpp"
 
 #include "core/diagnostics/perf/counters.hpp"
+#include "core/diagnostics/perf/vq_answer.hpp"
+#include "core/guards/env.hpp"
 #include "core/runtime/imports.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -57,6 +59,8 @@ VqFn real_vq, real_vq_base;
 BeginFn real_begin;
 NtQitFn nt_qit;
 bool on, exe_hooked;
+answer::QueryWorkingSetExFn working_set;
+std::atomic<bool> short_answer_logged{false};
 std::wstring root, game_dir;
 thread_local uint32_t kind_gen;
 thread_local bool kind_ours;
@@ -139,11 +143,29 @@ void count(uintptr_t ret, uint64_t dt)
     site_spill_ticks.fetch_add(dt, rlx);
 }
 
+bool answered(uintptr_t ret, LPCVOID p, PMEMORY_BASIC_INFORMATION m, SIZE_T n)
+{
+    if (!working_set || n != sizeof *m || !m)
+        return false;
+    int i = mod_of(ret);
+    if (i <= 0 || mods[i].exe || ret - mods[i].base + sizeof answer::CALLER > mods[i].size ||
+        !answer::reads_region_only(reinterpret_cast<const uint8_t *>(ret)))
+        return false;
+    DWORD err = GetLastError();
+    bool done = answer::from_working_set(working_set, p, m);
+    if (done && !short_answer_logged.exchange(true))
+        swofty::log("[perf] VirtualQuery: %s+0x%llx only asks whether bytes can be read; answered from the working set "
+                    "(SWOFTY_VQ_SHORT_ANSWER=0 turns this off)",
+                    mods[i].label.c_str(), static_cast<unsigned long long>(ret - mods[i].base));
+    SetLastError(err);
+    return done;
+}
+
 SIZE_T WINAPI vq_hook(LPCVOID p, PMEMORY_BASIC_INFORMATION m, SIZE_T n)
 {
     const void *ret = __builtin_return_address(0);
     uint64_t t0 = tsc();
-    SIZE_T r = real_vq(p, m, n);
+    SIZE_T r = answered(uintptr_t(ret), p, m, n) ? sizeof *m : real_vq(p, m, n);
     uint64_t dt = tsc() - t0;
     DWORD err = GetLastError();
     count(uintptr_t(ret), dt);
@@ -300,6 +322,13 @@ void install()
     if (!real_vq)
         return;
     on = true;
+    char fast[8] = {};
+    DWORD len = GetEnvironmentVariableA("SWOFTY_VQ_SHORT_ANSWER", fast, sizeof fast);
+    if (len && len < sizeof fast && swofty_core::guards::switch_off(fast))
+        swofty::log("[perf] VirtualQuery short answers off (SWOFTY_VQ_SHORT_ANSWER=%s)", fast);
+    else if (k32)
+        working_set =
+            reinterpret_cast<answer::QueryWorkingSetExFn>(reinterpret_cast<void *>(GetProcAddress(k32, "K32QueryWorkingSetEx")));
     wchar_t path[MAX_PATH * 2] = {};
     HMODULE self = self_module();
     GetModuleFileNameW(self, path, MAX_PATH * 2);
