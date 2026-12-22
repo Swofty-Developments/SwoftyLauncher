@@ -15,6 +15,8 @@ use swofty_core::session::LogMark;
 use super::setup::{handoff_failed, refused_elevation};
 #[cfg(unix)]
 use super::stub::STUB_SETTLE;
+#[cfg(unix)]
+use super::stub::vanished_after_link;
 use super::stub::waiting;
 use super::stub::written_after;
 use super::stub::{Gone, VANISH_GRACE};
@@ -161,7 +163,7 @@ fn a_stub_in_place_after_staging_lets_the_link_go() {
 #[test]
 fn only_a_file_that_stays_gone_counts_as_removed() {
     let start = Instant::now();
-    let mut gone = Gone::default();
+    let mut gone = Gone::new(VANISH_GRACE);
     assert_eq!(gone.seen(true, start), None);
     assert_eq!(gone.seen(false, start), None);
     assert_eq!(gone.seen(false, start + VANISH_GRACE / 2), None);
@@ -175,44 +177,90 @@ fn only_a_file_that_stays_gone_counts_as_removed() {
 }
 
 #[cfg(unix)]
-#[test]
-fn a_stub_that_vanishes_during_the_wait_ends_it_with_eas_file_back() {
-    let (root, game, store, _) = ea_copy("stub-vanishes");
+fn ea_program() -> Vec<u8> {
+    let table = b"certificate O=Electronic Arts, Inc.";
+    let mut pe = vec![0u8; 0x200];
+    pe[..2].copy_from_slice(b"MZ");
+    pe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+    pe[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes());
+    let dir = 0x98 + 112 + 32;
+    let at = pe.len() as u32;
+    pe[dir..dir + 4].copy_from_slice(&at.to_le_bytes());
+    pe[dir + 4..dir + 8].copy_from_slice(&(table.len() as u32).to_le_bytes());
+    pe.extend_from_slice(table);
+    pe
+}
+
+/// A staged session whose stub has just left the slot, with `parked` as the
+/// backup; what the wait then ends with.
+#[cfg(unix)]
+fn vanish(name: &str, parked: Option<&[u8]>, locked: bool) -> (PathBuf, PathBuf, Store, bool, String) {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, game, store, _) = ea_copy(name);
     let slot = game.join("EAAntiCheat.GameServiceLauncher.exe");
-    let parked = game.join("EAAntiCheat.GameServiceLauncher.exe.bak");
+    let backup = game.join("EAAntiCheat.GameServiceLauncher.exe.bak");
     std::fs::write(&slot, "stub").unwrap();
-    std::fs::write(&parked, "EA's file").unwrap();
     let sha = swofty_core::game_folder::baseline::sha256_file(&slot).unwrap();
+    std::fs::remove_file(&slot).unwrap();
+    if let Some(bytes) = parked {
+        std::fs::write(&backup, bytes).unwrap();
+    }
     let journal = offline::journal_path(&store.root);
     std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
     let rename = serde_json::json!({
-        "op": "rename", "from": slot.display().to_string(), "to": parked.display().to_string(),
+        "op": "rename", "from": slot.display().to_string(), "to": backup.display().to_string(),
         "source": "", "sha256": "",
     });
     let copy = serde_json::json!({
         "op": "copy", "from": "", "to": slot.display().to_string(), "source": "stub", "sha256": sha,
     });
     std::fs::write(&journal, format!("{rename}\n{copy}\n")).unwrap();
-    let mut config = store.config();
-    config.launch.ea_launch_command = Some(format!(": {{url}}; sleep 0.5; rm '{}'", slot.display()));
-    store.save_config(&config).unwrap();
-    let session = root.join("session");
-    std::fs::create_dir_all(&session).unwrap();
-    let before: Vec<u32> = game_processes().iter().map(|g| g.pid).collect();
-    let since = Instant::now();
-    let err = start(&store, &game, &[], &session, &before).err().unwrap();
-    assert!(since.elapsed() < VANISH_GRACE * 3, "{:?}", since.elapsed());
-    assert!(err.to_string().contains("most likely cause"), "{err}");
-    assert_eq!(
-        launch::Failure::read(&store.root).map(|f| f.cause),
+    if locked {
+        std::fs::set_permissions(&game, std::fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    let err = vanished_after_link(&store, &game, Duration::ZERO)()
+        .unwrap_err()
+        .to_string();
+    std::fs::set_permissions(&game, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let restored = match launch::Failure::read(&store.root).map(|f| f.cause) {
         Some(launch::Cause::Removed {
-            program: slot.clone()
-        })
-    );
-    assert_eq!(std::fs::read_to_string(&slot).unwrap(), "EA's file");
-    assert!(!parked.exists());
-    assert!(!journal.exists());
+            program, restored, ..
+        }) => {
+            assert_eq!(program, slot);
+            restored
+        }
+        other => panic!("{other:?}"),
+    };
+    (root, slot, store, restored, err)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stub_that_vanishes_during_the_wait_ends_it_with_eas_file_back() {
+    let (root, slot, store, restored, err) = vanish("stub-vanishes", Some(&ea_program()), false);
+    assert!(restored);
+    assert!(err.contains("EA's file is back."), "{err}");
+    assert_eq!(std::fs::read(&slot).unwrap(), ea_program());
+    assert!(!offline::journal_path(&store.root).exists());
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_roll_back_that_leaves_no_ea_file_says_to_repair() {
+    for (name, parked, locked) in [
+        ("vanish-denied", Some(ea_program()), true),
+        ("vanish-no-backup", None, false),
+        ("vanish-stub-backup", Some(b"stub".to_vec()), false),
+    ] {
+        let (root, slot, _, restored, err) = vanish(name, parked.as_deref(), locked);
+        assert!(!restored, "{name}");
+        assert!(!slot.exists(), "{name}");
+        assert!(err.contains("could not be put back"), "{name}: {err}");
+        assert!(err.contains("repair F1 25 in the EA app"), "{name}: {err}");
+        std::fs::remove_dir_all(&root).ok();
+    }
 }
 
 #[cfg(unix)]
