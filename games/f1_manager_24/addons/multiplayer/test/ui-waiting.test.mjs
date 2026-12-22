@@ -115,7 +115,8 @@ test("the host waits at the start: who, the countdown and what helps", () => {
     assert.equal(v.said, true, "the button has the title, so the column doesn't repeat it");
     assert.equal(v.text, "");
     assert.equal(v.countdown, "them");
-    assert.deepEqual(v.actions, [{ id: "without", ids: ["a"], label: "Start without Ari" }]);
+    assert.deepEqual(v.actions, [], "without.js offers the start without a player");
+    assert.match(v.help, /or start without them/);
     assert.equal(row(v, "a"), "Setting up");
     assert.equal(v.players[0].id, "a", "who is waited for comes first");
     assert.deepEqual(v.rest, { count: 2, ready: true });
@@ -433,16 +434,12 @@ test("a launcher that misses a single answer changes nothing, one that stays sil
 });
 
 test("buttons send the room's action, and a refusal is shown", async () => {
-    const w = run(state("h", gate(["a"], { can_start_without: ["a"] })));
+    const w = run(state("a", gate(["b"])));
     await w.settle();
     const press = () => find(w.column(), (x) => x.type.part === "Button")[0].props.onSelect();
-    press();
-    assert.deepEqual(plain(w.sent), [["advance", { without: ["a"] }]]);
-    await w.settle();
-    w.set(state("a", gate(["b"])));
     w.answer = { ok: false, reason: "the room is not connected" };
     press();
-    assert.deepEqual(plain(w.sent[1]), ["ready", { ready: false }]);
+    assert.deepEqual(plain(w.sent[0]), ["ready", { ready: false }]);
     await w.settle();
     assert.match(text(w.column()), /The room is not connected\./);
     w.stop();

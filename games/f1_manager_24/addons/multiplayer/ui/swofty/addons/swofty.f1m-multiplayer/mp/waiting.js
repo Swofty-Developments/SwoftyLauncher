@@ -232,8 +232,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             countdown: !r.isHost || !timed.length ? null : asking.length ? names(timed) : "them",
             help: r.isHost ? "Ask " + names(others) + " what they need" + (may.length ? ", or start without them." : ".")
                 : "Ask " + names(others) + " what they need. " + r.hostName + " can also start without them.",
-            actions: r.isHost ? (may.length ? [{ id: "without", ids: may.map(function (m) { return m.id; }), label: "Start without " + names(may) }] : [])
-                : [{ id: "unready", label: "I'm not ready yet" }]
+            actions: r.isHost ? [] : [{ id: "unready", label: "I'm not ready yet" }]
         });
     }
 
@@ -625,8 +624,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             busy = true;
             error = null;
             draw();
-            var sent = a.id === "without" ? act.advance({ without: a.ids }) : act.ready({ ready: a.id === "ready" });
-            Promise.resolve(sent).then(function (r) {
+            Promise.resolve(act.ready({ ready: a.id === "ready" })).then(function (r) {
                 busy = false;
                 error = r && r.ok === false ? sentence(r.reason || "The room didn't take it") : null;
                 draw();
