@@ -251,10 +251,11 @@ bool CoverScreen::touched()
         for (int vk = 1; vk < 256; vk++)
             if (takeover_key(vk) && (GetAsyncKeyState(vk) & 0x8000))
                 held.keys[vk >> 6] |= 1ull << (vk & 63);
-        held.pads = runtime::pad::real_buttons();
+        for (int i = 0; i < Held::PADS; i++)
+            held.pad_read[i] = runtime::pad::real_buttons(i, held.pads[i]);
         const auto &slots = hud::overlay::joy::devices().slots;
         for (int i = 0; i < std::min(Held::JOYS, hud::input::JOY_SLOTS); i++) {
-            held.joy_read[i] = slots[i].seen.load(std::memory_order_relaxed) != 0;
+            held.joy_dev[i] = slots[i].dev.load(std::memory_order_acquire);
             held.joys[i] = slots[i].held.load(std::memory_order_relaxed);
         }
     }

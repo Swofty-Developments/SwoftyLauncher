@@ -400,13 +400,20 @@ int main()
         expect(!t.pressed(none, true) && t.pressed(key, true), "a new press does");
         expect(!t.pressed(none, false) && !t.pressed(key, false) && !t.pressed(key, true),
                "the click that brings the game to the front does not");
-        wheel.joy_read[0] = true;
+        wheel.joy_dev[0] = 1;
         wheel.joys[0] = 4;
         expect(!t.pressed(none, true) && !t.pressed(wheel, true), "nor does a switch a wheel holds when it is first read");
         wheel.joys[0] = 5;
         expect(t.pressed(wheel, true) && !t.pressed(wheel, true), "a wheel's button does, once");
-        none.pads = 0x1000;
-        expect(t.pressed(none, true), "and a pad's");
+        wheel.joy_dev[0] = 2;
+        wheel.joys[0] = 7;
+        expect(!t.pressed(wheel, true), "nor does what another wheel holds that takes its slot");
+        rc::Held pad;
+        pad.pad_read[0] = true;
+        pad.pads[0] = 0x20000;
+        expect(!t.pressed(pad, true), "nor does what a pad holds when it connects");
+        pad.pads[0] = 0x21000;
+        expect(t.pressed(pad, true), "a pad's button does");
         expect(rc::takeover_key(0x20) && rc::takeover_key(1) && !rc::takeover_key(0x09) && !rc::takeover_key(0x12) &&
                    !rc::takeover_key(0x5b) && !rc::takeover_key(0xc3),
                "alt, tab and the windows key do not take over");

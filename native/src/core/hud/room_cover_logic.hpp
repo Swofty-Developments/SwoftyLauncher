@@ -123,13 +123,15 @@ inline bool takeover_key(int vk)
 struct Held {
     static constexpr int JOYS = 8;
     uint64_t keys[4] = {};
-    uint32_t pads = 0;
+    static constexpr int PADS = 4;
+    uint32_t pads[PADS] = {};
+    bool pad_read[PADS] = {};
     uint32_t joys[JOYS] = {};
-    bool joy_read[JOYS] = {};
+    uintptr_t joy_dev[JOYS] = {};
 };
 
 // Whether the player pressed something new. What is already held when the watch starts or the game comes to the front
-// does not count, nor does a switch a wheel holds for good.
+// does not count, nor does what a device already holds when it is first read.
 class Touch {
 public:
     bool pressed(const Held &now, bool in_front)
@@ -138,9 +140,11 @@ public:
             seen_ = false;
             return false;
         }
-        bool fresh = (now.pads & ~last_.pads) != 0;
+        bool fresh = false;
+        for (int i = 0; i < Held::PADS; i++)
+            fresh |= last_.pad_read[i] && (now.pads[i] & ~last_.pads[i]) != 0;
         for (int i = 0; i < Held::JOYS; i++)
-            fresh |= last_.joy_read[i] && (now.joys[i] & ~last_.joys[i]) != 0;
+            fresh |= last_.joy_dev[i] && last_.joy_dev[i] == now.joy_dev[i] && (now.joys[i] & ~last_.joys[i]) != 0;
         for (int i = 0; i < 4; i++)
             fresh |= (now.keys[i] & ~last_.keys[i]) != 0;
         fresh &= seen_;

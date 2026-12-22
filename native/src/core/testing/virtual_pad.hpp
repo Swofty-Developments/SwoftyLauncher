@@ -25,8 +25,9 @@ void set(uint16_t buttons, uint8_t lt = 0, uint8_t rt = 0);
 void release();
 // Blocking it lets go of the pad and keeps every press out until it is unblocked.
 Gate &gate();
-// The buttons real XInput pads held when they were last read, triggers as bits 16 and 17.
-uint32_t real_buttons();
+// The buttons the real XInput pad in a slot held when it was last read, triggers as bits 16 and 17. False when that read
+// found no pad.
+bool real_buttons(int slot, uint32_t &held);
 Stats stats();
 // XInputGetCapabilities as the game would see it without the virtual pad: the original export, past the hook.
 // ERROR_DEVICE_NOT_CONNECTED (1167) when xinput1_4.dll or the export is missing.

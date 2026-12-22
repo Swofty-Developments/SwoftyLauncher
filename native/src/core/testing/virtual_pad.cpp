@@ -11,6 +11,7 @@
 namespace {
 
 constexpr uint8_t TRIGGER_DOWN = 60;
+constexpr uint32_t REAL_READ = 1u << 31;
 
 struct XPad {
     uint16_t buttons;
@@ -44,9 +45,10 @@ DWORD WINAPI x_get_state(DWORD user, XState *s)
 {
     DWORD r = h_xget.call<DWORD>(user, s);
     if (user < 4 && s)
-        real_held[user].store(r != ERROR_SUCCESS ? 0
-                                                 : uint32_t(s->pad.buttons) | (s->pad.lt > TRIGGER_DOWN ? 1u << 16 : 0) |
-                                                       (s->pad.rt > TRIGGER_DOWN ? 1u << 17 : 0),
+        real_held[user].store(r != ERROR_SUCCESS
+                                  ? 0
+                                  : REAL_READ | uint32_t(s->pad.buttons) | (s->pad.lt > TRIGGER_DOWN ? 1u << 16 : 0) |
+                                        (s->pad.rt > TRIGGER_DOWN ? 1u << 17 : 0),
                               std::memory_order_relaxed);
     if (user != 0 || !s || claims.load() <= 0)
         return r;
@@ -124,12 +126,11 @@ void set(uint16_t buttons, uint8_t lt, uint8_t rt) { pad_gate.set(buttons, lt, r
 
 Gate &gate() { return pad_gate; }
 
-uint32_t real_buttons()
+bool real_buttons(int slot, uint32_t &held)
 {
-    uint32_t held = 0;
-    for (auto &slot : real_held)
-        held |= slot.load(std::memory_order_relaxed);
-    return held;
+    uint32_t v = real_held[slot].load(std::memory_order_relaxed);
+    held = v & ~REAL_READ;
+    return (v & REAL_READ) != 0;
 }
 
 void release() { set(0); }
