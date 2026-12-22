@@ -376,3 +376,23 @@ test("an error in the drawing gives the game's button back for good, once logged
     assert.deepEqual(t.g.events, ["stock"]);
     assert.equal(t.errors.length, 1);
 });
+
+test("the label and the line survive every redraw the game makes, and only the game's own days bring them", async () => {
+    const t = await mounted();
+    const seen = () => [t.button.button().label, !!t.button.line()];
+    for (let i = 0; i < 5; i++) {
+        t.button.setState({ eventName: "event" + i, daysUntilEvent: i });
+        t.button.forceUpdate();
+        assert.deepEqual(seen(), ["I'm ready", true]);
+    }
+    t.button.setState({ advanceType: 21 });
+    t.button.forceUpdate();
+    assert.deepEqual(seen(), ["[CONTINUE]", false]);
+    t.button.setState({ advanceType: 3 });
+    t.button.forceUpdate();
+    assert.deepEqual(seen(), ["I'm ready", true]);
+    const again = new t.g.Inner();
+    again.forceUpdate();
+    assert.equal(again.button().label, "I'm ready");
+    assert.deepEqual(t.errors, []);
+});
