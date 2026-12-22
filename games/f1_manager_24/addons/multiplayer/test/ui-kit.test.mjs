@@ -296,6 +296,27 @@ test("names read as a sentence at every count", () => {
     assert.equal(Kit.names(all.slice(0, 3), 2), "Alex and 2 more");
 });
 
+test("Cyrillic and Japanese letters load the game's own files for them, once, and only then", () => {
+    const { Kit, std } = kit();
+    const made = [];
+    std.game.cssText = (t) => { const x = { t, gone: false, remove() { x.gone = true; } }; made.push(x); return x; };
+    const stop = Kit.use(std);
+    Kit.h("div", null, "Jos\u00e9 \u0160koda", ["Ready"], 3, null);
+    assert.equal(made.length, 0);
+    Kit.h("div", null, ["\u042e\u0440\u0438\u0439"]);
+    Kit.h(Kit.PlayerName, { name: "\u0410\u043d\u043d\u0430" });
+    assert.equal(made.length, 1);
+    assert.match(made[0].t, /MpF1Ru; src: url\("fonts\/RU\//);
+    Kit.h(Kit.Value, { label: "\u3055\u304f\u3089" });
+    assert.equal(made.length, 2);
+    assert.match(made[1].t, /MpDisplayJp; src: url\("fonts\/JP\/NotoSansJP-Black/);
+    assert.doesNotMatch(made.map((m) => m.t).join(), /font-family: (F1Font|DisplayFont|ParagraphFont)/, "the game's own fonts stay");
+    stop();
+    assert.ok(made.every((m) => m.gone));
+    for (const m of css.matchAll(/font-family: ([^;]*);/g))
+        assert.match(m[1], /^(F1Font, MpF1Ru, MpF1Jp|DisplayFont, MpDisplayRu, MpDisplayJp|ParagraphFont, MpParagraphRu, MpParagraphJp)$/);
+});
+
 test("a player's name never becomes markup or a key of the game", () => {
     const { Kit } = kit();
     assert.equal(Kit.model.richText("<img src=x> & \"A\""), "&lt;img src=x&gt; &amp; &quot;A&quot;");
