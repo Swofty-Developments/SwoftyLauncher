@@ -20,9 +20,12 @@
 // it missed writes into the freed buffer when it is released: ACCESS_VIOLATION at F1_25.exe+0x133db6e2 or +0x43700c6 as
 // a session ends, or a silent heap write. Seen with an add-on's wheel screen of 303 children under one element.
 //
-// Before the game removes a tree, core walks the elements' own child lists and clears the slot pointer of each one the
-// count leaves out, where that pointer still is this element's slot in this tree. Parents with up to 255 children are
-// left to the game. A child taken off its parent before the removal is not reached.
+// Before the game removes a tree with such an element, core reads the tree's own slots, which still hold every child it
+// was flattened with, and clears the slot pointer of each element that still points at its slot. A tree with up to 255
+// children under every element is only read.
+//
+// Not covered: the walk that lays a changed tree out again (Ui_LayoutTree_Walk) frees the old buffer without clearing
+// the pointer of an element taken off the tree since it was flattened.
 //
 // SWOFTY_UI_ROOT_CHILDREN_GUARD=0 turns it off.
 
@@ -45,8 +48,8 @@ void remove_root(safetyhook::Context &c)
     auto readable = [](uintptr_t p, size_t n) { return runtime::readable(reinterpret_cast<const void *>(p), n); };
     rc::Result r = rc::release(readable, c.rcx, c.rdx);
     if (r.cleared && !logged.exchange(true))
-        swofty::log("[ui] root children: cleared %llu element(s) past the 255 children a UI tree counts before tree %d "
-                    "(root %llx, at most %llu children under one element) was freed",
+        swofty::log("[ui] root children: cleared the slot pointer of %llu element(s) before tree %d was freed (root %llx, "
+                    "%llu children under one element, past the 255 the game counts)",
                     (unsigned long long)r.cleared, r.tree, (unsigned long long)r.root, (unsigned long long)r.widest);
 }
 

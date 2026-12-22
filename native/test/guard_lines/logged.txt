@@ -308,7 +308,7 @@
 [audio] reflection delay: %llu update(s) of a too distant reflection muted in this session, the longest %u m behind the direct sound
 
 [log engine/ui_root_children_guard.cpp]
-[ui] root children: cleared %llu element(s) past the 255 children a UI tree counts before tree %d (root %llx, at most %llu children under one element) was freed
+[ui] root children: cleared the slot pointer of %llu element(s) before tree %d was freed (root %llx, %llu children under one element, past the 255 the game counts)
 [ui] root children guard off (SWOFTY_UI_ROOT_CHILDREN_GUARD=%s)
 [ui] root children guard off: %s is not found on this build
 [ui] root children guard: the hook failed: %s

@@ -7,12 +7,12 @@
 namespace runtime::ui_root_children {
 
 constexpr uintptr_t ITEM_ROOT = 0x10, ITEM_TREE = 0x39, WALKER_SLOTS = 0x88;
-constexpr uintptr_t NODE_CHILDREN = 0x178, VEC_BEGIN = 0x8, VEC_END = 0x10, NODE_SLOT = 0x1a8;
+constexpr uintptr_t SLOT_COUNT = 0x9, SLOT_CHILDREN = 0xa, NODE_SLOT = 0x1a8;
 constexpr uint8_t NO_TREE = 0xf;
+constexpr uint16_t NO_CHILD = 0x7fff;
 constexpr size_t SLOT_BYTES = 16;
 constexpr size_t COUNTED = 256;
-constexpr size_t MAX_SLOTS = 1 << 20;
-constexpr size_t MAX_NODES = 1 << 17;
+constexpr size_t MAX_SLOTS = 1 << 16;
 
 struct Result {
     size_t cleared = 0;
@@ -35,28 +35,19 @@ template <class Readable> bool load(Readable readable, uintptr_t at, uintptr_t &
     return true;
 }
 
-template <class Readable> bool clear_slot(Readable readable, uintptr_t node, uintptr_t slots)
+// The children a slot was flattened with. Its count byte is n % 256, and its first child sits 1 + (n + 4) / 8 slots on,
+// so the distance to the first child gives the 256s the byte dropped.
+template <class Readable> size_t flattened_children(Readable readable, uintptr_t slot, size_t index)
 {
-    uintptr_t slot = 0;
-    if (!load(readable, node + NODE_SLOT, slot) || slot < slots)
-        return false;
-    uintptr_t at = slot - slots;
-    if (at % SLOT_BYTES || at / SLOT_BYTES >= MAX_SLOTS || !readable(slot, SLOT_BYTES) || slot_node(slot) != node)
-        return false;
-    *reinterpret_cast<uintptr_t *>(node + NODE_SLOT) = 0;
-    return true;
-}
-
-template <class Readable> size_t children(Readable readable, uintptr_t node, uintptr_t &begin)
-{
-    uintptr_t vec = 0, end = 0;
-    if (!load(readable, node + NODE_CHILDREN, vec) || !vec || !load(readable, vec + VEC_BEGIN, begin) ||
-        !load(readable, vec + VEC_END, end))
+    if (!readable(slot, SLOT_BYTES))
         return 0;
-    if (!begin || end <= begin || (end - begin) % sizeof(uintptr_t))
+    size_t counted = *reinterpret_cast<const uint8_t *>(slot + SLOT_COUNT);
+    const uint16_t *child = reinterpret_cast<const uint16_t *>(slot + SLOT_CHILDREN);
+    if (!counted && child[0] == NO_CHILD && child[1] == NO_CHILD)
         return 0;
-    size_t n = (end - begin) / sizeof(uintptr_t);
-    return n <= MAX_NODES && readable(begin, end - begin) ? n : 0;
+    uint16_t dropped = uint16_t(child[0] - (index + 1 + (counted + 4) / 8));
+    size_t n = dropped % (COUNTED / 8) ? counted : counted + dropped / (COUNTED / 8) * COUNTED;
+    return n && readable(slot + SLOT_CHILDREN, n * sizeof(uint16_t)) ? n : 0;
 }
 
 template <class Readable> Result release(Readable readable, uintptr_t walker, uintptr_t item)
@@ -67,35 +58,35 @@ template <class Readable> Result release(Readable readable, uintptr_t walker, ui
     uint8_t tree = *reinterpret_cast<const uint8_t *>(item + ITEM_TREE);
     if (tree >= NO_TREE)
         return r;
-    uintptr_t slots = 0, root = 0;
-    if (!load(readable, walker + WALKER_SLOTS + tree * sizeof(uintptr_t), slots) || !slots ||
-        !load(readable, item + ITEM_ROOT, root) || !root)
+    uintptr_t slots = 0;
+    if (!load(readable, walker + WALKER_SLOTS + tree * sizeof(uintptr_t), slots) || !slots)
         return r;
     r.tree = tree;
-    r.root = root;
+    load(readable, item + ITEM_ROOT, r.root);
 
-    struct Node {
-        uintptr_t at;
-        bool uncounted;
-    };
-    std::vector<Node> pending{{root, false}};
-    size_t seen = 1;
-    while (!pending.empty()) {
-        Node node = pending.back();
-        pending.pop_back();
-        if (node.uncounted && clear_slot(readable, node.at, slots))
-            r.cleared++;
-        uintptr_t begin = 0;
-        size_t n = children(readable, node.at, begin);
+    std::vector<size_t> found{0};
+    for (size_t next = 0; next < found.size(); next++) {
+        size_t index = found[next];
+        uintptr_t slot = slots + index * SLOT_BYTES;
+        size_t n = flattened_children(readable, slot, index);
         if (n > r.widest)
             r.widest = n;
-        size_t counted = n % COUNTED;
-        for (size_t i = 0; i < n && seen < MAX_NODES; i++) {
-            uintptr_t child = reinterpret_cast<const uintptr_t *>(begin)[i];
-            if (!child)
-                continue;
-            pending.push_back({child, node.uncounted || i >= counted});
-            seen++;
+        const uint16_t *child = reinterpret_cast<const uint16_t *>(slot + SLOT_CHILDREN);
+        for (size_t i = 0; i < n && found.size() < MAX_SLOTS; i++)
+            if (child[i] > index)
+                found.push_back(child[i]);
+    }
+    if (r.widest < COUNTED)
+        return r;
+
+    for (size_t index : found) {
+        uintptr_t slot = slots + index * SLOT_BYTES, held = 0;
+        if (!readable(slot, SLOT_BYTES))
+            continue;
+        uintptr_t node = slot_node(slot);
+        if (load(readable, node + NODE_SLOT, held) && held == slot) {
+            *reinterpret_cast<uintptr_t *>(node + NODE_SLOT) = 0;
+            r.cleared++;
         }
     }
     return r;
