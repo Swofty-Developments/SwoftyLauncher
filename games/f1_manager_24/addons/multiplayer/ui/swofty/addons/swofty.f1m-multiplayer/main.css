@@ -66,8 +66,6 @@
 .f1m-mp-icon-strip { width: 3.2vh; height: 3.2vh; }
 .f1m-mp-icon-sm { width: 0.95rem; height: 0.95rem; flex-shrink: 0; vertical-align: middle; margin-right: 0.3rem; }
 .f1m-mp-badge-host { background-color: rgba(255, 196, 0, 0.22); }
-/* The race runs in the host's game, which has the only radio question that can be answered. */
-.f1m-mp-guest .TeamCommSkin_buttons { display: none; }
 
 /* Two lines above the speed controls: only the lower one keeps its distance to the edge. */
 .f1m-mp-stack-up > * { margin-bottom: 0.8vh !important; }

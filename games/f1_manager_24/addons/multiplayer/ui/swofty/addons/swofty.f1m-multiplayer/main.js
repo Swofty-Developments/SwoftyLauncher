@@ -1312,14 +1312,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return out;
     }
 
-    function racesAsGuest(live, me) {
-        return !!(live && live.race && me && !me.host);
-    }
-
     Client.prototype.tick = function () {
         var live = this.live();
-        if (document.body)
-            document.body.classList[racesAsGuest(live, this.me()) ? "add" : "remove"]("f1m-mp-guest");
         var session = live && live.race && typeof live.race.session === "string" ? live.race.session : null;
         if (session) {
             this.sessionOn = session;
@@ -1434,7 +1428,6 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         },
         createLaunch: createLaunch,
         createToasts: createToasts,
-        racesAsGuest: racesAsGuest,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
         dayLabel: dayLabel,
         playerState: playerState,

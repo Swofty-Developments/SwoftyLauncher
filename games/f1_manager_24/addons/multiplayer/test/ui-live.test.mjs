@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, racesAsGuest } = addon();
+const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine } = addon();
 
 test("only the Escape key counts as Escape in the chat field", () => {
     assert.equal(isEscape({ keyCode: 27 }), true);
@@ -97,14 +97,10 @@ test("a room that isn't live yet says who it waits for and why", () => {
     assert.equal(host, "Your game isn't playing the room live yet (the room has no key yet). Close the game and press Play on the room page.");
 });
 
-test("only a player whose race runs in another's game has its radio answers hidden", () => {
-    const race = { race: { session: "Race" } };
-    assert.equal(racesAsGuest(race, { host: false }), true);
-    assert.equal(racesAsGuest(race, { host: true }), false);
-    assert.equal(racesAsGuest({ race: null }, { host: false }), false);
-    assert.equal(racesAsGuest(null, null), false);
+test("a guest can always answer the game's radio question, which pauses their game until it is answered", () => {
     const css = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/main.css"), "utf8");
-    assert.match(css, /\.f1m-mp-guest \.TeamCommSkin_buttons \{ display: none; \}/);
+    assert.doesNotMatch(css, /TeamCommSkin/);
+    assert.doesNotMatch(source, /TeamCommSkin/);
 });
 
 test("the race page has no orders of its own: those would change the guest's own game and never reach the host's", () => {
