@@ -2274,25 +2274,10 @@ fn team_edits_follow_the_track_archive_through_a_build_that_edits_it() {
 
     let put = format!(r#"{{"op":"file.put","source":"whole.erp","target":"{main}"}}"#);
     install_ops(&store, &root, "mod.put", "Put", &put, &[("whole.erp", whole)]);
-    install_ops(
-        &store,
-        &root,
-        "mod.later",
-        "Later",
-        &replace(&main, world, "later.bin"),
-        &[("later.bin", vec![3; 5])],
-    );
-    let built = build(&store, "default", &game).unwrap();
+    let refused = build(&store, "default", &game).unwrap_err().to_string();
     assert!(
-        built.warnings.iter().any(|w| w
-            == "Tune: its change to the AI data of mclaren at testring is lost; Put puts the whole \
-                track archive later in load order"),
-        "{:?}",
-        built.warnings
-    );
-    assert_eq!(
-        held(&built, &mclaren)[&mclaren_data],
-        held(&built, &lotus)[&lotus_data]
+        refused.contains("mod.put puts the whole file, and an added track changes it too"),
+        "{refused}"
     );
     std::fs::remove_dir_all(&root).ok();
 }

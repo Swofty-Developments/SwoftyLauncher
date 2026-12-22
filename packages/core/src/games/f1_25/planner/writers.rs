@@ -340,9 +340,8 @@ impl<'a> Planner<'a> {
         dropped
     }
 
-    /// Makes the ERP ops that change or read `from` change or read `to` instead. Returns each addon whose
-    /// change a later `file.put` of `to` then replaces, with the addon that puts it.
-    pub fn retarget_archive_edits(&mut self, from: &str, to: &str) -> BTreeSet<(String, String)> {
+    /// Makes the ERP ops that change or read `from` change or read `to` instead.
+    pub fn retarget_archive_edits(&mut self, from: &str, to: &str) {
         let same = |rel: &str| rel.eq_ignore_ascii_case(from);
         let inside =
             |t: &Target| matches!(t, Target::Resource { erp, .. } | Target::Slice { erp, .. } if same(erp));
@@ -351,15 +350,6 @@ impl<'a> Planner<'a> {
         for touched in self.touched.values_mut() {
             touched.other.retain(|t| !inside(t));
         }
-        let put = self
-            .files
-            .iter()
-            .filter(|op| matches!(&op.op, AssetOp::File(FileOp::Put { target, .. }) if target == to))
-            .filter_map(|op| {
-                let at = self.ranks.iter().position(|o| *o == op.origin)?;
-                Some((at, op.origin.addon.clone()))
-            })
-            .max();
         let change = |erp: &mut String| {
             let hit = same(erp);
             if hit {
@@ -367,7 +357,6 @@ impl<'a> Planner<'a> {
             }
             hit
         };
-        let mut lost = BTreeSet::new();
         let mut ops = std::mem::take(&mut self.erp);
         for op in &mut ops {
             let AssetOp::Erp(e) = &mut op.op else {
@@ -404,19 +393,11 @@ impl<'a> Planner<'a> {
                 }
                 ErpOp::AddMipmaps { .. } => false,
             };
-            if !moved {
-                continue;
-            }
-            self.record(op);
-            let mine = self.rank(&op.origin);
-            if let Some((at, by)) = &put
-                && *at > mine
-            {
-                lost.insert((op.origin.addon.clone(), by.clone()));
+            if moved {
+                self.record(op);
             }
         }
         self.erp = ops;
-        lost
     }
 
     pub fn registered_groups(&self) -> impl Iterator<Item = &str> {
