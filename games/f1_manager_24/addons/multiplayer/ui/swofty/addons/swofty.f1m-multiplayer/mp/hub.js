@@ -8,14 +8,20 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
     var HEADER = "project/modules/teamManagement/TeamManagementHeader";
     var NAV = "project/utils/TeamManagementNavigation";
     var SCREENS = "project/data/TeamManagementData";
-    var TRACKS = "project/utils/TrackUtil";
-    var TEXTURE = "project/components/Texture";
+    // The parts the game's Standings screen is made of. The page is laid out like that screen.
+    var PARTS = {
+        Panel: ["project/components/PanelWithFocusableChildren", "PanelWithFocusAppearance"],
+        Info: ["project/components/InfoPanel", "InfoPanel"],
+        Heading: ["project/components/InfoPanelSubTitle", "InfoPanelSubTitle"],
+        TeamLabel: ["project/components/TeamLabel", "TeamLabel"],
+        Table: ["project/components/dataTable/DSCollectionTable", "DSCollectionTable"],
+        Tile: ["project/modules/standings/TeamManagementStandingsTeam", "TeamManagementStandingsTeam"]
+    };
     var TITLE = "Multiplayer Career";
     var LINE_MAX = 4;
     var LINE_NAMES = 2;
     var PAGE_NAMES = 3;
-    var EVENTS = 6;
-    var EVENTS_BESIDE = 3;
+    var EVENTS = 4;
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var WHERE = {
         home: "Home", inbox: "Inbox", calendar: "Calendar", circuits: "Circuits", factory: "Factory", drivers: "Drivers",
@@ -145,7 +151,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return {
             id: m.id, name: m.name || "Player", team: S.hasTeam(m) ? m.team : null, teamName: m.spectator ? null : S.teamName(state, m.team),
             me: m.id === live.me, host: !!m.host, away: !m.connected, awaited: has(S.waitingFor(state).map(function (w) { return w.id; }), m.id),
-            text: st.text, tone: st.tone, ready: st.ready
+            watching: !!m.spectator, text: st.text, tone: st.tone, ready: st.ready
         };
     }
 
@@ -165,23 +171,16 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return { players: f.shown, more: f.more, title: at.title, tone: at.tone, all: !!at.all };
     }
 
-    // The host's one way on while the room waits for others, or is held for a player whose game can't go on.
-    function goOn(state) {
-        var live = S.live(state);
-        if (!live || !S.isHost(state) || live.not_live || live.host_left)
-            return null;
-        var held = live.paused;
-        if (held && held.member === live.me)
-            return null;
-        var ids = held ? [held.member] : S.goOnWithout(state);
-        var names = held && held.name ? [held.name] : named(state, ids);
-        return names.length ? { label: (S.gate(state) && !held ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
-    }
-
     // Those the room waits for stand first, those who are away last.
     function order(players) {
         var rank = function (p) { return p.away ? 2 : p.awaited ? 0 : 1; };
         return [0, 1, 2].reduce(function (all, n) { return all.concat(players.filter(function (p) { return rank(p) === n; })); }, []);
+    }
+
+    // The teams nobody has yet. Empty when the room has no career to read them from.
+    function free(state) {
+        var seats = Teams.model.seats(state);
+        return seats ? Teams.model.grid(seats).free : [];
     }
 
     function clock(at, today) {
@@ -204,8 +203,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
             now: at,
             over: ["Room " + state.room.code, day && day.date ? dayText(day.date) + " " + String(day.date).slice(0, 4) : null].filter(Boolean).join(", "),
             players: order(S.members(state).map(function (m) { return player(state, m); })),
-            goOn: goOn(state),
-            busy: !!state.busy,
+            free: free(state),
+            names: (state.room && state.room.team_names) || {},
             events: notices.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, EVENTS).map(function (n) {
                 return { id: String(n.id), text: String(n.text || ""), at: n.at };
             }).filter(function (e) { return e.text; })
@@ -252,7 +251,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         };
     }
 
-    function mount(std, store, act) {
+    function mount(std, store) {
         if (!std.screen || std.screen.view !== "TeamManagement")
             return function () { };
         var h = Kit.h;
@@ -264,6 +263,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         var nav = null;
         var bar = null;
         var showing = false;
+        var parts = {};
         var native = Native.create(std);
         var release = Kit.use(std);
 
@@ -389,64 +389,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
             }
         }
 
-        // Behind the page: the game's fine grid, the player's team colour and the next race's track.
-        class Ground extends Watching {
-            constructor(props) {
-                super(props, function (state) { var me = S.me(state); return me && S.hasTeam(me) ? me.team : null; });
-                Object.assign(this.state, { track: null, tracks: null, Texture: null });
-            }
-
-            componentDidMount() {
-                var self = this;
-                super.componentDidMount();
-                self.here = true;
-                self.race = self.track = null;
-                var data = std.game && std.game.data;
-                var valid = function (id) { return typeof id === "number" && id > 0; };
-                var peek = function (id) { return std.game.require(id).then(null, function () { return null; }); };
-                if (!std.game || typeof std.game.require !== "function" || !data || typeof data.watch !== "function")
-                    return;
-                Promise.all([peek(TRACKS), peek(TEXTURE)]).then(function (m) {
-                    if (self.here)
-                        self.setState({ tracks: m[0], Texture: (m[1] && m[1].Texture) || null });
-                });
-                self.race = data.watch(["Races"], "nextRaceID", function (id) {
-                    if (self.track)
-                        self.track.remove();
-                    self.track = null;
-                    if (!self.here || !valid(id))
-                        return;
-                    self.track = data.watch(["Races", String(id)], "trackID", function (track) {
-                        if (self.here && valid(track) && track !== self.state.track)
-                            self.setState({ track: track });
-                    });
-                });
-            }
-
-            componentWillUnmount() {
-                super.componentWillUnmount();
-                this.here = false;
-                if (this.race)
-                    this.race.remove();
-                if (this.track)
-                    this.track.remove();
-            }
-
-            render(props, state) {
-                var T = state.tracks;
-                var on = T && state.track !== null;
-                var photo = on && state.Texture && typeof T.getTextureURLForLargeTrackImage === "function" ? T.getTextureURLForLargeTrackImage(state.track) : null;
-                var shape = on && T.TrackImage && typeof T.getTrackImage === "function" ? T.getTrackImage(state.track, T.TrackImage.Background) : null;
-                var fill = Kit.teamColour(state.view).fill;
-                return h("div", { className: "mp-hub-ground" },
-                    photo ? h("div", { key: "photo", className: "mp-hub-photo" }, h(state.Texture, { rootClassName: "mp-hub-texture", loadingScreenTrackImage: true, src: photo })) : null,
-                    photo ? h("div", { key: "shade", className: "mp-hub-shade" }) : null,
-                    state.view ? h("div", { key: "wash", className: "mp-hub-wash", style: { backgroundImage: "linear-gradient(75deg, " + fill + "73, " + fill + "00 62%)" } }) : null,
-                    h("div", { key: "grid", className: "mp-hub-grid", style: { backgroundImage: "url(img/icons/schematicPattern.svg)" } }),
-                    shape ? h("div", { key: "shape", className: "mp-hub-shape", style: { backgroundImage: "url(" + shape + ")" } }) : null);
-            }
-        }
-
         function place(name) {
             return fills[name] ? h(Place, { key: name, name: name, draw: fills[name] }) : null;
         }
@@ -454,7 +396,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         class RoomPage extends Watching {
             constructor(props) {
                 super(props, page);
-                this.state.refused = null;
                 this.els = {};
             }
 
@@ -464,6 +405,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 self.last = self.state.view;
                 self.redraw = function () { if (self.off) self.forceUpdate(); };
                 self.drivers = Teams.model.lineups(std, self.redraw);
+                self.words = Teams.model.words(std, self.redraw);
                 self.follow();
                 fillWatchers.push(self.redraw);
                 Kit.ready().then(self.redraw);
@@ -507,67 +449,70 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                     Motion.enter(this.els.newest, "drop", { sound: false });
             }
 
-            goOn(without) {
-                var self = this;
-                self.setState({ refused: null });
-                act.advance({ without: without }).then(function (r) {
-                    if (self.off && !(r && r.ok))
-                        self.setState({ refused: (r && r.reason) || "The room refused it." });
-                });
+            team(p) {
+                if (p.team && parts.TeamLabel)
+                    return h(parts.TeamLabel, { showIcon: true, showIconBackground: true, teamID: p.team, modifiers: "constructorStandings constructor header-18 large noIconBackground" });
+                return h("div", { className: "mp-hub-team" },
+                    p.team ? h(Kit.TeamMark, { team: p.team, size: "s" }) : null,
+                    h("div", { className: "mp-hub-team-name" }, p.team ? this.teamName(p.team) : p.watching ? "Watching" : "No team yet"));
             }
 
-            seat(p, size) {
-                var cars = p.team && this.drivers ? this.drivers.of(p.team) : [];
-                var large = size !== "s";
-                return h("div", { key: p.id, className: Kit.cls("mp-hub-seat", "mp-hub-seat-" + size, p.away && "mp-hub-gone") },
-                    h("div", { className: "mp-hub-block", style: { backgroundColor: Kit.teamVar(p.team) } },
-                        p.team ? h(Kit.TeamMark, { team: p.team, size: "l", onTeam: true }) : null),
-                    h("div", { className: "mp-hub-who" },
-                        h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: size === "l" ? "l" : large ? "m" : "s" }),
-                        p.teamName ? h("div", { className: "mp-hub-team", style: { color: Kit.teamColour(p.team).text } }, p.teamName) : null),
-                    h("div", { className: "mp-hub-cars" }, cars.map(function (name, i) {
-                        return name ? h("div", { key: i, className: "mp-hub-car" }, name) : null;
-                    })),
-                    h("div", { className: Kit.cls("mp-hub-does", p.awaited && "mp-hub-does-awaited", p.tone !== "idle" && "mp-tone-" + p.tone) }, p.text));
+            teamName(team) {
+                return Teams.model.teamName(this.state.view.names, team, this.words);
+            }
+
+            row(p) {
+                var cars = p.team && this.drivers ? this.drivers.of(p.team).filter(Boolean) : [];
+                var self = this;
+                return h("div", { key: p.id, className: Kit.cls("DSCollectionTable_row indented", p.me && "highlightedRow", p.away && "faded") },
+                    p.me ? h("div", { key: "bar", className: "DSCollectionTable_rowLeftBar highlightedRow" }) : null,
+                    h("div", { key: "team", className: "DSCollectionTable_cell constructorStandings constructor mp-hub-cell-team" }, self.team(p)),
+                    h("div", { key: "player", className: "DSCollectionTable_cell mp-hub-cell-player" }, h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host })),
+                    h("div", { key: "cars", className: "DSCollectionTable_cell mp-hub-cell-cars" }, h("div", { className: "mp-hub-cut" }, cars.map(function (name) { return self.words ? self.words.person(name) : name; }).join(", "))),
+                    h("div", { key: "does", className: "DSCollectionTable_cell mp-hub-cell-does lastColumn" }, h("div", { className: p.tone === "idle" ? null : "mp-tone-" + p.tone }, p.text)));
             }
 
             render(props, state) {
                 var self = this;
                 var els = self.els;
                 var view = state.view;
+                var Panel = parts.Panel || "div";
+                var Info = parts.Info || "div";
+                var Heading = function (label) {
+                    return parts.Heading ? h(parts.Heading, { label: Kit.model.gameText(label), modifiers: "unfocusablePanel" }) : h("div", { className: "mp-hub-head" }, label);
+                };
                 if (!view)
-                    return h("div", { className: "mp-hub-page" }, h(Kit.Title, { size: "xl" }, "You are in no room"));
-                var count = view.players.length;
-                var size = count <= 4 ? "l" : count <= 6 ? "m" : "s";
-                var beside = !!fills["hub.compare"];
+                    return h("div", { className: "mp-hub-page" }, h(Panel, { key: "main", rootClassName: "mp-hub-main" }, h("div", { className: "mp-hub-title" }, "You are in no room")));
                 var mine = view.players.filter(function (p) { return p.me; })[0];
-                var events = view.events.slice(0, beside || fills["hub.chat"] ? EVENTS_BESIDE : EVENTS);
-                var acts = [
-                    place("hub.continue"),
-                    view.goOn ? h(Kit.Button, { key: "goon", kind: "quiet", label: view.goOn.label, disabled: view.busy, focus: true, onSelect: function () { self.goOn(view.goOn.without); } }) : null
-                ].filter(Boolean);
-                var top = h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
-                    h(Kit.Title, { size: !beside && size === "l" ? "hero" : "xl", width: beside ? 80 : 118, over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
-                var side = [
-                    place("hub.compare"),
-                    events.length ? h("div", { key: "events", className: "mp-hub-events" },
-                        h("div", { className: "mp-hub-head" }, "Latest"),
-                        events.map(function (e, i) {
-                            return h("div", { key: e.id, className: Kit.cls("mp-hub-event", i === 0 && "mp-hub-event-first"), ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
-                                h("div", { className: "mp-hub-when" }, clock(e.at)),
-                                h("div", { className: "mp-hub-what" }, e.text));
-                        })) : null,
-                    place("hub.chat")
-                ].filter(Boolean);
-                return h("div", { className: Kit.cls("mp-hub-page", beside && "mp-hub-beside") },
-                    mine && mine.team && !beside ? h("div", { key: "own", className: "mp-hub-own" }, h(Kit.TeamMark, { team: mine.team, size: "full" })) : null,
-                    h("div", { key: "main", className: "mp-hub-main" },
-                        top,
-                        acts.length ? h("div", { key: "acts", className: "mp-hub-actions" }, acts) : null,
-                        state.refused ? h(Kit.Text, { key: "refused", size: "s", tone: "lost" }, state.refused) : null,
-                        h("div", { key: "list", className: Kit.cls("mp-hub-list", count > 9 && "mp-hub-many"), ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
-                            view.players.map(function (p) { return self.seat(p, size); }))),
-                    side.length ? h("div", { key: "side", className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) }, side) : null);
+                var free = view.free.map(function (t) { return self.teamName(t); });
+                var tile = mine && mine.team && parts.Tile && !fills["hub.compare"];
+                var column = ["Team", "Player", "Drivers", "Status"].map(function (label, i) {
+                    return h("div", { key: label, className: Kit.cls("DSCollectionTable_headerCell mp-hub-cell-" + ["team", "player", "cars", "does"][i], i === 3 && "endRow") }, label);
+                });
+                return h("div", { className: "mp-hub-page" },
+                    h("div", { key: "main", className: "mp-hub-main" }, h(Panel, null,
+                        h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
+                            h("div", { className: Kit.cls("mp-hub-title", view.now.tone !== "text" && "mp-tone-" + view.now.tone) }, view.now.title),
+                            h("div", { className: "mp-hub-note" }, view.now.note || view.over)),
+                        h("div", { key: "table", className: "DSCollectionTable_root", ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
+                            h("div", { className: "DSCollectionTable_header" }, column),
+                            view.players.map(function (p) { return self.row(p); })))),
+                    h("div", { key: "side", className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) },
+                        h(Info, { modifiers: "width-600 noAnimate" },
+                            tile ? h("div", { key: "tile", className: "TeamManagementStandingsTeam_logoTile mp-hub-tile" },
+                                h("div", { className: "TeamManagementStandingsTeam_outline" }),
+                                h(Kit.TeamMark, { team: mine.team, size: "full", className: "mp-hub-own" })) : null,
+                            place("hub.compare"),
+                            h("div", { key: "room", className: "mp-hub-block" }, Heading("Room"), h("div", { className: "mp-hub-line-text" }, view.over)),
+                            free.length ? h("div", { key: "free", className: "mp-hub-block" }, Heading("Free teams"), h("div", { className: "mp-hub-line-text" }, free.join(", "))) : null,
+                            view.events.length ? h("div", { key: "events", className: "mp-hub-block" }, Heading("Latest"),
+                                view.events.map(function (e, i) {
+                                    return h("div", { key: e.id, className: "mp-hub-event", ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
+                                        h("div", { className: "mp-hub-when" }, clock(e.at)),
+                                        h("div", { className: "mp-hub-what" }, e.text));
+                                })) : null,
+                            place("hub.chat")),
+                        fills["hub.continue"] ? h("div", { key: "acts", className: "mp-hub-actions" }, place("hub.continue")) : null));
             }
         }
 
@@ -591,8 +536,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 render() {
                     try {
                         return h("div", { className: "mp-hub-screen" },
-                            h(Ground, { key: "ground" }),
-                            h(Header, { key: "header", breadcrumbs: [{ label: TITLE, descr: "" }], modifiers: "whiteText" }),
+                            h(Header, { key: "header", breadcrumbs: [{ label: TITLE, descr: "" }] }),
                             h(RoomPage, { key: "page" }));
                     } catch (e) {
                         fail("page", e);
@@ -602,7 +546,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
             }
             var entry = {
                 id: SCREEN, parent: 0, label: TITLE, descr: "", icon: "/img/icons/team.svg", isMenu: true,
-                hasUIBackground: true, useDarkUIBackground: true, uiBackgroundModifier: "teamManagement", component: RoomScreen
+                hasUIBackground: true, uiBackgroundModifier: "teamManagement finances", component: RoomScreen
             };
             var heard = function (request) {
                 var was = showing;
@@ -649,8 +593,18 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 Nav.onChange.dispatch({ screenID: HOME, extraProps: {}, parentOverride: 0 });
         }
 
+        function load(id) {
+            return std.game.require(id).then(null, function () { return null; });
+        }
+
+        function loadParts() {
+            return Promise.all(Object.keys(PARTS).map(function (name) {
+                return load(PARTS[name][0]).then(function (m) { parts[name] = (m && m[PARTS[name][1]]) || null; });
+            })).then(function () { fillWatchers.slice().forEach(function (fn) { fn(); }); });
+        }
+
         var game = std.game && typeof std.game.require === "function"
-            ? Promise.all([HEADER, NAV, SCREENS].map(function (id) { return std.game.require(id).then(null, function () { return null; }); }))
+            ? Promise.all([HEADER, NAV, SCREENS].map(load))
             : Promise.resolve([]);
         joinStatusBar();
         game.then(function (found) {
@@ -663,6 +617,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 return fail("page", "this game version has other hub screens, so the room page has no tab");
             undo.push(function () { redraw(Nav); });
             addScreen(Nav, Data, Header);
+            loadParts();
             redraw(Nav);
         }).then(null, function (e) { fail("start", e); });
 
@@ -681,7 +636,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
 
     return {
         id: "hub",
-        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, order: order, goOn: goOn, changes: changes, clock: clock },
+        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, order: order, changes: changes, clock: clock },
         SCREEN: SCREEN,
         PLACES: PLACES,
         fill: fill,
