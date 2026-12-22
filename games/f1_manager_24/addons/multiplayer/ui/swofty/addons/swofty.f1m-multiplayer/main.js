@@ -655,11 +655,9 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         self.continued = 0;
         self.notices = [];
         self.shown = {};
-        self.picked = {};
         self.moment = null;
         self.askBack = null;
         self.dayDate = null;
-        self.orderNote = null;
         self.teamModule = null;
         self.toastSeen = {};
         self.socket = std.native && std.native.plugin ? std.native.plugin(PLUGIN) : null;
@@ -720,47 +718,6 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         if (this.dayDate && this.dayDate !== day.date)
             this.moment = { date: day.date, at: Date.now() };
         this.dayDate = day.date;
-    };
-
-    Client.prototype.note = function (text) {
-        this.orderNote = text;
-        return Promise.resolve(false);
-    };
-
-    Client.prototype.myCars = function () {
-        var ds = this.std.game && this.std.game.data;
-        if (!ds || typeof ds.get !== "function")
-            return [];
-        var out = [];
-        ["PlayerCar1", "PlayerCar2"].forEach(function (key) {
-            var ctx = ["RaceSim", key];
-            var index = ds.get(ctx, "index", null);
-            if (typeof index !== "number")
-                return;
-            out.push({
-                car: index,
-                driver: String(ds.get(ctx, "driverCode", "") || ""),
-                laps: ds.get(ctx, "lapsWithFuelLoad", null),
-                usage: ds.get(ctx, "estimatedFuelUsagePerLap", null),
-            });
-        });
-        return out;
-    };
-
-    Client.prototype.order = function (car, command, args) {
-        var self = this;
-        var native = self.std.native;
-        if (!native || typeof native.call !== "function") {
-            self.orderNote = "The game's native side isn't running, so the order can't be sent.";
-            return Promise.resolve(false);
-        }
-        return native.call("race.control", "command", { car: car, command: command, args: args || {} }).then(function (r) {
-            var ok = !!(r && r.status === "ok");
-            self.orderNote = ok ? null : ((r && r.reason) || "The game refused the order.");
-            if (ok && args && args.value !== undefined)
-                self.picked[car + ":" + command] = args.value;
-            return ok;
-        });
     };
 
     Client.prototype.topic = function (t) {
@@ -939,12 +896,6 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     }
 
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    var TYRES = [{ v: 2, label: "SOFT" }, { v: 1, label: "MEDIUM" }, { v: 0, label: "HARD" }, { v: 3, label: "INTER" }, { v: 4, label: "WET" }];
-    var ERS = [{ v: 0, label: "NEUTRAL" }, { v: 1, label: "HARVEST" }, { v: 2, label: "BOOST" }, { v: 3, label: "TOP UP" }];
-    var PACE = [{ v: 0, label: "ATTACK" }, { v: 1, label: "AGGRESSIVE" }, { v: 2, label: "STANDARD" }, { v: 3, label: "LIGHT" }, { v: 4, label: "CONSERVE" }];
-    var DEFEND = [{ v: 0, label: "HOLD BEHIND" }, { v: 1, label: "NEUTRAL" }, { v: 2, label: "RACING LINE" }];
-    var ATTACK = [{ v: 0, label: "HIGH RISK" }, { v: 1, label: "MEDIUM" }, { v: 2, label: "LOW RISK" }];
-
     function dayLabel(date) {
         var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ""));
         if (!m)
@@ -1063,50 +1014,6 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return h("div", { className: "f1m-mp-gate" }, rows);
     }
 
-    function chip(h, label, onClick, on, off) {
-        return h("span", {
-            className: "f1m-mp-chip" + (on ? " f1m-mp-chip-on" : "") + (off ? " f1m-mp-chip-off" : ""),
-            onClick: function () { if (!off) onClick(); },
-        }, label);
-    }
-
-    function carPanel(h, c, car) {
-        var off = !!c.busy;
-        var ping = function (command, args) { return function () { c.order(car.car, command, args); }; };
-        var picked = function (command, v) { return c.picked[car.car + ":" + command] === v; };
-        var lapsNow = car.laps;
-        var fuelStep = function (d) {
-            var laps = Math.max(0, (typeof lapsNow === "number" ? lapsNow : 0) + d);
-            var kg = typeof car.usage === "number" ? Math.round(laps * car.usage * 10) / 10 : null;
-            if (kg === null)
-                return c.note("Fuel needs the car's fuel usage per lap from the game.");
-            c.order(car.car, "fuel_load", { fuel: kg, laps: laps });
-        };
-        return h("div", { className: "f1m-mp-car" },
-            h("div", { className: "f1m-mp-panel-head" },
-                h("span", { className: "f1m-mp-code-label" }, "CAR " + car.car + (car.driver ? " · " + car.driver : "")),
-                h("span", null, null)),
-            h("div", { className: "f1m-mp-row" },
-                chip(h, "BOX NOW", ping("pit_call_in", { value: true }), false, off),
-                chip(h, "CANCEL CALL", ping("pit_call_in", { value: false }), false, off),
-                h("span", { className: "f1m-mp-chip-label" }, "TYRES"),
-                TYRES.map(function (t) { return chip(h, t.label, ping("tyre_select", { value: t.v }), picked("tyre_select", t.v), off); })),
-            h("div", { className: "f1m-mp-row" },
-                h("span", { className: "f1m-mp-chip-label" }, "FUEL"),
-                chip(h, "-1 LAP", function () { fuelStep(-1); }, false, off),
-                chip(h, "+1 LAP", function () { fuelStep(1); }, false, off),
-                h("span", { className: "f1m-mp-chip-label" }, "ERS"),
-                ERS.map(function (e) { return chip(h, e.label, ping("ers", { value: e.v }), picked("ers", e.v), off); })),
-            h("div", { className: "f1m-mp-row" },
-                h("span", { className: "f1m-mp-chip-label" }, "PACE"),
-                PACE.map(function (p) { return chip(h, p.label, ping("pace", { value: p.v }), picked("pace", p.v), off); })),
-            h("div", { className: "f1m-mp-row" },
-                h("span", { className: "f1m-mp-chip-label" }, "DEFEND"),
-                DEFEND.map(function (p) { return chip(h, p.label, ping("defend", { value: p.v }), picked("defend", p.v), off); }),
-                h("span", { className: "f1m-mp-chip-label" }, "ATTACK"),
-                ATTACK.map(function (p) { return chip(h, p.label, ping("attack", { value: p.v }), picked("attack", p.v), off); })));
-    }
-
     function racePanel(h, c, live) {
         var race = live.race;
         if (!race)
@@ -1124,7 +1031,6 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                     h("span", null, nameOf(live, a.member) + " asks for " + a.rate + "x"),
                     button(h, "SET " + a.rate + "X", function () { c.act("rate", { rate: a.rate }); }, { off: !!c.busy }));
             }));
-        var cars = c.myCars();
         if (c.me() && c.me().spectator)
             return h("div", { className: "f1m-mp-race" }, status);
         return h("div", { className: "f1m-mp-race" }, status,
@@ -1132,9 +1038,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                 RATES.map(function (r) {
                     return button(h, (race.my_ask === r ? "ASKED " : "ASK ") + r + "X", function () { c.act("rate", { rate: r }); }, { off: !!c.busy || race.rate === r, light: true });
                 })),
-            cars.length ? cars.map(function (car) { return carPanel(h, c, car); })
-                : h("div", { className: "f1m-mp-note" }, "Your cars show here when the session has loaded."),
-            c.orderNote ? h("div", { className: "f1m-mp-error" }, c.orderNote) : null);
+            h("div", { className: "f1m-mp-note" }, "Give your cars their orders on the race screen, as in any race."));
     }
 
     function waitBanner(h, c, live) {
@@ -1409,8 +1313,31 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         });
     }
 
+    function racesAsGuest(live, me) {
+        return !!(live && live.race && me && !me.host);
+    }
+
+    var NO_AUTO_STOP = "Your cars don't make their planned stops by themselves. Order each stop.";
+
+    // Above the first car's strategy, on every screen that shows one. The game's own race screens have no way to hand a
+    // car to its driver, so this holds for every guest.
+    function paintStopLine(live, me) {
+        var at = racesAsGuest(live, me) ? document.querySelector(".StrategyDriverContent_root") : null;
+        var box = at && at.getBoundingClientRect ? at.getBoundingClientRect() : null;
+        if (!box || !box.height)
+            return;
+        var line = document.createElement("div");
+        line.className = "f1m-mp-stopline";
+        line.textContent = NO_AUTO_STOP;
+        line.style.left = Math.round(box.left) + "px";
+        line.style.top = Math.round(box.top) + "px";
+        tagLayer().appendChild(line);
+    }
+
     Client.prototype.tick = function () {
         var live = this.live();
+        if (document.body)
+            document.body.classList[racesAsGuest(live, this.me()) ? "add" : "remove"]("f1m-mp-guest");
         var session = live && live.race && typeof live.race.session === "string" ? live.race.session : null;
         if (session) {
             this.sessionOn = session;
@@ -1422,8 +1349,10 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             this.sessionOn = null;
             this.snap = null;
         }
-        if (live)
+        if (document.body) {
             paintTags(this);
+            paintStopLine(live, this.me());
+        }
     };
 
     function recapCards(h, c) {
@@ -1636,6 +1565,8 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         },
         createLaunch: createLaunch,
         createToasts: createToasts,
+        racesAsGuest: racesAsGuest,
+        paintStopLine: paintStopLine,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
         dayLabel: dayLabel,
         dayChoice: dayChoice,

@@ -21,9 +21,10 @@ use super::build::{Built, Placed};
 use crate::{Error, Result, io_err};
 
 /// The capabilities of std-native 1.0, in the order the core lists them.
-pub const CAPABILITIES: [&str; 19] = [
+pub const CAPABILITIES: [&str; 20] = [
     "game",
     "career.live",
+    "career.import_file",
     "career.humans",
     "career.flow",
     "career.looks",
@@ -129,7 +130,13 @@ const STOCK_TRACK_NAMES: [&str; 32] = [
     "MAX",
 ];
 /// The capabilities some methods of which need the session grant.
-pub const SESSION_SCOPED: [&str; 4] = ["career.live", "career.humans", "race.control", "race.puppet"];
+pub const SESSION_SCOPED: [&str; 5] = [
+    "career.live",
+    "career.import_file",
+    "career.humans",
+    "race.control",
+    "race.puppet",
+];
 /// The one build the core's database knows (`native/f1m/re/db/builds/`); on any other exe every capability is
 /// unavailable: build.
 pub const STEAM_1_11_0: &str = "1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356";
@@ -433,7 +440,7 @@ pub fn exe_sha256(cache_dir: &Path, exe: &Path) -> Result<String> {
 /// A session that ran this many seconds with the native files in the copy but no `native.log` is named.
 pub const NOT_LOADED_AFTER: i64 = 20;
 
-const NATIVE_LOG: &str = "native.log";
+pub(super) const NATIVE_LOG: &str = "native.log";
 const LOADER_LOG: &str = "loader.log";
 
 /// The programs, besides the game's own exes, whose compatibility flags Windows hands on to the game they start.
@@ -474,7 +481,8 @@ fn carriers_line(
         .collect();
     if let Some(flags) = inherited.map(suspect_flags).filter(|f| !f.is_empty()) {
         found.push(format!(
-            "the launcher itself (started with __COMPAT_LAYER={})",
+            "the launcher itself (started with __COMPAT_LAYER={}, which it keeps from the game it starts, so this is \
+             the least likely)",
             flags.join(" ")
         ));
     }
@@ -522,7 +530,7 @@ fn layers_notice(found: &[crate::platform::run_as_admin::AdminLayer]) -> Option<
 
 /// Whether `modules.log` shows the game running on Windows' `version.dll` alone: a loader that did load lists the
 /// system's too, which it forwards to.
-fn kept_out(modules: &str) -> bool {
+pub(super) fn kept_out(modules: &str) -> bool {
     let versions = || modules.lines().filter(|l| l.starts_with("version.dll:"));
     versions().any(|l| l.ends_with(super::modules::SYSTEM_PROXY))
         && !versions().any(|l| l.ends_with("(the game's Win64 folder)"))
@@ -540,9 +548,11 @@ fn not_loaded_with(
     }
     let modules = std::fs::read_to_string(session.join(super::modules::FILE)).unwrap_or_default();
     let win64 = win64_dir(game_dir);
-    let loader = win64.join(LOADER).is_file();
+    let staged = win64.join(LOADER).is_file();
+    let stood_in = !staged && super::stand_in::stands_in(game_dir);
+    let loader = staged || stood_in;
     let core = native_dir(game_dir).join(CORE).is_file();
-    let system_proxy = loader && core && kept_out(&modules);
+    let system_proxy = staged && core && kept_out(&modules);
     let saved = super::saved_dir(game_dir);
     let loader_ran = saved
         .as_ref()
@@ -566,7 +576,7 @@ fn not_loaded_with(
             .filter(|_| shimmed)
             .collect();
         let why = if setting.is_empty() {
-            "modules.log in Send Logs lists what Windows has set.".to_owned()
+            "modules.log in Send Logs lists what the game loaded.".to_owned()
         } else {
             setting.join(" ")
         };
@@ -576,6 +586,30 @@ fn not_loaded_with(
         ));
     }
     let guarded = modules.contains("process not opened (access denied)");
+    if ran < NOT_LOADED_AFTER && never_started && core && !guarded {
+        return Some(format!(
+            "SWOFTY native layer did not load: the game closed after {ran} s, before its loader started. {lost} If it \
+             closes like that every time, verify the game's files in Steam or Epic.{control}"
+        ));
+    }
+    if stood_in {
+        let why = if !core {
+            "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
+        } else if loader_ran {
+            "the loader started from the KeplerAPI.dll stand-in but the core (swofty_std.dll) did not load: an \
+             antivirus block"
+        } else if guarded {
+            "Windows refused the launcher access to the game process, and the game never started the KeplerAPI.dll \
+             stand-in the launcher put in place: the game is set to run as administrator, or security software that \
+             guards programs is the likeliest block on it"
+        } else {
+            "the game never started the KeplerAPI.dll stand-in the launcher put in place: an antivirus block on it is \
+             the likeliest cause"
+        };
+        return Some(format!(
+            "SWOFTY native layer did not load: {why}. {lost} Send Logs lists the game's Win64 folder.{control}"
+        ));
+    }
     let why = match (loader, core, loader_ran) {
         (false, _, _) | (_, false, _) => {
             "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
@@ -1006,7 +1040,7 @@ pub fn is_native(name: &str) -> bool {
 }
 
 /// Words of the loader's first log line, in every build of it; no other mod's `version.dll` holds them.
-const LOADER_MARK: &[u8] = b"swofty std native loader";
+pub(super) const LOADER_MARK: &[u8] = b"swofty std native loader";
 
 /// Whether the native file `name` at `path` is the launcher's own, whichever record placed it: a file in the core's
 /// own folder, or a loader that holds [`LOADER_MARK`]. A record lost to a new data folder or a reinstall leaves these
@@ -1190,6 +1224,24 @@ pub fn write_grant(
     Ok(g)
 }
 
+/// Makes this launcher the owner of the copy's session grant `grant`, which an earlier launcher left with its game
+/// open. The game goes on with what it read when it started.
+pub fn take_grant(game_dir: &Path, grant: &Grant) -> Result<()> {
+    let mine = Grant {
+        owner: Owner::current(),
+        ..grant.clone()
+    };
+    write_grant_file(game_dir, &mine).map(drop)
+}
+
+/// Whether the core in the copy in `game_dir` is the one in the native files `dist`, byte for byte. While the game
+/// runs nothing replaces the copy's, so this is the core the game runs with.
+pub fn core_is_of(game_dir: &Path, dist: &Path) -> bool {
+    let sha = |path: PathBuf| crate::game_folder::baseline::sha256_file(&path).ok();
+    let placed = sha(native_dir(game_dir).join(CORE));
+    placed.is_some() && placed == sha(under(dist, NATIVE_DIR).join(CORE))
+}
+
 /// Takes the copy's session grant out; true when there was one.
 pub fn revoke_grant(game_dir: &Path) -> Result<bool> {
     let path = grant_path(game_dir);
@@ -1285,6 +1337,30 @@ pub fn has_override(options: &str) -> bool {
 
 #[cfg(test)]
 mod not_loaded_tests {
+    #[test]
+    fn a_stand_in_session_is_not_blamed_on_version_dll() {
+        let dir = game("stood-in");
+        let session = dir.join("session");
+        std::fs::write(
+            win64_dir(&dir).join(super::super::stand_in::GAME_DLL),
+            b"MZ swofty std native loader",
+        )
+        .unwrap();
+        std::fs::write(native_dir(&dir).join(CORE), b"x").unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(
+            text.contains("KeplerAPI.dll stand-in") && !text.contains("version.dll"),
+            "{text}"
+        );
+        std::fs::remove_file(native_dir(&dir).join(CORE)).unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(
+            text.contains("is missing from the game folder") && !text.contains("version.dll"),
+            "{text}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn a_system_proxy_alone_is_said_to_have_loaded_first() {
         let dir = game("proxy");

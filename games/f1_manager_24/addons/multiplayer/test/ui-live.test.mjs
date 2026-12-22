@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, dayChoice, dayChoiceBlock } = addon();
+const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, racesAsGuest, dayChoice, dayChoiceBlock } = addon();
 
 test("only the Escape key counts as Escape in the chat field", () => {
     assert.equal(isEscape({ keyCode: 27 }), true);
@@ -125,4 +125,40 @@ test("going back takes two presses, and another older day asks from the start", 
     assert.deepEqual(acts, ["go_back"]);
     assert.equal(c.askBack, null);
     assert.equal(dayChoiceBlock(h, c, {}), null);
+});
+
+test("only a player whose race runs in another's game has its radio answers hidden", () => {
+    const race = { race: { session: "Race" } };
+    assert.equal(racesAsGuest(race, { host: false }), true);
+    assert.equal(racesAsGuest(race, { host: true }), false);
+    assert.equal(racesAsGuest({ race: null }, { host: false }), false);
+    assert.equal(racesAsGuest(null, null), false);
+    const css = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/main.css"), "utf8");
+    assert.match(css, /\.f1m-mp-guest \.TeamCommSkin_buttons \{ display: none; \}/);
+});
+
+test("the race page has no orders of its own: those would change the guest's own game and never reach the host's", () => {
+    assert.doesNotMatch(source, /"race\.control"/);
+});
+
+test("a guest's strategy says the car makes no planned stop by itself, and the host's doesn't", () => {
+    const shown = (me, box) => {
+        const lines = [];
+        const layer = { appendChild: (el) => lines.push(el) };
+        const document = {
+            body: {},
+            getElementById: () => layer,
+            createElement: () => ({ style: {} }),
+            querySelector: (q) => (q === ".StrategyDriverContent_root" && box ? { getBoundingClientRect: () => box } : null),
+        };
+        let factory = null;
+        vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout, document });
+        factory().paintStopLine({ race: {} }, me);
+        return lines.map((l) => l.textContent);
+    };
+    const box = { left: 10, top: 90, height: 300 };
+    const line = ["Your cars don't make their planned stops by themselves. Order each stop."];
+    assert.deepEqual(shown({ host: false }, box), line);
+    assert.deepEqual(shown({ host: true }, box), []);
+    assert.deepEqual(shown({ host: false }, null), [], "nothing while no strategy is on screen");
 });

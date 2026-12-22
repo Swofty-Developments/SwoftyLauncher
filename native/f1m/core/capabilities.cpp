@@ -121,7 +121,7 @@ Status CapabilityTable::compute_one(const CapabilityDef &d, const TableInputs &i
         s = Status::unavailable("exe is not a known file");
     } else if (!in.conflict.empty()) {
         s = Status::unavailable("conflicting mod " + in.conflict);
-    } else if (!in.arm.armed(d.name)) {
+    } else if (!in.arm.armed(d.name == "race.puppet.writes" ? "race.puppet" : d.name)) {
         s = Status::unavailable("not armed (no addon on asks for it)");
     } else if (d.name == "game" && !needs_game(in.arm)) {
         s = Status::unavailable(NO_GAME_NEEDED);

@@ -158,8 +158,21 @@ impl Execute for PlayArgs {
             return Ok(ExitCode::SUCCESS);
         }
         let usage = swofty_core::online::server::usage::Session::start(root, game.info.game, &dir, None);
+        let since = std::time::Instant::now();
         let status = started.wait().context("waiting for the game")?;
         started.finish();
+        if game.info.game == GameId::F1Manager24
+            && let Some(saved) = f1_manager_24::saved_dir(&dir)
+            && let Some(told) = f1_manager_24::stand_in::after_session(
+                &started.session,
+                &saved,
+                since.elapsed().as_secs() as i64,
+                status.session_end(game.info.name, false).exit_code,
+                false,
+            )
+        {
+            println!("warning: {told}");
+        }
         if let Some(usage) = usage {
             usage.end(&status.session_end(game.info.name, false));
         }
@@ -192,9 +205,9 @@ pub(crate) fn copy(invocation: &Invocation, game: &GameDef) -> Result<PathBuf> {
     let picked = config
         .game_copies
         .get(game.info.id)
-        .filter(|d| found.iter().any(|f| &f.dir == *d) || d.is_dir());
+        .map(|d| swofty_core::games::detect::game_root(game.info, d))
+        .filter(|d| found.iter().any(|f| &f.dir == d) || d.is_dir());
     picked
-        .cloned()
         .or_else(|| found.into_iter().next().map(|f| f.dir))
         .with_context(|| format!("{} was not found; pass --dir <game folder>", game.info.name))
 }

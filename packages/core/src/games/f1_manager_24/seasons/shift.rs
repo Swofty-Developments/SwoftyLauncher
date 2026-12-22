@@ -1397,6 +1397,7 @@ pub fn repair_save_facts(
 ) -> Result<usize> {
     let mut changed = 0;
     facts.extend(tutorial_fact(conn));
+    facts.extend(custom_team::doubled_seats(conn));
     let watched = feeder_season_triggers(conn)?;
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),

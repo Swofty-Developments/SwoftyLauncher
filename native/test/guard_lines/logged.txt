@@ -41,6 +41,15 @@
 [ai] vehicle slot %u (register id 0x%02x) %s; left to the game
 [ai] vehicle slot %u is past the game's 30 names: %s, recordable id 0x%02x, teardown id %s%s
 
+[log career/absent_team_guard.cpp]
+[career] R&D graph: a team of this career has no team record (is the add-on that brought it in off?); its line is drawn grey
+[career] R&D comparison: team stat id %u of this career has no team record (is the add-on that brought it in off?); left out
+[career] R&D comparison: team stat id %u is the one compared against; the panel uses another team, or shows none
+[career] absent team guard: %s is not resolved on this build, so its screen can still fault
+[career] absent team guard: %s: the hook failed: %s
+[career] absent team guard off (SWOFTY_ABSENT_TEAM_GUARD=%s)
+[career] absent team guard armed: R&D screens no longer fault on a career team whose add-on is off
+
 [log career/activity_resume_guard.cpp]
 [career] activity resume: the championship has no race length fields (its track is not in the game mode's track list); the report keeps the default
 [career] activity resume guard: %s: the hook failed: %s
@@ -112,6 +121,7 @@
 [career] resume screen: %s: the view model's vtable slot 24 does not read; nothing was done
 [career] resume screen: %s: vtable slot 24 (base+0x%llx) is not PressSlot's code on this build; nothing was done
 [career] resume screen: %s: the screen is busy (vm+0x1380 = %u); nothing was done
+[career] resume screen: the refused row's wizard data group %s is put back to %s
 [career] resume screen: row %zu: the wizard data group was %s, set to %s (suffix %s)
 [career] resume screen: probe: card 0 slot id %llu rewritten to %llu; calling PressSlot (base+0x%llx) on vm %p
 [career] resume screen: probe: PressSlot returned; pending action vm+0x1368 = %u (2 means the career loads when the screen finishes its transition out)
@@ -127,6 +137,10 @@
 [career] resume screen: row %zu: card 0 slot id %llu rewritten to %llu on the %s continue screen
 [career] resume screen: row %zu: the Load Anyway / Back confirm could not be raised; Back is taken
 [career] resume screen: row %zu: asking Load Anyway / Back (%s)
+[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; the wizard data group is not written early
+[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) as it lists its saves; the wizard data group is not written early
+[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would crash
+[career] resume screen: row %zu: the continue screen lists its saves next, under wizard data group %s
 [career] resume gate: slot %u key %s: %s%s
 [career] resume gate off (SWOFTY_RESUME_GATE=%s)
 [career] resume gate off: needs %s and %s, which this build does not resolve
@@ -138,7 +152,7 @@
 [career] resume screen: armed; Resume Career opens the list screen when the content select hooks are live
 [career] resume screen: not armed (the gate or the direct load is not available on this build)
 [career] resume gate %s; a career that needs add-ons this profile lacks asks before it loads (%s)
-[career] resume screen: row %zu: no running career wizard state to set the data group on; the continue screen opens with the group its last tile left
+[career] resume screen: row %zu: no running career wizard state to set the data group on; the continue screen's own state takes it before the screen lists its saves
 [career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s (suffix %s); the screen's save lookup reads it
 
 [log career/rnd_suppliers_guard.cpp]
@@ -251,6 +265,12 @@
 [audio] queue fix: first worker request (worker %p, job type %u, %u worker(s)) runs through thunk %zu
 [audio] queue fix: no thunk left for worker %p; its requests pass through
 
+[log engine/blank_element_guard.cpp]
+[session] blank UI element: the screen "%s" cannot be built without the missing element, so the rest of it is left out
+[session] blank UI element: left out "%s" (type "%s", id 0x%08x) under "%s" on screen "%s"; %u of the %u definitions there have no type
+[session] blank UI element guard off: needs %s and the return after it, which this build does not resolve
+[session] blank UI element guard off: the callers that need the element could not be guarded
+
 [log engine/heap_sizes.cpp]
 %s
 %s
@@ -281,6 +301,11 @@
 [gfx] placed record counter: signature not found; high-water marks and guard off
 [gfx] placed record counter: hook failed: %s
 [gfx] placed record counter on (high-water marks per upload heap); guard %s
+
+[log engine/reflect_delay_guard.cpp]
+[audio] reflection delay guard off: this build does not resolve both delay sites
+[audio] reflection delay guard off: the listener update could not be guarded
+[audio] reflection delay: %llu update(s) of a too distant reflection muted in this session, the longest %u m behind the direct sound
 
 [log engine/ui_walk_guard.cpp]
 [ui] walk guard: a UI tree's walk filled its stack of 256 entries, which ends the game; it stops walking that tree instead (stop %llu). A tree of more than 65536 slots does this: turn off the add-ons that add boards to the standings, such as TV Timing Tower or Project Halo
@@ -406,11 +431,22 @@
 [log session/camera_target_key_guard.cpp]
 [camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
 
+[log session/empty_stints_guard.cpp]
+[session] race strategy: car %u has no stints, so its strategy updates are skipped and it gets no pit calls
+[session] empty stint list guard: the pit stop prediction is not found on this build, so it is not guarded
+[session] empty stint list guard: %s: the hook failed: %s
+
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s
 
 [log session/marshal_lights_guard.cpp]
 [guard] +0x%llx null object skipped: the first marshal light is in no marshal light zone, so the zone walk erases it and ends at the start of the light list instead of reading before it%s
+
+[log session/option_condition_guard.cpp]
+[options] option %s (id %d): its restriction condition list moved while it was walked; the rest of the walk is left out. Add-on restriction lift on this option: %s. Replay: %s
+[options] option %s (id %d): restriction %d has condition kind %u, which the game faults on; skipped. Add-on restriction lift on this option: %s. Replay: %s
+[options] restriction condition guard off: this build does not resolve the condition walk
+[options] restriction condition guard off: the condition walk's exit is not the code expected on this build
 
 [log session/quali_tyres_guard.cpp]
 [tyres] %s: option %u (%s) is qualifying only, refused in session %u%s
@@ -462,9 +498,18 @@
 %s
 %s
 [replay] a recordable the recorder could not hold has no stored state; it keeps its current state instead of reading an empty one
+%s
+%s
+[replay] reset-to-garage read guard not hooked
+[replay] reset-to-garage read guard: the hook failed: %s
+[replay] reset-to-garage read guard armed: a replay with more car records than the session's component has items no longer crashes
 [replay] read guard: %s: the hook failed: %s
 [replay] read guard not hooked: %s%s
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
+
+[log session/replay_page_guard.cpp]
+[replay] page write: page %u is written again while the next page's write is still queued; waited %llu ms for it%s%s
+[replay] page write guard off: needs %s, which this build does not resolve
 
 [log session/session_enter.cpp]
 [equal-perf] vehicle slot %u (AI hash %llx) takes the AI record of slot 0's car (%llx): Equal Performance is on (session type %d)%s
