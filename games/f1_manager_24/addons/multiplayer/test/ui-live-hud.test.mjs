@@ -22,8 +22,8 @@ const find = (n, name) => {
 };
 
 function lane(document = {}, clock = { now: 0 }) {
-    const used = { kit: 0, moves: [] };
-    const Kit = { use: () => { used.kit += 1; return () => { used.kit -= 1; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")" };
+    const used = { kit: 0, moves: [], read: [] };
+    const Kit = { h: (...a) => { used.read.push(...a.slice(2).flat(Infinity)); return h(...a); }, use: () => { used.kit += 1; return () => { used.kit -= 1; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")" };
     const Motion = { enter: (el, kind) => { used.moves.push(kind); }, stop: (el) => { used.moves.push(el ? "stop" : "stop all"); } };
     let m = null;
     vm.runInNewContext(source, { define: (_d, f) => { m = f(Kit, Motion, nativeModule()); }, document, Date: { now: () => clock.now }, Promise });
@@ -360,4 +360,27 @@ test("the styles use what Gameface can draw and the room's style rules", () => {
         assert.doesNotMatch(body, /\b(left|top|width|height|margin)\b/);
     for (const [, size] of css.matchAll(/font-size: ([\d.]+)vh/g))
         assert.ok(Number(size) >= 1.6, size + "vh");
+});
+
+test("names in Cyrillic and Japanese go through kit, which loads their fonts, and every font has them behind it", async () => {
+    const g = game({ state: { room: { code: "x" }, live: { me: "b", members: [{ ...ANNA, name: "Анна" }, BEN, { ...CLEO, name: "さくら" }], race: { session: "Race", rate: 4, rate_by: { member: "a" } } } } });
+    g.m.mount(g.std, g.store, {});
+    await new Promise(setImmediate);
+    g.poll();
+    g.line().render();
+    assert.ok(g.used.read.includes("You and Анна race. さくら watches"));
+    g.clock.now += 9000;
+    g.poll();
+    g.line().render();
+    assert.ok(g.used.read.includes("set by Анна"));
+    const rival = new g.Row(1, 1);
+    rival.state.hover = true;
+    rival.draw();
+    g.poll();
+    g.line().render();
+    assert.ok(g.used.read.includes("Анна"));
+    const fonts = [...css.matchAll(/font-family: ([^;]+);/g)].map((m) => m[1]);
+    assert.ok(fonts.length > 0);
+    for (const f of fonts)
+        assert.match(f, /^(F1|Display|Paragraph)Font, Mp\1Ru, Mp\1Jp$/);
 });
