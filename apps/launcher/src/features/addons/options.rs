@@ -2,7 +2,7 @@ use crate::shell::{Shell, SliderSlot};
 use crate::ui::Toggle;
 use crate::ui::kit::{DisplayText, heading, muted};
 use crate::ui::motion::{Enter, Motion};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -124,7 +124,7 @@ impl Shell {
             OptionType::Slider => self.slider(&key, locked, cx),
             OptionType::Text => div()
                 .max_w(px(260.))
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(o.text(&value))
                 .into_any_element(),
@@ -161,7 +161,7 @@ impl Shell {
             .bg(p.background)
             .child(
                 div()
-                    .text_size(px(16.))
+                    .text_size(font_px(16.))
                     .font_weight(FontWeight::MEDIUM)
                     .child(parts.title),
             )
@@ -170,12 +170,12 @@ impl Shell {
             .children(
                 parts
                     .hint
-                    .map(|(t, c)| div().text_size(px(12.)).text_color(c).child(t)),
+                    .map(|(t, c)| div().text_size(font_px(12.)).text_color(c).child(t)),
             )
             .children(parts.desc.map(|d| {
                 div()
-                    .text_size(px(13.))
-                    .line_height(px(19.))
+                    .text_size(font_px(13.))
+                    .line_height(line_px(19.))
                     .text_color(p.text_muted)
                     .child(d)
             }))
@@ -333,19 +333,19 @@ fn setting_line(parts: Parts, p: Palette) -> AnyElement {
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(16.))
+                        .text_size(font_px(16.))
                         .font_weight(FontWeight::MEDIUM)
                         .child(parts.title),
                 )
                 .children(
                     parts
                         .hint
-                        .map(|(t, c)| div().text_size(px(12.)).text_color(c).child(t)),
+                        .map(|(t, c)| div().text_size(font_px(12.)).text_color(c).child(t)),
                 )
                 .children(parts.desc.map(|d| {
                     div()
-                        .text_size(px(14.))
-                        .line_height(px(20.))
+                        .text_size(font_px(14.))
+                        .line_height(line_px(20.))
                         .text_color(p.text_muted)
                         .child(d)
                 })),
