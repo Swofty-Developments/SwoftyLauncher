@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 
 use super::shift::{delta_table, one};
-use super::staff_ids::{make_room, repair_roles};
+use super::staff_ids::{in_career, make_room, moved, remember, repair_roles};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 
 const DRIVER: i64 = 0;
