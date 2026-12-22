@@ -3364,6 +3364,7 @@ static void game_state()
     auto t = table(arm_of({"game"}));
     std::vector<std::string> lines;
     l.start(&p, all, t, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    l.set_settle(0, 0);
     expect(p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick) && game_queue().available() && p.hooks.size() == 1,
            "game alone puts in the engine tick and nothing else");
     l.on_engine_tick();
@@ -3717,6 +3718,19 @@ static void game_state()
     };
     const char *WAITS = "waits until the game's screen has settled";
     l.set_settle(300, 60000);
+    arrives(save, mgmt);
+    receive(db_image);
+    expect(order.empty() && logged(WAITS), "with a page that names no screen, a career that just opened is waited for too");
+    wait();
+    expect(order.size() == 1, "until its world has stood for a while");
+    arrives(fifth, sim_mode);
+    wait();
+    expect(a.called && a.status.ok(), "the load may end in a weekend");
+    receive(db_image);
+    expect(order.empty() && logged(WAITS), "a weekend that just opened is waited for as well");
+    wait();
+    expect(order.size() == 1, "for as long as a career");
+    finish(fifth);
     l.page_screen("mainmenu");
     arrives(save, mgmt);
     receive(db_image);
@@ -3745,6 +3759,7 @@ static void game_state()
     shows("other");
     receive(db_image);
     expect(order.empty() && logged(WAITS), "a screen the player just left is waited for in any career");
+    shows("hub");
     wait();
     expect(order.size() == 1, "until the one after it stands still");
     arrives(save, sim_mode);
@@ -3757,7 +3772,7 @@ static void game_state()
     wait();
     expect(order.size() == 1, "and the race's own screen is enough there");
     finish(fifth);
-    shows("hub");
+    shows("other");
     a = {};
     order.clear();
     auto received_start = p.fns[at(all, "career.slots.start_game")];
@@ -3768,9 +3783,16 @@ static void game_state()
     l.load_slot("mp-base", a.done());
     game_queue().drain();
     expect(!a.called && order.empty(), "a slot's load waits like that as well");
-    l.set_settle(60000, 0);
+    l.set_settle(300, 0);
+    l.on_engine_tick();
+    expect(order.empty(), "the limit alone does not start it while the screen changes");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
     wait();
-    expect(logged("did not settle") && order == std::vector<std::string>{"start swofty_mp-base"}, "but only up to the limit");
+    expect(order.empty() && logged("still waits"), "nor while the game saves, and the log says it still waits");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    wait();
+    expect(logged("neither the hub nor the race") && order == std::vector<std::string>{"start swofty_mp-base"},
+           "past the limit it goes over a screen that stands still without them");
     p.fns[at(all, "career.slots.start_game")] = received_start;
     finish(save);
     l.set_settle(300, 60000);
@@ -3782,11 +3804,12 @@ static void game_state()
     receive(game_db, {std::string(32, 'F'), false});
     expect(!a.called && order.empty() && logged("another CareerID") && logged(WAITS),
            "the same tables under another CareerID are another career");
-    l.set_settle(60000, 0);
+    l.set_settle(60000, 0, 0);
     wait();
-    expect(order.size() == 1 && logged("did not settle"), "and that one goes in at the limit");
-    finish(fifth);
-    l.set_settle(0, 60000);
+    expect(a.called && a.status.code == Code::busy && order.empty() && logged("given up"),
+           "a load whose screen never settles is given up as busy, and nothing is loaded");
+    l.set_settle(0, 0);
+    shows("hub");
     std::string other_db = game_db;
     other_db[400] = 1;
     receive(other_db);
@@ -3846,6 +3869,7 @@ static void game_state()
     game_queue().set_available(false, "engine.tick");
     // A guest whose session shows the host's race, with the whole core and the game's own order of events.
     Live guest;
+    guest.set_settle(0, 0);
     auto writes = table();
     guest.start(&p, all, writes, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
     guest.set_saved_dir(dir.path);
