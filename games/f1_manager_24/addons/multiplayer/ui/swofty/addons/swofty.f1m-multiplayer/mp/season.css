@@ -9,6 +9,10 @@
 .mp-season-cells .mp-season-points { width: 8vh; text-align: right; font-size: var(--mp-size-s); }
 .mp-season-block { display: flex; flex-direction: row; justify-content: space-between; margin-top: 2vh; }
 .mp-season-side { width: 38%; }
+.mp-season-block .mp-season-chart { margin-top: 2vh; }
+.mp-season-progress { font-family: ParagraphFont; font-size: var(--mp-text-m); color: var(--lightGrayColor); }
+.mp-season-awards { display: flex; flex-direction: column; margin-top: 2vh; }
+.mp-season-heads .mp-season-right { margin-left: 2vh; }
 .mp-season-pos { width: 3vh; text-align: center; font-family: DisplayFont; font-size: var(--mp-size-m); }
 .mp-season-score { display: flex; flex-direction: column; align-items: flex-end; }
 .mp-season-points { font-family: DisplayFont; font-size: var(--mp-size-m); line-height: 1.1; }

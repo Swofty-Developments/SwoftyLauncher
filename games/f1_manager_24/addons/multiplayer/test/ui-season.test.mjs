@@ -307,6 +307,14 @@ test("the page fits the room page's column with any number of players", () => {
         }
     }
     const rounds = plain(model.chart({ finished: 9, total: 24, players: [{ line: [0, 1] }] }, 47, 26)).rounds.map((r) => r.round);
+    const crowd = Array.from({ length: 9 }, (_, i) => ({ team: i + 1, line: [0, 100 - i] }));
+    const few = plain(model.chart({ finished: 1, total: 24, players: crowd }, 47, 16, (l) => l.team < 3)).lines;
+    assert.ok(few[0].nameY >= 0 && few[1].nameY < 5, "names that aren't drawn push nothing");
+    assert.equal(few[8].nameY, undefined);
+    [1, 9, 24].forEach((finished) => {
+        const c = plain(model.chart({ finished, total: 24, players: [{ line: Array(finished + 1).fill(5) }] }, 47, 26));
+        assert.ok(c.lines[0].x + 13 <= 47.001 && c.plot <= 46.001, "room for the name after race " + finished);
+    });
     assert.deepEqual(rounds, [3, 6, 9, 12, 15, 18, 21, 24]);
 });
 

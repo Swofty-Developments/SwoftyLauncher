@@ -238,9 +238,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     // Everything in vh, measured from the top left. A line is a row of straight pieces, each a turned thin box.
-    function chart(s, width, height) {
+    function chart(s, width, height, shown) {
         var small = width < CHART_SMALL;
-        var plot = width - (small ? CHART_NAMES_SMALL : CHART_NAMES);
+        // The names stand at the last race, so early in a season the races can use nearly the full width.
+        var plot = Math.min(width - 1, (width - (small ? CHART_NAMES_SMALL : CHART_NAMES)) * Math.max(1, s.total) / Math.max(1, s.finished));
         var most = 1;
         s.players.forEach(function (p) { p.line.forEach(function (v) { most = Math.max(most, v); }); });
         var every = step(most);
@@ -263,8 +264,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
             return { team: p.team, name: p.name, me: p.me, pieces: pieces, x: s.finished * wide, y: y(p.line[p.line.length - 1]) };
         });
-        var names = spread(lines.map(function (l) { return l.y; }), NAME_GAP, height - 0.8);
-        lines.forEach(function (l, i) { l.nameY = names[i]; });
+        var named = lines.filter(function (l) { return !shown || shown(l); });
+        var names = spread(named.map(function (l) { return l.y; }), Math.min(NAME_GAP, (height - 0.8) / Math.max(1, named.length)), height - 0.8);
+        named.forEach(function (l, i) { l.nameY = names[i]; });
         return { width: width, height: height, plot: plot, levels: levels, rounds: rounds, lines: lines };
     }
 
@@ -577,9 +579,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     function Chart(props) {
         var h = Kit.h;
-        var c = chart(props.season, props.width, props.height);
         var bright = props.pair ? [props.pair[0].team, props.pair[1].team] : null;
-        var named = function (l) { return !bright || c.lines.length <= ALL_NAMES || l.me || bright.indexOf(l.team) >= 0; };
+        var all = !bright || props.season.players.length <= ALL_NAMES;
+        var c = chart(props.season, props.width, props.height, function (l) { return all || l.me || bright.indexOf(l.team) >= 0; });
         return h("div", { className: "mp-season-chart", style: { width: c.width + "vh", height: c.height + 3 + "vh" } },
             c.levels.map(function (l) {
                 return h("div", { key: "l" + l.value, className: "mp-season-level", style: { top: l.y + "vh", width: c.plot + "vh" } },
@@ -595,7 +597,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     h("div", { className: Kit.cls("mp-season-line", bright && bright.indexOf(l.team) < 0 && "mp-season-back") }, l.pieces.map(function (p, i) {
                         return h("div", { key: i, className: "mp-season-piece", style: { left: p.x + "vh", top: p.y - thick / 2 + "vh", width: p.length + thick / 2 + "vh", height: thick + "vh", backgroundColor: fill, transform: "rotate(" + p.angle.toFixed(3) + "deg)" } });
                     }), h("div", { className: "mp-season-end", style: { left: l.x - 0.45 + "vh", top: l.y - 0.45 + "vh", backgroundColor: fill } })),
-                    !named(l) ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.name));
+                    l.nameY === undefined ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.name));
             }));
     }
 
@@ -607,7 +609,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return h("div", { className: "mp-season-duel" },
             h("div", { className: "mp-season-heads", style: row },
                 h("div", { className: "mp-season-left", style: { color: Kit.teamColour(a.team).text } }, a.name),
-                h("div", { className: "mp-season-figure" }),
                 h("div", { className: "mp-season-right", style: { color: Kit.teamColour(b.team).text } }, b.name)),
             compare(a, b).map(function (f) {
                 return h("div", { key: f.label, className: "mp-season-duel-row", style: row },
@@ -689,11 +690,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     h("div", { className: "mp-season-top", style: { height: room.head + "vh" } },
                         h(Kit.Title, { size: "m" }, s.season + " season"),
                         s.over && s.players.length ? h(Kit.Button, { kind: "quiet", label: "See the final result", onSelect: function () { finale.show(s); } })
-                            : h(Kit.Text, { size: "m", dim: true }, progressText(s))),
+                            : h("div", { className: "mp-season-progress" }, progressText(s))),
                     s.players.length ? order(s, two && many ? two[1].team : null, many ? this.choose : null, room.row)
                         : h(Kit.Text, { dim: true }, "No player has a team yet."),
                     s.finished && s.players.length ? h("div", { className: "mp-season-block", style: { height: room.block + "vh" } },
-                        h(Chart, { season: s, pair: many ? two : null, width: charted, height: room.block - 3 }),
+                        h(Chart, { season: s, pair: many ? two : null, width: charted, height: room.block - 5 }),
                         two ? h("div", { className: "mp-season-side", ref: this.keepCompare }, h(Duel, { pair: two, height: room.block })) : null) : null);
             }
         };
@@ -816,9 +817,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                             h("div", { className: "mp-season-final-order" }, order(s, null, null, s.players.length > FINAL_TALL ? FINAL_ROW : 0)),
                             h("div", { className: "mp-season-final-side" },
                                 h(Chart, { season: s, width: 66, height: 22 }),
-                                c.awards.map(function (a) {
+                                h("div", { className: "mp-season-awards" }, c.awards.map(function (a) {
                                     return h(Kit.Row, { key: a.label, size: "s", title: a.label, end: a.value + ", " + a.count });
-                                }))),
+                                })))),
                         h(Kit.Button, { label: "Continue", size: "l", onSelect: hide })));
             }
         }
