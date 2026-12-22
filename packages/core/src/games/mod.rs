@@ -220,8 +220,8 @@ pub trait Launch: Sync {
     }
 
     /// How many of those careers Play would strand, starting the copy in `game_dir` without the launcher's files.
-    fn stranded_careers(&self, _root: &Path, _game_dir: &Path) -> usize {
-        0
+    fn stranded_careers(&self, _root: &Path, _game_dir: &Path) -> Vec<String> {
+        Vec::new()
     }
 
     /// The newest career save of the copy in `game_dir` when it names tracks this copy can't load, which crashes the game at start; the F1 Manager page offers to move it aside.
@@ -913,7 +913,7 @@ pub trait Addons: Sync {
     }
 
     /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
-    fn careers(&self, _root: &Path) -> Careers {
+    fn careers(&self, _root: &Path, _game_dir: Option<&Path>) -> Careers {
         Careers::default()
     }
 
