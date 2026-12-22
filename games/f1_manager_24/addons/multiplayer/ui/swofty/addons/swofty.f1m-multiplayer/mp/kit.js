@@ -353,7 +353,7 @@ define([], function () {
         var body = part(props.focus ? "PanelWithFocusableChildren" : "PanelWithFocusAppearance", "PanelWithFocusableChildren_root", {
             rootClassName: "mp-panel-frame",
             modifiers: cls(props.light && "altBackground", props.modifiers)
-        }, null, [h(PanelHead, props)].concat(props.children));
+        }, null, [h(PanelHead, Object.assign({}, props, { children: undefined }))].concat(props.children));
         return h("div", { className: cls("mp-panel", props.className), style: steady(props.width ? { width: props.width } : null, props.style), ref: props.elRef }, body);
     }
 
@@ -487,7 +487,7 @@ define([], function () {
         return part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
             showDialog: props.show !== false, title: props.title, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
             modifiers: cls("whiteText", props.modifiers), onCloseAnimationFinished: props.onClosed
-        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, b); })), props.children);
+        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, Object.assign({}, b)); })), props.children);
     }
 
     function toast(title, options) {

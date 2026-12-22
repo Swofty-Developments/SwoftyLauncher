@@ -11,6 +11,11 @@ const source = fs.readFileSync(path.join(dir, "kit.js"), "utf8");
 const css = fs.readFileSync(path.join(dir, "kit.css"), "utf8");
 
 function h(type, attributes, ...children) {
+    if (attributes && attributes.children !== undefined) {
+        if (!children.length)
+            children = [attributes.children];
+        delete attributes.children;
+    }
     const flat = children.flat(Infinity).filter((c) => typeof c !== "boolean" && c !== null && c !== undefined);
     if (typeof type === "function")
         return type.stock ? { type: type.stock, props: attributes, children: flat } : type(Object.assign({ children: flat }, attributes));
@@ -215,6 +220,7 @@ test("a panel is the game's, with its heading, second line and buttons, and take
     const panel = Kit.h(Kit.Panel, { title: "Room", sub: "3 players", width: "38rem", onClose: () => { closed += 1; } }, "body");
     assert.equal(panel.props.style.width, "38rem");
     assert.match(words(find(panel, is("Panel"))).replace(/\s+/g, " "), /Room 3 players .*body/);
+    assert.match(words(Kit.h(Kit.Panel, { title: "Room" }, "one", "two")), /Room.*one.*two/, "the game's h takes the children out of the object it gets");
     find(panel, is("IconButton")).props.onSelect();
     assert.equal(closed, 1);
     assert.ok(find(Kit.h(Kit.Panel, { focus: true }, "x"), is("FocusPanel")));
