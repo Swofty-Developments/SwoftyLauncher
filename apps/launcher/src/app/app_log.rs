@@ -240,11 +240,12 @@ impl Drop for UiStep {
     }
 }
 
-fn in_steps(line: String, steps: &[&str]) -> String {
-    if steps.is_empty() {
-        return line;
+fn in_steps(mut line: String, steps: &[&str]) -> String {
+    if !steps.is_empty() {
+        line.push_str("; the UI thread is in: ");
+        line.push_str(&steps.join(" > "));
     }
-    format!("{line}; the UI thread is in: {}", steps.join(" > "))
+    line
 }
 
 /// Called every second from the UI thread. The first call starts the thread that logs when they stop.
