@@ -55,7 +55,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return kind === "race" || kind === "sprint";
     }
 
-    function sees(live, me, noun) {
+    function sees(live, me, noun, short) {
         var showing = live.race.showing;
         if (me && me.host)
             return { on: true, text: "Your game runs it", tone: null };
@@ -64,7 +64,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (showing && showing.shows === true && live.race.frames_stale === true)
             return { on: true, text: "Waiting for the host's game", tone: "waiting" };
         if (showing && showing.shows === true)
-            return { on: true, text: "You see the host's " + noun + " live", tone: "live" };
+            return { on: true, text: short ? "Live" : "You see the host's " + noun + " live", tone: "live" };
         return { on: true, text: "The host's game runs it", tone: null };
     }
 
@@ -96,7 +96,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             title: "Shared " + noun,
             rate: speed(live.race.rate),
             by: setter ? "set by " + (own(setter) ? "you" : setter.name) : null,
-            sees: sees(live, me, noun),
+            sees: sees(live, me, noun, !!setter && !!setter.host),
             people: people.join(". ")
         };
     }

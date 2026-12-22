@@ -68,7 +68,8 @@ test("the line says who races and watches, the speed, who set it and whose race 
     assert.equal(s.rate, "4x");
     assert.equal(s.by, "set by Anna");
     assert.equal(s.people, "You and Anna race. Cleo watches");
-    assert.equal(s.sees.text, "You see the host's race live");
+    assert.equal(s.sees.text, "Live");
+    assert.equal(model.status(room({ rate_by: { member: "b" }, showing: { shows: true } }), "race").sees.text, "You see the host's race live");
     assert.equal(model.status(room({ showing: { shows: true }, frames_stale: true }), "practice").sees.text, "Waiting for the host's game");
     assert.equal(model.status(room({}, { me: "a" }), "race").sees.text, "Your game runs it");
 });
