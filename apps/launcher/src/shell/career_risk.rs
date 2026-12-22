@@ -280,7 +280,7 @@ impl Shell {
             alert
                 .width(px(560.))
                 .title(tr("Seasons missing for your careers"))
-                .description(text.clone())
+                .description(text)
                 .child(season_list(&lines))
                 .footer(footer)
         });
