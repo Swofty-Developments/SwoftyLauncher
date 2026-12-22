@@ -395,7 +395,13 @@ impl<'a> Planner<'a> {
                     }
                     change(erp)
                 }
-                ErpOp::Overlay { erps, .. } => erps.iter_mut().fold(false, |any, erp| change(erp) || any),
+                ErpOp::Overlay { erps, .. } => {
+                    let mut any = false;
+                    for erp in erps {
+                        any |= change(erp);
+                    }
+                    any
+                }
                 ErpOp::AddMipmaps { .. } => false,
             };
             if !moved {

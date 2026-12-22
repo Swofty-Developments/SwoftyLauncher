@@ -2198,12 +2198,11 @@ fn team_edits_follow_the_track_archive_through_a_build_that_edits_it() {
 
     let root = std::env::temp_dir().join(format!("swofty-build-team-edits-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
-    let loader = root.join("loader");
-    std::fs::create_dir_all(loader.join("swofty/addons/core")).unwrap();
-    std::fs::write(loader.join("dinput8.dll"), "proxy").unwrap();
-    std::fs::write(loader.join("swofty/addons/core/swofty_core.dll"), "core").unwrap();
-    std::fs::write(loader.join("features.json"), r#"{"features":{"group":"stable"}}"#).unwrap();
-    let _pin = LoaderPin::to(loader);
+    let _pin = LoaderPin::none();
+    crate::games::f1_25::build::setup::PINNED_FEATURES.set(Some(crate::asset::Features {
+        stable: BTreeSet::from([crate::asset::Kind::Group]),
+        ..Default::default()
+    }));
     let game = record_track_game(&root);
     let store = Store::new(root.join("data"));
 
