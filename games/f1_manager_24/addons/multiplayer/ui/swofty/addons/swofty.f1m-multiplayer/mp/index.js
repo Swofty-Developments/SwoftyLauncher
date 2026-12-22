@@ -5,7 +5,7 @@ define([], function () {
     var ALWAYS = "always";
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
-        { id: "menu", on: false },
+        { id: "menu" },
         { id: "hub", on: false },
         { id: "days", on: false },
         { id: "deals", on: false },

@@ -38,13 +38,15 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         }, function (e) { return { ok: false, reason: (e && e.message) || null }; });
     }
 
+    var STORE = null;
+
     function startUi(std) {
         if (typeof load !== "function" || !Frame)
             return;
         var warn = function (line) { std.log.error(line); };
         load(["./mp/store"], function (Store) {
             try {
-                var store = Store.create(client, { log: warn });
+                var store = STORE = Store.create(client, { log: warn });
                 UI = Frame.create({
                     std: std,
                     store: store,
@@ -402,7 +404,12 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             api: function () { return seasonsApi(std); },
             log: function (line) { std.log.info(line); },
             trace: say,
-            changed: function (info) { if (client) client.launch = info; },
+            changed: function (info) {
+                if (client)
+                    client.launch = info;
+                if (STORE)
+                    STORE.refresh();
+            },
             waitHub: function (ms) {
                 return new Promise(function (resolve) {
                     var sub = null;
