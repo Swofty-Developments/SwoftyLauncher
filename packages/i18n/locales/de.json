@@ -1768,5 +1768,7 @@
   "This launcher is missing files that rooms need. Update the launcher, then try again.": "Diesem Launcher fehlen Dateien, die Räume brauchen. Aktualisiere den Launcher und versuche es dann erneut.",
   "Your version of F1 Manager 2024 ({build}) can't be used in rooms yet. Update the game and this launcher, then try again.": "Deine Version von F1 Manager 2024 ({build}) kann noch nicht in Räumen genutzt werden. Aktualisiere das Spiel und diesen Launcher und versuche es dann erneut.",
   "UE4SS is in your game. Rooms usually work with it, but it can keep your game from going live. If that happens, turn it off: close the game and move {dll} out of the folder that has F1Manager24.exe.": "UE4SS ist in deinem Spiel. Räume funktionieren damit meistens, aber es kann verhindern, dass dein Spiel live geht. Schalte es dann aus: Schließe das Spiel und verschiebe {dll} aus dem Ordner, in dem F1Manager24.exe liegt.",
-  "Move it aside": "Beiseite verschieben"
+  "Move it aside": "Beiseite verschieben",
+  "Your F1 Manager 2024 is version 1.10.0, and rooms need 1.11.0. Update the game in the Epic Games Launcher, then try again.": "Dein F1 Manager 2024 hat Version 1.10.0, Räume brauchen aber 1.11.0. Aktualisiere das Spiel im Epic Games Launcher und versuche es dann erneut.",
+  "Your version of F1 Manager 2024 ({build}) can't play live race weekends yet. You can still join or open a room, but because of your game its race weekends won't be live for anyone.": "Deine Version von F1 Manager 2024 ({build}) kann Rennwochenenden noch nicht live spielen. Du kannst trotzdem einem Raum beitreten oder einen öffnen, aber wegen deines Spiels sind seine Rennwochenenden für niemanden live."
 }

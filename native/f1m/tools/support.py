@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sites  # noqa: E402
 
 
-# What the core reports beside a capability an addon asks for, and no addon names itself.
-REPORTED = {'race.puppet.writes'}
+# What the core reports beside a capability an addon asks for, and no addon names itself: a room's live race weekends.
+LIVE_WEEKENDS = 'race.puppet.writes'
 
 
 def rust_string(text):
@@ -32,7 +32,8 @@ def render(db):
     for b in builds:
         info = b['doc']['build']
         avail = sites.availability(b, caps, rows, loader_ids, targets)
-        names = [n for n, why in avail.items() if not why and n not in REPORTED]
+        names = [n for n, why in avail.items() if not why and n != LIVE_WEEKENDS]
+        live = 'false' if avail.get(LIVE_WEEKENDS, 'missing') else 'true'
         out += ['    KnownBuild {',
                 f'        sha256: {rust_string(b["sha"])},',
                 f'        distribution: {rust_string(info["distribution"])},',
@@ -41,6 +42,7 @@ def render(db):
                 f'        pe_timestamp: {info["pe_timestamp"]},',
                 f'        image_size: {info.get("size_of_image", 0)},',
                 f'        capabilities: &[{", ".join(rust_string(n) for n in names)}],',
+                f'        live_weekends: {live},',
                 '    },']
     out += ['];', '']
     return '\n'.join(out)

@@ -26,6 +26,10 @@ pub struct Report {
     pub build: String,
     pub native: bool,
     pub capabilities: BTreeMap<String, &'static str>,
+    /// Whether race weekends can be live on this computer ([`build_support::Support::live_weekends`]). A room goes on without, so this is for its own
+    /// player only and is not reported.
+    #[serde(skip)]
+    pub weekends: bool,
 }
 
 /// Why this computer's game can't play in a room; the launcher words it for the player.
@@ -38,6 +42,11 @@ pub enum Unfit {
 }
 
 impl Report {
+    /// Whether this game can play in a room, but not its race weekends live.
+    pub fn no_live_weekends(&self) -> bool {
+        self.unfit().is_none() && !self.weekends
+    }
+
     /// Why this game can't manage a team in a Multiplayer Career; none when every capability is there.
     pub fn unfit(&self) -> Option<Unfit> {
         let missing: Vec<String> = self
@@ -80,6 +89,7 @@ pub fn of(root: &Path, game_dir: Option<&Path>) -> Option<Report> {
         build: support.label(),
         native: placed,
         capabilities,
+        weekends: placed && own && support.live_weekends(),
     })
 }
 
@@ -93,6 +103,7 @@ mod tests {
             build: "Steam 1.11.0".into(),
             native: true,
             capabilities: LIVE.iter().map(|c| ((*c).to_owned(), "ok")).collect(),
+            weekends: true,
         };
         assert_eq!(report.capabilities.len(), 6);
         assert!(report.capabilities.values().all(|s| *s == "ok"));
@@ -105,6 +116,7 @@ mod tests {
             build: build.into(),
             native,
             capabilities: LIVE.iter().map(|c| ((*c).to_owned(), state)).collect(),
+            weekends: false,
         };
         assert_eq!(with("Steam 1.11.0", true, "ok").unfit(), None);
         let Some(Unfit::Build { build, missing }) = with("unknown build", true, "unavailable").unfit() else {
@@ -115,6 +127,28 @@ mod tests {
         assert_eq!(
             with("Steam 1.11.0", false, "unavailable").unfit(),
             Some(Unfit::NoNative)
+        );
+    }
+
+    #[test]
+    fn a_game_without_live_weekends_is_let_in_and_the_room_is_not_told() {
+        let mut report = Report {
+            build: "Epic 1.11.0".into(),
+            native: true,
+            capabilities: LIVE.iter().map(|c| ((*c).to_owned(), "ok")).collect(),
+            weekends: false,
+        };
+        assert_eq!(report.unfit(), None);
+        assert!(report.no_live_weekends());
+        let sent = serde_json::to_value(&report).unwrap();
+        assert!(sent.get("weekends").is_none(), "{sent}");
+        report.weekends = true;
+        assert!(!report.no_live_weekends());
+        report.weekends = false;
+        report.capabilities.insert("race.puppet".into(), "unavailable");
+        assert!(
+            !report.no_live_weekends(),
+            "one that can't join is told that instead"
         );
     }
 }

@@ -678,6 +678,7 @@ impl play::Host for FakeHost {
     fn open_uri(&mut self, uri: &str) -> crate::Result<()> {
         self.asked.push(format!("open {uri}"));
         self.running = std::mem::take(&mut self.starts);
+        self.launched = Some(std::time::Instant::now());
         Ok(())
     }
 
@@ -883,6 +884,29 @@ fn late_game(shows_after_ms: u64, launching: bool) -> FakeHost {
         launching,
         ..FakeHost::default()
     }
+}
+
+#[test]
+fn an_epic_start_gets_as_long_as_a_steam_one() {
+    let t = Tree::new("epic-late");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let route = play::Route::Epic(epic_app("ns", "item", "app"));
+    let mut host = late_game(500, false);
+    let started = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {}).unwrap();
+    assert_eq!(started.pid(), 42);
+
+    let asked = std::time::Instant::now();
+    let mut host = late_game(60_000, false);
+    let e = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("didn't start within"), "{e}");
+    assert!(
+        asked.elapsed() >= std::time::Duration::from_millis(900),
+        "{:?}",
+        asked.elapsed()
+    );
 }
 
 #[test]

@@ -180,7 +180,7 @@ impl Shell {
     fn manager_body(&mut self, room: Option<&Room>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let running = self.manager_running();
-        let notice = self.manager_copy_notice(cx);
+        let notices = self.manager_copy_notices(cx);
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
         let content = self.layout.content_width;
@@ -205,7 +205,7 @@ impl Shell {
                     .icon(IconName::Gamepad2),
                 )
             })
-            .children(notice)
+            .children(notices)
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))
             .child(main);
