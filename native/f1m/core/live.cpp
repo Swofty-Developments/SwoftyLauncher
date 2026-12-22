@@ -354,8 +354,8 @@ void Live::on_engine_tick(float delta)
     if (looks_ && delta > looks::HITCH_SECONDS)
         looks_->hitch(now_ms());
     game_queue().drain();
-    if (p_)
-        autosave_.tick(*p_, loading());
+    if (p_ && autosave_.active() && autosave_.tick(*p_, current_save_handler(), loading()))
+        puppet_.left();
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     if (state_on_)
@@ -1046,15 +1046,33 @@ uintptr_t Live::sim()
     return 0;
 }
 
+// The last one found stands in while the game has no world to reach it through, as long as it is still an object of the
+// game's.
+uintptr_t Live::current_save_handler()
+{
+    if (uintptr_t h = read_state(*p_, state_rows_, false).save_handler) {
+        save_handler_ = h;
+        return h;
+    }
+    uintptr_t h = save_handler_;
+    if (!h || !resolved("ue.guobjectarray") || !resolved("ue.name_pool"))
+        return 0;
+    Reflection r(*p_, row("ue.guobjectarray"), row("ue.name_pool"));
+    int32_t slot = r.index_of(h);
+    if (slot >= 0 && r.object(slot) == h && r.class_name(h) == "SaveGameHandler" &&
+        !(r.item_flags(slot) & (ue::ITEM_GARBAGE | ue::ITEM_UNREACHABLE | ue::ITEM_PENDING_KILL)))
+        return h;
+    save_handler_ = 0;
+    return 0;
+}
+
 uintptr_t Live::save_handler()
 {
     if (!p_ || !resolved("ue.guobjectarray") || !resolved("ue.name_pool"))
         return 0;
-    Reflection r(*p_, row("ue.guobjectarray"), row("ue.name_pool"));
-    uintptr_t h = save_handler_;
-    if (h && r.class_name(h) == "SaveGameHandler")
+    if (uintptr_t h = current_save_handler())
         return h;
-    h = r.find_by_class("SaveGameHandler");
+    uintptr_t h = Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("SaveGameHandler");
     save_handler_ = h;
     return h;
 }
@@ -1955,7 +1973,7 @@ void Live::finish_slot(const Status &s)
     career_busy_ = false;
     // A load that never took place leaves the player's own career in.
     if (job->load && !job->own && !s.ok())
-        autosave_.load_failed(*p_);
+        autosave_.load_failed(*p_, current_save_handler());
     if (job->load && job->name == RELOAD_SLOT) {
         // A load that ran out of time can still write the autosave, so the copy stays for the next import or start.
         std::string line = put_autosave_back(s.ok());
@@ -1964,7 +1982,7 @@ void Live::finish_slot(const Status &s)
         if (s.ok())
             remove_slot(saved_dir_ / "SaveGames", job->slot);
         if (s.ok() && job->own)
-            autosave_.owned(*p_, job->handler);
+            give_autosave();
     }
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
@@ -2021,7 +2039,7 @@ Status Live::career_import(std::string bytes, int mode, Done done, ImportAs as)
         if (st.ok())
             st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career);
         if (st.ok() && as.owned())
-            autosave_.owned(*p_, handler);
+            give_autosave();
         else if (st.ok())
             autosave_.received(*p_, handler, false);
         career_busy_ = false;
@@ -2117,11 +2135,17 @@ Status Live::import_file(std::string bytes, Done done, ImportAs as)
         }
         // An earlier hold lasts until the player's own career is in: what runs until then may be a received one.
         if (!as.owned())
-            autosave_.received(*p_, g.save_handler, true);
+            autosave_.received(*p_, current_save_handler(), true);
     });
     if (!s.ok())
         career_busy_ = false;
     return s;
+}
+
+void Live::give_autosave()
+{
+    if (autosave_.owned(*p_, current_save_handler()))
+        puppet_.left();
 }
 
 bool Live::loading()
@@ -2258,7 +2282,7 @@ void Live::hold_guest_save()
 {
     if (!p_ || !puppet_.attached())
         return;
-    bool held = autosave_.live(*p_, read_state(*p_, state_rows_, false).save_handler);
+    bool held = autosave_.live(*p_, current_save_handler());
     if (!held && !std::exchange(guest_save_logged_, true) && log_)
         log_("race.puppet: the game's autosave could not be held off: the save handler does not read");
     if (held)

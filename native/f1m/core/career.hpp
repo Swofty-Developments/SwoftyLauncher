@@ -128,19 +128,23 @@ std::optional<SaveId> read_save_id(const std::string &file);
 
 // The only writer of the game's "autosave" flag (HANDLER_AUTOSAVE). Two reasons keep it off, alone or together: the
 // career in the game was received, or its running session shows the host's. Each lasts while its career's save object is
-// the handler's, and the flag goes back on only when none is left. Game thread only.
+// the handler's, and the flag goes back on only when none is left. Every call takes the save handler the game has now, 0
+// when it has none: then nothing is written until it has one. Game thread only.
 class AutosaveHold {
 public:
+    // Whether there is anything for tick() to do.
+    bool active() const { return received_.on || live_.on || was_on_; }
     // The career that `loading` brings in, or that went in just now, is a received one.
     void received(Platform &p, uintptr_t handler, bool loading);
-    // The session of the career that runs now shows the host's. False when the handler does not read.
+    // The session of the career that runs now shows the host's. False when there is no handler to hold.
     bool live(Platform &p, uintptr_t handler);
     // A received career's load failed: the career from before is the player's again, unless it was received too.
-    void load_failed(Platform &p);
-    // The player owns the career that runs now, so autosaves are on, unless its session shows the host's.
-    void owned(Platform &p, uintptr_t handler);
-    // Each engine tick. The game sets the flag itself for a career it loads.
-    void tick(Platform &p, bool loading);
+    void load_failed(Platform &p, uintptr_t handler);
+    // The player owns the career that runs now, so autosaves are on, unless its session shows the host's. Returns as tick().
+    bool owned(Platform &p, uintptr_t handler);
+    // Each engine tick. The game sets the flag itself for a career it loads. True when the career whose session showed the
+    // host's is gone.
+    bool tick(Platform &p, uintptr_t handler, bool loading);
 
 private:
     struct Reason {
@@ -148,7 +152,8 @@ private:
         // The career's save object; 0 until its load is over.
         uintptr_t save = 0;
     };
-    bool read(Platform &p, uintptr_t *save, uint8_t *on) const;
+    // The reasons go over to a new handler, which has a save object of its own.
+    void follow(uintptr_t handler, uintptr_t save, bool loading);
     void settle(Platform &p, uint8_t on);
     Reason received_, live_;
     uintptr_t handler_ = 0, before_ = 0;

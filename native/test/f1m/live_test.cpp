@@ -1403,7 +1403,7 @@ static void autosave_hold()
         bool on() const { return handler[career::HANDLER_AUTOSAVE] != 0; }
         bool tick(bool loading = false)
         {
-            hold.tick(p, loading);
+            hold.tick(p, h(), loading);
             return on();
         }
     };
@@ -1425,10 +1425,20 @@ static void autosave_hold()
         std::vector<uint8_t> next = g.handler;
         g.p.allow(next.data(), next.size());
         g.hold.live(g.p, g.h());
-        g.hold.live(g.p, reinterpret_cast<uintptr_t>(next.data()));
-        next[career::HANDLER_AUTOSAVE] = 1;
-        g.tick();
-        expect(!next[career::HANDLER_AUTOSAVE], "a new save handler is held even while the old one still reads");
+        auto h = reinterpret_cast<uintptr_t>(next.data());
+        uintptr_t save = 2;
+        std::memcpy(next.data() + career::HANDLER_SAVE, &save, sizeof save);
+        auto on = [&] { return next[career::HANDLER_AUTOSAVE] != 0; };
+        g.handler[career::HANDLER_AUTOSAVE] = 1;
+        expect(!g.hold.tick(g.p, 0, false) && g.on(), "with no save handler nothing is written");
+        expect(!g.hold.tick(g.p, h, false) && !on() && g.on(),
+               "a new save handler takes over the session's hold, and the old one is not written");
+        g.hold.received(g.p, h, true);
+        g.hold.tick(g.p, g.h(), true);
+        expect(!g.on(), "one that comes in the load of a received career is held");
+        g.hold.owned(g.p, 0);
+        g.hold.tick(g.p, h, false);
+        expect(on(), "and the player's own career has autosaves once there is a handler again");
     }
     {
         Game g;
@@ -1443,11 +1453,11 @@ static void autosave_hold()
     {
         Game g;
         g.hold.received(g.p, g.h(), true);
-        g.hold.load_failed(g.p);
+        g.hold.load_failed(g.p, g.h());
         expect(g.on(), "a first load that fails gives them back to the player's own career");
         g.hold.received(g.p, g.h(), false);
         g.hold.received(g.p, g.h(), true);
-        g.hold.load_failed(g.p);
+        g.hold.load_failed(g.p, g.h());
         expect(!g.on() && !g.tick(), "but not to a career that was received before it");
         g.hold.owned(g.p, g.h());
         expect(g.on() && g.tick(), "a career the player owns has them");
@@ -1645,489 +1655,6 @@ struct World {
 };
 
 } // namespace
-
-static void game_state()
-{
-    using namespace f1m;
-    Fake p;
-    World w;
-    w.objs.reserve(64);
-    uintptr_t c_mode = w.cls("RaceGameGameMode"), c_mgmt = w.cls("RaceManagementGameMode", c_mode),
-              c_bp = w.cls("BP_RaceManagementGameMode_C", c_mgmt), c_menu = w.cls("MainMenuGameMode", c_mode),
-              c_sim_mode = w.cls("RaceSimGameMode", c_mode), c_cust = w.cls("CustomisationManager"),
-              c_handler = w.cls("SaveGameHandler"), c_db = w.cls("DatabaseManager"), c_ai = w.cls("AITeamsManager"),
-              c_events = w.cls("GameEventManager"), c_weekend = w.cls("RaceWeekendManager"), c_sim = w.cls("RaceSimManager");
-    uintptr_t engine = w.obj(0xa00, 0, "GameEngine_0"), viewport = w.obj(0x100, 0, "GameViewportClient_0"),
-              world = w.obj(0x200, 0, "World_0"), mgmt = w.obj(0x400, c_bp, "BP_RaceManagementGameMode_C_0"),
-              cust = w.obj(0x200, c_cust, "CustomisationManager_0"), handler = w.obj(0x250, c_handler, "SaveGameHandler_0"),
-              db = w.obj(0x450, c_db, "DatabaseManager_0"), cache = w.obj(0x500, 0, "cache"),
-              ai = w.obj(0x170, c_ai, "AITeamsManager_0"), events = w.obj(0x2b8, c_events, "GameEventManager_0"),
-              stray = w.obj(0x100, c_ai, "AITeamsManager_1");
-    w.gengine = engine;
-    w.put(engine + state::ENGINE_VIEWPORT, viewport);
-    w.put(viewport + state::VIEWPORT_WORLD, world);
-    w.put(world + state::WORLD_GAME_MODE, mgmt);
-    w.put(mgmt + state::MODE_CUSTOMISATION, cust);
-    w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, handler);
-    w.put(handler + state::SAVE_HANDLER_DB, db);
-    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, ai);
-    w.put(ai + state::AI_TEAMS_EVENT_MANAGER, events);
-    w.put(db + state::DB_CACHE, cache);
-    w.put(cache + state::CACHE_PLAYER + state::PLAYER_TEAM, int64_t{3});
-    w.put(db + state::DB_OWNER_THREAD, uint32_t{7});
-    w.allow_all(p);
-    int day_calls = 0;
-    uintptr_t get_day = 0x7000;
-    p.fns[get_day] = [&](uintptr_t a, uintptr_t, uintptr_t) -> uintptr_t {
-        day_calls++;
-        return a == db ? 0xffffffff00000000ull + 45341 : 0;
-    };
-    StateRows rows{reinterpret_cast<uintptr_t>(w.arr.data()), reinterpret_cast<uintptr_t>(w.pool.data()),
-                   reinterpret_cast<uintptr_t>(&w.gengine), get_day};
-
-    GameState s = read_state(p, rows, true);
-    expect(s.screen == Screen::career && s.mode == "BP_RaceManagementGameMode_C",
-           "a Blueprint subclass of the management mode is the career screen");
-    expect(s.career_loaded && s.team_id == 3 && s.advancing == false && s.saving == false, "team, advancing and saving read");
-    expect(s.day == 45341 && day_calls == 1, "the day comes from GetDay(db), its 32 bits");
-    auto j = state_json(s, "Steam 1.11.0");
-    expect(has(j, "\"screen\":\"career\"") && has(j, "\"team_id\":3") && has(j, "\"day\":45341") &&
-               has(j, "\"in_session\":false") && has(j, "\"build\":\"Steam 1.11.0\""),
-           "state_json carries the fields");
-
-    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{4});
-    w.put(handler + state::SAVE_LOCK + state::LOCK_OWNER, uintptr_t{0x1234});
-    s = read_state(p, rows, false);
-    expect(s.advancing == true && s.saving == true && !s.day && day_calls == 1,
-           "days left is advancing, an owned lock is saving, no day unless asked");
-
-    w.put(db + state::DB_OWNER_THREAD, uint32_t{9});
-    s = read_state(p, rows, true);
-    expect(!s.day && day_calls == 1 && s.team_id == 3, "GetDay is never called while another thread owns the db");
-    w.put(db + state::DB_OWNER_THREAD, uint32_t{7});
-
-    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, cust);
-    s = read_state(p, rows, false);
-    expect(!s.advancing && s.career_loaded, "a hop that reaches the wrong class reads as not there");
-    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, stray);
-    s = read_state(p, rows, false);
-    expect(!s.advancing, "an AITeamsManager with no event manager has no advancing");
-    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, ai);
-
-    uintptr_t menu = w.obj(0x400, c_menu, "MainMenuGameMode_0");
-    p.allow(reinterpret_cast<void *>(menu), 0x400);
-    w.put(menu + state::MODE_CUSTOMISATION, cust);
-    w.put(world + state::WORLD_GAME_MODE, menu);
-    s = read_state(p, rows, true);
-    expect(s.screen == Screen::main_menu && !s.career_loaded && !s.team_id && !s.day && day_calls == 1 && s.saving == true,
-           "the main menu has no career and asks no day");
-
-    std::vector<uint8_t> simv(state::SIM_SESSION_STATE + 0x40, 0);
-    uintptr_t sim_mode = w.obj(0x460, c_sim_mode, "BP_RaceSimGameMode_C_0"),
-              weekend = w.obj(0x2eb00, c_weekend, "RaceWeekendManager_0"), stage_list = w.obj(0x40, 0, "stages"),
-              stage = w.obj(0x20, 0, "stage");
-    auto sim = reinterpret_cast<uintptr_t>(simv.data());
-    w.put(sim + ue::OBJ_CLASS, c_sim);
-    p.allow(simv.data(), simv.size());
-    for (uintptr_t o : {sim_mode, weekend, stage_list, stage})
-        p.allow(reinterpret_cast<void *>(o), o == weekend ? 0x2eb00 : o == sim_mode ? 0x460 : 0x40);
-    w.put(world + state::WORLD_GAME_MODE, sim_mode);
-    w.put(sim_mode + state::MODE_CUSTOMISATION, cust);
-    w.put(sim_mode + state::SIM_MODE_WEEKEND, weekend);
-    w.put(sim_mode + state::SIM_MODE_SIM, sim);
-    w.put(weekend + state::WEEKEND_EVENT_MANAGER, events);
-    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stage_list);
-    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
-    w.put(stage_list + 2 * 8, stage);
-    w.put(stage + state::STAGE_VALUE, uint8_t{9});
-    w.put(sim + state::SIM_SESSION_STATE, uint8_t{1});
-    uintptr_t c_comms = w.cls("RaceSimNotificationsManager"), comms = w.obj(0x40, c_comms, "RaceSimNotificationsManager_0");
-    p.allow(reinterpret_cast<void *>(c_comms), 0x60);
-    p.allow(reinterpret_cast<void *>(comms), 0x40);
-    w.put(reinterpret_cast<uintptr_t>(w.pool.data()) + ue::POOL_CURSOR, w.cursor);
-    w.put(sim_mode + state::SIM_MODE_COMMS, comms);
-    s = read_state(p, rows, false);
-    expect(s.comms == comms, "a race weekend reads its notifications manager, the radio's this");
-    expect(s.screen == Screen::race_weekend && s.weekend_stage == 9 && s.session_state == 1 && s.in_session() &&
-               s.career_loaded && s.advancing == true,
-           "a race weekend reads its stage, the sim's session state and the event manager through the weekend");
-    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{-1});
-    w.put(sim + state::SIM_SESSION_STATE, uint8_t{3});
-    s = read_state(p, rows, false);
-    expect(!s.weekend_stage && !s.in_session(), "a stage index out of range reads as none; a complete session is not in session");
-
-    w.put(world + state::WORLD_GAME_MODE, mgmt);
-    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
-    w.put(handler + state::SAVE_LOCK + state::LOCK_OWNER, uintptr_t{0});
-    auto all = all_rows();
-    all["ue.guobjectarray"].address = rows.objects;
-    all["ue.name_pool"].address = rows.names;
-    all["ue.gengine"].address = rows.gengine;
-    all["game.db.get_day"].address = get_day;
-    Live l;
-    Events ev;
-    auto t = table(arm_of({"game"}));
-    std::vector<std::string> lines;
-    l.start(&p, all, t, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
-    expect(p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick) && game_queue().available() && p.hooks.size() == 1,
-           "game alone puts in the engine tick and nothing else");
-    l.on_engine_tick();
-    expect(ev.has(SWOFTY_F1M_EVENT_STATE_CHANGED, "\"screen\":\"career\"") && ev.has(SWOFTY_F1M_EVENT_CAREER_LOADED) &&
-               std::count_if(lines.begin(), lines.end(),
-                             [](const std::string &x) { return has(x, "engine tick: first call, on thread 7"); }) == 1 &&
-               std::count_if(lines.begin(), lines.end(), [](const std::string &x) { return has(x, "state (engine tick 1)"); }) ==
-                   1,
-           "the first engine tick logs, reads the state and sends state_changed and career_loaded");
-    size_t events_before = ev.got.size();
-    l.on_engine_tick();
-    expect(ev.got.size() == events_before, "no change, no event (and the poll waits its interval)");
-    Answer a;
-    expect(l.game_state(a.done()).ok() && !a.called, "game.state goes through the game queue");
-    game_queue().drain();
-    expect(a.called && a.status.ok() && has(a.result, "\"day\":45341") && day_calls == 2, "on the game thread it asks the day");
-    expect(has(l.last_state(), "\"day\":45341") && has(l.last_state(), "\"team_id\":3"),
-           "the last state keeps the day it learned");
-    l.on_day_end(45342);
-    expect(has(l.last_state(), "\"day\":45342"), "a day end moves it");
-
-    std::vector<uint8_t> heap(0x400, 0);
-    p.allow(heap.data(), heap.size());
-    size_t used = 0;
-    std::vector<uintptr_t> freed;
-    p.fns[at(all, "ue.fmemory_malloc")] = [&](uintptr_t n, uintptr_t, uintptr_t) {
-        uintptr_t r = reinterpret_cast<uintptr_t>(heap.data()) + used;
-        used += (n + 15) & ~size_t(15);
-        return r;
-    };
-    p.fns[at(all, "ue.fmemory_free")] = [&](uintptr_t ptr, uintptr_t, uintptr_t) {
-        freed.push_back(ptr);
-        return uintptr_t(0);
-    };
-    auto fstring = [](uintptr_t f) {
-        uintptr_t data = 0;
-        int32_t n = 0;
-        std::memcpy(&data, reinterpret_cast<const void *>(f), 8);
-        std::memcpy(&n, reinterpret_cast<const void *>(f + 8), 4);
-        std::string out;
-        for (int32_t i = 0; i + 1 < n; i++)
-            out.push_back(static_cast<char>(reinterpret_cast<const char16_t *>(data)[i]));
-        return out;
-    };
-    std::string slot;
-    uint8_t opt_set = 0;
-    uintptr_t kind = 99;
-    uint8_t starts_at = 2;
-    p.fns[at(all, "career.slots.save")] = [&](uintptr_t h, uintptr_t opt, uintptr_t k) {
-        slot = fstring(opt);
-        opt_set = *reinterpret_cast<const uint8_t *>(opt + career::OPTIONAL_SET);
-        kind = k;
-        w.put(h + career::HANDLER_SAVE_STATE, starts_at);
-        return uintptr_t(0);
-    };
-    a = {};
-    expect(l.save_slot("Bad Name", a.done()).code == Code::refused, "a slot name outside a-z, 0-9, _ and - is refused");
-    expect(l.save_slot("mp-base", a.done()).ok() && !a.called, "save_slot goes through the game queue");
-    game_queue().drain();
-    expect(
-        !a.called && slot == "swofty_mp-base" && opt_set == 1 && kind == career::SAVE_KIND_CAREER && p.fourth != 0,
-        "SaveSlot gets the handler, the std's slot as a set TOptional<FString> in the game's memory, a career save, a delegate");
-    Answer b;
-    expect(l.save_slot("other", b.done()).code == Code::busy, "one career call at a time");
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    l.on_engine_tick();
-    expect(!a.called, "the call waits while the game writes the slot");
-    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    l.on_engine_tick();
-    expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-base\",\"slot\":\"swofty_mp-base\"}",
-           "once the handler is idle again the save answers its name and slot");
-    starts_at = 0;
-    a = {};
-    l.save_slot("mp-base", a.done());
-    game_queue().drain();
-    expect(a.called && a.status.code == Code::refused && has(a.status.reason, "did not start"),
-           "a save the game does not start is refused");
-    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
-    a = {};
-    l.save_slot("mp-base", a.done());
-    game_queue().drain();
-    expect(a.called && a.status.code == Code::busy, "a save while the game writes its autosave is busy");
-    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
-
-    std::string loaded;
-    uintptr_t load_world = 0, params_string = reinterpret_cast<uintptr_t>(heap.data()) + 0x300;
-    p.fns[at(all, "career.slots.load_params")] = [&](uintptr_t params, uintptr_t name, uintptr_t) {
-        loaded = fstring(name);
-        w.put(params + career::START_PARAMS_STRINGS[2], params_string);
-        return params;
-    };
-    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t wld, uintptr_t, uintptr_t) {
-        load_world = wld;
-        return uintptr_t(0);
-    };
-    freed.clear();
-    a = {};
-    expect(l.load_slot("mp-base", a.done()).ok(), "load_slot goes through the game queue");
-    game_queue().drain();
-    expect(!a.called && loaded == "swofty_mp-base" && load_world == world && freed.size() == 2 && freed[1] == params_string,
-           "InitLoad gets the slot, StartGame the world, and the core frees its name and the params' strings");
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    l.on_engine_tick();
-    expect(!a.called, "the load waits for the new world");
-    uintptr_t world2 = w.obj(0x200, 0, "World_1");
-    p.allow(reinterpret_cast<void *>(world2), 0x200);
-    w.put(world2 + state::WORLD_GAME_MODE, mgmt);
-    w.put(viewport + state::VIEWPORT_WORLD, world2);
-    std::this_thread::sleep_for(std::chrono::milliseconds(300));
-    l.on_engine_tick();
-    expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-base\""),
-           "a new world in the career answers the load");
-    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{2});
-    a = {};
-    l.load_slot("mp-base", a.done());
-    game_queue().drain();
-    expect(a.called && a.status.code == Code::busy && has(a.status.reason, "advancing"), "never a load while days advance");
-    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
-
-    std::vector<std::string> order;
-    check::TempDir dir("f1m-reload");
-    l.set_saved_dir(dir.path);
-    auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav", auto_file = dir.path / "SaveGames" / "autosave.sav";
-    auto keep_file = dir.path / "Swofty" / "autosave.keep", old_file = dir.path / "Swofty" / "autosave-before-room-unknown.sav";
-    const std::string own_id(32, 'A');
-    const std::string own_auto = career_save("OWN", 30, "the player's own");
-    l.set_saved_dir({});
-    put_file(slot_file, "left by a game that ended during its load");
-    l.set_saved_dir(dir.path);
-    expect(!std::filesystem::exists(slot_file), "a received career left on disk is gone before Continue can open it");
-    put_file(auto_file, own_auto);
-    AutosaveCopy(dir.path / "SaveGames", dir.path / "Swofty").take(career_save("ROOM", 90, "room"));
-    put_file(auto_file, career_save("ROOM", 90, "room"));
-    l.set_saved_dir({});
-    expect(!l.set_saved_dir(dir.path).empty() && check::read(auto_file) == own_auto && !std::filesystem::exists(keep_file),
-           "the next start puts back the autosave of a game killed during its load, and says so");
-    auto own_time = std::filesystem::last_write_time(auto_file) - std::chrono::hours(1);
-    std::filesystem::last_write_time(auto_file, own_time);
-    GameHeap game_heap(p, at(all, "ue.fmemory_malloc"), at(all, "ue.fmemory_free"));
-    std::string mine("SQLite format 3\0mine", 20), db_image("SQLite format 3\0rest of the image", 33), in_db = mine, in_save,
-                                                                                                       in_id;
-    uintptr_t save = w.obj(0x290, 0, "CareerSaveGame_0"), name_holder = w.obj(0x50, 0, "holder");
-    p.allow(reinterpret_cast<void *>(save), 0x290);
-    p.allow(reinterpret_cast<void *>(name_holder), 0x50);
-    // The object array holds the save handler, which the calls in place and the export look up there.
-    std::vector<uint8_t> chunk(ue::ITEM_SIZE, 0);
-    uintptr_t chunks[1] = {reinterpret_cast<uintptr_t>(chunk.data())};
-    std::memcpy(chunk.data(), &handler, sizeof handler);
-    p.allow(chunk.data(), chunk.size());
-    p.allow(chunks, sizeof chunks);
-    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_OBJECTS, reinterpret_cast<uintptr_t>(chunks));
-    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_COUNT, int32_t{1});
-    w.put(handler + career::HANDLER_SAVE, save);
-    w.put(handler + career::HANDLER_NAME, name_holder);
-    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
-    auto nothing = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
-    for (const char *id : {"career.import_step1", "career.import_step3", "career.import_restore"})
-        p.fns[at(all, id)] = nothing;
-    p.fns[at(all, "career.export")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
-        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), in_db);
-        std::memcpy(reinterpret_cast<void *>(out), &arr, 8);
-        return out;
-    };
-    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t img, uintptr_t) {
-        uintptr_t arr = *reinterpret_cast<uintptr_t *>(img);
-        in_db.assign(*reinterpret_cast<char **>(arr), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
-        return uintptr_t(1);
-    };
-    p.fns[at(all, "career.save_refresh")] = [&](uintptr_t s, uintptr_t d, uintptr_t id) {
-        expect(s && d == db, "the career save object is filled from the database manager");
-        in_save = in_db;
-        std::u16string text;
-        if (uintptr_t data = *reinterpret_cast<uintptr_t *>(id)) {
-            text = reinterpret_cast<const char16_t *>(data);
-            p.fns[at(all, "ue.fmemory_free")](data, 0, 0);
-        }
-        in_id = text.empty() ? std::string("ROOM") : std::string(text.begin(), text.end());
-        return uintptr_t(0);
-    };
-    p.fns[at(all, "career.save_to_memory")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
-        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), career_save(in_id, 90, in_save));
-        std::memcpy(reinterpret_cast<void *>(out), reinterpret_cast<void *>(arr), 16);
-        p.fns[at(all, "ue.fmemory_free")](arr, 0, 0);
-        return uintptr_t(1);
-    };
-    p.fns[at(all, "career.slots.save")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("save");
-        return uintptr_t(0);
-    };
-    p.fns[at(all, "career.slots.load_params")] = [&](uintptr_t params, uintptr_t name, uintptr_t) {
-        loaded = fstring(name);
-        return params;
-    };
-    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        std::string file = check::read(slot_file);
-        order.push_back("start " + loaded + ": " + file.substr(file.rfind('\0') + 1));
-        auto id = read_save_id(file);
-        if (id && id->career == own_id)
-            expect(!std::filesystem::exists(keep_file) && check::read(old_file) == own_auto,
-                   "before an owned career loads, the autosave it replaces is kept under its own name");
-        else
-            expect(check::read(keep_file) == own_auto, "the copy of the player's autosave is whole before the load starts");
-        return uintptr_t(0);
-    };
-    auto autosave = [&] {
-        uint8_t on = 9;
-        p.get(handler + career::HANDLER_AUTOSAVE, &on);
-        return on;
-    };
-    auto wait = [&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        l.on_engine_tick();
-    };
-    // A new world whose career save object is `s`, as a load makes them; the game turns autosaves on for it.
-    int worlds = 2;
-    auto arrives = [&](uintptr_t s, uintptr_t mode) {
-        uintptr_t next = w.obj(0x200, 0, "World_" + std::to_string(worlds++));
-        p.allow(reinterpret_cast<void *>(next), 0x200);
-        w.put(next + state::WORLD_GAME_MODE, mode);
-        w.put(viewport + state::VIEWPORT_WORLD, next);
-        w.put(handler + career::HANDLER_SAVE, s);
-        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
-    };
-
-    for (uint8_t busy_state : {1, 2, 3, 4}) {
-        w.put(handler + career::HANDLER_SAVE_STATE, busy_state);
-        a = {};
-        l.import_file(db_image, a.done());
-        game_queue().drain();
-        expect(a.called && a.status.code == Code::busy && order.empty() && !std::filesystem::exists(slot_file),
-               "a received career waits while the game saves or loads");
-        a = {};
-        l.load_slot("mp-base", a.done());
-        game_queue().drain();
-        expect(a.called && a.status.code == Code::busy && order.empty(), "and so does a slot's load");
-    }
-    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
-
-    std::filesystem::create_directories(dir.path / "Swofty" / "autosave.keep.tmp" / "in the way");
-    a = {};
-    l.import_file(db_image, a.done());
-    game_queue().drain();
-    expect(a.called && a.status.code == Code::failed && has(a.status.reason, "autosave was not copied") && order.empty() &&
-               check::read(auto_file) == own_auto && !std::filesystem::exists(slot_file),
-           "no load starts without a copy of the player's autosave");
-    std::filesystem::remove_all(dir.path / "Swofty");
-
-    for (uintptr_t mode : {mgmt, sim_mode}) {
-        w.put(viewport + state::VIEWPORT_WORLD, world);
-        w.put(world + state::WORLD_GAME_MODE, mode);
-        order.clear();
-        a = {};
-        expect((mode == mgmt ? l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done()) : l.import_file(db_image, a.done()))
-                   .ok(),
-               "a received career goes through the game queue");
-        game_queue().drain();
-        expect(!a.called && order == std::vector<std::string>{"start swofty_mp-reload: rest of the image"} && in_db == mine &&
-                   in_save == mine,
-               "it is written as the std slot's file and loaded: no SaveSlot, and this game's career is untouched until then");
-        expect(game_heap.blocks.empty() && game_heap.bad_frees == 0, "with none of the game's memory kept");
-        expect(autosave() == 0, "the game writes no autosave of a received career");
-        uintptr_t next_save = w.obj(0x290, 0, "CareerSaveGame_n");
-        p.allow(reinterpret_cast<void *>(next_save), 0x290);
-        put_file(auto_file, career_save("ROOM", 90, "the received career, saved by the game's load"));
-        arrives(next_save, mode);
-        wait();
-        expect(check::read(auto_file) == own_auto && std::filesystem::last_write_time(auto_file) == own_time,
-               "the player's own autosave is back after the game's load wrote over it");
-        expect(!std::filesystem::exists(slot_file) && !std::filesystem::exists(keep_file),
-               "with no received career left for Continue, and no copy");
-        expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-reload\",\"slot\":\"swofty_mp-reload\"}",
-               "it answers its name and slot once the career is back");
-        l.on_engine_tick();
-        expect(autosave() == 0, "autosaves stay off after the load turned them on");
-        arrives(save, mgmt);
-        l.on_engine_tick();
-        expect(autosave() == 1, "the player's own next career has them again");
-        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
-        l.on_engine_tick();
-        expect(autosave() == 1, "and keeps them");
-    }
-    uintptr_t third = w.obj(0x290, 0, "CareerSaveGame_m");
-    p.allow(reinterpret_cast<void *>(third), 0x290);
-    for (uintptr_t mode : {mgmt, sim_mode}) {
-        put_file(auto_file, own_auto);
-        w.put(handler + career::HANDLER_SAVE, save);
-        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
-        a = {};
-        expect(l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done()).ok(), "an import in place is queued");
-        game_queue().drain();
-        expect(a.called && a.status.ok() && autosave() == 0, "a received career in place holds autosaves");
-        in_db = mine;
-        a = {};
-        l.import_file(db_image, a.done(), {own_id, true});
-        game_queue().drain();
-        expect(!a.called && autosave() == 0, "that hold lasts until the player's own career is in");
-        const std::string room_auto = career_save(own_id, 91, "the player's own room");
-        put_file(auto_file, room_auto);
-        arrives(third, mode);
-        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
-        wait();
-        expect(a.called && a.status.ok() && autosave() == 1 && check::read(auto_file) == room_auto,
-               "then the game's autosave is on, in the career and in a weekend, and its file stays");
-        l.on_engine_tick();
-        expect(autosave() == 1, "with no hold left");
-        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
-        a = {};
-        l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {own_id, true});
-        game_queue().drain();
-        l.on_engine_tick();
-        expect(a.called && a.status.ok() && autosave() == 1 && check::read(auto_file) == room_auto,
-               "an owned career in place has them on as well");
-        in_db = mine;
-        a = {};
-        l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"", true});
-        game_queue().drain();
-        expect(a.called && a.status.ok() && autosave() == 0, "own without a career changes nothing: autosaves are held");
-        in_db = mine;
-    }
-    auto export_stage = [&](uintptr_t mode, uint8_t may_save, int32_t bound) {
-        w.put(viewport + state::VIEWPORT_WORLD, world);
-        w.put(world + state::WORLD_GAME_MODE, mode);
-        w.put(handler + career::HANDLER_MAY_SAVE, may_save);
-        w.put(handler + career::HANDLER_SAVE_STEP, uintptr_t(0));
-        w.put(handler + career::HANDLER_SAVE_STEP + 8, bound);
-        auto stage = std::make_shared<ExportStage>();
-        a = {};
-        l.career_export(a.done(), stage);
-        game_queue().drain();
-        expect(a.called && a.status.ok() && a.result == in_db, "an export goes out whatever stage it carries");
-        return stage_json(*stage);
-    };
-    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
-    expect(export_stage(sim_mode, 1, 1) == "{\"stage\":9,\"carried\":true}",
-           "an export the game would let the player save carries the weekend's stage");
-    expect(export_stage(sim_mode, 0, 1) == "{\"stage\":9,\"carried\":false}",
-           "on another screen it says it does not, and which stage the game is in");
-    expect(has(export_stage(sim_mode, 1, 0), "\"carried\":false"), "nor without the game's step before a save");
-    expect(export_stage(mgmt, 1, 1) == "null", "in the career there is no stage");
-    expect(stage_json({}).empty(), "a game whose state does not read says nothing");
-    expect(l.import_file(db_image, a.done(), {"..", false}).code == Code::refused &&
-               l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"..", false}).code == Code::refused,
-           "a career that is not an id is refused");
-    w.put(world + state::WORLD_GAME_MODE, menu);
-    w.put(viewport + state::VIEWPORT_WORLD, world);
-    a = {};
-    l.import_file(db_image, a.done());
-    game_queue().drain();
-    expect(a.called && a.status.code == Code::refused, "no career to replace in the main menu");
-    w.put(world + state::WORLD_GAME_MODE, mgmt);
-    l.set_saved_dir({});
-    expect(l.import_file(db_image, a.done()).code == Code::unavailable, "without the game's save folder it is unavailable");
-    Answer adv;
-    Status after = l.flow_advance_to(45341, adv.done());
-    expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
-    game_queue().drain();
-    game_queue().set_available(false, "engine.tick");
-}
 
 static void flow()
 {
@@ -3263,6 +2790,577 @@ struct PuppetRig {
         return a.called ? a.status : f1m::Status::failed("no answer");
     }
 };
+
+static void game_state()
+{
+    using namespace f1m;
+    Fake p;
+    World w;
+    w.objs.reserve(64);
+    uintptr_t c_mode = w.cls("RaceGameGameMode"), c_mgmt = w.cls("RaceManagementGameMode", c_mode),
+              c_bp = w.cls("BP_RaceManagementGameMode_C", c_mgmt), c_menu = w.cls("MainMenuGameMode", c_mode),
+              c_sim_mode = w.cls("RaceSimGameMode", c_mode), c_cust = w.cls("CustomisationManager"),
+              c_handler = w.cls("SaveGameHandler"), c_db = w.cls("DatabaseManager"), c_ai = w.cls("AITeamsManager"),
+              c_events = w.cls("GameEventManager"), c_weekend = w.cls("RaceWeekendManager"), c_sim = w.cls("RaceSimManager");
+    uintptr_t engine = w.obj(0xa00, 0, "GameEngine_0"), viewport = w.obj(0x100, 0, "GameViewportClient_0"),
+              world = w.obj(0x200, 0, "World_0"), mgmt = w.obj(0x400, c_bp, "BP_RaceManagementGameMode_C_0"),
+              cust = w.obj(0x200, c_cust, "CustomisationManager_0"), handler = w.obj(0x250, c_handler, "SaveGameHandler_0"),
+              db = w.obj(0x450, c_db, "DatabaseManager_0"), cache = w.obj(0x500, 0, "cache"),
+              ai = w.obj(0x170, c_ai, "AITeamsManager_0"), events = w.obj(0x2b8, c_events, "GameEventManager_0"),
+              stray = w.obj(0x100, c_ai, "AITeamsManager_1");
+    w.gengine = engine;
+    w.put(engine + state::ENGINE_VIEWPORT, viewport);
+    w.put(viewport + state::VIEWPORT_WORLD, world);
+    w.put(world + state::WORLD_GAME_MODE, mgmt);
+    w.put(mgmt + state::MODE_CUSTOMISATION, cust);
+    w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, handler);
+    w.put(handler + state::SAVE_HANDLER_DB, db);
+    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, ai);
+    w.put(ai + state::AI_TEAMS_EVENT_MANAGER, events);
+    w.put(db + state::DB_CACHE, cache);
+    w.put(cache + state::CACHE_PLAYER + state::PLAYER_TEAM, int64_t{3});
+    w.put(db + state::DB_OWNER_THREAD, uint32_t{7});
+    w.allow_all(p);
+    int day_calls = 0;
+    uintptr_t get_day = 0x7000;
+    p.fns[get_day] = [&](uintptr_t a, uintptr_t, uintptr_t) -> uintptr_t {
+        day_calls++;
+        return a == db ? 0xffffffff00000000ull + 45341 : 0;
+    };
+    StateRows rows{reinterpret_cast<uintptr_t>(w.arr.data()), reinterpret_cast<uintptr_t>(w.pool.data()),
+                   reinterpret_cast<uintptr_t>(&w.gengine), get_day};
+
+    GameState s = read_state(p, rows, true);
+    expect(s.screen == Screen::career && s.mode == "BP_RaceManagementGameMode_C",
+           "a Blueprint subclass of the management mode is the career screen");
+    expect(s.career_loaded && s.team_id == 3 && s.advancing == false && s.saving == false, "team, advancing and saving read");
+    expect(s.day == 45341 && day_calls == 1, "the day comes from GetDay(db), its 32 bits");
+    auto j = state_json(s, "Steam 1.11.0");
+    expect(has(j, "\"screen\":\"career\"") && has(j, "\"team_id\":3") && has(j, "\"day\":45341") &&
+               has(j, "\"in_session\":false") && has(j, "\"build\":\"Steam 1.11.0\""),
+           "state_json carries the fields");
+
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{4});
+    w.put(handler + state::SAVE_LOCK + state::LOCK_OWNER, uintptr_t{0x1234});
+    s = read_state(p, rows, false);
+    expect(s.advancing == true && s.saving == true && !s.day && day_calls == 1,
+           "days left is advancing, an owned lock is saving, no day unless asked");
+
+    w.put(db + state::DB_OWNER_THREAD, uint32_t{9});
+    s = read_state(p, rows, true);
+    expect(!s.day && day_calls == 1 && s.team_id == 3, "GetDay is never called while another thread owns the db");
+    w.put(db + state::DB_OWNER_THREAD, uint32_t{7});
+
+    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, cust);
+    s = read_state(p, rows, false);
+    expect(!s.advancing && s.career_loaded, "a hop that reaches the wrong class reads as not there");
+    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, stray);
+    s = read_state(p, rows, false);
+    expect(!s.advancing, "an AITeamsManager with no event manager has no advancing");
+    w.put(mgmt + state::MANAGEMENT_AI_TEAMS, ai);
+
+    uintptr_t menu = w.obj(0x400, c_menu, "MainMenuGameMode_0");
+    p.allow(reinterpret_cast<void *>(menu), 0x400);
+    w.put(menu + state::MODE_CUSTOMISATION, cust);
+    w.put(world + state::WORLD_GAME_MODE, menu);
+    s = read_state(p, rows, true);
+    expect(s.screen == Screen::main_menu && !s.career_loaded && !s.team_id && !s.day && day_calls == 1 && s.saving == true,
+           "the main menu has no career and asks no day");
+
+    std::vector<uint8_t> simv(state::SIM_SESSION_STATE + 0x40, 0);
+    uintptr_t sim_mode = w.obj(0x460, c_sim_mode, "BP_RaceSimGameMode_C_0"),
+              weekend = w.obj(0x2eb00, c_weekend, "RaceWeekendManager_0"), stage_list = w.obj(0x40, 0, "stages"),
+              stage = w.obj(0x20, 0, "stage");
+    auto sim = reinterpret_cast<uintptr_t>(simv.data());
+    w.put(sim + ue::OBJ_CLASS, c_sim);
+    p.allow(simv.data(), simv.size());
+    for (uintptr_t o : {sim_mode, weekend, stage_list, stage})
+        p.allow(reinterpret_cast<void *>(o), o == weekend ? 0x2eb00 : o == sim_mode ? 0x460 : 0x40);
+    w.put(world + state::WORLD_GAME_MODE, sim_mode);
+    w.put(sim_mode + state::MODE_CUSTOMISATION, cust);
+    w.put(sim_mode + state::SIM_MODE_WEEKEND, weekend);
+    w.put(sim_mode + state::SIM_MODE_SIM, sim);
+    w.put(weekend + state::WEEKEND_EVENT_MANAGER, events);
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stage_list);
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
+    w.put(stage_list + 2 * 8, stage);
+    w.put(stage + state::STAGE_VALUE, uint8_t{9});
+    w.put(sim + state::SIM_SESSION_STATE, uint8_t{1});
+    uintptr_t c_comms = w.cls("RaceSimNotificationsManager"), comms = w.obj(0x40, c_comms, "RaceSimNotificationsManager_0");
+    p.allow(reinterpret_cast<void *>(c_comms), 0x60);
+    p.allow(reinterpret_cast<void *>(comms), 0x40);
+    w.put(reinterpret_cast<uintptr_t>(w.pool.data()) + ue::POOL_CURSOR, w.cursor);
+    w.put(sim_mode + state::SIM_MODE_COMMS, comms);
+    s = read_state(p, rows, false);
+    expect(s.comms == comms, "a race weekend reads its notifications manager, the radio's this");
+    expect(s.screen == Screen::race_weekend && s.weekend_stage == 9 && s.session_state == 1 && s.in_session() &&
+               s.career_loaded && s.advancing == true,
+           "a race weekend reads its stage, the sim's session state and the event manager through the weekend");
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{-1});
+    w.put(sim + state::SIM_SESSION_STATE, uint8_t{3});
+    s = read_state(p, rows, false);
+    expect(!s.weekend_stage && !s.in_session(), "a stage index out of range reads as none; a complete session is not in session");
+
+    w.put(world + state::WORLD_GAME_MODE, mgmt);
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
+    w.put(handler + state::SAVE_LOCK + state::LOCK_OWNER, uintptr_t{0});
+    auto all = all_rows();
+    all["ue.guobjectarray"].address = rows.objects;
+    all["ue.name_pool"].address = rows.names;
+    all["ue.gengine"].address = rows.gengine;
+    all["game.db.get_day"].address = get_day;
+    Live l;
+    Events ev;
+    auto t = table(arm_of({"game"}));
+    std::vector<std::string> lines;
+    l.start(&p, all, t, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    expect(p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick) && game_queue().available() && p.hooks.size() == 1,
+           "game alone puts in the engine tick and nothing else");
+    l.on_engine_tick();
+    expect(ev.has(SWOFTY_F1M_EVENT_STATE_CHANGED, "\"screen\":\"career\"") && ev.has(SWOFTY_F1M_EVENT_CAREER_LOADED) &&
+               std::count_if(lines.begin(), lines.end(),
+                             [](const std::string &x) { return has(x, "engine tick: first call, on thread 7"); }) == 1 &&
+               std::count_if(lines.begin(), lines.end(), [](const std::string &x) { return has(x, "state (engine tick 1)"); }) ==
+                   1,
+           "the first engine tick logs, reads the state and sends state_changed and career_loaded");
+    size_t events_before = ev.got.size();
+    l.on_engine_tick();
+    expect(ev.got.size() == events_before, "no change, no event (and the poll waits its interval)");
+    Answer a;
+    expect(l.game_state(a.done()).ok() && !a.called, "game.state goes through the game queue");
+    game_queue().drain();
+    expect(a.called && a.status.ok() && has(a.result, "\"day\":45341") && day_calls == 2, "on the game thread it asks the day");
+    expect(has(l.last_state(), "\"day\":45341") && has(l.last_state(), "\"team_id\":3"),
+           "the last state keeps the day it learned");
+    l.on_day_end(45342);
+    expect(has(l.last_state(), "\"day\":45342"), "a day end moves it");
+
+    std::vector<uint8_t> heap(0x400, 0);
+    p.allow(heap.data(), heap.size());
+    size_t used = 0;
+    std::vector<uintptr_t> freed;
+    p.fns[at(all, "ue.fmemory_malloc")] = [&](uintptr_t n, uintptr_t, uintptr_t) {
+        uintptr_t r = reinterpret_cast<uintptr_t>(heap.data()) + used;
+        used += (n + 15) & ~size_t(15);
+        return r;
+    };
+    p.fns[at(all, "ue.fmemory_free")] = [&](uintptr_t ptr, uintptr_t, uintptr_t) {
+        freed.push_back(ptr);
+        return uintptr_t(0);
+    };
+    auto fstring = [](uintptr_t f) {
+        uintptr_t data = 0;
+        int32_t n = 0;
+        std::memcpy(&data, reinterpret_cast<const void *>(f), 8);
+        std::memcpy(&n, reinterpret_cast<const void *>(f + 8), 4);
+        std::string out;
+        for (int32_t i = 0; i + 1 < n; i++)
+            out.push_back(static_cast<char>(reinterpret_cast<const char16_t *>(data)[i]));
+        return out;
+    };
+    std::string slot;
+    uint8_t opt_set = 0;
+    uintptr_t kind = 99;
+    uint8_t starts_at = 2;
+    p.fns[at(all, "career.slots.save")] = [&](uintptr_t h, uintptr_t opt, uintptr_t k) {
+        slot = fstring(opt);
+        opt_set = *reinterpret_cast<const uint8_t *>(opt + career::OPTIONAL_SET);
+        kind = k;
+        w.put(h + career::HANDLER_SAVE_STATE, starts_at);
+        return uintptr_t(0);
+    };
+    a = {};
+    expect(l.save_slot("Bad Name", a.done()).code == Code::refused, "a slot name outside a-z, 0-9, _ and - is refused");
+    expect(l.save_slot("mp-base", a.done()).ok() && !a.called, "save_slot goes through the game queue");
+    game_queue().drain();
+    expect(
+        !a.called && slot == "swofty_mp-base" && opt_set == 1 && kind == career::SAVE_KIND_CAREER && p.fourth != 0,
+        "SaveSlot gets the handler, the std's slot as a set TOptional<FString> in the game's memory, a career save, a delegate");
+    Answer b;
+    expect(l.save_slot("other", b.done()).code == Code::busy, "one career call at a time");
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    l.on_engine_tick();
+    expect(!a.called, "the call waits while the game writes the slot");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    l.on_engine_tick();
+    expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-base\",\"slot\":\"swofty_mp-base\"}",
+           "once the handler is idle again the save answers its name and slot");
+    starts_at = 0;
+    a = {};
+    l.save_slot("mp-base", a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::refused && has(a.status.reason, "did not start"),
+           "a save the game does not start is refused");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
+    a = {};
+    l.save_slot("mp-base", a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::busy, "a save while the game writes its autosave is busy");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+
+    std::string loaded;
+    uintptr_t load_world = 0, params_string = reinterpret_cast<uintptr_t>(heap.data()) + 0x300;
+    p.fns[at(all, "career.slots.load_params")] = [&](uintptr_t params, uintptr_t name, uintptr_t) {
+        loaded = fstring(name);
+        w.put(params + career::START_PARAMS_STRINGS[2], params_string);
+        return params;
+    };
+    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t wld, uintptr_t, uintptr_t) {
+        load_world = wld;
+        return uintptr_t(0);
+    };
+    freed.clear();
+    a = {};
+    expect(l.load_slot("mp-base", a.done()).ok(), "load_slot goes through the game queue");
+    game_queue().drain();
+    expect(!a.called && loaded == "swofty_mp-base" && load_world == world && freed.size() == 2 && freed[1] == params_string,
+           "InitLoad gets the slot, StartGame the world, and the core frees its name and the params' strings");
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    l.on_engine_tick();
+    expect(!a.called, "the load waits for the new world");
+    uintptr_t world2 = w.obj(0x200, 0, "World_1");
+    p.allow(reinterpret_cast<void *>(world2), 0x200);
+    w.put(world2 + state::WORLD_GAME_MODE, mgmt);
+    w.put(viewport + state::VIEWPORT_WORLD, world2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    l.on_engine_tick();
+    expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-base\""),
+           "a new world in the career answers the load");
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{2});
+    a = {};
+    l.load_slot("mp-base", a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::busy && has(a.status.reason, "advancing"), "never a load while days advance");
+    w.put(events + state::EVENT_MANAGER_DAYS_LEFT, int32_t{0});
+
+    std::vector<std::string> order;
+    check::TempDir dir("f1m-reload");
+    l.set_saved_dir(dir.path);
+    auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav", auto_file = dir.path / "SaveGames" / "autosave.sav";
+    auto keep_file = dir.path / "Swofty" / "autosave.keep", old_file = dir.path / "Swofty" / "autosave-before-room-unknown.sav";
+    const std::string own_id(32, 'A');
+    const std::string own_auto = career_save("OWN", 30, "the player's own");
+    l.set_saved_dir({});
+    put_file(slot_file, "left by a game that ended during its load");
+    l.set_saved_dir(dir.path);
+    expect(!std::filesystem::exists(slot_file), "a received career left on disk is gone before Continue can open it");
+    put_file(auto_file, own_auto);
+    AutosaveCopy(dir.path / "SaveGames", dir.path / "Swofty").take(career_save("ROOM", 90, "room"));
+    put_file(auto_file, career_save("ROOM", 90, "room"));
+    l.set_saved_dir({});
+    expect(!l.set_saved_dir(dir.path).empty() && check::read(auto_file) == own_auto && !std::filesystem::exists(keep_file),
+           "the next start puts back the autosave of a game killed during its load, and says so");
+    auto own_time = std::filesystem::last_write_time(auto_file) - std::chrono::hours(1);
+    std::filesystem::last_write_time(auto_file, own_time);
+    GameHeap game_heap(p, at(all, "ue.fmemory_malloc"), at(all, "ue.fmemory_free"));
+    std::string mine("SQLite format 3\0mine", 20), db_image("SQLite format 3\0rest of the image", 33), in_db = mine, in_save,
+                                                                                                       in_id;
+    uintptr_t save = w.obj(0x290, 0, "CareerSaveGame_0"), name_holder = w.obj(0x50, 0, "holder");
+    p.allow(reinterpret_cast<void *>(save), 0x290);
+    p.allow(reinterpret_cast<void *>(name_holder), 0x50);
+    // The object array holds the save handler, which the calls in place and the export look up there.
+    std::vector<uint8_t> chunk(ue::ITEM_SIZE, 0);
+    uintptr_t chunks[1] = {reinterpret_cast<uintptr_t>(chunk.data())};
+    std::memcpy(chunk.data(), &handler, sizeof handler);
+    p.allow(chunk.data(), chunk.size());
+    p.allow(chunks, sizeof chunks);
+    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_OBJECTS, reinterpret_cast<uintptr_t>(chunks));
+    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_COUNT, int32_t{1});
+    w.put(handler + career::HANDLER_SAVE, save);
+    w.put(handler + career::HANDLER_NAME, name_holder);
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    auto nothing = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    for (const char *id : {"career.import_step1", "career.import_step3", "career.import_restore"})
+        p.fns[at(all, id)] = nothing;
+    p.fns[at(all, "career.export")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
+        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), in_db);
+        std::memcpy(reinterpret_cast<void *>(out), &arr, 8);
+        return out;
+    };
+    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t img, uintptr_t) {
+        uintptr_t arr = *reinterpret_cast<uintptr_t *>(img);
+        in_db.assign(*reinterpret_cast<char **>(arr), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
+        return uintptr_t(1);
+    };
+    p.fns[at(all, "career.save_refresh")] = [&](uintptr_t s, uintptr_t d, uintptr_t id) {
+        expect(s && d == db, "the career save object is filled from the database manager");
+        in_save = in_db;
+        std::u16string text;
+        if (uintptr_t data = *reinterpret_cast<uintptr_t *>(id)) {
+            text = reinterpret_cast<const char16_t *>(data);
+            p.fns[at(all, "ue.fmemory_free")](data, 0, 0);
+        }
+        in_id = text.empty() ? std::string("ROOM") : std::string(text.begin(), text.end());
+        return uintptr_t(0);
+    };
+    p.fns[at(all, "career.save_to_memory")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
+        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), career_save(in_id, 90, in_save));
+        std::memcpy(reinterpret_cast<void *>(out), reinterpret_cast<void *>(arr), 16);
+        p.fns[at(all, "ue.fmemory_free")](arr, 0, 0);
+        return uintptr_t(1);
+    };
+    p.fns[at(all, "career.slots.save")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("save");
+        return uintptr_t(0);
+    };
+    p.fns[at(all, "career.slots.load_params")] = [&](uintptr_t params, uintptr_t name, uintptr_t) {
+        loaded = fstring(name);
+        return params;
+    };
+    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        std::string file = check::read(slot_file);
+        order.push_back("start " + loaded + ": " + file.substr(file.rfind('\0') + 1));
+        auto id = read_save_id(file);
+        if (id && id->career == own_id)
+            expect(!std::filesystem::exists(keep_file) && check::read(old_file) == own_auto,
+                   "before an owned career loads, the autosave it replaces is kept under its own name");
+        else
+            expect(check::read(keep_file) == own_auto, "the copy of the player's autosave is whole before the load starts");
+        return uintptr_t(0);
+    };
+    auto autosave = [&] {
+        uint8_t on = 9;
+        p.get(handler + career::HANDLER_AUTOSAVE, &on);
+        return on;
+    };
+    auto wait = [&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        l.on_engine_tick();
+    };
+    // A new world whose career save object is `s`, as a load makes them; the game turns autosaves on for it.
+    int worlds = 2;
+    auto arrives = [&](uintptr_t s, uintptr_t mode) {
+        uintptr_t next = w.obj(0x200, 0, "World_" + std::to_string(worlds++));
+        p.allow(reinterpret_cast<void *>(next), 0x200);
+        w.put(next + state::WORLD_GAME_MODE, mode);
+        w.put(viewport + state::VIEWPORT_WORLD, next);
+        w.put(handler + career::HANDLER_SAVE, s);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    };
+
+    for (uint8_t busy_state : {1, 2, 3, 4}) {
+        w.put(handler + career::HANDLER_SAVE_STATE, busy_state);
+        a = {};
+        l.import_file(db_image, a.done());
+        game_queue().drain();
+        expect(a.called && a.status.code == Code::busy && order.empty() && !std::filesystem::exists(slot_file),
+               "a received career waits while the game saves or loads");
+        a = {};
+        l.load_slot("mp-base", a.done());
+        game_queue().drain();
+        expect(a.called && a.status.code == Code::busy && order.empty(), "and so does a slot's load");
+    }
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+
+    std::filesystem::create_directories(dir.path / "Swofty" / "autosave.keep.tmp" / "in the way");
+    a = {};
+    l.import_file(db_image, a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::failed && has(a.status.reason, "autosave was not copied") && order.empty() &&
+               check::read(auto_file) == own_auto && !std::filesystem::exists(slot_file),
+           "no load starts without a copy of the player's autosave");
+    std::filesystem::remove_all(dir.path / "Swofty");
+
+    for (uintptr_t mode : {mgmt, sim_mode}) {
+        w.put(viewport + state::VIEWPORT_WORLD, world);
+        w.put(world + state::WORLD_GAME_MODE, mode);
+        order.clear();
+        a = {};
+        expect((mode == mgmt ? l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done()) : l.import_file(db_image, a.done()))
+                   .ok(),
+               "a received career goes through the game queue");
+        game_queue().drain();
+        expect(!a.called && order == std::vector<std::string>{"start swofty_mp-reload: rest of the image"} && in_db == mine &&
+                   in_save == mine,
+               "it is written as the std slot's file and loaded: no SaveSlot, and this game's career is untouched until then");
+        expect(game_heap.blocks.empty() && game_heap.bad_frees == 0, "with none of the game's memory kept");
+        expect(autosave() == 0, "the game writes no autosave of a received career");
+        uintptr_t next_save = w.obj(0x290, 0, "CareerSaveGame_n");
+        p.allow(reinterpret_cast<void *>(next_save), 0x290);
+        put_file(auto_file, career_save("ROOM", 90, "the received career, saved by the game's load"));
+        arrives(next_save, mode);
+        wait();
+        expect(check::read(auto_file) == own_auto && std::filesystem::last_write_time(auto_file) == own_time,
+               "the player's own autosave is back after the game's load wrote over it");
+        expect(!std::filesystem::exists(slot_file) && !std::filesystem::exists(keep_file),
+               "with no received career left for Continue, and no copy");
+        expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-reload\",\"slot\":\"swofty_mp-reload\"}",
+               "it answers its name and slot once the career is back");
+        l.on_engine_tick();
+        expect(autosave() == 0, "autosaves stay off after the load turned them on");
+        arrives(save, mgmt);
+        l.on_engine_tick();
+        expect(autosave() == 1, "the player's own next career has them again");
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        l.on_engine_tick();
+        expect(autosave() == 1, "and keeps them");
+    }
+    uintptr_t third = w.obj(0x290, 0, "CareerSaveGame_m");
+    p.allow(reinterpret_cast<void *>(third), 0x290);
+    for (uintptr_t mode : {mgmt, sim_mode}) {
+        put_file(auto_file, own_auto);
+        w.put(handler + career::HANDLER_SAVE, save);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        a = {};
+        expect(l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done()).ok(), "an import in place is queued");
+        game_queue().drain();
+        expect(a.called && a.status.ok() && autosave() == 0, "a received career in place holds autosaves");
+        in_db = mine;
+        a = {};
+        l.import_file(db_image, a.done(), {own_id, true});
+        game_queue().drain();
+        expect(!a.called && autosave() == 0, "that hold lasts until the player's own career is in");
+        const std::string room_auto = career_save(own_id, 91, "the player's own room");
+        put_file(auto_file, room_auto);
+        arrives(third, mode);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+        wait();
+        expect(a.called && a.status.ok() && autosave() == 1 && check::read(auto_file) == room_auto,
+               "then the game's autosave is on, in the career and in a weekend, and its file stays");
+        l.on_engine_tick();
+        expect(autosave() == 1, "with no hold left");
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+        a = {};
+        l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {own_id, true});
+        game_queue().drain();
+        l.on_engine_tick();
+        expect(a.called && a.status.ok() && autosave() == 1 && check::read(auto_file) == room_auto,
+               "an owned career in place has them on as well");
+        in_db = mine;
+        a = {};
+        l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"", true});
+        game_queue().drain();
+        expect(a.called && a.status.ok() && autosave() == 0, "own without a career changes nothing: autosaves are held");
+        in_db = mine;
+    }
+    auto export_stage = [&](uintptr_t mode, uint8_t may_save, int32_t bound) {
+        w.put(viewport + state::VIEWPORT_WORLD, world);
+        w.put(world + state::WORLD_GAME_MODE, mode);
+        w.put(handler + career::HANDLER_MAY_SAVE, may_save);
+        w.put(handler + career::HANDLER_SAVE_STEP, uintptr_t(0));
+        w.put(handler + career::HANDLER_SAVE_STEP + 8, bound);
+        auto stage = std::make_shared<ExportStage>();
+        a = {};
+        l.career_export(a.done(), stage);
+        game_queue().drain();
+        expect(a.called && a.status.ok() && a.result == in_db, "an export goes out whatever stage it carries");
+        return stage_json(*stage);
+    };
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
+    expect(export_stage(sim_mode, 1, 1) == "{\"stage\":9,\"carried\":true}",
+           "an export the game would let the player save carries the weekend's stage");
+    expect(export_stage(sim_mode, 0, 1) == "{\"stage\":9,\"carried\":false}",
+           "on another screen it says it does not, and which stage the game is in");
+    expect(has(export_stage(sim_mode, 1, 0), "\"carried\":false"), "nor without the game's step before a save");
+    expect(export_stage(mgmt, 1, 1) == "null", "in the career there is no stage");
+    expect(stage_json({}).empty(), "a game whose state does not read says nothing");
+    expect(l.import_file(db_image, a.done(), {"..", false}).code == Code::refused &&
+               l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"..", false}).code == Code::refused,
+           "a career that is not an id is refused");
+    w.put(world + state::WORLD_GAME_MODE, menu);
+    w.put(viewport + state::VIEWPORT_WORLD, world);
+    a = {};
+    l.import_file(db_image, a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::refused, "no career to replace in the main menu");
+    w.put(world + state::WORLD_GAME_MODE, mgmt);
+    l.set_saved_dir({});
+    expect(l.import_file(db_image, a.done()).code == Code::unavailable, "without the game's save folder it is unavailable");
+    Answer adv;
+    Status after = l.flow_advance_to(45341, adv.done());
+    expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
+    game_queue().drain();
+    game_queue().set_available(false, "engine.tick");
+    // A guest whose session shows the host's race, with the whole core and the game's own order of events.
+    Live guest;
+    auto writes = table();
+    guest.start(&p, all, writes, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    guest.set_saved_dir(dir.path);
+    auto set_autosave = [&](uintptr_t h, uint8_t on) { w.put(h + career::HANDLER_AUTOSAVE, on); };
+    Fake host_game;
+    std::vector<std::unique_ptr<SimImage>> sims;
+    auto shows_host = [&] {
+        auto &host = *sims.emplace_back(std::make_unique<SimImage>(host_game, 20));
+        auto &own = *sims.emplace_back(std::make_unique<SimImage>(p, 20));
+        own.commit(1, 0, 1);
+        own.commit(2, 0, 2);
+        for (unsigned n = 39; n <= 42; n++)
+            host.commit(n, 0, uint8_t(n), 40000);
+        w.put(viewport + state::VIEWPORT_WORLD, world);
+        w.put(world + state::WORLD_GAME_MODE, sim_mode);
+        w.put(handler + career::HANDLER_SAVE, save);
+        set_autosave(handler, 1);
+        guest.on_engine_tick();
+        guest.on_race_tick(own.at());
+        guest.puppet(true);
+        a = {};
+        guest.apply(recorded_frame(host), a.done());
+        guest.on_engine_tick();
+        guest.on_sim_step(own.at());
+        guest.on_engine_tick();
+        expect(a.called && a.status.ok() && guest.puppeted() && autosave() == 0, "a guest's game that shows the host's race");
+    };
+    shows_host();
+    w.put(world + state::WORLD_GAME_MODE, uintptr_t(0));
+    set_autosave(handler, 1);
+    guest.on_engine_tick();
+    expect(autosave() == 0, "the hold goes on while the game has no way to its save handler but the last one still lives");
+    std::memset(chunk.data(), 0, 8);
+    set_autosave(handler, 1);
+    guest.on_engine_tick();
+    expect(autosave() == 1, "a save handler the game has thrown away is not written");
+    std::memcpy(chunk.data(), &handler, sizeof handler);
+    w.put(world + state::WORLD_GAME_MODE, sim_mode);
+    guest.on_engine_tick();
+    expect(autosave() == 0, "and the hold is there when it has one again");
+    arrives(third, sim_mode);
+    bool stays = true;
+    for (int i = 0; i < 3; i++) {
+        guest.on_engine_tick();
+        stays = stays && autosave() == 1;
+    }
+    expect(stays, "the player's own career loaded over the session has autosaves, though the old session is not gone yet");
+
+    shows_host();
+    put_file(auto_file, own_auto);
+    in_db = mine;
+    a = {};
+    guest.import_file(db_image, a.done());
+    game_queue().drain();
+    bool off = !a.called && autosave() == 0;
+    guest.on_engine_tick();
+    off = off && autosave() == 0;
+    arrives(third, sim_mode);
+    for (int i = 0; i < 6; i++) {
+        guest.on_engine_tick();
+        off = off && autosave() == 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    }
+    expect(off && a.called && a.status.ok(), "the host's career loads over it without one tick that has autosaves on");
+    uintptr_t handler2 = w.obj(0x250, c_handler, "SaveGameHandler_1"), fourth = w.obj(0x290, 0, "CareerSaveGame_4");
+    p.allow(reinterpret_cast<void *>(handler2), 0x250);
+    p.allow(reinterpret_cast<void *>(fourth), 0x290);
+    w.put(reinterpret_cast<uintptr_t>(w.pool.data()) + ue::POOL_CURSOR, w.cursor);
+    w.put(handler2 + state::SAVE_HANDLER_DB, db);
+    w.put(handler2 + career::HANDLER_SAVE, fourth);
+    set_autosave(handler2, 1);
+    set_autosave(handler, 1);
+    w.put(cust + state::CUSTOMISATION_SAVE_HANDLER, handler2);
+    auto second_on = [&] {
+        uint8_t on = 9;
+        p.get(handler2 + career::HANDLER_AUTOSAVE, &on);
+        return on;
+    };
+    guest.on_engine_tick();
+    expect(second_on() == 0 && autosave() == 1, "a new save handler during the hold is held, and the old one is not written");
+    w.put(handler2 + career::HANDLER_SAVE, save);
+    set_autosave(handler2, 1);
+    guest.on_engine_tick();
+    guest.on_engine_tick();
+    expect(second_on() == 1, "until the player's own next career");
+    game_queue().set_available(false, "engine.tick");
+}
 
 static void puppet_apply()
 {

@@ -215,6 +215,8 @@ private:
     // Empty when the frame may carry each car's FCarData fields (race.read's method "fields"), else why not.
     std::string fields_missing() const;
     uintptr_t save_handler();
+    // The same without a walk over the game's objects, for each tick: 0 when the game has none now.
+    uintptr_t current_save_handler();
     bool session_running();
     uintptr_t event_manager();
     bool advancing(uintptr_t gem);
@@ -355,6 +357,8 @@ private:
     AutosaveHold autosave_;
     // Whether a career load of this core's runs.
     bool loading();
+    // The career in the game is the player's own.
+    void give_autosave();
     AutosaveCopy autosave_copy() const;
     std::string put_autosave_back(bool over);
     void poll_slot();
