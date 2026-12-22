@@ -1230,8 +1230,6 @@ Status Live::set_controllers(std::string_view json, std::string *result, uint64_
         controllers_career_.clear();
         controlled_ = n != 0;
     }
-    if (p_ && n)
-        game_queue().post([this] { watch_career(current_save_handler()); });
     swofty::json::Object o;
     o["applies"] = std::string(session_running() ? (teams ? "now" : "next_session") : "session_load");
     o[teams ? "teams" : "cars"] = static_cast<int64_t>(n);

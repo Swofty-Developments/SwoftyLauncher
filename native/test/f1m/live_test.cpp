@@ -3179,7 +3179,12 @@ struct PuppetRig {
         return a.result;
     }
     // The queue outlives this Live: what puppet(false) left in it runs while there is still one.
-    ~PuppetRig() { l.on_engine_tick(); }
+    // The sims a test made are gone by then, and so is the world that names them.
+    ~PuppetRig()
+    {
+        world.gengine = 0;
+        l.on_engine_tick();
+    }
     f1m::Status apply(const std::string &frame, std::string *result = nullptr)
     {
         Answer a;
