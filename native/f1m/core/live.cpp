@@ -242,6 +242,7 @@ void Live::install_hooks(bool first)
                 table.set_unavailable(c, "hook " + std::string(hook_name(n.hook)) + ": " + why);
     }
     race_read_ = table.status("race.read").ok();
+    session_setup_ = table.status("race.control.session_setup").ok();
     writes_ok_ = p_ && table.status("race.puppet.writes").ok();
     rate_at_ = p_ ? recording::rate_offset(*p_, row("race.puppet.rate")) : 0;
     if (writes_ok_ && !rate_at_) {
@@ -1399,9 +1400,21 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         if (c->args == CommandArgs::car_setup) {
-            refusal =
-                car_setup::apply(*p_, s, command_handlers(), {row(c->row), row("race.cmd.setup_submit")}, u_car, *params.car);
-            done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"handler\"}");
+            std::string note;
+            refusal = car_setup::apply(*p_, s, command_handlers(),
+                                       {row(c->row), row("race.cmd.setup_submit"), row("race.setup.pit_lane"), session_setup_},
+                                       u_car, *params.car, &note);
+            if (refusal) {
+                done(Status::refused(*refusal), {});
+                return;
+            }
+            swofty::json::Object said;
+            said["via"] = std::string("handler");
+            if (!note.empty()) {
+                log_("car_setup of car " + std::to_string(car) + ": " + note);
+                said["note"] = note;
+            }
+            done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(said))));
             return;
         }
         if (name == "pit_call_in" || name == "pit_request")
@@ -1547,8 +1560,9 @@ Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::str
         if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
             return done("");
         // The host's game takes a confirmed set-up through the records of its own player's two cars. Another player's car
-        // has none, and the game reads and writes past them (rva 0x2288160), so a guest's confirm in a session stays here.
-        if (submit && puppeted() && !orders::before_session(*p_, s))
+        // has none, and the game reads and writes past them (rva 0x2288160), so a guest's confirm in a session stays here
+        // unless the host's core gives it another way (race.control.session_setup).
+        if (submit && puppeted() && !host_sets_up() && !orders::before_session(*p_, s))
             return done("");
         auto v = car_setup::read(*p_, s, command_handlers(), static_cast<unsigned>(car));
         if (v)
@@ -1672,6 +1686,22 @@ Status Live::practice_drivers(std::string_view json, uint64_t conn)
     return Status::good();
 }
 
+Status Live::session_setup(bool on, uint64_t conn)
+{
+    std::lock_guard<std::mutex> lock(m_);
+    if (on)
+        setup_conn_ = conn;
+    else
+        setup_conn_.reset();
+    return Status::good();
+}
+
+bool Live::host_sets_up()
+{
+    std::lock_guard<std::mutex> lock(m_);
+    return setup_conn_.has_value();
+}
+
 Status Live::frame_limit(bool on, uint64_t conn)
 {
     if (!on) {
@@ -1726,6 +1756,8 @@ void Live::closed(uint64_t conn)
             pause_.set({});
             pause_conn_ = 0;
         }
+        if (setup_conn_ == conn)
+            setup_conn_.reset();
         if (practice_conn_ == conn) {
             practice_.reset();
             practice_conn_ = 0;

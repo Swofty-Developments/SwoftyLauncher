@@ -39,6 +39,8 @@ A name this launcher doesn't know is left out: `yourname.tracks asks for the nat
 
 `race.control` `practice_drivers` takes `{ "teams": [team id, ...], "seed": "<text>" }` for a room whose games run the same career. The game gives a seat in the first practice to a young driver of any team but its own player's by chance, so each game would come to its own line-up. With this set, no team of `teams` gets one, and the other teams get the same in every game that was given the same `seed`; name the career and the race in it. `null` gives the choice back to the game, and so does the end of the connection that set it. Only for a core whose `hello` has `race.control.practice_drivers` as `ok`.
 
+`race.control` `session_setup` takes `{ "on": true | false }` in a game that shows another game's race. On lets the confirm of a car's set-up screen during practice and qualifying go out as a `race.local_command`; off, or once the connection that set it is gone, the confirm stays in this game. Turn it on only when the `hello` of the game that runs the race has `race.control.session_setup` as `ok`.
+
 `race.control` `frame_limit` takes `{ "on": true | false }`. On holds the game to 60 frames a second with the engine's own limit (`t.MaxFPS`), and leaves a lower limit as it is. It lasts 15 seconds unless asked again, and ends early when the page that asked or the launcher is gone; the limit from before is then back. `std.gate` asks for it while it keeps a session start, so an addon that holds the start gets it without asking.
 
 ## At Play

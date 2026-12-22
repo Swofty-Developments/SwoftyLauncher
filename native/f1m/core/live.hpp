@@ -146,6 +146,9 @@ public:
     // The layers stop pausing until another list, or until the connection that gave them closes.
     Status no_pause_layers(std::string_view json, uint64_t conn = 0);
     Status practice_drivers(std::string_view json, uint64_t conn = 0);
+    // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
+    // Off, or once the connection that said so is closed, it stays in this game.
+    Status session_setup(bool on, uint64_t conn = 0);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -345,6 +348,9 @@ private:
     // The room's say in the first practice's drivers and the connection that gave it; under m_.
     std::optional<practice::Choice> practice_;
     uint64_t practice_conn_ = 0;
+    std::optional<uint64_t> setup_conn_;
+    bool session_setup_ = false;
+    bool host_sets_up();
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};
     uintptr_t ai_teams_manager();

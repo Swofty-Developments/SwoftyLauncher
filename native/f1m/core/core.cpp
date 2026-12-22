@@ -663,6 +663,10 @@ void Core::run(const Call &call, Reply reply)
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "practice_drivers") {
         const Status on = table_.status("race.control.practice_drivers");
         s = on.ok() ? live().practice_drivers(call.args, call.conn) : on;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "session_setup") {
+        const auto *on = args.find("on");
+        s = on && on->is_bool() ? live().session_setup(on->as_bool(), call.conn)
+                                : Status::refused("session_setup takes {\"on\": true | false}");
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "frame_limit") {
         const auto *on = args.find("on");
         if (!on || !on->is_bool()) {

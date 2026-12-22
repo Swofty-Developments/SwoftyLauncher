@@ -153,6 +153,10 @@
    "match": "0x14231013e",
    "target": "0x14231013e"
   },
+  "race.setup.pit_lane": {
+   "match": "0x142330540",
+   "target": "0x142330540"
+  },
   "race.time_scale_push": {
    "match": "0x1422c0720",
    "target": "0x1422c0720"
@@ -335,6 +339,8 @@
   }
  },
  "unresolvable": {
+  "race.setup.ready": "its bytes are not in this Epic build",
+  "race.setup.times": "its bytes are not in this Epic build",
   "game.db.get_day": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "game.db.owner_thread": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
   "game.player.cache": "not ported to this Epic build: the row came with the multiplayer capabilities after its port",
@@ -450,6 +456,7 @@
   "string.guard": false,
   "race.puppet.writes": false,
   "race.control.no_pause": false,
-  "race.control.practice_drivers": false
+  "race.control.practice_drivers": false,
+  "race.control.session_setup": false
  }
 }

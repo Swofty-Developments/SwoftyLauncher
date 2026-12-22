@@ -216,6 +216,10 @@ test("the room's own answers, once it sends them, settle an order by its press",
 
 test("an unknown reason and orders that stay in the player's own game", () => {
     assert.equal(model.plainReason("0x2233430 faulted"), "Host's game said no");
+    for (const why of ["another player's car can't be set up during a session yet", "this game version can't set up another player's car during a session",
+        "You can't change the set-up during a session yet. Set the car up before the session starts."])
+        assert.equal(model.plainReason(why), "Set-up only before a session");
+    assert.equal(model.plainReason("the car is not in its garage"), "Car must be in its garage");
     const g = game();
     for (const c of ["strategy", "pause", "playback_rate", "radio", "constructor"])
         assert.equal(g.press(c, { value: 1 }), null);
@@ -372,6 +376,11 @@ test("mount follows the room, and leaves nothing behind", async () => {
     assert.deepEqual(pressed, ["SendOut"], "the set-up screen stays shut");
     assert.deepEqual(toasts, ["You can't change the set-up during a session yet. Set the car up before the session starts."]);
     assert.equal(bar().children[0].children[0], "VER: Set-up only before a session");
+    const closed = state;
+    set({ ...state, live: { ...state.live, race: { ...state.live.race, session_setup: true } } });
+    const buttons = node("div", {}, node("Button", { outcome: "Reconfigure", onSelect() { } }));
+    assert.equal(wraps.DriverCommandPit.render(buttons, { props: { context: ["RaceSim", "PlayerCar1"] } }), buttons, "a host that can set the car up leaves the game's own button");
+    set(closed);
     order({ car: 4, command: "pit_release", args: { value: true }, at: now });
     set({ ...state, notices: [{ id: 10, kind: "order_refused", text: "The host's game refused your pit_release order: the car's own release hold is on (x)" }, ...state.notices] });
     assert.deepEqual(plain(pit.set), { pitStopState: 6 }, "the send out button comes back");
