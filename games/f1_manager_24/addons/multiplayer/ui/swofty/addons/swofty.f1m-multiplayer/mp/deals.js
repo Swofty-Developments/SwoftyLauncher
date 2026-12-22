@@ -403,19 +403,19 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var d = asks[0];
             return { key: "ask-" + d.id + "-" + num(d.revision), id: asks.length > 1 ? null : d.id, team: c.team(otherOf(d, me)), tone: null,
                 over: asks.length > 1 ? asks.length + " offers to answer" : c.name(otherOf(d, me)) + (num(d.revision) ? " has new terms" : " has an offer"),
-                title: asks.length > 1 ? "Deals" : KINDS[d.kind] || "Deal", sub: asks.length > 1 ? null : subject(d, c).title, loud: true };
+                title: asks.length > 1 ? "Deals" : KINDS[d.kind] || "Deal", loud: true };
         }
         var fresh = deals.filter(function (x) { return news[x.id] && x.status !== "offered"; })[0];
         if (fresh) {
             var p = phase(fresh, c, null);
             return { key: "news-" + fresh.id + "-" + p.key, id: fresh.id, team: c.team(otherOf(fresh, me)), tone: p.tone,
-                over: (KINDS[fresh.kind] || "Deal") + " with " + c.name(otherOf(fresh, me)), title: p.word, sub: p.line, loud: true };
+                over: (KINDS[fresh.kind] || "Deal") + " with " + c.name(otherOf(fresh, me)), title: p.word, loud: true };
         }
         var open = deals.filter(isOpen);
         if (!open.length)
             return null;
         return { key: "open", id: open.length > 1 ? null : open[0].id, team: null, tone: null, over: "Deals",
-            title: open.length + " open", sub: null, loud: false };
+            title: open.length + " open", loud: false };
     }
 
     // Deals whose standing changed since the last look, without the ones this player closed.
@@ -659,11 +659,22 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return true;
         }
 
-        // The hub can go away under an open table: the screen's own removal closes it.
+        function onPage() {
+            return typeof document === "undefined" || !!document.querySelector(".mp-deals-root");
+        }
+
+        // The page can be redrawn into the game's layer (it is back at once), the layer can fail to draw (then it is
+        // drawn without one), or the hub is gone (then the table closes).
         function rootRef(el) {
-            if (!el && ui.open && mounted)
-                later(0, function () { if (ui.open && !(rootRef.el && rootRef.el.parentNode)) hide(); });
-            rootRef.el = el;
+            if (el || !ui.open || !mounted)
+                return;
+            later(0, function () {
+                if (!ui.open || onPage())
+                    return;
+                game.ModalLayer = null;
+                redrawTable();
+                later(100, function () { if (ui.open && !onPage()) hide(); });
+            });
         }
 
         function redrawTable() {
@@ -678,7 +689,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var waiting = function (d) { return !pending[d.id] || pending[d.id].late; };
             var head = ui.open ? null : headline(deals().filter(waiting), ctx().me, news, ctx());
             if (head && !line)
-                line = std.ui.mount("hub.right", Line, { head: head }, { live: false });
+                line = std.ui.mount("hub.bottom-right", Line, { head: head }, { live: false });
             else if (head)
                 line.update({ head: head });
             else if (line) {
@@ -713,7 +724,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return h("div", { key: head.key, className: cls("mp-deals-line", !head.loud && "mp-deals-line-quiet"),
                 ref: once("line-" + head.key, head.loud ? "right" : "fade"), onClick: function () { show(head.id); } },
                 head.loud ? h("div", { className: "mp-deals-line-edge", style: { backgroundColor: Kit.teamVar(head.team) } }) : null,
-                h(Kit.Title, { size: head.loud ? "m" : "s", over: head.over, tone: head.tone, sub: head.sub }, head.title));
+                h("div", { className: "mp-deals-line-over" }, head.over),
+                h("div", { className: cls("mp-deals-line-title", head.tone && "mp-tone-" + head.tone) }, head.title));
         }
 
         function Side(props) {
