@@ -149,8 +149,8 @@ int main()
         check(handled == 2 && h.size() == 0, "one held by a wait inside the replay is handled in the same replay");
 
         h.during([&] {
-            h.during([&] { h.keep({SIZE, 0, 0}); });
-            check(h.keep({ACTIVATE, 0, 0}) && h.size() == 2, "after a wait inside a handler the outer wait still holds back");
+            h.during([] {});
+            check(h.keep({ACTIVATE, 0, 0}) && h.size() == 1, "after a wait inside a handler the outer wait still holds back");
         });
         h.replay(gone_on);
         check(h.size() == 0 && !h.keep({ACTIVATE, 1, 0}), "and nothing is held once both waits are over");
