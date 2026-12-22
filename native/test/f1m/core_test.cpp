@@ -290,9 +290,11 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 21, "twenty-one capabilities (std-native 1.0, career.import_file, race.puppet.writes, track.ai_base, "
-                              "career.looks, career.guard, track.guard, "
-                              "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
+    expect(
+        defs.size() == 22,
+        "twenty-two capabilities (std-native 1.0, career.import_file, race.control.no_pause, race.puppet.writes, track.ai_base, "
+        "career.looks, career.guard, track.guard, "
+        "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");
@@ -651,6 +653,8 @@ static void core_start()
                    hello["session"]["state"].as_string() == "fresh" &&
                    hello["session"]["capabilities"][0].as_string() == "career.live",
                "the hello: name, build, api, capability table and session");
+        expect(hello["capabilities"]["race.control.no_pause"].is_string(),
+               "the hello tells whether a list of layers that do not pause is safe to give");
         expect(hello["import_args"].size() == 2 && hello["import_args"][0].as_string() == "career" &&
                    hello["import_args"][1].as_string() == "own",
                "the hello lists what the imports take besides the image");

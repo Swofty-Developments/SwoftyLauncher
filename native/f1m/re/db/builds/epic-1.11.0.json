@@ -752,6 +752,7 @@
   "track.fallback": true,
   "career.advance_lock": true,
   "string.guard": true,
-  "race.puppet.writes": false
+  "race.puppet.writes": false,
+  "race.control.no_pause": true
  }
 }

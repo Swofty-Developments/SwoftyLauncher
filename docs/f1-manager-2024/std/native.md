@@ -35,7 +35,7 @@ A name this launcher doesn't know is left out: `yourname.tracks asks for the nat
 
 <!-- TODO(docs): STD-native.md (std 1.1, accepted 2026-12-12) has seven more capabilities in the core's list (packages/core/src/games/f1_manager_24/native.rs CAPABILITIES): game, career.live, career.humans, career.flow, race.read, race.control, race.puppet, and std.native in the JS std. None has run in the game yet and std.native isn't in feat: one section each once proven. -->
 
-`race.control` `no_pause_layers` takes a list of the modal screens that stop pausing the race while set, by name or by the game's pause layer id: `pit_options` (8), `strategy` (7 and 19), `notifications` (3) and `car_modals` (17 and 18). A number from 0 to 255 is taken as it is; any other name is refused with its name in the reason. The list is emptied when the connection that gave it closes.
+`race.control` `no_pause_layers` takes a list of the modal screens that stop pausing the race while set, by name or by the game's pause layer id: `pit_options` (8), `strategy` (7 and 19), `notifications` (3) and `car_modals` (17 and 18). A number from 0 to 255 is taken as it is; any other name is refused with its name in the reason. The list is emptied when the connection that gave it closes. Only give a list to a core whose `hello` has `race.control.no_pause` as `ok`: an older core can leave the race paused after a red flag.
 
 ## At Play
 

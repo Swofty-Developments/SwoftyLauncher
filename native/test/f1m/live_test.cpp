@@ -354,10 +354,11 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 21, "twenty-one capabilities, with career.import_file, race.puppet.writes, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 22,
+           "twenty-two capabilities, with career.import_file, race.control.no_pause, race.puppet.writes, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -372,6 +373,9 @@ static void database()
     expect(table(arm_of({"race.puppet"})).status("race.puppet.writes").ok() &&
                table(arm_of({"race.read"})).status("race.puppet.writes").reason == "not armed (no addon on asks for it)",
            "race.puppet.writes is armed with race.puppet, and only with it");
+    expect(t.status("race.control.no_pause").ok() && table(arm_of({"race.control"})).status("race.control.no_pause").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.no_pause").ok(),
+           "race.control.no_pause is told with race.control, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -540,6 +544,16 @@ static void hooks()
         expect(has(t.status("race.puppet").reason, "hook RaceSimManager::StepSecond") && t.status("race.read").ok() &&
                    t.status("race.control").ok(),
                "a hook that does not go in turns off only the capability that needs it");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::time_scale_push};
+        Live l;
+        auto t = table();
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("race.control").ok() && t.status("race.control.no_pause").code == Code::unavailable &&
+                   t.status("race.puppet").ok(),
+               "without the pause hook the core does not say that it can keep a screen from pausing");
     }
     {
         Fake p;

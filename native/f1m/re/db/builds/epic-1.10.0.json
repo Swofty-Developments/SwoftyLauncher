@@ -440,6 +440,7 @@
   "track.fallback": false,
   "career.advance_lock": false,
   "string.guard": false,
-  "race.puppet.writes": false
+  "race.puppet.writes": false,
+  "race.control.no_pause": false
  }
 }

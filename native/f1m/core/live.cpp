@@ -54,12 +54,12 @@ const std::vector<Need> &needs()
 {
     static const std::vector<Need> list = {
         {Hook::engine_tick, "ue.game_engine_tick", {}},
-        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control", "race.puppet.writes"}},
+        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes"}},
         {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes"}},
         {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
-        {Hook::controller_for, "race.control.controller_for", {"race.control"}},
-        {Hook::time_scale_push, "race.time_scale_push", {"race.control"}},
-        {Hook::registrar, "race.cmd_registrar", {"race.control"}},
+        {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
+        {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
+        {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
         {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
