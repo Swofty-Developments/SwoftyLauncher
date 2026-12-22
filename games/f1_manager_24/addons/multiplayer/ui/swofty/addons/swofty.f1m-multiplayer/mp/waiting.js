@@ -492,11 +492,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
             render(props) {
                 return h("div", { className: Kit.cls("f1m-lights", props.still && "f1m-lights-still") },
-                    h("div", { className: "f1m-lights-frame" }, h("div", { className: "f1m-lights-plate" },
-                        h("div", { className: "f1m-lights-row" }, [1, 2, 3, 4, 5].map(function (n) {
-                            return h("div", { key: n, className: "f1m-lights-one" }, h("div", { className: "f1m-lights-lit f1m-lights-" + n }));
-                        })),
-                        h("div", { className: "f1m-lights-words" }, cap(stageName(props.stage))))));
+                    h(Kit.Panel, { title: cap(stageName(props.stage)) }, h("div", { className: "f1m-lights-row" }, [1, 2, 3, 4, 5].map(function (n) {
+                        return h("div", { key: n, className: "f1m-lights-one" }, h("div", { className: "f1m-lights-lit f1m-lights-" + n }));
+                    }))));
             }
         };
     }

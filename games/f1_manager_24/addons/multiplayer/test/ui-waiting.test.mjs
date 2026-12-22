@@ -46,7 +46,7 @@ function world() {
         names: (all) => { const n = all.length > 3 ? [...all.slice(0, 2), all.length - 2 + " more"] : all; return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n.at(-1); },
         use: () => { w.kitUsers = (w.kitUsers || 0) + 1; return () => { w.kitUsers -= 1; }; },
     };
-    for (const name of ["Text", "Button", "InfoPanel", "SubTitle", "Value"])
+    for (const name of ["Text", "Button", "Panel", "InfoPanel", "SubTitle", "Value"])
         w.kit[name] = part(name);
     w.motion = { enter: (el, kind) => w.moved.push(kind), stop: () => {}, reduced: () => !!w.reduced };
     vm.runInNewContext(source, w.globals);

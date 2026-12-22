@@ -5,12 +5,9 @@
 .f1m-wait-line { position: absolute; left: 0; right: 0; bottom: 9vh; display: flex; justify-content: center; pointer-events: none; }
 
 .f1m-lights { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; pointer-events: none; }
-.f1m-lights-frame { border: 0.4444444444rem solid rgba(var(--whiteColor-triplet), 0.15); border-radius: 1.3333333333rem; }
-.f1m-lights-plate { display: flex; flex-direction: column; align-items: center; padding: 2.2222222222rem 3.3333333333rem; border: 0.1111111111rem solid rgba(var(--accent-triplet), 0.5); border-radius: 0.8888888889rem; background-color: rgba(var(--panel-triplet), 0.95); }
-.f1m-lights-row { display: flex; flex-direction: row; justify-content: center; align-items: center; }
+.f1m-lights-row { display: flex; flex-direction: row; justify-content: center; align-items: center; padding: 1.6666666667rem 2.2222222222rem; }
 .f1m-lights-one { position: relative; width: 6.6666666667rem; height: 6.6666666667rem; margin: 0 0.8888888889rem; border-radius: 50%; background-color: #2a0b0c; }
 .f1m-lights-lit { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background-color: #ff1801; opacity: 0; animation-duration: 1.5s; animation-fill-mode: both; animation-timing-function: linear; }
-.f1m-lights-words { margin-top: 1.6666666667rem; font-family: DisplayFont; font-size: 2.6666666667rem; text-transform: uppercase; color: var(--text); }
 .f1m-lights-1 { animation-name: f1m-light-1; }
 .f1m-lights-2 { animation-name: f1m-light-2; }
 .f1m-lights-3 { animation-name: f1m-light-3; }
