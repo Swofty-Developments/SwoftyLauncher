@@ -1,4 +1,5 @@
-/* Only the rows inside the game's own news panel. Frame, place, size and page dots are the game's (Carousel.css, MainMenu.css). */
+/* Only the rows inside the game's own news panel. Frame, place, size and page dots are the game's (Carousel.css, MainMenu.css). Its column is reversed: flex-end is the top. */
+.f1m-menu-panel { justify-content: flex-end; }
 .f1m-menu-panel .Carousel_customBackground { margin-top: 0; }
 .f1m-menu-panel .CarouselStepperBox_root { margin-top: 0.5555555556rem; }
 .f1m-menu-page { display: flex; flex-direction: column; padding: 0.4rem 0.8888888889rem 0.3rem 0.8888888889rem; border-color: rgba(var(--whiteColor-triplet), 0.1); }
