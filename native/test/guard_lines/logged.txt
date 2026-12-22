@@ -481,6 +481,11 @@
 [options] restriction condition guard off: this build does not resolve the condition walk
 [options] restriction condition guard off: the condition walk's exit is not the code expected on this build
 
+[log session/penalty_car_guard.cpp]
+[session] penalty car: a penalty for car %u, which this session has not made, is left out of the multiple warnings penalty
+[session] penalty car guard off: this build does not resolve the car walk
+[session] penalty car guard off: the handler's return is not the code expected on this build
+
 [log session/quali_tyres_guard.cpp]
 [tyres] %s: option %u (%s) is qualifying only, refused in session %u%s
 [tyres] qualifying tyre hooks off (SWOFTY_QUALI_TYRES=%s)
