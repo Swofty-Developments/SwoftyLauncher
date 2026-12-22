@@ -1725,5 +1725,7 @@
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team}, {date} или позже ({save}). Загружать её в игре не нужно.",
   "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team} ({save}). Загружать её в игре не нужно.",
   "A game sound file is damaged": "Звуковой файл игры повреждён",
-  "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Повреждено в папке игры (audio/2025/bundles): {files}. F1 25 вылетает при загрузке машины, использующей такой звуковой файл. Проверьте целостность файлов игры в Steam или восстановите F1 25 в EA app."
+  "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Повреждено в папке игры (audio/2025/bundles): {files}. F1 25 вылетает при загрузке машины, использующей такой звуковой файл. Проверьте целостность файлов игры в Steam или восстановите F1 25 в EA app.",
+  "An add-on texture is incomplete": "Текстура дополнения неполная",
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 может вылететь или дать сбой графики при загрузке неполной текстуры. Обновите дополнение или отключите его и сообщите автору."
 }

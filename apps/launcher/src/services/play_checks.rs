@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use swofty_core::addons::files::Damaged;
 use swofty_core::data::space::Room;
+use swofty_core::games::TextureFault;
 use swofty_core::store::Store;
 use swofty_i18n::{fill, tr, trf, trn};
 
@@ -132,7 +133,13 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     }
                 }
             }
-            if let Some(stop) = damaged_stop(&damaged) {
+            let stop = damaged_stop(&damaged).or_else(|| {
+                if p.is_vanilla() {
+                    return None;
+                }
+                timings.time("car archives", || car_archive_stop(&store, &game, build_id))
+            });
+            if let Some(stop) = stop {
                 Verdict::Stop(stop)
             } else {
                 let catalog = timings.time("catalog", || {
@@ -158,6 +165,13 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     notes.push(sound_bundle_note(&bad));
                 }
                 if !p.is_vanilla() {
+                    let (note, found) = timings.time("textures", || {
+                        short_textures(&p, &installed, |build, enabled| {
+                            build.known_short_textures(&store, enabled)
+                        })
+                    });
+                    notes.extend(note);
+                    lines.extend(found);
                     let found = timings.time("withdrawn", || {
                         swofty_core::catalog::withdrawn::enabled(&store, p.enabled())
                     });
@@ -260,18 +274,44 @@ pub(crate) fn fresh_hud_editor(
     last.filter(|r| r.built_at >= since)?.hud_editor
 }
 
+/// What stops Play when the build would fail on a car archive. A damaged backup sends the player through
+/// the setup again, which backs the originals up anew.
+fn car_archive_stop(store: &Store, game: &std::path::Path, build_id: Option<u64>) -> Option<String> {
+    let identity =
+        swofty_core::game_folder::baseline::Identity::detect_cached(&store.root, game, build_id).ok()?;
+    let game = swofty_core::install::Game {
+        dir: game.to_path_buf(),
+        user_reg: None,
+        identity,
+    };
+    let bad = swofty_core::build::bad_car_archives(&store.root, &game);
+    let backups: Vec<String> = bad.iter().filter(|b| b.backup).map(|b| b.rel.clone()).collect();
+    if !backups.is_empty() {
+        swofty_core::game_folder::setup::redo(&store.root).ok();
+        return Some(swofty_core::game_folder::setup::backups_damaged(
+            &backups,
+            "not starting with ERPK",
+        ));
+    }
+    let first = bad.first()?;
+    Some(trf!(
+        "{file} in the game folder is damaged. Verify the game files in Steam, or repair F1 25 in the EA app, then press Play. If it isn't one of the game's own files, delete it.",
+        file = first.rel
+    ))
+}
+
 /// What stops Play when the build would fail on a damaged addon.
 pub(crate) fn damaged_stop(damaged: &[Damaged]) -> Option<String> {
     let stopping: Vec<&Damaged> = damaged.iter().filter(|d| d.stops_play()).collect();
     match stopping.as_slice() {
         [] => None,
         [one] => Some(trf!(
-            "{name} is damaged: {files}. Reinstall it, then press Play.",
+            "{name} is damaged: {files}. Reinstall it or turn it off, then press Play.",
             name = one.name,
             files = one.summary()
         )),
         many => Some(trf!(
-            "{names} are damaged. Reinstall them, then press Play.",
+            "{names} are damaged. Reinstall them or turn them off, then press Play.",
             names = many
                 .iter()
                 .map(|d| d.name.as_str())
@@ -458,6 +498,77 @@ fn withdrawn_note(labels: &[String]) -> Note {
             ),
         ),
     }
+}
+
+/// The warning and log lines for the incomplete textures `find` gives of `profile`'s addons.
+fn short_textures(
+    profile: &swofty_core::profile::Profile,
+    installed: &std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest>,
+    find: impl FnOnce(&dyn swofty_core::games::Build, &[String]) -> Vec<swofty_core::games::ShortTexture>,
+) -> (Option<Note>, Vec<String>) {
+    let enabled: Vec<String> = profile.enabled().map(str::to_owned).collect();
+    let short = swofty_core::games::def(swofty_core::game::GameId::F1_25)
+        .build
+        .map(|build| find(build, &enabled))
+        .unwrap_or_default();
+    let mut places = Vec::new();
+    let mut lines = Vec::new();
+    for s in &short {
+        let name = installed.get(&s.addon).map_or(&s.addon, |m| &m.name);
+        let place = format!("{name}: {}", s.place());
+        let mut line = String::new();
+        match s.fault {
+            TextureFault::Short => {
+                let _ = write!(line, "[play] incomplete texture: {place}");
+                places.push(place);
+            }
+            TextureFault::StaleStream => {
+                let _ = write!(line, "[play] texture with an old stream descriptor: {place}");
+            }
+        }
+        lines.push(line);
+    }
+    ((!places.is_empty()).then(|| short_texture_note(&places)), lines)
+}
+
+/// Reads the profile's archives that no Play has read yet, and gives the warning only when that found more than
+/// [`run`] already showed. Takes minutes on a hard drive at first, so it runs beside the game's start.
+pub(crate) fn late_textures(store: &Store, profile: &str) -> (Option<Note>, Vec<String>) {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Ok(_one) = BUSY.try_lock() else {
+        return Default::default();
+    };
+    let (Ok(p), Ok(installed)) = (store.profile(profile), store.addons()) else {
+        return Default::default();
+    };
+    if p.is_vanilla() {
+        return Default::default();
+    }
+    let mut warn = false;
+    let (note, lines) = short_textures(&p, &installed, |build, enabled| {
+        let known = build.known_short_textures(store, enabled);
+        let all = build.short_textures(store, enabled);
+        warn = all
+            .iter()
+            .any(|s| s.fault == TextureFault::Short && !known.contains(s));
+        if all == known { Vec::new() } else { all }
+    });
+    (note.filter(|_| warn), lines)
+}
+
+fn short_texture_note(places: &[String]) -> Note {
+    let shown = places.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
+    let shown = match places.len().saturating_sub(3) {
+        0 => shown,
+        more => format!("{shown}; +{more}"),
+    };
+    Note::warning(
+        tr("An add-on texture is incomplete"),
+        trf!(
+            "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.",
+            textures = shown
+        ),
+    )
 }
 
 fn sound_bundle_note(files: &[String]) -> Note {
@@ -872,11 +983,11 @@ mod tests {
         assert_eq!(damaged_stop(&[damaged("a", false)]), None);
         assert_eq!(
             damaged_stop(&[damaged("a", true), damaged("b", false)]).unwrap(),
-            "Liveries a is damaged: assets/lang.json is empty. Reinstall it, then press Play."
+            "Liveries a is damaged: assets/lang.json is empty. Reinstall it or turn it off, then press Play."
         );
         assert_eq!(
             damaged_stop(&[damaged("a", true), damaged("b", true)]).unwrap(),
-            "Liveries a, Liveries b are damaged. Reinstall them, then press Play."
+            "Liveries a, Liveries b are damaged. Reinstall them or turn them off, then press Play."
         );
     }
 
@@ -913,7 +1024,7 @@ mod tests {
         assert_eq!(
             checked.verdict,
             Verdict::Stop(
-                "Real Liveries is damaged: assets/lang.json is empty. Reinstall it, then press Play.".into()
+                "Real Liveries is damaged: assets/lang.json is empty. Reinstall it or turn it off, then press Play.".into()
             )
         );
         assert!(
@@ -1017,6 +1128,145 @@ mod tests {
             "{:?}",
             checked.notes
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// An archive of one 64x64 BC1 surface with `pixels` bytes of the 2048 it needs, and its stream descriptor.
+    fn archive(pixels: usize, descriptor: &[u8]) -> Vec<u8> {
+        let mut head = [0u8; 40];
+        for (at, v) in [(0, 2u32), (8, 52), (12, 64), (16, 64), (20, 1), (24, 1), (28, 1)] {
+            head[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let body = vec![0; pixels];
+        let mut data = vec![head.as_slice(), body.as_slice()];
+        if !descriptor.is_empty() {
+            data.push(descriptor);
+        }
+        let name = b"a.tif.image\0";
+        let mut entry = (name.len() as u16).to_le_bytes().to_vec();
+        entry.extend_from_slice(name);
+        entry.extend_from_slice(b"GfxSurfaceRes\0\0\0");
+        entry.extend_from_slice(&[0; 6]);
+        entry.push(data.len() as u8);
+        let mut offset = 0u64;
+        for fragment in &data {
+            let len = fragment.len() as u64;
+            entry.extend_from_slice(b"temp");
+            entry.extend_from_slice(&offset.to_le_bytes());
+            entry.extend_from_slice(&len.to_le_bytes());
+            entry.extend_from_slice(&0u32.to_le_bytes());
+            entry.push(0x91);
+            entry.extend_from_slice(&len.to_le_bytes());
+            offset += len;
+        }
+        entry.extend_from_slice(&[0; 16]);
+        let info = 8 + 4 + entry.len() as u64;
+        let mut out = vec![0u8; 0x30];
+        out[..4].copy_from_slice(b"ERPK");
+        out[4..8].copy_from_slice(&4u32.to_le_bytes());
+        out[0x20..0x28].copy_from_slice(&(0x30 + info).to_le_bytes());
+        for v in [1, data.len() as u32, entry.len() as u32] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend(entry);
+        for fragment in &data {
+            out.extend_from_slice(fragment);
+        }
+        out
+    }
+
+    #[test]
+    fn a_texture_with_an_old_stream_descriptor_is_logged_and_not_warned_of() {
+        let root = std::env::temp_dir().join(format!("swofty-play-stale-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("swofty.json"),
+            r#"{"schema_version":1,"id":"a.kit","name":"Kit","version":"1.0.0","author":"a"}"#,
+        )
+        .unwrap();
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        store.install_addon(&src).unwrap();
+        store
+            .update_profile("p", |p| p.set_enabled("a.kit", true))
+            .unwrap();
+        // One side level of 512 bytes, where the level above a 64x64 head needs 8192.
+        let mut descriptor = b"\x09a.mipmaps\0".to_vec();
+        descriptor.extend_from_slice(&1u32.to_le_bytes());
+        descriptor.extend_from_slice(&[0, 3]);
+        for v in [0u64, 100, 512] {
+            descriptor.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(
+            store.addon_dir("a.kit").join("car.erp"),
+            archive(2048, &descriptor),
+        )
+        .unwrap();
+        let (note, lines) = late_textures(&store, "p");
+        assert_eq!(note, None);
+        assert_eq!(
+            lines,
+            ["[play] texture with an old stream descriptor: Kit: a.tif.image in car.erp"]
+        );
+        let checked = run(Inputs {
+            store,
+            profile: "p".into(),
+            game: root.join("game"),
+            build_id: None,
+        });
+        assert!(
+            !checked.notes.iter().any(|n| n.body.contains("car.erp")),
+            "{:?}",
+            checked.notes
+        );
+        assert!(checked.lines.contains(&lines[0]), "{:?}", checked.lines);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn play_shows_the_sound_file_and_the_texture_warnings_together() {
+        let root = std::env::temp_dir().join(format!("swofty-play-both-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("swofty.json"),
+            r#"{"schema_version":1,"id":"a.kit","name":"Kit","version":"1.0.0","author":"a"}"#,
+        )
+        .unwrap();
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        store.install_addon(&src).unwrap();
+        store
+            .update_profile("p", |p| p.set_enabled("a.kit", true))
+            .unwrap();
+        std::fs::write(store.addon_dir("a.kit").join("helmet.erp"), archive(2047, &[])).unwrap();
+        let bundles = root.join("game/audio/2025/bundles");
+        std::fs::create_dir_all(&bundles).unwrap();
+        std::fs::write(bundles.join("ferrari_2025.bdl"), b"RIFF").unwrap();
+        let late = late_textures(&store, "p").0.expect("the first read finds it");
+        assert!(late.body.contains("Kit: a.tif.image in helmet.erp"), "{late:?}");
+        assert_eq!(late_textures(&store, "p").0, None);
+        let checked = run(Inputs {
+            store,
+            profile: "p".into(),
+            game: root.join("game"),
+            build_id: None,
+        });
+        assert!(
+            !matches!(checked.verdict, Verdict::Stop(_)),
+            "{:?}",
+            checked.verdict
+        );
+        for part in ["ferrari_2025.bdl", "Kit: a.tif.image in helmet.erp"] {
+            assert!(
+                checked.notes.iter().any(|n| n.body.contains(part)),
+                "{part}: {:?}",
+                checked.notes
+            );
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

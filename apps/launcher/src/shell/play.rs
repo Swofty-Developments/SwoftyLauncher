@@ -435,6 +435,7 @@ impl Launching {
         let rtss_ack = std::mem::take(&mut launching.rtss_ack_once);
         cx.notify();
         let is_room = room.is_some();
+        let (store, checking) = (inputs.store.clone(), inputs.profile.clone());
         cx.spawn_in(window, async move |this, cx| {
             let checked = cx
                 .background_executor()
@@ -451,6 +452,19 @@ impl Launching {
                 cx.notify();
             })
             .ok();
+            let (note, lines) = cx
+                .background_executor()
+                .spawn(async move { play_checks::late_textures(&store, &checking) })
+                .await;
+            for line in &lines {
+                crate::app::app_log::note(line);
+            }
+            if let Some(note) = note {
+                this.update_in(cx, |host, window, cx| {
+                    host.prompt(Prompt::Notice(note_notification(&note)), window, cx);
+                })
+                .ok();
+            }
         })
         .detach();
         true

@@ -1,12 +1,16 @@
 #include "core/guards/engine/ui_slots_logic.hpp"
 #include "core/guards/guard.hpp"
+#include "core/runtime/files.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
+
+#include <windows.h>
 
 #include <safetyhook.hpp>
 #include <swofty/mixin.hpp>
 
 #include <cstdint>
+#include <string>
 
 // UI tree size guard (the flatten at F1_25.exe+0x416d230 on Steam build 26566308).
 //
@@ -17,6 +21,9 @@
 //
 // The flatten's loop over a node's children ends at the first child whose index does not fit: the node keeps the children
 // before it, and the rest and everything under them have no slot, so they are not walked or drawn.
+//
+// The first drop of an opening of HUD customisation also shows a popup, naming the add-ons as the profile's last build did
+// (hud_editor in the launcher's cache/overlay/<profile>/conflicts.json). The popup is a screen of its own.
 //
 // The loop is found by byte scan. SWOFTY_UI_SLOTS_GUARD=0 turns it off.
 
@@ -33,6 +40,31 @@ const runtime::Sig S_CHILDREN{"ui_flatten_children",
 safetyhook::MidHook h_child;
 uintptr_t exit_at = 0;
 slots::Tally tally;
+slots::Notice notice;
+
+std::string hud_editor_text()
+{
+    json::Value doc;
+    std::string index = runtime::read_file(runtime::under_swofty("registry/index.json"), size_t(16) << 20);
+    const std::wstring &state = runtime::state_root();
+    if (state.empty() || index.empty() || !json::parse(index, doc))
+        return {};
+    std::string profile = doc["profile"].str();
+    if (profile.empty())
+        return {};
+    std::string report =
+        runtime::read_file(state + L"cache\\overlay\\" + runtime::wide(profile) + L"\\conflicts.json", size_t(4) << 20);
+    json::Value conflicts;
+    if (report.empty() || !json::parse(report, conflicts))
+        return {};
+    return conflicts["hud_editor"].str();
+}
+
+void tell()
+{
+    if (notice.due(GetTickCount64()))
+        runtime::popup_show(slots::TITLE, slots::body(hud_editor_text()), "swofty_core (HUD)");
+}
 
 void next_child(safetyhook::Context &c)
 {
@@ -41,6 +73,7 @@ void next_child(safetyhook::Context &c)
     size_t dropped = slots::drop(reinterpret_cast<const uintptr_t *>(c.r13), reinterpret_cast<const uintptr_t *>(c.rbp),
                                  reinterpret_cast<uint8_t *>(c.r15), static_cast<uint32_t>(c.r12));
     c.rip = exit_at;
+    tell();
     uint64_t n = 0;
     if (tally.hit(n))
         swofty::log("[ui] tree size guard: a UI tree needs more than 65536 slots, the most the game can index; %zu of its "
@@ -75,5 +108,7 @@ void setup()
 namespace runtime {
 
 void ui_slots_guard_setup() { setup(); }
+
+void ui_slots_menu_opened() { notice.opened(GetTickCount64()); }
 
 }
