@@ -43,8 +43,8 @@ inline constexpr uintptr_t TYRE_ROWS = 0x972f9c, TYRE_ROW_SIZE = 0x34, TYRE_ROW_
 inline constexpr uintptr_t ORDER_CARS = 0x972e98, ORDER = 0x972f50, ORDER_NUM = 0x972f68;
 inline constexpr uintptr_t NEXT = 0x99af1c, PUBLISHED = 0x99af20, CLOCK = 0x99af24, CLOCK_MAX = 0x99af28;
 inline constexpr uintptr_t CAR_LAP_DISTANCE = 0x194, CAR_PLACE = 0x7e0, CAR_LAP = 0x7e4, CAR_RACE_TIME = 0x7e8, CAR_RUN = 0x8a8;
-// How many cars still run (run state 0 or 1), and the playback rate the clock advances at.
-inline constexpr uintptr_t RUNNING = 0x760, RATE = 0xa129f8;
+// How many cars still run (run state 0 or 1).
+inline constexpr uintptr_t RUNNING = 0x760;
 // The track object: its segment table's data and count, the main lap's segments, and the pit lane's ends. A row names
 // its segment by index and the game's readers check it against nothing.
 inline constexpr uintptr_t TRACK = 0x238, TRACK_SEGMENTS = 0x538, TRACK_SEGMENT_COUNT = 0x540, TRACK_LAP_SEGMENTS = 0x620,
@@ -112,6 +112,15 @@ std::optional<Track> read_track(Platform &p, uintptr_t sim);
 
 // Why this sim's recording is not laid out as expected; empty when it is.
 std::string layout_problem(Platform &p, uintptr_t sim);
+// The playback rate the clock advances at. Past a pointer the builds do not all have, so its offset is read from the
+// game's own instruction, the operand the row race.puppet.rate names; 0 when it is not one inside the sim.
+uintptr_t rate_offset(Platform &p, uintptr_t operand);
+// Whether no step of the sim is computed or waits to be committed.
+bool idle(Platform &p, uintptr_t sim);
+// layout_problem, and the rest of what a second or a result is written over: the car blocks, the race order, the lap
+// times and the playback rate. Asked before the first of the host's seconds, orders or results goes into a session. The
+// orders and set-ups of race.control, who drives each car, and the incident rows have their own checks.
+std::string session_problem(Platform &p, uintptr_t sim, uintptr_t rate_at);
 // The last finished second, 0 when there is none.
 unsigned published(Platform &p, uintptr_t sim);
 
@@ -133,6 +142,7 @@ public:
     // new, and says whether there is one no frame has carried.
     bool see(Platform &p, uintptr_t sim);
     unsigned last() const { return kept_.empty() ? 0 : kept_.back().number; }
+    void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
     // What a frame of race.read carries: {"v", "build", "track", "segments", "stage", "clock", "rate", "seconds": [{"second",
     // "data": base64}]}; empty when no second is new.
     std::string frame(Platform &p, uintptr_t sim, std::optional<int64_t> stage, const std::string &build);
@@ -142,7 +152,7 @@ private:
         unsigned number = 0;
         std::string data;
     };
-    uintptr_t sim_ = 0;
+    uintptr_t sim_ = 0, rate_at_ = 0;
     unsigned tried_ = 0, sent_ = 0;
     std::deque<Kept> kept_;
 };
@@ -163,8 +173,16 @@ public:
     void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
+    // A session failed its check: nothing more goes in, and the feed says why. One that shows the host's stands still.
+    void bar(std::string why) { barred_ = std::move(why); }
+    bool barred() const { return !barred_.empty(); }
+    // The session is not one to write into right now; what the host sends waits.
+    void hold(bool held) { held_ = held; }
+    // How many attached sessions the game left or replaced.
+    unsigned drops() const { return drops_; }
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
     void set_grow(uintptr_t fn) { grow_ = fn; }
+    void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
     // The version of this game, which a host's must be.
     void set_build(std::string build) { build_ = std::move(build); }
 
@@ -234,7 +252,11 @@ private:
     std::atomic<End> end_{End::ended};
     std::string build_;
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
-    uintptr_t grow_ = 0, grow_laps_ = 0, attached_ = 0, ticked_ = 0;
+    uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
+    std::string barred_;
+    bool held_ = false;
+    bool quiet() const { return held_ || barred(); }
+    unsigned drops_ = 0;
     Finish finish_ = Finish::none;
     uintptr_t finish_weekend_ = 0;
     int64_t finish_ms_ = 0;

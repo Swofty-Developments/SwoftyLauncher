@@ -247,7 +247,7 @@ static void build_rows()
            "on Epic 1.11.0 career.export's thunk is found in .rsrc, the analysed .udata");
     auto writes = id(on_epic111, "race.puppet.writes");
     expect(has(writes.why, "held off") && !writes.address,
-           "on Epic 1.11.0 race.puppet.writes is off, and its log line says why, until the sim's offsets are proven there");
+           "on Epic 1.11.0 race.puppet.writes is off, and its log line says why, until it has been run there");
 }
 
 static void rows()

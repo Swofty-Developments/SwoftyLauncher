@@ -149,6 +149,7 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"race.puppet.best_laps", "not ported to this Epic build: race.puppet is not available on it"},
     {"race.puppet.best_lap_order", "not ported to this Epic build: race.puppet is not available on it"},
     {"race.puppet.laps_grow", "not ported to this Epic build: race.puppet is not available on it"},
+    {"race.puppet.rate", "not ported to this Epic build: race.puppet is not available on it"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B1_SECTIONS[] = {
@@ -179,10 +180,10 @@ static const SwoftyF1mRowOverride SWOFTY_F1M_B1_OVERRIDES[] = {
     {{"race.time_scale_pop", "func_start", ".udata", "E9 ?? ?? ?? ?? 39 BA 9A E9 C8 59 12 FE", 0, 0, 0, 0, NULL, 0}, 0u},
     {{"career.image_take", "func_start", ".udata", "E9 ?? ?? ?? ?? 0F 88 06 60 22 00 FE B3", 0, 0, 0, 0, NULL, 1}, 0u},
     {{"career.save_refresh", "func_start", ".udata", "E9 ?? ?? ?? ?? E9 25 39 F8 00 0F 8A 30", 0, 0, 0, 0, NULL, 1}, 0u},
+    {{"race.puppet.rate", "mid", ".udata", "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7", 0, 0, 0, 4, "F0 29 A1 00", 0}, 0u},
 };
 static const SwoftyF1mRowMiss SWOFTY_F1M_B1_MISSES[] = {
-    {"string.guard.variant_fstring", "not ported to this Epic build: the Steam exe's string variant constructor only"},
-    {"race.puppet.writes", "held off though its signature matches: the sim's playback rate is not where the core reads it, and the other offsets are not all proven"},
+    {"race.puppet.writes", "held off though its signature matches: live racing has not been run on this build yet"},
 };
 
 static const SwoftyF1mSectionMap SWOFTY_F1M_B2_SECTIONS[] = {
@@ -196,8 +197,8 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 90, 0u, 1732564587u},
-    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 23, SWOFTY_F1M_B1_MISSES, 2, 0u, 1739472822u},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 91, 0u, 1732564587u},
+    {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 24, SWOFTY_F1M_B1_MISSES, 1, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
 
@@ -359,6 +360,7 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"race.puppet.published", "mid", ".udata", "66 0F 6E 89 B8 0E 00 00 48 8B E9 F3 0F 10 81 20 AF 99 00", 0, 0, 0, 0, "66 0F 6E 89", 0},
     {"race.puppet.clock", "mid", ".udata", "F3 0F 10 83 1C AF 99 00 F3 0F 5C 83 24 AF 99 00 0F 2F 05 ?? ?? ?? ?? 73 1F 48 8B 8B 40 01 00 00 33 C0 F0 0F B1 69 10", 0, 0, 0, 0, "F3 0F 10 83", 0},
     {"race.puppet.rewind", "mid", ".udata", "F3 0F 10 83 28 AF 99 00 0F 2F 83 24 AF 99 00", 0, 0, 0, 0, "F3 0F 10 83", 0},
+    {"race.puppet.rate", "mid", ".udata", "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7", 0, 0, 0, 4, "F8 29 A1 00", 0},
     {"race.puppet.tyre_rows", "mid", ".udata", "48 6B C8 34 48 8B 93 40 09 00 00 0F B6 84 11 9C 2F 97 00", 0, 0, 0, 0, "48 6B C8 34", 0},
     {"race.puppet.tyre_rows_num", "mid", ".udata", "0F B6 87 98 2F 97 00 39 87 64 62 97 00 0F 8D", 0, 0, 0, 0, "0F B6 87 98", 0},
     {"race.puppet.order", "mid", ".udata", "8B A9 68 2F 97 00 48 8D 99 50 2F 97 00 48 63 F5 48 8B F9", 0, 0, 0, 0, "8B A9 68 2F", 0},
@@ -387,7 +389,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"race.read", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.sim_car_setup,race.read.car_init,race.read.driver_commands"},
     {"race.control", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop"},
     {"race.puppet", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update"},
-    {"race.puppet.writes", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars"},
+    {"race.puppet.writes", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.rate,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars"},
     {"track.slots", "-", "track.slots.enum_params"},
     {"track.ai_base", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.ai_setup"},
     {"career.guard", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,career.guard.team_data_build,career.guard.team_row_copy"},
@@ -404,8 +406,8 @@ static const SwoftyF1mMethodRow SWOFTY_F1M_METHOD_ROWS[] = {
     {"game", "state", "ue.gengine,game.db.get_day,game.db.owner_thread,game.player.cache,game.player.row,game.weekend.stages,game.weekend.stage_getter,game.sim.session_state,game.save.lock,career.flow.is_advancing"},
     {"career.live", "save_slot", "career.slots.save,ue.fmemory_malloc"},
     {"career.live", "load_slot", "career.slots.load_params,career.slots.start_game,ue.fmemory_malloc,ue.fmemory_free"},
-    {"race.puppet", "apply", "race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars"},
-    {"race.puppet", "finish", "game.weekend.stages,race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars,race.puppet.finish,race.puppet.classification,race.puppet.best_laps,race.puppet.best_lap_order,race.puppet.laps_grow"},
+    {"race.puppet", "apply", "race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.rate,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars"},
+    {"race.puppet", "finish", "game.weekend.stages,race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.rate,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars,race.puppet.finish,race.puppet.classification,race.puppet.best_laps,race.puppet.best_lap_order,race.puppet.laps_grow"},
     {"race.puppet", "incidents", "race.incidents"},
     {"career.flow", "close_blockers", "career.flow.blocker_args"},
     {"race.read", "fields", "race.read.car_actor_array"},
