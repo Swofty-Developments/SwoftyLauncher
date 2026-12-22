@@ -23,6 +23,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     // What the band of the race weekend (module waiting) explains itself: no line about these while it does.
     var BAND_SAYS = ["host_left", "own_weekend", "no_live", "paused", "join", "behind", "day_taken"];
 
+    // once: shown for this long, then not again in this view.
     // rank: the lowest one is on screen. show, hide: how long it must last, and be gone. screen: when it takes the screen.
     var RULES = {
         closed: { rank: 1, show: 400, hide: 3000, screen: 400 },
@@ -41,6 +42,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         room_gone: { rank: 14, show: 1500, hide: 1500 },
         quiet: { rank: 15, show: 3000, hide: 1000 },
         day_taken: { rank: 16, show: 1500, hide: 1500 },
+        others: { rank: 18, show: 2000, hide: 1500, once: 15000 },
         weak: { rank: 17, show: 1500, hide: 3000 }
     };
 
@@ -369,7 +371,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "join": { tone: "live", line: "Getting the room ready" },
         "behind:ended": { tone: "waiting", line: "The host has finished this session. Your game goes on by itself." },
         "behind:ahead": { tone: "waiting", line: "You join the host again at the next session." },
-        "behind": { tone: "warning", line: "The host is ahead. Simulate this session to catch up; their results count." },
+        "behind": function (p) {
+            return { tone: "warning", line: "The host is ahead. Simulate " + (p.stage || "this session") + " to catch up; their results count." };
+        },
+        "others": function (p) {
+            var who = p.name && p.name.length <= 16 ? p.name : "One player";
+            return { tone: "warning", line: who + "'s game can't show live weekends. " + (p.own ? "The others get your results." : "You get the host's results.") };
+        },
         "core": { tone: "warning", line: "No contact with the room. If this stays, restart the game." },
         "room_gone": { tone: "warning", line: "The host's race is over here. Leave to the main menu; the career is safe." },
         "quiet": { tone: "waiting", line: "The race waits for the host. Nothing is lost." },
@@ -436,6 +444,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             notLive: live && live.not_live ? String(live.not_live) : "",
             blocked: String((live && live.blocked) || (me && me.blocked) || ""),
             missing: list(me && me.live && me.live.missing).map(String),
+            other: me ? members.filter(function (m) { return m !== me && !m.spectator && list(m.live && m.live.missing).some(function (c) { return /^race\./.test(String(c)); }); }).map(function (m) { return clean(m.name); })[0] : undefined,
             paused: live && live.paused ? {
                 me: live.paused.member === live.me,
                 id: live.paused.member === undefined ? null : live.paused.member,
@@ -479,12 +488,20 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             case "live_room":
             case "host_racing": return add("no_live", null);
             case "ended":
-            case "ahead":
-            case "behind": return add("behind", code);
+            case "ahead": return add("behind", code);
+            case "behind":
+                p.stage = stageIn(f.notLive);
+                return add("behind", code);
             case "day_taken": return add("day_taken");
             case "host_gone": return add("host_left", f.alone ? "alone" : null);
             default: return add("join", "start_again");
         }
+    }
+
+    // Only a session's own name is taken from the room's sentence.
+    function stageIn(raw) {
+        var m = /(?:still at|through with) (?:the )?(practice [1-3]|(?:sprint )?qualifying(?: [1-3])?|sprint shootout(?: [1-3])?|sprint race|sprint|race)\b/i.exec(raw);
+        return m ? (/^(practice|qualifying)/i.test(m[1]) ? m[1] : "the " + m[1].toLowerCase()) : "";
     }
 
     function capabilityOnly(missing) {
@@ -526,6 +543,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             add("blocked", "version");
         if (f.paused && !f.paused.me)
             add("paused", null, "", { name: f.paused.name, member: f.paused.id, can: CAPABILITY[f.paused.capability] || "play in the room" });
+        if (f.other !== undefined && !f.missing.length && !f.session)
+            add("others", null, "", { name: f.other });
         if (f.live && (side.native === "down" || side.native === "absent"))
             add("core");
         var feed = side.feed;
@@ -597,9 +616,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var s = mem.seen[id];
             var rule = RULES[id];
             if (active[id]) {
-                if (now - s.first >= rule.show)
-                    s.shown = true;
-                else
+                if (now - s.first >= rule.show) {
+                    s.shown = !(rule.once && now - s.first >= rule.show + rule.once);
+                    if (rule.once && s.shown)
+                        at(s.first + rule.show + rule.once - now);
+                } else
                     at(s.first + rule.show - now);
             } else {
                 if (s.off === null)
