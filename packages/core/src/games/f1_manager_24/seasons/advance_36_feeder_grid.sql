@@ -66,7 +66,7 @@ WITH gap AS (
   WHERE NOT EXISTS (SELECT 1 FROM temp._put p WHERE p.TeamID = s.TeamID AND p.pos = s.pos)),
 free AS (
   SELECT g.StaffID, g.StaffID IN (SELECT StaffID FROM temp._junior) AS listed,
-    ((SELECT Day FROM main.Player_State) - b.DOB) / 365.25 AS age, b.IsGeneratedStaff AS made,
+    ((SELECT Day FROM main.Player_State) - b.DOB) / 365.25 AS age, b.IsGeneratedStaff = 1 AND b.DOB_ISO = '1970-01-01' AS made,
     (SELECT min(k.TeamID) FROM s.Staff_Contracts k WHERE k.StaffID = g.StaffID AND k.ContractType = 0 AND k.TeamID BETWEEN 11 AND 31) AS team,
     (SELECT avg(x.Val) FROM main.Staff_PerformanceStats x WHERE x.StaffID = g.StaffID) AS rating
   FROM main.Staff_GameData g

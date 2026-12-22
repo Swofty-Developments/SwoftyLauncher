@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 use super::advance::{
     CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STALE, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look,
-    MARKER_STEP, MARKET, REHIDE, ROW, STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
+    MARKER_STEP, MARKET, REHIDE, ROW, SEASON_STAFF, STAFF_STEP, VISIBLE, align, apply, look, policy,
+    snapshot,
 };
 use crate::games::f1_manager_24::build::addons::OnAddon;
 
@@ -649,6 +650,43 @@ fn a_healthy_saves_flags_stay_as_they_are() {
     let before = d.numbers(FLAGS);
     clean_up(&d);
     assert_eq!(d.numbers(FLAGS), before);
+}
+
+#[test]
+fn a_seasons_flagged_people_are_exempt_from_the_saves_age_trigger() {
+    let d = Season::new("flagged");
+    d.c.execute_batch("CREATE TABLE Custom_SW_SeasonStaff (StaffID INTEGER PRIMARY KEY)")
+        .unwrap();
+    d.lists([201, 102, 103, 104, 105, 106, 107]);
+    d.pack()
+        .execute_batch("UPDATE Staff_BasicData SET IsGeneratedStaff = 1 WHERE StaffID IN (102, 201)")
+        .unwrap();
+    driver(&d.c, 900);
+    d.c.execute_batch("UPDATE Staff_BasicData SET IsGeneratedStaff = 1 WHERE StaffID IN (102, 900)")
+        .unwrap();
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: [("market".to_owned(), Value::String("real".into()))]
+            .into_iter()
+            .collect(),
+    };
+    d.c.execute_batch(&format!("ATTACH DATABASE '{}' AS s", d.s.display()))
+        .unwrap();
+    assert!(policy(&d.c, &due).unwrap().contains(&SEASON_STAFF));
+    d.c.execute_batch("DETACH DATABASE s").unwrap();
+    apply(
+        &d.c,
+        &due,
+        &d.s,
+        &d.v,
+        Some(&[CTX_STEP, STAFF_STEP, SEASON_STAFF, MARKER_STEP]),
+    )
+    .unwrap();
+    assert_eq!(
+        d.numbers("SELECT StaffID FROM Custom_SW_SeasonStaff ORDER BY 1"),
+        [102, 201]
+    );
 }
 
 #[test]

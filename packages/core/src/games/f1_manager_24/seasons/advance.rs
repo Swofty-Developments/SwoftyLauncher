@@ -128,6 +128,7 @@ pub(super) const REHIDE: &str = include_str!("advance_38_juniors_rehide.sql");
 pub(super) const VISIBLE: &str = include_str!("advance_35_juniors_visible.sql");
 pub(super) const FEEDER_GRID: &str = include_str!("advance_36_feeder_grid.sql");
 pub(super) const FEEDER_STANDINGS: &str = include_str!("advance_37_feeder_standings.sql");
+pub(super) const SEASON_STAFF: &str = include_str!("advance_85_season_staff.sql");
 pub(super) const FEEDER_STALE: &str =
     "INSERT OR REPLACE INTO main.Swofty_Career (Key, Value) VALUES ('feeder_stale', '1')";
 const RATINGS: &str = include_str!("advance_40_ratings.sql");
@@ -286,6 +287,9 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
     }
     if is("market", "real") || is("calendar", "real") {
         steps.push(STANDINGS);
+    }
+    if exists(conn, "main", "Custom_SW_SeasonStaff")? {
+        steps.push(SEASON_STAFF);
     }
     steps.push(MARKER_STEP);
     Ok(steps)
