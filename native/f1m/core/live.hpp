@@ -409,6 +409,7 @@ private:
     void poll_state();
     Status start_advance(std::optional<int64_t> target, Done done);
     Status rate_command(const Command &c, int32_t car, std::string_view args, Done done);
+    Status pause_command(const Command &c, int32_t car, std::string_view args, Done done);
     // UpdateCarSetup on the game thread: the car's current setup, the args on top, parc ferme, then the read-back.
     void setup_command(uintptr_t handlers, uintptr_t fn, int32_t car, const SetupArgs &args, const Done &done);
     struct SlotJob {

@@ -134,6 +134,8 @@ enum class CommandArgs {
     call_in,
     // Session-wide, car null: {"value": rate}, the handler's float (SetPlaybackRate(this, rate)).
     session_rate,
+    // Session-wide, car null: {"value": bool}, SimPauseChange(this, on, USER_PAUSE).
+    session_pause,
     // (car, change_tyres, tyre, change_parts, serve_penalty): PitStopRequested; {tyre?, parts?, penalty?}.
     pit_stop,
     // (car, float fuel, int32 laps): FuelLoadChange; {fuel, laps?}.
@@ -223,6 +225,9 @@ inline constexpr double MAX_FUEL_KG = 200;
 // A playback rate: {"value": r} or a bare number, 0 < r <= MAX_PLAYBACK_RATE (the game's own buttons send 1 to 16).
 inline constexpr double MAX_PLAYBACK_RATE = 64;
 std::optional<float> command_rate(std::string_view args, std::string *why);
+// The PauseLayer of the player's own pause button, the one pause the player can always end from the race screen.
+inline constexpr uintptr_t USER_PAUSE = 2;
+std::optional<bool> command_pause(std::string_view args, std::string *why);
 // The car argument of a session-wide command (JSON null).
 inline constexpr int32_t NO_CAR = -1;
 
