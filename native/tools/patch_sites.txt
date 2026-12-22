@@ -299,6 +299,7 @@ core/render/d3d12/srv_clamp.cpp: bool ok = install(hooks.create_srv, target, det
 core/render/d3d12/stock_lens.cpp: install(create_graphics, slot(device, 10), reinterpret_cast<void *>(&graphics_hook), "stock lens graphics PSO") && => outside d3d12
 core/render/d3d12/stock_lens.cpp: install(create_stream, slot(v2, 47), reinterpret_cast<void *>(&stream_hook), "stock lens stream PSO") && => outside d3d12
 core/render/d3d12/stock_lens.cpp: install(draw, slot(list, 13), reinterpret_cast<void *>(&draw_hook), "stock lens indexed draw"); => outside d3d12
+core/render/d3d12/swapchain_hooks.cpp: if (runtime::write_slot(s.slot, reinterpret_cast<void *>(&wait_hook))) => import kernel32.dll!WaitForSingleObject
 core/render/d3d12/swapchain_hooks.cpp: if (!install(*w.h, target, w.detour, w.what)) { => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.present, sc_vt[8], reinterpret_cast<void *>(&present_hook), "IDXGISwapChain::Present"); => outside d3d12
 core/render/d3d12/swapchain_hooks.cpp: install(hooks.present1, sc_vt[22], reinterpret_cast<void *>(&present1_hook), "IDXGISwapChain1::Present1"); => outside d3d12
