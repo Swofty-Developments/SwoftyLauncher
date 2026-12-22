@@ -33,9 +33,6 @@ off [tyres] slot guard off (SWOFTY_TYRE_SLOT_GUARD=%s)
 unresolved [tyres] slot guard off: needs site_Sess_TyreVisSlotLookup, site_Sess_TyreVisTailCall, site_Sess_TyreWearSlotLookup and site_Sess_TyreWearReturn, which this build does not resolve
 armed [tyres] slot guard armed: a fitted tyre set whose option has no slot in the car's class takes a slot of the class instead of faulting
 not_installed [tyres] slot guard did not install (see the [core] lines)
-part_unresolved [tyres] pit tyre slot guard off: needs Car_Tyre_ChangeToNextCompound and Car_Tyre_SetWearFactor, which this build does not resolve
-part_armed [tyres] pit tyre slot guard armed: validates the fitted compound and its model before the pit-box visibility update
-part_not_installed [tyres] pit tyre slot guard did not install (see the [core] lines)
 
 [standings_guard]
 off [career] standings guard off (SWOFTY_STANDINGS_GUARD=%s)
@@ -58,7 +55,7 @@ not_installed [audio] queue fix did not install (see the [core] lines)
 [watchdog_grace]
 off [core] boot watchdog grace off (SWOFTY_BOOT_WATCHDOG_GRACE=%s)
 unresolved [core] boot watchdog grace off: needs site_Ne_WatchdogKillPath and site_Ne_WatchdogKillSkip, which this build does not resolve
-armed [core] boot watchdog grace armed: the game's watchdog kill is held for up to 180 s while a flow is in Entering or recently Updating, and up to 35 s once a session is running
+armed [core] boot watchdog grace armed: the game's watchdog kill is held for up to 180 s while a flow is in Entering or recently Updating
 not_installed [core] boot watchdog grace did not install (see the [core] lines)
 
 [fe_tile_guard]
