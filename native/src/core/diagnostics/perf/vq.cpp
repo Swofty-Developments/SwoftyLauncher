@@ -61,6 +61,7 @@ NtQitFn nt_qit;
 bool on, exe_hooked;
 answer::QueryWorkingSetExFn working_set;
 std::atomic<bool> short_answer_logged{false};
+answer::Counters short_answers;
 std::wstring root, game_dir;
 thread_local uint32_t kind_gen;
 thread_local bool kind_ours;
@@ -143,31 +144,33 @@ void count(uintptr_t ret, uint64_t dt)
     site_spill_ticks.fetch_add(dt, rlx);
 }
 
-bool answered(uintptr_t ret, LPCVOID p, PMEMORY_BASIC_INFORMATION m, SIZE_T n)
+answer::Result answered(uintptr_t ret, LPCVOID p, PMEMORY_BASIC_INFORMATION m, SIZE_T n)
 {
-    if (!working_set || n != sizeof *m || !m)
-        return false;
+    if (!working_set)
+        return answer::Result::Other;
     int i = mod_of(ret);
-    if (i <= 0 || mods[i].exe || ret - mods[i].base + sizeof answer::CALLER > mods[i].size ||
-        !answer::reads_region_only(reinterpret_cast<const uint8_t *>(ret)))
-        return false;
+    if (i <= 0 || mods[i].exe)
+        return answer::Result::Other;
     DWORD err = GetLastError();
-    bool done = answer::from_working_set(working_set, p, m);
-    if (done && !short_answer_logged.exchange(true))
+    answer::Result r =
+        answer::answer_call(reinterpret_cast<const uint8_t *>(mods[i].base), mods[i].size, ret, working_set, p, m, n);
+    if (r == answer::Result::Answered && !short_answer_logged.exchange(true))
         swofty::log("[perf] VirtualQuery: %s+0x%llx only asks whether bytes can be read; answered from the working set "
                     "(SWOFTY_VQ_SHORT_ANSWER=0 turns this off)",
                     mods[i].label.c_str(), static_cast<unsigned long long>(ret - mods[i].base));
     SetLastError(err);
-    return done;
+    return r;
 }
 
 SIZE_T WINAPI vq_hook(LPCVOID p, PMEMORY_BASIC_INFORMATION m, SIZE_T n)
 {
     const void *ret = __builtin_return_address(0);
     uint64_t t0 = tsc();
-    SIZE_T r = answered(uintptr_t(ret), p, m, n) ? sizeof *m : real_vq(p, m, n);
+    answer::Result quick = answered(uintptr_t(ret), p, m, n);
+    SIZE_T r = quick == answer::Result::Answered ? sizeof *m : real_vq(p, m, n);
     uint64_t dt = tsc() - t0;
     DWORD err = GetLastError();
+    short_answers.add(quick, dt);
     count(uintptr_t(ret), dt);
     SetLastError(err);
     return r;
@@ -420,6 +423,15 @@ logic::VqMinute minute(Last &last, double secs)
     out.page_resident = logic::delta(pages.resident, last.page_resident);
     out.page_region = logic::delta(pages.region, last.page_region);
     last.page_resident = pages.resident, last.page_region = pages.region;
+    answer::Totals t = short_answers.totals();
+    out.short_answered = logic::delta(t.answered, last.answers.answered);
+    out.short_not_resident = logic::delta(t.not_resident, last.answers.not_resident);
+    out.short_protection = logic::delta(t.protection, last.answers.protection);
+    out.short_too_short = logic::delta(t.too_short, last.answers.too_short);
+    out.short_failed = logic::delta(t.failed, last.answers.failed);
+    out.short_ms = ms_of(logic::delta(t.answered_ticks, last.answers.answered_ticks));
+    out.fallback_ms = ms_of(logic::delta(t.fallback_ticks, last.answers.fallback_ticks));
+    last.answers = t;
     return out;
 }
 

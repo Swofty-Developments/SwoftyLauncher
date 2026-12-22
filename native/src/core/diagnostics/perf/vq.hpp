@@ -9,6 +9,7 @@
 #include <string>
 #include <unordered_map>
 
+#include "core/diagnostics/perf/vq_answer.hpp"
 #include "core/diagnostics/perf_logic.hpp"
 
 // VirtualQuery accounting (vq.cpp): the calls swofty modules, the game exe and the threads they start make to
@@ -26,6 +27,7 @@ struct Last {
     uint64_t site[SITES][2] = {};
     uint64_t spill[2] = {};
     uint64_t page_resident = 0, page_region = 0;
+    answer::Totals answers;
 };
 
 struct Seen {

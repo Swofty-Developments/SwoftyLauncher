@@ -38,7 +38,9 @@ struct Region {
     }
 };
 
-static bool ask(const uint8_t *p, MEMORY_BASIC_INFORMATION &m) { return va::from_working_set(query, p, &m); }
+static va::Result why(const uint8_t *p, MEMORY_BASIC_INFORMATION &m) { return va::from_working_set(query, p, &m); }
+
+static bool ask(const uint8_t *p, MEMORY_BASIC_INFORMATION &m) { return why(p, m) == va::Result::Answered; }
 
 static bool within_truth(const uint8_t *p, const MEMORY_BASIC_INFORMATION &m)
 {
@@ -49,14 +51,70 @@ static bool within_truth(const uint8_t *p, const MEMORY_BASIC_INFORMATION &m)
            m.RegionSize <= real.RegionSize;
 }
 
-static void caller_is_recognised()
+struct Image {
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(va::BUILD_SIZE);
+
+    Image()
+    {
+        uint32_t pe = 0x80, timestamp = va::BUILD_TIMESTAMP;
+        std::memcpy(bytes.data() + 0x3c, &pe, sizeof pe);
+        std::memcpy(bytes.data() + pe + 8, &timestamp, sizeof timestamp);
+        std::memcpy(bytes.data() + va::CALL_AT, va::CALLER, sizeof va::CALLER);
+        std::memcpy(bytes.data() + va::LONG_READ_AT, va::LONG_READER, sizeof va::LONG_READER);
+    }
+    uintptr_t ret() const { return reinterpret_cast<uintptr_t>(bytes.data()) + va::CALL_AT; }
+    va::Result call(const void *p, size_t n = sizeof(MEMORY_BASIC_INFORMATION), uintptr_t from = 0) const
+    {
+        MEMORY_BASIC_INFORMATION m{};
+        return va::answer_call(bytes.data(), bytes.size(), from ? from : ret(), query, p, &m, n);
+    }
+};
+
+static void only_the_known_build_is_answered()
 {
-    std::vector<uint8_t> code(va::CALLER, va::CALLER + sizeof va::CALLER);
-    expect(va::reads_region_only(code.data()), "the addon's helper is recognised by its code");
-    code[va::CALLER_ANY_AT + 1] ^= 0x5a;
-    expect(va::reads_region_only(code.data()), "where the helper keeps its counter may differ");
-    code[va::CALLER_ANY_AT + va::CALLER_ANY] ^= 1;
-    expect(!va::reads_region_only(code.data()), "other code after the call is not answered");
+    Region r(32);
+    Image known;
+    expect(known.call(r.at) == va::Result::Answered, "the known build's helper is answered");
+    expect(known.call(r.at, 8) == va::Result::Other, "another buffer size is not answered");
+    expect(known.call(r.at, sizeof(MEMORY_BASIC_INFORMATION), known.ret() + 1) == va::Result::Other,
+           "another call site is not answered");
+    Image later;
+    later.bytes[0x88] ^= 1;
+    expect(later.call(r.at) == va::Result::Other, "another link timestamp is not answered");
+    Image longer;
+    longer.bytes[va::LONG_READ_AT + 0x12] ^= 1;
+    expect(longer.call(r.at) == va::Result::Other, "another bound on the longest read is not answered");
+    Image helper;
+    helper.bytes[va::CALL_AT + 3] ^= 1;
+    expect(helper.call(r.at) == va::Result::Other, "another helper is not answered");
+    Image grown;
+    grown.bytes.resize(va::BUILD_SIZE + va::PAGE);
+    expect(grown.call(r.at) == va::Result::Other, "another image size is not answered");
+}
+
+static void pages_not_resident()
+{
+    MEMORY_BASIC_INFORMATION m{};
+    auto *at = static_cast<uint8_t *>(VirtualAlloc(nullptr, 32 * va::PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    expect(why(at, m) == va::Result::NotResident, "committed pages never touched are not answered");
+    at[0] = 1;
+    expect(why(at, m) == va::Result::NotResident, "one resident page does not cover the longest read");
+    at[va::PAGE] = 1;
+    expect(ask(at, m) && m.RegionSize >= 2 * va::PAGE, "the two pages that cover it are enough");
+    VirtualFree(at, 0, MEM_RELEASE);
+}
+
+static void the_counters_split_by_reason()
+{
+    va::Counters c;
+    c.add(va::Result::Other, 100);
+    c.add(va::Result::Answered, 5);
+    c.add(va::Result::NotResident, 7);
+    c.add(va::Result::TooShort, 11);
+    va::Totals t = c.totals();
+    expect(t.answered == 1 && t.not_resident == 1 && t.too_short == 1 && !t.protection && !t.failed && t.answered_ticks == 5 &&
+               t.fallback_ticks == 18,
+           "answers and fallbacks are counted by reason, other callers not at all");
 }
 
 static void plain_region()
@@ -103,15 +161,40 @@ static void protection_changed()
 
 static void region_edges()
 {
+    static_assert(va::pages_needed(0) == 2 && va::pages_needed(3705) == 2 && va::pages_needed(3706) == 3);
     Region r(32);
     MEMORY_BASIC_INFORMATION m{};
-    r.protect(20, 1, PAGE_READWRITE | PAGE_GUARD);
-    expect(ask(r.at + 17 * va::PAGE, m) && m.RegionSize == 3 * va::PAGE, "the answer stops before a guard page");
-    expect(!ask(r.at + 18 * va::PAGE, m) && !ask(r.at + 19 * va::PAGE + 0xfff, m),
-           "fewer than three alike pages are left to VirtualQuery");
-    r.protect(20, 12, PAGE_NOACCESS);
-    expect(ask(r.at + 10 * va::PAGE, m) && m.RegionSize == 10 * va::PAGE && within_truth(r.at + 10 * va::PAGE, m),
+    r.protect(20, 12, PAGE_READONLY);
+    expect(ask(r.at + 18 * va::PAGE, m) && m.RegionSize == 2 * va::PAGE && within_truth(r.at + 18 * va::PAGE, m),
            "the answer stops at the region's edge");
+    expect(why(r.at + 18 * va::PAGE + 0xfff, m) == va::Result::TooShort,
+           "an address whose longest read needs a third page is left to VirtualQuery");
+    expect(why(r.at + 19 * va::PAGE, m) == va::Result::TooShort, "so is the last page before the edge");
+    r.protect(20, 1, PAGE_READWRITE | PAGE_GUARD);
+    expect(!ask(r.at + 19 * va::PAGE, m), "the page before a guard page is left to VirtualQuery");
+}
+
+static void neighbouring_allocations()
+{
+    auto *space = static_cast<uint8_t *>(VirtualAlloc(nullptr, 32 * va::PAGE, MEM_RESERVE, PAGE_NOACCESS));
+    VirtualFree(space, 0, MEM_RELEASE);
+    auto *low = static_cast<uint8_t *>(VirtualAlloc(space, 16 * va::PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    auto *high =
+        static_cast<uint8_t *>(VirtualAlloc(space + 16 * va::PAGE, 16 * va::PAGE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+    if (low && high) {
+        std::memset(low, 1, 16 * va::PAGE);
+        std::memset(high, 1, 16 * va::PAGE);
+        MEMORY_BASIC_INFORMATION m{}, real{};
+        bool readable = ask(low + 14 * va::PAGE, m);
+        for (size_t at = 0; readable && at < m.RegionSize; at += va::PAGE)
+            readable = VirtualQuery(low + 14 * va::PAGE + at, &real, sizeof real) == sizeof real && real.State == MEM_COMMIT &&
+                       real.Protect == m.Protect;
+        expect(readable, "an answer that runs into the next allocation names only readable pages");
+    }
+    if (low)
+        VirtualFree(low, 0, MEM_RELEASE);
+    if (high)
+        VirtualFree(high, 0, MEM_RELEASE);
 }
 
 static void several_threads()
@@ -150,7 +233,10 @@ int main()
 {
     query = reinterpret_cast<va::QueryWorkingSetExFn>(
         reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32QueryWorkingSetEx")));
-    caller_is_recognised();
+    only_the_known_build_is_answered();
+    pages_not_resident();
+    the_counters_split_by_reason();
+    neighbouring_allocations();
     plain_region();
     freed_between_two_calls();
     protection_changed();
