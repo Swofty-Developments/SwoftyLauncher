@@ -15,6 +15,9 @@ mod engineers_tests;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
+mod history;
+#[cfg(test)]
+mod history_tests;
 pub(super) mod juniors;
 #[cfg(test)]
 mod juniors_tests;
