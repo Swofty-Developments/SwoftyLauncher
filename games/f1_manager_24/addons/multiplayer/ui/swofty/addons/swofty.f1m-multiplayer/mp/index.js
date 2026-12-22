@@ -17,6 +17,15 @@ define([], function () {
         { id: "live", on: false },
         { id: "finish", on: false },
     ];
+    // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
+    var PLACES = {
+        "strip.hub": ["hub", "days", "link"],
+        "strip.race": ["live", "waiting", "link"],
+        gate: ["waiting"],
+        toasts: ["inbox"],
+        recap: ["finish"],
+        offers: ["deals"]
+    };
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
     function define_(target, name, value) {
@@ -254,12 +263,13 @@ define([], function () {
             timers.push(timer);
         };
         var list = (deps.modules || MODULES).map(function (m) {
-            return { id: m.id, css: m.css !== false, on: m.on !== false, covers: m.covers || [], when: m.when || ROOM,
+            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM,
                 state: "out", scope: null, undo: null, module: null, turn: 0 };
         });
         var inRoom = false;
         var stopped = false;
         var shared = deps.shared || SHARED;
+        var places = deps.places || PLACES;
         var sharedState = "out";
         var sharedUndo = [];
         var kits = [];
@@ -409,7 +419,10 @@ define([], function () {
         return {
             sync: sync,
             covers: function (place) {
-                return list.some(function (m) { return m.state === "in" && m.covers.indexOf(place) >= 0; });
+                var needs = places[place] || [];
+                return needs.length > 0 && needs.every(function (id) {
+                    return list.some(function (m) { return m.id === id && m.state === "in"; });
+                });
             },
             states: function () {
                 var out = {};
@@ -425,5 +438,5 @@ define([], function () {
         };
     }
 
-    return { create: create, scope: scope, offList: offList, culprit: culprit, MODULES: MODULES, SHARED: SHARED };
+    return { create: create, scope: scope, offList: offList, culprit: culprit, PLACES: PLACES, MODULES: MODULES, SHARED: SHARED };
 });

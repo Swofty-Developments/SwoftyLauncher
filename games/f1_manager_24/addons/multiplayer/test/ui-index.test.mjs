@@ -50,7 +50,8 @@ function rig(mods, table) {
     let off = "";
     const frame = Frame.create({
         std, store: { s: 1 }, act: { a: 1 }, shared: [],
-        modules: table || Object.keys(mods).map((id) => ({ id, covers: ["place-" + id] })),
+        modules: table || Object.keys(mods).map((id) => ({ id })),
+        places: Object.fromEntries(Object.keys(mods).map((id) => ["place-" + id, [id]])),
         load: (id, ok, bad) => { const m = mods[id.slice(5)]; if (m instanceof Error) bad(m); else ok(m); },
         log: (l) => logs.push(l), defer: (fn) => later.push(fn), off: () => off,
     });
@@ -177,6 +178,14 @@ test("the switches: off in the table, off in the option, and back on", () => {
     assert.deepEqual(kinds(r.std), []);
 });
 
+test("an old part goes only when every screen that replaces it is in", () => {
+    const m = { mount: () => () => {} };
+    const std = fakeStd();
+    const frame = Frame.create({ std, shared: [], modules: [{ id: "a", css: false }, { id: "b", css: false, on: false }], places: { one: ["a"], both: ["a", "b"], none: [] }, load: (_id, ok) => ok(m) });
+    frame.sync(true);
+    assert.deepEqual(["one", "both", "none", "other"].map((p) => frame.covers(p)), [true, false, false, false]);
+});
+
 test("a module that loads after the room is gone is not mounted", () => {
     let ok = null;
     let mounted = 0;
@@ -223,7 +232,8 @@ function wholeAddon(module, covers) {
         return out;
     };
     const frame = read("mp/index")();
-    frame.MODULES.splice(0, frame.MODULES.length, { id: "test", css: false, covers });
+    frame.MODULES.splice(0, frame.MODULES.length, { id: "test", css: false });
+    Object.keys(frame.PLACES).forEach((p) => { frame.PLACES[p] = covers.includes(p) ? ["test"] : []; });
     frame.SHARED.splice(0);
     const files = { "./mp/store": read("mp/store")(), "./mp/test": module };
     const main = read("main")(read("deals")(), read("racecontrol")(), (ids, ok) => ok(files[ids[0]]), frame);
@@ -279,6 +289,8 @@ test("every module of the table has its files, and every file in mp/ is known", 
         assert.ok(files.includes(m.id + ".js"), m.id);
         if (m.css !== false) assert.ok(files.includes(m.id + ".css"), m.id + ".css");
     }
+    for (const ids of Object.values(Frame.PLACES))
+        for (const id of ids) assert.ok(Frame.MODULES.some((m) => m.id === id), id);
     for (const f of files.filter((n) => n.endsWith(".js")))
         assert.ok(shared.includes(f.slice(0, -3)) || Frame.MODULES.some((m) => m.id === f.slice(0, -3)), f);
     const rust = fs.readFileSync(path.join(here, "../../../../../packages/core/src/games/f1_manager_24/multiplayer/host.rs"), "utf8");
