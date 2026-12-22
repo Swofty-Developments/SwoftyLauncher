@@ -354,7 +354,8 @@ void Live::on_engine_tick(float delta)
     if (looks_ && delta > looks::HITCH_SECONDS)
         looks_->hitch(now_ms());
     game_queue().drain();
-    keep_autosave();
+    if (p_)
+        autosave_.tick(*p_, loading());
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     if (state_on_)
@@ -1953,10 +1954,8 @@ void Live::finish_slot(const Status &s)
         return;
     career_busy_ = false;
     // A load that never took place leaves the player's own career in.
-    uintptr_t save = 0;
-    if (job->load && !job->own && !s.ok() && autosave_handler_ && p_->get(autosave_handler_ + career::HANDLER_SAVE, &save) &&
-        save == autosave_before_)
-        release_autosave();
+    if (job->load && !job->own && !s.ok())
+        autosave_.load_failed(*p_);
     if (job->load && job->name == RELOAD_SLOT) {
         // A load that ran out of time can still write the autosave, so the copy stays for the next import or start.
         std::string line = put_autosave_back(s.ok());
@@ -1965,7 +1964,7 @@ void Live::finish_slot(const Status &s)
         if (s.ok())
             remove_slot(saved_dir_ / "SaveGames", job->slot);
         if (s.ok() && job->own)
-            own_autosave(job->handler);
+            autosave_.owned(*p_, job->handler);
     }
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
@@ -2022,9 +2021,9 @@ Status Live::career_import(std::string bytes, int mode, Done done, ImportAs as)
         if (st.ok())
             st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career);
         if (st.ok() && as.owned())
-            own_autosave(handler);
+            autosave_.owned(*p_, handler);
         else if (st.ok())
-            hold_autosave(handler);
+            autosave_.received(*p_, handler, false);
         career_busy_ = false;
         done(st, {});
     });
@@ -2118,62 +2117,17 @@ Status Live::import_file(std::string bytes, Done done, ImportAs as)
         }
         // An earlier hold lasts until the player's own career is in: what runs until then may be a received one.
         if (!as.owned())
-            hold_autosave(g.save_handler);
+            autosave_.received(*p_, g.save_handler, true);
     });
     if (!s.ok())
         career_busy_ = false;
     return s;
 }
 
-void Live::hold_autosave(uintptr_t handler)
+bool Live::loading()
 {
-    uintptr_t save = 0;
-    p_->get(handler + career::HANDLER_SAVE, &save);
-    // A failed load hands autosaves back only to a career that had them.
-    bool held = autosave_handler_ == handler && autosave_save_ && save == autosave_save_;
-    autosave_handler_ = handler;
-    autosave_save_ = 0;
-    autosave_before_ = held ? 0 : save;
-    keep_autosave();
-}
-
-// The game sets its flag for a career it loads, but not for a new one.
-void Live::release_autosave()
-{
-    if (autosave_handler_ && autosave_was_on_)
-        p_->put<uint8_t>(autosave_handler_ + career::HANDLER_AUTOSAVE, 1);
-    autosave_handler_ = autosave_save_ = autosave_before_ = 0;
-    autosave_was_on_ = false;
-}
-
-void Live::own_autosave(uintptr_t handler)
-{
-    release_autosave();
-    p_->put<uint8_t>(handler + career::HANDLER_AUTOSAVE, 1);
-}
-
-void Live::keep_autosave()
-{
-    if (!autosave_handler_)
-        return;
-    bool loading;
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        loading = slot_job_ && slot_job_->load;
-    }
-    uintptr_t save = 0;
-    uint8_t on = 0;
-    bool reads =
-        p_->get(autosave_handler_ + career::HANDLER_SAVE, &save) && p_->get(autosave_handler_ + career::HANDLER_AUTOSAVE, &on);
-    if (reads && (loading || !autosave_save_ || save == autosave_save_)) {
-        autosave_save_ = loading ? 0 : save;
-        if (on) {
-            autosave_was_on_ = true;
-            p_->put<uint8_t>(autosave_handler_ + career::HANDLER_AUTOSAVE, 0);
-        }
-        return;
-    }
-    release_autosave();
+    std::lock_guard<std::mutex> lock(m_);
+    return slot_job_ && slot_job_->load;
 }
 
 Live &live()
@@ -2299,35 +2253,16 @@ void Live::follow_host_rate()
              (called ? "" : " could not be set: the call faulted"));
 }
 
+// What this game makes of the session it shows must not reach a save.
 void Live::hold_guest_save()
 {
-    if (!p_ || (!guest_handler_ && !puppet_.attached()))
+    if (!p_ || !puppet_.attached())
         return;
-    if (!guest_handler_) {
-        uintptr_t handler = read_state(*p_, state_rows_, false).save_handler, save = 0;
-        if (!handler || !p_->get(handler + career::HANDLER_SAVE, &save) || !save) {
-            if (!std::exchange(guest_save_logged_, true) && log_)
-                log_("race.puppet: the game's autosave could not be held off: the save handler does not read");
-            return;
-        }
-        guest_handler_ = handler;
-        guest_save_ = save;
-        guest_autosave_ = guest_save_logged_ = false;
-    }
-    uintptr_t save = 0;
-    uint8_t on = 0;
-    bool reads = p_->get(guest_handler_ + career::HANDLER_SAVE, &save) && p_->get(guest_handler_ + career::HANDLER_AUTOSAVE, &on);
-    if (reads && save == guest_save_) {
-        // Something else (a career received from the host) may hold it off too, and hand it back while this does.
-        if (on && p_->put<uint8_t>(guest_handler_ + career::HANDLER_AUTOSAVE, 0))
-            guest_autosave_ = true;
-        return;
-    }
-    // Another career is loaded: nothing of the shown session is in it. One received from the host keeps its own hold,
-    // which hands autosaves back later.
-    if (reads && guest_autosave_ && autosave_handler_ != guest_handler_)
-        p_->put<uint8_t>(guest_handler_ + career::HANDLER_AUTOSAVE, 1);
-    guest_handler_ = guest_save_ = 0;
+    bool held = autosave_.live(*p_, read_state(*p_, state_rows_, false).save_handler);
+    if (!held && !std::exchange(guest_save_logged_, true) && log_)
+        log_("race.puppet: the game's autosave could not be held off: the save handler does not read");
+    if (held)
+        guest_save_logged_ = false;
 }
 
 Status Live::incident_rows_json(std::string *json)

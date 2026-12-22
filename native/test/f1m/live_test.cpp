@@ -265,10 +265,10 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 21,
-           "twenty-one capabilities, with career.import_file, race.puppet.writes, career.humans, career.looks, career.guard, track.slots, "
-           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 21, "twenty-one capabilities, with career.import_file, race.puppet.writes, career.humans, "
+                                           "career.looks, career.guard, track.slots, "
+                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+                                           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -1378,6 +1378,75 @@ static void autosave_copy()
                "after a load that ran out of time the autosave is back and the copy stays");
         d.put(room, 2);
         expect(d.back() && d.has(own) && d.clean(), "for the load that finishes late");
+    }
+}
+
+// What the game's flag is over the ticks, with a new career's save object and the flag set by the game, as its load does.
+static void autosave_hold()
+{
+    using namespace f1m;
+    struct Game {
+        Fake p;
+        std::vector<uint8_t> handler = std::vector<uint8_t>(0x250, 0);
+        AutosaveHold hold;
+        Game()
+        {
+            p.allow(handler.data(), handler.size());
+            loads(1);
+        }
+        uintptr_t h() { return reinterpret_cast<uintptr_t>(handler.data()); }
+        void loads(uintptr_t save)
+        {
+            std::memcpy(handler.data() + career::HANDLER_SAVE, &save, sizeof save);
+            handler[career::HANDLER_AUTOSAVE] = 1;
+        }
+        bool on() const { return handler[career::HANDLER_AUTOSAVE] != 0; }
+        bool tick(bool loading = false)
+        {
+            hold.tick(p, loading);
+            return on();
+        }
+    };
+    {
+        Game g;
+        expect(g.hold.live(g.p, g.h()) && !g.on() && !g.tick(), "a session that shows the host's holds autosaves");
+        g.hold.received(g.p, g.h(), true);
+        bool seen = g.on() || g.tick(true);
+        g.loads(2);
+        seen = g.tick(true) || seen;
+        for (int i = 0; i < 3; i++)
+            seen = g.tick() || seen;
+        expect(!seen, "the host's career loaded over it: not one tick has them on when the session's reason ends");
+        g.loads(3);
+        expect(g.tick() && g.tick(), "the player's own next career has them");
+    }
+    {
+        Game g;
+        g.hold.received(g.p, g.h(), false);
+        expect(!g.hold.live(g.p, 0) && !g.tick(), "no save handler to read leaves the received career's hold");
+        expect(!g.on() && g.hold.live(g.p, g.h()) && !g.tick(), "a received career's session shows the host's");
+        g.hold.owned(g.p, g.h());
+        expect(!g.on() && !g.tick(), "the end of one reason leaves the other's hold");
+        g.loads(2);
+        expect(g.tick(), "and the last one gives autosaves back");
+    }
+    {
+        Game g;
+        g.hold.received(g.p, g.h(), true);
+        g.hold.load_failed(g.p);
+        expect(g.on(), "a first load that fails gives them back to the player's own career");
+        g.hold.received(g.p, g.h(), false);
+        g.hold.received(g.p, g.h(), true);
+        g.hold.load_failed(g.p);
+        expect(!g.on() && !g.tick(), "but not to a career that was received before it");
+        g.hold.owned(g.p, g.h());
+        expect(g.on() && g.tick(), "a career the player owns has them");
+        g.handler[career::HANDLER_AUTOSAVE] = 0;
+        expect(!g.tick(), "with no hold the flag is the game's own");
+        g.hold.received(g.p, g.h(), false);
+        g.loads(2);
+        g.handler[career::HANDLER_AUTOSAVE] = 0;
+        expect(!g.tick(), "a career the game keeps from autosaving is left so");
     }
 }
 
@@ -3827,6 +3896,7 @@ int main()
     career();
     career_file();
     autosave_copy();
+    autosave_hold();
     reflection();
     game_state();
     radio();

@@ -476,6 +476,96 @@ std::optional<SaveId> read_save_id(const std::string &file)
     return std::nullopt;
 }
 
+bool AutosaveHold::read(Platform &p, uintptr_t *save, uint8_t *on) const
+{
+    return p.get(handler_ + career::HANDLER_SAVE, save) && p.get(handler_ + career::HANDLER_AUTOSAVE, on);
+}
+
+void AutosaveHold::settle(Platform &p, uint8_t on)
+{
+    if (received_.on || live_.on) {
+        if (on && p.put<uint8_t>(handler_ + career::HANDLER_AUTOSAVE, 0))
+            was_on_ = true;
+        return;
+    }
+    if (was_on_ && !on)
+        p.put<uint8_t>(handler_ + career::HANDLER_AUTOSAVE, 1);
+    was_on_ = false;
+}
+
+void AutosaveHold::tick(Platform &p, bool loading)
+{
+    if (!received_.on && !live_.on)
+        return;
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    if (!read(p, &save, &on)) {
+        received_ = live_ = {};
+        was_on_ = false;
+        return;
+    }
+    if (loading)
+        received_.save = 0;
+    else if (!received_.save)
+        received_.save = save;
+    else if (received_.save != save)
+        received_ = {};
+    if (live_.save != save)
+        live_ = {};
+    settle(p, on);
+}
+
+void AutosaveHold::received(Platform &p, uintptr_t handler, bool loading)
+{
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    handler_ = handler;
+    read(p, &save, &on);
+    before_ = received_.on && received_.save == save ? 0 : save;
+    received_ = {true, 0};
+    tick(p, loading);
+}
+
+bool AutosaveHold::live(Platform &p, uintptr_t handler)
+{
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    if (!handler || !p.get(handler + career::HANDLER_SAVE, &save) || !save || !p.get(handler + career::HANDLER_AUTOSAVE, &on))
+        return live_.on;
+    // One that lasts ends in tick(), when its career goes.
+    if (!live_.on) {
+        handler_ = handler;
+        live_ = {true, save};
+    }
+    if (handler == handler_)
+        settle(p, on);
+    return true;
+}
+
+void AutosaveHold::load_failed(Platform &p)
+{
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    if (!received_.on || !read(p, &save, &on) || save != before_)
+        return;
+    received_ = {};
+    settle(p, on);
+}
+
+void AutosaveHold::owned(Platform &p, uintptr_t handler)
+{
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    handler_ = handler;
+    if (!read(p, &save, &on))
+        return;
+    received_ = {};
+    if (live_.save != save)
+        live_ = {};
+    was_on_ = true;
+    settle(p, on);
+}
+
 bool valid_career_id(std::string_view id)
 {
     return id.size() == 32 && id.find_first_not_of("0123456789ABCDEFabcdef") == std::string_view::npos;

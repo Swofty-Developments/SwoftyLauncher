@@ -237,10 +237,7 @@ private:
     recording::Puppet puppet_;
     recording::Recorder recorder_;
     std::atomic<uint64_t> puppet_conn_{0};
-    // The save handler whose autosave is off, and the career it had, since a session of the host's was shown: what this
-    // game makes of it must not reach a save. On again once another career is loaded.
-    uintptr_t guest_handler_ = 0, guest_save_ = 0;
-    bool guest_autosave_ = false, guest_save_logged_ = false;
+    bool guest_save_logged_ = false;
     void hold_guest_save();
     void follow_host_rate();
     // When the last new second of the host's came, and the last feed that was reported.
@@ -355,17 +352,11 @@ private:
     // Whether no worker thread is computing the race's next second, which reads and writes what a save step reads.
     bool sim_idle();
     std::filesystem::path saved_dir_;
-    // The career an import brought in never writes the player's own "autosave": the game's flag for it is kept off while
-    // that career's save object (0 until its load is over) is the handler's.
-    uintptr_t autosave_handler_ = 0, autosave_save_ = 0, autosave_before_ = 0;
-    bool autosave_was_on_ = false;
+    AutosaveHold autosave_;
+    // Whether a career load of this core's runs.
+    bool loading();
     AutosaveCopy autosave_copy() const;
     std::string put_autosave_back(bool over);
-    void hold_autosave(uintptr_t handler);
-    void keep_autosave();
-    void release_autosave();
-    // Ends any hold and turns the game's autosave on, for a career the player owns.
-    void own_autosave(uintptr_t handler);
     void poll_slot();
     void finish_slot(const Status &s);
 };

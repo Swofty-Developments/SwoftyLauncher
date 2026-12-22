@@ -126,6 +126,35 @@ struct SaveId {
 // Nothing when `file` is not a whole career save: another file, or one the game had not finished writing.
 std::optional<SaveId> read_save_id(const std::string &file);
 
+// The only writer of the game's "autosave" flag (HANDLER_AUTOSAVE). Two reasons keep it off, alone or together: the
+// career in the game was received, or its running session shows the host's. Each lasts while its career's save object is
+// the handler's, and the flag goes back on only when none is left. Game thread only.
+class AutosaveHold {
+public:
+    // The career that `loading` brings in, or that went in just now, is a received one.
+    void received(Platform &p, uintptr_t handler, bool loading);
+    // The session of the career that runs now shows the host's. False when the handler does not read.
+    bool live(Platform &p, uintptr_t handler);
+    // A received career's load failed: the career from before is the player's again, unless it was received too.
+    void load_failed(Platform &p);
+    // The player owns the career that runs now, so autosaves are on, unless its session shows the host's.
+    void owned(Platform &p, uintptr_t handler);
+    // Each engine tick. The game sets the flag itself for a career it loads.
+    void tick(Platform &p, bool loading);
+
+private:
+    struct Reason {
+        bool on = false;
+        // The career's save object; 0 until its load is over.
+        uintptr_t save = 0;
+    };
+    bool read(Platform &p, uintptr_t *save, uint8_t *on) const;
+    void settle(Platform &p, uint8_t on);
+    Reason received_, live_;
+    uintptr_t handler_ = 0, before_ = 0;
+    bool was_on_ = false;
+};
+
 // The player's own autosave around a load of a received career. The game's load turns autosaves on (0x2165e10) and
 // writes the loaded career to "autosave" (0x12886010 calls 0x2161e90) before it opens the level, all inside one engine
 // tick, so its flag cannot stop that write. The level opens once the write is done. All it knows is on disk, in `dir`:
