@@ -786,6 +786,8 @@ pub struct AddonCareer {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Careers {
     pub warnings: Vec<CareerWarning>,
+    /// The saves folder couldn't be read, so no warnings says nothing about the saves.
+    pub unread: bool,
     /// The career types each installed addon adds, by addon id.
     pub of_addon: std::collections::BTreeMap<String, Vec<AddonCareer>>,
 }

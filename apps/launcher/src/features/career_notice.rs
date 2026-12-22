@@ -118,7 +118,7 @@ impl Shell {
 
     /// Forgets the dismissed seasons the active profile's saves no longer miss, so they can warn again.
     pub(crate) fn settle_career_notice(&mut self) {
-        let Some(side) = self.games.side() else {
+        let Some(side) = self.games.side().filter(|s| !s.careers.unread) else {
             return;
         };
         let key = dismissal_key(side.game(), &self.lib().profile.name);
