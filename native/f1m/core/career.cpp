@@ -120,6 +120,28 @@ Status open_career(Platform &p, uintptr_t handler, uintptr_t *dbm)
     return p.try_lock(handler + career::HANDLER_LOCK) ? Status::good() : locked_out();
 }
 
+// The FString at `from` as another one in the game's memory.
+bool copy_string(Platform &p, const CareerSites &s, uintptr_t from, ByteArray *out)
+{
+    ByteArray str{};
+    if (!p.read(from, &str, sizeof str) || str.num < 0 || str.num > 4096 || (str.num && !str.data))
+        return false;
+    *out = {};
+    if (!str.num)
+        return true;
+    std::u16string text(static_cast<size_t>(str.num), 0);
+    size_t size = text.size() * sizeof(char16_t);
+    uintptr_t data = 0;
+    if (!p.read(reinterpret_cast<uintptr_t>(str.data), text.data(), size) || !p.call(s.malloc, size, 8, 0, &data) || !data)
+        return false;
+    *out = {reinterpret_cast<uint8_t *>(data), str.num, str.num};
+    if (p.write(data, text.data(), size))
+        return true;
+    uintptr_t ret = 0;
+    p.call(s.free, data, 0, 0, &ret);
+    return false;
+}
+
 Status run_save_step(Platform &p, uintptr_t handler)
 {
     uintptr_t step = 0, vtable = 0, run = 0, ret = 0;
@@ -244,7 +266,13 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
     if (st.ok() && !game_image(p, s, bytes, size, &image))
         st = Status::failed("the game's FMemory::Malloc did not give the image memory");
     if (st.ok()) {
-        auto refresh = [&] { return p.call(s.save_refresh, save, dbm, name + career::NAME_STRING, &ret); };
+        // The game's function frees the string it is given, so each call gets a copy, as SaveSlot's does.
+        auto refresh = [&] {
+            ByteArray id{};
+            if (!copy_string(p, s, name + career::NAME_STRING, &id))
+                return false;
+            return p.call(s.save_refresh, save, dbm, reinterpret_cast<uintptr_t>(&id), &ret);
+        };
         ByteArray out{};
         st = load_image(p, s, dbm, image);
         if (st.ok() && !refresh())

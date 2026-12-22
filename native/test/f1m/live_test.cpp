@@ -1074,6 +1074,7 @@ struct CareerGame {
     std::array<uintptr_t, 11> vtable{};
     uintptr_t step = 0;
     std::string db, seen, weekend = "mine", bad;
+    std::u16string career_id = std::u16string(u"0123ABCD") + u'\0';
     std::vector<int32_t> backups;
     int saves = 0;
     f1m::CareerSites sites{EXPORT, RELEASE, LOAD, FAILED, REBUILD, MALLOC, FREE, TAKE, REFRESH, TO_MEMORY};
@@ -1102,6 +1103,9 @@ struct CareerGame {
         put(handler, career::HANDLER_DBM, addr(dbm));
         put(handler, career::HANDLER_SAVE, addr(save));
         put(handler, career::HANDLER_NAME, addr(name));
+        put(name, career::NAME_STRING, addr(career_id));
+        put(name, career::NAME_STRING + 8, static_cast<int32_t>(career_id.size()));
+        p.allow(career_id.data(), career_id.size() * 2);
         put(handler, career::HANDLER_AUTOSAVE, uint8_t{1});
         put(save, career::SAVE_BACKUPS[0], int32_t{7});
         put(save, career::SAVE_BACKUPS[1], int32_t{9});
@@ -1151,7 +1155,10 @@ struct CareerGame {
             return out;
         };
         p.fns[REFRESH] = [this](uintptr_t, uintptr_t, uintptr_t n) {
-            expect(n == addr(name) + career::NAME_STRING, "the save's description gets the handler's name string");
+            uintptr_t data = *reinterpret_cast<uintptr_t *>(n);
+            expect(heap.owns(data) && std::memcmp(reinterpret_cast<void *>(data), career_id.data(), career_id.size() * 2) == 0,
+                   "the save's description gets a copy of the running career's id, which the game frees");
+            p.fns[FREE](data, 0, 0);
             seen = db;
             return uintptr_t(0);
         };

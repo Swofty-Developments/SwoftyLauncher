@@ -25,7 +25,7 @@ inline constexpr size_t MAX_IMAGE = size_t(1) << 30;
 // career.slots: the handler's save state (0 idle, 1 writing "autosave", 2 writing another slot, 3 and 4 loading), the save kind of a
 // career, FGameStartParams (its size and the FStrings in it), FString and TOptional<FString>.
 inline constexpr uintptr_t HANDLER_SAVE_STATE = 0x230;
-// The handler's career save object, the holder of its display name (an FString), the delegate SaveSlot runs before it
+// The handler's career save object, the holder of its CareerID (an FString), the delegate SaveSlot runs before it
 // exports (its instance, then its size) and whether the game may write "autosave".
 inline constexpr uintptr_t HANDLER_SAVE = 0x38, HANDLER_NAME = 0x78, NAME_STRING = 0x38, HANDLER_SAVE_STEP = 0x148,
                            HANDLER_AUTOSAVE = 0x24e;
