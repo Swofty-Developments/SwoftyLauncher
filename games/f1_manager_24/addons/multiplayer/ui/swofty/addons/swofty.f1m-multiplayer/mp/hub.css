@@ -18,14 +18,14 @@
 .mp-hub-main { flex: 1 1 0; min-width: 0; }
 .mp-hub-side { position: relative; flex-shrink: 0; width: 33.3333333333rem; margin-left: 1.1111111111rem; }
 .mp-hub-top { display: flex; flex-direction: column; margin-bottom: 1.6666666667rem; }
-.mp-hub-title { font-family: DisplayFont; font-size: 1.7777777778em; line-height: 1.2; text-transform: uppercase; }
+.mp-hub-title { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; font-size: 1.7777777778em; line-height: 1.2; text-transform: uppercase; }
 .mp-hub-note { margin-top: 0.2222222222rem; font-size: 1.1111111111em; line-height: 1.3; opacity: 0.5; }
 
 .mp-hub-player { display: flex; flex-direction: row; align-items: center; flex: 1 1 0; min-width: 0; }
-.mp-hub-me { font-family: DisplayFont; }
+.mp-hub-me { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; }
 .mp-hub-cut { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mp-hub-fill { flex: 1 1 0; }
-.mp-hub-tail { flex-shrink: 0; margin-left: 0.5555555556rem; font-family: F1Font; opacity: 0.5; }
+.mp-hub-tail { flex-shrink: 0; margin-left: 0.5555555556rem; font-family: F1Font, MpF1Ru, MpF1Jp; opacity: 0.5; }
 
 .mp-hub-tile { position: relative; }
 .mp-hub-tile .mp-hub-own { position: absolute; left: 2rem; top: 2rem; width: 29.3333333333rem; height: 12.6666666667rem; }
