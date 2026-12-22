@@ -15,7 +15,7 @@
     // The launcher's address, answered from the room: GET /state, GET /chat and the actions, each kept in `sent`.
     function bridge(room, sent) {
         function Xhr() { this.status = 0; this.responseText = ""; }
-        Xhr.prototype.open = function (method, url) { this.method = method; this.path = url.replace(/^room:\/\//, "/"); };
+        Xhr.prototype.open = function (method, url) { this.method = method; this.path = url.replace(/^room:/, ""); };
         Xhr.prototype.send = function (body) {
             var self = this;
             var doc = room.doc;
@@ -57,7 +57,7 @@
         var sent = [];
         var plug = socket(room, sent);
         var Client = clientOf(source, bridge(room, sent));
-        std.options = { bridge: room.bridge === false ? "" : "room:/", chat_send: true };
+        std.options = { bridge: room.bridge === false ? "" : "room:", chat_send: true };
         std.native = { available: true, state: "ready", plugin: function () { return plug; } };
         var client = new Client(std);
         client.topicIds = {};
