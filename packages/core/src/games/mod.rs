@@ -219,6 +219,12 @@ pub trait Launch: Sync {
         0
     }
 
+    /// How many career saves [`Launch::careers_needing_files`] couldn't read; none when the saves folder itself
+    /// couldn't be read.
+    fn careers_unread(&self, _root: &Path, _game_dir: Option<&Path>) -> Option<usize> {
+        Some(0)
+    }
+
     /// How many of those careers Play would strand, starting the copy in `game_dir` without the launcher's files.
     fn stranded_careers(&self, _root: &Path, _game_dir: &Path) -> Vec<String> {
         Vec::new()

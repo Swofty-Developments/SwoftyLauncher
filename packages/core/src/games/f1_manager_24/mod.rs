@@ -261,6 +261,10 @@ impl Launch for Play {
         saves::folder_for(game_dir).map_or(0, |saves| tracks::careers::needing_files(root, &saves))
     }
 
+    fn careers_unread(&self, root: &Path, game_dir: Option<&Path>) -> Option<usize> {
+        tracks::careers::unread(root, &saves::folder_for(game_dir)?)
+    }
+
     fn stranded_careers(&self, root: &Path, game_dir: &Path) -> Vec<String> {
         match addons::Store::new(root).vanilla_active() {
             true => saves::folder_for(Some(game_dir))
