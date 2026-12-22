@@ -166,14 +166,17 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return { players: f.shown, more: f.more, title: at.title, tone: at.tone, all: !!at.all };
     }
 
-    // The host's one way on while the room waits for others. A paused player is the link screen's question.
+    // The host's one way on while the room waits for others, or is held for a player whose game can't go on.
     function goOn(state) {
         var live = S.live(state);
-        if (!live || !S.isHost(state) || live.not_live || live.host_left || live.paused)
+        if (!live || !S.isHost(state) || live.not_live || live.host_left)
             return null;
-        var ids = S.goOnWithout(state);
-        var names = named(state, ids);
-        return names.length ? { label: (S.gate(state) ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
+        var held = live.paused;
+        if (held && held.member === live.me)
+            return null;
+        var ids = held ? [held.member] : S.goOnWithout(state);
+        var names = held && held.name ? [held.name] : named(state, ids);
+        return names.length ? { label: (S.gate(state) && !held ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
     }
 
     // Those the room waits for stand first, those who are away last.
@@ -518,7 +521,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 var large = size !== "s";
                 return h("div", { key: p.id, className: Kit.cls("mp-hub-seat", "mp-hub-seat-" + size, p.away && "mp-hub-gone") },
                     h("div", { className: "mp-hub-block", style: { backgroundColor: Kit.teamVar(p.team) } },
-                        p.team ? h(Kit.TeamMark, { team: p.team, size: large ? "l" : "m", onTeam: true }) : null),
+                        p.team ? h(Kit.TeamMark, { team: p.team, size: "l", onTeam: true }) : null),
                     h("div", { className: "mp-hub-who" },
                         h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: size === "l" ? "l" : large ? "m" : "s" }),
                         p.teamName ? h("div", { className: "mp-hub-team", style: { color: Kit.teamColour(p.team).text } }, p.teamName) : null),
@@ -563,7 +566,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                         top,
                         acts.length ? h("div", { key: "acts", className: "mp-hub-actions" }, acts) : null,
                         state.refused ? h(Kit.Text, { key: "refused", size: "s", tone: "lost" }, state.refused) : null,
-                        h("div", { key: "list", className: "mp-hub-list", ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
+                        h("div", { key: "list", className: Kit.cls("mp-hub-list", count > 9 && "mp-hub-many"), ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
                             view.players.map(function (p) { return self.seat(p, size); }))),
                     side.length ? h("div", { key: "side", className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) }, side) : null);
             }
