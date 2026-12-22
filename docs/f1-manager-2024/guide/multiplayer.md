@@ -29,6 +29,16 @@ A room that needs addons you don't have says **Your game can't play this career*
 
 The launcher then starts the game. Always start the game from the launcher while you are in a room, and keep the launcher open while you play.
 
+## Open a room again
+
+A room closes when the host's launcher has been closed for more than 30 seconds, for example after an update. The career stays.
+
+1. The host opens the **Multiplayer** page, where the room is shown as closed, and presses **Open again**.
+2. The room gets a new invite code. Send it to the other players.
+3. They press **Join new room** and enter the code. Everyone keeps their team.
+
+Don't press **Leave** if you want to go on with the career. After that, the launcher can't open it again yet.
+
 ## How the room's career loads
 
 1. The launcher puts the room's career into a free save slot, and the game opens it from the main menu by itself.
