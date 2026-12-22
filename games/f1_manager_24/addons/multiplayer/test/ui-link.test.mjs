@@ -652,3 +652,17 @@ test("the line is the kit's banner, and still speaks when the game's banner styl
         s.undo();
     }
 });
+
+test("a player's name can't put HTML or a game text key into the dialog's title", async () => {
+    const s = stage(asHost({ paused: { member: "b", name: "[KEY]<b>A&lt;b", capability: "race.read" } }));
+    await new Promise(setImmediate);
+    s.run(25000);
+    assert.equal(s.dialog().props.title, "The room waits for KEYbA&amp;lt;b");
+    kit.model = { richText: (x) => "safe:" + x };
+    try {
+        assert.equal(s.dialog().props.title, "safe:The room waits for KEYbA&lt;b");
+    } finally {
+        delete kit.model;
+        s.undo();
+    }
+});

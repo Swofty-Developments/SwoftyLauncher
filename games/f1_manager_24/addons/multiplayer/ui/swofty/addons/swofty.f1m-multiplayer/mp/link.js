@@ -825,7 +825,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             showDialog: !props.closing,
             status: d.tone === "lost" ? game.Status.DialogNegative : game.Status.DialogNeutral,
             icon: "img/icons/" + (Kit.ICONS[d.tone] || "info") + ".svg",
-            title: d.title,
+            // The game reads a title as HTML, and a player's name can be in it.
+            title: Kit.model && Kit.model.richText ? Kit.model.richText(d.title) : d.title.replace(/&/g, "&amp;").replace(/</g, "&lt;"),
             description: d.body,
             defaultButtons: buttons,
             onDefaultOK: props.onOk,
