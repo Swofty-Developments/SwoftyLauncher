@@ -21,6 +21,7 @@ const SIBLING_FAULT: u64 = 0x43700c6;
 /// Driver Display, whose wheel screen puts more than 255 elements under one parent: the game leaves some of them
 /// behind as it takes the screen down, and faults when it releases one.
 const DRIVER_DISPLAY: &str = "sedz.driver-display";
+const GUARD_ARMED: &str = "] [ui] root children guard armed";
 const EXITING: &str = "\"StateSession\" Updating -> Exiting";
 const EXIT_SECS: f64 = 5.0;
 
@@ -56,7 +57,8 @@ fn session_exit_crash(e: &Evidence, f: &Fatal) -> bool {
 
 pub(super) fn session_exit(c: &Crash) -> Option<Diagnosis> {
     session_exit_crash(c.evidence, &c.fatal).then(|| {
-        if c.evidence.enabled.iter().any(|id| id == DRIVER_DISPLAY) {
+        let guarded = c.evidence.loader.contains(GUARD_ARMED);
+        if !guarded && c.evidence.enabled.iter().any(|id| id == DRIVER_DISPLAY) {
             driver_display(&name(c.evidence, DRIVER_DISPLAY))
         } else {
             unknown_screen()

@@ -130,6 +130,17 @@ fn every_shape_names_driver_display_when_it_is_on() {
 }
 
 #[test]
+fn an_armed_guard_means_another_cause_and_asks_for_logs() {
+    let armed = "2026-11-25 16:52:00.000 [4288] [ui] root children guard armed: removing a UI tree also releases the elements past the 255 children its slots count\n";
+    let d = diagnose(&with_driver_display(sibling(armed))).unwrap();
+    assert_eq!(d.id, "session_exit_fault");
+    assert_eq!(d.title, "F1 25 crashed as a session ended");
+    assert!(!d.text().contains("Driver Display"), "{}", d.text());
+    assert!(!d.text().contains("Update SwoftyLauncher"), "{}", d.text());
+    assert!(d.text().contains("Send Logs"), "{}", d.text());
+}
+
+#[test]
 fn an_installed_driver_display_that_is_off_is_not_named() {
     let mut e = with_driver_display(sibling(""));
     e.enabled.clear();
