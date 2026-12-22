@@ -128,7 +128,7 @@ test("an unknown reason gets the general text and never the raw one", () => {
 
 test("every text is short, plain and complete", () => {
     const people = [{ own: true, host: "", name: "Bartholomew-Maximilian von Testen", can: "read the race", missing: 1, names: "One, Two" },
-        { own: false, host: "Alexandria Featherstonehaugh", name: "Twelve chars", can: "read the race", missing: 0, names: "One" }, { name: "Bea", can: "read the race", names: "One" }];
+        { own: false, host: "Alexandria Featherstonehaugh", name: "Eleven char", can: "read the race", missing: 0, names: "One" }, { name: "Bea", can: "read the race", names: "One" }];
     for (const [key, text] of Object.entries(m.TEXTS))
         for (const p of people) {
             const t = typeof text === "function" ? text(p) : text;

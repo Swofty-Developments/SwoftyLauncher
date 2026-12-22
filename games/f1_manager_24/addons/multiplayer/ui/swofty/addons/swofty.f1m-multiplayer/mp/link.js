@@ -22,7 +22,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var LEAVE_MS = 200;
     var CLOSE_MS = 900;
     var LOGGED = 20;
-    var NAME_FITS = 12;
+    var NAME_FITS = 11;
     var READ_MS = 6000;
     var BAND_MS = 600;
     // What the band of the race weekend (module waiting) explains itself: no line about these while it does.
