@@ -179,3 +179,7 @@ body {
 .mp-panel .StaffBanner_label, .mp-panel .DSCollectionTable_cell.points, .mp-banner .RaceControlNotification_title, .mp-names.DialogHorizontalBox_title { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; }
 .mp-panel .IconLabel_label, .mp-panel .InfoPanel_subTitle, .mp-panel .InfoPanel_description, .mp-names.DialogHorizontalBox_description { font-family: ParagraphFont, MpParagraphRu, MpParagraphJp; }
 .mp-panel .IconLabel_value, .mp-panel .IconLabel_sublabel, .mp-button-wrap .SimpleButton_label, .mp-names.SimpleButton_label { font-family: F1Font, MpF1Ru, MpF1Jp; }
+
+/* The game's own toast: a deal's names the other player. */
+.Notification_root .Notification_title { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; }
+.Notification_root .Notification_footer_body { font-family: ParagraphFont, MpParagraphRu, MpParagraphJp; }

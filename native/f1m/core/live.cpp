@@ -377,6 +377,8 @@ void Live::on_engine_tick(float delta)
     game_queue().drain();
     if (p_ && autosave_.active())
         follow_autosave();
+    if (p_)
+        tell_hold();
     if (lost_ && !autosave_.foreign())
         lost_ = false;
     // Every new page says it again, for as long as that career is in the game.
@@ -2438,15 +2440,22 @@ void Live::page_screen(std::string_view id, uint64_t conn)
 {
     page_conn_ = conn;
     page_up_ = id == "hub" || id == "weekend";
+    page_prepares_ = id == "preparation";
     page_says_++;
 }
 
 bool Live::steady() const { return now_ms() - steady_since_ms_ >= quiet_ms_; }
 
+bool Live::page_shows(const GameState &g) const
+{
+    return page_up_ || !page_heard_ ||
+           (page_prepares_ && g.screen == Screen::race_weekend && g.weekend_stage && g.session_state == 0);
+}
+
 void Live::when_settled(const GameState &g, WaitingLoad load)
 {
     see_world(g);
-    if ((g.screen != Screen::career && g.screen != Screen::race_weekend) || (steady() && (page_up_ || !page_heard_))) {
+    if ((g.screen != Screen::career && g.screen != Screen::race_weekend) || (steady() && page_shows(g))) {
         load.run();
         return;
     }
@@ -2480,7 +2489,7 @@ void Live::connection_over(uint64_t conn)
     uint64_t page = conn;
     const bool was_page = page_conn_.compare_exchange_strong(page, 0);
     if (was_page) {
-        page_up_ = false;
+        page_up_ = page_prepares_ = false;
         steady_since_ms_ = now_ms();
     }
     if (!waiting_load_)
@@ -2539,7 +2548,7 @@ void Live::poll_settled()
         return;
     }
     const int64_t waited = now_ms() - waiting_load_->since_ms;
-    const bool up = page_up_ || !page_heard_;
+    const bool up = page_shows(g);
     if (steady() && (up || waited >= settle_limit_ms_)) {
         if (log_)
             log_("career.live: the load goes on after " + std::to_string(waited) + " ms: " +
@@ -2651,13 +2660,46 @@ void Live::follow_autosave()
 {
     GameState g = read_state(*p_, state_rows_, false);
     const uintptr_t handler = current_save_handler();
-    const bool loads = loading();
-    if (autosave_.tick(*p_, handler, loads, g.screen == Screen::main_menu))
+    const bool loads = loading(), stands = career_stands(g);
+    if (autosave_.tick(*p_, handler, loads, g.screen == Screen::main_menu, stands))
         puppet_.left();
-    const bool stands = (g.screen == Screen::career || g.screen == Screen::race_weekend) && g.world == world_ && steady() &&
-                        (page_up_ || !page_heard_);
     if (!loads && stands && autosave_.confirm(*p_, handler) && log_)
         log_("career.live: autosave was still off after the hold ended; it is on again");
+}
+
+bool Live::career_stands(const GameState &g)
+{
+    return (g.screen == Screen::career || g.screen == Screen::race_weekend) && g.world == world_ && steady() && page_shows(g);
+}
+
+void Live::tell_hold()
+{
+    const bool held = autosave_.held();
+    if (held == hold_told_ && !hold_flag_due_)
+        return;
+    if (!log_) {
+        hold_told_ = held;
+        return;
+    }
+    auto flag = [this]() -> std::string {
+        uint8_t on = 0;
+        const uintptr_t handler = current_save_handler();
+        if (!handler || !p_->get(handler + career::HANDLER_AUTOSAVE, &on))
+            return "not known, the game has no save handler now";
+        return on ? "on" : "off";
+    };
+    if (held != hold_told_) {
+        hold_told_ = held;
+        hold_flag_due_ = !held;
+        log_(held ? "career.live: a hold on autosave starts, " +
+                        std::string(autosave_.foreign() ? "a received career" : "a session that shows the host's")
+                  : "career.live: the hold on autosave ended; the game's autosave is " + flag());
+        return;
+    }
+    if (loading() || !career_stands(read_state(*p_, state_rows_, false)))
+        return;
+    hold_flag_due_ = false;
+    log_("career.live: the career after the hold stands still; the game's autosave is " + flag());
 }
 
 void Live::lose_career(uintptr_t handler)

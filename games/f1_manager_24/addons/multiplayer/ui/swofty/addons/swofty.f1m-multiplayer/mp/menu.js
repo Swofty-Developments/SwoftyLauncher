@@ -340,11 +340,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function words(tree, room) {
-            var put = function (name, text) {
-                tree = Native.inside(tree, name, function (v) { return Native.rebuild(v, v.attributes, text ? [text] : []); });
+            var put = function (name, text, more) {
+                tree = Native.inside(tree, name, function (v) {
+                    return Native.rebuild(v, more ? Object.assign({}, v.attributes, { className: v.attributes.className + " " + more }) : v.attributes, text ? [text] : []);
+                });
             };
             put("FrontendContinueButton_continue", "Multiplayer Career");
-            put("FrontendContinueButton_saveDescr", room.foot);
+            put("FrontendContinueButton_saveDescr", room.foot, "f1m-menu-foot");
             put("FrontendContinueButton_autosave", room.code);
             return tree;
         }

@@ -427,10 +427,11 @@ private:
         int64_t asked_ms = 0;
     };
     // A load over a career or a weekend waits until the game's screen has settled: one that comes while the game still
-    // makes a screen leaves it broken. Settled is the same world with the hub or the race on its page, and no save or load,
-    // all for quiet_ms_. A page that names no screen leaves the world and the saves. Game thread, but for page_says_ and
-    // page_up_. A wait ends without its load when the world changes, or when the page or the connection that asked is gone:
-    // it must never run over another career.
+    // makes a screen leaves it broken. Settled is the same world with the hub, the race or, before a session, the
+    // weekend's set-up screen on its page, and no save or load, all for quiet_ms_. A page that names no screen leaves the
+    // world and the saves. Game thread, but for page_says_, page_up_ and page_prepares_. A wait ends without its load
+    // when the world changes, or when the page or the connection that asked is gone: it must never run over another
+    // career.
     struct WaitingLoad {
         std::function<void()> run;
         Done refuse;
@@ -447,7 +448,7 @@ private:
     int64_t quiet_ms_ = QUIET_MS, settle_limit_ms_ = SETTLE_LIMIT_MS, give_up_ms_ = GIVE_UP_MS;
     int64_t notice_ms_ = NOTICE_MS, job_ms_ = JOB_LIMIT_MS;
     std::atomic<uint32_t> page_says_{0};
-    std::atomic<bool> page_up_{false};
+    std::atomic<bool> page_up_{false}, page_prepares_{false};
     std::atomic<uint64_t> page_conn_{0};
     uint32_t page_heard_ = 0;
     uintptr_t world_ = 0, page_world_ = 0;
@@ -456,6 +457,7 @@ private:
     uintptr_t changed_world_ = 0;
     void see_world(const GameState &g);
     bool steady() const;
+    bool page_shows(const GameState &g) const;
     void when_settled(const GameState &g, WaitingLoad load);
     WaitingLoad end_wait();
     void cancel_wait(const std::string &why);
@@ -485,6 +487,11 @@ private:
     uint64_t failed_told_ = 0;
     void lose_career(uintptr_t handler);
     void follow_autosave();
+    // One line when a hold on autosaves starts, one when it ends, and one with the game's flag once a career stands still
+    // after it.
+    void tell_hold();
+    bool career_stands(const GameState &g);
+    bool hold_told_ = false, hold_flag_due_ = false;
     void tell_failed(bool restored);
     // The career in the game is the player's own.
     void give_autosave();

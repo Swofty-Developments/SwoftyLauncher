@@ -177,7 +177,9 @@ export function lintCss(source) {
     const blocks = cssBlocks(css);
     blocks.forEach((b) => {
         const frames = /^@keyframes/.test(b.inside || "");
-        const onlyNames = b.body.split(";").every((d) => !d.trim() || /^\s*--(?:f1m-)?m[op]-/.test(d));
+        // Letters behind the game's own font change no text the game can draw itself.
+        const letters = /^\s*font-family: (F1|Display|Paragraph)Font, Mp\1Ru, Mp\1Jp\s*$/;
+        const onlyNames = b.body.split(";").every((d) => !d.trim() || /^\s*--(?:f1m-)?m[op]-/.test(d) || letters.test(d));
         if (!b.at && !frames && !onlyNames && !/^@font-face/.test(b.head))
             b.head.split(",").forEach((s) => {
                 if (!/\.(?:f1m|mp)-/.test(s))
@@ -304,6 +306,8 @@ test("the checks see what they should and leave good code alone", () => {
     sheet(".mp-a { transition: width 200ms; }", "motion");
     sheet("@keyframes mp-x { from { height: 0; } }", "motion");
     sheet(".TeamLogo_root { opacity: 0; }", "scope");
+    sheet(".Notification_title { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; opacity: 0; }", "scope");
+    assert.deepEqual(lintCss(".Notification_title { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; }"), []);
     assert.deepEqual(lintCss("/* grid */\nbody { --mp-ink: #15151E; }\n.mp-a, .mp-b .TeamLogo_root { border-radius: 0; font-size: 2vh; animation: mp-x 200ms ease-out; border: 1px solid var(--f1Red); }\n@keyframes mp-x { from { opacity: 0; transform: none; } to { opacity: 1; } }"), []);
 });
 
