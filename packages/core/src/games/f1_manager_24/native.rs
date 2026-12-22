@@ -438,7 +438,8 @@ const LOADER_LOG: &str = "loader.log";
 
 /// Why Swofty Std native did not load, for a session of `ran` seconds that started with the native files in the
 /// copy: the core writes `native.log` in the session folder as it starts, the loader writes `loader.log` in the game's
-/// `Saved/Swofty` when the game loads it. None while the session is young or the core wrote its log.
+/// `Saved/Swofty` when the game loads it. None when the core wrote its log, or while the session is young and no
+/// compatibility layer is set: with one the loader can't load, and the game can crash within seconds of starting.
 pub fn not_loaded(game_dir: &Path, session: &Path, ran: i64) -> Option<String> {
     not_loaded_with(
         game_dir,
@@ -483,7 +484,8 @@ fn not_loaded_with(
     ran: i64,
     layers: &[crate::platform::run_as_admin::AdminLayer],
 ) -> Option<String> {
-    if ran < NOT_LOADED_AFTER || session.join(NATIVE_LOG).is_file() {
+    let layered = layers_notice(layers);
+    if session.join(NATIVE_LOG).is_file() || (ran < NOT_LOADED_AFTER && layered.is_none()) {
         return None;
     }
     let win64 = win64_dir(game_dir);
@@ -496,7 +498,7 @@ fn not_loaded_with(
     let control = smart_app_control_line()
         .map(|l| format!(" {l}"))
         .unwrap_or_default();
-    if let Some(notice) = layers_notice(layers) {
+    if let Some(notice) = layered {
         return Some(format!("SWOFTY native layer did not load: {notice}{control}"));
     }
     let system_proxy = std::fs::read_to_string(session.join(super::modules::FILE))
@@ -1388,6 +1390,14 @@ mod not_loaded_tests {
                 && both.contains("run as administrator stops the launcher")
         );
         assert!(layers_notice(&[]).is_none());
+        let early = [AdminLayer {
+            all_users: false,
+            name: "F1Manager24.exe".into(),
+            exe: r"D:\Games\F1Manager24.exe".into(),
+            layers: "~ HIGHDPIAWARE".into(),
+        }];
+        assert!(not_loaded_with(&dir, &dir.join("session"), 13, &early).is_some());
+        assert!(not_loaded_with(&dir, &dir.join("session"), 13, &[]).is_none());
         let plain = not_loaded_with(&dir, &dir.join("session"), 300, &[]).unwrap();
         assert!(plain.contains("compatibility layer on F1Manager24.exe, an antivirus block"));
         std::fs::remove_dir_all(&dir).ok();
