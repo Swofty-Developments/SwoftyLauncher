@@ -253,6 +253,29 @@ fn renumber_standings(conn: &Connection, year: i64) -> Result<()> {
     Ok(())
 }
 
+pub fn seat_standings(conn: &Connection, year: i64) -> Result<usize> {
+    for table in ["Races_DriverStandings", "Staff_Contracts", "Staff_GameData"] {
+        if !exists(conn, "main", table)? {
+            return Ok(0);
+        }
+    }
+    conn.execute(
+        &format!(
+            "INSERT OR IGNORE INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, RaceFormula) \
+             SELECT ?1, c.StaffID, 0, (SELECT MAX(d.Position) FROM main.Races_DriverStandings d WHERE d.SeasonID = ?1 AND d.RaceFormula = 1) \
+                 + ROW_NUMBER() OVER (ORDER BY c.TeamID, c.PosInTeam), 1 \
+             FROM (SELECT k.StaffID, MIN(k.TeamID) AS TeamID, MIN(k.PosInTeam) AS PosInTeam FROM main.Staff_Contracts k \
+                   JOIN main.Staff_GameData g ON g.StaffID = k.StaffID AND g.StaffType = 0 \
+                   WHERE k.ContractType = 0 AND k.PosInTeam IN (1, 2) AND (k.TeamID BETWEEN 1 AND 10 OR k.TeamID = {TEAM}) \
+                   GROUP BY k.StaffID) c \
+             WHERE EXISTS (SELECT 1 FROM main.Races_DriverStandings d WHERE d.SeasonID = ?1 AND d.RaceFormula = 1) \
+               AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings d WHERE d.SeasonID = ?1 AND d.RaceFormula = 1 AND d.DriverID = c.StaffID)"
+        ),
+        [year],
+    )
+    .map_err(sql)
+}
+
 pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<String>> {
     let mut notes = Vec::new();
     notes.push(format!(
@@ -270,6 +293,7 @@ pub fn keep(conn: &Connection, year: i64, delta: i64, yd: i64) -> Result<Vec<Str
         ));
     }
     notes.extend(unfit_picks(conn, year)?);
+    seat_standings(conn, year)?;
     car_numbers(conn)?;
     conn.execute_batch(&format!(
         "UPDATE main.Staff_Contracts SET StartDay = {start}, EndSeason = MAX({year}, EndSeason - {yd}) WHERE TeamID = {TEAM}",
@@ -913,6 +937,43 @@ mod tests {
             ),
             1
         );
+    }
+
+    #[test]
+    fn a_free_driver_given_a_seat_gets_a_current_season_standings_row() {
+        let c = career();
+        drivers(&c, &[30]);
+        c.execute_batch("UPDATE Staff_DriverData SET HasSuperLicense = 0 WHERE StaffID = 30")
+            .unwrap();
+        for (id, first, last) in [
+            (30, "Max", "Junior"),
+            (20, "Adult", "Pick"),
+            (21, "Free", "First"),
+        ] {
+            person(&c, id, first, last, 29000, 0);
+        }
+        seat(&c, 30, 32, 1);
+        seat(&c, 20, 32, 2);
+        for (staff, team, pos) in [(10, 1, 1), (11, 1, 2), (12, 2, 1), (13, 2, 2)] {
+            seat(&c, staff, team, pos);
+        }
+        c.execute_batch(
+            "INSERT INTO Races_DriverStandings VALUES (2008, 10, 0, 1, 1), (2008, 11, 0, 2, 1), (2008, 12, 0, 3, 1), (2008, 13, 0, 4, 1), (2008, 20, 0, 5, 1)",
+        )
+        .unwrap();
+        remember(&c).unwrap();
+        keep(&c, 2008, 364, 16).unwrap();
+        let rows = standings_of(&c, 2008);
+        assert_eq!(rows.len(), 6, "{rows:?}");
+        assert!(rows.contains(&(21, 6)), "{rows:?}");
+        assert_eq!(seat_standings(&c, 2008).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_season_without_standings_gets_no_rows() {
+        let c = career();
+        seat(&c, 10, 1, 1);
+        assert_eq!(seat_standings(&c, 2008).unwrap(), 0);
     }
 
     #[test]
