@@ -782,8 +782,16 @@ impl Session {
         self.send("session.update_local", json!({ "local": local })).ok();
     }
 
+    /// Play was pressed for the room and the game is being built; [`Session::game_started`] follows once it
+    /// runs. A module that doesn't know `building` counts the build as the game's start, as before.
     pub fn launched(&self) {
-        self.send("session.launched", json!({})).ok();
+        self.send("session.launched", json!({ "building": true })).ok();
+    }
+
+    /// The game launched for the room runs. A module without the op answers that it has none, which changes
+    /// nothing.
+    pub fn game_started(&self) {
+        self.send("session.game_started", json!({})).ok();
     }
 
     pub fn launch_failed(&self, why: &str) {
