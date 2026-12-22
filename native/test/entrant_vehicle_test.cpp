@@ -40,8 +40,12 @@ struct Mem {
 int main()
 {
     Mem mem;
-    mem.strings = {{0x1000, "entrants.entrant_lists.entrant_list_88"}, {0x1100, "entrant_3"}, {0x2000, "mclaren_25"},
-                   {0x3000, "gone_26"},                               {0x4000, "unread_db"}, {0x5000, ""}};
+    mem.strings = {{0x1000, "entrants.entrant_lists.entrant_list_88"},
+                   {0x1100, "entrant_3"},
+                   {0x2000, "mclaren_25"},
+                   {0x3000, "gone_26"},
+                   {0x4000, "unread_db"},
+                   {0x5000, ""}};
     mem.rows = {{"mclaren_25", ev::Row::present}, {"unread_db", ev::Row::unknown}};
 
     ev::Miss miss;
