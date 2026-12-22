@@ -37,6 +37,8 @@ A name this launcher doesn't know is left out: `yourname.tracks asks for the nat
 
 `race.control` `no_pause_layers` takes a list of the modal screens that stop pausing the race while set, by name or by the game's pause layer id: `pit_options` (8), `strategy` (7 and 19), `notifications` (3) and `car_modals` (17 and 18). A number from 0 to 255 is taken as it is; any other name is refused with its name in the reason. The list is emptied when the connection that gave it closes. Only give a list to a core whose `hello` has `race.control.no_pause` as `ok`: an older core can leave the race paused after a red flag.
 
+`race.control` `practice_drivers` takes `{ "teams": [team id, ...], "seed": "<text>" }` for a room whose games run the same career. The game gives a seat in the first practice to a young driver of any team but its own player's by chance, so each game would come to its own line-up. With this set, no team of `teams` gets one, and the other teams get the same in every game that was given the same `seed`; name the career and the race in it. `null` gives the choice back to the game, and so does the end of the connection that set it. Only for a core whose `hello` has `race.control.practice_drivers` as `ok`.
+
 `race.control` `frame_limit` takes `{ "on": true | false }`. On holds the game to 60 frames a second with the engine's own limit (`t.MaxFPS`), and leaves a lower limit as it is. It lasts 15 seconds unless asked again, and ends early when the page that asked or the launcher is gone; the limit from before is then back. `std.gate` asks for it while it keeps a session start, so an addon that holds the start gets it without asking.
 
 ## At Play

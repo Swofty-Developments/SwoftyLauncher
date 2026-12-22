@@ -283,6 +283,14 @@
    "match": "0x14228c5a0",
    "target": "0x14228c5a0"
   },
+  "race.practice.pick": {
+   "match": "0x142336770",
+   "target": "0x142336770"
+  },
+  "race.practice.dice": {
+   "match": "0x142336a1e",
+   "target": "0x142336a1e"
+  },
   "race.time_scale_push": {
    "match": "0x1422e6fe0",
    "target": "0x1422e6fe0"
@@ -755,6 +763,7 @@
   "career.advance_lock": true,
   "string.guard": true,
   "race.puppet.writes": true,
-  "race.control.no_pause": true
+  "race.control.no_pause": true,
+  "race.control.practice_drivers": true
  }
 }

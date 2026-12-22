@@ -82,7 +82,7 @@ static std::string_view armed_with(std::string_view capability)
 {
     if (capability == "race.puppet.writes")
         return "race.puppet";
-    if (capability == "race.control.no_pause")
+    if (capability == "race.control.no_pause" || capability == "race.control.practice_drivers")
         return "race.control";
     return capability;
 }
