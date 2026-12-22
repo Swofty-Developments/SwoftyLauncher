@@ -44,6 +44,10 @@ namespace {
 
 using Fn = std::function<uintptr_t(uintptr_t, uintptr_t, uintptr_t)>;
 
+// Where the fake sims keep their playback rate, and the operand race.puppet.rate names.
+constexpr uint32_t RATE = 0xa129f8;
+uint32_t rate_operand = RATE;
+
 struct Fake final : f1m::Platform {
     std::map<uintptr_t, Fn> fns;
     std::vector<std::pair<f1m::Hook, uintptr_t>> hooks;
@@ -52,7 +56,7 @@ struct Fake final : f1m::Platform {
     int locks = 0, unlocks = 0;
     uint32_t thread = 7;
     // The memory the fake game has; anything else does not read, as a bad pointer would not under SEH.
-    std::vector<std::pair<uintptr_t, size_t>> mem;
+    std::vector<std::pair<uintptr_t, size_t>> mem{{reinterpret_cast<uintptr_t>(&rate_operand), sizeof rate_operand}};
 
     template <class T> void allow(T *p, size_t n) { mem.emplace_back(reinterpret_cast<uintptr_t>(p), n); }
     bool mapped(uintptr_t at, size_t n) const
@@ -176,6 +180,7 @@ std::map<std::string, f1m::RowResult> all_rows()
         r.match = r.site = r.address = 0x10000 + i * 0x10;
         rows[r.id] = r;
     }
+    rows["race.puppet.rate"].address = reinterpret_cast<uintptr_t>(&rate_operand);
     return rows;
 }
 
@@ -2959,6 +2964,7 @@ struct SimImage {
             put(ORDER_CARS + i * 8, car_block(at(), i));
             put(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE, int32_t(i + 1));
         }
+        recorder.set_rate_at(RATE);
     }
     static uintptr_t address(std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); }
     uintptr_t at() { return address(sim); }
@@ -3981,6 +3987,61 @@ static void puppet_guards()
         expect(r.apply("{}").code == Code::unavailable && r.l.on_sim_step(guest.at()), "and apply, while the game runs on");
     }
     {
+        Fake p;
+        SimImage own(p, 20);
+        own.commit(1, 0, 1);
+        const auto sound = own.sim;
+        auto problem = [&](auto &&spoil) {
+            own.sim = sound;
+            spoil();
+            return session_problem(p, own.at(), RATE);
+        };
+        auto car = [](unsigned i, uintptr_t off) { return sim::CARS + i * sim::CAR_STRIDE + off; };
+        expect(problem([] {}).empty(), "a sound session has nothing against it");
+        expect(problem([&] { own.put(ORDER_CARS + 3 * 8, uintptr_t(0)); }).empty(), "nor has one with a place not filled yet");
+        expect(problem([&] { own.put(car(3, sim::CAR_INDEX), uint8_t(4)); }) == "the block of car 3", "a car that is not itself");
+        expect(problem([&] { own.put(LAP_STORE + 2 * LAP_STORE_STRIDE + LAPS + 8, int32_t(9)); }) == "the lap times of car 2",
+               "lap times past their array");
+        expect(problem([&] { own.put(ORDER_NUM, int32_t(21)); }) == "the race order", "more places than cars");
+        expect(problem([&] { own.put(ORDER + 5, uint8_t(20)); }) == "the race order", "a place for no car");
+        expect(problem([&] { own.put(ORDER_CARS + 8, car_block(own.at(), 1) + 8); }) == "the cars in race order",
+               "a place whose pointer does not lead back to a car");
+        expect(problem([&] { own.put(RUNNING, int32_t(-1)); }) == "the count of cars running", "a count below none");
+        for (float rate : {-1.0f, 65.0f, std::numeric_limits<float>::quiet_NaN()})
+            expect(problem([&] { own.put(RATE, rate); }) == "the playback rate", "a playback rate out of range");
+        own.sim = sound;
+        expect(session_problem(p, own.at(), 0) == "the playback rate", "and one whose place is not known");
+    }
+    {
+        PuppetRig r;
+        SimImage guest(r.p, 20);
+        guest.put(ORDER + 5, uint8_t(20));
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        expect(has(r.t.status("race.puppet.writes").reason, "the race order") &&
+                   std::any_of(r.lines.begin(), r.lines.end(),
+                               [](const std::string &s) { return has(s, "race.puppet.writes: off, the race order"); }),
+               "a session that fails a check turns race.puppet.writes off and says which in the log");
+    }
+    for (uint32_t operand : {0u, 0x1000u, 0xa129f9u, 0xa132e0u}) {
+        rate_operand = operand;
+        PuppetRig r;
+        rate_operand = RATE;
+        expect(has(r.t.status("race.puppet.writes").reason, "race.puppet.rate") && r.t.status("race.puppet").ok(),
+               "race.puppet.writes is off when the playback rate's operand is no offset into the sim");
+    }
+    {
+        rate_operand = RATE - 8;
+        PuppetRig r;
+        rate_operand = RATE;
+        SimImage guest(r.p, 20);
+        guest.put(RATE, 1000.0f);
+        guest.put(RATE - 8, 2.0f);
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        expect(r.t.status("race.puppet.writes").ok(), "the rate is read where this build's own instruction has it");
+    }
+    {
         PuppetRig r;
         Fake hp;
         SimImage host(hp, 22), guest(r.p, 22);
@@ -4126,6 +4187,7 @@ static void puppet_finish()
             guest.put(CLASSIFIED_NUM, int32_t(20));
             guest.sim[sim::SESSION_TYPE] = 2;
             puppet.set_build("1.11.0");
+            puppet.set_rate_at(RATE);
             // The last car won, the first came last.
             for (unsigned i = 0; i < 20; i++)
                 cars.push_back({20 - i, 80.0f + float(20 - i) * 0.25f});

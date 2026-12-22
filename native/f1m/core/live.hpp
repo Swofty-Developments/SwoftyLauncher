@@ -254,6 +254,8 @@ private:
     recording::Puppet puppet_;
     orders::Echo echo_;
     recording::Recorder recorder_;
+    // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
+    uintptr_t rate_at_ = 0;
     std::atomic<uint64_t> puppet_conn_{0};
     // The connection that began the puppet, also after its end; the last one that released Continue and has not asked for
     // anything of a session since, as a room does when it is left; and when a guest counts as having left (0: has not).

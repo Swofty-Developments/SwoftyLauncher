@@ -236,6 +236,14 @@ void Live::install_hooks(bool first)
     }
     race_read_ = table.status("race.read").ok();
     writes_ok_ = p_ && table.status("race.puppet.writes").ok();
+    rate_at_ = p_ ? recording::rate_offset(*p_, row("race.puppet.rate")) : 0;
+    if (writes_ok_ && !rate_at_) {
+        writes_ok_ = false;
+        table.set_unavailable("race.puppet.writes", "race.puppet.rate: its operand is not an offset into the sim");
+        log_("race.puppet.writes: off, race.puppet.rate's operand is not an offset into the sim");
+    }
+    recorder_.set_rate_at(rate_at_);
+    puppet_.set_rate_at(rate_at_);
     puppet_.set_grow(row("race.puppet.records_grow"));
     puppet_.set_grow_laps(row("race.puppet.laps_grow"));
     if (!gate_final_) {
@@ -393,7 +401,7 @@ void Live::on_race_tick(uintptr_t sim)
         puppet_.ticked(*p_, sim);
     if (p_ && writes_ok_ && sim != checked_sim_ && recording::published(*p_, sim)) {
         checked_sim_ = sim;
-        if (std::string why = recording::layout_problem(*p_, sim); !why.empty()) {
+        if (std::string why = recording::session_problem(*p_, sim, rate_at_); !why.empty()) {
             writes_ok_ = false;
             why = why + " of the running session is not laid out as expected";
             table_mut_->set_unavailable("race.puppet.writes", why);
