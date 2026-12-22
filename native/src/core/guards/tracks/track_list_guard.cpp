@@ -32,8 +32,12 @@
 //
 // site_Career_ScheduleComponent_TrackListPush is the push (rsi = the component, rbx = the matching event row, rbp =
 // the event list's end, r13b = the stored id, r15 = the stored entry, rdi = the stored array). At an entry's first
-// match the guard picks the one row that entry loads: the first row with its id that this load has not pushed yet, or
-// the first match again when every such row is in the calendar (a track twice in one season with one event row). It
+// match the guard picks the one row that entry loads, out of the rows with its id that this load has not pushed yet, or
+// the first match again when every such row is in the calendar (a track twice in one season with one event row). The
+// event list is in date order and an id stored in one byte is shared by rows whose stat ids differ by 256, so the pick
+// is the first row whose activity still has a race weekend on the career calendar, then the first. Once a load has
+// passed over an earlier row this way, an entry with no such row takes the first one dated no earlier than the last
+// pick. It
 // sets rbx to that row and lets the push run; every other match of the entry continues the walk at
 // site_Career_ScheduleComponent_TrackListNextRow, as a row with another id does. So each stored entry loads exactly
 // one event and the calendar keeps its length across saves and loads.
@@ -85,7 +89,7 @@ uintptr_t next_row = 0;
 bool guarded = false;
 std::mutex lock;
 tl::Load load;
-std::vector<uintptr_t> matches;
+std::vector<tl::Candidate> matches;
 tl::SaveLog saves;
 tl::CompletionLog completions;
 
@@ -112,6 +116,8 @@ void reset(tl::Load &into, uintptr_t component, size_t stored)
     uint32_t season = 0;
     swofty::mem::read(component + tl::SEASON_EVENTS, season);
     tl::reset(into, component, stored, tl::season_events(season), race_weekends(component));
+    for (const tl::Weekend &w : tl::calendar_weekends(component, [](uintptr_t at, auto &out) { return read_game(at, out); }))
+        into.unraced.push_back(w.id);
 }
 
 void track_list_push(SwoftyContext *c)
@@ -132,8 +138,14 @@ void track_list_push(SwoftyContext *c)
         uint8_t row_id = 0;
         if (!swofty::mem::read(row + 8, row_id))
             break;
-        if (row_id == id)
-            matches.push_back(row);
+        if (row_id != id)
+            continue;
+        tl::Candidate match{row};
+        uint64_t def = 0;
+        if (swofty::mem::read(row + tl::ENTRY_ACTIVITY, def) && def)
+            swofty::mem::read(uintptr_t(def) + tl::DEF_ID, match.activity);
+        swofty::mem::read(row + tl::ENTRY_DATE, match.date);
+        matches.push_back(match);
     }
     uintptr_t pick = tl::choose(load, matches);
     if (!pick)
