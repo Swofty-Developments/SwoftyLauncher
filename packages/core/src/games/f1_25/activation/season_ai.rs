@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use swofty_formats::bxml::{Document, Element};
 use swofty_formats::erp::{ErpFile, Packer, Resource, ZSTD_LEVEL};
 use swofty_formats::pkg::{Node, Pkg, Val, Value, is_pkg};
 
@@ -26,6 +27,13 @@ pub const STOCK_TEAMS: &[&str] = &[
     "myteam_renault",
 ];
 
+/// The AI data tried when no 2025 original fits: a season whose AI data is built from the game's 2026 cars' has
+/// their sample sets, which the 2025 data doesn't line up with.
+pub const LATER_AI: &str = "f1_2026_vehicle_package";
+
+/// How far a corner's brake line modifier may be from the game's for the game's data to still count as the
+/// original of a season's.
+const MODIFIER_LIMIT: f32 = 0.05;
 const CAR_TABLES: [&str; 4] = ["acpd", "brpd", "crpd", "thpd"];
 const SPACING: f32 = 5.0;
 const BIN: f32 = 5.0;
@@ -48,6 +56,8 @@ pub struct SeasonAi {
     pub package: String,
     pub team: String,
     pub refs: Vec<Reference>,
+    /// The same pairs against the game's [`LATER_AI`] data.
+    pub later: Vec<Reference>,
 }
 
 fn f32_of(v: &Val) -> Option<f32> {
@@ -328,13 +338,44 @@ fn pkg_of(file: &ErpFile, ext: &str) -> Option<Pkg> {
     is_pkg(&data).then(|| Pkg::parse(&data).ok()).flatten()
 }
 
-fn stock_donor(reference: &ErpFile, r: &Reference, from: &str) -> Option<ErpFile> {
+type SameBrakeLines = fn(&[u8], &[u8]) -> bool;
+
+fn close(a: &[u8], b: &[u8]) -> bool {
+    let number = |v: &[u8]| std::str::from_utf8(v).ok()?.trim().parse::<f32>().ok();
+    matches!((number(a), number(b)), (Some(x), Some(y)) if y > 0.0 && (x / y - 1.0).abs() <= MODIFIER_LIMIT)
+}
+
+fn alike(a: &Element, b: &Element, in_modifiers: bool) -> bool {
+    let in_modifiers = in_modifiers || a.name == b"curvature_modifiers";
+    a.kind == b.kind
+        && a.name == b.name
+        && a.attrs.len() == b.attrs.len()
+        && a.children.len() == b.children.len()
+        && a.attrs.iter().zip(&b.attrs).all(|((key, v), (other, w))| {
+            key == other && (v == w || (in_modifiers && key == b"modifier" && close(v, w)))
+        })
+        && a.children
+            .iter()
+            .zip(&b.children)
+            .all(|(c, d)| alike(c, d, in_modifiers))
+}
+
+/// Whether two brake line settings are the same but for corner modifiers within [`MODIFIER_LIMIT`].
+fn near_brake_lines(season: &[u8], stock: &[u8]) -> bool {
+    season == stock
+        || matches!(
+            (Document::parse(season), Document::parse(stock)),
+            (Ok(a), Ok(b)) if alike(&a.root, &b.root, false)
+        )
+}
+
+fn stock_donor(reference: &ErpFile, r: &Reference, from: &str, same: SameBrakeLines) -> Option<ErpFile> {
     let brake = data_of(reference, "brakelinesettings")?;
     let first = r.stock.iter().filter(|(t, _)| t == from);
     let rest = r.stock.iter().filter(|(t, _)| t != from);
     first.chain(rest).find_map(|(_, path)| {
         let file = ErpFile::open(path).ok()?;
-        (data_of(&file, "brakelinesettings")? == brake).then_some(file)
+        same(&brake, &data_of(&file, "brakelinesettings")?).then_some(file)
     })
 }
 
@@ -344,7 +385,7 @@ struct Scaled {
     vp: Vec<u8>,
 }
 
-fn scale_from(resources: &[Resource], r: &Reference, from: &str) -> Option<Scaled> {
+fn scale_from(resources: &[Resource], r: &Reference, from: &str, same: SameBrakeLines) -> Option<Scaled> {
     let find = |ext: &str| {
         let end = format!(".{ext}");
         resources.iter().find(|x| x.name.ends_with(&end))
@@ -356,7 +397,7 @@ fn scale_from(resources: &[Resource], r: &Reference, from: &str) -> Option<Scale
     if variation(&added_acpd)? != variation(&season_acpd)? {
         return None;
     }
-    let stock = stock_donor(&season, r, from)?;
+    let stock = stock_donor(&season, r, from, same)?;
     let copd = rescale_corners(
         &Pkg::parse(&added("copd")?).ok()?,
         &pkg_of(&season, "copd")?,
@@ -388,10 +429,30 @@ pub fn apply(
     from: &str,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    let mut refs: Vec<&Reference> = team.refs.iter().collect();
+    apply_refs(resources, &team.refs, from, packer, |a, b| a == b)
+}
+
+/// [`apply`] for the track's [`LATER_AI`] stand-in, whose originals may differ in their corner modifiers.
+pub fn apply_later(
+    resources: &mut [Resource],
+    team: &SeasonAi,
+    from: &str,
+    packer: &Packer,
+) -> Result<Option<String>> {
+    apply_refs(resources, &team.later, from, packer, near_brake_lines)
+}
+
+fn apply_refs(
+    resources: &mut [Resource],
+    refs: &[Reference],
+    from: &str,
+    packer: &Packer,
+    same: SameBrakeLines,
+) -> Result<Option<String>> {
+    let mut refs: Vec<&Reference> = refs.iter().collect();
     refs.sort_by(|a, b| a.track.cmp(&b.track));
     for r in refs {
-        let Some(scaled) = scale_from(resources, r, from) else {
+        let Some(scaled) = scale_from(resources, r, from, same) else {
             continue;
         };
         let mut set = |ext: &str, data: &[u8]| -> Result<bool> {

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use swofty_formats::bxml::{Document, Element, Kind};
 use swofty_formats::erp::{Erp, ErpFile, Fragment, HEADER_LEN, MAGIC, Packer, Resource, STORED};
 use swofty_formats::pkg::{Arr, Node, Obj, Pkg, Val};
 
@@ -312,6 +313,7 @@ fn team(refs: Vec<Reference>) -> SeasonAi {
         package: "sw_2008_vehicle_package".into(),
         team: "ferrari".into(),
         refs,
+        later: Vec::new(),
     }
 }
 
@@ -383,6 +385,59 @@ fn a_reference_without_a_matching_2025_original_is_not_used() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+fn brake_lines(modifier: &str, gate: &str) -> Vec<u8> {
+    let element = |name: &str, attrs: &[(&str, &str)], children| Element {
+        kind: Kind::Element,
+        pad: 0,
+        name: name.as_bytes().to_vec(),
+        attrs: attrs
+            .iter()
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+            .collect(),
+        children,
+        end_pad: 0,
+    };
+    let data = element("data", &[("grip", "1.0"), ("modifier", modifier)], Vec::new());
+    let root = element(
+        "brake_line_settings",
+        &[],
+        vec![
+            element("brake_line", &[("gate", gate)], Vec::new()),
+            element("curvature_modifiers", &[], vec![data]),
+        ],
+    );
+    Document {
+        root,
+        tail: Vec::new(),
+    }
+    .to_bytes()
+}
+
+#[test]
+fn brake_lines_may_differ_only_in_close_corner_modifiers() {
+    let stock = brake_lines("1.170000", "4");
+    assert!(near_brake_lines(&stock, &stock));
+    assert!(near_brake_lines(&brake_lines("1.1586", "4"), &stock));
+    assert!(!near_brake_lines(&brake_lines("1.0500", "4"), &stock));
+    assert!(!near_brake_lines(&brake_lines("1.170000", "5"), &stock));
+    assert!(!near_brake_lines(&[7; 16], &[8; 16]));
+}
+
+#[test]
+fn a_later_stand_in_takes_its_references_from_the_later_data() {
+    let dir = dir("later");
+    let mut resources = stand_ins(&dir, "medium");
+    let ai = SeasonAi {
+        later: vec![reference(&dir, "melbourne", "medium", 7)],
+        ..team(Vec::new())
+    };
+    let packer = Packer::default();
+    assert_eq!(apply(&mut resources, &ai, "ferrari", &packer).unwrap(), None);
+    let used = apply_later(&mut resources, &ai, "ferrari", &packer).unwrap();
+    assert_eq!(used.as_deref(), Some("melbourne"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 #[ignore = "reads a season's AI archives and the game's 2025 ones: SEASON_AI_SEASON, SEASON_AI_STOCK, SEASON_AI_TEAM"]
 fn the_scaling_predicts_the_seasons_own_data_on_a_track_it_was_left_out_for() {
@@ -410,6 +465,7 @@ fn the_scaling_predicts_the_seasons_own_data_on_a_track_it_was_left_out_for() {
         package: "p".into(),
         team: team.clone(),
         refs: vec![reference],
+        later: Vec::new(),
     };
     assert_eq!(
         apply(&mut resources, &ai, &team, &Packer::default())

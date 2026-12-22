@@ -12,7 +12,7 @@ use super::ailine::{self, Spacing};
 use super::grid;
 use super::instances;
 use super::limits;
-use super::season_ai::{self, SeasonAi};
+use super::season_ai::{self, LATER_AI, SeasonAi};
 use crate::content::track_package::TrackPackage;
 use crate::tools::archive::safe_component;
 use crate::{Error, Result, io_err};
@@ -644,16 +644,38 @@ fn rename_strings(node: &mut Node, from: &str, to: &str) -> usize {
     }
 }
 
+/// The AI data `team` takes from the track's `package` folders, renamed to its own, and the team it is of.
+fn track_stand_ins<'a>(
+    file: &ErpFile,
+    code: &str,
+    team: &'a AiTeam,
+    package: &str,
+    packer: &Packer,
+) -> Result<Option<(&'a str, Vec<Resource>)>> {
+    for from in std::iter::once(&team.from).chain(&team.or) {
+        let src = ai_dir(code, package, from);
+        let found = file.erp.resources.iter().filter(|r| r.name.starts_with(&src));
+        let standins = found
+            .map(|r| ai_stand_in(file, r, code, team, package, from, packer))
+            .collect::<Result<Vec<_>>>()?;
+        if !standins.is_empty() {
+            return Ok(Some((from, standins)));
+        }
+    }
+    Ok(None)
+}
+
 fn ai_stand_in(
     file: &ErpFile,
     res: &Resource,
     code: &str,
     team: &AiTeam,
+    package: &str,
     from: &str,
     packer: &Packer,
 ) -> Result<Resource> {
     let (src, dst) = (
-        ai_dir(code, &team.from_package, from),
+        ai_dir(code, package, from),
         ai_dir(code, &team.package, &team.team),
     );
     let rest = res.name.strip_prefix(&src).unwrap_or(&res.name);
@@ -784,7 +806,7 @@ fn stamp(input: &PlaceInput) -> Result<String> {
         );
     }
     for s in input.season_ai {
-        for r in &s.refs {
+        for r in s.refs.iter().chain(&s.later) {
             let at = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
             sha2::Digest::update(
                 &mut h,
@@ -882,41 +904,39 @@ pub fn place(input: &PlaceInput, cache: &Path, packer: &Packer) -> Result<Placem
         if file.erp.resources.iter().any(|r| r.name.starts_with(&own)) {
             continue;
         }
-        let found = std::iter::once(&team.from).chain(&team.or).find_map(|from| {
-            let src = ai_dir(code, &team.from_package, from);
-            let res: Vec<&Resource> = file
-                .erp
-                .resources
-                .iter()
-                .filter(|r| r.name.starts_with(&src))
-                .collect();
-            (!res.is_empty()).then_some((from, res))
-        });
-        let Some((from, res)) = found else {
+        let Some((mut from, mut standins)) = track_stand_ins(&file, code, team, &team.from_package, packer)?
+        else {
             placement.notes.push(format!(
                 "no AI data can stand in for {}/{}: the track has none for {}/{}",
                 team.package, team.team, team.from_package, team.from
             ));
             continue;
         };
-        let mut standins = Vec::new();
-        for r in res {
-            standins.push(ai_stand_in(&file, r, code, team, from, packer)?);
-        }
+        let mut from_package = team.from_package.as_str();
         if let Some(season) = input
             .season_ai
             .iter()
             .find(|s| s.package == team.package && s.team == team.team)
-            && let Some(track) = season_ai::apply(&mut standins, season, from, packer)?
         {
-            placement
-                .ai_scaled
-                .insert(format!("{}/{}", team.package, team.team), track);
+            let mut scaled = season_ai::apply(&mut standins, season, from, packer)?;
+            if scaled.is_none()
+                && !season.later.is_empty()
+                && let Some((later_from, mut later)) = track_stand_ins(&file, code, team, LATER_AI, packer)?
+                && let Some(track) = season_ai::apply_later(&mut later, season, later_from, packer)?
+            {
+                (from, from_package, standins) = (later_from, LATER_AI, later);
+                scaled = Some(track);
+            }
+            if let Some(track) = scaled {
+                placement
+                    .ai_scaled
+                    .insert(format!("{}/{}", team.package, team.team), track);
+            }
         }
         owned.extend(standins);
         placement.ai_aliases.insert(
             format!("{}/{}", team.package, team.team),
-            format!("{}/{from}", team.from_package),
+            format!("{from_package}/{from}"),
         );
     }
     let mut layer_groups = Vec::new();
