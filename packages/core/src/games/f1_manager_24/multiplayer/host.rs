@@ -44,6 +44,7 @@ pub(super) const FILES: &[(&str, &str)] = &[
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/kit.js"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/motion.css"),
     addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/motion.js"),
+    addon_file!("ui/swofty/addons/swofty.f1m-multiplayer/mp/store.js"),
 ];
 
 /// The block the game keeps for each of a career save's two older copies.
