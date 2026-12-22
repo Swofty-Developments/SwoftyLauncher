@@ -14,6 +14,15 @@ const QUICK: Duration = Duration::from_secs(10);
 const AFTER_CHECKOUT: Duration = Duration::from_secs(5 * 60);
 const AFTER_CLAIM: Duration = Duration::from_secs(2 * 60);
 
+/// What a player did to pay for perks, whose role then comes soon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Payment {
+    /// They opened a payment page in the browser.
+    PageOpened,
+    /// They claimed an earlier payment for the account.
+    Claimed,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Checks {
     last: Option<Instant>,
@@ -32,24 +41,20 @@ impl Checks {
         self.at_once = true;
     }
 
-    /// A payment page was opened.
-    pub(crate) fn after_checkout(&mut self, now: Instant) {
-        self.expect(now + AFTER_CHECKOUT);
-    }
-
-    /// A payment was claimed for the account.
-    pub(crate) fn after_claim(&mut self, now: Instant) {
-        self.at_once();
-        self.expect(now + AFTER_CLAIM);
-    }
-
-    fn expect(&mut self, until: Instant) {
+    pub(crate) fn after(&mut self, payment: Payment, now: Instant) {
+        let until = match payment {
+            Payment::PageOpened => now + AFTER_CHECKOUT,
+            Payment::Claimed => {
+                self.at_once();
+                now + AFTER_CLAIM
+            }
+        };
         self.expected_until = self.expected_until.max(Some(until));
     }
 
     /// Whether to check now. `away`: the player isn't looking at the launcher; `waiting`: they look at the page that
     /// says they have no access.
-    pub(super) fn due(&mut self, now: Instant, away: bool, waiting: bool) -> bool {
+    pub(crate) fn due(&mut self, now: Instant, away: bool, waiting: bool) -> bool {
         let last = *self.last.get_or_insert(now);
         self.back |= self.was_away && !away;
         self.was_away = away;
@@ -132,7 +137,7 @@ mod tests {
     #[test]
     fn after_a_checkout_it_checks_every_ten_seconds_for_five_minutes_also_behind_the_browser() {
         let (mut c, now) = started();
-        c.after_checkout(now);
+        c.after(Payment::PageOpened, now);
         let times = checks(&mut c, now, 700, true, false);
         let quick: Vec<u64> = times.iter().copied().filter(|t| *t < 300).collect();
         assert_eq!(quick, (1..30).map(|n| n * 10).collect::<Vec<_>>());
@@ -142,7 +147,7 @@ mod tests {
     #[test]
     fn after_a_claim_it_checks_at_once_and_every_ten_seconds_for_two_minutes() {
         let (mut c, now) = started();
-        c.after_claim(now);
+        c.after(Payment::Claimed, now);
         let times = checks(&mut c, now, 300, false, false);
         let quick: Vec<u64> = times.iter().copied().filter(|t| *t < 120).collect();
         assert_eq!(quick, (0..12).map(|n| n * 10).collect::<Vec<_>>());
@@ -152,8 +157,8 @@ mod tests {
     #[test]
     fn a_claim_does_not_cut_a_checkouts_five_minutes_short() {
         let (mut c, now) = started();
-        c.after_checkout(now);
-        c.after_claim(now);
+        c.after(Payment::PageOpened, now);
+        c.after(Payment::Claimed, now);
         assert_eq!(checks(&mut c, now, 300, false, false).len(), 30);
     }
 }
