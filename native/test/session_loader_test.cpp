@@ -1061,6 +1061,12 @@ static void load_waits()
         l.m.put<uint64_t>(l.at + sl::kListCBegin, tasks);
         l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks + 32);
         CHECK(has(l.summary().c_str(), "the 2 +0x1d8 sub-task(s) were not asked"));
+        l.tick_age = 61000;
+        CHECK(has(l.summary().c_str(), "unknown (the loader is not ticking; every loader field is met; the 2 +0x1d8"));
+        l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks);
+        CHECK(has(l.summary().c_str(), "unknown (the loader is not ticking; every loader field is met and the +0x1d8 sub-task "
+                                       "list is empty)"));
+        l.tick_age = 0;
         l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks - 16);
         CHECK(has(l.summary().c_str(), "sub-task list is not readable"));
         l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 0);

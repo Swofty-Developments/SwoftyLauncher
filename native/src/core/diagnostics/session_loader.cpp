@@ -246,7 +246,8 @@ bool write_load_state_slot(void **slot, void *value)
     DWORD old = 0;
     if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old))
         return false;
-    load_state_update.store(reinterpret_cast<LoadStateUpdate>(*slot));
+    if (value == reinterpret_cast<void *>(&on_load_state_update))
+        load_state_update.store(reinterpret_cast<LoadStateUpdate>(*slot));
     *slot = value;
     VirtualProtect(slot, sizeof *slot, old, &old);
     return true;
