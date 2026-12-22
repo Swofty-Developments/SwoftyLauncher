@@ -243,7 +243,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var api = null;
 
     function mount(std, store, act) {
-        var h = std.h;
+        var h = Kit.h;
         var gone = false;
         var now = function () { return Date.now(); };
         var keys = createKeys(now);
@@ -1056,6 +1056,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             draw();
         });
         changed();
+        Kit.ready().then(draw);
         if (!std.screen || std.screen.view !== "RaceWeekend")
             followCog();
 

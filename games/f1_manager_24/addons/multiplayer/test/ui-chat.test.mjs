@@ -108,6 +108,8 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     const node = (tag) => (p) => h(tag, { className: "kit-" + tag, end: p.end, onClick: p.onSelect ? () => p.onSelect(p.userData) : undefined },
         ...[p.over, p.text, p.label, p.name, p.title, p.end, p.stateText].filter((x) => x !== undefined), p.children);
     const Kit = { cls: (...a) => a.filter(Boolean).join(" "), PlayerName: node("name"), Title: node("title"), Button: node("button"), Row: node("row"), Rule: node("rule"), Icon: node("icon"), TeamMark: node("mark") };
+    Kit.h = h;
+    Kit.ready = () => Promise.resolve(true);
     Kit.Panel = (p) => h("div", { className: p.className, ref: p.elRef, end: p.onClose }, p.title, p.sub, p.children);
     Kit.IconButton = (p) => h("div", { className: p.className, ref: p.elRef, style: p.style, onClick: p.onSelect, count: p.count, icon: p.icon }, p.count || null);
     const Motion = { enter() {}, leave: () => Promise.resolve(true), stop() {}, sound: (k) => played.push(k) };
