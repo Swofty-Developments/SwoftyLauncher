@@ -25674,6 +25674,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_GridRundown_TeamLogoBind: Binding = Binding {
+        id: "site_Game_GridRundown_TeamLogoBind",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_LobbySuperReadyHumanCount: Binding = Binding {
         id: "site_Game_LobbySuperReadyHumanCount",
         kind: "site",

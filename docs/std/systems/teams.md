@@ -374,7 +374,7 @@ teams::set_logo(teams::identities["game/williams"], teams::logos["swofty.progres
 
 ## Readiness and limits
 
-- **Partial.** The logo format sites (`site_Game_DriverSelect_TeamLogoFormat`, `site_Game_DriverSelect_BadgeFormat`, `site_Game_TeamSelect_TeamLogoFormat`) are L2 and shipped; `site_Game_GridRundown_TeamLogoBind` is L1 and awaits an in-game check. The HUD badge builders are L1. The team record layout behind `Sess_Load_Teams` is L1, and `set_colours` waits on it.
+- **Partial.** The logo format sites (`site_Game_DriverSelect_TeamLogoFormat`, `site_Game_DriverSelect_BadgeFormat`, `site_Game_TeamSelect_TeamLogoFormat`) are L2 and shipped, as is `site_Game_GridRundown_TeamLogoBind`, which still awaits an in-game check. The HUD badge builders are L1. The team record layout behind `Sess_Load_Teams` is L1, and `set_colours` waits on it.
 - **Unknown:** a single logo-key resolver (logos are formatted at several sites) and the display-name lookups behind `team.name.resolve`.
 - **Stat ids:** teams use ids up to 16382 (14 bits in the game's team keys, 0x3fff = none), from the install's store.
 - **A new team row needs all 30 keys,** `story_info` included, or the game reads garbage.
