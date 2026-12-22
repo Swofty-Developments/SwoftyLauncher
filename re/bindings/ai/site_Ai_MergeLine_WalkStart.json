@@ -38,7 +38,18 @@
    "native/src/core/guards/ai/ai_merge_line_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-23",
+   "verifier": "native-guards-blind-4edd",
+   "kind": "global",
+   "item": "site_Ai_MergeLine_WalkStart",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm KB 0x14064c070-0x14064c74e and Steam 26566308 0x14064c0b0-0x14064c78e (identical code), 7-byte mov rax,[rdx+0x108] at 0x14064c3be/0x14064c3fe, fallthrough only, back edge goes to the loop head 0x14064c3f8/0x14064c438, no branch into the window, pattern unique on both",
+   "notes": "V120009 -"
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",

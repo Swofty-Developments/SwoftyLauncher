@@ -38,7 +38,18 @@
    "native/src/core/guards/ai/ai_merge_line_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-23",
+   "verifier": "native-guards-blind-4edd",
+   "kind": "global",
+   "item": "site_Ai_MergeLine_WalkStep",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm, 7-byte mov r13,[rax+rdx*8], test r13,r13 at 0x14064c5d1/0x14064c611 before the back-edge jne, r8d=[[r15+0x4c0]]+byte[r15+0x88], rax=pointer array base, xmm0=current corner wrapped distance, xmm7=line length, ebp=0 or 2, no branch into the window, pattern unique on both",
+   "notes": "V120010 -"
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",

@@ -16,16 +16,18 @@
 
 // AI merge line guard (re/bindings/ai/site_Ai_MergeLine_WalkStep.json).
 //
-// The behaviour test that merges a car back to the racing line (F1_25.exe+0x64c0b0 on Steam build 26566308) walks the
+// The behaviour test that merges a car back to the racing line (F1_25.exe+0x64c0b0 on Steam build 26566308, +0x64cac0 on EA App 1.0.145) walks the
 // line's corner list from the car's next corner until it finds one whose +0x28 is the value it wants. The next corner
 // is the first list entry past the current one's distance, so on a closed line the list wraps, and a list that never
 // gives a wanted corner is walked for ever: every AI job worker ends up there and the game freezes.
 //
 // The walk is ended after one pass over the corner list or one line length, whichever comes first, through the
-// function's own exit for a walk with no next corner. A walk that ends by itself runs the game's code unchanged. Why a
+// function's own exit from the walk, which it takes both when it has the corner it wants and when there is no next one.
+// A walk that ends by itself runs the game's code unchanged. Why a
 // list gives no wanted corner is not known, so the line logged says what the list holds.
 //
-// Only Steam build 26566308's code has been read, so the guard stays off on every other build.
+// The function is the same, instruction for instruction, on Steam build 26566308 and EA App 1.0.145. It has not been
+// read on any other build, so the guard stays off there.
 //
 // SWOFTY_AI_MERGE_LINE_GUARD=0 turns it off.
 
@@ -84,9 +86,9 @@ private:
     bool admit() override
     {
         const bp::Build running = runtime::running_build();
-        if (running == bp::Build::kb || running == bp::Build::steam_1_0_145)
+        if (running == bp::Build::kb || running == bp::Build::steam_1_0_145 || running == bp::Build::ea_1_0_145)
             return true;
-        swofty::log("[ai] merge line guard off: its code has only been read on Steam, not on this build");
+        swofty::log("[ai] merge line guard off: its code has not been read on this build");
         return false;
     }
 };

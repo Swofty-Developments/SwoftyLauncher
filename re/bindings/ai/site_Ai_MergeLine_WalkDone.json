@@ -38,7 +38,18 @@
    "native/src/core/guards/ai/ai_merge_line_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-23",
+   "verifier": "native-guards-blind-4edd",
+   "kind": "global",
+   "item": "site_Ai_MergeLine_WalkDone",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm, mov rdx,[rbx], jmp at 0x14064c5de/0x14064c61e, reached from KB 0x14064c4fa,0x14064c58b,0x14064c59a,0x14064c5c5, needs rbx,rdi,rsi,xmm6-xmm15, stack unchanged in the loop, pattern unique on both",
+   "notes": "V120011 also the exit when a wanted corner is found (je at KB 0x14064c4fa), not only the no-next-corner exit"
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
