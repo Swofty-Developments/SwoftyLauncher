@@ -7,17 +7,18 @@ define([], function () {
     var MODULES = [
         { id: "teams" },
         { id: "menu", on: false },
-        { id: "hub", on: false },
-        { id: "days", on: false },
-        { id: "deals", on: false },
-        { id: "inbox", on: false },
-        { id: "waiting", on: false },
-        { id: "link", on: false },
+        { id: "hub" },
+        { id: "days" },
+        { id: "deals" },
+        { id: "inbox" },
+        { id: "waiting" },
+        { id: "link" },
         { id: "chat", on: false },
-        { id: "live", on: false },
-        { id: "finish", on: false },
+        { id: "live" },
+        { id: "finish" },
         { id: "race", on: false },
         { id: "season", on: false },
+        { id: "orders" },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {
@@ -220,7 +221,7 @@ define([], function () {
                 });
             changes.game = over(std.game, game);
         }
-        ["flow", "native", "race", "career"].forEach(function (name) {
+        ["flow", "native", "race", "career", "gate"].forEach(function (name) {
             if (std[name])
                 changes[name] = listening(std[name]);
         });

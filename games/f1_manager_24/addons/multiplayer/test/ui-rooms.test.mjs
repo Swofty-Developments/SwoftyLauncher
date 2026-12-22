@@ -128,6 +128,8 @@ for (const entry of Frame.MODULES.filter((m) => m.on !== false)) {
             const { std, live } = world(room);
             const load = files();
             const { client } = globalThis.RoomPreview.open(main, room, std);
+            std.native.call = () => Promise.resolve({ status: "unavailable", reason: "no game", result: null });
+            std.native.on = (n, fn) => { const h = { kind: "native " + n, fn, remove() { live.handles.delete(h); } }; live.handles.add(h); return h; };
             await settle();
             const logs = [];
             const store = load("mp/store").create(client, { log: (l) => logs.push(l) });
