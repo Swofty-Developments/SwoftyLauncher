@@ -36,7 +36,7 @@ function room(...guests) {
             events: { on: (_n, f) => { page.polls.add(f); return { remove: () => page.polls.delete(f) }; } },
             h: (type, props, ...kids) => ({ type, props, kids: kids.flat() }),
             ui: { mount: (slot, part) => { page.slot = slot; page.part = part; return { remove: () => { page.part = null; } }; } },
-            game: { require: async () => ({ SimpleButton: "game's button" }), engine: { on: (name, f) => { page.engine[name] = f; return { remove: () => delete page.engine[name] }; } } },
+            game: { require: async () => ({ SimpleButton: "game's button", getInputMethod: () => page.input || "MouseAndKeyboard" }), engine: { on: (name, f) => { page.engine[name] = f; return { remove: () => delete page.engine[name] }; } } },
         };
         page.live = { me: id, members: r.members, race: { session: "Race", orders: page.orders } };
         const act = {
@@ -156,6 +156,16 @@ test("one press says that a car needs no stop, and the host reads ready", async 
     b.buttons()[0].props.onSelect();
     await r.run();
     assert.equal(r.host(), "Red flag. Ari and Bo are ready. You can restart.");
+});
+
+test("a guest with a pad is shown no button they can't press, and the line names none", async () => {
+    const r = room("a");
+    r.pages.a.input = "Gamepad";
+    await r.red();
+    assert.equal(r.pages.a.buttons().length, 0);
+    assert.equal(r.pages.a.text(), ORDER);
+    r.pages.a.input = "MouseAndKeyboard";
+    assert.equal(r.pages.a.buttons().length, 2, "back to the mouse");
 });
 
 test("no stop needed lasts through a rejoin, gives way to an order and ends with its red flag", async () => {
