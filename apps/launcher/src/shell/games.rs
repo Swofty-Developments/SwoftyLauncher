@@ -497,6 +497,26 @@ pub(crate) enum Switch {
     Wait,
 }
 
+/// What a start asked for one game does with the game on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Begin {
+    /// The game asked for is on screen: it starts.
+    Start,
+    /// It came on screen after a wait: its Play stands out, and the player presses it.
+    Prompt,
+    /// Another game is on screen, and nothing starts in its place.
+    Nothing,
+}
+
+/// How a start asked for `asked` goes with `active` on screen, `waited` when the change to it had to wait.
+pub(crate) fn begin(asked: GameId, active: GameId, waited: bool) -> Begin {
+    match (asked == active, waited) {
+        (false, _) => Begin::Nothing,
+        (true, true) => Begin::Prompt,
+        (true, false) => Begin::Start,
+    }
+}
+
 /// How a change to `game` from `active` goes while the Addon Browser is `busy`.
 pub(crate) fn switch(game: GameId, active: GameId, offered: &[GameId], busy: bool) -> Switch {
     if game == active || !offered.contains(&game) {
@@ -670,6 +690,11 @@ impl Games {
 
     pub(crate) fn side_of(&self, game: GameId) -> Option<&Side> {
         self.sides.iter().find(|s| s.game() == game)
+    }
+
+    /// The run of `game`, whichever game is on screen.
+    fn run_mut(&mut self, game: GameId) -> Option<&mut Run> {
+        self.sides.iter_mut().find(|s| s.game() == game)?.run.as_mut()
     }
 
     pub(crate) fn side_mut(&mut self) -> Option<&mut Side> {
@@ -1253,7 +1278,9 @@ impl Shell {
         if manager && self.career_pending() {
             let asked = opening.clone();
             self.career_flushed(window, cx, move |this, window, cx| {
-                this.start_side_with(asked, set_up, accepted, window, cx)
+                if begin(GameId::F1Manager24, this.games.active, false) == Begin::Start {
+                    this.start_side_with(asked, set_up, accepted, window, cx)
+                }
             });
             return;
         }
@@ -1632,8 +1659,8 @@ impl Shell {
     }
 
     /// Stop: asks the side game's own process to close.
-    pub(crate) fn stop_side(&mut self, cx: &mut Context<Self>) {
-        let Some(run) = self.games.side_mut().and_then(|s| s.run.as_mut()) else {
+    pub(crate) fn stop_side(&mut self, game: GameId, cx: &mut Context<Self>) {
+        let Some(run) = self.games.run_mut(game) else {
             return;
         };
         let pid = run.started.game_pid();
@@ -1647,8 +1674,8 @@ impl Shell {
     }
 
     /// Ends the side game's own process at once, for a game that didn't close when asked.
-    pub(crate) fn kill_side(&mut self) {
-        let Some(run) = self.games.side_mut().and_then(|s| s.run.as_mut()) else {
+    pub(crate) fn kill_side(&mut self, game: GameId) {
+        let Some(run) = self.games.run_mut(game) else {
             return;
         };
         let pid = run.started.game_pid();
@@ -2046,7 +2073,7 @@ fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::Lookup;
-    use super::{Accepted, Asks, Found, Opening, asks_seasons};
+    use super::{Accepted, Asks, Begin, Found, Opening, asks_seasons, begin};
     use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
@@ -2063,6 +2090,37 @@ mod tests {
             stranded_seen: saves(accepted).into_iter().collect(),
             ..Asks::default()
         }
+    }
+
+    #[test]
+    fn a_start_begins_the_game_it_was_asked_for_or_none() {
+        let games = Games::new(
+            &std::env::temp_dir().join("swofty-games-begin"),
+            &Config::default(),
+        );
+        let all: Vec<GameId> = std::iter::once(GameId::F1_25)
+            .chain(games.sides.iter().map(|s| s.game()))
+            .collect();
+        assert!(all.contains(&GameId::F1Manager24) && all.len() > 2);
+        for &asked in &all {
+            for &active in &all {
+                let started = begin(asked, active, false) == Begin::Start;
+                assert_eq!(
+                    started,
+                    asked == active,
+                    "{asked:?} asked with {active:?} on screen"
+                );
+                assert_ne!(
+                    begin(asked, active, true),
+                    Begin::Start,
+                    "{asked:?}: nothing starts by itself after a wait"
+                );
+            }
+        }
+        assert_eq!(
+            begin(GameId::F1Manager24, GameId::F1Manager24, true),
+            Begin::Prompt
+        );
     }
 
     #[test]

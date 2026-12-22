@@ -281,6 +281,7 @@ impl Shell {
         };
         let ready = state == SideState::Ready;
         let running = state == SideState::Running;
+        let game = side.game();
         let invited = ready && self.games.invited == Some(side.game());
         div()
             .id("play")
@@ -311,7 +312,7 @@ impl Shell {
             .when(enabled, |d| {
                 d.on_click(cx.listener(move |this, _, window, cx| {
                     if running {
-                        this.stop_side(cx);
+                        this.stop_side(game, cx);
                     } else {
                         this.play_side(window, cx);
                     }
