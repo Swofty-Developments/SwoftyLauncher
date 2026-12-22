@@ -38,7 +38,8 @@ function setup(globals = {}) {
         enter: (el, kind, o) => motion.push(["enter", kind, o]), stop: () => motion.push(["stop"]),
         count: (el, to) => motion.push(["count", to]), leave: () => Promise.resolve(true),
     };
-    const Native = { create: (std) => {
+    kit.model = { gameText: (t) => t };
+    const Native = { append: (v, child) => h(v.type, v.props, v.props.children, child), find: () => null, create: (std) => {
         const undo = [];
         let gone = false;
         return {
@@ -46,6 +47,7 @@ function setup(globals = {}) {
             wrap: (id, name, spec) => {
                 std.game.require(id).then((m) => {
                     if (gone) return;
+                    if (spec.props) { std.tabs = (props) => spec.when(props) ? spec.props(props) : props; return; }
                     const proto = m[name].prototype, stock = proto.render;
                     proto.render = function (props, state) {
                         const vnode = stock.call(this, props, state);
@@ -95,7 +97,6 @@ test("race: points decide, then the better finish, and a retired car has no chan
     assert.deepEqual(plain(r.players.map((p) => [p.name, p.rank, p.points, p.best])), [["Alex", 1, 18, 2], ["Sam", 2, 18, 3]]);
     assert.equal(r.level, true);
     assert.equal(r.players[0].cars[1].change, null);
-    assert.equal(model.outText(r.players[0].cars[1]), "Retired, lap 50");
     assert.deepEqual(plain(r.absent), [{ id: "k", name: "Kim", why: "no car in this race" }]);
 });
 
@@ -138,10 +139,10 @@ test("a guest's result is final only with the host's order for that very stage",
 
 test("on the track: the host who pauses after the flag is told who waits, a guest why there is no order", () => {
     const s = { kind: "race", state: "chequered", paused: true };
-    assert.match(model.trackLine(room("h"), s, 9, null).text, /Sam and Kim wait for the final order/);
+    assert.match(model.trackLine(room("h"), s, 9, null), /Sam and Kim wait for the final order/);
     assert.equal(model.trackLine(room("h"), { ...s, paused: false }, 9, null), null);
-    assert.match(model.trackLine(room("g"), s, 9, { quiet: true }).text, /host's game stands still/);
-    assert.match(model.trackLine(room("g"), { ...s, state: "finished" }, 9, {}).text, /Waiting for the host's final order/);
+    assert.match(model.trackLine(room("g"), s, 9, { quiet: true }), /host's game stands still/);
+    assert.match(model.trackLine(room("g"), { ...s, state: "finished" }, 9, {}), /Waiting for the host's result/);
     assert.equal(model.trackLine(room("g"), { ...s, state: "active" }, 9, {}), null);
     assert.equal(model.trackLine(room("g"), s, 9, { final: 9 }), null);
 });
@@ -200,7 +201,10 @@ function fakeGame(state, opts = {}) {
     const std = {
         h, preact: { Component }, screen: { view: opts.view || "RaceWeekend" }, race, log: { error: (e) => errors.push(e) },
         game: {
-            peek: () => null, require: () => Promise.resolve({ PostRaceTable }),
+            peek: () => null,
+            require: (id) => Promise.resolve(opts.missing && id.endsWith(opts.missing) ? {} : { PostRaceTable, SortButtonDecorative: (p) => h("div", null, p.label), Tab: (p) => h("div", null, p.label),
+                TeamLabel: (p) => h("div", null, "team" + p.teamID), TeamColorIndicator: () => null, SimpleButton: (p) => h("div", null, p.label), PostRaceResultItem: () => null,
+                RacePositionLabel: (p) => h("div", null, p.retired ? "out" : "P" + p.currentPosition + "/" + (p.positionChange ?? "-")) }),
             data: {
                 get: () => null, children: (p) => Object.keys(RACE[p.join("/")] || {}),
                 getMany: (p) => { if (opts.broken) throw new Error("no data"); return RACE[p.slice(0, -1).join("/")][p.at(-1)]; },
@@ -227,20 +231,52 @@ function fakeGame(state, opts = {}) {
     return { ...lane, std, race, bus, heard, watchers, mounts, errors, classes, windowListeners, stop, draw, proto: PostRaceTable.prototype, original };
 }
 
-test("the host sees the players in the game's result table and can switch to all cars", async () => {
+const tabBar = (over = {}) => ({ rootClassName: "PostRaceSummaryView_tabBar", tabs: ["results", "drivers", "constructors"], toggledIndex: 0, onChange() {}, ...over });
+
+test("the race's tabs get one more, which shows the room's result; the game's own table and tabs stay", async () => {
+    const g = fakeGame(room("h"));
+    await tick();
+    const went = [];
+    const bar = g.std.tabs(tabBar({ onChange: (i) => went.push(i) }));
+    assert.equal(bar.tabs.length, 4);
+    assert.equal(bar.toggledIndex, 0);
+    assert.equal(text(g.draw(0).out), "GAME 0", "nothing is added to the game's own table");
+    bar.onChange(3);
+    assert.deepEqual(went, [0]);
+    assert.equal(g.std.tabs(tabBar()).toggledIndex, 3);
+    const seen = text(g.draw(0).out);
+    assert.match(seen, /Room result \[POS_SYMBOL\] Player/);
+    assert.ok(seen.indexOf("Alex") < seen.indexOf("Sam"), "best of the room first");
+    assert.match(seen, /1 Alex team1 C11 P1\/1 - 1:21\.000 25/);
+    assert.match(seen, /Kim No car in this race/);
+    assert.match(seen, /Next: back to the team\./);
+    assert.doesNotMatch(seen, /GAME|All cars/);
+    assert.equal(text(g.draw(1).out), "GAME 1");
+    assert.equal(g.std.tabs(tabBar({ toggledIndex: 1 })).toggledIndex, 1);
+    g.std.tabs(tabBar({ onChange: (i) => went.push(i) })).onChange(0);
+    assert.deepEqual(went, [0, 0]);
+    assert.equal(text(g.draw(0).out), "GAME 0");
+    assert.equal(g.std.tabs({ rootClassName: "other", tabs: [] }).tabs.length, 0, "other tab bars are left alone");
+    assert.deepEqual(g.errors, []);
+});
+
+test("a results screen without tabs has a button in its title row", async () => {
     const g = fakeGame(room("h"));
     await tick();
     const { out, board, again } = g.draw(0);
-    const seen = text(out);
-    assert.match(seen, /Room result/);
-    assert.ok(seen.indexOf("Alex") < seen.indexOf("Sam"), "best of the room first");
-    assert.match(seen, /1:20\.500\s*fastest/);
-    assert.match(seen, /Kim: no car in this race\./);
-    assert.match(seen, /Next: back to the team\./);
-    find(out, (n) => n.props.label === "Show all cars").props.onSelect();
+    assert.match(text(out), /^GAME 0 Room result$/);
+    find(out, (n) => n.props.label === "Room result").props.onSelect();
     assert.equal(board.redraws, 1);
-    assert.match(text(again()), /Show the players GAME 0/);
-    assert.deepEqual(g.errors, []);
+    assert.match(text(again()), /Alex.*All cars/);
+    assert.doesNotMatch(text(again()), /GAME/);
+});
+
+test("without one of the game's table parts everything stays the game's", async () => {
+    const g = fakeGame(room("h"), { missing: "TeamLabel" });
+    await tick();
+    assert.equal(text(g.draw(0).out), "GAME 0");
+    assert.equal(g.std.tabs(tabBar()).tabs.length, 3);
+    assert.equal(g.errors.length, 1);
 });
 
 test("points run up once, are still when the table is opened again, and run again for the next session", async () => {
@@ -252,6 +288,9 @@ test("points run up once, are still when the table is opened again, and run agai
         return g.motion.filter((m) => m[0] === "count").map((m) => m[1]);
     };
     g.bus.poll();
+    assert.deepEqual(counts(), [], "not while the game's own table is shown");
+    const show = () => g.std.tabs(tabBar()).onChange(3);
+    show();
     assert.deepEqual(counts(), [25, 18]);
     assert.deepEqual(counts(), []);
     g.race.session.inSession = false;
@@ -259,6 +298,7 @@ test("points run up once, are still when the table is opened again, and run agai
     assert.deepEqual(counts(), [], "the screens after the session are not a new one");
     g.race.session.inSession = true;
     g.bus.poll();
+    show();
     assert.deepEqual(counts(), [25, 18]);
 });
 
@@ -273,24 +313,22 @@ test("last weekend's order is not this weekend's", async () => {
     assert.match(text(g.draw(0).out), /Room result/);
     g.race.session.inSession = true;
     g.bus.poll();
-    assert.match(text(g.draw(0).out), /isn't here yet/);
+    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./);
 });
 
-test("a guest sees no order before the host's, not in the championship either, and all of it after", async () => {
+test("a guest is told that no table is final before the host's order is there, not the championship either", async () => {
     const g = fakeGame(room("g"));
     await tick();
-    const { out, board, again } = g.draw(0);
-    assert.match(text(out), /isn't here yet/);
-    assert.doesNotMatch(text(out), /Alex|GAME|P1/);
-    assert.equal(g.classes.has("f1m-finish-hold"), true, "the winner beside the table is hidden too");
-    assert.match(text(g.draw(1).out), /isn't here yet/);
-    find(out, (n) => /own order/.test(n.props.label || "")).props.onSelect();
-    assert.match(text(again()), /not the final one.*GAME 0/);
+    const { out, board } = g.draw(0);
+    assert.equal(text(out), "GAME 0 Not final yet. Waiting for the host's result.");
+    assert.equal(text(g.draw(1).out), "GAME 1 Not final yet. Waiting for the host's result.");
+    assert.equal(g.std.tabs(tabBar()).tabs.length, 3, "no room result before it is final");
     g.heard["race.puppet_feed"]({ state: "ended" });
-    assert.ok(board.redraws >= 2);
-    assert.match(text(g.draw(1).out), /GAME 1/);
+    assert.ok(board.redraws >= 1);
+    assert.equal(text(g.draw(1).out), "GAME 1");
+    assert.equal(g.std.tabs(tabBar()).tabs.length, 4);
     g.stop();
-    assert.equal(g.classes.size, 0);
+    assert.equal(g.std.tabs(tabBar()).tabs.length, 3);
 });
 
 test("a view that opens after the host's order asks the core once and shows it", async () => {
@@ -327,7 +365,7 @@ test("crossing the line mounts one moment, a key skips it, and stop leaves nothi
     assert.equal(g.windowListeners.length, 2);
     g.windowListeners[0]();
     assert.equal(g.mounts[0].props.moment, null);
-    assert.match(g.mounts[0].props.line.text, /Not final yet/);
+    assert.match(g.mounts[0].props.line, /Not final yet/);
     assert.equal(g.windowListeners.length, 0);
     g.stop();
     assert.equal(g.mounts.length, 0);
@@ -346,7 +384,7 @@ test("a moment never covers a dialog of the game", async () => {
     g.race.cars = [c(true)];
     g.bus.poll();
     assert.equal(g.mounts[0].props.moment, null);
-    assert.match(g.mounts[0].props.line.text, /Not final yet/);
+    assert.match(g.mounts[0].props.line, /Not final yet/);
     g.stop();
 });
 
