@@ -166,6 +166,7 @@ bool Swapchains::learn(IDXGISwapChain3 *sc, void *caller, const std::string &pfg
     out.by = by;
     out.fg = hud::arm_policy::learned_fg(qd.Type == D3D12_COMMAND_LIST_TYPE_DIRECT, pfg);
     out.streamline = hud::arm_policy::streamline_caller(by);
+    out.guessed = exec.queue != nullptr;
     out.armed_late = exec.queue && unread_arm_asked;
     store(out);
     if (exec.queue)

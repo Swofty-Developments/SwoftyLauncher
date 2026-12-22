@@ -47,6 +47,11 @@ inline const ExecSeen *present_queue_from_execs(const std::vector<ExecSeen> &see
     return same ? same : newest;
 }
 
+// Whether work of the core's own may go on a swapchain's queue at Present. A queue guessed from ExecuteCommandLists
+// on a Streamline swapchain may not be the one that presents it, and the first list that writes a back buffer from
+// another queue removes the device (DXGI_ERROR_ACCESS_DENIED).
+inline bool queue_safe_at_present(bool guessed, bool streamline) { return !(guessed && streamline); }
+
 // Whether a COM object's own vtable sends this slot to fn. A hook's trampoline runs the hooked
 // implementation's body, which reads its this pointer as its own object type, so the core calls it only
 // for an object of that type; a wrapper such as Streamline's queue proxy goes through its own vtable.

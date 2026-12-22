@@ -251,7 +251,8 @@ std::string Pipeline::own_frames_by(const d3d12::Swapchain *known, void *caller)
 void Pipeline::present_fallback(IDXGISwapChain3 *sc, const d3d12::Swapchain *known)
 {
     ListPlacement::BackUse *waiting = placement.waiting_back();
-    if (!waiting || !known || !known->queue || killed_now() || config.passes.empty())
+    if (!waiting || !known || !known->queue || killed_now() || config.passes.empty() ||
+        !hud::arm_policy::queue_safe_at_present(known->guessed, known->streamline))
         return;
     ID3D12Resource *shown = nullptr;
     if (FAILED(sc->GetBuffer(sc->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&shown))) || !shown)
