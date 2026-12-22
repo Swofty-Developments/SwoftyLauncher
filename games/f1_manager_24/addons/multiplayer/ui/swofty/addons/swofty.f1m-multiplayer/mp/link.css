@@ -1,7 +1,9 @@
 .f1m-link { display: flex; flex-direction: column; max-width: 36vw; overflow: hidden; color: var(--whiteColor); pointer-events: none; background-color: rgba(21, 21, 30, 0.94); border-top: 0.45vh solid rgba(247, 244, 241, 0.3); }
-.f1m-link-low { margin-top: 8.4vh; }
+/* The slot starts at 2vh: the line stands from 9.8vh to 14.5vh, between the game's banner and the next panel. */
+.f1m-link-low { margin-top: 7.8vh; }
+.f1m-link-low .f1m-link-words { height: 3.95vh; }
 .f1m-link-words { display: flex; flex-direction: row; align-items: center; height: 4.4vh; padding: 0 1.6vh; }
 .f1m-link-head { margin-left: 0.9vh; font-family: DisplayFont; font-size: 1.9vh; white-space: nowrap; text-transform: uppercase; }
-.f1m-link-text { margin-left: 1.6vh; font-family: F1Font; font-size: 1.8vh; white-space: nowrap; }
+.f1m-link-text { margin-left: 1.6vh; font-family: F1Font; font-size: 1.8vh; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .f1m-link-edge { width: 100%; height: 0.3vh; }
 .f1m-link-bar { width: 100%; }

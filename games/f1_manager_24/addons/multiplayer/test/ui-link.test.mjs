@@ -137,7 +137,7 @@ test("every text is short, plain and complete", () => {
             assert.ok(t.line && t.line.length <= 32, key + ": " + t.line);
             assert.ok(t.head && t.head.length <= 14, key + ": " + t.head);
             const all = [t.head, t.line, t.way, t.title, t.body].filter(Boolean).join(" ");
-            assert.doesNotMatch(all, /undefined|—|versus|\.\.\.|!|\b(he|she|his|her)\b/i, key);
+            assert.doesNotMatch(all, /undefined|—|versus|(?<!Barthol[\w-]*)\.\.\.|!|\b(he|she|his|her)\b/i, key);
             assert.equal(!!t.title, !!t.body, key);
             assert.ok(t.way || !t.body || key === "paused:band", key + " has no way on without the dialog");
             if (t.way)
@@ -353,6 +353,18 @@ test("the room waits for a player: the host can go on without them, a guest just
     const other = { paused: { member: "c", name: "Cy", capability: "new.thing" } };
     g.at(0, room(other));
     assert.equal(g.at(25000, room(other)).dialog.without, null);
+});
+
+test("a long player name is cut, never replaced", () => {
+    const name = "Bartholomew-Maximilian von Testenburg";
+    const w = watch();
+    const s = room({ paused: { member: "c", name, capability: "race.read" } });
+    w.at(0, s);
+    assert.equal(w.at(4000, s).line.text, "Waiting for Bartholomew-M...");
+    const o = watch();
+    const other = room({ members: [member("a", "Ari", { host: true }), member("b", "Bea"), member("c", name, { live: { missing: ["race.puppet"] } })] });
+    o.at(0, other);
+    assert.equal(o.at(2000, other).line.text, "Bartholo...'s game can't show it");
 });
 
 test("an addon difference names the addons", () => {
