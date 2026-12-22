@@ -197,9 +197,16 @@ impl AddonManifest {
         }
     }
 
-    /// Whether an online career may use the addon: one that declares `coop: true`, or a cosmetic one, which each
-    /// player keeps as their own.
+    /// Whether an online career may use the addon: one that declares `coop: true`, a cosmetic one, which each
+    /// player keeps as their own, or a track that brings no code and doesn't declare `coop: false`.
     pub fn coop(&self) -> bool {
-        self.coop == Some(true) || self.multiplayer() == Multiplayer::Cosmetic
+        self.coop
+            .unwrap_or_else(|| self.category == Some(Category::Tracks) && !self.brings_code())
+            || self.multiplayer() == Multiplayer::Cosmetic
+    }
+
+    /// Whether the addon runs code of its own: in the game, or in the launcher.
+    fn brings_code(&self) -> bool {
+        !self.operations.native.is_empty() || self.launcher.as_ref().is_some_and(|l| l.build)
     }
 }
