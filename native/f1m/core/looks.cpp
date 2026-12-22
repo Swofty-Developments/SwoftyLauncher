@@ -601,6 +601,7 @@ size_t Looks::follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<u
         return 0;
     constexpr uint32_t size = looks::SOFT_PTR_PATH + looks::NAMES_SIZE;
     size_t n = 0;
+    std::string at;
     for (const auto &e : *values) {
         auto it = s.entries.find(e.key);
         if (it == s.entries.end())
@@ -615,8 +616,10 @@ size_t Looks::follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<u
         if (k != known.end()) {
             Target &t = targets_[k->second];
             if (t.object == obj && t.serial == r_.item_serial(index)) {
-                if (!have && p_.write(e.value, look, size))
+                if (!have && p_.write(e.value, look, size)) {
                     (*rewrote)++;
+                    at += " 0x" + hex(e.value);
+                }
                 continue;
             }
             t.address = 0;
@@ -638,9 +641,12 @@ size_t Looks::follow_redirect(size_t w, uintptr_t obj, int32_t index, std::map<u
         uint8_t back[looks::TARGET_MAX] = {};
         if (!p_.write(e.value, look, size) || !p_.read(e.value, back, size) || std::memcmp(back, look, size) != 0)
             continue;
+        at += " 0x" + hex(e.value);
         added->push_back(t);
         n++;
     }
+    if (!at.empty())
+        note("wrote " + std::to_string(size) + " bytes at" + at + " (" + r_.class_name(obj) + " " + r_.object_name(obj) + ")");
     return n;
 }
 
@@ -1254,6 +1260,14 @@ Status Looks::apply_now(const swofty::json::Value &in, std::vector<Write> writes
                 kept += (kept.empty() ? "; not put back: " : ", ") + targets[i].cls + " (" + why + ")";
         }
         return Status::failed("a write did not read back; the " + std::to_string(done) + " before it and it are put back" + kept);
+    }
+    for (size_t i = 0, end = 0; i < targets.size(); i = end) {
+        std::string at;
+        for (end = i; end < targets.size() && targets[end].object == targets[i].object && targets[end].size == targets[i].size;
+             end++)
+            at += " 0x" + hex(targets[end].address);
+        note("wrote " + std::to_string(targets[i].size) + " bytes at" + at + " (" + targets[i].cls + " " +
+             r_.object_name(targets[i].object) + ")");
     }
     applied_ = true;
     state_ = "applied";
