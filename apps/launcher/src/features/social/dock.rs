@@ -10,9 +10,10 @@ use swofty_i18n::{tr, trf};
 
 use super::format::{self, Line};
 use super::friends::{banned_line, display_name};
-use super::invite::{InviteTo, game_invite_sent, has_rooms, invite_for};
+use super::invite::{InviteTo, Start, game_invite_sent, has_rooms, invite_for};
 use super::session::{now_ms, now_secs};
 use super::state::{Conversation, Load};
+use crate::shell::games::SideState;
 use crate::shell::{Page, Shell};
 use crate::ui::kit::{Btn, DisplayText, Look, count_badge, find, surface, tab};
 use crate::ui::motion::{self, Enter, Motion};
@@ -52,7 +53,39 @@ struct Lobby {
     shared_career: bool,
 }
 
+/// The game the lobby box's Play starts: F1 Manager 2024 for its shared career, when its copy is ready (`manager`), and
+/// F1 25 for any other room, unless its session is busy.
+pub(super) fn lobby_start(
+    shared_career: bool,
+    manager: Option<SideState>,
+    f1_25_busy: bool,
+) -> Option<Start> {
+    if shared_career {
+        (manager == Some(SideState::Ready)).then_some(Start::Side)
+    } else {
+        (!f1_25_busy).then_some(Start::F1_25)
+    }
+}
+
+/// Whether the dock offers Co-op rather than Multiplayer: only F1 25 has the switch between them.
+pub(super) fn offers_coop(game: GameId, switched: bool) -> bool {
+    game == GameId::F1_25 && switched
+}
+
 impl Shell {
+    fn dock_start(&self, shared_career: bool) -> Option<Start> {
+        let manager = self.games.side_of(GameId::F1Manager24).map(|s| s.state());
+        lobby_start(shared_career, manager, self.room_play_word().is_some())
+    }
+
+    fn dock_play(&mut self, shared_career: bool, window: &mut Window, cx: &mut Context<Self>) {
+        match self.dock_start(shared_career) {
+            Some(Start::Side) => self.manager_play_room(window, cx),
+            Some(Start::F1_25) => self.play(window, cx),
+            None => {}
+        }
+    }
+
     pub(crate) fn dock_is_open(&self) -> bool {
         self.social
             .dock
@@ -367,7 +400,7 @@ impl Shell {
         let game = self.games.active;
         let coop_mode = match &lobby {
             Some(l) => l.coop,
-            None => self.social.dock.coop,
+            None => offers_coop(game, self.social.dock.coop),
         };
         let in_room = lobby.is_some();
         let shell = cx.entity();
@@ -420,6 +453,7 @@ impl Shell {
         let slots = self.dock_slots(lobby.as_ref(), coop_mode, p, cx);
         let action = match &lobby {
             Some(l) => {
+                let shared = l.shared_career;
                 let word = if l.shared_career || l.coop {
                     tr("Play")
                 } else {
@@ -429,8 +463,8 @@ impl Shell {
                     .look(Look::Selected)
                     .icon(IconName::Play)
                     .full_width()
-                    .disabled(self.room_play_word().is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.play(window, cx)))
+                    .disabled(self.dock_start(shared).is_none())
+                    .on_click(cx.listener(move |this, _, window, cx| this.dock_play(shared, window, cx)))
             }
             None => {
                 let (label, page) = if coop_mode {
@@ -867,7 +901,7 @@ impl Shell {
                     .tooltip(tr("Open a room to invite friends"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
-                        let page = if this.social.dock.coop {
+                        let page = if offers_coop(this.games.active, this.social.dock.coop) {
                             Page::Coop
                         } else {
                             Page::Multiplayer
