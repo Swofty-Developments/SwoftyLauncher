@@ -113,8 +113,8 @@ impl<'a> Sources<'a> {
 
 pub(super) struct Collector {
     limits: Limits,
-    used: u64,
-    entries: Vec<Entry>,
+    pub(super) used: u64,
+    pub(super) entries: Vec<Entry>,
     pub(super) skipped: Vec<String>,
 }
 

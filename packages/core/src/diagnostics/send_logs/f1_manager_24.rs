@@ -34,7 +34,10 @@ const REJECTED: &str = "mp/rejected";
 const LIVE: &str = "mp/live";
 /// How many live session logs are sent, the newest first, and how much of each: its start and the rest from its end.
 const LIVE_LOGS: usize = 2;
-const LIVE_CAP: u64 = 1 << 20;
+const LIVE_CAP: u64 = 24 << 20;
+/// A live session log longer than this goes in several files, each under the 12 MiB the relay takes in one entry:
+/// `live/<room>.jsonl`, then `live/part-2/<room>.jsonl` and so on.
+const LIVE_PIECE: usize = 10 << 20;
 const LIVE_HEAD: u64 = 64 << 10;
 /// The trace of what the room page asked the game at its main menu and what it answered.
 const LAUNCH_TRACE: &str = "mp/launch-trace.log";
@@ -399,7 +402,53 @@ impl F1Manager24 {
     }
 }
 
+/// Cuts `data` at line ends into pieces of at most `cap` bytes. Each piece after the first starts with the last line
+/// of the one before, which shows that nothing is missing between them. A line that does not fit is cut.
+fn pieces(data: &[u8], cap: usize) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while data.len() - from > cap {
+        let line_end = |to: usize| {
+            data[from..to]
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map(|i| from + i + 1)
+        };
+        let end = line_end(from + cap).unwrap_or(from + cap);
+        out.push(&data[from..end]);
+        from = line_end(end - 1).unwrap_or(end);
+    }
+    out.push(&data[from..]);
+    out
+}
+
 impl Collector {
+    fn live_log(&mut self, log: &Path) {
+        let name = file_name(log);
+        let at = self.entries.len();
+        self.file_with_head(format!("{DIR}/live/{name}"), log, LIVE_CAP, LIVE_HEAD);
+        if self.entries.len() == at {
+            return;
+        }
+        let Some(whole) = self.entries.pop_if(|e| e.data.len() > LIVE_PIECE) else {
+            return;
+        };
+        self.used -= whole.data.len() as u64;
+        let cut = pieces(&whole.data, LIVE_PIECE);
+        for (i, piece) in cut.iter().enumerate() {
+            let path = match i {
+                0 => whole.path.clone(),
+                _ => format!("{DIR}/live/part-{}/{name}", i + 1),
+            };
+            let place = format!("part {} of {}", i + 1, cut.len());
+            let note = whole
+                .note
+                .as_ref()
+                .map_or(place.clone(), |n| format!("{place}, {n}"));
+            self.push(path, piece.to_vec(), Some(note));
+        }
+    }
+
     /// The `f1_manager_24/` part: the addons, the record of the files Play keeps, every file of the newest sessions,
     /// the game's newest Unreal logs cut to their start and end, if there are any, Swofty Std native's logs, and the
     /// newest crash report's text files (`CrashContext.runtime-xml`, `.log`, `.txt`) with its minidump when that is
@@ -448,7 +497,7 @@ impl Collector {
             .collect();
         live.sort_by_key(|p| std::cmp::Reverse(modified(p)));
         for log in live.iter().take(LIVE_LOGS) {
-            self.file_with_head(format!("{DIR}/live/{}", file_name(log)), log, LIVE_CAP, LIVE_HEAD);
+            self.live_log(log);
         }
         let trace = f1m.store.dir.join(LAUNCH_TRACE);
         if trace.is_file() {

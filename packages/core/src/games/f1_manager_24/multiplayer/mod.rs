@@ -32,7 +32,7 @@ use crate::online::server::api::Api;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-f1m-launcher";
-pub const MODULE_ABI: u32 = 1;
+pub const MODULE_ABI: u32 = 900_001;
 /// The game a room plays, as rooms, careers and the account's multiplayer access name it.
 pub const GAME: &str = "f1_manager_24";
 /// How long a failed load stands for the same sign-in before the server is asked again: [`RETRY_SOON`] for a load

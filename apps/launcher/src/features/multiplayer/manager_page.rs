@@ -124,7 +124,7 @@ impl Shell {
     }
 
     fn manager_lobby_header(&self, open: bool, cx: &mut Context<Self>) -> PageHeader {
-        let header = PageHeader::new(tr("Multiplayer Career")).subtitle(tr(
+        let header = PageHeader::new(format!("{} (test build)", tr("Multiplayer Career"))).subtitle(tr(
             "Run your own team in a shared F1 Manager 2024 career. Everyone plays live in their own game.",
         ));
         match open {
@@ -172,7 +172,7 @@ impl Shell {
                     .disabled(m.working.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.manager_leave(cx))),
             );
-        PageHeader::new(room_name(&room.name))
+        PageHeader::new(format!("{} (test build)", room_name(&room.name)))
             .subtitle(role)
             .actions(actions)
     }

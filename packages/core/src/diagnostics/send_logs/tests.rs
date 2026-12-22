@@ -3834,6 +3834,55 @@ fn bundles_the_two_newest_live_session_logs_and_the_launch_trace() {
 }
 
 #[test]
+fn a_whole_weekend_of_a_room_is_sent_in_files_the_relay_takes() {
+    let root = tmp("f1m-live-weekend");
+    let (store, game) = fake_data(&root);
+    let lines: Vec<String> = (0..70_000)
+        .map(|i| {
+            format!(
+                r#"{{"at_ms":{},"dir":"call","id":{i},"pad":"{}"}}"#,
+                1_000 + i,
+                "x".repeat(270)
+            )
+        })
+        .collect();
+    let log = lines.join("\n") + "\n";
+    assert!(log.len() > 20 << 20);
+    for name in ["host", "guest"] {
+        let path = store
+            .root
+            .join(format!("games/f1_manager_24/mp/live/{name}.jsonl"));
+        put(&path, &log);
+    }
+    let bundle = Bundle::collect_with(&store, &report(&game), Limits::default(), "x");
+    for name in ["host", "guest"] {
+        let sent: Vec<&Entry> = bundle
+            .entries
+            .iter()
+            .filter(|e| {
+                e.path.starts_with("f1_manager_24/live/") && e.path.ends_with(&format!("/{name}.jsonl"))
+            })
+            .collect();
+        assert_eq!(sent.len(), 3, "{:?}", bundle.listing());
+        let mut got: Vec<&str> = Vec::new();
+        for e in &sent {
+            let mut part = std::str::from_utf8(&e.data).unwrap().lines();
+            if let Some(last) = got.last() {
+                assert_eq!(part.next(), Some(*last), "{}", e.path);
+            }
+            got.extend(part);
+        }
+        assert!(got.iter().eq(lines.iter()), "a line is missing or changed");
+    }
+    assert!(bundle.entries.iter().all(|e| e.data.len() <= 12 << 20));
+    assert!(bundle.entries.iter().map(|e| e.data.len()).sum::<usize>() < 90 << 20);
+    for part in bundle.parts(PART_LIMIT).unwrap() {
+        assert!(part.data.len() <= PART_LIMIT, "part {}", part.index);
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
 fn a_player_who_never_ran_f1_manager_24_gets_one_line_and_no_folder() {
     let root = tmp("f1m-none");
     let (store, game) = fake_data(&root);

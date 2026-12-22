@@ -35,7 +35,8 @@ pub const NAME_MAX: usize = 32;
 pub const MESSAGE_MIN: usize = 10;
 pub const MESSAGE_MAX: usize = 1000;
 pub const FILE_CAP: u64 = 5 << 20;
-pub const TOTAL_CAP: u64 = 40 << 20;
+/// The relay's extractor refuses a zip that unpacks to more than 90 MiB, and a small enough bundle is one zip.
+pub const TOTAL_CAP: u64 = 72 << 20;
 pub const PART_LIMIT: usize = 9 << 20;
 pub const SESSIONS: usize = 3;
 pub const SNAPSHOT: &str = "swofty/addons/swofty.career-editor/snapshot.json";
