@@ -67,8 +67,28 @@ test("a guest's own button is an order, and the room's answer is not pressed aga
     assert.deepEqual(r.game, []);
     r.command(false, 2);
     assert.deepEqual(r.sent, [{ on: true }, { on: false }]);
-    r.command(true, 1);
-    assert.equal(r.sent.length, 2, "a menu of the game is no pause of the player");
+});
+
+test("a pause the game makes by itself, for a menu, a message or a loading screen, is never one of the room", async () => {
+    for (const me of ["a", "b"]) {
+        const r = rig({ me });
+        await settle();
+        r.sent.length = 0;
+        // GameTypes.js PauseLayer: every one but UserPause (2), which only the player's button and key send.
+        for (let layer = 0; layer < 20; layer++)
+            if (layer !== 2)
+                for (const on of [true, false]) r.command(on, layer);
+        r.command(true, null);
+        assert.deepEqual([r.sent, r.game], [[], []]);
+    }
+});
+
+test("a host's game that stands still by itself presses nothing in the guest's", async () => {
+    const r = rig();
+    await settle();
+    r.change((s) => { s.live.race.paused = { by: "a" }; });
+    r.change((s) => { s.live.race.paused = null; });
+    assert.deepEqual([r.sent, r.game], [[], []]);
 });
 
 test("another player's pause and resume are pressed here without an order of their own", async () => {
@@ -129,6 +149,8 @@ test("a room pause does not outlive the host, the session or the page", async ()
         host: (s) => { s.live.host_left = true; },
         session: (s) => { s.live.race.session = null; },
         room: (s) => { s.live = null; },
+        connection: (s) => { s.link.state = "down"; },
+        launcher: (s) => { s.error = "the launcher does not answer"; },
         page: null,
     };
     for (const [name, end] of Object.entries(ends)) {
@@ -142,6 +164,16 @@ test("a room pause does not outlive the host, the session or the page", async ()
         assert.deepEqual(r.open(), [0, 0, 0]);
         assert.deepEqual(r.sent, []);
     }
+});
+
+test("a player whose launcher is gone can go on with their own game", async () => {
+    const r = rig({ room: pause(true, "b", 2) });
+    await settle();
+    r.change((s) => { s.error = "the launcher does not answer"; });
+    r.command(true, 2);
+    r.command(false, 2);
+    r.late();
+    assert.deepEqual([r.game, r.sent], [[true, false], []]);
 });
 
 test("an older room leaves the game's own button alone", async () => {
@@ -190,14 +222,30 @@ test("the line in the race says who paused, what was refused, and that nothing c
     assert.equal(lineText(both, [], now), "You paused the session");
     assert.equal(lineText({ ...both, me: "a" }, [], now), "Ari paused the session");
     const old = live({ pause: null, paused: { by: "a" } });
-    assert.equal(lineText(old, [], now), "Hana paused the session");
+    assert.equal(lineText(old, [], now), "Hana's game is paused");
     assert.equal(pausedBy({ ...old, me: "a" }), null, "the host's own menu");
     const refused = { id: 1, kind: "order_refused", text: "The host's game refused your pit order.", at };
     assert.equal(lineText(both, [refused], now), refused.text);
     assert.equal(lineText(both, [{ ...refused, at: at - 60 }], now), "You paused the session");
     assert.equal(lineText(live({}), [{ ...refused, kind: "chat" }], now), null);
     assert.equal(lineText(live({}), [{ ...refused, kind: "race", text: "Ari resumed the session" }], now), "Ari resumed the session");
+    for (const text of ["Hana paused the session", "The host's game is paused."])
+        assert.equal(lineText(live({}), [{ ...refused, kind: "race", text }], now), null, "not after it went on");
     assert.match(lineText(live({ frames_stale: true }), [{ ...refused, kind: "stuck" }], now), /connection may have dropped/);
     assert.equal(lineText(live({}), [], now, "The session is still running."), "The session is still running.");
     assert.equal(lineText({ ...both, race: { ...both.race, session: null } }, [refused], now), null, "only during a session");
+});
+
+test("a long name is cut, so the line keeps to one row", () => {
+    const { lineText } = load("main.js");
+    const long = "W".repeat(60);
+    const live = (race) => ({ me: "a", members: [{ id: "a", name: "Hana", host: true }, { id: "b", name: long }], race: { session: "race", ...race } });
+    const cut = "W".repeat(17) + "...";
+    assert.equal(lineText(live({ pause: { ...pause(true, "b"), who: long }, paused: { by: "b" } }), [], 0), cut + " paused the session");
+    const now = 1_000_000_000_000;
+    assert.equal(lineText(live({}), [{ id: 1, kind: "race", text: long + " resumed the session", at: now / 1000 }], now), cut + " resumed the session");
+    const low = live({});
+    low.members[1].name = "w".repeat(60);
+    assert.equal(lineText(low, [{ id: 1, kind: "race", text: "W" + "w".repeat(59) + " resumed the session.", at: now / 1000 }], now), "W" + "w".repeat(16) + "... resumed the session.");
+    assert.equal(lineText(live({ pause: { ...pause(true, "b"), who: "x".repeat(20) }, paused: { by: "b" } }), [], 0), "x".repeat(20) + " paused the session");
 });

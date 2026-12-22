@@ -1415,7 +1415,24 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return c && c.goneAt && now - c.goneAt < ALONE_MS ? ALONE : null;
     }
 
-    // Who has the running session paused. The host's own game can also stand still for its menus, which only the others hear of.
+    var NAME_FITS = 20;
+
+    // Players choose their names, and the line at the top of the race has one row for them.
+    function shortName(name) {
+        var letters = Array.from(String(name));
+        return letters.length > NAME_FITS ? letters.slice(0, NAME_FITS - 3).join("").trim() + "..." : letters.join("");
+    }
+
+    function shortNames(live, text) {
+        return ((live && live.members) || []).reduce(function (said, m) {
+            var name = String(m.name || "");
+            // The room starts its sentences with a capital, also when a name comes first.
+            return name ? [name, name.charAt(0).toUpperCase() + name.slice(1)].reduce(function (t, n) { return t.split(n).join(shortName(n)); }, said) : said;
+        }, String(text));
+    }
+
+    // Who has the running session paused. The host's game also stands still for its menus or for itself, which is no
+    // press of the player and only told to the others.
     function pausedBy(live) {
         var race = live && live.race;
         if (!race || !race.session || !race.paused)
@@ -1424,11 +1441,14 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var pressed = !!(race.pause && race.pause.on);
         if (by === live.me)
             return pressed ? "You paused the session" : null;
-        return ((pressed && race.pause.who) || nameOf(live, by) || "The host") + " paused the session";
+        var name = shortName((pressed && race.pause.who) || nameOf(live, by) || "The host");
+        return pressed ? name + " paused the session" : name + "'s game is paused";
     }
 
     var RACE_NOTICE_S = 8;
     var RACE_NOTICES = ["order_refused", "stuck", "race"];
+    // The line itself says it while it is so.
+    var PAUSE_NOTICE = /(paused the session|game is paused)\.?$/;
 
     // What a player must hear during a session and no screen says.
     function raceText(live, notices, now, note) {
@@ -1446,8 +1466,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             return paused;
         if (stale)
             return "Nothing has come from the host's race for 5 seconds. The connection may have dropped.";
-        var said = fresh.filter(function (n) { return n.kind === "race"; })[0];
-        return said ? said.text : null;
+        var said = fresh.filter(function (n) { return n.kind === "race" && !PAUSE_NOTICE.test(n.text); })[0];
+        return said ? shortNames(live, said.text) : null;
     }
 
     // No screen says that the game opened an older day, so this line always does.

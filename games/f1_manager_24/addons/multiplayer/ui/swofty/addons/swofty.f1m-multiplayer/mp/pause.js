@@ -20,10 +20,12 @@ define([], function () {
         return !!(me && live.race && live.race.session && !live.host_left && (me.host || !live.not_live));
     }
 
-    // The room's pause while this player's game is in the room's session, or null.
+    // The room's pause while this player's game is in the room's session, or null. Without the launcher or the room's
+    // connection the last one known holds nobody.
     function roomPause(state) {
         var live = state && state.live;
-        return racing(live) && live.race.pause ? live.race.pause : null;
+        var there = !!state && !state.error && (!state.link || state.link.state === "live");
+        return there && racing(live) && live.race.pause ? live.race.pause : null;
     }
 
     function keyOf(pause) {
