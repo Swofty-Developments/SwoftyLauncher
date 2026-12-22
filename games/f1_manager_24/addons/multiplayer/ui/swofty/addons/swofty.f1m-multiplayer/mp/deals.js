@@ -1,13 +1,15 @@
 // Deals between players as a negotiation table: both teams face each other, the terms stand between them, and a deal
 // is only called done when the room's own deal book says so.
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
     "use strict";
 
     var DAY_MS = 24 * 3600 * 1000;
     var TTL_MS = 3 * DAY_MS;
     var LATE_MS = 15000;
     var CLOCK_MS = 30000;
-    var PER_PAGE = 6;
+    var PER_PAGE = 7;
+    var SCREEN = 9002;
+    var HOME = 1;
     var MONEY_MAX = 10000000000;
     var OPEN_MAX = 5;
     var AERO_PARTS = ["3", "4", "5", "6", "7", "8"];
@@ -609,7 +611,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var mounted = true;
         var release = Kit.use ? Kit.use(std) : function () { };
         var game = {};
-        var ui = { open: false, id: null, from: null, edit: null, ask: null, asking: false, page: 0, error: null, make: null };
+        var ui = { open: false, id: null, edit: null, ask: null, asking: false, page: 0, error: null, make: null };
+        var screen = null;
+        var pages = [];
+        var doors = [];
+        var told = {};
         var outbox = null;
         var unsent = null;
         var follows = {};
@@ -893,8 +899,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             outbox = null;
             if (ui.open && ui.make === sent.make)
                 ui.error = { id: "draft", text: text };
-            else
+            else {
                 unsent = { make: sent.make, text: text };
+                if (screen)
+                    toast({ over: "Offer to " + nameOf(store.get(), sent.make.who), title: "Not sent", tone: "lost" });
+            }
             redraw();
         }
 
@@ -945,11 +954,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             redraw();
         }
 
-        function show(id, from) {
+        function show(id) {
             still();
             ui.open = true;
             ui.id = id === undefined ? null : id;
-            ui.from = from || null;
             ui.edit = null;
             ui.error = null;
             ui.page = 0;
@@ -957,7 +965,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             unfollow();
             if (ui.id !== null)
                 delete news[ui.id];
-            if (!table)
+            if (screen)
+                screen.go();
+            else if (!table)
                 table = std.ui.mount("hub", Table, {}, { live: false });
             if (!clock)
                 clock = std.every(CLOCK_MS, redrawTable);
@@ -981,6 +991,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             table = null;
             if (t)
                 t.remove();
+            if (screen)
+                screen.leave();
             redraw();
         }
 
@@ -996,7 +1008,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 ui.edit = null;
                 redraw();
             }
-            else if (ui.id !== null && ui.from === "list")
+            else if (ui.id !== null)
                 show(null);
             else
                 hide();
@@ -1016,7 +1028,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         // The page can be redrawn into the game's layer (it is back at once), the layer can fail to draw (then it is
         // drawn without one), or the hub is gone (then the table closes).
         function rootRef(el) {
-            if (el || !ui.open || !mounted)
+            if (el || screen || !ui.open || !mounted)
                 return;
             later(0, function () {
                 if (!ui.open || onPage())
@@ -1030,6 +1042,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function redrawTable() {
             if (table)
                 table.update({ n: Date.now() });
+            pages.forEach(function (p) { p.forceUpdate(); });
         }
 
         function redraw() {
@@ -1038,7 +1051,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             redrawTable();
             var waiting = function (d) { return !pending[d.id] || pending[d.id].late; };
             var state = store.get();
-            var head = ui.open ? null : unsent
+            doors.forEach(function (draw) { draw(); });
+            if (screen)
+                announce(deals().filter(waiting), ctx());
+            var head = ui.open || screen ? null : unsent
                 ? { key: "unsent", unsent: true, team: teamOf(state, unsent.make.who), tone: "lost", over: "Offer to " + nameOf(state, unsent.make.who), title: "Not sent", loud: true }
                 : headline(deals().filter(waiting), ctx().me, news, ctx(), !startProblem(state, []) && partners(state).some(function (p) { return !p.why; }));
             if (head && !line)
@@ -1067,7 +1083,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 sentAt[id] = { at: Date.now(), revision: 0 };
                 outbox = null;
                 if (watching && find(id))
-                    show(id, "list");
+                    show(id);
                 else if (watching)
                     show(null);
             }
@@ -1100,164 +1116,234 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 h("div", { className: cls("mp-deals-line-title", head.tone && "mp-tone-" + head.tone) }, head.title));
         }
 
-        function Side(props) {
-            var s = props.side;
-            var Face = s.staff ? game.CharacterImage : null;
-            return h("div", { className: cls("mp-deals-side", props.right && "mp-deals-side-right"),
-                ref: once("side-" + props.deal + (props.right ? "-r" : "-l"), props.right ? "right" : "left") },
-                h("div", { className: "mp-deals-colour", style: { backgroundColor: Kit.teamVar(s.team) } }),
-                Face ? h("div", { className: "mp-deals-face" }, h(Face, { key: "face-" + s.staff, staffId: s.staff, rootClassName: "mp-deals-photo", showAnimation: false }))
-                    : h("div", { className: "mp-deals-logo" }, h(Kit.TeamMark, { team: s.team, size: "xl", onTeam: true })),
-                h("div", { className: "mp-deals-shade" }),
-                h("div", { className: "mp-deals-who" },
-                    h(Kit.Title, { size: "l" }, s.teamName),
-                    h("div", { className: "mp-deals-player" }, h(Kit.PlayerName, { name: s.player, me: s.me, size: "s" })),
-                    s.gives ? h("div", { className: "mp-deals-gives" }, h("div", { className: "mp-deals-gives-word" }, "Gives"),
-                        h("div", { className: "mp-deals-gives-what" }, s.gives)) : null));
+        // The game translates the texts of its own components, so plain text goes in as a literal.
+        function literal(text) {
+            return Kit.model && Kit.model.gameText ? Kit.model.gameText(text) : text;
         }
 
-        function Term(props) {
-            var t = props.term;
-            var edit = props.edit && t.edit;
+        function Head(props) {
+            var crumbs = props.crumbs.map(function (label, i) {
+                return i < props.crumbs.length - 1 ? { label: label, onSelect: function () { show(null); } } : { label: label };
+            });
+            if (game.Header)
+                return h(game.Header, { breadcrumbs: crumbs, alwaysShowBackButton: true, onBack: back });
+            return h("div", { className: "mp-deals-top" }, h(Kit.Title, { size: "m" }, props.crumbs[props.crumbs.length - 1]),
+                h(Kit.Button, { label: props.back, focus: true, onSelect: back }));
+        }
+
+        function fact(label, value) {
+            return value ? h(Kit.Value, { key: label, label: label, value: value }) : null;
+        }
+
+        function staffWord(staff, key) {
+            var data = std.game && std.game.data;
+            var v = data ? data.get(["Staff", String(staff)], key, "") : "";
+            return typeof v === "string" ? v : "";
+        }
+
+        function driverTile(staff, team, name) {
+            var last = staffWord(staff, "lastName");
+            if (!game.StaffTile || !game.CharacterImage)
+                return h("div", { key: "tile", className: "mp-deals-tile" }, h(Kit.TeamMark, { team: team, size: "xl" }), h(Kit.Title, { size: "l" }, name));
+            return h(game.StaffTile, {
+                key: "tile-" + staff, rootClassName: "TeamManagementStandingsDriver_tile", modifiers: "lighterShadow", focused: false, teamID: team,
+                label: last ? staffWord(staff, "firstName") : "", subLabel: last || literal(name)
+            }, h(game.CharacterImage, { staffId: staff, rootClassName: "TeamManagementStandingsDriver_portrait", modifiers: "lighterShadow Standings" }));
+        }
+
+        function teamTile(team) {
+            if (!game.TeamLogoBig)
+                return h("div", { key: "tile", className: "mp-deals-tile" }, h(Kit.TeamMark, { team: team, size: "full" }));
+            return h("div", { key: "tile-" + team, className: "TeamManagementStandingsTeam_logoTile" },
+                h("div", { className: "TeamManagementStandingsTeam_outline" }),
+                h(game.TeamLogoBig, { rootClassName: "TeamManagementStandingsTeam_teamBadge standingsInfoTile", team: team }));
+        }
+
+        // The panel at the right: the driver this is about, or the team whose engines or design it is.
+        function dealAside(deal, c) {
+            var from = c.teamName(deal.from);
+            var to = c.teamName(deal.to);
+            var t = deal.terms;
+            if (deal.kind === "swap")
+                return [[t.give, deal.from, from, to], [t.get, deal.to, to, from]].map(function (x) {
+                    return h(Kit.InfoPanel, { key: "driver-" + x[0], className: "mp-deals-info", modifiers: "wider" },
+                        h(Kit.Driver, { staff: x[0], team: c.team(x[1]), name: c.driver(x[0]), note: x[2] }),
+                        fact("Drives for", x[2]), fact("Goes to", x[3]));
+                });
+            var staff = num(t.staff);
+            return h(Kit.InfoPanel, { key: "aside", className: "mp-deals-info", modifiers: "wider" },
+                staff ? driverTile(staff, c.team(deal.from), c.driver(staff)) : teamTile(c.team(deal.from)),
+                h("div", { key: "facts", className: "mp-deals-facts" },
+                    h(Kit.SubTitle, { text: KINDS[deal.kind] || "Deal" }),
+                    fact(staff ? "Drives for" : "From", from),
+                    fact(staff ? "Goes to" : "For", to),
+                    deal.kind === "loan" || deal.kind === "reserve_loan" ? fact("Comes back", "After " + plural(num(t.weeks) || 1, "race weekend", "race weekends")) : null,
+                    deal.kind === "hire" ? fact("Comes back", "No") : null));
+        }
+
+        function teamAside(id, c) {
+            return h(Kit.InfoPanel, { key: "aside", className: "mp-deals-info", modifiers: "wider" }, teamTile(c.team(id)),
+                h("div", { key: "facts", className: "mp-deals-facts" }, h(Kit.SubTitle, { text: c.teamName(id) }), fact("Manager", c.name(id))));
+        }
+
+        function Frame(props) {
+            return h("div", { className: "mp-deals" },
+                h(Head, { key: "header", crumbs: props.crumbs, back: props.back }),
+                h("div", { key: "content", className: "mp-deals-content" },
+                    h("div", { key: "main", className: "mp-deals-main" }, props.panel),
+                    h("div", { key: "aside", className: "mp-deals-aside" }, props.aside)),
+                h("div", { key: "actions", className: "mp-deals-actions" },
+                    props.error ? h("div", { key: "error", className: "mp-deals-error" }, h(Kit.Text, { size: "m", tone: "warning" }, props.error)) : null,
+                    props.buttons.filter(Boolean).map(function (b, i) {
+                        return h("div", { key: b.key, className: "mp-deals-button" }, h(Kit.Button, {
+                            size: "l", modifiers: "floating", label: b.label, onSelect: b.go, disabled: !!b.off, focus: true, defaultFocus: !i && !props.rowsFirst
+                        }));
+                    })));
+        }
+
+        function sideRow(s) {
+            return { id: s.id, mine: s.me, cells: { who: h(Kit.PlayerName, { name: s.player, me: s.me, size: "s" }), team: s.team, gives: s.gives || "Nothing" } };
+        }
+
+        function termRow(t, deal) {
+            var edit = !!ui.edit && !!t.edit;
+            var changed = !!ui.edit && !ui.make && (ui.edit[t.key] || 0) !== (deal.terms[t.key] || 0);
+            var turned = function (dir) { return nudge(current(), ui.edit, t.key, dir); };
             var turn = function (dir) {
-                return function () {
-                    var deal = current();
-                    if (!deal || !ui.edit)
-                        return;
-                    ui.edit = nudge(deal, ui.edit, t.key, dir);
-                    redraw();
-                };
+                if (!current() || !ui.edit)
+                    return;
+                ui.edit = turned(dir);
+                redraw();
             };
-            return h("div", { className: "mp-deals-term", ref: once("term-" + props.deal + "-" + t.key, "rise", { order: props.order + 2 }) },
-                h("div", { className: "mp-deals-term-words" },
-                    h("div", { className: "mp-deals-term-label" }, t.label),
-                    t.note ? h("div", { className: "mp-deals-term-note" }, t.note) : null),
-                edit ? h(Kit.Button, { kind: "quiet", label: t.edit.options ? "Sooner" : "Less", focus: true, onSelect: turn(-1) }) : null,
-                h("div", { className: cls("mp-deals-term-value", edit && "mp-deals-term-edit", props.changed && "mp-tone-live") }, t.value),
-                edit ? h(Kit.Button, { kind: "quiet", label: t.edit.options ? "Later" : "More", focus: true, onSelect: turn(1) }) : null);
-        }
-
-        function Buttons(props) {
-            var v = props.view;
-            var deal = props.deal;
-            var out = [];
-            var add = function (key, label, kind, fn, first) {
-                out.push(h("div", { key: key, className: "mp-deals-button" }, h(Kit.Button, {
-                    size: "l", kind: kind, label: label, onSelect: fn, focus: true, defaultFocus: !!first, disabled: !!v.why && key !== "back"
-                })));
-            };
-            if (ui.make) {
-                var sending = outbox && outbox.make === ui.make;
-                if (ui.edit)
-                    add("look", "Look it over", "main", function () { step("look", { terms: ui.edit }); }, true);
-                else if (!sending || outbox.late)
-                    add("offer", "Send this offer", "main", offer, true);
-                if (!ui.edit && !sending)
-                    add("counter", "Change the terms", "quiet", function () { step("terms"); });
-                add("back", sending ? "All deals" : ui.edit ? "Back" : "Drop it", "quiet", ui.edit || sending ? back : function () { show(null); });
-            }
-            else if (ui.asking && !game.Dialog) {
-                add("yes", "Confirm", "main", confirm, true);
-                add("no", "Cancel", "quiet", cancel);
-            }
-            else if (ui.edit) {
-                if (!sameTerms(ui.edit, deal.terms))
-                    add("send", "Send these terms", "main", function () { ask("counter", deal); });
-                add("back", "Keep their terms", "quiet", back);
-            }
-            else {
-                if (v.can.accept)
-                    add("accept", "Accept", "main", function () { ask("accept", deal); });
-                if (v.can.counter)
-                    add("counter", "Change the terms", "quiet", function () { ui.edit = Object.assign({}, deal.terms); redraw(); });
-                if (v.can.decline)
-                    add("decline", "Decline", "danger", function () { ask("decline", deal); });
-                if (v.can.withdraw)
-                    add("withdraw", "Take it back", "danger", function () { ask("withdraw", deal); });
-                if (ui.from !== "list")
-                    add("list", "All deals", "quiet", function () { show(null); });
-                add("back", ui.from === "list" ? "Back" : "Close", "quiet", back);
-            }
-            return h("div", { className: "mp-deals-buttons" }, out);
+            var value = h("div", { key: "value", className: "mp-deals-value" }, t.value);
+            var control = t.value;
+            if (edit && game.RowStepper)
+                control = h(game.RowStepper, { key: "stepper", rootClassName: "mp-deals-stepper", label: "", modifiers: "compact", modal: false, focusable: true, value: 0, step: 1,
+                    min: sameTerms(turned(-1), ui.edit) ? 0 : -1, max: sameTerms(turned(1), ui.edit) ? 0 : 1,
+                    formatter: function () { return t.value; }, onChange: function (v) { if (v) turn(v); } });
+            else if (edit)
+                control = [
+                    h(Kit.Button, { key: "less", label: t.edit.options ? "Sooner" : "Less", focus: true, onSelect: function () { turn(-1); } }), value,
+                    h(Kit.Button, { key: "more", label: t.edit.options ? "Later" : "More", focus: true, onSelect: function () { turn(1); } })
+                ];
+            return { id: t.key, tones: { value: changed ? "live" : null }, cells: { term: t.label, note: t.note || " ", value: control } };
         }
 
         var RESULT_MOTION = { accepted: "order-confirmed", done: "all-ready", declined: "order-refused", impossible: "order-refused" };
+
+        function status(v) {
+            var stage = v.id + "-" + v.phase.key + "-" + num(v.revision);
+            var asks = ui.asking && !game.Dialog;
+            return h("div", { key: "status-" + stage, className: "mp-deals-status", ref: once("status-" + stage, v.result ? RESULT_MOTION[v.phase.key] || "fade" : "fade") },
+                h("div", { className: "mp-deals-status-word" },
+                    h(Kit.Title, { size: "m", tone: asks ? null : v.phase.tone, sub: asks ? null : v.phase.line }, asks ? questionText(ui.ask).title : v.phase.word)),
+                v.time ? h("div", { className: "mp-deals-time" },
+                    h(Kit.Text, { size: "m" }, v.time.text),
+                    v.time.part === null ? null : h(Kit.Rule, { strong: true, value: v.time.part, tone: v.time.part < 0.34 ? "warning" : "text" })) : null);
+        }
+
+        function dealButtons(v, deal) {
+            var out = [];
+            var add = function (key, label, go) { out.push({ key: key, label: label, go: go, off: !!v.why }); };
+            if (ui.make) {
+                var sending = outbox && outbox.make === ui.make;
+                if (ui.edit)
+                    add("look", "Look it over", function () { step("look", { terms: ui.edit }); });
+                else if (!sending || outbox.late)
+                    add("offer", "Send this offer", offer);
+                if (!ui.edit && !sending) {
+                    add("counter", "Change the terms", function () { step("terms"); });
+                    out.push({ key: "drop", label: "Drop it", go: function () { show(null); } });
+                }
+            }
+            else if (ui.asking && !game.Dialog) {
+                add("yes", "Confirm", confirm);
+                add("no", "Cancel", cancel);
+            }
+            else if (ui.edit) {
+                if (!sameTerms(ui.edit, deal.terms))
+                    add("send", "Send these terms", function () { ask("counter", deal); });
+                out.push({ key: "keep", label: "Keep their terms", go: back });
+            }
+            else {
+                if (v.can.accept)
+                    add("accept", "Accept", function () { ask("accept", deal); });
+                if (v.can.counter)
+                    add("counter", "Change the terms", function () { ui.edit = Object.assign({}, deal.terms); redraw(); });
+                if (v.can.decline)
+                    add("decline", "Decline", function () { ask("decline", deal); });
+                if (v.can.withdraw)
+                    add("withdraw", "Take it back", function () { ask("withdraw", deal); });
+            }
+            return out;
+        }
 
         function Deal() {
             var c = ctx();
             var deal = current();
             if (!deal)
-                return h("div", { className: "mp-deals mp-deals-empty" },
-                    h(Kit.Title, { size: "xl", sub: "The room no longer has this deal." }, "Deal gone"),
-                    h("div", { className: "mp-deals-buttons" }, h(Kit.Button, { size: "l", label: "All deals", focus: true, onSelect: function () { show(null); } })));
+                return h(Frame, { crumbs: ["Deals", "Deal gone"], back: "All deals", buttons: [], aside: null,
+                    panel: h(Kit.Panel, { title: "Deal gone", sub: "The room no longer has it", className: "mp-deals-panel" }) });
             var shown = ui.edit ? Object.assign({}, deal, { terms: ui.edit }) : deal;
             var v = view(shown, store.get(), c, ui.make ? (outbox && outbox.make === ui.make ? outbox : null) : pending[deal.id], Date.now());
+            v.revision = deal.revision;
+            var other = otherOf(deal, c.me);
             var error = ui.error && ui.error.id === deal.id ? ui.error.text : null;
-            var stage = v.phase.key + "-" + num(deal.revision);
-            var first = v.lines.filter(function (l) { return l.edit; }).length;
-            return h("div", { className: "mp-deals" },
-                h(Side, { key: "left", side: v.left, deal: v.id }),
-                h("div", { key: "middle", className: "mp-deals-middle" },
-                    h("div", { className: "mp-deals-head", ref: once("head-" + v.id, "drop") },
-                        h(Kit.Title, { size: v.result ? "m" : "xl", over: v.kind + (ui.make ? " for " + c.name(ui.make.who) : ui.edit && first ? ", your terms" : ""), sub: v.subject.sub, align: "center" }, v.subject.title)),
-                    v.result ? h("div", { key: "result-" + stage, className: "mp-deals-result",
-                        ref: once("result-" + v.id + "-" + stage, RESULT_MOTION[v.phase.key] || "rise") },
-                        h(Kit.Title, { size: v.phase.word.length > 12 ? "xl" : "hero", tone: v.phase.tone, align: "center", sub: v.phase.line }, v.phase.word)) : null,
-                    h("div", { className: "mp-deals-terms" }, v.lines.map(function (t, i) {
-                        return h(Term, { key: t.key, term: t, deal: v.id, order: i, edit: !!ui.edit,
-                            changed: !!ui.edit && !ui.make && (ui.edit[t.key] || 0) !== (deal.terms[t.key] || 0) });
-                    })),
-                    v.note ? h("div", { className: "mp-deals-note" }, h(Kit.Text, { size: "l" }, c.name(deal.by) + ": " + v.note)) : null,
-                    h("div", { className: "mp-deals-space" }),
-                    v.result || (ui.make && ui.edit) ? null : h("div", { key: "stage-" + stage, className: "mp-deals-stage", ref: once("stage-" + v.id + "-" + stage, "fade") },
-                        ui.asking && !game.Dialog ? h(Kit.Title, { size: "m", align: "center" }, questionText(ui.ask).title)
-                            : h(Kit.Title, { size: "m", tone: v.phase.tone, align: "center", sub: v.phase.line }, v.phase.word),
-                        v.time ? h("div", { className: "mp-deals-time" },
-                            h(Kit.Text, { size: "m" }, v.time.text),
-                            v.time.part === null ? null : h(Kit.Rule, { strong: true, value: v.time.part, tone: v.time.part < 0.34 ? "warning" : "text" })) : null),
-                    error || v.why ? h("div", { className: "mp-deals-error" }, h(Kit.Text, { size: "m", tone: "warning" }, error || v.why)) : null,
-                    h(Buttons, { view: v, deal: deal })),
-                h(Side, { key: "right", side: v.right, deal: v.id, right: true }));
+            var title = v.kind + (ui.make ? " for " : " with ") + c.name(other);
+            return h(Frame, {
+                crumbs: ["Deals", ui.edit ? "Terms" : v.kind], back: ui.edit || (ui.make && !(outbox && outbox.make === ui.make)) ? "Back" : "All deals",
+                error: error || v.why, buttons: dealButtons(v, deal), aside: dealAside(shown, c),
+                panel: h(Kit.Panel, { title: title, sub: v.subject.title, end: h(Kit.TeamMark, { team: c.team(other), size: "l" }), focus: true, className: "mp-deals-panel" },
+                    ui.make && ui.edit ? null : status(v),
+                    v.note ? h("div", { key: "note", className: "mp-deals-note" }, h(Kit.Text, { size: "m" }, c.name(deal.by) + ": " + v.note)) : null,
+                    h(Kit.Table, { key: "sides", className: "mp-deals-table", rows: [sideRow(v.left), sideRow(v.right)], columns: [
+                        { id: "who", label: "Manager", width: "width4" }, { id: "team", label: "Team", width: "width4", team: true }, { id: "gives", label: "Gives", width: "flex" }] }),
+                    h(Kit.Table, { key: "terms", className: "mp-deals-table", rows: v.lines.map(function (t) { return termRow(t, deal); }), focus: true, columns: [
+                        { id: "term", label: "Terms", width: "width4" }, { id: "note", label: "", width: "flex", dim: true }, { id: "value", label: ui.edit ? "Your terms" : "", width: "width6", strong: !ui.edit }] }))
+            });
         }
 
-        function pickList(title, rows, empty, key, order) {
+        // One table over several pages. A row that can't be picked says why.
+        function rowsTable(rows, empty, labels) {
             var pages = Math.max(1, Math.ceil(rows.length / PER_PAGE));
             var page = Math.min(ui.page, pages - 1);
-            return h("div", { key: key, className: "mp-deals-column" },
-                title ? h("div", { className: "mp-deals-column-head" }, h(Kit.Title, { size: "m" }, title)) : null,
-                title ? h(Kit.Rule, { strong: true, tone: "text" }) : null,
-                rows.length ? rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(function (r, i) {
-                    return h(Kit.Row, { key: r.key, size: "l", team: r.team, title: r.title, note: r.why || r.note, disabled: !!r.why, dim: !!r.why,
-                        selected: !!r.on, state: r.on ? "live" : undefined, stateText: r.on ? "Picked" : undefined, focus: !r.why, defaultFocus: !order && !i,
-                        elRef: once("pick-" + ui.make.step + "-" + r.key, "rise", { order: i }), onSelect: r.go });
-                }) : h("div", { className: "mp-deals-none" }, h(Kit.Text, { size: "m", dim: true }, empty)));
+            var part = rows.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
+            if (!rows.length)
+                return h("div", { key: "none", className: "mp-deals-none" }, h(Kit.Text, { size: "m", dim: true }, empty));
+            var columns = [{ id: "what", label: labels[0], width: "flex" }, { id: "team", label: "Team", width: "width4", team: true }, { id: "note", label: labels[1], width: "flex", dim: true }];
+            if (labels[2])
+                columns.push({ id: "state", label: labels[2], width: "width4" });
+            var lead = part.filter(function (r) { return !r.why; })[0];
+            return h(Kit.Table, { key: "rows", className: "mp-deals-table", focus: true, columns: columns.filter(function (x) { return x.id !== "team" || rows[0].team; }), rows: part.map(function (r) {
+                return { id: r.key, disabled: !!r.why, selected: !!r.on, mine: !!r.mine, defaultFocus: r === lead, onSelect: r.why ? undefined : r.go,
+                    tones: { state: r.tone }, cells: { what: r.title, team: r.team, note: r.why || r.note, state: r.stateText } };
+            }) });
         }
 
-        function halves(rows, empty) {
-            var half = Math.max(3, Math.ceil(rows.length / 2));
-            return [pickList(null, rows.slice(0, half), empty, "a", 0), rows.length > half ? pickList(null, rows.slice(half), "", "b", 1) : h("div", { key: "b", className: "mp-deals-column" })];
+        function pager(rows) {
+            var turn = function (dir) { return function () { ui.page += dir; redraw(); }; };
+            return [
+                ui.page > 0 ? { key: "newer", label: "Previous", go: turn(-1) } : null,
+                (ui.page + 1) * PER_PAGE < rows.length ? { key: "older", label: "Next", go: turn(1) } : null
+            ];
         }
 
-        function whatColumns(make, c) {
+        function whatRows(make, c) {
             var state = store.get();
-            var other = c.name(make.who);
             var all = deals();
             if (make.kind === "engine_supply")
-                return halves([
-                    { key: "give", team: c.team(c.me), title: "Your engines", note: c.teamName(c.me) + " supplies " + c.teamName(make.who), go: function () { toTerms({ side: "give" }); } },
-                    { key: "get", team: c.team(make.who), title: other + "'s engines", note: c.teamName(make.who) + " supplies " + c.teamName(c.me), go: function () { toTerms({ side: "get" }); } }
-                ], "");
-            if (make.kind === "design")
                 return [
-                    pickList("Your designs", designs().map(function (d) {
-                        return { key: "d" + d.design, team: c.team(c.me), title: d.name, note: "Your team keeps its own", why: designProblem(d),
-                            go: function () { toTerms({ side: "give", design: d.design, name: d.name }); } };
-                    }), "No designs to show. Open the car pages of the game once, then come back.", "mine", 0),
-                    pickList(c.teamName(make.who), [], "Your game doesn't know " + other + "'s designs. Ask " + other + " to offer you one.", "theirs", 1)
+                    { key: "give", team: c.team(c.me), title: "Your engines", note: c.teamName(c.me) + " supplies " + c.teamName(make.who), go: function () { toTerms({ side: "give" }); } },
+                    { key: "get", team: c.team(make.who), title: c.name(make.who) + "'s engines", note: c.teamName(make.who) + " supplies " + c.teamName(c.me), go: function () { toTerms({ side: "get" }); } }
                 ];
-            var side = function (id, way, order) {
+            if (make.kind === "design")
+                return designs().map(function (d) {
+                    return { key: "d" + d.design, team: c.team(c.me), title: d.name, note: "Your team keeps its own", why: designProblem(d),
+                        go: function () { toTerms({ side: "give", design: d.design, name: d.name }); } };
+                });
+            var side = function (id, way) {
                 var roster = rosterOf(teamOf(state, id));
-                return pickList(c.teamName(id), roster.map(function (d) {
+                return roster.map(function (d) {
                     var field = way === "give" ? "give" : "get";
                     return { key: "s" + d.staff, team: c.team(id), title: d.name, note: d.seat, why: driverProblem(make.kind, d, roster, all),
                         on: make.kind === "swap" && make[field] === d.staff,
@@ -1272,9 +1358,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                             var pay = make.kind === "hire" ? follow("watch", ["Staff", String(d.staff), "Contracts", "CurrentContract"], "annualSalary") : 0;
                             toTerms({ side: way, staff: d.staff, salary: num(pay) });
                         } };
-                }), "The game hasn't named this team's drivers yet.", way, order);
+                });
             };
-            return [side(c.me, "give", 0), side(make.who, "get", 1)];
+            return side(c.me, "give").concat(side(make.who, "get"));
         }
 
         function Maker() {
@@ -1283,41 +1369,35 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var name = make.who ? c.name(make.who) : "";
             var title = "Make an offer";
-            var sub = "Which player do you want to deal with?";
-            var columns = null;
-            if (make.step === "who") {
-                columns = halves(partners(state).map(function (p) {
+            var sub = "Which player?";
+            var empty = "Nobody else is in this room.";
+            var rows;
+            if (make.step === "who")
+                rows = partners(state).map(function (p) {
                     return { key: p.id, team: p.team, title: p.name, note: p.teamName, why: p.why, go: function () { step("kind", { who: p.id }); } };
-                }), "Nobody else is in this room.");
-            }
+                });
             else if (make.step === "kind") {
                 title = "Offer to " + name;
                 sub = "What kind of deal?";
-                columns = halves(offerKinds(state).map(function (k) {
+                rows = offerKinds(state).map(function (k) {
                     return { key: k.kind, title: k.title, note: k.note, why: k.why, go: function () {
                         step("what", { kind: k.kind, side: "give", staff: null, give: null, get: null, design: null, name: null });
                     } };
-                }), "");
+                });
             }
             else {
                 title = KINDS[make.kind] + " with " + name;
-                sub = { swap: "Pick one driver on each side", design: "Which part do you copy for " + name + "?", engine_supply: "Whose engines?",
-                    hire: "Who changes teams?" }[make.kind] || "Who goes on loan? Your driver goes to " + name + ", theirs comes to you";
-                columns = whatColumns(make, c);
+                sub = { swap: "One driver on each side", design: "Which of your parts?", engine_supply: "Whose engines?", hire: "Who changes teams?" }[make.kind] || "Who goes on loan?";
+                empty = make.kind === "design" ? "No designs to show. Open the car pages of the game once, then come back." : "The game hasn't named the drivers yet.";
+                rows = whatRows(make, c);
             }
-            var most = make.step === "what" && make.kind === "design" ? Math.ceil(designs().length / PER_PAGE) : 1;
-            var button = function (key, label, kind, fn, off) {
-                return h("div", { key: key, className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: kind, label: label, focus: true, onSelect: fn, disabled: !!off }));
-            };
-            var turn = function (dir) { return function () { ui.page += dir; redraw(); }; };
-            return h("div", { className: "mp-deals mp-deals-list" },
-                h("div", { key: "head-" + make.step, ref: once("make-head-" + make.step, "drop") }, h(Kit.Title, { size: "xl", sub: sub }, title)),
-                h("div", { key: "columns-" + make.step, className: "mp-deals-columns" }, columns),
-                h("div", { className: "mp-deals-buttons mp-deals-buttons-left" },
-                    make.step === "what" && make.kind === "swap" ? button("next", "Set the terms", "main", function () { toTerms(null); }, !make.give || !make.get) : null,
-                    ui.page > 0 ? button("newer", "Newer", "quiet", turn(-1)) : null,
-                    ui.page < most - 1 ? button("older", "Older", "quiet", turn(1)) : null,
-                    button("back", "Back", "quiet", back)));
+            return h(Frame, {
+                crumbs: ["Deals", "Make an offer"], back: "Back", rowsFirst: true, error: linkProblem(state),
+                buttons: [make.step === "what" && make.kind === "swap" ? { key: "next", label: "Set the terms", go: function () { toTerms(null); }, off: !make.give || !make.get } : null].concat(pager(rows)),
+                aside: make.who || c.me ? teamAside(make.who || c.me, c) : null,
+                panel: h(Kit.Panel, { title: title, sub: sub, focus: true, className: "mp-deals-panel" }, rowsTable(rows, empty, [{ who: "Manager", kind: "Deal" }[make.step] || { design: "Design", engine_supply: "Engines" }[make.kind] || "Driver", ""]),
+                    make.kind === "design" && make.step === "what" ? h("div", { key: "theirs", className: "mp-deals-none" }, h(Kit.Text, { size: "s", dim: true }, "Your game doesn't know " + name + "'s designs. Ask " + name + " to offer you one.")) : null)
+            });
         }
 
         function List() {
@@ -1325,37 +1405,18 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var all = deals();
             var open = all.filter(isOpen).sort(function (a, b) { return (mine(b, c.me) ? 1 : 0) - (mine(a, c.me) ? 1 : 0); });
             var past = all.filter(function (d) { return !isOpen(d); });
-            var column = function (title, items, empty, key) {
-                var pages = Math.max(1, Math.ceil(items.length / PER_PAGE));
-                var page = Math.min(ui.page, pages - 1);
-                return h("div", { key: key, className: "mp-deals-column" },
-                    h("div", { className: "mp-deals-column-head" }, h(Kit.Title, { size: "m" }, title), h(Kit.Text, { size: "m", dim: true }, String(items.length))),
-                    h(Kit.Rule, { strong: true, tone: "text" }),
-                    items.length ? items.slice(page * PER_PAGE, (page + 1) * PER_PAGE).map(function (d, i) {
-                        var p = phase(d, c, pending[d.id]);
-                        var other = otherOf(d, c.me);
-                        return h(Kit.Row, { key: "deal-" + d.id, size: "l", team: c.team(other), title: subject(d, c).title,
-                            note: listNote(d, c), state: p.tone === "text" ? "live" : p.tone, stateText: p.short || p.word,
-                            selected: mine(d, c.me), focus: true, elRef: once("row-" + key + "-" + d.id, "rise", { order: i }),
-                            onSelect: function () { show(d.id, "list"); } });
-                    }) : h("div", { className: "mp-deals-none" }, h(Kit.Text, { size: "m", dim: true }, empty)));
-            };
-            var most = Math.ceil(Math.max(open.length, past.length) / PER_PAGE);
-            var turn = function (dir) { return function () { ui.page += dir; redraw(); }; };
+            var rows = open.concat(past).map(function (d) {
+                var p = phase(d, c, pending[d.id]);
+                return { key: "deal-" + d.id, mine: mine(d, c.me), team: c.team(otherOf(d, c.me)), title: subject(d, c).title,
+                    note: listNote(d, c), tone: p.tone === "text" ? "live" : p.tone, stateText: p.short || p.word, go: function () { show(d.id); } };
+            });
             var why = outbox && !outbox.late ? "Your last offer is still on its way." : startProblem(store.get(), all);
-            return h("div", { className: "mp-deals mp-deals-list" },
-                h("div", { ref: once("list-head", "drop") }, h(Kit.Title, { size: "xl", sub: "Between the players in this career" }, "Deals")),
-                h("div", { className: "mp-deals-columns" },
-                    column("Open", open, "No open deals.", "open"),
-                    column("Past", past, "No past deals yet.", "past")),
-                h("div", { className: "mp-deals-buttons mp-deals-buttons-left" },
-                    h("div", { key: "make", className: "mp-deals-button" }, h(Kit.Button, { size: "l", label: "Make an offer", focus: true, defaultFocus: !why, disabled: !!why, onSelect: start })),
-                    ui.page > 0 ? h("div", { key: "newer", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Newer", focus: true, onSelect: turn(-1) })) : null,
-                    ui.page < most - 1 ? h("div", { key: "older", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Older", focus: true, onSelect: turn(1) })) : null,
-                    h("div", { key: "back", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Close", focus: true, defaultFocus: !!why, onSelect: hide })),
-                    unsent ? h("div", { key: "unsent", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Open the unsent offer", focus: true, onSelect: reopen })) : null,
-                    unsent ? h("div", { key: "unsent-why", className: "mp-deals-why" }, h(Kit.Text, { size: "m", tone: "warning" }, unsent.text)) : null,
-                    why ? h("div", { key: "why", className: "mp-deals-why" }, h(Kit.Text, { size: "m", tone: "warning" }, why)) : null));
+            return h(Frame, {
+                crumbs: ["Deals"], back: "Close", error: unsent ? unsent.text : why, rowsFirst: rows.length > 0,
+                buttons: [{ key: "make", label: "Make an offer", go: start, off: !!why }, unsent ? { key: "unsent", label: "Open the unsent offer", go: reopen } : null].concat(pager(rows)),
+                aside: c.me ? teamAside(c.me, c) : null,
+                panel: h(Kit.Panel, { title: "Deals", sub: open.length + " open, " + past.length + " past", focus: true, className: "mp-deals-panel" }, rowsTable(rows, "No deals yet.", ["Deal", "", "State"]))
+            });
         }
 
         function Question() {
@@ -1370,28 +1431,143 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             }, h(Kit.Text, { size: "l" }, q.text));
         }
 
+        function Page() {
+            return h("div", { key: "page", className: cls("mp-deals-root", !screen && "mp-deals-over"), ref: rootRef },
+                ui.make && !ui.make.terms ? h(Maker, null) : ui.make || ui.id !== null ? h(Deal, null) : h(List, null));
+        }
+
+        // Only where the game's own screens can't be joined: over the hub instead of as one of its screens.
         function Table() {
             if (!ui.open)
                 return null;
-            var page = h("div", { key: "page", className: "mp-deals-root", ref: rootRef }, ui.make && !ui.make.terms ? h(Maker, null) : ui.make || ui.id !== null ? h(Deal, null) : h(List, null));
-            var Focus = game.FDiv;
-            var body = Focus ? h(Focus, { focusModulePriority: MODAL_FOCUS, handleInput: onInput, rootClassName: "mp-deals-focus" }, page) : page;
+            var body = game.FDiv ? h(game.FDiv, { focusModulePriority: MODAL_FOCUS, handleInput: onInput, rootClassName: "mp-deals-focus" }, h(Page, null)) : h(Page, null);
             return h("div", { className: "mp-deals-holder" },
                 game.ModalLayer ? h(game.ModalLayer, { key: "layer", modal: true }, body) : body,
                 h(Question, null));
         }
 
+        // Deals as a screen of the hub, without a tab. Continue and the tabs stay the game's. Its id never leaves the interface.
+        function joinScreens(Nav, Data) {
+            if (screen || ui.open || !Nav || !Nav.onChange || !Data || !Data.screens || !Data.screensLUT || !std.preact)
+                return;
+            var on = true;
+            var showing = false;
+            var before = null;
+            var original = Nav.set;
+            class DealsScreen extends std.preact.Component {
+                componentDidMount() {
+                    pages.push(this);
+                }
+
+                componentWillUnmount() {
+                    var self = this;
+                    pages = pages.filter(function (p) { return p !== self; });
+                }
+
+                render() {
+                    if (!mounted)
+                        return h("div", null);
+                    var body = [h(Page, { key: "page" }), h(Question, { key: "question" })];
+                    return game.FDiv ? h(game.FDiv, { handleInput: onInput, rootClassName: "mp-deals-screen" }, body) : h("div", { className: "mp-deals-screen" }, body);
+                }
+            }
+            var entry = { id: SCREEN, parent: 0, label: "Deals", descr: "", icon: "/img/icons/swap.svg", isMenu: false,
+                hasUIBackground: true, uiBackgroundModifier: "teamManagement", component: DealsScreen };
+            var heard = function (request) {
+                var was = showing;
+                showing = !!request && request.screenID === SCREEN;
+                if (!showing)
+                    before = request;
+                if (was && !showing)
+                    hide();
+            };
+            var mine = function (id, extraProps, parentOverride) {
+                // The game still believes it is on the screen before this one, and would ignore a way back to it.
+                if (on && showing && id === (Nav.get() || HOME)) {
+                    Nav.onChange.dispatch({ screenID: id, extraProps: Array.isArray(extraProps) ? { context: extraProps } : extraProps || {}, parentOverride: parentOverride || 0 });
+                    return undefined;
+                }
+                return original.apply(this, arguments);
+            };
+            Data.screens.push(entry);
+            Data.screensLUT[SCREEN] = entry;
+            Nav.onChange.add(heard);
+            Nav.set = mine;
+            screen = {
+                go: function () { if (!showing) Nav.onChange.dispatch({ screenID: SCREEN, extraProps: {}, parentOverride: 0 }); },
+                leave: function () { if (showing) Nav.onChange.dispatch(before || { screenID: Nav.get() || HOME, extraProps: {}, parentOverride: 0 }); },
+                remove: function () {
+                    screen.leave();
+                    on = false;
+                    if (Nav.set === mine)
+                        Nav.set = original;
+                    Nav.onChange.remove(heard);
+                    var i = Data.screens.indexOf(entry);
+                    if (i >= 0)
+                        Data.screens.splice(i, 1);
+                    delete Data.screensLUT[SCREEN];
+                }
+            };
+            redraw();
+        }
+
+        // The way in from the room page.
+        function door(el) {
+            var root = null;
+            var draw = function (gone) {
+                var c = ctx();
+                var open = deals().filter(isOpen);
+                var asks = open.filter(function (d) { return mine(d, c.me); }).length;
+                root = std.preact.render(gone ? "" : h(Kit.Button, { size: "l", label: asks ? "Deals: " + asks + " for you" : open.length ? "Deals: " + open.length + " open" : "Deals", focus: true, onSelect: function () { show(null); } }), el, root);
+            };
+            doors.push(draw);
+            draw();
+            return function () {
+                doors = doors.filter(function (d) { return d !== draw; });
+                draw(true);
+            };
+        }
+
+        function toast(head) {
+            return !!head && !!Kit.toast && Kit.toast(head.over, { text: head.title + ". " + (Hub ? "Open Deals on the room page." : "Open Deals to see it."), tone: head.tone || "live" });
+        }
+
+        // Each offer to answer and each result once, with the game's own toast. What the list shows at that moment is not told again.
+        function announce(all, c) {
+            var fresh = all.filter(function (d) { return mine(d, c.me) && !told[d.id + "-" + num(d.revision)]; });
+            var ended = all.filter(function (d) { return news[d.id] && d.status !== "offered"; });
+            var listed = ui.open && ui.id === null && !ui.make;
+            if (fresh.length && (listed || toast(headline(fresh, c.me, {}, c))))
+                fresh.forEach(function (d) { told[d.id + "-" + num(d.revision)] = true; });
+            ended.forEach(function (d) {
+                if (listed || toast(headline([d], c.me, news, c)))
+                    delete news[d.id];
+            });
+        }
+
         if (std.wayOut)
-            std.wayOut(function () { return ui.open && !(game.FDiv && game.inputs); }, back);
+            std.wayOut(function () { return ui.open && !screen && !(game.FDiv && game.inputs); }, back);
         peekGame("ModalLayer", "common/components/ModalLayer", "ModalLayer");
         peekGame("FDiv", "common/components/FDiv", "FDiv");
         peekGame("inputs", "common/core/InputTypes", "InputName");
         peekGame("CharacterImage", "project/components/CharacterImage", "CharacterImage");
+        peekGame("Header", "project/modules/teamManagement/TeamManagementHeader", "TeamManagementHeader");
+        peekGame("RowStepper", "project/components/RowStepper", "RowStepper");
+        peekGame("StaffTile", "project/modules/staff/StaffTile", "StaffTileSkin");
+        peekGame("TeamLogoBig", "project/components/TeamLogo", "TeamLogoBig");
         peekGame("Dialog", "project/modules/DialogsModule/components/HorizontalDialogBox");
         peekGame("format", "common/util/LocalisationUtil");
         peekGame("words", "common/core/Localisation");
         if (Kit.ready)
             Kit.ready().then(function () { redraw(); });
+
+        var wanted = ["project/utils/TeamManagementNavigation", "project/data/TeamManagementData"];
+        var there = std.game && typeof std.game.peek === "function" ? wanted.map(function (id) { return std.game.peek(id); }) : [];
+        if (there[0] && there[1])
+            joinScreens(there[0], there[1]);
+        else if (std.game && typeof std.game.require === "function")
+            Promise.all(wanted.map(function (id) { return std.game.require(id); })).then(function (m) { if (mounted) joinScreens(m[0], m[1]); }, function () { });
+        var shut = Hub && typeof Hub.fill === "function" && std.preact ? Hub.fill("hub.continue", door) : null;
 
         var unwatch = store.watch(pick, update);
         var unhear = typeof store.on === "function" ? store.on("notice", onNotice) : null;
@@ -1408,6 +1584,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             outbox = null;
             unsent = null;
             hide();
+            if (shut)
+                shut();
+            if (screen)
+                screen.remove();
+            screen = null;
             mounted = false;
             if (opener === open)
                 opener = null;
