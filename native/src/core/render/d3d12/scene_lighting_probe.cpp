@@ -3,6 +3,8 @@
 #include "core/render/d3d12/scene_lighting_address_filter.hpp"
 #include "core/render/d3d12/scene_lighting_context.hpp"
 #include "core/render/d3d12/scene_lighting_views.hpp"
+#include "core/render/d3d12/scene_lighting_baked_state.hpp"
+#include "core/render/d3d12/device_hooks.hpp"
 #include "core/render/d3d12_hooks.hpp"
 #include "core/runtime/loader/mixins.hpp"
 
@@ -28,7 +30,7 @@ Resource hold(ID3D12Resource *resource)
     resource->AddRef();
     return Resource(resource, [](ID3D12Resource *r) { r->Release(); });
 }
-enum class Kind { none, primary, tonemap, volume, exposure, sky, point, spot, diffuse, probes, shadow };
+enum class Kind { none, primary, tonemap, volume, exposure, sky, point, spot, diffuse, probes, shadow, baked, specular };
 Kind name_kind(LPCWSTR name)
 {
     if (!name)
@@ -54,6 +56,10 @@ Kind name_kind(LPCWSTR name)
         return Kind::probes;
     if (n == L"eaid://ego_package/g_skyShadowTex.image")
         return Kind::shadow;
+    if (n == L"eaid://ego_package/IBL_interpolated_specular")
+        return Kind::specular;
+    if (is_baked_lightmap_name(n))
+        return Kind::baked;
     return Kind::none;
 }
 struct Descriptor {
@@ -133,6 +139,14 @@ struct Source {
         if (resources[7].resource && other.resources[7].resource &&
             !std::equal(std::begin(data.sky_cascade), std::end(data.sky_cascade), std::begin(other.data.sky_cascade)))
             return false;
+        if (resources[8].resource && other.resources[8].resource &&
+            (!std::equal(std::begin(data.baked_scale_bias), std::end(data.baked_scale_bias),
+                         std::begin(other.data.baked_scale_bias)) ||
+             !std::equal(std::begin(data.baked_factors), std::end(data.baked_factors), std::begin(other.data.baked_factors))))
+            return false;
+        if (resources[9].resource && other.resources[9].resource &&
+            data.ibl_reflection_intensity != other.data.ibl_reflection_intensity)
+            return false;
         for (unsigned i = 0; i < resource_count; ++i)
             if (resources[i].resource && other.resources[i].resource &&
                 view_identity(reinterpret_cast<uintptr_t>(resources[i].resource), resources[i].srv) !=
@@ -150,12 +164,18 @@ struct Source {
         }
         if (!resources[7].resource && other.resources[7].resource)
             std::copy(std::begin(other.data.sky_cascade), std::end(other.data.sky_cascade), data.sky_cascade);
+        if (!resources[8].resource && other.resources[8].resource) {
+            std::copy(std::begin(other.data.baked_scale_bias), std::end(other.data.baked_scale_bias), data.baked_scale_bias);
+            std::copy(std::begin(other.data.baked_factors), std::end(other.data.baked_factors), data.baked_factors);
+        }
+        if (!resources[9].resource && other.resources[9].resource)
+            data.ibl_reflection_intensity = other.data.ibl_reflection_intensity;
         for (unsigned i = 0; i < resource_count; ++i)
             if (!resources[i].resource && other.resources[i].resource)
                 resources[i] = std::move(other.resources[i]);
     }
 };
-enum class EventKind { forward, tone, barrier, read };
+enum class EventKind { forward, tone, barrier, read, baked_copy };
 struct Event {
     EventKind kind;
     std::unique_ptr<Bindings> bindings;
@@ -199,6 +219,9 @@ struct State {
     std::unordered_map<ID3D12CommandList *, List> lists;
     std::unordered_map<ID3D12CommandQueue *, Queue> queues;
     std::unordered_map<ID3D12Resource *, ResourceState> states;
+    std::unordered_map<ID3D12Resource *, BakedMapState<std::shared_ptr<ID3D12Fence>>> baked_states;
+    // Keep the private GPU signals alive even if the track is unloaded during upload.
+    std::vector<std::shared_ptr<ID3D12Fence>> baked_copy_fences;
     unsigned wildcard_aliases = 0, cross_queue_resources = 0;
     unsigned reports = 0, rejected_views = 0;
     unsigned context_failures = 0;
@@ -212,9 +235,9 @@ State &state()
 std::atomic<bool> active = false;
 thread_local ID3D12GraphicsCommandList *target_list = nullptr;
 thread_local Kind target_kind = Kind::none;
-constexpr Kind expected[] = {Kind::volume, Kind::exposure, Kind::sky,    Kind::point,
-                             Kind::spot,   Kind::diffuse,  Kind::probes, Kind::shadow};
-constexpr UINT registers[] = {48, 39, 77, 78, 79, 26, 81, 32};
+constexpr Kind expected[] = {Kind::volume,  Kind::exposure, Kind::sky,    Kind::point, Kind::spot,
+                             Kind::diffuse, Kind::probes,   Kind::shadow, Kind::baked, Kind::specular};
+constexpr UINT registers[] = {48, 39, 77, 78, 79, 26, 81, 32, 38, 27};
 bool is_scene_target(Kind kind) { return kind == Kind::primary || kind == Kind::tonemap; }
 Kind kind_of(State &s, ID3D12Resource *r)
 {
@@ -239,16 +262,21 @@ void on_name(ID3D12Object *object, LPCWSTR name)
     auto reference = hold(resource);
     resource->Release();
     for (auto it = s.names.begin(); it != s.names.end();) {
-        if (it->second.resource.get() == resource || it->first == name) {
+        if (it->second.resource.get() == resource || it->first == name ||
+            (kind == Kind::baked && it->second.kind == Kind::baked)) {
             auto *old = it->second.resource.get();
             s.named.erase(old);
-            if (old != resource || kind != it->second.kind)
+            if (old != resource || kind != it->second.kind || (kind == Kind::baked && it->first != name)) {
                 s.states.erase(old);
+                s.baked_states.erase(old);
+            }
             it = s.names.erase(it);
         } else
             ++it;
     }
     if (kind != Kind::none) {
+        if (s.trace && kind == Kind::baked)
+            swofty::log("[scene-lighting] baked map resource=%p %ls", static_cast<void *>(resource), name);
         if (kind >= Kind::volume)
             s.lighting_resources.insert(reinterpret_cast<uintptr_t>(resource));
         if (is_scene_target(kind)) {
@@ -260,6 +288,39 @@ void on_name(ID3D12Object *object, LPCWSTR name)
         s.named[resource] = {kind, reference, resource->GetDesc()};
         s.names.emplace(name, Named{kind, std::move(reference)});
     }
+}
+// Complete mip-zero uploads establish actual contents. Partial copies of an
+// already initialized map are allowed after their own completion.
+bool full_baked_copy(const D3D12_RESOURCE_DESC &dst, UINT x, UINT y, UINT z, const D3D12_TEXTURE_COPY_LOCATION *src,
+                     const D3D12_BOX *box)
+{
+    if (x || y || z || !src || !src->pResource)
+        return false;
+    if (box)
+        return box->right >= box->left && box->bottom >= box->top && box->back >= box->front &&
+               box->right - box->left == dst.Width && box->bottom - box->top == dst.Height && box->back - box->front == 1;
+    if (src->Type == D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT) {
+        const auto &footprint = src->PlacedFootprint.Footprint;
+        return footprint.Width == dst.Width && footprint.Height == dst.Height && footprint.Depth == 1;
+    }
+    const auto desc = src->pResource->GetDesc();
+    return src->SubresourceIndex == 0 && desc.Width == dst.Width && desc.Height == dst.Height && desc.DepthOrArraySize == 1;
+}
+void on_baked_copy(ID3D12GraphicsCommandList *list, const D3D12_TEXTURE_COPY_LOCATION *dst, UINT x, UINT y, UINT z,
+                   const D3D12_TEXTURE_COPY_LOCATION *src, const D3D12_BOX *box)
+{
+    if (!enabled() || !dst || !dst->pResource || dst->Type != D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX ||
+        dst->SubresourceIndex != 0)
+        return;
+    auto &s = state();
+    if (!s.lighting_resources.may_contain(reinterpret_cast<uintptr_t>(dst->pResource)))
+        return;
+    std::lock_guard guard(s.lock);
+    auto it = s.named.find(dst->pResource);
+    if (it == s.named.end() || it->second.kind != Kind::baked)
+        return;
+    const bool full = full_baked_copy(it->second.description, x, y, z, src, box);
+    s.lists[list].events.push(Event{EventKind::baked_copy, {}, hold(dst->pResource), {}, full, {}});
 }
 void on_rtv(ID3D12Resource *resource, D3D12_CPU_DESCRIPTOR_HANDLE at)
 {
@@ -351,15 +412,20 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
         const auto desc = t.pResource->GetDesc();
         // The shadow consumer binds slice zero only. Other array resources
         // are read as arrays and require a whole-resource state transition.
-        if (kind == Kind::shadow && t.Subresource != 0 && t.Subresource != D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)
+        if ((kind == Kind::shadow || kind == Kind::baked) && t.Subresource != 0 &&
+            t.Subresource != D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)
             continue;
         const bool whole =
             t.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES ||
             (t.Subresource == 0 &&
-             (kind == Kind::shadow ||
+             (kind == Kind::shadow || kind == Kind::baked ||
               (desc.MipLevels == 1 && (desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER ||
                                        desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D || desc.DepthOrArraySize == 1))));
         const bool known = whole && b.Flags != D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
+        if (s.trace && kind == Kind::baked)
+            swofty::log("[scene-lighting] baked barrier resource=%p before=%u after=%u subresource=%u flags=%u",
+                        static_cast<void *>(t.pResource), unsigned(t.StateBefore), unsigned(t.StateAfter), t.Subresource,
+                        unsigned(b.Flags));
         Event event{EventKind::barrier, {}, hold(t.pResource), t.StateAfter, known, {}};
         s.lists[list].events.push(std::move(event));
     }
@@ -422,9 +488,21 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         all_finite(value.data.sky_cascade);
     if (!shadow_context)
         std::fill(std::begin(value.data.sky_cascade), std::end(value.data.sky_cascade), 0.0f);
+    uint32_t feature_flags = 0;
+    const bool baked_context =
+        read_bytes(s, camera_descriptor.address + 4896, &feature_flags, sizeof feature_flags) && (feature_flags & 0x800u) &&
+        read_bytes(s, camera_descriptor.address + 5264, value.data.baked_scale_bias, sizeof value.data.baked_scale_bias) &&
+        read_bytes(s, camera_descriptor.address + 5280, value.data.baked_factors, sizeof value.data.baked_factors) &&
+        all_finite(value.data.baked_scale_bias) && all_finite(value.data.baked_factors) && value.data.baked_scale_bias[0] > 0 &&
+        value.data.baked_scale_bias[1] > 0 && value.data.baked_factors[0] > 0 && value.data.baked_factors[1] > 0;
+    const bool specular_context =
+        h.views[9].resource &&
+        read_bytes(s, camera_descriptor.address + 4904, &value.data.ibl_reflection_intensity, sizeof(float)) &&
+        std::isfinite(value.data.ibl_reflection_intensity) && value.data.ibl_reflection_intensity >= 0;
     for (unsigned i = 0; i < resource_count; ++i) {
         const auto *d = &h.views[i];
-        if ((i == 0 && !grid_context) || (i == 7 && !shadow_context))
+        if ((i == 0 && !grid_context) || (i == 7 && !shadow_context) || (i == 8 && !baked_context) ||
+            (i == 9 && !specular_context))
             continue;
         if (valid_view(s, d, i))
             value.resources[i] = *d;
@@ -435,12 +513,31 @@ std::optional<Source> source_of(State &s, const Bindings &h)
 }
 void invalidate_states(State &s, ID3D12CommandQueue *queue)
 {
+    for (auto &[resource, tracked] : s.baked_states)
+        tracked.invalidate();
     for (auto &[resource, tracked] : s.states) {
         const bool was_shared = tracked.shared;
         tracked.observe(reinterpret_cast<uintptr_t>(queue), 0, false);
         if (!was_shared && tracked.shared)
             ++s.cross_queue_resources;
     }
+}
+bool baked_fence_complete(const std::shared_ptr<ID3D12Fence> &fence)
+{
+    const auto value = fence->GetCompletedValue();
+    return value != UINT64_MAX && value >= 1;
+}
+bool baked_readable(State &s, ID3D12CommandQueue *queue, const Descriptor &descriptor)
+{
+    if (!descriptor.resource || !texture_copy_hooks_armed() || kind_of(s, descriptor.resource) != Kind::baked)
+        return false;
+    auto it = s.baked_states.find(descriptor.resource);
+    if (it == s.baked_states.end())
+        return false;
+    it->second.retire(baked_fence_complete);
+    if (!s.baked_copy_fences.empty())
+        std::erase_if(s.baked_copy_fences, baked_fence_complete);
+    return it->second.readable_on(reinterpret_cast<uintptr_t>(queue), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 }
 bool shader_readable(State &s, ID3D12CommandQueue *queue, const Descriptor &descriptor)
 {
@@ -483,6 +580,7 @@ void setup()
     on_create_rtv(on_rtv);
     on_render_targets(on_targets);
     on_barrier_observe(on_barriers);
+    on_texture_copy(on_baked_copy);
     swofty::log("[scene-lighting] native engine context enabled");
 }
 void disable(const char *why)
@@ -494,6 +592,7 @@ void disable(const char *why)
     s.lists.clear();
     s.queues.clear();
     s.states.clear();
+    s.baked_states.clear();
     s.named.clear();
     s.names.clear();
     s.mappings.clear();
@@ -692,10 +791,11 @@ void abandon(PendingPtr &pending)
     pending->upload = nullptr;
     pending.reset();
 }
-void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
+bool submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists)
 {
     if (!enabled())
-        return;
+        return false;
+    bool baked_copy = false;
     auto &s = state();
     std::vector<std::pair<std::shared_ptr<Pending>, uint32_t>> updates;
     {
@@ -737,6 +837,19 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                         timeline.reset();
                     break;
                 }
+                case EventKind::baked_copy: {
+                    if (kind_of(s, event.resource.get()) != Kind::baked)
+                        break;
+                    auto &tracked = s.baked_states[event.resource.get()];
+                    tracked.retire(baked_fence_complete);
+                    const bool copy_queue = queue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_COPY;
+                    baked_copy |= tracked.copy(reinterpret_cast<uintptr_t>(queue), copy_queue, event.known);
+                    if (s.trace)
+                        swofty::log("[scene-lighting] baked copy resource=%p queue=%p type=%u full=%d",
+                                    static_cast<void *>(event.resource.get()), static_cast<void *>(queue),
+                                    unsigned(queue->GetDesc().Type), event.known);
+                    break;
+                }
                 case EventKind::barrier:
                     if (!event.resource) {
                         if (s.trace && s.wildcard_aliases < 16)
@@ -745,6 +858,18 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                         ++s.wildcard_aliases;
                         invalidate_states(s, queue);
                     } else {
+                        if (kind_of(s, event.resource.get()) == Kind::baked) {
+                            auto &tracked = s.baked_states[event.resource.get()];
+                            tracked.retire(baked_fence_complete);
+                            const bool copy_queue = queue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_COPY;
+                            baked_copy |=
+                                tracked.transition(reinterpret_cast<uintptr_t>(queue), copy_queue, event.state, event.known);
+                            if (s.trace)
+                                swofty::log("[scene-lighting] baked transition resource=%p queue=%p type=%u state=%u known=%d",
+                                            static_cast<void *>(event.resource.get()), static_cast<void *>(queue),
+                                            unsigned(queue->GetDesc().Type), unsigned(event.state), event.known);
+                            break;
+                        }
                         auto &tracked = s.states[event.resource.get()];
                         if (s.trace && !tracked.queue)
                             swofty::log("[scene-lighting] state owner kind=%u queue=%p type=%u",
@@ -773,10 +898,13 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                     }
                     auto source = owner.sample;
                     *pending->upload = {};
-                    const uint32_t valid =
-                        source ? validity(source->data.light_counts, source->data.probe_count,
-                                          [&](unsigned slot) { return shader_readable(s, queue, source->resources[slot]); })
-                               : 0;
+                    const uint32_t valid = source ? validity(source->data.light_counts, source->data.probe_count,
+                                                             [&](unsigned slot) {
+                                                                 return slot == 8
+                                                                            ? baked_readable(s, queue, source->resources[slot])
+                                                                            : shader_readable(s, queue, source->resources[slot]);
+                                                             })
+                                                  : 0;
                     if (source) {
                         source->data.camera_valid = 1;
                         source->data.valid = valid;
@@ -786,6 +914,11 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                             updates.emplace_back(pending, valid);
                         }
                     }
+                    if (s.trace && source && source->resources[8].resource)
+                        swofty::log(
+                            "[world-lightmap] available=%d scale=%g,%g bias=%g,%g factors=%g,%g", (valid & VALID_BAKED) != 0,
+                            source->data.baked_scale_bias[0], source->data.baked_scale_bias[1], source->data.baked_scale_bias[2],
+                            source->data.baked_scale_bias[3], source->data.baked_factors[0], source->data.baked_factors[1]);
                     if (s.trace || s.reports++ < 120)
                         swofty::log("[scene-lighting] sample valid=%u association=%s readable volume=%d exposure=%d probe=%d "
                                     "shadow=%d wildcard_aliases=%u cross_queue_resources=%u rejected_views=%u",
@@ -813,9 +946,42 @@ void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
             if (k == 7) {
                 desc.Texture2DArray.ArraySize = 1;
                 desc.Texture2DArray.MipLevels = 1;
+            } else if (k == 8) {
+                desc.Texture2D.MipLevels = 1;
             }
             pending->device->CreateShaderResourceView(view.resource, &desc, at);
         }
     }
+    return baked_copy;
+}
+
+void baked_copy_submitted(ID3D12CommandQueue *queue)
+{
+    // This call runs after the game's ExecuteCommandLists, under its existing
+    // per-queue submit lock. A private signal supplies completion proof without
+    // waiting on the GPU or modifying the game's resources or fences.
+    ID3D12Device *device = nullptr;
+    ID3D12Fence *created = nullptr;
+    if (SUCCEEDED(queue->GetDevice(IID_PPV_ARGS(&device)))) {
+        device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&created));
+        device->Release();
+    }
+    std::shared_ptr<ID3D12Fence> fence;
+    if (created) {
+        fence = {created, [](ID3D12Fence *value) { value->Release(); }};
+        if (FAILED(queue->Signal(created, 1)))
+            fence.reset();
+    }
+    auto &s = state();
+    std::lock_guard guard(s.lock);
+    if (fence) {
+        std::erase_if(s.baked_copy_fences, baked_fence_complete);
+        s.baked_copy_fences.push_back(fence);
+    }
+    for (auto &[resource, tracked] : s.baked_states)
+        tracked.submitted(reinterpret_cast<uintptr_t>(queue), fence);
+    if (s.trace)
+        swofty::log("[scene-lighting] baked copy completion queue=%p fence=%p", static_cast<void *>(queue),
+                    static_cast<void *>(fence.get()));
 }
 }

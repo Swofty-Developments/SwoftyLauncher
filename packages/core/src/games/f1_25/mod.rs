@@ -106,6 +106,14 @@ impl Build for Pipeline {
         stdlib::screens::lower(dir, m)?;
         stdlib::routes::lower(dir, m)
     }
+
+    fn damaged_sound_files(&self, game_dir: &std::path::Path) -> Vec<String> {
+        build::sound_bundles::damaged(game_dir)
+    }
+
+    fn drop_supplied_sound_files(&self, files: &mut Vec<String>, store: &crate::store::Store, profile: &str) {
+        build::sound_bundles::drop_supplied(files, store, profile);
+    }
 }
 
 pub struct VersionProxy;

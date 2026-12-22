@@ -263,6 +263,7 @@ UNITS = [
     Unit('option_condition', 'Restriction condition guard unit test'),
     Unit('ui_root_children', 'UI root children guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),
+    Unit('ui_slots', 'UI tree size guard unit test'),
     Unit('car_contacts', 'Car contacts unit test'),
     Unit('physics_tuning', 'Physics tuning unit test'),
     Unit('tyre_models', 'Tyre model check unit test'),

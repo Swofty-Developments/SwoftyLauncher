@@ -1723,5 +1723,7 @@
   "Your game was still open, so the room goes on with it.": "Ваша игра была ещё открыта, поэтому комната продолжается с ней.",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 уже открыт. Закройте его и нажмите «Играть».",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team}, {date} или позже ({save}). Загружать её в игре не нужно.",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team} ({save}). Загружать её в игре не нужно."
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team} ({save}). Загружать её в игре не нужно.",
+  "A game sound file is damaged": "Звуковой файл игры повреждён",
+  "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Повреждено в папке игры (audio/2025/bundles): {files}. F1 25 вылетает при загрузке машины, использующей такой звуковой файл. Проверьте целостность файлов игры в Steam или восстановите F1 25 в EA app."
 }

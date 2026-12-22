@@ -1723,5 +1723,7 @@
   "Your game was still open, so the room goes on with it.": "你的游戏仍处于打开状态，因此房间会继续使用它。",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 已经打开。请先关闭它，然后点击“开始游戏”。",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}，{date} 或之后（{save}）。无需在游戏中手动加载。",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}（{save}）。无需在游戏中手动加载。"
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}（{save}）。无需在游戏中手动加载。",
+  "A game sound file is damaged": "游戏声音文件已损坏",
+  "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "游戏文件夹中已损坏（audio/2025/bundles）：{files}。F1 25 加载使用此类声音文件的赛车时会崩溃。请在 Steam 中验证游戏文件，或在 EA app 中修复 F1 25。"
 }

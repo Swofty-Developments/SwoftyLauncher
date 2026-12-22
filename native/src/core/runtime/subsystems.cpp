@@ -30,6 +30,7 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"mfd: development switch", Start::commit_code, mfd_setup},
     {"mfd: addon rows", Start::commit_code, mfd_rows_setup},
     {"mfd: page pip guard", Start::commit_code, mfd_pip_guard_setup},
+    {"ui: tree size guard", Start::commit_code, ui_slots_guard_setup},
     {"osd editor: view model hooks", Start::commit_code, osd_editor_setup},
     {"view state hooks", Start::commit_code, frontend::view::setup},
     {"assets", Start::ready, assets_setup},
