@@ -119,6 +119,8 @@ With two drivers in **Compare**, **Swap seats** swaps their race seats: each tak
 
 Each new person gets a face of their own from the game's made-up people, and keeps it when you change their details.
 
+Under **FACE** in the panel, the arrows go through the game's faces for the person's age, and **Gender** switches between men and women. This works for everyone the game or you made up, and for copies of real people. Real people keep their picture. The pictures come from your own copy of the game.
+
 ![New Driver without a team, open in the panel](/screenshots/f1-manager-2024/db-editor-new-person.png)
 <!-- TODO(docs): screenshot shows the pre-1.13 frame; retake -->
 

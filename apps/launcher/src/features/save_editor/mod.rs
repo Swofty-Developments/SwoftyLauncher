@@ -5,6 +5,7 @@
 mod autosave;
 mod car;
 mod desk;
+mod faces;
 mod gate;
 mod grid;
 mod jobs;
@@ -59,6 +60,7 @@ pub(crate) struct Pictures {
     pub(crate) logos: HashMap<i64, Arc<Image>>,
     pub(crate) flags: HashMap<i64, Arc<Image>>,
     pub(crate) tracks: HashMap<i64, Arc<Image>>,
+    pub(crate) looks: faces::Looks,
 }
 
 impl Pictures {
@@ -73,6 +75,7 @@ impl Pictures {
             logos: images(read.logos),
             flags: images(read.flags),
             tracks: images(read.tracks),
+            looks: faces::Looks::default(),
         }
     }
 }

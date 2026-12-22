@@ -7,7 +7,7 @@ pub mod calendar;
 pub mod compare;
 pub mod db;
 pub mod edit;
-mod face;
+pub mod face;
 mod game_names;
 pub mod grid;
 pub mod history;
@@ -162,6 +162,16 @@ impl Career {
     /// What the career shows pictures of: every person's face, every team's logo and every country's flag.
     pub fn art_wanted(&self) -> Result<art::Wanted> {
         art::wanted(&self.db)
+    }
+
+    /// The made-up faces the person `staff` can have, or nothing for a real person ([`face::Faces`]).
+    pub fn faces(&self, staff: i64) -> Result<Option<face::Faces>> {
+        face::of(&self.db, staff)
+    }
+
+    /// Gives the person `staff` one of [`Career::faces`].
+    pub fn set_face(&mut self, staff: i64, face: &art::Face) -> Result<Vec<Change>> {
+        self.write(|w| face::set(w, staff, face)).map(|(_, made)| made)
     }
 
     /// Runs `change` as one write, with the work the game does after it (see [`sections`]), and keeps the changes

@@ -157,11 +157,11 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_executor()
-                .spawn(async move { Art::open(&dir).map(|art| art.pictures(&wanted)) })
+                .spawn(async move { Art::open(&dir).map(|art| (art.pictures(&wanted), wanted.faces, art)) })
                 .await;
             this.update(cx, |this, cx| {
                 match read {
-                    Ok(read) => {
+                    Ok((read, faces, art)) => {
                         crate::app::app_log::note(&format!(
                             "db editor: read {} faces, {} logos, {} flags and {} track photos from the game in {} ms",
                             read.faces.len(),
@@ -172,6 +172,8 @@ impl Shell {
                         ));
                         if let Some(open) = this.save_editor.open.as_mut().filter(|o| o.name == name) {
                             open.pictures = Pictures::of(read);
+                            open.pictures.opened(art, faces);
+                            this.career_read_faces(cx);
                         }
                     }
                     Err(e) => {
@@ -264,6 +266,7 @@ impl Shell {
         if let Some(open) = self.save_editor.open.as_mut() {
             open.reload(&search);
         }
+        self.career_read_faces(cx);
         self.career_touched(cx);
         cx.notify();
     }
@@ -917,6 +920,7 @@ impl Shell {
         if let Some(open) = self.save_editor.open.as_mut() {
             open.person = (open.person != Some(id)).then_some(id);
             self.save_editor.cell = None;
+            self.career_read_faces(cx);
             cx.notify();
         }
     }
