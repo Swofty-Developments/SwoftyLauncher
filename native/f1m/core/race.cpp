@@ -170,6 +170,8 @@ bool TimeScaleFilter::push(uint8_t layer, bool on, float scale)
         skipped_[layer] = true;
         return false;
     }
+    // The game clears some layers past the hook, so a skip can be left over; this push's own clear has to go through.
+    skipped_[layer] = false;
     return true;
 }
 

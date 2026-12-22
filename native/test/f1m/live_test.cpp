@@ -955,6 +955,24 @@ static void race()
                l.on_time_scale_push(2, true, 0.0f),
            "no_pause_layers takes the documented names");
     expect(l.no_pause_layers("[\"menus\"]").code == Code::refused, "an unknown layer name refuses the call");
+    // The Steam overlay's layer: the game clears it past the hooked clear.
+    constexpr uint8_t OVERLAY = 15;
+    l.puppet(true, 4);
+    expect(l.no_pause_layers("[15]", 4).ok() && !l.on_time_scale_push(OVERLAY, true, 0.0f),
+           "a member that shows the host's race can stop a layer from pausing");
+    expect(l.on_time_scale_push(2, true, 0.0f) && l.on_time_scale_pop(2), "and the others pause as they did");
+    l.closed(3);
+    expect(!l.on_time_scale_push(OVERLAY, true, 0.0f), "another connection's end leaves the list");
+    l.closed(4);
+    expect(l.on_time_scale_push(OVERLAY, true, 0.0f) && l.on_time_scale_pop(OVERLAY),
+           "the list ends with the connection that gave it, and the next pause and its clear both go through");
+    expect(l.no_pause_layers("[15]", 5).ok() && l.no_pause_layers("[15]", 6).ok(), "a later connection takes the list over");
+    l.closed(5);
+    expect(!l.on_time_scale_push(OVERLAY, true, 0.0f), "so the one before it ends nothing");
+    expect(l.no_pause_layers("[]", 6).ok() && l.on_time_scale_push(OVERLAY, true, 0.0f) && l.on_time_scale_pop(OVERLAY),
+           "an empty list lets every layer pause again");
+    l.puppet(false);
+    l.on_engine_tick();
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
 }
 

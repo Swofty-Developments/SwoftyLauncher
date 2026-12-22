@@ -1532,13 +1532,15 @@ Status Live::rate_command(const Command &c, int32_t car, std::string_view args, 
     });
 }
 
-Status Live::no_pause_layers(std::string_view json)
+Status Live::no_pause_layers(std::string_view json, uint64_t conn)
 {
     std::string why;
     auto layers = parse_layers(json, &why);
     if (!layers)
         return Status::refused(why);
+    std::lock_guard<std::mutex> lock(m_);
     pause_.set(*layers);
+    pause_conn_ = conn;
     return Status::good();
 }
 
@@ -1576,6 +1578,10 @@ void Live::closed(uint64_t conn)
         mapped = controllers_conn_ == conn;
         if (hold_conns_.erase(conn) && hold_conns_.empty())
             hold_lost_ms_ = now_ms();
+        if (pause_conn_ == conn) {
+            pause_.set({});
+            pause_conn_ = 0;
+        }
     }
     if (mapped)
         drop_controllers("the connection that gave it closed");

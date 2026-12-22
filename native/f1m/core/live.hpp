@@ -138,7 +138,8 @@ public:
     // After the player changed something on a car's set-up screen or its race plan: the car_setup args that say all of it,
     // or nothing while a session runs, where only the screen's confirm (`submit`) changes the car.
     Status setup_changed(int32_t car, bool submit, std::function<void(std::string)> done);
-    Status no_pause_layers(std::string_view json);
+    // The layers stop pausing until another list, or until the connection that gave them closes.
+    Status no_pause_layers(std::string_view json, uint64_t conn = 0);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -318,6 +319,8 @@ private:
     orders::Drivers drivers_;
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
+    // The connection that gave pause_'s layers, 0 for a plugin; under m_.
+    uint64_t pause_conn_ = 0;
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};
     uintptr_t ai_teams_manager();
