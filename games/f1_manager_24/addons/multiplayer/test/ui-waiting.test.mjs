@@ -159,6 +159,15 @@ test("a guest who comes in the middle of a session can go in; one behind is told
     assert.equal(see(state("a", { race: { session: { session_type: 1 }, gate: null, in_session: false } })).title, "Set up for Practice 1");
 });
 
+test("a session is understood as the game's number, its short code or its name", () => {
+    assert.equal(model.stageOf({ session_type: 9 }), 9);
+    assert.equal(model.stageOf("P3"), 4);
+    assert.equal(model.stageOf("Practice 1"), 1);
+    assert.equal(model.stageOf("Race"), 9);
+    assert.equal(model.stageOf("warm-up"), null);
+    assert.equal(model.stageOf(null), null);
+});
+
 test("sprint stages are compared by the weekend's order, not by number", () => {
     const order = [0, 1, 17, 14, 15, 16, 13, 12, 5, 6, 7, 8, 9, 10];
     assert.ok(model.compare(order, 12, 5) < 0);

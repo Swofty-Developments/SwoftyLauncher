@@ -60,7 +60,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (typeof v === "number")
             return v;
         if (typeof v === "string")
-            return CODES[v.toUpperCase()] || null;
+            return CODES[v.trim().toUpperCase()] || Number(Object.keys(STAGES).filter(function (k) {
+                return STAGES[k].replace("the ", "").toUpperCase() === v.trim().toUpperCase();
+            })[0]) || null;
         if (v && typeof v === "object")
             return stageOf(v.session_type !== undefined ? v.session_type : v.stage);
         return null;
