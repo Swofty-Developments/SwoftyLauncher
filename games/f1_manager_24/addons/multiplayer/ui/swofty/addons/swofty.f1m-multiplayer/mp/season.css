@@ -4,8 +4,8 @@
 .mp-season .mp-season-row { min-height: 0; padding-top: 0; padding-bottom: 0; }
 .mp-season-cells { display: flex; flex-direction: row; align-items: center; }
 .mp-season-team, .mp-season-behind { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: ParagraphFont; font-size: var(--mp-text-s); color: var(--lightGrayColor); }
-.mp-season-team { width: 26vh; }
-.mp-season-behind { width: 19vh; text-align: right; }
+.mp-season-team { width: 25vh; }
+.mp-season-behind { width: 12vh; text-align: right; }
 .mp-season-cells .mp-season-points { width: 8vh; text-align: right; font-size: var(--mp-size-s); }
 .mp-season-block { display: flex; flex-direction: row; justify-content: space-between; margin-top: 2vh; }
 .mp-season-side { width: 38%; }

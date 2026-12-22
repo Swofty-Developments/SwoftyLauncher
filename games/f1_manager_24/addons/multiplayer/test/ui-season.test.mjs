@@ -195,7 +195,7 @@ test("the season comes from the career: order, gap, a line through the races and
     assert.deepEqual([second.name, second.points, second.gap, second.line], ["Robin", 80, 15, [0, 25, 47, 80]], "the sprint counts");
     assert.deepEqual([second.best, second.dnf, second.poles], [1, 2, 1]);
     assert.match(s.words(), /After race 3 of 5/);
-    assert.match(s.words(), /15 behind Ash/);
+    assert.match(s.words(), /15 behind/);
     assert.match(s.words(), /Ferrari, 2nd overall/);
     assert.match(s.words(), /Races ahead/);
     s.off();
@@ -226,7 +226,7 @@ test("another season, a points system of its own and a created team", async () =
         [["Ash", "Team 1", 20.5, [0, 10.5, 20.5]], ["Robin", "Test Racing", 20, [0, 10, 20]]]);
     assert.equal(s.season.season, 1998);
     assert.equal(s.season.over, true);
-    assert.match(s.words(), /0.5 behind Ash/);
+    assert.match(s.words(), /0.5 behind/);
     s.off();
 });
 
@@ -333,6 +333,8 @@ test("the gap says who is ahead, and level when they are level", () => {
     const { model } = load();
     assert.equal(model.gapText([{ name: "A" }], 0), "");
     assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 3 }], 0), "3 ahead");
+    assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 3 }], 1), "3 behind A");
+    assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 3 }], 1, true), "3 behind");
     assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 0 }], 0), "Level with B");
     assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 0 }], 1), "Level with A");
 });

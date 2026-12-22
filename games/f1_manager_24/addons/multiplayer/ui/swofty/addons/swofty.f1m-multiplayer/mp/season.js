@@ -17,6 +17,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var SPLIT = 0.56;
     var DUEL_ROWS = 7;
     var ALL_NAMES = 7;
+    var FINAL_TALL = 6;
+    var FINAL_ROW = 4.4;
     var CHART_NAMES = 20;
     var CHART_NAMES_SMALL = 13;
     var CHART_SMALL = 60;
@@ -161,13 +163,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         };
     }
 
-    function gapText(list, i) {
+    function gapText(list, i, short) {
         if (list.length < 2)
             return "";
         var gap = i ? list[i].gap : list[1].gap;
         if (!(gap > 0))
-            return "Level with " + list[i ? i - 1 : 1].name;
-        return i ? points(gap) + " behind " + list[i - 1].name : points(gap) + " ahead";
+            return short ? "Level" : "Level with " + list[i ? i - 1 : 1].name;
+        return i ? points(gap) + " behind" + (short ? "" : " " + list[i - 1].name) : points(gap) + " ahead";
     }
 
     function progressText(s) {
@@ -216,7 +218,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function step(max) {
-        var rough = max / 3;
+        var rough = max / 4;
         var ten = Math.pow(10, Math.floor(Math.log(rough) / Math.LN10));
         var over = [1, 2, 5, 10].filter(function (n) { return n * ten >= rough; })[0] || 10;
         return Math.max(1, over * ten);
@@ -261,7 +263,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
             return { team: p.team, name: p.name, me: p.me, pieces: pieces, x: s.finished * wide, y: y(p.line[p.line.length - 1]) };
         });
-        var names = spread(lines.map(function (l) { return l.y; }), NAME_GAP, height);
+        var names = spread(lines.map(function (l) { return l.y; }), NAME_GAP, height - 0.8);
         lines.forEach(function (l, i) { l.nameY = names[i]; });
         return { width: width, height: height, plot: plot, levels: levels, rounds: rounds, lines: lines };
     }
@@ -619,7 +621,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     function order(s, chosen, choose, height) {
         var h = Kit.h;
         return s.players.map(function (p, i) {
-            var gap = s.finished && s.players.length > 1 ? gapText(s.players, i) : "";
+            var gap = s.finished && s.players.length > 1 ? gapText(s.players, i, !!height) : "";
             var place = p.pos !== null && s.finished ? ordinal(p.pos) : "";
             var name = h(Kit.PlayerName, { name: p.name, team: p.team, mark: true, me: p.me, away: p.away, size: height ? "s" : "m" });
             return h(Kit.Row, {
@@ -811,7 +813,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                             h(Kit.TeamMark, { team: first.team, size: "xl" }),
                             h(Kit.Title, { size: "hero", team: first.team, over: c.over, sub: c.sub }, c.title)),
                         h("div", { ref: this.keep.body, className: "mp-season-final-body" },
-                            h("div", { className: "mp-season-final-order" }, order(s, null, null)),
+                            h("div", { className: "mp-season-final-order" }, order(s, null, null, s.players.length > FINAL_TALL ? FINAL_ROW : 0)),
                             h("div", { className: "mp-season-final-side" },
                                 h(Chart, { season: s, width: 66, height: 22 }),
                                 c.awards.map(function (a) {
