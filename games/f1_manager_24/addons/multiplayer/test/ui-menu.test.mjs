@@ -23,7 +23,7 @@ function load(document) {
     let factory = null;
     vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout, document });
     const named = (n) => Object.defineProperty(() => {}, "name", { value: n });
-    const kit = { h, names, uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
+    const kit = { h, names, ready: () => new Promise((ok) => { kit.loaded = ok; }), uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
     for (const n of ["Title", "State", "Text", "TeamMark", "Row", "PlayerName"]) kit[n] = named(n);
     return { lane: factory(kit, { enter() {}, stop() {} }, nativeModule(document)), kit };
 }
@@ -129,7 +129,7 @@ test("the save list is read by the save's name, not its place", () => {
 });
 
 const LOAD = () => {};
-function menuTree(ctx = ["Save", "Saves", "0"]) {
+function menuTree(ctx = ["Save", "Saves", "0"], home = true) {
     const FDiv = () => {};
     return h("div", { className: "MainMenu_root" },
         h("back", {}),
@@ -140,7 +140,7 @@ function menuTree(ctx = ["Save", "Saves", "0"]) {
                     h("div", { className: "MainMenu_vBox spacing10" }, h("load", {}), h("new", {}))),
                 h("stock", {}))),
             h("div", { className: "MainMenu_rightBox" }, h("news", { rootClassName: "MainMenu_carousel", hasContentBox: true, contentAbove: true, flipInterval: 10000, pages: ["ad", "ad", "ad"] }),
-                h("div", { className: "MainMenu_bottomRightDisplay" }))));
+                h("div", { className: "MainMenu_bottomRightDisplay" }, home && h("div", { className: "swofty-home inFlow" }, h("discord", {}), h("video", {})), h("build", {})))));
 }
 
 function tileTree(state) {
@@ -199,23 +199,24 @@ function rig(first, act, saveCtx = ["Save", "Saves", "0"]) {
 const shape = (t) => JSON.stringify(t, (k, v) => (typeof v === "function" ? "fn" : v));
 const tileOf = (t) => t.children[1].children[0].children[1].children[0].children[0];
 const newsOf = (t) => t.children[1].children[1].children[0];
+const cornerOf = (t) => t.children[1].children[1].children[1];
 const drawn = (r, state) => { const self = new r.Tile(); self.props = tileOf(r.menu.tree).attributes; return r.Tile.prototype.render.call(self, self.props, state, {}); };
 
 test("a player the room waits for never just reads as in the room", () => {
     const words = (over) => plain(model.people(state({ live: live(over) }))).map((p) => p.text);
-    assert.deepEqual(words({ members: [member()] }), ["Working"]);
+    assert.deepEqual(words({ members: [member()] }), ["Not ready"]);
     assert.deepEqual(words({ members: [member()], race: { gate: { waiting_for: ["a"] } } }), ["Setting up"]);
     assert.deepEqual(words({ members: [member({ id: "z" })] }), ["In the room"]);
-    assert.deepEqual(words({ members: [member({ connected: false })] }).includes("Working"), false);
+    assert.deepEqual(words({ members: [member({ connected: false })] }).includes("Not ready"), false);
 });
 
 test("the players the room waits for come first", () => {
     const members = ["a", "b", "c"].map((id) => member({ id, ready: id !== "c" }));
     const list = plain(model.people(state({ live: live({ members, day: { waiting_for: ["c"] } }) })));
-    assert.deepEqual(list.map((p) => p.id + " " + p.text), ["c Working", "a Ready", "b Ready"]);
+    assert.deepEqual(list.map((p) => p.id + " " + p.text), ["c Not ready", "a Ready", "b Ready"]);
 });
 
-test("with a room the game's Continue tile and news panel carry the room, nothing else changes, and leaving puts everything back", async () => {
+test("with a room the game's Continue tile carries the room and the players stand where the launcher's own parts were, nothing else changes, and leaving puts everything back", async () => {
     const r = rig(state(), { openCareer: () => Promise.resolve({ ok: true }) });
     const tileStock = r.Tile.prototype.render;
     const stop = r.off();
@@ -228,13 +229,11 @@ test("with a room the game's Continue tile and news panel carry the room, nothin
     assert.deepEqual(plain(look.children.slice(1).map((c) => c.children)), [["Multiplayer Career"], ["Continue"], ["F1-ABCD"]]);
     assert.deepEqual(plain(look.children[0].attributes), { team: 2, base64: "own" });
     assert.deepEqual(plain(drawn(r, { teamID: 5, customTeamLogo: "own" }).children[0].attributes), { team: 2, base64: "" });
-    const news = newsOf(t);
-    assert.equal(news.nodeName, "news");
-    assert.equal(news.attributes.pages.length, 1);
-    assert.equal(news.attributes.flipInterval, 10000);
     const clean = menuTree();
+    assert.equal(shape(newsOf(t)), shape(newsOf(clean)));
+    assert.deepEqual(plain(cornerOf(t).children.map((c) => c.key || c.nodeName)), ["f1m-menu-players", "build"]);
     tileOf(t).attributes = tileOf(clean).attributes;
-    Object.assign(news, newsOf(clean));
+    cornerOf(t).children = cornerOf(clean).children;
     assert.equal(shape(t), shape(clean));
     assert.deepEqual(r.warnings, []);
     stop();
@@ -246,17 +245,34 @@ test("with a room the game's Continue tile and news panel carry the room, nothin
     assert.equal(r.kit.uses, 0);
 });
 
-test("nine players take two pages of the game's panel, and its page number starts anew when there are fewer", async () => {
-    const crowd = (n) => state({ live: live({ members: Array.from({ length: n }, (_, i) => member({ id: "p" + i, name: "P" + i })) }) });
-    const r = rig(crowd(9));
+test("nine players stand in one list, also when the launcher has no parts of its own there", async () => {
+    const members = Array.from({ length: 9 }, (_, i) => member({ id: "p" + i, name: "P" + i }));
+    const r = rig(state({ live: live({ members }) }));
     r.off();
     await settle();
-    const nine = newsOf(r.menu.tree);
-    const rows = (p) => p.page.children[2].children[1].length ?? p.page.children[2].children.length - 1;
-    assert.deepEqual(plain(nine.attributes.pages.map(rows)), [5, 4]);
-    r.set(crowd(4));
-    assert.equal(newsOf(r.menu.tree).attributes.pages.length, 1);
-    assert.notEqual(newsOf(r.menu.tree).key, nine.key);
+    const rows = cornerOf(r.menu.tree).children[0].children[2].children.flat().slice(1);
+    assert.equal(rows.length, 9);
+    const bare = h("div", { className: "MainMenu_root" }, menuTree(undefined, false).children[1]);
+    const out = model.place(bare, { tile: {}, players: h("players", {}) });
+    assert.equal(out.children[0].children[1].children[1].children[0].nodeName, "players");
+});
+
+test("the menu is drawn again when the team logos have loaded, but not once it is gone", async () => {
+    const r = rig(state());
+    r.off();
+    await settle();
+    const before = r.calls.redraws;
+    r.kit.loaded(true);
+    await settle();
+    assert.equal(r.calls.redraws, before + 1);
+    const gone = rig(state());
+    const stop = gone.off();
+    await settle();
+    stop();
+    const last = gone.calls.redraws;
+    gone.kit.loaded(true);
+    await settle();
+    assert.equal(gone.calls.redraws, last);
 });
 
 test("without any save the room gets the layout the game uses with one", async () => {
