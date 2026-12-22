@@ -197,7 +197,7 @@ const std::vector<std::string> HOOKED = {
     "replay_read",       "ai_curves",        "ai_ers",           "calendar_track",
     "teamhq_track",      "setup_vm",         "teammate_pairs",   "race_retirement",
     "sequencer_records", "activity_resume",  "grid_reveal",      "track_probe",
-    "reflect_delay",     "blank_element",
+    "reflect_delay",     "blank_element",    "option_condition",
 };
 
 int failures = 0;

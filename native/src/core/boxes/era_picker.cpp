@@ -1,5 +1,6 @@
 #include "core/boxes/picker/picker.hpp"
 
+#include "core/guards/session/option_condition_logic.hpp"
 #include "core/hooks/ui_points.hpp"
 #include "core/registry/store.hpp"
 #include "core/runtime/loader/core_sets.hpp"
@@ -320,6 +321,7 @@ static std::vector<CoreMixins> tt_guard_mixins()
         swofty::log("[era] replay entrant list off: needs %s, which this build does not resolve", REPLAY_FN);
     } else {
         replay_guard.bound = true;
+        runtime::option_condition::replay.watched = true;
         out.push_back(
             {REPLAY_MIXIN, {{REPLAY_FN, SWOFTY_MIXIN_WRAP, 100, (void *)&replay_load_entry, (void **)&replay_guard.orig}}});
     }
