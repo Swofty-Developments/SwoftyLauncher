@@ -1,6 +1,6 @@
 use crate::shell::notices::Notify;
 use crate::ui::motion::{Enter, Motion};
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::palette;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -163,7 +163,7 @@ impl Render for Shell {
             .bg(p.background)
             .text_color(p.text)
             .font_family(crate::ui::tokens::font::BODY)
-            .text_size(px(14.))
+            .text_size(font_px(14.))
             .child(self.top_bar(p, layout_width, window, cx))
             .child(
                 h_flex()

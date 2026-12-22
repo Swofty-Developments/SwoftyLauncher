@@ -7,7 +7,7 @@ use super::{Load, Online, Target};
 use crate::shell::Shell;
 use crate::ui::Segmented;
 use crate::ui::kit::{Btn, find};
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::{Palette, ScrollArea};
 use gpui_kit::SharedString;
 use gpui_kit::assets::IconName;
@@ -193,13 +193,13 @@ impl Shell {
             .child(self.tt_category_bar(self.online.category, false, p, cx))
             .children(updating.then(|| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_muted)
                     .child(tr("Showing previous results while Time Trial refreshes."))
             }))
             .children(self.online.overview_error.as_ref().map(|error| {
                 div()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.warning)
                     .child(swofty_i18n::trf!(
                         "Showing previous results. Refresh failed: {error}",
@@ -216,7 +216,7 @@ impl Shell {
             h_flex()
                 .gap(px(5.))
                 .items_baseline()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(
                     div()
@@ -243,7 +243,7 @@ impl Shell {
                 v_flex().flex_1().min_w_0().child(
                     div()
                         .truncate()
-                        .text_size(px(14.))
+                        .text_size(font_px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(s.name.clone()),
                 ),
