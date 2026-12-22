@@ -129,6 +129,8 @@ test("a room pause does not outlive the host, the session or the page", async ()
         host: (s) => { s.live.host_left = true; },
         session: (s) => { s.live.race.session = null; },
         room: (s) => { s.live = null; },
+        connection: (s) => { s.link.state = "down"; },
+        launcher: (s) => { s.error = "the launcher does not answer"; },
         page: null,
     };
     for (const [name, end] of Object.entries(ends)) {
@@ -142,6 +144,16 @@ test("a room pause does not outlive the host, the session or the page", async ()
         assert.deepEqual(r.open(), [0, 0, 0]);
         assert.deepEqual(r.sent, []);
     }
+});
+
+test("a player whose launcher is gone can go on with their own game", async () => {
+    const r = rig({ room: pause(true, "b", 2) });
+    await settle();
+    r.change((s) => { s.error = "the launcher does not answer"; });
+    r.command(true, 2);
+    r.command(false, 2);
+    r.late();
+    assert.deepEqual([r.game, r.sent], [[true, false], []]);
 });
 
 test("an older room leaves the game's own button alone", async () => {
