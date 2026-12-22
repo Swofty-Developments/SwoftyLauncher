@@ -1443,7 +1443,7 @@ mod not_loaded_tests {
         let on = |name: &str, layers: &str| AdminLayer {
             all_users: true,
             name: name.into(),
-            exe: format!(r"D:\Games\{name}").into(),
+            exe: format!(r"D:\Games\{name}"),
             layers: layers.into(),
         };
         let exe = [on("F1Manager24.exe", "~ RUNASADMIN WIN8RTM HIGHDPIAWARE")];
