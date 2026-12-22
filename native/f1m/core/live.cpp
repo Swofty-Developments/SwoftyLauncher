@@ -66,6 +66,7 @@ const std::vector<Need> &needs()
         {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
+        {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
         {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
@@ -108,6 +109,8 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
+    case Hook::practice_pick:
+        return "the weekend manager's practice driver pick";
     case Hook::registrar:
         return "RaceGUIEvents::RegisterEvents";
     case Hook::advance_handler:
@@ -589,6 +592,27 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale) { return pause_.push(layer, on, scale); }
+
+practice::Held Live::practice_begin(uintptr_t manager, uint8_t team)
+{
+    std::optional<practice::Choice> choice;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        choice = practice_;
+    }
+    return choice && p_ ? practice::begin(*p_, manager, team, *choice) : practice::Held{};
+}
+
+void Live::practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2)
+{
+    if (!p_ || held.team < 0)
+        return;
+    practice::finish(*p_, held);
+    if (log_)
+        log_("race.practice_drivers: team " + std::to_string(held.team) + (held.kept ? ", a player's: " : ": ") +
+             std::to_string(practice::driver(*p_, manager, car1)) + " and " +
+             std::to_string(practice::driver(*p_, manager, car2)));
+}
 
 void Live::on_registrar(uintptr_t handlers) { handlers_ = handlers; }
 
@@ -1597,6 +1621,18 @@ Status Live::no_pause_layers(std::string_view json, uint64_t conn)
     return Status::good();
 }
 
+Status Live::practice_drivers(std::string_view json, uint64_t conn)
+{
+    std::string why;
+    auto choice = practice::parse(json, &why);
+    if (!choice)
+        return Status::refused(why);
+    std::lock_guard<std::mutex> lock(m_);
+    practice_ = std::move(*choice);
+    practice_conn_ = practice_ ? conn : 0;
+    return Status::good();
+}
+
 Status Live::frame_limit(bool on, uint64_t conn)
 {
     if (!on) {
@@ -1650,6 +1686,10 @@ void Live::closed(uint64_t conn)
         if (pause_conn_ == conn) {
             pause_.set({});
             pause_conn_ = 0;
+        }
+        if (practice_conn_ == conn) {
+            practice_.reset();
+            practice_conn_ = 0;
         }
     }
     if (p_)

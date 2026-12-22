@@ -1096,6 +1096,58 @@
    "match_count": 1
   },
   {
+   "id": "race.practice.pick",
+   "section": ".udata",
+   "pattern": "40 55 53 56 57 41 55 48 8D 6C 24 C9 48 81 EC E0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 EF 0F B6 DA 4C 89 4D AF 48 8B 91 C8 00 00 00 48 8B F1 48 8D 4D B7 4C 89 44 24 28 49 8B F9 E8 ?? ?? ?? ?? 48 8B 86 D0 00 00 00 45 33 ED 48 8B 88 B0 01 00 00 48 8B 81 10 D6 05 00 48 8B 8E 90 01 00 00 48 8B 80 80 07 00 00 48 89 45 C7 44 38 A9 DE D5 05 00 0F 85 ?? ?? ?? ?? 3A 9E C0 01 00 00 0F 84",
+   "match": "0x1422dd270",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422dd270",
+   "kind": "func_start",
+   "names": [
+    "RaceWeekend_PickPracticeDrivers"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-epic",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
+   "id": "race.practice.dice",
+   "section": ".udata",
+   "pattern": "48 8B 86 98 01 00 00 69 48 04 35 84 B3 0B 81 C1 6B 63 19 36 89 48 04",
+   "match": "0x1422dd51e",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422dd51e",
+   "kind": "mid",
+   "names": [
+    "RaceWeekend_PickPracticeDrivers"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-epic",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
    "id": "race.time_scale_pop",
    "section": ".udata",
    "pattern": "E9 ?? ?? ?? ?? 0F 80 55 04 AB FE 0F 85",

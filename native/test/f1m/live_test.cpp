@@ -26,6 +26,7 @@
 #include <swofty/json.hpp>
 
 #include "capabilities.hpp"
+#include "car_setup.hpp"
 #include "career.hpp"
 #include "core.hpp"
 #include "live.hpp"
@@ -357,11 +358,11 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 22,
-           "twenty-two capabilities, with career.import_file, race.control.no_pause, race.puppet.writes, career.humans, "
-           "career.looks, career.guard, track.slots, "
-           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 23, "twenty-three capabilities, with career.import_file, race.control.no_pause, "
+                                           "race.control.practice_drivers, race.puppet.writes, career.humans, "
+                                           "career.looks, career.guard, track.slots, "
+                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+                                           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -379,6 +380,9 @@ static void database()
     expect(t.status("race.control.no_pause").ok() && table(arm_of({"race.control"})).status("race.control.no_pause").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.no_pause").ok(),
            "race.control.no_pause is told with race.control, and only with it");
+    expect(t.status("race.control.practice_drivers").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.practice_drivers").ok(),
+           "race.control.practice_drivers is told with race.control, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -1063,6 +1067,78 @@ static void race()
     l.on_engine_tick();
     expect(l.frame_limit(false).ok(), "a frame limit nobody asked for can be let go");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
+}
+
+static void practice_drivers()
+{
+    using namespace f1m;
+    constexpr size_t STATE_SIZE = 0x5e000;
+    Fake p;
+    auto t = table();
+    auto rows = all_rows();
+    Live l;
+    l.start(&p, rows, t, nullptr, [](const std::string &) {});
+    std::vector<uint8_t> manager(0x200), state(STATE_SIZE), car(0x10d8);
+    std::array<uint32_t, 2> dice{11, 22};
+    for (auto *v : {&manager, &state, &car})
+        p.allow(v->data(), v->size());
+    p.allow(dice.data(), sizeof dice);
+    const auto at = [](auto &v) { return reinterpret_cast<uintptr_t>(v.data()); };
+    const auto put = [](std::vector<uint8_t> &v, size_t where, auto value) {
+        std::memcpy(v.data() + where, &value, sizeof value);
+    };
+    put(manager, practice::MANAGER_STATE, at(state));
+    put(manager, practice::MANAGER_DICE, at(dice));
+    put(manager, practice::MANAGER_OWN_TEAM, uint8_t{0});
+    put(state, sim::TEAM_COUNT, uint8_t{3});
+    put(state, recording::SESSION_TRACK_ID, uint8_t{7});
+    for (int64_t i = 0; i < 3; i++)
+        put(state, sim::TEAMS + i * sim::TEAM_STRIDE, i + 1);
+    put(state, practice::STATE_DRIVER_COUNT, int32_t{2});
+    put(state, practice::STATE_DRIVERS + practice::DRIVER_ROW, int64_t{398});
+    put(car, practice::CAR_DRIVER, uint8_t{1});
+    const auto own = [&] { return manager[practice::MANAGER_OWN_TEAM]; };
+    const uintptr_t m = at(manager);
+
+    expect(l.practice_begin(m, 1).team == -1 && dice[1] == 22 && own() == 0, "without a room the game picks as it does alone");
+    for (const char *bad : {"[1]", "{\"teams\":[1]}", "{\"teams\":[1],\"seed\":\"\"}", "{\"teams\":[\"a\"],\"seed\":\"x\"}"})
+        expect(l.practice_drivers(bad).code == Code::refused, "practice_drivers needs team ids and a seed");
+    expect(l.practice_drivers("{\"teams\":[1,3],\"seed\":\"career 2026 5\"}", 4).ok(), "the room gives its teams and seed");
+
+    auto held = l.practice_begin(m, 2);
+    expect(held.team == 3 && held.kept && own() == 2 && dice[1] == 22,
+           "another player's team is one the game leaves alone, and rolls nothing");
+    l.practice_end(held, m, at(car), at(car));
+    expect(own() == 0, "and the game's own player's team is back after it");
+
+    held = l.practice_begin(m, 1);
+    const uint32_t rolled = dice[1];
+    expect(held.team == 2 && !held.kept && rolled != 22 && dice[0] == 11 && own() == 0, "an AI team rolls the room's dice");
+    dice[1] = 99;
+    l.practice_end(held, m, at(car), at(car));
+    expect(dice[1] == 22, "and the game's dice go on as if nothing was rolled");
+    dice[1] = 5;
+    held = l.practice_begin(m, 1);
+    expect(dice[1] == rolled, "a game whose dice stand elsewhere rolls the same for the team");
+    l.practice_end(held, m, at(car), at(car));
+    expect(practice::driver(p, m, at(car)) == 398, "the driver of a car is read for the log");
+    expect(practice::dice("a", 7, 2) != practice::dice("b", 7, 2) && practice::dice("a", 7, 2) != practice::dice("a", 8, 2) &&
+               practice::dice("a", 7, 2) != practice::dice("a", 7, 3),
+           "another career or race, track or team has its own dice");
+
+    put(state, car_setup::STAGE, uint8_t{1});
+    expect(l.practice_begin(m, 1).team == -1 && l.practice_begin(m, 2).team == -1, "only the first practice is the room's");
+    put(state, car_setup::STAGE, uint8_t{0});
+    expect(l.practice_begin(m, 3).team == -1 && l.practice_begin(0, 1).team == -1,
+           "a team or manager that doesn't read is the game's");
+    l.closed(3);
+    expect(l.practice_begin(m, 2).kept, "another connection's end leaves the room's say");
+    put(manager, practice::MANAGER_OWN_TEAM, uint8_t{0});
+    l.closed(4);
+    expect(l.practice_begin(m, 2).team == -1, "it ends with the connection that gave it");
+    expect(l.practice_drivers("{\"teams\":[],\"seed\":\"x\"}", 5).ok() && l.practice_drivers("null", 5).ok() &&
+               l.practice_begin(m, 1).team == -1,
+           "null gives the pick back to the game");
 }
 
 static void race_fields()
@@ -5696,6 +5772,7 @@ int main()
     time_scale();
     time_scale_clears();
     race();
+    practice_drivers();
     race_fields();
     recording_wire();
     for (const Layout &layout : {STEAM, EPIC}) {

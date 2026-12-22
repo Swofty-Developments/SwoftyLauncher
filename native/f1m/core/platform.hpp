@@ -25,6 +25,9 @@ enum class Hook {
     controller_for,
     // race.time_scale_push: filtered by Live::on_time_scale_push.
     time_scale_push,
+    // race.practice.pick: the weekend manager's pick of a team's first practice drivers; Live::practice_begin before it
+    // and practice_end after.
+    practice_pick,
     // race.cmd_registrar: RegisterEvents(this, view); Live::on_registrar gets the handlers' `this`.
     registrar,
     // career.flow.advance_handler: the AdvanceToNextEvent handler; skipped while Live::on_advance_pressed says so.

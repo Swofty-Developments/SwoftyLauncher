@@ -26,6 +26,7 @@
 #include "race_rules.hpp"
 #include "orders.hpp"
 #include "platform.hpp"
+#include "practice.hpp"
 #include "race.hpp"
 #include "recording.hpp"
 #include "track_fallback.hpp"
@@ -65,6 +66,9 @@ public:
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
+    // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
+    practice::Held practice_begin(uintptr_t manager, uint8_t team);
+    void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
     void on_registrar(uintptr_t handlers);
     // Whether the game's AdvanceToNextEvent handler runs (not while held: the press is reported instead).
     bool on_advance_pressed(uintptr_t view);
@@ -141,6 +145,7 @@ public:
     Status setup_changed(int32_t car, bool submit, std::function<void(std::string)> done);
     // The layers stop pausing until another list, or until the connection that gave them closes.
     Status no_pause_layers(std::string_view json, uint64_t conn = 0);
+    Status practice_drivers(std::string_view json, uint64_t conn = 0);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -337,6 +342,9 @@ private:
     TimeScaleFilter pause_;
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.
     uint64_t pause_conn_ = 0;
+    // The room's say in the first practice's drivers and the connection that gave it; under m_.
+    std::optional<practice::Choice> practice_;
+    uint64_t practice_conn_ = 0;
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};
     uintptr_t ai_teams_manager();
