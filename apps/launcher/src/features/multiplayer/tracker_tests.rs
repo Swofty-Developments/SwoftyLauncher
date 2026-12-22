@@ -282,7 +282,7 @@ fn each_state_renders_one_story() {
         Row {
             name: "career-partner-waiting",
             current: Some("build"),
-            title: Some("Waiting for Ana to open the lobby"),
+            title: Some("Ana is opening the career"),
             warned: false,
             closed: false,
             acts: &[],
@@ -520,8 +520,24 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
     );
     assert_eq!(
         career_story("career-partner-waiting"),
-        story("Waiting for Ana to open the lobby", &[]),
+        story(
+            "Ana is opening the career",
+            &["Your F1 25 starts by itself after that, please stay in the room."]
+        ),
         "before the partner's game starts, on the step that starts it"
+    );
+    let (mut state, here) = named("career-partner-waiting");
+    state.room.as_mut().unwrap().career_id = None;
+    assert_eq!(
+        title(&page(&state, here)),
+        Some("Ana is creating the career"),
+        "a room with no career yet"
+    );
+    state.host = true;
+    assert_eq!(
+        title(&page(&state, here)),
+        Some("Waiting for Ana to open the lobby"),
+        "only the partner waits for the host's career"
     );
     assert_eq!(
         career_story("career-setup"),

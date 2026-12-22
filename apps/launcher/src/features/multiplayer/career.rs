@@ -576,6 +576,27 @@ fn partner_waits(wait: &str, state: &SessionState) -> bool {
     !state.host && waits_for_the_host(wait)
 }
 
+/// What a career room's build step says while the partner waits for the host's career, and the line under it: the
+/// host takes minutes to create one, and the partner's game starts only once the host is in it.
+pub(crate) fn partner_wait(
+    id: &str,
+    wait: Option<&str>,
+    state: &SessionState,
+) -> Option<(String, &'static str)> {
+    let waits = id == "build" && is_career(state) && wait.is_some_and(|w| partner_waits(w, state));
+    let host = &state.members.iter().filter(|_| waits).find(|m| m.host)?.name;
+    let created = state.room.as_ref().is_some_and(|r| r.career_id.is_some());
+    let title = if created {
+        trf!("{host} is opening the career", host = host)
+    } else {
+        trf!("{host} is creating the career", host = host)
+    };
+    Some((
+        title,
+        tr("Your F1 25 starts by itself after that, please stay in the room."),
+    ))
+}
+
 /// Whether a career room's `wait` on its lobby step is for its player to act in F1 25: the game is up on its
 /// own menus, out of the room's session, and the session neither sets it up nor waits for the host. Told by
 /// where the game is and not by the wait's words, which are the session module's and change with it.
