@@ -295,6 +295,12 @@ test("names read as a sentence at every count", () => {
     assert.equal(Kit.names(all.slice(0, 3), 2), "Alex and 2 more");
 });
 
+test("a player's name never becomes markup or a key of the game", () => {
+    const { Kit } = kit();
+    assert.equal(Kit.model.richText("<img src=x> & \"A\""), "&lt;img src=x&gt; &amp; &quot;A&quot;");
+    assert.equal(Kit.model.richText("[QUIT]"), "&#91;QUIT]");
+});
+
 test("the rule's mark moves by whole steps and fills by share, inside its ends", () => {
     const { Kit } = kit();
     const m = (p) => ({ ...Kit.model.markStyle(p) });
