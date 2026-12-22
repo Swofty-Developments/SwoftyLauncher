@@ -41,6 +41,7 @@ function world() {
     w.kit = {
         h: (type, props, ...kids) => ({ type, props: props || {}, kids: kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false) }),
         cls: (...a) => a.filter(Boolean).join(" "),
+        names: (all) => { const n = all.length > 3 ? [...all.slice(0, 2), all.length - 2 + " more"] : all; return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n.at(-1); },
         use: () => { w.kitUsers = (w.kitUsers || 0) + 1; return () => { w.kitUsers -= 1; }; },
     };
     for (const name of ["Title", "Text", "Row", "PlayerName", "Rule", "Button"])
@@ -537,8 +538,11 @@ test("a full room keeps the band short: the waited for are listed, the rest is a
     const { tree } = w.draw();
     const rows = find(tree, (n) => n.type.part === "Row");
     assert.equal(rows.length, 5);
-    assert.deepEqual(rows.slice(0, 2).map((r) => r.props.title.kids[0].props.name), ["Player 8", "Player 9"]);
+    assert.deepEqual(rows.slice(0, 2).map((r) => r.props.title.props.name), ["Player 8", "Player 9"]);
     assert.ok(find(tree, (n) => n.kids[0] === "and 5 more").length);
+    const [title] = find(tree, (n) => n.type.part === "Title");
+    assert.equal(typeof title.kids[0], "string");
+    assert.ok(title.props.width >= 30 && title.props.width <= 100, "the title knows what the players leave it");
     assert.equal(model.names(many.slice(0, 5)), "Player 0, Player 1 and 3 more");
     w.stop();
 });

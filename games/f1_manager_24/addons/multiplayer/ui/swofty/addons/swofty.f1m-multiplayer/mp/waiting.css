@@ -12,8 +12,6 @@
 .f1m-wait-slim .f1m-wait-say { flex-direction: row; align-items: center; }
 .f1m-wait-slim .f1m-wait-lines { margin-top: 0; margin-left: 4vh; flex: 1 1 0; min-width: 0; }
 
-.f1m-wait-name { display: flex; flex-direction: row; align-items: center; min-width: 0; }
-.f1m-wait-tail { flex-shrink: 0; margin-left: 1vh; font-family: ParagraphFont; font-size: 1.8vh; color: var(--lightGrayColor); }
 
 .f1m-lights { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: rgba(var(--background-triplet), 0.88); pointer-events: none; }
 .f1m-lights-row { display: flex; flex-direction: row; justify-content: center; align-items: center; width: 100%; height: 24vh; background-color: rgba(0, 0, 0, 0.75); }

@@ -51,10 +51,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function names(people) {
-        var n = people.map(function (m) { return m.name || "A player"; });
-        if (n.length > 3)
-            return n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " more";
-        return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
+        return Kit.names(people.map(function (m) { return m.name || "A player"; }));
     }
 
     function verb(people, one, many) {
@@ -471,6 +468,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         });
     }
 
+    // What the players and the buttons leave for the title, in vh.
+    function titleWidth(v) {
+        var page = typeof window !== "undefined" && window.innerHeight ? 100 * window.innerWidth / window.innerHeight : 177;
+        return Math.max(30, Math.floor(page - 12 - (v.players.length ? 72 : 0) - (v.actions.length || v.countdown ? 42 : 0)));
+    }
+
     function buildBand(std, api) {
         var h = Kit.h;
 
@@ -549,7 +552,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     h(Kit.Rule, v.fill === null ? { strong: true, tone: v.tone } : { strong: true, tone: "ready", value: v.fill }),
                     h("div", { className: "f1m-wait-content" },
                         h("div", { className: "f1m-wait-say", ref: this.setHead },
-                            h(Kit.Title, { size: v.slim ? "m" : "l", over: v.slim ? null : v.over, tone: v.tone === "text" ? undefined : v.tone }, v.title),
+                            h(Kit.Title, { size: v.slim ? "m" : "l", width: v.slim ? undefined : titleWidth(v), over: v.slim ? null : v.over, tone: v.tone === "text" ? undefined : v.tone }, v.title),
                             h("div", { className: "f1m-wait-lines" },
                                 v.reason ? h(Kit.Text, { size: "s", className: "f1m-wait-reason" }, v.reason) : null,
                                 v.next ? h(Kit.Text, { size: v.slim ? "s" : "m" }, v.next) : null,
@@ -557,9 +560,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                                 props.error ? h(Kit.Text, { size: "s", tone: "lost" }, props.error) : null)),
                         shown.length ? h("div", { className: "f1m-wait-people" }, shown.map(function (p) {
                             return h("div", { key: p.id, className: "f1m-wait-person", ref: self.rowRef(p.id) },
-                                h(Kit.Row, { size: "s", team: p.team, dim: p.away, title: h("div", { className: "f1m-wait-name" },
-                                    h(Kit.PlayerName, { name: p.name, size: "s", className: p.me ? "mp-name-me" : "" }),
-                                    p.me || p.host ? h("div", { className: "f1m-wait-tail" }, p.me && p.host ? "(you, host)" : p.me ? "(you)" : "(host)") : null),
+                                h(Kit.Row, { size: "s", team: p.team, dim: p.away, title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: "s" }),
                                     state: p.tone, stateText: p.text || undefined }));
                         }),
                             rest > 0 ? h("div", { key: "rest", className: "f1m-wait-person f1m-wait-rest" }, h(Kit.Text, { size: "s", dim: true }, "and " + rest + " more")) : null) : null,
