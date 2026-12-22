@@ -90,9 +90,14 @@ jobs:
           path: games/overcooked_2/dist/
           retention-days: 3
 
-  send-logs:
-    name: Send Logs tests
-    runs-on: ubuntu-latest
+  # Packing does not wait for these: read their result before a package goes to anyone.
+  tests:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,7 +105,7 @@ jobs:
 
       - uses: ./.github/actions/setup-rust
 
-      - run: cargo test -p swofty-core --lib send_logs
+      - run: cargo test -p swofty-core --lib -- send_logs f1_manager_24
 
   binaries:
     name: Release binaries
@@ -113,7 +118,7 @@ jobs:
   # native files, and that system's binaries.
   linux:
     name: Linux
-    needs: [native, overcooked-2, send-logs, binaries]
+    needs: [native, overcooked-2, binaries]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -184,7 +189,7 @@ jobs:
 
   windows:
     name: Windows
-    needs: [native, overcooked-2, send-logs, binaries]
+    needs: [native, overcooked-2, binaries]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
