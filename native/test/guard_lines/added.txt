@@ -198,4 +198,4 @@ not_installed [session] empty stint list guard did not install (see the [core] l
 [hook option_condition]
 off [options] restriction condition guard off (SWOFTY_OPTION_CONDITION_GUARD=%s)
 failed [options] restriction condition guard: the hook failed: %s
-armed [options] restriction condition guard armed: a restriction condition of an unknown kind is skipped instead of faulting
+armed [options] restriction condition guard armed: a restriction condition of an unknown kind is skipped and a moved condition list ends its walk, instead of faulting
