@@ -3299,6 +3299,7 @@ static void car_setups()
         orders_of[car_setup::TYRE_ID] = x.tyre_id;
         std::memcpy(orders_of + car_setup::FUEL, &x.fuel, 4);
         std::memset(weekend.data() + record + car_setup::PART_TIMES, 1, 20);
+        std::memset(weekend.data() + record + car_setup::SHOWN, 0, 20);
         std::memset(weekend.data() + record + car_setup::LOOKED_AT_TYRE, 0, 4);
         weekend[record + car_setup::CHANGED] = 0;
     };
@@ -3318,6 +3319,9 @@ static void car_setups()
         return !std::memcmp(stored + setup::TOE, x.parts.data(), sizeof x.parts) &&
                !std::memcmp(stored + setup::FUEL, &x.fuel, 4);
     };
+    auto shows = [&](const car_setup::Values &x) {
+        return !std::memcmp(weekend.data() + record + car_setup::SHOWN, x.parts.data(), sizeof x.parts);
+    };
     auto first = *v;
     first.parts = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f};
     pend(first);
@@ -3326,7 +3330,8 @@ static void car_setups()
     int32_t looked = 0;
     std::memcpy(&took, weekend.data() + record + car_setup::PART_TIMES + 16, 4);
     std::memcpy(&looked, weekend.data() + record + car_setup::LOOKED_AT_TYRE, 4);
-    expect(took == 0 && looked == -1 && weekend[record + car_setup::CHANGED], "and the screen starts again from there");
+    expect(shows(first) && took == 0 && looked == -1 && weekend[record + car_setup::CHANGED],
+           "and the screen starts again from there");
     auto second = first;
     second.parts[4] = 0.9f;
     pend(second);
@@ -3334,11 +3339,11 @@ static void car_setups()
     auto third = second;
     third.parts[0] = 0.7f;
     pend(third);
-    expect(answer(third, false).ok() && holds(second) && !waits(), "a refused one leaves the set-up the car has");
+    expect(answer(third, false).ok() && holds(second) && shows(second) && !waits(),
+           "a refused one leaves the set-up the car has");
     pend(third);
     expect(answer(second, true).ok() && holds(second) && orders_of[car_setup::PARTS_ON] && !orders_of[car_setup::TYRE_ON] &&
-               !orders_of[car_setup::SUBMITTED] &&
-               !std::memcmp(weekend.data() + record + car_setup::SHOWN, third.parts.data(), sizeof third.parts),
+               !orders_of[car_setup::SUBMITTED] && shows(third),
            "a slider moved since the confirm stays, on the screen too");
     pend(third);
     takes = false;

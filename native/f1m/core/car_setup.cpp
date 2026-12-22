@@ -396,14 +396,18 @@ std::optional<std::string> settle(Platform &p, uintptr_t sim, uintptr_t handlers
     const bool new_parts = parts_on && !std::equal(parts.begin(), parts.end(), v.parts.begin(), same);
     const bool new_tyre = tyre_on && tyre != v.tyre_id, new_fuel = fuel_on && !same(fuel, v.fuel);
     // A refused one gives the car what it has, and with it the screen.
-    if (auto why = update(p, weekend, handlers, calls, car, taken ? v : from_bytes(has)))
+    const Values now = taken ? v : from_bytes(has);
+    if (auto why = update(p, weekend, handlers, calls, car, now))
         return why;
     bool wrote = p.put(at + SUBMITTED, uint8_t(0));
     wrote = (new_parts || p.put(at + PARTS_ON, uint8_t(0))) && wrote;
     wrote = (new_tyre || p.put(at + TYRE_ON, uint8_t(0))) && wrote;
     wrote = (new_fuel || p.put(at + FUEL_ON, uint8_t(0))) && wrote;
-    for (size_t i = 0; i < parts.size(); i++)
-        wrote = p.put(record + (new_parts ? SHOWN : PART_TIMES) + i * 4, new_parts ? parts[i] : 0.0f) && wrote;
+    // The game's own change leaves the sliders alone for a car without a tried set-up (rva 0x2262fc0).
+    for (size_t i = 0; i < parts.size(); i++) {
+        wrote = p.put(record + SHOWN + i * 4, new_parts ? parts[i] : now.parts[i]) && wrote;
+        wrote = (new_parts || p.put(record + PART_TIMES + i * 4, 0.0f)) && wrote;
+    }
     if (!new_tyre)
         wrote = p.put(record + LOOKED_AT_TYRE, int32_t(-1)) && wrote;
     wrote = p.put(record + CHANGED, uint8_t(1)) && wrote;
