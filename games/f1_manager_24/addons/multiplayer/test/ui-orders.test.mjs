@@ -216,6 +216,10 @@ test("the room's own answers, once it sends them, settle an order by its press",
 
 test("an unknown reason and orders that stay in the player's own game", () => {
     assert.equal(model.plainReason("0x2233430 faulted"), "Host's game said no");
+    for (const why of ["another player's car can't be set up during a session yet", "this game version can't set up another player's car during a session",
+        "You can't change the set-up during a session yet. Set the car up before the session starts."])
+        assert.equal(model.plainReason(why), "Set-up only before a session");
+    assert.equal(model.plainReason("the car is not in its garage"), "Car must be in its garage");
     const g = game();
     for (const c of ["strategy", "pause", "playback_rate", "radio", "constructor"])
         assert.equal(g.press(c, { value: 1 }), null);
