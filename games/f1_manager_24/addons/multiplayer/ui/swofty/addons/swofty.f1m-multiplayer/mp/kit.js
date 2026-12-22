@@ -101,6 +101,10 @@ define([], function () {
         return shown.slice(0, -1).join(", ") + " and " + shown[shown.length - 1];
     }
 
+    function nameTail(who) {
+        return [who && who.me ? "(you)" : "", who && who.host ? "\u00b7 Host" : ""].filter(Boolean).join(" ");
+    }
+
     function oneOf(list, value, otherwise) {
         return list.indexOf(value) >= 0 ? value : otherwise;
     }
@@ -619,7 +623,7 @@ define([], function () {
         return h("div", { className: cls("mp-name", "mp-name-" + size, props.me && "mp-name-me", props.away && "mp-name-away", props.className), style: steady(props.style), ref: props.elRef },
             props.mark && isTeam(props.team) ? h(TeamMark, { team: props.team, size: size === "s" ? "s" : "m" }) : null,
             h("div", { className: "mp-name-text", style: colourStyle({ team: props.team, tinted: props.tinted }) }, props.name || "Player"),
-            props.me || props.host ? h("div", { className: "mp-name-tail" }, props.me && props.host ? "you, host" : props.me ? "you" : "host") : null);
+            props.me || props.host ? h("div", { className: "mp-name-tail" }, nameTail(props)) : null);
     }
 
     function fraction(value) {
@@ -707,6 +711,7 @@ define([], function () {
         h: h,
         cls: cls,
         names: names,
+        nameTail: nameTail,
         Title: Title,
         Text: Text,
         State: State,

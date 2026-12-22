@@ -44,6 +44,7 @@ function world() {
         h: (type, props, ...kids) => ({ type, props: props || {}, kids: kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false) }),
         cls: (...a) => a.filter(Boolean).join(" "),
         names: (all) => { const n = all.length > 3 ? [...all.slice(0, 2), all.length - 2 + " more"] : all; return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n.at(-1); },
+        nameTail: (who) => [who.me && "(you)", who.host && "\u00b7 Host"].filter(Boolean).join(" "),
         use: () => { w.kitUsers = (w.kitUsers || 0) + 1; return () => { w.kitUsers -= 1; }; },
     };
     for (const name of ["Text", "Button", "Panel", "InfoPanel", "SubTitle", "Value"])
@@ -364,6 +365,7 @@ test("the parts stand inside the game's own column: rows under the session's det
     const tree = w.column();
     assert.equal(find(tree, (n) => n.type.part === "InfoPanel")[0].props.title, "Players");
     assert.equal(find(tree, (n) => n.type.part === "Value").length, 3);
+    assert.deepEqual(find(tree, (n) => n.type.part === "Value").map((n) => n.props.label).sort(), ["Ari", "Bo", "Jo (you) \u00b7 Host"]);
     assert.equal(w.screenOf("overview").kids.length, 1);
     w.go("SessionOverview");
     assert.equal(w.screenOf("setup").kids.length, 1);

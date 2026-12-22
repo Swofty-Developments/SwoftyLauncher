@@ -479,7 +479,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     body.push(h(Kit.Text, { key: "text", className: "f1m-wait-text", tone: now.error ? "lost" : undefined }, text));
                 if (!tight)
                     v.players.forEach(function (p) {
-                        body.push(h(Kit.Value, { key: p.id, team: p.team, label: p.name + (p.me ? " (you)" : ""), value: p.text || "-", tone: p.tone === "idle" ? undefined : p.tone }));
+                        body.push(h(Kit.Value, { key: p.id, team: p.team, label: [p.name, Kit.nameTail(p)].filter(Boolean).join(" "), value: p.text || "-", tone: p.tone === "idle" ? undefined : p.tone }));
                     });
                 if (!tight && v.rest)
                     body.push(h(Kit.Value, { key: "rest", label: v.rest.count + " more", value: v.rest.ready + " ready", tone: v.rest.ready === v.rest.count ? "ready" : undefined }));
