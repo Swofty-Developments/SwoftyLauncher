@@ -38,6 +38,7 @@ enum class HookGuardId : uint8_t {
     activity_resume,
     grid_reveal,
     track_probe,
+    blank_element,
     count,
 };
 
@@ -70,6 +71,7 @@ constexpr std::array<std::string_view, HOOK_GUARD_COUNT> HOOK_GUARD_NAMES = {
     "activity_resume",
     "grid_reveal",
     "track_probe",
+    "blank_element",
 };
 
 constexpr std::string_view hook_guard_name(HookGuardId id) { return HOOK_GUARD_NAMES[size_t(id)]; }

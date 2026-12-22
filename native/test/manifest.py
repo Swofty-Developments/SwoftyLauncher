@@ -70,6 +70,7 @@ UNITS = [
     Unit('activity_resume', 'Activity resume guard unit test'),
     Unit('grid_reveal', 'Grid reveal team guard unit test'),
     Unit('track_probe', 'Track probe set guard unit test'),
+    Unit('blank_element', 'Blank UI element guard unit test'),
     Unit('career_rebuild', 'Career standings rebuild rules unit test'),
     Unit('ai_behaviour_cell', 'AI behaviour cell guard unit test'),
     Unit('race_strategy_plan', 'Race strategy plan guard unit test'),

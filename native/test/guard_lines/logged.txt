@@ -251,6 +251,10 @@
 [audio] queue fix: first worker request (worker %p, job type %u, %u worker(s)) runs through thunk %zu
 [audio] queue fix: no thunk left for worker %p; its requests pass through
 
+[log engine/blank_element_guard.cpp]
+[session] blank UI element: a definition with no known type was left out of a screen instead of faulting
+[session] blank UI element guard off: needs %s and the return after it, which this build does not resolve
+
 [log engine/heap_sizes.cpp]
 %s
 %s

@@ -165,6 +165,7 @@ core/frontend/view_state.cpp: h_pause = install(S_PAUSE, [](safetyhook::Context 
 core/guards/ai/ai_curves_guard.cpp: const guards::MidHookSpec spec{ => mid sig S_READ
 core/guards/ai/ai_behaviour_cell_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_LOAD
 core/guards/engine/ui_walk_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ABORT
+core/guards/engine/blank_element_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_FACTORY
 core/guards/session/results_points_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_STORE
 core/guards/session/grid_reveal_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_TEAM
 core/guards/session/track_probe_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ENTRY
