@@ -216,10 +216,11 @@
 [career] teamhq: track %u has no track data; the event shows no track
 [career] teamhq: advance view model track %u has no track data; the event shows no track
 [career] teamhq: my team view model track %u has no track data; the event shows no track
+[career] teamhq: R&D arrival track %u has no track data; the button shows no flag
 [career] teamhq track guard: %s: the hook failed: %s
 [career] teamhq track guard off (SWOFTY_TEAMHQ_TRACK_GUARD=%s)
 [career] teamhq track guard armed: a Team HQ event whose track has no track data shows no track instead of faulting
-[career] teamhq track guard: not hooked: %s%s%s%s
+[career] teamhq track guard: not hooked: %s%s%s%s%s
 
 [log cars/chassis_registry.cpp]
 [car] chassis registry holds %u bodies; registration #%d is skipped%s

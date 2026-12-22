@@ -222,7 +222,8 @@ core/guards/career/teamhq_track_guard.cpp: uintptr_t track = arm(h_track, S_TRAC
 core/guards/career/teamhq_track_guard.cpp: handle = arm(h_handle, S_RECORD_HANDLE, record_handle, handle_next, RECORD_LOAD_LEN), => mid sig S_RECORD_HANDLE
 core/guards/career/teamhq_track_guard.cpp: node = arm(h_node, S_RECORD_NODE, record_node, node_next, RECORD_LOAD_LEN), => mid sig S_RECORD_NODE
 core/guards/career/teamhq_track_guard.cpp: vm = arm(h_vm, S_VM_RECORD_NODE, vm_record_node, vm_next, RECORD_LOAD_LEN), => mid sig S_VM_RECORD_NODE
-core/guards/career/teamhq_track_guard.cpp: myteam = arm(h_myteam, S_MYTEAM_VM_RECORD_NODE, myteam_record_node, myteam_next, RECORD_LOAD_LEN); => mid sig S_MYTEAM_VM_RECORD_NODE
+core/guards/career/teamhq_track_guard.cpp: myteam = arm(h_myteam, S_MYTEAM_VM_RECORD_NODE, myteam_record_node, myteam_next, RECORD_LOAD_LEN), => mid sig S_MYTEAM_VM_RECORD_NODE
+core/guards/career/teamhq_track_guard.cpp: rnd = arm(h_rnd, S_RND_FLAG, rnd_flag, rnd_next, RND_BIND_LEN); => mid sig S_RND_FLAG
 core/guards/engine/placed_record.cpp: bool install() override => none
 core/guards/engine/placed_record.cpp: auto h = safetyhook::MidHook::create(reinterpret_cast<void *>(at), on_record); => mid sig S_RECORD
 core/guards/frontend/setup_vm_guard.cpp: runtime::loader::Installed r = runtime::loader::install(hooks[n], at, s.what, fn); => via
