@@ -231,7 +231,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return null;
         if (v !== "waiting")
             return { tone: v === "missing" ? "lost" : "waiting", text: v === "missing" ? HELD.missing[0] + ". " + HELD.missing[1] : HELD.paused[1] };
-        return { tone: "waiting", text: session.state === "finished" ? "Waiting for the host's final order." : "Not final yet. The host's game sends the order when the last car is home." };
+        return { tone: "waiting", text: session.state === "finished" ? "Waiting for the host's final order." : "Not final yet. Waiting for the last car." };
     }
 
     // Player cars that crossed the line since the last look. `seen` is null for a session that was already over when we
@@ -603,7 +603,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         function Track(props) {
             return h("div", { className: "f1m-finish-track" },
                 props.moment ? h(Moment, { key: props.moment.key, moment: props.moment }) : null,
-                props.line ? h("div", { key: "line", className: "f1m-finish-line" }, h(Kit.State, { tone: props.line.tone, icon: true, text: props.line.text })) : null);
+                props.line ? h("div", { key: "line", className: "f1m-finish-line" }, h("div", { className: "f1m-finish-line-ground" }, h(Kit.State, { tone: props.line.tone, text: props.line.text }))) : null);
         }
 
         function show() {
