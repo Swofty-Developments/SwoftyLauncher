@@ -4,13 +4,14 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { nativeModule } from "./native-module.mjs";
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
 const source = fs.readFileSync(path.join(dir, "live.js"), "utf8");
 const css = fs.readFileSync(path.join(dir, "live.css"), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && typeof c !== "boolean") });
+const h = (type, props, ...children) => ({ type, nodeName: type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && typeof c !== "boolean") });
 const words = (n) => n === null ? "" : typeof n === "object" ? n.children.map(words).filter(Boolean).join(" ") : String(n);
 const find = (n, name) => {
     if (!n || typeof n !== "object")
@@ -25,7 +26,7 @@ function lane(document = {}, clock = { now: 0 }) {
     const Kit = { use: () => { used.kit += 1; return () => { used.kit -= 1; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")" };
     const Motion = { enter: (el, kind) => { used.moves.push(kind); }, stop: (el) => { used.moves.push(el ? "stop" : "stop all"); } };
     let m = null;
-    vm.runInNewContext(source, { define: (_d, f) => { m = f(Kit, Motion); }, document, Date: { now: () => clock.now }, Promise });
+    vm.runInNewContext(source, { define: (_d, f) => { m = f(Kit, Motion, nativeModule()); }, document, Date: { now: () => clock.now }, Promise });
     return { m, used };
 }
 
@@ -149,7 +150,7 @@ test("practice and qualifying tell no places and no stops", () => {
 function game(options = {}) {
     const clock = { now: 1000 };
     const page = { controls: "ControlPanel_container", other: false };
-    const document = { querySelectorAll: () => page.drawn || [], querySelector: (q) => q === ".ControlPanel_container" ? (page.controls === null ? null : { className: page.controls }) : page.other ? {} : null };
+    const document = { querySelector: (q) => q === ".ControlPanel_container" ? (page.controls === null ? null : { className: page.controls }) : page.other ? {} : null };
     const { m, used } = lane(document, clock);
     class Row {
         constructor(teamID, carID) {
@@ -157,9 +158,11 @@ function game(options = {}) {
             this.props = { standing: { carID, driverID: carID + 100 }, selectedDriverID: 0 };
             this.redraws = 0;
         }
+        draw() { return this.render(this.props, this.state); }
         render() { return h("div", { className: "RaceStandingsRow_root" }, h("div", { className: "RaceStandingsRow_name" }, "COD")); }
         componentWillUnmount() { this.gone = true; }
         enqueueForceUpdate() { this.redraws += 1; }
+        forceUpdate() { this.redraws += 1; }
     }
     const stock = { render: Row.prototype.render, unmount: Row.prototype.componentWillUnmount };
     let state = options.state || room({ showing: { shows: true } });
@@ -182,7 +185,7 @@ function game(options = {}) {
         h, preact: { Component: class { constructor(p) { this.props = p; } } },
         screen: { view: options.view || "RaceWeekend", is: () => page.screen !== false },
         race: { session: session(), cars: [car(1, 1, 3), car(2, 4, 8)] },
-        log: { error: (e) => errors.push(e) },
+        log: { error: (e) => errors.push(e), warn: (e) => errors.push(e) },
         events: { on: (_n, fn) => { poll = fn; return { remove: () => { poll = null; } }; } },
         ui: { mount: (area, C, props) => { line = new C(props); line.area = area; return { update: (p) => { Object.assign(line.props, p); }, remove: () => { line = null; } }; } },
         game: {
@@ -197,54 +200,67 @@ function game(options = {}) {
     };
 }
 
-test("the tower keeps the game's row and adds a line on a rival player's car, the name only when asked", async () => {
+test("the tower gets a line on another player's car and nothing over the game's own text", async () => {
     const g = game();
     const off = g.m.mount(g.std, g.store, {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
     const rival = new g.Row(1, 1);
     const own = new g.Row(4, 2);
     const other = new g.Row(7, 9);
-    assert.equal(find(rival.render(), "mp-live-edge").props.style.backgroundColor, "var(--team1)");
-    assert.equal(find(rival.render(), "mp-live-who"), null);
-    assert.equal(find(own.render(), "mp-live-edge"), null, "the game already marks your own cars");
-    assert.equal(other.render().children.length, 1);
     rival.state.hover = true;
-    assert.equal(words(find(rival.render(), "mp-live-who")), "Anna");
-    rival.state.hover = false;
-    rival.props.selectedDriverID = 101;
-    assert.ok(find(rival.render(), "mp-live-who-brief"));
     g.poll();
-    assert.equal(words(find(own.render(), "mp-live-who-on")), "You", "all names at the start of a session");
-    g.clock.now += 6000;
-    g.poll();
-    assert.equal(find(own.render(), "mp-live-who"), null);
+    assert.equal(find(rival.draw(), "mp-live-edge").props.style.backgroundColor, "var(--team1)");
+    assert.equal(words(rival.draw()), "COD", "no words of ours in the row");
+    assert.equal(own.draw().children.length, 1, "the game already marks your own cars");
+    assert.equal(other.draw().children.length, 1);
     off();
     assert.equal(g.Row.prototype.render, g.stock.render);
     assert.equal(g.Row.prototype.componentWillUnmount, g.stock.unmount);
     assert.ok(rival.redraws > 0, "the rows are drawn again without us");
 });
 
-test("rows that were on screen before us are drawn again at once", async () => {
+test("pointing at a car or moving the camera to it names its player in the line", async () => {
     const g = game();
-    const row = new g.Row(1, 1);
-    g.page.drawn = [{ _component: row }, { _component: null }, {}];
     g.m.mount(g.std, g.store, {});
-    await Promise.resolve();
-    await Promise.resolve();
-    assert.equal(row.redraws, 1);
-    assert.equal(g.errors.length, 0);
+    await new Promise(setImmediate);
+    g.poll();
+    g.clock.now += 9000;
+    const said = () => { g.poll(); return words(g.line().render()); };
+    const usual = "Shared race 4x You see the host's race live";
+    const rival = new g.Row(1, 1);
+    const own = new g.Row(4, 2);
+    assert.equal(said(), usual);
+    rival.state.hover = true;
+    rival.draw();
+    assert.equal(said(), "Anna manages C1");
+    rival.state.hover = false;
+    rival.draw();
+    assert.equal(said(), usual);
+    own.state.hover = true;
+    own.draw();
+    assert.equal(said(), usual, "you know your own cars");
+    own.state.hover = false;
+    own.props.selectedDriverID = 102;
+    own.draw();
+    rival.props.selectedDriverID = 101;
+    rival.draw();
+    assert.equal(said(), "Anna manages C1");
+    g.clock.now += 3000;
+    rival.draw();
+    assert.equal(said(), usual, "the camera stays, the name goes");
 });
 
-test("an error of ours leaves the game's row as it is, for good", async () => {
+test("an error of ours leaves the game's row as it is, and ends the marks after three", async () => {
     const g = game();
     g.m.mount(g.std, g.store, {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
     const broken = new g.Row(1, 1);
     broken.props.standing = null;
-    assert.equal(words(broken.render()), "COD");
-    assert.equal(new g.Row(1, 1).render().children.length, 1);
+    assert.equal(words(broken.draw()), "COD");
+    assert.equal(new g.Row(1, 1).draw().children.length, 2, "the other rows keep theirs");
+    broken.draw();
+    broken.draw();
+    assert.equal(new g.Row(1, 1).draw().children.length, 1);
     assert.equal(g.errors.length, 1);
 });
 
@@ -253,7 +269,7 @@ test("the line follows the game's screen: hidden with its controls, in the other
     const off = g.m.mount(g.std, g.store, {});
     g.poll();
     assert.equal(g.line().area, "weekend.bottom");
-    assert.match(words(g.line().render()), /^Shared race 4x You see the host's race live You and Anna race\. Cleo watches$/);
+    assert.match(words(g.line().render()), /^Shared race You and Anna race\. Cleo watches$/);
     g.clock.now += 9000;
     g.poll();
     assert.equal(words(g.line().render()), "Shared race 4x You see the host's race live", "the names go after a while");
@@ -282,10 +298,9 @@ test("the line follows the game's screen: hidden with its controls, in the other
 test("a moment takes the line's place and marks its row", async () => {
     const g = game();
     g.m.mount(g.std, g.store, {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
     const rival = new g.Row(1, 1);
-    rival.render();
+    rival.draw();
     g.poll();
     g.clock.now += 250;
     g.std.race.cars = [car(1, 1, 3, { inPit: true }), car(2, 4, 8)];
@@ -293,7 +308,7 @@ test("a moment takes the line's place and marks its row", async () => {
     g.poll();
     assert.equal(words(g.line().render()), "Anna C1 pits from P3");
     assert.equal(rival.redraws, before + 1);
-    assert.ok(find(rival.render(), "mp-live-edge-now"));
+    assert.ok(find(rival.draw(), "mp-live-edge-now"));
 });
 
 test("leaving the race state takes the line away, and only the race weekend and the map get anything", () => {
@@ -309,11 +324,12 @@ test("leaving the race state takes the line away, and only the race weekend and 
     assert.equal(hub.line(), null);
 });
 
-test("the map makes players' dots a little larger and takes that back", () => {
+test("the map gives players' dots a thicker ring, never a larger dot, and takes that back", () => {
     const g = game({ view: "MinimapContent" });
     const off = g.m.mount(g.std, g.store, {});
     assert.equal(g.sheets().length, 1);
     assert.match(g.sheets()[0].text, /\.small\.team1 \{[^]*\.small\.team4 \{/);
+    assert.doesNotMatch(g.sheets()[0].text, /(^|[{;\s])(width|height): /);
     g.set({ room: null, live: null });
     assert.equal(g.sheets().length, 0);
     off();
@@ -322,8 +338,7 @@ test("the map makes players' dots a little larger and takes that back", () => {
 test("an update with 20 cars and 20 redrawn rows stays below 1 ms", async () => {
     const g = game();
     g.m.mount(g.std, g.store, {});
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(setImmediate);
     const rows = Array.from({ length: 20 }, (_, i) => new g.Row(1 + (i >> 1), i));
     const samples = [];
     for (let n = 0; n < 2000; n++) {
@@ -331,7 +346,7 @@ test("an update with 20 cars and 20 redrawn rows stays below 1 ms", async () => 
         g.std.race.cars = rows.map((_, i) => car(i, 1 + (i >> 1), 1 + (i + n) % 20));
         const t = process.hrtime.bigint();
         g.poll();
-        rows.forEach((r) => r.render());
+        rows.forEach((r) => r.draw());
         samples.push(Number(process.hrtime.bigint() - t) / 1e6);
     }
     samples.sort((a, b) => a - b);
@@ -340,7 +355,7 @@ test("an update with 20 cars and 20 redrawn rows stays below 1 ms", async () => 
 
 test("the styles use what Gameface can draw and the room's style rules", () => {
     assert.doesNotMatch(css, /var\([^)]*,/, "no var() with a fallback");
-    assert.doesNotMatch(css, /display:\s*grid|border-radius|box-shadow|infinite/);
+    assert.doesNotMatch(css, /display:\s*grid|box-shadow|infinite/);
     for (const [, body] of css.matchAll(/@keyframes [^{]+\{((?:[^{}]*\{[^}]*\})*)/g))
         assert.doesNotMatch(body, /\b(left|top|width|height|margin)\b/);
     for (const [, size] of css.matchAll(/font-size: ([\d.]+)vh/g))

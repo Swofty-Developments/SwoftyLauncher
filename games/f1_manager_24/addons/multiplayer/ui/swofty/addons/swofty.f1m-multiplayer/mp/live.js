@@ -1,4 +1,4 @@
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var ROW = "project/modules/raceWeekend/raceStandings/RaceStandingsRow";
@@ -14,7 +14,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var STALE_MS = 6000;
     var FASTEST_AGAIN_MS = 20000;
     var FAST_RATE = 8;
-    var NAMES_MS = 5000;
+    var CAMERA_MS = 2600;
     var PEOPLE_MS = 8000;
     var RANK = { places: 1, pit: 2, fastest: 3, out: 4 };
     var OVER = ["chequered", "finishing", "finished"];
@@ -232,15 +232,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return { step: step, reset: reset };
     }
 
-    function rowMarks(owner, how) {
-        if (!owner)
-            return null;
-        return { edge: !owner.me, name: how.now || how.names || how.hover ? "on" : how.camera ? "brief" : null };
+    // Who runs a car, told in the line: the tower has no free room for a name.
+    function whoRuns(owner, teamId, code) {
+        return owner && !owner.me ? { teamId: teamId, name: owner.name, text: "manages " + (code || "this car") } : null;
     }
 
     function mapCss(teams) {
         return teams.map(function (t) {
-            return ".MinimapDot_dot.small.team" + t + " { width: 1.1111111111rem; height: 1.1111111111rem; border-width: 0.1666666667rem; }";
+            return ".MinimapDot_dot.small.team" + t + " { border-width: 0.1666666667rem; }";
         }).join("\n");
     }
 
@@ -255,73 +254,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return function () {
             off();
             paint("");
-        };
-    }
-
-    // Wraps the tower's row: one or two children more on a player's car, the game's own row when anything goes wrong.
-    function patchRows(Row, marks, log) {
-        var proto = Row.prototype;
-        var render = proto.render;
-        var ownUnmount = Object.prototype.hasOwnProperty.call(proto, "componentWillUnmount");
-        var unmount = proto.componentWillUnmount;
-        var rows = new Set();
-        var on = true;
-
-        function patchedRender() {
-            var tree = render.apply(this, arguments);
-            if (!on || !tree)
-                return tree;
-            try {
-                rows.add(this);
-                var more = marks(this);
-                return more.length ? Object.assign({}, tree, { children: [].concat(tree.children || [], more) }) : tree;
-            } catch (e) {
-                on = false;
-                log(e);
-                return tree;
-            }
-        }
-
-        function patchedUnmount() {
-            rows.delete(this);
-            return unmount ? unmount.apply(this, arguments) : undefined;
-        }
-
-        proto.render = patchedRender;
-        proto.componentWillUnmount = patchedUnmount;
-
-        function redraw(test) {
-            rows.forEach(function (row) {
-                if (!test || test(row))
-                    row.enqueueForceUpdate();
-            });
-        }
-
-        // Rows that were drawn before the wrap, and may not change for minutes: Preact keeps the component on its element.
-        function redrawOld(found) {
-            for (var i = 0; i < found.length; i++) {
-                var row = found[i]._component;
-                if (row && row instanceof Row)
-                    row.enqueueForceUpdate();
-            }
-        }
-
-        return {
-            redraw: redraw,
-            redrawOld: redrawOld,
-            remove: function () {
-                on = false;
-                if (proto.render === patchedRender)
-                    proto.render = render;
-                if (proto.componentWillUnmount === patchedUnmount) {
-                    if (ownUnmount)
-                        proto.componentWillUnmount = unmount;
-                    else
-                        delete proto.componentWillUnmount;
-                }
-                redraw();
-                rows.clear();
-            }
         };
     }
 
@@ -345,7 +277,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
             moved() {
                 var view = this.props.view;
-                var what = !view.shown ? null : view.moment || "status";
+                var what = !view.shown ? null : view.moment || (view.who ? view.who.name + view.who.text : "status");
                 var rate = view.status && view.status.rate;
                 if (what !== this.what && what && this.root)
                     Motion.enter(this.root, view.moment ? "rise" : "fade", { sound: false });
@@ -359,21 +291,23 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 var self = this;
                 var view = self.props.view;
                 var s = view.status;
-                var m = view.moment;
+                var m = view.moment || view.who;
+                var people = view.people && s && s.sees.on && s.people;
                 if (!view.shown || !s)
                     return null;
                 return h("div", { className: Kit.cls("mp-live-line", view.raised && "mp-live-line-raised") },
-                    h("div", { className: "mp-live-body", ref: function (el) { self.root = el; } },
-                        m ? h("div", { key: "moment", className: "mp-live-moment" },
-                            h("div", { className: "mp-live-mark", style: { backgroundColor: Kit.teamVar(m.teamId) } }),
-                            h("div", { className: "mp-live-player" }, m.name),
-                            h("div", { className: "mp-live-text" }, m.text))
-                            : h("div", { key: "status", className: "mp-live-status" },
-                                h("div", { className: "mp-live-title" }, s.title),
-                                s.rate ? h("div", { className: "mp-live-rate", ref: function (el) { self.rateEl = el; } }, s.rate) : null,
-                                s.by ? h("div", { className: "mp-live-by" }, s.by) : null,
-                                h("div", { className: Kit.cls("mp-live-sees", s.sees.tone && "mp-tone-" + s.sees.tone) }, s.sees.text)),
-                        !m && view.people && s.people ? h("div", { key: "people", className: "mp-live-people" }, s.people) : null));
+                    h("div", { className: "ControlPanel_content_glassBorder" }),
+                    h("div", { className: "ControlPanel_content_glassBorderInner" }),
+                    h("div", { className: "mp-live-body" },
+                        h("div", { className: "mp-live-row", ref: function (el) { self.root = el; } },
+                            m ? [h("div", { key: "mark", className: "mp-live-mark", style: { backgroundColor: Kit.teamVar(m.teamId) } }),
+                                h("div", { key: "player", className: "mp-live-player" }, m.name),
+                                h("div", { key: "text", className: "mp-live-text" }, m.text)]
+                                : [h("div", { key: "title", className: "mp-live-title" }, s.title),
+                                    people ? h("div", { key: "people", className: "mp-live-people" }, s.people) : null,
+                                    !people && s.rate ? h("div", { key: "rate", className: "mp-live-rate", ref: function (el) { self.rateEl = el; } }, s.rate) : null,
+                                    !people && s.by ? h("div", { key: "by", className: "mp-live-by" }, s.by) : null,
+                                    !people ? h("div", { key: "sees", className: Kit.cls("mp-live-sees", s.sees.tone && "mp-tone-" + s.sees.tone) }, s.sees.text) : null])));
             }
         };
     }
@@ -382,35 +316,42 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var h = std.h;
         var release = Kit.use(std);
         var moments = createMoments();
-        var alive = true;
+        var native = Native.create(std);
         var rows = null;
         var teams = {};
         var stage = null;
-        var namesUntil = 0;
-        var namesOn = false;
+        var hovered = null;
+        var camera = null;
+        var cameraUntil = 0;
         var peopleUntil = 0;
-        var view = { shown: false, raised: false, people: false, moment: null, status: null };
+        var view = { shown: false, raised: false, people: false, moment: null, who: null, status: null };
         var line = std.ui.mount(AREA, buildLine(std), { view: view }, { live: false });
-
-        function warn(e) {
-            std.log.error("live tower: " + ((e && e.message) || e));
-        }
 
         function marks(row) {
             var owner = teams[row.state.teamID];
-            var standing = row.props.standing;
-            var now = !!view.moment && view.moment.carId === standing.carID;
-            var camera = row.props.selectedDriverID === standing.driverID;
-            var mark = rowMarks(owner, { now: now, names: namesOn, hover: !!row.state.hover, camera: camera });
-            var out = [];
-            if (!mark)
-                return out;
-            if (mark.edge)
-                out.push(h("div", { key: "mp-live-edge", className: Kit.cls("mp-live-edge", now && "mp-live-edge-now"), style: { backgroundColor: Kit.teamVar(row.state.teamID) } }));
-            if (mark.name)
-                out.push(h("div", { key: "mp-live-who", className: Kit.cls("mp-live-who", "mp-live-who-" + mark.name, camera && "mp-live-who-camera", owner.away && "mp-live-who-away") },
-                    h("div", { className: "mp-live-who-name" }, owner.me ? "You" : owner.name)));
-            return out;
+            var id = row.props.standing.carID;
+            if (row.state.hover)
+                hovered = row;
+            if (!owner || owner.me)
+                return [];
+            var now = !!view.moment && view.moment.carId === id;
+            return [h("div", { key: "mp-live-edge", className: Kit.cls("mp-live-edge", now && "mp-live-edge-now"), style: { backgroundColor: Kit.teamVar(row.state.teamID) } })];
+        }
+
+        function follow(row) {
+            if (row.props.selectedDriverID !== row.props.standing.driverID || camera === row.props.standing.carID)
+                return;
+            cameraUntil = camera === null ? 0 : Date.now() + CAMERA_MS;
+            camera = row.props.standing.carID;
+        }
+
+        function asked(now) {
+            if (hovered && (!hovered.state.hover || hovered._disable))
+                hovered = null;
+            var id = hovered ? hovered.props.standing.carID : now < cameraUntil ? camera : null;
+            var car = id === null ? null : list(std.race.cars).filter(function (c) { return c.carId === id; })[0];
+            var next = car ? whoRuns(teams[car.teamId], car.teamId, car.driver && car.driver.code) : null;
+            return next && view.who && next.name === view.who.name && next.text === view.who.text ? view.who : next;
         }
 
         function draw(next) {
@@ -421,10 +362,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             view = Object.assign({}, view, next);
             line.update({ view: view });
             if (rows && before.moment !== view.moment)
-                rows.redraw(function (row) {
-                    var id = row.props.standing.carID;
-                    return (before.moment && before.moment.carId === id) || (view.moment && view.moment.carId === id);
-                });
+                rows.redraw();
         }
 
         function onScreen() {
@@ -441,22 +379,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         function poll() {
             if (!std.screen.is("weekend"))
-                return draw({ shown: false, moment: null });
+                return draw({ shown: false, moment: null, who: null });
             var now = Date.now();
             var s = std.race.session;
             if (s.stageName !== stage) {
                 stage = s.stageName;
                 restate(s.kind);
-                if (s.inSession) {
-                    namesUntil = now + NAMES_MS;
+                if (s.inSession)
                     peopleUntil = now + PEOPLE_MS;
-                }
-            }
-            var names = now < namesUntil;
-            if (names !== namesOn) {
-                namesOn = names;
-                if (rows)
-                    rows.redraw(function (row) { return !!teams[row.state.teamID]; });
             }
             var shared = !!view.status && view.status.sees.on;
             var moment = null;
@@ -464,7 +394,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 moment = moments.step(now, { session: s, cars: std.race.cars, owners: teams, rate: store.get().live.race.rate });
             else
                 moments.reset();
-            draw({ shown: !!view.status && s.inSession && onScreen(), raised: !!s.paused, people: now < peopleUntil, moment: moment });
+            draw({ shown: !!view.status && s.inSession && onScreen(), raised: !!s.paused, people: now < peopleUntil, moment: moment, who: asked(now) });
         }
 
         var offTeams = store.watch(owners, function (next) {
@@ -475,21 +405,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var offStatus = store.watch("live", function () { restate(std.race.session.kind); }, { now: true });
         var sub = std.events.on("poll", poll);
 
-        std.game.require(ROW).then(function (m) {
-            var Row = m && m.RaceStandingsRow;
-            if (!alive || !Row || !Row.prototype || typeof Row.prototype.render !== "function")
-                return;
-            rows = patchRows(Row, marks, warn);
-            rows.redrawOld(document.querySelectorAll(".RaceStandingsRow_root"));
-        }).then(null, warn);
+        rows = native.wrap(ROW, "RaceStandingsRow", {
+            render: function (tree, at) { follow(at.self); return marks(at.self).reduce(Native.append, tree); }
+        });
 
         return function () {
-            alive = false;
             sub.remove();
             offTeams();
             offStatus();
-            if (rows)
-                rows.remove();
+            native.remove();
             rows = null;
             line.remove();
             release();
@@ -500,7 +424,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         id: "live",
         model: {
             owners: owners, names: names, speed: speed, status: status, lapTime: lapTime, momentText: momentText,
-            createMoments: createMoments, rowMarks: rowMarks, mapCss: mapCss, patchRows: patchRows
+            createMoments: createMoments, whoRuns: whoRuns, mapCss: mapCss
         },
         mount: function (std, store) {
             var where = std.screen.view;
