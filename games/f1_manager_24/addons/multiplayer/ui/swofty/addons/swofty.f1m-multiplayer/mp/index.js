@@ -13,7 +13,7 @@ define([], function () {
         // Only its words in the game's own start button: its band and lights are not drawn.
         { id: "waiting", inside: true },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
-        { id: "link", deny: ["project/modules/dialogsModule/components/HorizontalDialogBox"] },
+        { id: "link", deny: ["dialogsModule", "DialogsModule"].map(function (m) { return "project/modules/" + m + "/components/HorizontalDialogBox"; }) },
         { id: "without", on: false },
         { id: "chat", on: false },
         { id: "live", on: false },
@@ -31,7 +31,7 @@ define([], function () {
         "page.chat": ["chat"]
     };
     // What one screen draws inside another, while both are in.
-    var JOINS = [{ from: "season", to: "hub", place: "hub.compare", what: "Page" }];
+    var JOINS = [];
     // The bottom centre of the race belongs to these, the first one on top. Only two are on screen at once.
     var STACK = { area: "weekend.bottom", order: ["chat", "orders", "live"], most: 2 };
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];

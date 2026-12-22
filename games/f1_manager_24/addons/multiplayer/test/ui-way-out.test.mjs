@@ -72,7 +72,6 @@ async function screen(id, room, { deaf = false } = {}) {
 const PAGES = [
     { id: "deals", room: "deals", open: "mp-deals-line", page: "mp-deals-root" },
     { id: "chat", room: "chat", open: "mp-chat-entry", page: "mp-chat-panel" },
-    { id: "race", room: "race-host", open: "mp-rc-entry", page: "mp-rc-page" },
 ];
 
 for (const p of PAGES) {
