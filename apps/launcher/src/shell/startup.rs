@@ -207,6 +207,7 @@ impl Shell {
         shell.social_follow_account(cx);
         shell.update_discord_presence();
         shell.rediscover_games(cx);
+        shell.settle_career_notice();
         match asked_page().as_deref() {
             Some("saves") => shell.open_page(Page::Careers, cx),
             Some("shaders") => shell.open_page(Page::Shaders, cx),

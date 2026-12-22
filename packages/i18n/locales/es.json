@@ -1671,5 +1671,11 @@
   "{count} season has careers but is off or not installed": ["{count} temporada tiene carreras, pero está desactivada o no está instalada", "{count} temporadas tienen carreras, pero están desactivadas o no están instaladas"],
   "Your careers from {count} season need another profile.": ["Tus carreras de {count} temporada necesitan otro perfil.", "Tus carreras de {count} temporadas necesitan otro perfil."],
   "Show list": "Mostrar lista",
-  "Hide list": "Ocultar lista"
+  "Hide list": "Ocultar lista",
+  "Your {career} careers ({saves}; {count} saves) need {addon}.": "Tus carreras {career} ({saves}; {count} partidas guardadas) necesitan {addon}.",
+  "Your {career} careers ({saves}; {count} saves) need {addon}, which isn't installed.": "Tus carreras {career} ({saves}; {count} partidas guardadas) necesitan {addon}, que no está instalado.",
+  "{saves} and {n} more": "{saves} y {n} más",
+  "Hide saves": "Ocultar partidas",
+  "Your careers from {count} season need a season that isn't installed.": ["Tus carreras de {count} temporada necesitan una temporada que no está instalada.", "Tus carreras de {count} temporadas necesitan temporadas que no están instaladas."],
+  "Your careers from {count} season need another profile or a season that isn't installed.": ["Tus carreras de {count} temporada necesitan otro perfil o una temporada que no está instalada.", "Tus carreras de {count} temporadas necesitan otro perfil, y algunas necesitan temporadas que no están instaladas."]
 }

@@ -338,10 +338,10 @@ fn config_remembers_dismissed_career_notices_per_profile() {
     );
     config
         .career_notices_dismissed
-        .insert("Default".into(), ["y21".to_owned()].into());
+        .insert("g/Default".into(), [("y21".to_owned(), false)].into());
     let back: Config = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
-    assert!(back.career_notices_dismissed["Default"].contains("y21"));
-    assert!(!back.career_notices_dismissed.contains_key("Other"));
+    assert!(!back.career_notices_dismissed["g/Default"]["y21"]);
+    assert!(!back.career_notices_dismissed.contains_key("g/Other"));
 }
 
 #[test]

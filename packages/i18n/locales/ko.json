@@ -1745,5 +1745,11 @@
   "{count} season has careers but is off or not installed": ["커리어가 있는 시즌 {count}개가 꺼져 있거나 설치되어 있지 않습니다"],
   "Your careers from {count} season need another profile.": ["{count}개 시즌의 커리어에는 다른 프로필이 필요합니다."],
   "Show list": "목록 보기",
-  "Hide list": "목록 숨기기"
+  "Hide list": "목록 숨기기",
+  "Your {career} careers ({saves}; {count} saves) need {addon}.": "{career} 커리어({saves}; 저장 파일 {count}개)에는 {addon}이(가) 필요합니다.",
+  "Your {career} careers ({saves}; {count} saves) need {addon}, which isn't installed.": "{career} 커리어({saves}; 저장 파일 {count}개)에는 {addon}이(가) 필요하지만 설치되어 있지 않습니다.",
+  "{saves} and {n} more": "{saves} 외 {n}개",
+  "Hide saves": "저장 파일 숨기기",
+  "Your careers from {count} season need a season that isn't installed.": ["{count}개 시즌의 커리어에는 설치되어 있지 않은 시즌이 필요합니다."],
+  "Your careers from {count} season need another profile or a season that isn't installed.": ["{count}개 시즌의 커리어에는 다른 프로필이 필요하며, 일부는 설치되어 있지 않은 시즌이 필요합니다."]
 }

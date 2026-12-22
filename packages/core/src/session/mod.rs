@@ -131,9 +131,9 @@ pub struct Config {
     pub updates: UpdateConfig,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub vr_profiles: BTreeSet<String>,
-    /// The season addons each profile's career notice was dismissed for, by profile name.
+    /// The season addons each career notice was dismissed for, by `<game>/<profile>`, with whether each was installed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub career_notices_dismissed: BTreeMap<String, BTreeSet<String>>,
+    pub career_notices_dismissed: BTreeMap<String, BTreeMap<String, bool>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord_username: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

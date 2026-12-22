@@ -26,7 +26,7 @@ pub(crate) struct Prefs {
     pub(crate) update_check: bool,
     pub(crate) start_store: bool,
     pub(crate) vr_profiles: BTreeSet<String>,
-    pub(crate) career_notices_dismissed: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) career_notices_dismissed: BTreeMap<String, BTreeMap<String, bool>>,
 }
 
 impl Prefs {

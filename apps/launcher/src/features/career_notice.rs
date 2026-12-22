@@ -1,15 +1,14 @@
 //! The notice for saves whose season addon is off or not installed: one line for one season, a line that opens to
 //! the list for several, one quiet line in the vanilla profile, and nothing once dismissed until another season is
-//! affected.
+//! affected. A dismissed season is forgotten as soon as it stops being affected the way it was dismissed.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use swofty_core::game::GameId;
 use swofty_core::games::CareerWarning;
 use swofty_i18n::{tr, trf, trn};
 
@@ -27,20 +26,43 @@ const SAVES_SHOWN: usize = 4;
 pub(crate) enum CareerNotice {
     One(CareerGroup),
     Several(Vec<CareerGroup>),
-    Vanilla(usize),
+    Vanilla { seasons: usize, missing: usize },
+}
+
+/// Each dismissed season addon, with whether it was installed then.
+type Dismissed = BTreeMap<String, bool>;
+
+fn dismissal_key(game: GameId, profile: &str) -> String {
+    format!("{}/{profile}", game.id())
+}
+
+fn dismissal_of(warnings: &[CareerWarning]) -> Dismissed {
+    warnings.iter().map(|w| (w.addon.clone(), w.installed)).collect()
+}
+
+fn forget_settled(dismissed: &mut Dismissed, warnings: &[CareerWarning]) -> bool {
+    let now = dismissal_of(warnings);
+    let before = dismissed.len();
+    dismissed.retain(|addon, installed| now.get(addon) == Some(&*installed));
+    dismissed.len() != before
 }
 
 pub(crate) fn career_notice(
     warnings: &[CareerWarning],
     vanilla: bool,
-    dismissed: Option<&BTreeSet<String>>,
+    dismissed: Option<&Dismissed>,
 ) -> Option<CareerNotice> {
     let mut groups = group_career_warnings(warnings);
-    if groups.is_empty() || dismissed.is_some_and(|d| groups.iter().all(|g| d.contains(&g.addon))) {
+    if groups.is_empty()
+        || dismissed.is_some_and(|d| groups.iter().all(|g| d.get(&g.addon) == Some(&g.installed)))
+    {
         return None;
     }
     Some(match (vanilla, groups.len()) {
-        (true, seasons) => CareerNotice::Vanilla(seasons),
+        (true, seasons) => CareerNotice::Vanilla {
+            seasons,
+            missing: groups.iter().filter(|g| !g.installed).count(),
+        },
         (false, 1) => CareerNotice::One(groups.remove(0)),
         (false, _) => CareerNotice::Several(groups),
     })
@@ -61,35 +83,70 @@ fn summary_text(groups: &[CareerGroup]) -> String {
     }
 }
 
-fn vanilla_text(seasons: usize) -> String {
-    trn(
-        seasons,
-        "Your careers from {count} season need another profile.",
-        "Your careers from {count} seasons need another profile.",
-    )
+fn vanilla_text(seasons: usize, missing: usize) -> String {
+    if missing == 0 {
+        trn(
+            seasons,
+            "Your careers from {count} season need another profile.",
+            "Your careers from {count} seasons need another profile.",
+        )
+    } else if missing == seasons {
+        trn(
+            seasons,
+            "Your careers from {count} season need a season that isn't installed.",
+            "Your careers from {count} seasons need seasons that aren't installed.",
+        )
+    } else {
+        trn(
+            seasons,
+            "Your careers from {count} season need another profile or a season that isn't installed.",
+            "Your careers from {count} seasons need another profile, and some need seasons that aren't installed.",
+        )
+    }
 }
 
 impl Shell {
     fn current_career_notice(&self) -> Option<CareerNotice> {
         let side = self.games.side()?;
+        let key = dismissal_key(side.game(), &self.lib().profile.name);
         career_notice(
             &side.careers.warnings,
             self.vanilla(),
-            self.prefs
-                .career_notices_dismissed
-                .get(&self.lib().profile.name.to_string()),
+            self.prefs.career_notices_dismissed.get(&key),
         )
+    }
+
+    /// Forgets the dismissed seasons the active profile's saves no longer miss, so they can warn again.
+    pub(crate) fn settle_career_notice(&mut self) {
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        let key = dismissal_key(side.game(), &self.lib().profile.name);
+        let Some(mut dismissed) = self.prefs.career_notices_dismissed.get(&key).cloned() else {
+            return;
+        };
+        if !forget_settled(&mut dismissed, &side.careers.warnings) {
+            return;
+        }
+        let mut config = self.store.config();
+        match dismissed.is_empty() {
+            true => config.career_notices_dismissed.remove(&key),
+            false => config.career_notices_dismissed.insert(key, dismissed),
+        };
+        if let Err(e) = self.store.save_config(&config) {
+            crate::app::app_log::action("save settings").failed(&e);
+        }
+        self.prefs.career_notices_dismissed = config.career_notices_dismissed;
     }
 
     fn dismiss_career_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(side) = self.games.side() else {
             return;
         };
-        let seasons = side.careers.warnings.iter().map(|w| w.addon.clone()).collect();
+        let key = dismissal_key(side.game(), &self.lib().profile.name);
+        let seasons = dismissal_of(&side.careers.warnings);
         let mut config = self.store.config();
-        config
-            .career_notices_dismissed
-            .insert(self.lib().profile.name.to_string(), seasons);
+        config.career_notices_dismissed.insert(key, seasons);
         match self.store.save_config(&config) {
             Ok(()) => self.prefs.career_notices_dismissed = config.career_notices_dismissed,
             Err(e) => {
@@ -119,28 +176,49 @@ impl Shell {
         })
     }
 
-    fn career_text(&self, i: usize, group: &CareerGroup, text: AnyElement) -> impl IntoElement {
-        let full = group.saves.join(", ");
-        div()
-            .id(SharedString::from(format!("career-warning-{i}")))
+    fn career_text(&self, i: usize, group: &CareerGroup, text: AnyElement, cx: &mut Context<Self>) -> Div {
+        let open = self
+            .games
+            .side()
+            .is_some_and(|s| s.careers_saves.as_deref() == Some(group.addon.as_str()));
+        let id = group.addon.clone();
+        let toggle = saves_cut(&group.saves).then(|| {
+            Button::new(SharedString::from(format!("career-saves-{i}")))
+                .ghost()
+                .tap_sm()
+                .label(if open { tr("Hide saves") } else { tr("All saves") })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(side) = this.games.side_mut() {
+                        side.careers_saves = (!open).then(|| id.clone());
+                    }
+                    cx.notify();
+                }))
+        });
+        let full = (open && toggle.is_some()).then(|| {
+            div()
+                .text_size(px(13.))
+                .line_height(px(20.))
+                .child(group.saves.join(", "))
+        });
+        v_flex()
             .flex_1()
             .min_w(px(TEXT_MIN))
+            .gap(px(4.))
             .child(text)
-            .when(group.saves.len() > 1, |d| {
-                d.tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
-            })
+            .children(toggle.map(|b| h_flex().child(b)))
+            .children(full)
     }
 
     pub(crate) fn side_career_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let row = || h_flex().flex_wrap().gap(px(12.)).items_center();
         let warning = |text: String| Callout::warning(text).icon(IconName::TriangleAlert);
         match self.current_career_notice()? {
-            CareerNotice::Vanilla(_) => None,
+            CareerNotice::Vanilla { .. } => None,
             CareerNotice::One(group) => {
                 let text = warning(career_group_text(&group)).into_any_element();
                 Some(
                     row()
-                        .child(self.career_text(0, &group, text))
+                        .child(self.career_text(0, &group, text, cx))
                         .children(self.career_turn_on(0, &group, cx))
                         .child(self.career_dismiss_button(cx))
                         .into_any_element(),
@@ -180,7 +258,7 @@ impl Shell {
                             .child(career_group_text(group))
                             .into_any_element();
                         row()
-                            .child(self.career_text(i, group, text))
+                            .child(self.career_text(i, group, text, cx))
                             .children(self.career_turn_on(i, group, cx))
                     });
                     v_flex()
@@ -197,7 +275,7 @@ impl Shell {
     }
 
     pub(crate) fn vanilla_career_line(&self, p: Palette, cx: &mut Context<Self>) -> Option<Div> {
-        let CareerNotice::Vanilla(seasons) = self.current_career_notice()? else {
+        let CareerNotice::Vanilla { seasons, missing } = self.current_career_notice()? else {
             return None;
         };
         Some(
@@ -211,7 +289,7 @@ impl Shell {
                         .min_w(px(TEXT_MIN))
                         .text_size(px(13.))
                         .text_color(p.text_muted)
-                        .child(vanilla_text(seasons)),
+                        .child(vanilla_text(seasons, missing)),
                 )
                 .child(self.career_dismiss_button(cx)),
         )
@@ -293,6 +371,10 @@ fn save_runs(saves: &[String]) -> Vec<(String, usize)> {
         .collect()
 }
 
+fn saves_cut(saves: &[String]) -> bool {
+    save_runs(saves).len() > SAVES_SHOWN
+}
+
 fn compact_saves(saves: &[String]) -> String {
     let runs = save_runs(saves);
     let mut shown = Vec::new();
@@ -349,9 +431,10 @@ fn career_group_text(g: &CareerGroup) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CareerNotice, career_group_text, career_notice, compact_saves};
+    use super::{CareerNotice, Dismissed, career_group_text, career_notice, compact_saves};
+    use super::{dismissal_key, dismissal_of, forget_settled, saves_cut};
     use super::{group_career_warnings, summary_text, vanilla_text};
-    use std::collections::BTreeSet;
+    use swofty_core::game::GameId;
     use swofty_core::games::CareerWarning;
 
     fn warning(save: &str, career: &str, addon: &str, installed: bool) -> CareerWarning {
@@ -368,8 +451,12 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
-    fn seasons(list: &[&str]) -> BTreeSet<String> {
-        list.iter().map(|s| s.to_string()).collect()
+    fn seasons(list: &[&str]) -> Dismissed {
+        list.iter().map(|s| (s.to_string(), true)).collect()
+    }
+
+    fn vanilla(seasons: usize, missing: usize) -> Option<CareerNotice> {
+        Some(CareerNotice::Vanilla { seasons, missing })
     }
 
     fn two() -> Vec<CareerWarning> {
@@ -414,14 +501,64 @@ mod tests {
 
     #[test]
     fn vanilla_counts_seasons_without_listing_them() {
-        assert_eq!(career_notice(&two(), true, None), Some(CareerNotice::Vanilla(2)));
+        assert_eq!(career_notice(&two(), true, None), vanilla(2, 0));
+        assert_eq!(career_notice(&two()[..2], true, None), vanilla(1, 0));
         assert_eq!(
-            career_notice(&two()[..2], true, None),
-            Some(CareerNotice::Vanilla(1))
+            vanilla_text(1, 0),
+            "Your careers from 1 season need another profile."
+        );
+    }
+
+    #[test]
+    fn vanilla_says_when_a_season_is_not_installed() {
+        let mut all = two();
+        all.push(warning("save4", "2022 Season", "y22", false));
+        assert_eq!(career_notice(&all, true, None), vanilla(3, 1));
+        assert_eq!(
+            vanilla_text(1, 1),
+            "Your careers from 1 season need a season that isn't installed."
         );
         assert_eq!(
-            vanilla_text(1),
-            "Your careers from 1 season need another profile."
+            vanilla_text(3, 1),
+            "Your careers from 3 seasons need another profile, and some need seasons that aren't installed."
+        );
+    }
+
+    #[test]
+    fn a_season_turned_on_and_off_again_warns_again() {
+        let mut dismissed = dismissal_of(&two());
+        assert!(forget_settled(&mut dismissed, &two()[2..]));
+        assert_eq!(dismissed, seasons(&["y21"]));
+        assert!(matches!(
+            career_notice(&two(), false, Some(&dismissed)),
+            Some(CareerNotice::Several(_))
+        ));
+    }
+
+    #[test]
+    fn a_dismissed_season_that_is_then_uninstalled_warns_again() {
+        let mut dismissed = dismissal_of(&two()[2..]);
+        let gone = [warning("save3", "2021 Season", "y21", false)];
+        assert!(matches!(
+            career_notice(&gone, false, Some(&dismissed)),
+            Some(CareerNotice::One(_))
+        ));
+        assert!(forget_settled(&mut dismissed, &gone));
+        assert!(dismissed.is_empty());
+    }
+
+    #[test]
+    fn a_season_still_affected_stays_dismissed() {
+        let mut dismissed = dismissal_of(&two());
+        assert!(!forget_settled(&mut dismissed, &two()));
+        assert_eq!(dismissed, seasons(&["y09", "y21"]));
+    }
+
+    #[test]
+    fn dismissals_are_kept_per_game_and_profile() {
+        assert_eq!(
+            dismissal_key(GameId::F1Manager24, "Default"),
+            format!("{}/Default", GameId::F1Manager24.id())
         );
     }
 
@@ -445,10 +582,7 @@ mod tests {
             career_notice(&all, false, Some(&dismissed)),
             Some(CareerNotice::Several(g)) if g.len() == 3
         ));
-        assert_eq!(
-            career_notice(&all, true, Some(&dismissed)),
-            Some(CareerNotice::Vanilla(3))
-        );
+        assert_eq!(career_notice(&all, true, Some(&dismissed)), vanilla(3, 0));
     }
 
     #[test]
@@ -486,6 +620,8 @@ mod tests {
     fn a_long_list_collapses_to_and_more() {
         let saves = names(&["autosave", "save1", "save3", "save5", "save7", "save9", "save11"]);
         assert_eq!(compact_saves(&saves), "autosave, save1, save3, save5 and 3 more");
+        assert!(saves_cut(&saves));
+        assert!(!saves_cut(&saves[..4]));
     }
 
     #[test]
