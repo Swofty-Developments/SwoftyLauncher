@@ -11,7 +11,6 @@ on:
       - native/test/run_mem_pages_test.sh
       - native/test/hooks/**
       - native/test/run_guard_test.sh
-      - native/src/core/diagnostics/session_freeze_step.cpp
       - native/src/core/diagnostics/perf/pdh.*
       - native/test/pdh_test.cpp
       - native/test/run_pdh_test.sh
@@ -31,7 +30,6 @@ on:
       - native/test/run_mem_pages_test.sh
       - native/test/hooks/**
       - native/test/run_guard_test.sh
-      - native/src/core/diagnostics/session_freeze_step.cpp
       - native/src/core/diagnostics/perf/pdh.*
       - native/test/pdh_test.cpp
       - native/test/run_pdh_test.sh
