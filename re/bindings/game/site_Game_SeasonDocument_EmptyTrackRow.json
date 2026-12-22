@@ -42,7 +42,18 @@
   "made_on_target": "0x1430a5242",
   "twin": "made on steam-26566308; the target 0x1430a5242 is KB 0x1430a2cb2: Game_SeasonDocument_UnpackChampionship (0x30a4420) and site_Game_SeasonDocument_MissingTrack (0x30a5252) on either side both sit 0x2590 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-22",
+   "verifier": "verify-f1m-writes",
+   "kind": "global",
+   "item": "site_Game_SeasonDocument_EmptyTrackRow",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x1430a2c40-0x1430a2d78 (KB, bytes compared) and 0x1430a4420-0x1430a590b (Steam 1.0.145);xref:0x1430a2cad,0x1430a2cb2,0x1430a2cc0,0x1430a2c40,0x1430a2d26;sig:game.season_document_empty_track_row",
+   "notes": "gh:verify-f1m-writes Derived from the Steam 1.0.145 disassembly before reading the record. The unpack loop loads the event's row record into rdi at 0x1430a2cad (null for an empty row below the count) and reads byte [rdi+1] unchecked at 0x1430a2c40 (the list has room) or 0x1430a2d26 (it grows), the reported crash +0x30a52b6. The site is the 7-byte cmp after the load, before both reads, and no branch in the function lands inside it. That byte is all the loop reads through rdi, so a zero record is a safe stand-in; r8 holds the track byte << 4, rdx the row count, rbp the event index, rax the championship. The bytes at the site are the same in Steam 1.0.145 (0x1430a5242) and the EA dumps F1_25.1794315435 (0x143099602) and F1_25.1789128892 (0x143097072)."
+  }
+ ],
  "proofs": [
   {
    "by": "swofty",
@@ -81,6 +92,44 @@
    },
    "sigcheck": "passed",
    "digest": "27377f1bf3d2870a89c56d78dae39efcb2ad3fe99cfb0a8a5b94bd55e8d1ce17"
+  },
+  {
+   "by": "verify-f1m-writes",
+   "date": "2026-12-22",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "d873a1c8d2044cef2fd76c99c9d5a97649c5b815d055540995105f46619865ae",
+    "size": 408063872,
+    "pe_timestamp": 1789118616
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1430a2c86",
+    "target": "0x1430a2cb2"
+   },
+   "sigcheck": "passed",
+   "digest": "27377f1bf3d2870a89c56d78dae39efcb2ad3fe99cfb0a8a5b94bd55e8d1ce17"
+  },
+  {
+   "by": "verify-f1m-writes",
+   "date": "2026-12-22",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x1430a5216",
+    "target": "0x1430a5242"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "ffb3cbc60f6f5e8a253a6428241743c2f0b211798e6e14567ea06b1647dde012"
   }
  ]
 }

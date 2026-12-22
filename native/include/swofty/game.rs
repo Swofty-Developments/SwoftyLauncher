@@ -25869,6 +25869,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_SeasonDocument_EmptyTrackRow: Binding = Binding {
+        id: "site_Game_SeasonDocument_EmptyTrackRow",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_SeasonDocument_MissingTrack: Binding = Binding {
         id: "site_Game_SeasonDocument_MissingTrack",
         kind: "site",
