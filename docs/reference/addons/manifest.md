@@ -311,7 +311,9 @@ An op's `when` can also name addons: `"when": { "addon": "track.istanbul_park" }
 
 #### Option sections
 
-Give related options the same `section`. Use a non-empty, single-line title. Older launchers reject the field, so set `compat.launcher` to `>=1.13.8` or later when you use it.
+Give related options the same `section`. Use a non-empty, single-line title of at most 40 characters.
+
+If you use `section`, set `compat.launcher` to `>=1.13.8` or a stricter minimum. Older launchers reject the field. The launcher does not check whether your declared version range meets this requirement.
 
 ```jsonc
 "compat": { "game": "f1_25", "launcher": ">=1.13.8" },

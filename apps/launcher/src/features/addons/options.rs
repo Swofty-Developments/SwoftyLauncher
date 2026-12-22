@@ -2,7 +2,7 @@ use crate::shell::{Shell, SliderSlot};
 use crate::ui::Toggle;
 use crate::ui::kit::{DisplayText, heading, muted};
 use crate::ui::motion::{Enter, Motion};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, ctl, px};
 use crate::ui::theme::Palette;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
@@ -343,12 +343,20 @@ fn section_header(
     let title = name.to_owned();
     h_flex()
         .id(SharedString::from(format!("opt-header-{addon}-{title}")))
+        .role(Role::Button)
+        .aria_label(title.clone())
+        .aria_expanded(!collapsed)
+        .tab_index(0)
         .items_center()
         .gap(px(8.))
-        .py(px(8.))
+        .min_h(ctl(36.))
+        .px(px(6.))
         .rounded(px(6.))
+        .border_2()
+        .border_color(transparent_black())
         .cursor_pointer()
         .hover(move |s| s.bg(p.hover))
+        .focus_visible(|s| s.border_color(p.accent_hover))
         .child(Icon::new(arrow).size(px(16.)).text_color(p.text_muted))
         .child(heading(title.clone(), 18.).min_w_0().truncate())
         .child(muted(count.to_string(), p))
