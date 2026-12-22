@@ -484,10 +484,10 @@ define([], function () {
         var buttons = (props.buttons || []).map(function (b) {
             return { label: gameText(b.label), icon: iconPath(b.icon), onSelect: b.onSelect };
         });
-        return part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
+        return h("div", { className: "mp-box" }, part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
             showDialog: props.show !== false, title: props.title ? richText(props.title) : undefined, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
             modifiers: cls("whiteText", props.modifiers), onCloseAnimationFinished: props.onClosed
-        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, Object.assign({}, b)); })), props.children);
+        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, Object.assign({}, b)); })), props.children));
     }
 
     function toast(title, options) {
