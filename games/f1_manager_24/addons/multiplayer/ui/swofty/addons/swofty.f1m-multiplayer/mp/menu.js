@@ -68,9 +68,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (!room)
             return [];
         var live = state.live;
+        var gate = live && live.race && live.race.gate;
+        var ids = list(gate ? gate.waiting_for : live && live.day && live.day.waiting_for);
         if (live && list(live.members).length)
             return live.members.map(function (m) {
                 var c = condition(m);
+                if (c.text === "In the room" && ids.indexOf(m.id) >= 0)
+                    c = { tone: "text", text: gate ? "Setting up" : "Working" };
                 return { id: String(m.id), name: m.name || "Player", team: m.team, teamName: m.spectator ? "" : teamName(room, m.team),
                     host: !!m.host, me: m.id === live.me, away: !m.connected, tone: c.tone, text: c.text };
             });
@@ -162,12 +166,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (!hasSave)
             return "Not part of the room";
         if (!slot)
-            return "Other careers. The room's opens above";
+            return "Your other careers. The room's career opens above";
         if (continues === slot)
             return "Continue opens the room's career too";
         if (continues && AUTOSAVE.test(continues))
             return "Continue opens your last autosave, not the room's save";
-        return "Other careers, not the room's";
+        return "Your other careers, without the room's players";
     }
 
     function find(vnode, test, depth) {
@@ -382,13 +386,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             var s = now(state);
             var live = state.live;
             var me = people(state).filter(function (p) { return p.me; })[0];
-            var day = live && live.day && live.day.season ? "Season " + live.day.season : "";
+            var day = live && live.day && live.day.season ? "season " + live.day.season : "";
             return h(m.Tile, {
                 key: "f1m-menu-entry", rootClassName: "f1m-menu-entry", label: "", texture: picture(), modifiers: "noBackground noSlashes",
                 outcome: "newCareer", defaultFocus: true, disabled: !s.can, onSelect: s.can ? open : undefined
             }, h("div", { className: "f1m-menu-entry-body" },
                 h("div", { className: "f1m-menu-entry-words" },
-                    h(Kit.Title, { size: "l", over: [room.name, "Code " + room.code, day].filter(Boolean).join("   "), text: "Multiplayer Career" }),
+                    h(Kit.Title, { size: "l", over: [room.name, "code " + room.code, day].filter(Boolean).join(", "), text: "Multiplayer Career" }),
                     h("div", { className: "f1m-menu-step" }, h(Kit.State, { tone: s.tone, text: s.label })),
                     h(Kit.Text, { size: "s", className: "f1m-menu-detail" }, s.detail)),
                 h(Kit.TeamMark, { team: me ? me.team : room.team, size: "l" })),
