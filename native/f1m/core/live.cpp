@@ -313,6 +313,7 @@ void Live::poll_state()
     if (s.screen == Screen::main_menu || s.screen == Screen::career) {
         puppet_.left();
         handlers_ = checked_sim_ = 0;
+        red_flag_ = false;
     }
     std::string json = state_json(s, build_);
     if (log_)

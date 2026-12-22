@@ -83,7 +83,7 @@ function weekend(opts) {
     const heard = [];
     add("ShowTeamComms", () => { if (!missed.showing()) heard.push("radio"); });
     if (o.relay)
-        missed.install({ engine: Engine, native, data, bus: { on: (n, f) => bus.set(n, f) }, screen: () => g.screen, cars: () => [1, 2] });
+        missed.install({ engine: Engine, native, data, bus: { on: (n, f) => bus.set(n, f) }, screen: () => g.screen, cars: () => (g.screen === "Race" || !o.lateCars ? [1, 2] : []) });
     return {
         g, sent, reported, lines, goTo, heard,
         connection: (available) => connection({ available }),
@@ -347,6 +347,7 @@ test("a yes ends every kept question", () => {
 test("every question that can't be asked is answered no, so the game has none open", () => {
     for (const [opts, questions, answers] of [
         [{ broken: true }, 2, 2], [{ gone: true }, 2, 2], [{ broken: true, car: -1 }, 1, 2], [{ gone: true, car: -1 }, 1, 2],
+        [{ broken: true, car: -1, lateCars: true }, 1, 2],
     ]) {
         const t = weekend(opts);
         t.goTo("PitOptions");

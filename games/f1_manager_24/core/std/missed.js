@@ -85,7 +85,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
         log.core.warn(why + ": answering no, as its second button does");
         declining = true;
         try {
-            for (const car of q.cars)
+            for (const car of q.cars.length ? q.cars : game.cars())
                 game.engine.sendEvent("CommsResponse", car, false, q.dilemma);
         }
         finally {

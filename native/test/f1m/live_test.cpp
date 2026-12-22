@@ -3464,7 +3464,10 @@ static void game_state()
     l.start(&p, all, t, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
     expect(p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick) && game_queue().available() && p.hooks.size() == 1,
            "game alone puts in the engine tick and nothing else");
+    l.on_time_scale_push(6, false, 0.0f);
+    expect(l.red_flag_open(), "a race was left with its red flag dialog open");
     l.on_engine_tick();
+    expect(!l.red_flag_open(), "back at the career it is over, before another race has run");
     expect(ev.has(SWOFTY_F1M_EVENT_STATE_CHANGED, "\"screen\":\"career\"") && ev.has(SWOFTY_F1M_EVENT_CAREER_LOADED) &&
                std::count_if(lines.begin(), lines.end(),
                              [](const std::string &x) { return has(x, "engine tick: first call, on thread 7"); }) == 1 &&
