@@ -84,6 +84,7 @@ template <size_t N, size_t M> void tame(std::array<uint8_t, N> &data, const std:
 
 unsigned place_of(const Car &c) { return c.records.back()[RECORD_PLACE] & 0x1f; }
 
+// From 0, the leader's.
 void put_pose(std::string &out, const Pose &q)
 {
     put(out, q.position);
@@ -469,7 +470,7 @@ std::optional<Second> decode(std::string_view bytes, unsigned cars, std::string 
             return bad("car " + std::to_string(i) + " is out of range");
         for (auto &record : c.records) {
             record = r.get<std::array<uint8_t, RECORD_SIZE>>();
-            if (!r.ok || !sane(record, RECORD_FLOATS) || (record[RECORD_PLACE] & 0x1fu) > cars ||
+            if (!r.ok || !sane(record, RECORD_FLOATS) || (record[RECORD_PLACE] & 0x1fu) >= cars ||
                 record[RECORD_PLACE] >> TYRE_TYPE_SHIFT >= TYRE_TYPES || record[RECORD_TYRE_ROW] >= MAX_TYRE_ROWS)
                 return bad("a record of car " + std::to_string(i) + " is out of range");
             // The pit crew indexes its wheel table by the compound of a tyre change, and ends the game on "none".
@@ -984,12 +985,11 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
     bool whole = p.get(sim + ORDER_NUM, &ordered) && ordered == int32_t(cars);
     for (unsigned i = 0; i < cars; i++) {
         unsigned place = place_of(s.cars[i]);
-        whole = whole && place >= 1 && order[place - 1] == 0xff;
+        whole = whole && place < cars && order[place] == 0xff;
         if (whole)
-            order[place - 1] = static_cast<uint8_t>(i);
+            order[place] = static_cast<uint8_t>(i);
         uintptr_t block = car_block(sim, i);
-        if (place >= 1)
-            out.emplace_back(block + CAR_PLACE, bytes_of(int32_t(place)));
+        out.emplace_back(block + CAR_PLACE, bytes_of(static_cast<uint8_t>(place)));
         out.emplace_back(block + CAR_LAP, bytes_of(s.cars[i].lap));
         out.emplace_back(block + CAR_RACE_TIME, bytes_of(s.cars[i].race_time));
         const auto &run = s.cars[i].run;
@@ -1103,7 +1103,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
             return Status::refused("the result's places do not follow its best laps");
         for (uint8_t byte : bytes_of(car_block(sim, car)))
             cars_at.push_back(byte);
-        out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(int32_t(at + 1)));
+        out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(static_cast<uint8_t>(at)));
     }
     out.emplace_back(sim + ORDER, order);
     out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
