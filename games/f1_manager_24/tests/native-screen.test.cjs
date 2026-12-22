@@ -85,3 +85,25 @@ test("a guest whose career waits reads what to do until the wait is over or the 
     connection({ state: "down" });
     assert.strictEqual(shown.length, 0);
 });
+
+test("a room's career that did not load is told with what to do, also when the core says it before the page is ready", async () => {
+    const drawn = [];
+    const document = { createElement: () => ({}), body: { appendChild() {} } };
+    const game = {
+        loadAll: (names) => Promise.resolve(Object.fromEntries(names.map((n) => [n, {
+            ModalHorizontalDialogBox: "dialog", DefaultDialogButtons: {}, EDialogStatus: {}, VoltaLayerPriority: {}, VoltaModuleFocusPriority: {},
+        }]))),
+    };
+    const unloaded = define("std/unloaded.js", { "../lib/log": quietLog, "../lib/game": game }, { document });
+    let feed = null;
+    unloaded.listen({ listen: (event, fn) => { assert.strictEqual(event, "career.load_failed"); feed = fn; } });
+    feed({ restored: false });
+    const preact = { h: (type, props) => props, render: (props) => drawn.push(props) };
+    assert.strictEqual(await unloaded.install({ modules: { preact } }), true);
+    assert.strictEqual(drawn.pop().richDescription, unloaded.LOST);
+    feed({ restored: true });
+    const last = drawn.pop();
+    assert.strictEqual(last.richDescription, unloaded.RESTORED);
+    last.onDefaultOK();
+    assert.strictEqual(drawn.pop(), null);
+});

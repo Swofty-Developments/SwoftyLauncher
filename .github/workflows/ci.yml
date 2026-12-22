@@ -131,6 +131,7 @@ jobs:
               - templates/std/**
               - games/f1_manager_24/core/**
               - games/f1_manager_24/tests/**
+              - games/f1_manager_24/addons/multiplayer/**
             compat:
               - *always
               - tools/compat/**
@@ -406,6 +407,9 @@ jobs:
       # The F1 Manager 24 core's std modules against fakes of the game, bridge and http: node only, no game.
       - name: F1 Manager 24 core tests
         run: node --test games/f1_manager_24/tests/*.test.cjs
+
+      - name: F1 Manager 24 multiplayer addon tests
+        run: node --test games/f1_manager_24/addons/multiplayer/test/*.test.mjs
 
   # Swofty Core for Overcooked 2 builds without the game: the core, the std lib, the example addon and the
   # template, then the host tests. On Windows the host tests run alone, for the file locks and path rules there.

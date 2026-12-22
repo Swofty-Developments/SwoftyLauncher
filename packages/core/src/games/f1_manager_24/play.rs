@@ -32,7 +32,8 @@ pub const INNER_EXE: &str = "F1Manager24/Binaries/Win64/F1Manager24.exe";
 /// How long Play waits for the game to start: on its first start Steam runs the game's install script, Proton makes
 /// its prefix and the game activates before its own exe runs.
 pub const FIND_TIMEOUT: Duration = Duration::from_secs(300);
-/// How many times [`FIND_TIMEOUT`] Play waits in all while Steam still names the game as the app it is starting.
+/// How many times [`FIND_TIMEOUT`] Play waits in all: for a Steam copy while Steam still names the game as the app it is
+/// starting, for an Epic Games copy while a room waits for the game, since nothing tells whether its store is still at it.
 pub const LAUNCHING_TIMES: u32 = 3;
 pub const SESSION_FILE: &str = "session.json";
 /// What the options bridge answered during a session, in its folder.
@@ -359,6 +360,10 @@ pub trait Host {
     fn heroic_open(&mut self) -> bool {
         false
     }
+    /// Whether this computer is in a room, whose other players wait for this game.
+    fn room_waits(&mut self) -> bool {
+        false
+    }
     fn wait(&self) -> client::Wait {
         client::Wait {
             timeout: FIND_TIMEOUT,
@@ -429,6 +434,10 @@ impl Host for Here {
 
     fn heroic_open(&mut self) -> bool {
         heroic::open()
+    }
+
+    fn room_waits(&mut self) -> bool {
+        super::multiplayer::loaded().is_some_and(|c| c.room().is_some())
     }
 
     fn saves(&self) -> Option<PathBuf> {
@@ -940,13 +949,14 @@ pub fn start_with(
     let longest = wait.timeout * LAUNCHING_TIMES;
     let asked = Instant::now();
     let mut told = false;
+    let silent_store = matches!(route, Route::Epic(_) | Route::Heroic(_)) && host.room_waits();
     let pid = loop {
         if let Some(pid) = started_game(&host.running(), since) {
             break pid;
         }
         let waited = asked.elapsed();
         if waited >= wait.timeout {
-            if waited >= longest || !host.launching() {
+            if waited >= longest || !(silent_store || host.launching()) {
                 let mut why = format!(
                     "F1 Manager 2024 didn't start within {} s; if it starts later the launcher follows it, otherwise \
                      check the game's store for an update or a message waiting, then press Play again",
@@ -962,7 +972,12 @@ pub fn start_with(
             if !told {
                 told = true;
                 note(ClientNote::Log(format!(
-                    "Steam is still starting F1 Manager 2024 after {} s; waiting for it up to {} s",
+                    "{} F1 Manager 2024 after {} s; waiting for it up to {} s",
+                    if silent_store {
+                        "nothing seen yet of"
+                    } else {
+                        "Steam is still starting"
+                    },
                     waited.as_secs(),
                     longest.as_secs()
                 )));

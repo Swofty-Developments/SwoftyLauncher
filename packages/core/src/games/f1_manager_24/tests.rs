@@ -635,6 +635,7 @@ struct FakeHost {
     launching: bool,
     launched: Option<std::time::Instant>,
     heroic_open: bool,
+    room: bool,
 }
 
 impl play::Host for FakeHost {
@@ -651,6 +652,10 @@ impl play::Host for FakeHost {
 
     fn heroic_open(&mut self) -> bool {
         self.heroic_open
+    }
+
+    fn room_waits(&mut self) -> bool {
+        self.room
     }
 
     fn bring_up(
@@ -678,6 +683,7 @@ impl play::Host for FakeHost {
     fn open_uri(&mut self, uri: &str) -> crate::Result<()> {
         self.asked.push(format!("open {uri}"));
         self.running = std::mem::take(&mut self.starts);
+        self.launched = Some(std::time::Instant::now());
         Ok(())
     }
 
@@ -883,6 +889,43 @@ fn late_game(shows_after_ms: u64, launching: bool) -> FakeHost {
         launching,
         ..FakeHost::default()
     }
+}
+
+#[test]
+fn an_epic_start_gets_as_long_as_a_steam_one_only_while_a_room_waits_for_it() {
+    let t = Tree::new("epic-late");
+    let data = t.0.join("data");
+    let game = game(&t);
+    let route = play::Route::Epic(epic_app("ns", "item", "app"));
+    let e = play::start_with(
+        &data,
+        &game,
+        &route,
+        true,
+        &mut late_game(500, false),
+        &mut |_| {},
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("didn't start within 0 s"), "{e}");
+
+    let mut host = late_game(500, false);
+    host.room = true;
+    let started = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {}).unwrap();
+    assert_eq!(started.pid(), 42);
+
+    let asked = std::time::Instant::now();
+    let mut host = late_game(60_000, false);
+    host.room = true;
+    let e = play::start_with(&data, &game, &route, true, &mut host, &mut |_| {})
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("didn't start within"), "{e}");
+    assert!(
+        asked.elapsed() >= std::time::Duration::from_millis(900),
+        "{:?}",
+        asked.elapsed()
+    );
 }
 
 #[test]

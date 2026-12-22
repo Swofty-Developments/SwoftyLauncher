@@ -102,7 +102,7 @@ impl Shell {
 
     fn manager_lobby_blocked(&self) -> bool {
         let m = &self.manager;
-        m.working.is_some() || self.manager_running() || m.refused.is_some()
+        m.working.is_some() || self.manager_running() || m.refused.is_some() || m.copy_check.block().is_some()
     }
 
     fn manager_join_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
@@ -180,6 +180,7 @@ impl Shell {
     fn manager_body(&mut self, room: Option<&Room>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let running = self.manager_running();
+        let notices = self.manager_copy_notices(cx);
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
         let content = self.layout.content_width;
@@ -204,6 +205,7 @@ impl Shell {
                     .icon(IconName::Gamepad2),
                 )
             })
+            .children(notices)
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))
             .child(main);
