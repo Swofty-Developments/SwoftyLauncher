@@ -19,4 +19,4 @@
 .f1m-orders-status.focused { color: var(--interactive); }
 .f1m-orders-status.focused.waiting .f1m-orders-word, .f1m-orders-status.focused.warning .f1m-orders-word, .f1m-orders-status.focused.ready .f1m-orders-word { color: var(--interactive); }
 
-.f1m-orders-reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
+.f1m-orders-reason { font-family: F1Font, MpF1Ru, MpF1Jp; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
