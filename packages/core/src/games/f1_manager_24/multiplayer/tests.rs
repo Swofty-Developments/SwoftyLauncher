@@ -716,3 +716,148 @@ fn a_settle_loads_the_module_only_when_a_room_journal_is_on_disk() {
         "no load without a journal, and none when already loaded"
     );
 }
+
+/// A launcher closed, or crashed, with the room's game open: the next one takes that game up, and no other.
+#[test]
+fn the_rooms_game_an_earlier_launcher_left_open_is_taken_up() {
+    use super::attach::{Left, find_with};
+    use crate::games::f1_manager_24::native::{self, Owner};
+    use crate::games::f1_manager_24::play::{self, Running, Session};
+    let dir = temp("mp-attach");
+    let (root, game, dist) = (dir.join("data"), dir.join("game"), dir.join("dist"));
+    let now = crate::catalog::now_secs();
+    let core = |folder: &std::path::Path, bytes: &[u8]| {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(native::CORE), bytes).unwrap();
+    };
+    core(&native::native_dir(&game), b"core 1");
+    core(&dist.join("swofty").join("native"), b"core 1");
+    let room = Room {
+        code: "F1-ABC123".into(),
+        career: Some("1".into()),
+        live: true,
+        ..Room::default()
+    };
+    let session = Store::new(&root).sessions_dir().join("20260101-000000");
+    std::fs::create_dir_all(&session).unwrap();
+    let record = |game_dir: &std::path::Path| Session {
+        launcher: "1.0.0".into(),
+        game_dir: game_dir.to_owned(),
+        started: now,
+        addons: Vec::new(),
+        applied: Vec::new(),
+    };
+    crate::write_json(&session.join(play::SESSION_FILE), &record(&game)).unwrap();
+    let written = native::write_grant(&game, &["career.live"], Some("F1-ABC123"), now, 3600).unwrap();
+    native::start_session(&game, &session, now).unwrap();
+    let grant_of = |owner: Option<Owner>| {
+        let grant = native::Grant {
+            owner,
+            ..native::read_grant(&game).unwrap()
+        };
+        crate::write_json(&native::grant_path(&game), &grant).unwrap();
+    };
+    let gone = Owner {
+        pid: u32::MAX - 1,
+        started: 1,
+    };
+    grant_of(Some(gone.clone()));
+    let started = |secs: i64| {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs((now + secs) as u64);
+        [Running {
+            pid: 42,
+            inner: true,
+            started: Some(at),
+        }]
+    };
+    let open = started(5);
+    let find =
+        |room: &Room, running: &[Running]| find_with(&root, &game, room, now + 60, running, Some(&dist));
+
+    match find(&room, &open) {
+        Left::Game(found) => {
+            assert_eq!(found.started.pid(), 42);
+            assert_eq!(found.started.session, session);
+            assert_eq!(
+                found.grant.nonce, written.nonce,
+                "the game knows no other until it starts again"
+            );
+            native::take_grant(&game, &found.grant).unwrap();
+        }
+        other => panic!("{other:?}"),
+    }
+    let mine = native::read_grant(&game).unwrap();
+    assert_eq!((mine.nonce, mine.owner), (written.nonce, Owner::current()));
+    assert!(
+        matches!(find(&room, &open), Left::Game(_)),
+        "a new sign-in takes it up again"
+    );
+    grant_of(Some(gone));
+
+    assert!(matches!(find(&room, &[]), Left::Nothing), "the game closed");
+    assert!(
+        matches!(find(&room, &started(-3600)), Left::Nothing),
+        "a game from before the room's start"
+    );
+    let other = Room {
+        code: "F1-XYZ999".into(),
+        ..room.clone()
+    };
+    assert!(matches!(find(&other, &open), Left::Nothing), "another room");
+    let older = Room {
+        live: false,
+        ..room.clone()
+    };
+    assert!(matches!(find(&older, &open), Left::Nothing));
+
+    core(&native::native_dir(&game), b"core 0");
+    assert!(matches!(find(&room, &open), Left::OtherCore));
+    assert!(matches!(
+        find_with(&root, &game, &room, now + 60, &open, None),
+        Left::OtherCore
+    ));
+    core(&native::native_dir(&game), b"core 1");
+
+    crate::write_json(&session.join(play::SESSION_FILE), &record(&dir)).unwrap();
+    assert!(
+        matches!(find(&room, &open), Left::Nothing),
+        "another copy's session"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_game_whose_launcher_still_runs_is_left_to_it() {
+    use super::attach::{Left, find_with};
+    use crate::games::f1_manager_24::native::{self, Owner};
+    use crate::games::f1_manager_24::play::Running;
+    let game = temp("mp-attach-held").join("game");
+    let now = crate::catalog::now_secs();
+    let mut other = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+    let started = crate::platform::process::started_at(other.id()).unwrap();
+    let mut grant = native::grant(&["career.live"], Some("F1-ABC123"), now, 3600).unwrap();
+    grant.game = Some(game.display().to_string());
+    grant.owner = Some(Owner {
+        pid: other.id(),
+        started: started.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64,
+    });
+    std::fs::create_dir_all(native::native_dir(&game)).unwrap();
+    crate::write_json(&native::grant_path(&game), &grant).unwrap();
+    let room = Room {
+        code: "F1-ABC123".into(),
+        career: Some("1".into()),
+        live: true,
+        ..Room::default()
+    };
+    let open = [Running {
+        pid: 42,
+        inner: true,
+        started: Some(std::time::SystemTime::now()),
+    }];
+    let found = find_with(&game, &game, &room, now, &open, None);
+    other.kill().ok();
+    other.wait().ok();
+    assert!(matches!(found, Left::Held), "{found:?}");
+    let found = find_with(&game, &game, &room, now, &open, None);
+    assert!(matches!(found, Left::OtherCore), "{found:?}");
+}

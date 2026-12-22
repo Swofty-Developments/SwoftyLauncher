@@ -15,6 +15,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{
     self as mp, AddonAt, Client, GAME, Here, Link, Listed, LivePage, Look, MissingAddon, Plays, Refusal, Room,
 };
 use swofty_core::games::f1_manager_24::saves;
+use swofty_core::online::server::usage;
 use swofty_i18n::{tr, trf};
 
 use crate::app::app_log::note;
@@ -26,6 +27,8 @@ use crate::shell::{Page, Shell};
 const ROOMS_EVERY: Duration = Duration::from_secs(20);
 /// How long a watcher that couldn't be set up waits before it is tried again.
 const ARM_RETRY: Duration = Duration::from_secs(30);
+/// How long a game an earlier launcher left open waits before it is tried again.
+const ATTACH_RETRY: Duration = Duration::from_secs(5);
 /// The most players a room seats: the ten Formula 1 teams.
 pub(crate) const SEATS: u32 = 10;
 
@@ -104,6 +107,12 @@ pub(crate) struct ManagerRooms {
     watching: Option<String>,
     arming: bool,
     arm_failed: Option<Instant>,
+    /// Whether the room's game may still be open from an earlier launcher: looked for once the watcher runs, until
+    /// there is an answer.
+    attach_due: bool,
+    attaching: bool,
+    attach_tried: Option<Instant>,
+    attach_failed: Option<String>,
     /// The game the launcher started for the room runs, with the module's session around it.
     pub(super) playing: bool,
     pub(crate) view: View,
@@ -142,6 +151,10 @@ impl ManagerRooms {
             watching: None,
             arming: false,
             arm_failed: None,
+            attach_due: false,
+            attaching: false,
+            attach_tried: None,
+            attach_failed: None,
             playing: false,
             view: View::default(),
             rooms: Vec::new(),
@@ -310,6 +323,36 @@ pub(crate) fn ago(at: i64, now: i64) -> String {
     }
 }
 
+/// What became of the room's game an earlier launcher may have left open.
+enum Attached {
+    /// There is none.
+    Not,
+    /// Not yet, with why when it failed.
+    Later(Option<String>),
+    OtherCore,
+    Game(Box<swofty_core::games::Started>, Option<usage::Session>),
+}
+
+/// Finds the game of `room` an earlier launcher left open in `copy` and has the module go on with it, off the UI thread.
+fn attach(root: &Path, copy: &Path, room: &Room, client: &Client) -> Attached {
+    let open = match mp::attach::find(root, copy, room, swofty_core::catalog::now_secs()) {
+        mp::attach::Left::Nothing => return Attached::Not,
+        mp::attach::Left::Held => return Attached::Later(None),
+        mp::attach::Left::OtherCore => return Attached::OtherCore,
+        mp::attach::Left::Game(open) => open,
+    };
+    match client.session_attach(copy, &open.grant) {
+        Ok(lines) => {
+            for line in lines {
+                note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
+            }
+            let usage = usage::Session::start(root, GameId::F1Manager24, copy, None);
+            Attached::Game(Box::new(open.started), usage)
+        }
+        Err(e) => Attached::Later(Some(e)),
+    }
+}
+
 impl Shell {
     pub(crate) fn manager_token(&self) -> Option<String> {
         let s = self.account.session.as_ref()?;
@@ -417,6 +460,9 @@ impl Shell {
         if let Some(token) = want.filter(|t| m.watching.as_ref() != Some(t) && !m.arming && retry) {
             self.manager_arm(token, cx);
         }
+        if let Some(room) = &room {
+            self.manager_attach(room, cx);
+        }
         let view = View {
             room,
             link: live.link,
@@ -491,11 +537,89 @@ impl Shell {
                     Ok(()) => {
                         m.watching = Some(token);
                         m.arm_failed = None;
+                        m.attach_due = true;
+                        m.attach_tried = None;
+                        m.attach_failed = None;
                     }
                     Err(e) => {
                         note(&format!("multiplayer: F1 Manager 2024: {e}"));
                         m.arm_failed = Some(Instant::now());
                         m.error = Some(e);
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Whether the launcher is taking up a game an earlier one left open, which a Play would end; says so.
+    pub(crate) fn manager_taking_up(&self, cx: &mut Context<Self>) -> bool {
+        if self.manager.attaching {
+            post(
+                Notification::info(tr(
+                    "F1 Manager 2024 is being checked. Press Play again in a moment.",
+                )),
+                cx,
+            );
+        }
+        self.manager.attaching
+    }
+
+    /// Goes on with the room's game when an earlier launcher left it open: the module's session starts around it and the
+    /// launcher follows it as if it had started it.
+    fn manager_attach(&mut self, room: &Room, cx: &mut Context<Self>) {
+        let starting = self.games.side_of(GameId::F1Manager24).is_none_or(|s| s.starting);
+        let m = &mut self.manager;
+        let wait = m.attach_tried.is_some_and(|t| t.elapsed() < ATTACH_RETRY);
+        if !m.attach_due || m.watching.is_none() || m.arming || m.attaching || starting || wait {
+            return;
+        }
+        let (Some(copy), Some(client)) = (self.manager_copy(), mp::loaded()) else {
+            return;
+        };
+        self.manager.attaching = true;
+        self.manager.attach_tried = Some(Instant::now());
+        let (root, room) = (self.store.root.clone(), room.clone());
+        cx.spawn(async move |this, cx| {
+            let attached = cx
+                .background_executor()
+                .spawn(async move { attach(&root, &copy, &room, &client) })
+                .await;
+            this.update(cx, |this, cx| {
+                let m = &mut this.manager;
+                m.attaching = false;
+                match attached {
+                    Attached::Not => m.attach_due = false,
+                    Attached::Later(why) => {
+                        if why.is_some() && why != m.attach_failed {
+                            note(&format!(
+                                "multiplayer: F1 Manager 2024: the room's open game: {}",
+                                why.as_deref().unwrap_or_default()
+                            ));
+                        }
+                        m.attach_failed = why;
+                    }
+                    Attached::OtherCore => {
+                        m.attach_due = false;
+                        note("multiplayer: F1 Manager 2024: the room's open game has another version of the core");
+                        post(
+                            Notification::warning(tr(
+                                "F1 Manager 2024 is still open with another version of the launcher's files, so it can't go on in your room. Close the game, then press Play.",
+                            )),
+                            cx,
+                        );
+                    }
+                    Attached::Game(started, usage) => {
+                        m.attach_due = false;
+                        m.playing = true;
+                        if this.take_up_game(GameId::F1Manager24, *started, usage) {
+                            post(
+                                Notification::info(tr("Your game was still open, so the room goes on with it.")),
+                                cx,
+                            );
+                        }
                     }
                 }
                 cx.notify();
@@ -957,6 +1081,9 @@ pub(crate) fn before_start(
     intent: Option<&mp::launch::LaunchIntent>,
     token: Option<&str>,
 ) -> Result<(), String> {
+    if saves::game_running() {
+        return Err(tr("F1 Manager 2024 is already open. Close it, then press Play.").to_owned());
+    }
     let client = mp::loaded();
     if let Some(c) = client
         .as_ref()

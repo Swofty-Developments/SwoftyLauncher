@@ -1041,29 +1041,47 @@ impl Shell {
                     let Some((started, report)) = found else {
                         return;
                     };
-                    if side.run.is_some() || side.starting {
-                        return;
+                    if this.take_up_game(game, started, report) {
+                        crate::app::app_log::note(&format!("play: {name} started after Play gave up"));
+                        cx.notify();
                     }
-                    crate::app::app_log::note(&format!(
-                        "play: {name} started after Play gave up, pid {}, session {}; following it",
-                        started.pid(),
-                        started.session.display()
-                    ));
-                    side.gave_up = None;
-                    side.notice = None;
-                    side.run = Some(Run {
-                        started,
-                        at: crate::services::game::now_secs() as u64,
-                        stopping: false,
-                        usage: report,
-                    });
-                    this.update_discord_presence();
-                    cx.notify();
                 })
                 .ok();
             })
             .detach();
         }
+    }
+
+    /// Follows the side game `started`, which runs without a Play of this launcher, as if it had started it. False when
+    /// it follows one already or is starting one.
+    pub(crate) fn take_up_game(
+        &mut self,
+        game: GameId,
+        started: Started,
+        usage: Option<usage::Session>,
+    ) -> bool {
+        let Some(side) = self.games.sides.iter_mut().find(|s| s.game() == game) else {
+            return false;
+        };
+        if side.run.is_some() || side.starting {
+            return false;
+        }
+        crate::app::app_log::note(&format!(
+            "play: {} runs already, pid {}, session {}; following it",
+            side.def.info.name,
+            started.pid(),
+            started.session.display()
+        ));
+        side.gave_up = None;
+        side.notice = None;
+        side.run = Some(Run {
+            started,
+            at: crate::services::game::now_secs() as u64,
+            stopping: false,
+            usage,
+        });
+        self.update_discord_presence();
+        true
     }
 
     /// Play for the side game: writes the session and starts the game with its core, off the UI thread.
@@ -1089,7 +1107,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let manager = self.games.side().is_some_and(|s| s.game() == GameId::F1Manager24);
-        if manager && !self.manager_addons_ready(window, cx) {
+        if manager && (self.manager_taking_up(cx) || !self.manager_addons_ready(window, cx)) {
             return;
         }
         if manager && self.career_pending() {

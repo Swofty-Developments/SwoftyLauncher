@@ -1197,6 +1197,24 @@ pub fn write_grant(
     Ok(g)
 }
 
+/// Makes this launcher the owner of the copy's session grant `grant`, which an earlier launcher left with its game
+/// open. The game goes on with what it read when it started.
+pub fn take_grant(game_dir: &Path, grant: &Grant) -> Result<()> {
+    let mine = Grant {
+        owner: Owner::current(),
+        ..grant.clone()
+    };
+    write_grant_file(game_dir, &mine).map(drop)
+}
+
+/// Whether the core in the copy in `game_dir` is the one in the native files `dist`, byte for byte. While the game
+/// runs nothing replaces the copy's, so this is the core the game runs with.
+pub fn core_is_of(game_dir: &Path, dist: &Path) -> bool {
+    let sha = |path: PathBuf| crate::game_folder::baseline::sha256_file(&path).ok();
+    let placed = sha(native_dir(game_dir).join(CORE));
+    placed.is_some() && placed == sha(under(dist, NATIVE_DIR).join(CORE))
+}
+
 /// Takes the copy's session grant out; true when there was one.
 pub fn revoke_grant(game_dir: &Path) -> Result<bool> {
     let path = grant_path(game_dir);

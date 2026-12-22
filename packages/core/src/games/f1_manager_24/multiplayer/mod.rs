@@ -4,6 +4,7 @@
 //! container, the in-game Multiplayer addon and the game, and answers the module's own requests for them
 //! ([`host`]). Every function here does nothing, or returns the reason, while the module isn't loaded.
 
+pub mod attach;
 mod grant;
 mod host;
 pub mod launch;
@@ -1021,6 +1022,23 @@ impl Client {
             Err(e) if self.room().is_some() => Err(e),
             Err(e) => Ok(vec![e]),
         }
+    }
+
+    /// Goes on with the room's game that is open already in the copy `game_dir`, started by an earlier launcher with
+    /// `grant`, which this launcher owns from here to [`Client::session_exited`]. Nothing is synced, no save is put in
+    /// place and no career is loaded: the game holds it. Gives a line for what it did.
+    pub fn session_attach(
+        &self,
+        game_dir: &Path,
+        grant: &super::native::Grant,
+    ) -> Result<Vec<String>, String> {
+        let lines = self
+            .read::<Lines>("session.attach", json!({ "room": grant.room, "grant": grant }))?
+            .lines;
+        self.window
+            .open(grant::Opened::of(self.room().as_ref(), game_dir));
+        super::native::take_grant(game_dir, grant).map_err(|e| e.to_string())?;
+        Ok(lines)
     }
 
     /// After the game the launcher started for the room closed, or a start that didn't start it: the bridge stops,
