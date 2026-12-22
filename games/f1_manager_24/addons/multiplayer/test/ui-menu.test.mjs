@@ -16,11 +16,14 @@ const settle = () => new Promise((r) => setTimeout(r, 5));
 const h = (nodeName, attributes, ...children) => ({ nodeName, attributes: attributes || {}, children: children.flat(), key: attributes?.key });
 const text = (v) => (v && typeof v === "object" ? [v.attributes.text, v.attributes.over, v.attributes.sub, ...v.children.map(text)].filter(Boolean).join(" ") : v || "");
 
+const kitSource = fs.readFileSync(path.join(folder, "kit.js"), "utf8");
+const names = vm.runInNewContext("(" + /function names\([\s\S]*?\n    \}/.exec(kitSource)[0] + ")");
+
 function load(document) {
     let factory = null;
     vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout, document });
     const named = (n) => Object.defineProperty(() => {}, "name", { value: n });
-    const kit = { h, uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
+    const kit = { h, names, uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
     for (const n of ["Title", "State", "Text", "TeamMark", "Row", "PlayerName"]) kit[n] = named(n);
     return { lane: factory(kit, { enter() {}, stop() {} }, nativeModule(document)), kit };
 }
