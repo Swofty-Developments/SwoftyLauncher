@@ -2432,8 +2432,9 @@ static void puppet_apply()
     SimImage host(hp, 20), guest(r.p, 20);
     guest.commit(1, 500000, 0x01);
     guest.commit(2, 500000, 0x02);
-    host.commit(39, 0, 0x39);
-    host.commit(40, 0, 0x40);
+    // A frame repeats the second before its own, so these are at the start too.
+    host.commit(39, 0, 0x39, 100);
+    host.commit(40, 0, 0x40, 150);
     uint8_t *actor = host.actors[3].data() + cardata::CAR_DATA;
     float best = 80.25f;
     std::memcpy(actor + cardata::BEST_LAP, &best, 4);
