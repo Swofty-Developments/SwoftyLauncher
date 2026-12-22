@@ -225,3 +225,76 @@ fn a_person_the_career_holds_twice_over_is_neither_merged_nor_written_over() {
         1
     );
 }
+
+#[test]
+fn the_ids_a_career_start_moved_are_kept_for_whatever_names_people_by_id() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(&format!(
+        "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY, Value TEXT);
+         ATTACH ':memory:' AS h;
+         CREATE TABLE h.Races_DriverStandings (DriverID INTEGER, Points INTEGER);
+         INSERT INTO h.Races_DriverStandings VALUES (2014, 50), (19, 40);"
+    ))
+    .unwrap();
+    assert!(moved(&c).unwrap().is_empty());
+    remember(&c, &[(2014, 30000), (2016, 30001)]).unwrap();
+    assert_eq!(moved(&c).unwrap(), [(2014, 30000), (2016, 30001)]);
+    in_career(&c, "h", "Races_DriverStandings", Some("DriverID")).unwrap();
+    assert_eq!(
+        one(
+            &c,
+            "SELECT DriverID FROM temp.Races_DriverStandings WHERE Points = 50"
+        )
+        .unwrap(),
+        30000
+    );
+    assert_eq!(
+        one(
+            &c,
+            "SELECT DriverID FROM temp.Races_DriverStandings WHERE Points = 40"
+        )
+        .unwrap(),
+        19
+    );
+    assert_eq!(
+        one(
+            &c,
+            "SELECT DriverID FROM h.Races_DriverStandings WHERE Points = 50"
+        )
+        .unwrap(),
+        2014
+    );
+}
+
+#[test]
+fn a_multiplayer_rooms_career_keeps_its_stats() {
+    let c = start(10160, &[10163]);
+    apply(&c);
+    c.execute_batch(&format!(
+        "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY, Value TEXT);
+         CREATE TABLE Swofty_Lineage (CareerID TEXT);
+         CREATE TABLE Staff_StaffTypePerformanceStatsTemplate (StaffType INTEGER, PerformanceStatType INTEGER);"
+    ))
+    .unwrap();
+    for role in [DRIVER, CHIEF, AERO, DIRECTOR] {
+        for stat in stats_of(role) {
+            c.execute(
+                "INSERT INTO Staff_StaffTypePerformanceStatsTemplate VALUES (?1, ?2)",
+                [role, stat],
+            )
+            .unwrap();
+        }
+    }
+    let rows = one(&c, "SELECT count(*) FROM Staff_PerformanceStats").unwrap();
+    let (mut facts, mut left) = (Vec::new(), Vec::new());
+    assert_eq!(repair_roles(&c, &mut facts, &mut left).unwrap(), 0);
+    assert_eq!(
+        facts,
+        ["stats of another role left alone in a multiplayer room's career: 10163 (8 stats)"]
+    );
+    assert!(left.is_empty());
+    assert_eq!(
+        one(&c, "SELECT count(*) FROM Staff_PerformanceStats").unwrap(),
+        rows
+    );
+}
