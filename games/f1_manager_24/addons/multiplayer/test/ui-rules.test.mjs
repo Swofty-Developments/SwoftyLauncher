@@ -13,7 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = process.env.UI_RULES_ROOT || path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer");
 const mp = path.join(root, "mp");
 
-const SHARED = ["kit", "motion", "store", "native", "index"];
+const SHARED = ["kit", "motion", "store", "native", "index", "frame"];
 const LANES = ["chat", "days", "deals", "finish", "hub", "inbox", "link", "live", "menu", "orders", "race", "season", "sound", "teams", "waiting"];
 const PREFIX = "games/f1_manager_24/addons/multiplayer/";
 const ADDON = PREFIX + "ui/swofty/addons/swofty.f1m-multiplayer/";
@@ -172,7 +172,8 @@ export function lintCss(source) {
     const add = (line, rule, text) => out.push({ line, rule, text });
     each(css, /var\(\s*--[\w-]+\s*,/, (m, line) => add(line, "var", "var() with a fallback: Gameface drops the whole declaration"));
     each(css, /@import|url\(\s*["']?https?:/, (m, line) => add(line, "load", m[0]));
-    cssBlocks(css).forEach((b) => {
+    const blocks = cssBlocks(css);
+    blocks.forEach((b) => {
         const frames = /^@keyframes/.test(b.inside || "");
         const onlyNames = b.body.split(";").every((d) => !d.trim() || /^\s*--(?:f1m-)?m[op]-/.test(d));
         if (!b.at && !frames && !onlyNames && !/^@font-face/.test(b.head))
@@ -200,7 +201,9 @@ export function lintCss(source) {
                 add(line, "endless", property + ": " + value);
             if (/^(?:animation|transition)(?:-duration)?$/.test(property)) {
                 const times = (value.match(/(?:^|[\s,])[\d.]+m?s\b/g) || []).map((s) => seconds(s.replace(/[\s,]/g, "")));
-                if (times.some((s) => s > 1.5))
+                const name = (/^animation$/.test(property) && value.split(/\s+/)[0]) || (/animation-name\s*:\s*([\w-]+)/.exec(b.body) || [])[1];
+                const holds = blocks.filter((k) => name && k.inside === "@keyframes " + name).every((k) => /^\s*opacity\s*:[^;]*;?\s*$/.test(k.body));
+                if (times.some((s) => s > (name && holds ? 3 : 1.5)))
                     add(line, "long", property + ": " + value);
             }
             if (frames && KEPT_STILL.test(property))
@@ -288,7 +291,8 @@ test("the checks see what they should and leave good code alone", () => {
     sheet(".mp-a { display: grid; }", "flex");
     sheet(".mp-a { border-top-left-radius: 1vh; }", "corners");
     sheet(".mp-a { animation: x 1s linear infinite; }", "endless");
-    sheet(".mp-a { animation: x 2s; }", "long");
+    sheet(".mp-a { animation: x 4s; }", "long");
+    sheet(".mp-a { animation: x 2s; } @keyframes x { 0% { transform: none; } }", "long");
     sheet(".mp-a { font-size: 14px; }", "type");
     sheet(".mp-a { transition: width 200ms; }", "motion");
     sheet("@keyframes mp-x { from { height: 0; } }", "motion");
