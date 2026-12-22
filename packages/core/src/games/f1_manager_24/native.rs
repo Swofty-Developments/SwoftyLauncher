@@ -474,7 +474,8 @@ fn carriers_line(
         .collect();
     if let Some(flags) = inherited.map(suspect_flags).filter(|f| !f.is_empty()) {
         found.push(format!(
-            "the launcher itself (started with __COMPAT_LAYER={})",
+            "the launcher itself (started with __COMPAT_LAYER={}, which it keeps from the game it starts, so this is \
+             the least likely)",
             flags.join(" ")
         ));
     }
@@ -568,7 +569,7 @@ fn not_loaded_with(
             .filter(|_| shimmed)
             .collect();
         let why = if setting.is_empty() {
-            "modules.log in Send Logs lists what Windows has set.".to_owned()
+            "modules.log in Send Logs lists what the game loaded.".to_owned()
         } else {
             setting.join(" ")
         };
@@ -578,8 +579,16 @@ fn not_loaded_with(
         ));
     }
     let guarded = modules.contains("process not opened (access denied)");
-    if stood_in && core {
-        let why = if loader_ran {
+    if ran < NOT_LOADED_AFTER && never_started && core && !guarded {
+        return Some(format!(
+            "SWOFTY native layer did not load: the game closed after {ran} s, before its loader started. {lost} If it \
+             closes like that every time, verify the game's files in Steam or Epic.{control}"
+        ));
+    }
+    if stood_in {
+        let why = if !core {
+            "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
+        } else if loader_ran {
             "the loader started from the KeplerAPI.dll stand-in but the core (swofty_std.dll) did not load: an \
              antivirus block"
         } else if guarded {
@@ -1316,6 +1325,12 @@ mod not_loaded_tests {
         let text = not_loaded(&dir, &session, 300).unwrap();
         assert!(
             text.contains("KeplerAPI.dll stand-in") && !text.contains("version.dll"),
+            "{text}"
+        );
+        std::fs::remove_file(native_dir(&dir).join(CORE)).unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(
+            text.contains("is missing from the game folder") && !text.contains("version.dll"),
             "{text}"
         );
         std::fs::remove_dir_all(&dir).ok();

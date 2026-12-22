@@ -67,6 +67,7 @@ enum Dll {
     StandIn(String),
     Known(String),
     Other(String),
+    CutShort,
 }
 
 fn look(path: &Path, known: &[&str]) -> Result<Dll> {
@@ -76,13 +77,52 @@ fn look(path: &Path, known: &[&str]) -> Result<Dll> {
         Err(e) => return Err(io_err(path)(e)),
     };
     let sha = sha256_bytes(&bytes);
-    Ok(if bytes.windows(LOADER_MARK.len()).any(|w| w == LOADER_MARK) {
-        Dll::StandIn(sha)
-    } else if known.contains(&sha.as_str()) {
+    Ok(if known.contains(&sha.as_str()) {
         Dll::Known(sha)
+    } else if cut_short(&bytes) {
+        Dll::CutShort
+    } else if bytes.windows(LOADER_MARK.len()).any(|w| w == LOADER_MARK) {
+        Dll::StandIn(sha)
     } else {
         Dll::Other(sha)
     })
+}
+
+/// Where the last section of the PE file in `bytes` ends; None when its headers aren't all there.
+fn image_end(bytes: &[u8]) -> Option<usize> {
+    let u16_at = |at: usize| {
+        let b = bytes.get(at..at.checked_add(2)?)?;
+        Some(usize::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    let u32_at = |at: usize| {
+        let b = bytes.get(at..at.checked_add(4)?)?;
+        usize::try_from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok()
+    };
+    let pe = u32_at(0x3c)?;
+    if bytes.get(pe..pe.checked_add(4)?)? != b"PE\0\0" {
+        return None;
+    }
+    let table = pe.checked_add(24)?.checked_add(u16_at(pe + 20)?)?;
+    (0..u16_at(pe + 6)?).try_fold(table, |end, i| {
+        let section = table.checked_add(i * 40)?;
+        let size = u32_at(section.checked_add(16)?)?;
+        let from = u32_at(section.checked_add(20)?)?;
+        Some(end.max(from.checked_add(size)?))
+    })
+}
+
+/// Whether `bytes` are a DLL that was only partly written: nothing but zeros, or a PE file that ends before its
+/// sections do.
+fn cut_short(bytes: &[u8]) -> bool {
+    bytes.iter().all(|&b| b == 0)
+        || (bytes.starts_with(b"MZ")
+            && bytes.len() >= 0x40
+            && image_end(bytes).is_none_or(|end| end > bytes.len()))
+}
+
+/// Whether the file at `path` is a whole DLL, so Windows can load it.
+fn loads(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|b| b.starts_with(b"MZ") && image_end(&b).is_some_and(|end| end <= b.len()))
 }
 
 fn names(game_dir: &Path) -> (PathBuf, PathBuf) {
@@ -203,7 +243,10 @@ fn restore_locked(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String>
     };
     let changes = matches!(
         (&at_game, &at_real),
-        (Dll::StandIn(_) | Dll::Missing | Dll::Known(_), Dll::Known(_))
+        (
+            Dll::StandIn(_) | Dll::Missing | Dll::Known(_) | Dll::CutShort,
+            Dll::Known(_)
+        )
     );
     if running {
         return match at_game {
@@ -219,7 +262,7 @@ fn restore_locked(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String>
         return match at_game {
             Dll::StandIn(_) => vec![format!(
                 "warning: native: {} is the launcher's stand-in and the game's own {REAL_DLL} beside it is missing or \
-                 changed; verify the game's files in Steam or Epic",
+                 not one the launcher knows; verify the game's files in Steam or Epic",
                 game.display()
             )],
             _ => Vec::new(),
@@ -280,7 +323,7 @@ fn try_place(
                     copy_checked(&game, &real, &sha)?;
                     at_real == Dll::Missing
                 }
-                Dll::StandIn(_) | Dll::Other(_) => {
+                Dll::StandIn(_) | Dll::Other(_) | Dll::CutShort => {
                     lines.push(format!(
                             "warning: native: {} isn't a file the launcher knows, so it is left and the stand-in is \
                              not placed",
@@ -495,26 +538,38 @@ fn repair_with(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String> {
     };
     clear_parts(game_dir);
     match look(&names(game_dir).0, known) {
-        Ok(Dll::Missing) => restore_locked(game_dir, running, known),
+        Ok(Dll::Missing | Dll::CutShort) => restore_locked(game_dir, running, known),
         _ => Vec::new(),
     }
 }
 
-/// Why Play must not start the copy in `game_dir`: the stand-in has the game's name and the game's own DLL, which it
-/// forwards to, is missing or changed. None otherwise.
+/// Why Play must not start the copy in `game_dir`: the game can't load what has the name of its DLL, which is a
+/// stand-in with no whole DLL of the game's to forward to, or a partly written file the launcher can't replace. None
+/// otherwise.
 pub fn broken(store: &Store, game_dir: &Path) -> Option<String> {
     let record = read(store);
     broken_with(game_dir, &record.known(KNOWN))
 }
 
 fn broken_with(game_dir: &Path, known: &[&str]) -> Option<String> {
-    (stands_in_with(game_dir, known) && !in_place_with(game_dir, known)).then(|| {
-        format!(
-            "F1 Manager 2024's {GAME_DLL} is the launcher's stand-in, and the game's own copy of it beside it \
-             ({REAL_DLL}) is missing or changed, so the game can't start. Verify the game's files in Steam or Epic, \
-             then press Play."
-        )
-    })
+    if !touched(game_dir, known) {
+        return None;
+    }
+    let _held = lock(game_dir).ok();
+    let (game, real) = names(game_dir);
+    let why = match (look(&game, known).ok()?, look(&real, known).ok()?) {
+        (Dll::StandIn(_) | Dll::CutShort, Dll::Known(_)) => return None,
+        (Dll::StandIn(_), Dll::Other(_)) if loads(&real) => return None,
+        (Dll::StandIn(_), _) => format!(
+            "{GAME_DLL} is the launcher's stand-in, and the game's own copy of it beside it ({REAL_DLL}) is missing \
+             or damaged"
+        ),
+        (Dll::CutShort, _) => format!("{GAME_DLL} is only partly written"),
+        _ => return None,
+    };
+    Some(format!(
+        "F1 Manager 2024's {why}, so the game can't start. Verify the game's files in Steam or Epic, then press Play."
+    ))
 }
 
 /// Whether a loader of ours wrote `loader.log` in the game's `Saved` folder `saved` within the last `ran` seconds and
@@ -546,11 +601,22 @@ fn after_session_with(
     running: bool,
     known: &[&str],
 ) -> Option<String> {
+    if ran >= GAVE_UP_WITHIN {
+        return None;
+    }
+    give_up(session, saved, ran, running, known)
+}
+
+/// [`after_session`] for a start whose game was never seen in the `waited` seconds Play waited for it.
+pub fn never_started(session: &Path, saved: &Path, waited: i64) -> Option<String> {
+    give_up(session, saved, waited, !super::play::running().is_empty(), KNOWN)
+}
+
+fn give_up(session: &Path, saved: &Path, ran: i64, running: bool, known: &[&str]) -> Option<String> {
     let path = session.ancestors().nth(2)?.join(RECORD_FILE);
     let mut record: Record = crate::read_json(&path).ok()?;
     record.placed.as_ref()?;
     if running
-        || ran >= GAVE_UP_WITHIN
         || !in_place_with(&record.game_dir, &record.known(known))
         || loader_log(saved, ran).contains("native loader (")
     {
@@ -563,9 +629,8 @@ fn after_session_with(
     record.refused = record.placed.take();
     let saved_record = crate::write_json(&path, &record);
     let mut told = format!(
-        "The game closed without the mod loader starting from the {GAME_DLL} stand-in, so the launcher put the game's \
-         own {GAME_DLL} back and won't use this stand-in again. If the game still doesn't start, verify its files in \
-         Steam or Epic."
+        "The mod loader never started from the {GAME_DLL} stand-in, so the launcher put the game's own {GAME_DLL} \
+         back and won't use this stand-in again. If the game still doesn't start, verify its files in Steam or Epic."
     );
     if let Err(e) = saved_record {
         told = format!("{told} It could not be noted: {e}");
@@ -924,15 +989,71 @@ mod tests {
     fn a_stand_in_without_the_games_copy_stops_play() {
         let c = Install::new("broken");
         std::fs::write(c.game(), OURS).unwrap();
-        for real in [None, Some(b"changed".as_slice())] {
+        for real in [None, Some(b"changed".as_slice()), Some(&dll()[..600])] {
             if let Some(bytes) = real {
                 std::fs::write(c.real(), bytes).unwrap();
             }
             let why = broken_with(&c.dir, &c.known()).unwrap();
             assert!(why.contains("Verify the game's files"), "{why}");
         }
+        std::fs::write(c.real(), dll()).unwrap();
+        assert!(broken_with(&c.dir, &c.known()).is_none());
         std::fs::write(c.game(), OLD).unwrap();
         assert!(broken_with(&c.dir, &c.known()).is_none());
+    }
+
+    fn dll() -> Vec<u8> {
+        let mut bytes = vec![0_u8; 1024];
+        bytes[..2].copy_from_slice(b"MZ");
+        bytes[0x3c..0x40].copy_from_slice(&0x40_u32.to_le_bytes());
+        bytes[0x40..0x44].copy_from_slice(b"PE\0\0");
+        bytes[0x46..0x48].copy_from_slice(&1_u16.to_le_bytes());
+        bytes[0x58 + 16..0x58 + 20].copy_from_slice(&512_u32.to_le_bytes());
+        bytes[0x58 + 20..0x58 + 24].copy_from_slice(&512_u32.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn a_partly_written_dll_is_told_from_a_whole_one() {
+        let whole = dll();
+        assert!(!cut_short(&whole));
+        for short in [&[][..], &[0; 600], &whole[..600], &whole[..0x40]] {
+            assert!(cut_short(short), "{}", short.len());
+        }
+        assert!(!cut_short(OLD));
+        assert!(!cut_short(OURS));
+    }
+
+    #[test]
+    fn a_half_copied_stand_in_gives_way_to_the_games_verified_copy() {
+        let c = Install::new("half-copied");
+        let half = dll()[..600].to_vec();
+        std::fs::write(c.real(), OLD).unwrap();
+        std::fs::write(c.game(), &half).unwrap();
+        assert!(broken_with(&c.dir, &c.known()).is_none());
+        repair_with(&c.dir, false, &c.known());
+        c.holds(OLD, None);
+        std::fs::write(c.real(), b"someone's own").unwrap();
+        std::fs::write(c.game(), &half).unwrap();
+        repair_with(&c.dir, false, &c.known());
+        c.holds(&half, Some(b"someone's own"));
+        assert!(
+            broken_with(&c.dir, &c.known())
+                .unwrap()
+                .contains("partly written")
+        );
+    }
+
+    #[test]
+    fn a_start_that_was_never_seen_takes_the_stand_in_out() {
+        let c = Install::new("never-seen");
+        let store = Store::new(&c.dir.join("data"));
+        c.session(&store, KEPT_OUT);
+        c.select(&store, &mut c.wanted());
+        let session = store.sessions_dir().join("20260101-000000");
+        let told = give_up(&session, &c.dir.join("saved"), 300, false, &c.known()).unwrap();
+        assert!(told.contains("won't use this stand-in again"), "{told}");
+        c.holds(OLD, None);
     }
 
     #[test]

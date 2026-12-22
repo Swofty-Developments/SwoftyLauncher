@@ -859,11 +859,17 @@ pub fn start_with(
         let waited = asked.elapsed();
         if waited >= wait.timeout {
             if waited >= longest || !host.launching() {
-                return Err(Error::Other(format!(
+                let mut why = format!(
                     "F1 Manager 2024 didn't start within {} s; if it starts later the launcher follows it, otherwise \
                      check the game's store for an update or a message waiting, then press Play again",
                     waited.as_secs()
-                )));
+                );
+                let gave_up = stand_in_never_started(route, host, game_dir, &dir, waited.as_secs() as i64);
+                if let Some(told) = gave_up {
+                    note(ClientNote::Log(format!("warning: native: {told}")));
+                    why = format!("{why}. {told}");
+                }
+                return Err(Error::Other(why));
             }
             if !told {
                 told = true;
@@ -897,6 +903,26 @@ pub fn start_with(
         record: None,
         serving: bridge.map(Serving::new),
     })
+}
+
+/// Takes the stand-in out after a start whose game never showed up, when the launcher asked for the game itself or
+/// through a Steam that is no longer starting it or changing its files.
+fn stand_in_never_started(
+    route: &Route,
+    host: &mut dyn Host,
+    game_dir: &Path,
+    session: &Path,
+    waited: i64,
+) -> Option<String> {
+    let asked_to_run = match route {
+        Route::Direct => true,
+        Route::Steam(install) => !host.launching() && crate::platform::steam::busy(install).is_none(),
+        _ => false,
+    };
+    if !asked_to_run || !host.running().is_empty() {
+        return None;
+    }
+    super::stand_in::never_started(session, &super::saved_dir(game_dir)?, waited)
 }
 
 /// Has Heroic start the game with Wine loading the native loader, `version.dll`, from the game folder, as the Steam
