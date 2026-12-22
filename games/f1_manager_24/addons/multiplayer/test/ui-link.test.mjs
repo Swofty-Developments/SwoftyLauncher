@@ -450,7 +450,7 @@ function stage(first, dialog = true) {
             clock.t = end;
         },
         line: () => mounts["screen.top"].props.line,
-        dialog: () => { const e = mounts.screen; return e && e.props.dialog ? e.C(e.props) : null; },
+        dialog: () => { const e = mounts.screen; if (!e) return null; const box = e.C(e.props); assert.equal(box.type, "div", "one lasting element, so that the core can take the box down"); return e.props.dialog ? box.kids[0] : null; },
     };
 }
 
@@ -649,6 +649,20 @@ test("the line is the kit's banner, and still speaks when the game's banner styl
         assert.match(JSON.stringify(draw()), /f1m-link-own.*Joining/);
     } finally {
         delete kit.Banner;
+        s.undo();
+    }
+});
+
+test("a player's name can't put HTML or a game text key into the dialog's title", async () => {
+    const s = stage(asHost({ paused: { member: "b", name: "[KEY]<b>A&lt;b", capability: "race.read" } }));
+    await new Promise(setImmediate);
+    s.run(25000);
+    assert.equal(s.dialog().props.title, "The room waits for KEYbA&amp;lt;b");
+    kit.model = { richText: (x) => "safe:" + x };
+    try {
+        assert.equal(s.dialog().props.title, "safe:The room waits for KEYbA&lt;b");
+    } finally {
+        delete kit.model;
         s.undo();
     }
 });

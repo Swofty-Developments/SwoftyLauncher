@@ -816,22 +816,24 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function Dialog(props) {
         var d = props.dialog;
         var game = props.game;
+        // Always the same element: a mount that starts as nothing is not taken down with the room, and an open box would stay.
         if (!d || !game)
-            return null;
+            return Kit.h("div", null);
         var buttons = [{ label: "OK", onSelect: props.onOk }];
         if (d.without)
             buttons = [{ label: "Go on without " + (d.name || "them"), onSelect: props.onWithout }, { label: "Wait", onSelect: props.onOk }];
-        return Kit.h(game.Box, {
+        return Kit.h("div", null, Kit.h(game.Box, {
             showDialog: !props.closing,
             status: d.tone === "lost" ? game.Status.DialogNegative : game.Status.DialogNeutral,
             icon: "img/icons/" + (Kit.ICONS[d.tone] || "info") + ".svg",
-            title: d.title,
+            // The game reads a title as HTML, and a player's name can be in it.
+            title: Kit.model && Kit.model.richText ? Kit.model.richText(d.title) : d.title.replace(/&/g, "&amp;").replace(/</g, "&lt;"),
             description: d.body,
             defaultButtons: buttons,
             onDefaultOK: props.onOk,
             layerPriority: game.layer,
             onCloseAnimationFinished: props.onClosed
-        });
+        }));
     }
 
     // The band of module waiting: { up: bool, watch: function (fn) -> undo }. The frame hands it over while that module is
