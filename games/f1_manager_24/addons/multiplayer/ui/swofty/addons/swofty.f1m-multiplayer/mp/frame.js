@@ -3,6 +3,7 @@ define([], function () {
 
     var ROOM = "room";
     var ALWAYS = "always";
+    var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [];
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
@@ -20,13 +21,24 @@ define([], function () {
         return String(text || "").split(/[\s,]+/).filter(Boolean);
     }
 
+    // The first module named in an error's stack, for a component the shared kit drew.
+    function culprit(error, ids) {
+        var found = null;
+        String((error && error.stack) || "").replace(/\/mp\/([\w-]+)\.js/g, function (_, id) {
+            if (!found && ids.indexOf(id) >= 0)
+                found = id;
+            return _;
+        });
+        return found;
+    }
+
     function isClass(type) {
         return typeof type === "function" && !!type.prototype && typeof type.prototype.render === "function";
     }
 
     // What a module takes from std: every handle is kept so leaving the room removes it, and an error in a render,
     // a timer or a listener reaches fail().
-    function scope(std, fail) {
+    function scope(std, fail, sheet) {
         var handles = [];
         var types = typeof WeakMap === "function" ? new WeakMap() : null;
         var closed = false;
@@ -167,7 +179,7 @@ define([], function () {
                 changes[name] = function (ms, fn) { return keep(std[name](ms, safe(name, fn))); };
         });
         if (typeof std.css === "function")
-            changes.css = function (path) { return keep(std.css(path)); };
+            changes.css = function (path, own) { return path === sheet && !own ? { remove: function () {} } : keep(std.css(path)); };
         if (std.game) {
             var game = {};
             ["hide", "cssText"].forEach(function (name) {
@@ -228,6 +240,65 @@ define([], function () {
         });
         var inRoom = false;
         var stopped = false;
+        var shared = deps.shared || SHARED;
+        var sharedState = "out";
+        var sharedUndo = [];
+        var kits = [];
+        var common = scope(std, function (where, e) {
+            var id = culprit(e, list.map(function (m) { return m.id; }));
+            var m = list.filter(function (x) { return x.id === id; })[0];
+            if (m)
+                fail(m, m.turn, where, e);
+            else
+                log("mp: " + where + " failed: " + ((e && (e.stack || e.message)) || e));
+        });
+
+        // Kit draws with the std it was given last, so it gets the shared one back after every mount.
+        function claim() {
+            kits.forEach(function (k) {
+                var before = k.undo;
+                k.undo = k.use(common.std);
+                if (before)
+                    before();
+            });
+        }
+
+        function bringShared() {
+            var left = shared.length;
+            sharedState = "loading";
+            var done = function () {
+                left -= 1;
+                if (left > 0)
+                    return;
+                sharedState = "in";
+                claim();
+                sync();
+            };
+            if (!left) {
+                left = 1;
+                return done();
+            }
+            shared.forEach(function (part) {
+                deps.load("./mp/" + part.id, function (found) {
+                    if (part.css)
+                        sharedUndo.push(std.css("mp/" + part.id + ".css"));
+                    if (found && typeof found.use === "function")
+                        kits.push({ use: found.use, undo: null });
+                    done();
+                }, function (e) {
+                    log("mp/" + part.id + " did not load: " + ((e && e.message) || e));
+                    done();
+                });
+            });
+        }
+
+        function dropShared() {
+            kits.forEach(function (k) { if (k.undo) k.undo(); });
+            sharedUndo.forEach(function (sheet) { sheet.remove(); });
+            kits = [];
+            sharedUndo = [];
+            sharedState = "out";
+        }
 
         function switchedOn(m) {
             return m.on && offList(deps.off && deps.off()).indexOf(m.id) < 0;
@@ -256,15 +327,18 @@ define([], function () {
             m.state = "failed";
             m.turn += 1;
             log("mp/" + m.id + " is off, " + where + " failed: " + ((error && (error.stack || error.message)) || error));
-            defer(function () { unmount(m, "failed"); });
+            defer(function () {
+                unmount(m, "failed");
+                sync();
+            });
         }
 
         function start(m) {
             var turn = m.turn;
-            m.scope = scope(std, function (where, e) { fail(m, turn, where, e); });
+            m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null);
             try {
                 if (m.css)
-                    m.scope.std.css("mp/" + m.id + ".css");
+                    m.scope.std.css("mp/" + m.id + ".css", true);
                 var undo = m.module.mount(m.scope.std, m.scope.store(deps.store), deps.act);
                 if (typeof undo !== "function")
                     throw new Error("mount gave no way to remove it");
@@ -274,6 +348,7 @@ define([], function () {
             } catch (e) {
                 fail(m, turn, "mount", e);
             }
+            claim();
         }
 
         function bring(m) {
@@ -294,6 +369,11 @@ define([], function () {
         function sync(room) {
             if (room !== undefined)
                 inRoom = !!room;
+            var any = list.some(wanted);
+            if (any && sharedState === "out")
+                return bringShared();
+            if (sharedState === "loading")
+                return;
             list.forEach(function (m) {
                 var want = wanted(m);
                 if (want && m.state === "out")
@@ -301,6 +381,8 @@ define([], function () {
                 else if (!want && (m.state === "in" || m.state === "loading"))
                     unmount(m, "out");
             });
+            if (!any && sharedState === "in" && !list.some(function (m) { return m.undo || m.scope; }))
+                dropShared();
         }
 
         return {
@@ -320,5 +402,5 @@ define([], function () {
         };
     }
 
-    return { create: create, scope: scope, offList: offList, MODULES: MODULES };
+    return { create: create, scope: scope, offList: offList, culprit: culprit, MODULES: MODULES, SHARED: SHARED };
 });

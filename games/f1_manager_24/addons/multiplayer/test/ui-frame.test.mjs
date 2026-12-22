@@ -49,7 +49,7 @@ function rig(mods, table) {
     const later = [];
     let off = "";
     const frame = Frame.create({
-        std, store: { s: 1 }, act: { a: 1 },
+        std, store: { s: 1 }, act: { a: 1 }, shared: [],
         modules: table || Object.keys(mods).map((id) => ({ id, covers: ["place-" + id] })),
         load: (id, ok, bad) => { const m = mods[id.slice(5)]; if (m instanceof Error) bad(m); else ok(m); },
         log: (l) => logs.push(l), defer: (fn) => later.push(fn), off: () => off,
@@ -138,7 +138,7 @@ test("a store watcher that throws switches its module off, and none stays behind
     const store = { get: () => ({}), watch: (sel, fn) => { const w = { sel, fn }; watchers.add(w); return () => watchers.delete(w); } };
     const logs = [];
     const frame = Frame.create({
-        std: fakeStd(), store, modules: [{ id: "a", css: false }, { id: "b", css: false }], defer: (f) => f(), log: (l) => logs.push(l),
+        std: fakeStd(), store, shared: [], modules: [{ id: "a", css: false }, { id: "b", css: false }], defer: (f) => f(), log: (l) => logs.push(l),
         load: (id, ok) => ok({ mount(_std, s) {
             s.watch("race", () => { if (id === "./mp/a") throw new Error("x"); });
             s.watch("day", () => {})();
@@ -181,11 +181,34 @@ test("a module that loads after the room is gone is not mounted", () => {
     let ok = null;
     let mounted = 0;
     const std = fakeStd();
-    const frame = Frame.create({ std, modules: [{ id: "slow" }], load: (_id, f) => { ok = f; } });
+    const frame = Frame.create({ std, shared: [], modules: [{ id: "slow" }], load: (_id, f) => { ok = f; } });
     frame.sync(true);
     frame.sync(false);
     ok({ mount() { mounted += 1; return () => {}; } });
     assert.equal(mounted, 0);
+});
+
+test("the shared kit is there first, keeps the shared std, names the module that broke, and goes last", () => {
+    const std = fakeStd();
+    const logs = [];
+    let current = null;
+    let uses = 0;
+    const kit = { use(s) { current = s; uses += 1; s.css("mp/kit.css"); return () => { uses -= 1; }; } };
+    const mount = (s) => { const off = kit.use(s); s.css("mp/a.css"); return off; };
+    const mods = { "./mp/kit": kit, "./mp/motion": {}, "./mp/a": { mount }, "./mp/b": { mount } };
+    const seen = [];
+    const frame = Frame.create({ std, modules: [{ id: "a" }, { id: "b" }], log: (l) => logs.push(l), defer: (f) => f(),
+        load: (id, ok) => { seen.push(id); ok(mods[id]); } });
+    frame.sync(true);
+    assert.deepEqual(seen, ["./mp/kit", "./mp/motion", "./mp/a", "./mp/b"]);
+    assert.equal(kinds(std).filter((k) => k === "css mp/a.css").length, 2, "a's own sheet once, and b's request for it");
+    const drawn = current.h(function Row() { const e = new Error("bad row"); e.stack = "Error\n at coui://x/mp/kit.js:1\n at coui://x/mp/b.js:9"; throw e; });
+    assert.equal(drawn.type(), null);
+    assert.deepEqual({ ...frame.states() }, { a: "in", b: "failed" });
+    assert.equal(logs.length, 1);
+    frame.sync(false);
+    assert.equal(uses, 0);
+    assert.deepEqual(kinds(std).filter((k) => !k.includes("kit")), []);
 });
 
 test("every module of the table has its files, and every file in mp/ is known", () => {
