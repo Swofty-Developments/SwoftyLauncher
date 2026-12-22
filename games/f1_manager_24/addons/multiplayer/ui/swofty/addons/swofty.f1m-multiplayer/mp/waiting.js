@@ -601,7 +601,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             redrawButton();
             showLine(lights ? null : choice(picked, at));
             // Said by the button or here: either way the room link has nothing to add.
-            explains(!!v && (has(EXPLAINS, v.kind) || !!v.explains));
+            explains(!!v && !std.inside && (has(EXPLAINS, v.kind) || !!v.explains));
             if (v && (v.silent || (v.later && !long)))
                 v = null;
             var text = v ? JSON.stringify([v, long, busy, error]) : "";
@@ -713,7 +713,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             });
         }
 
-        if (weekend && std.game && std.game.require) {
+        // `inside`: only the words in the game's own button, nothing added to its panels.
+        if (weekend && !std.inside && std.game && std.game.require) {
             addTo("setup", SETUP_VIEW, "PreSessionView", true, "PreSessionView_infoPanel");
             addTo("overview", OVERVIEW_VIEW, "SessionOverviewContent", false, "SessionOverviewContent_right");
         }

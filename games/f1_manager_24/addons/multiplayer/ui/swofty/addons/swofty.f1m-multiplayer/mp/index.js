@@ -9,7 +9,7 @@ define([], function () {
         { id: "hub", on: false },
         { id: "days", on: false },
         { id: "deals", on: false },
-        { id: "inbox", on: false },
+        { id: "inbox", on: false, css: false },
         // Only its words in the game's own start button: its band and lights are not drawn.
         { id: "waiting", inside: true },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
@@ -241,7 +241,7 @@ define([], function () {
             };
         }
 
-        var changes = {};
+        var changes = { inside: !!inside };
         if (typeof std.h === "function") {
             var h = std.h;
             changes.h = function (type) {
@@ -427,7 +427,8 @@ define([], function () {
         }
 
         function switchedOn(m) {
-            return m.on && offList(deps.off && deps.off()).indexOf(m.id) < 0;
+            var list = offList(deps.off && deps.off());
+            return list.indexOf(m.id) < 0 && (m.on || list.indexOf("+" + m.id) >= 0);
         }
 
         function wanted(m) {

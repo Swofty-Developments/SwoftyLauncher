@@ -1,6 +1,6 @@
 // The host's way on without a player the room waits for: one of the game's buttons between the page title and Continue,
 // and the game's own message box that asks once more. The only place that offers this. Without that box there is no button.
-define(["./kit"], function (Kit) {
+define(["./kit", "./race"], function (Kit, Race) {
     "use strict";
 
     var INPUT = "common/core/Input";
@@ -151,7 +151,7 @@ define(["./kit"], function (Kit) {
 
         function visible() {
             return shown && box && !!player && !(std.menu && std.menu.isOpen)
-                && !(typeof document !== "undefined" && document.querySelector && document.querySelector(".mp-rc-panel"));
+                && !(Race && Race.isOpen && Race.isOpen());
         }
 
         function draw() {

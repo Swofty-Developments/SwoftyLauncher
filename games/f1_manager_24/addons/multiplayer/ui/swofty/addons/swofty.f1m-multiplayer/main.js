@@ -1443,7 +1443,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             Page = build(std);
             LAUNCH = wire(std);
             client.topicIds = {};
-            client.rc = RC.mount(std, { host: false, read: function (name, body) { return client && client.socket && std.native.available ? client.socket.call(name, body || {}) : Promise.resolve(null); }, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
+            client.rc = RC.mount(std, { host: false, quiet: true, read: function (name, body) { return client && client.socket && std.native.available ? client.socket.call(name, body || {}) : Promise.resolve(null); }, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
             if (std.game && typeof std.game.require === "function")
                 std.game.require(TEAM_LOGO_MODULE).then(function (m) {
                     if (client && m && m.TeamLogoSmall)

@@ -262,6 +262,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function mount(std, store, act) {
+        // The race weekend's Continue belongs to waiting.js.
+        if (std.screen && std.screen.view === "RaceWeekend")
+            return function () { };
         var gone = false;
         var native = Native.create(std);
         var wraps = [];
