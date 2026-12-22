@@ -18,6 +18,11 @@
 #   failed [strategy] teammate pairs guard: the hook failed: %s
 #   armed [strategy] teammate pairs guard armed: a team with more than two cars pairs its first two for strategy instead of throwing
 
+[hook replay_page]
+off [replay] page write guard off (SWOFTY_REPLAY_PAGE_GUARD=%s)
+failed [replay] page write guard: the hook failed: %s
+armed [replay] page write guard armed: a replay page written again waits for the next page's queued write instead of hanging the game
+
 [hook leverage_event]
 off [career] leverage event guard off (SWOFTY_LEVERAGE_EVENT_GUARD=%s)
 failed [career] leverage event guard: the hook failed: %s
