@@ -255,7 +255,7 @@ test("a silent launcher, a closed room and a blocked game are the room link's to
 test("a host who left and a paused room name the next step", () => {
     assert.match(words(see(state("a", { host_left: true }))), /Jo left.*goes on when they are back/);
     const p = { paused: { member: "a", name: "Ari", capability: "race.control" } };
-    assert.deepEqual(see(state("h", p)).actions, [{ id: "without", ids: ["a"], label: "Go on without Ari" }]);
+    assert.deepEqual(see(state("h", p)).actions, []);
     assert.match(see(state("a", p)).next, /press Play/);
 });
 

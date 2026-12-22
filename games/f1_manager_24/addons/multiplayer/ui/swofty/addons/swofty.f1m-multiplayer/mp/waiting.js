@@ -235,7 +235,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             mine ? "Close the game and press Play on the room page." : r.isHost ? "Go on without " + who + ", or wait until they are back."
                 : "You don't need to do anything. " + (r.members.some(function (m) { return m.host && m.id === p.member; })
                     ? "It goes on when they are back." : r.hostName + " can go on without " + who + "."),
-            { actions: r.isHost && !mine ? [{ id: "without", ids: [p.member], label: "Go on without " + who }] : [] });
+            { actions: [] });
     }
 
     function cannotLive(r, who) {

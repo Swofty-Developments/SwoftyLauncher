@@ -14,6 +14,7 @@ define([], function () {
         { id: "waiting" },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
         { id: "link", deny: ["project/modules/dialogsModule/components/HorizontalDialogBox"] },
+        { id: "without" },
         { id: "chat", on: false },
         { id: "live", on: false },
         { id: "finish", on: false },
@@ -274,6 +275,20 @@ define([], function () {
             if (typeof std[name] === "function")
                 changes[name] = function (ms, fn) { return keep(std[name](ms, safe(name, fn))); };
         });
+        // Escape for a page whose usual way out is missing, because this game version has no input module we know.
+        changes.wayOut = function (isStuck, close) {
+            var press = safe("Escape", function (e) {
+                if (!e || e.keyCode !== 27 || !isStuck())
+                    return;
+                if (e.stopImmediatePropagation)
+                    e.stopImmediatePropagation();
+                close();
+            });
+            if (typeof window === "undefined" || !window.addEventListener)
+                return keep({ remove: function () {} });
+            window.addEventListener("keydown", press, true);
+            return keep({ remove: function () { window.removeEventListener("keydown", press, true); } });
+        };
         if (typeof std.css === "function")
             changes.css = function (path, own) { return path === sheet && !own ? { remove: function () {} } : keep(std.css(path)); };
         if (std.game) {

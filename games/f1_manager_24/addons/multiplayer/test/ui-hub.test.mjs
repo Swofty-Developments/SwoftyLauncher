@@ -176,8 +176,7 @@ test("only the host can go on, with the ids the room allows", () => {
     assert.equal(model.goOn(room(Object.assign({}, waiting, { me: "b" }))), null);
     assert.equal(model.goOn(room({ members: [ready(ari), jo], day: { waiting_for: ["b"], can_advance_without: false } })), null);
     same(model.goOn(room({ race: { gate: { waiting_for: ["b"], can_start_without: ["b"] } } })), { label: "Start without Jo", without: ["b"] });
-    same(model.goOn(room({ paused: { member: "b", name: "Jo" } })), { label: "Go on without Jo", without: ["b"] });
-    assert.equal(model.goOn(room({ paused: { member: "a", name: "Ari" } })), null, "not without the host's own game");
+    assert.equal(model.goOn(room({ paused: { member: "b", name: "Jo" } })), null, "without.js asks that");
 });
 
 test("events are newest first and show a time, or a date for another day", () => {
