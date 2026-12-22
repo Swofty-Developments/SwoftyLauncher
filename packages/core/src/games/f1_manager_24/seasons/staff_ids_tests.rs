@@ -171,3 +171,57 @@ fn a_running_career_loses_only_the_stats_of_another_role() {
     );
     assert_eq!(repair_roles(&c, &mut facts, &mut left).unwrap(), 0);
 }
+
+#[test]
+fn any_number_of_extra_people_keeps_every_one_of_them() {
+    let c = start(535, &[603, 2006, 10044, 10163]);
+    for id in (600..=700).chain(2000..=2100).chain(10000..=10400) {
+        person(&c, "main", id, &format!("Mod{id}"), "1996-01-01", AERO);
+    }
+    let people = one(&c, "SELECT count(*) FROM Staff_BasicData").unwrap();
+    let moved = make_room(&c).unwrap();
+    assert_eq!(
+        moved.iter().map(|m| m.0).collect::<Vec<_>>(),
+        [603, 2006, 10044, 10163]
+    );
+    apply(&c);
+    assert_eq!(mixed(&c), 0);
+    assert_eq!(
+        one(&c, "SELECT count(*) FROM Staff_BasicData").unwrap(),
+        people + 4
+    );
+    assert_eq!(
+        one(
+            &c,
+            "SELECT count(*) FROM Staff_BasicData WHERE LastName = 'Mod' || StaffID"
+        )
+        .unwrap(),
+        603
+    );
+}
+
+#[test]
+fn a_person_the_career_holds_twice_over_is_neither_merged_nor_written_over() {
+    let c = start(535, &[]);
+    person(&c, "main", 10002, "Dixon", "1980-07-22", DRIVER);
+    person(&c, "main", 10050, "Other", "1996-01-01", AERO);
+    person(&c, "s", 10050, "Dixon", "1980-07-22", DRIVER);
+    person(&c, "s", 10500, "Palou", "1997-04-01", DRIVER);
+    person(&c, "main", 10001, "Palou", "1997-04-01", DRIVER);
+    let moved = make_room(&c).unwrap();
+    assert_eq!(moved.iter().map(|m| m.0).collect::<Vec<_>>(), [10050]);
+    apply(&c);
+    assert_eq!(mixed(&c), 0);
+    let named = |name: &str| {
+        one(
+            &c,
+            &format!("SELECT count(*) FROM Staff_BasicData WHERE LastName = '{name}'"),
+        )
+        .unwrap()
+    };
+    assert_eq!((named("Dixon"), named("Palou"), named("Other")), (2, 2, 1));
+    assert_eq!(
+        one(&c, "SELECT count(*) FROM Staff_BasicData WHERE StaffID = 10500").unwrap(),
+        1
+    );
+}

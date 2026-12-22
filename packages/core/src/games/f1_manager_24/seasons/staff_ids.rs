@@ -27,7 +27,13 @@ pub(super) fn make_room(conn: &Connection) -> Result<Vec<(i64, i64)>> {
             return Ok(Vec::new());
         }
     }
-    advance::align(conn)
+    conn.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS _new_career (x INTEGER); INSERT INTO temp._new_career VALUES (1)",
+    )
+    .map_err(sql)?;
+    let moved = advance::align(conn);
+    conn.execute_batch("DROP TABLE temp._new_career").map_err(sql)?;
+    moved
 }
 
 pub(super) fn remember(conn: &Connection, moved: &[(i64, i64)]) -> Result<Option<String>> {
