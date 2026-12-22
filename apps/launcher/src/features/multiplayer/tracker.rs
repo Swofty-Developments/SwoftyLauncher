@@ -289,10 +289,11 @@ fn focus(
         push_new(&mut lines, Some(saved_copy_line().to_owned()), &[]);
     }
     if live {
+        // Nothing takes the room or a running F1 25 up again after a restart.
         let older = state.members.iter().filter(|m| m.outdated && m.connected);
         push_new(
             &mut lines,
-            older_line(older.map(|m| (m.name.as_str(), m.me)), here.own_fix),
+            older_line(older.map(|m| (m.name.as_str(), m.me)), here.own_fix, true),
             &[],
         );
     }

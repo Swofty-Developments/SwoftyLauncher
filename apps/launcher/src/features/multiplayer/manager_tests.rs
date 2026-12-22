@@ -273,7 +273,12 @@ fn the_room_names_the_connected_players_whose_module_is_older() {
         Some("Older room software: Bob. Restarting or updating their launcher may help.")
     );
     view.outdated.push("1".into());
-    assert!(view.older_line().unwrap().contains("Restart the launcher"));
+    view.own_fix = OwnFix::Restart;
+    assert!(
+        view.older_line()
+            .unwrap()
+            .ends_with("Restart the launcher to update it.")
+    );
     view.own_fix = OwnFix::UpdateLauncher;
     assert!(view.older_line().unwrap().ends_with("Update the launcher."));
     view.own_fix = OwnFix::Nothing;

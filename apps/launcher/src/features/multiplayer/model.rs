@@ -723,10 +723,10 @@ pub(crate) fn frozen_members(state: &SessionState) -> Option<String> {
 /// What gets this player a newer version of the room's software.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum OwnFix {
-    #[default]
     Restart,
     UpdateLauncher,
-    /// Nothing does, or the server hasn't said yet.
+    /// Nothing does, or the server hasn't clearly said so.
+    #[default]
     Nothing,
 }
 
@@ -735,20 +735,28 @@ impl OwnFix {
     pub(crate) fn of(newer_launcher: bool, newer_module: Newer) -> Self {
         match newer_module {
             _ if newer_launcher => Self::UpdateLauncher,
-            Newer::Yes | Newer::Unknown => Self::Restart,
-            Newer::No | Newer::Unasked => Self::Nothing,
+            Newer::Yes => Self::Restart,
+            Newer::No | Newer::Unasked | Newer::Unknown => Self::Nothing,
         }
     }
 }
 
-/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it.
+/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it. `ends_room`:
+/// a launcher that restarts loses its place in the session, so the advice is for afterwards.
 pub(crate) fn older_line<'a>(
     older: impl IntoIterator<Item = (&'a str, bool)>,
     own: OwnFix,
+    ends_room: bool,
 ) -> Option<String> {
     let older: Vec<(&str, bool)> = older.into_iter().collect();
     if older.iter().any(|(_, me)| *me) {
         let line = match own {
+            OwnFix::Restart if ends_room => Some(tr(
+                "Your room software is older than another player's. Restart the launcher after this session to update it.",
+            )),
+            OwnFix::UpdateLauncher if ends_room => Some(tr(
+                "Your room software is older than another player's. Update the launcher after this session.",
+            )),
             OwnFix::Restart => Some(tr(
                 "Your room software is older than another player's. Restart the launcher to update it.",
             )),
@@ -766,11 +774,16 @@ pub(crate) fn older_line<'a>(
         .filter(|(_, me)| !me)
         .map(|(name, _)| *name)
         .collect();
-    (!names.is_empty()).then(|| {
-        trf!(
+    let names = names.join(", ");
+    (!names.is_empty()).then(|| match ends_room {
+        true => trf!(
+            "Older room software: {names}. Restarting or updating their launcher after this session may help.",
+            names = names
+        ),
+        false => trf!(
             "Older room software: {names}. Restarting or updating their launcher may help.",
-            names = names.join(", ")
-        )
+            names = names
+        ),
     })
 }
 

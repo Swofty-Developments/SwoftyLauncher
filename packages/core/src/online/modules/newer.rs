@@ -103,7 +103,10 @@ impl Watch {
         let mut known = self.known();
         known.asking = false;
         known.asked = Some(Instant::now());
-        known.newer = newer;
+        // A server that gives no answer takes no newer file back.
+        if newer != Newer::Unknown || known.newer != Newer::Yes {
+            known.newer = newer;
+        }
     }
 }
 
@@ -144,6 +147,19 @@ mod tests {
         assert_eq!(said("200 OK", listing(&[])), Newer::No);
         assert_eq!(said("403 Forbidden", b"{}".to_vec()), Newer::No);
         assert_eq!(said("503 Service Unavailable", b"{}".to_vec()), Newer::Unknown);
+    }
+
+    #[test]
+    fn a_server_without_an_answer_takes_no_newer_file_back() {
+        let watch = Watch::new("tt-game", 1);
+        watch.answered(Newer::Unknown);
+        assert_eq!(watch.newer(), Newer::Unknown);
+        for newer in [Newer::Yes, Newer::Unknown] {
+            watch.answered(newer);
+            assert_eq!(watch.newer(), Newer::Yes);
+        }
+        watch.answered(Newer::No);
+        assert_eq!(watch.newer(), Newer::No);
     }
 
     #[test]

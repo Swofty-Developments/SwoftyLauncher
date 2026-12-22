@@ -703,20 +703,28 @@ fn the_room_says_who_runs_older_room_software() {
     state.members[other].outdated = true;
     assert_eq!(
         said(&state, here),
-        ["Older room software: Max. Restarting or updating their launcher may help."]
+        ["Older room software: Max. Restarting or updating their launcher after this session may help."]
     );
     state.members[other].connected = false;
     assert!(said(&state, here).is_empty());
     let me = state.members.iter_mut().find(|m| m.me).unwrap();
     (me.connected, me.outdated) = (true, true);
-    assert_eq!(
-        said(&state, here),
-        ["Your room software is older than another player's. Restart the launcher to update it."]
-    );
     let with = |own_fix| Here { own_fix, ..here };
+    for running in [true, false] {
+        let here = Here {
+            running,
+            ..with(OwnFix::Restart)
+        };
+        assert_eq!(
+            said(&state, here),
+            [
+                "Your room software is older than another player's. Restart the launcher after this session to update it."
+            ]
+        );
+    }
     assert_eq!(
         said(&state, with(OwnFix::UpdateLauncher)),
-        ["Your room software is older than another player's. Update the launcher."]
+        ["Your room software is older than another player's. Update the launcher after this session."]
     );
     assert!(said(&state, with(OwnFix::Nothing)).is_empty());
 }
@@ -727,9 +735,13 @@ fn an_older_module_is_only_blamed_on_what_can_be_updated() {
         assert_eq!(OwnFix::of(true, newer), OwnFix::UpdateLauncher);
     }
     assert_eq!(OwnFix::of(false, Newer::Yes), OwnFix::Restart);
-    assert_eq!(OwnFix::of(false, Newer::Unknown), OwnFix::Restart);
-    assert_eq!(OwnFix::of(false, Newer::No), OwnFix::Nothing);
-    assert_eq!(OwnFix::of(false, Newer::Unasked), OwnFix::Nothing);
+    for newer in [Newer::Unasked, Newer::No, Newer::Unknown] {
+        assert_eq!(
+            OwnFix::of(false, newer),
+            OwnFix::Nothing,
+            "{newer:?}: no clear answer that it helps"
+        );
+    }
 }
 
 #[test]

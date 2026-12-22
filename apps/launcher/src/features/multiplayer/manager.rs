@@ -90,6 +90,8 @@ impl View {
         older_line(
             me.into_iter().chain(others.map(|m| (m.name.as_str(), false))),
             self.own_fix,
+            // The module of a restarted launcher takes the running game and the room up again.
+            false,
         )
     }
 }
