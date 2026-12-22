@@ -20,6 +20,7 @@ class Signal {
 
 // A small page: elements stay the same between draws while their key and place do, as in the game's Preact.
 function page({ screen = "hub", view = "TeamManagement", options = {}, input = true } = {}) {
+    options = { chat_send: true, ...options };
     let clock = NOW;
     const timers = [];
     const document = { activeElement: null };
@@ -198,6 +199,7 @@ test("a mute follows the player, not their name, when the line says who wrote it
     const muted = model.parseMuted('[{"id":"b","name":"Old name"}]');
     assert.equal(model.isMuted(state, { name: "New name" }, muted), true);
     assert.equal(model.isMuted(state, { name: "Old name", member: "c" }, muted), false);
+    assert.equal(model.isMuted({ room: {}, live: { me: "a", members: [] } }, { name: "Third name", member: "b" }, muted), true, "renamed and gone");
     assert.equal(model.isMuted(state, { name: "New name", system: "joined" }, muted), false);
     assert.deepEqual(plain(model.toggleMuted(muted, { id: "b", name: "New name" })), []);
     assert.deepEqual(plain(model.parseMuted("not json")), []);
@@ -405,6 +407,58 @@ test("a session line with a long word is cut early enough to show that it goes o
     p.lines();
     p.lines(line("Alex", "W".repeat(60) + " and more words that follow after it"));
     assert.match(p.text("weekend.bottom"), /\u2026/);
+});
+
+test("with sending off T stays the game's, no field and no phrase shows, and reading and muting go on", async () => {
+    for (const chat_send of [false, undefined]) {
+        for (const at of [{}, { screen: "weekend", view: "RaceWeekend" }]) {
+            const p = await started({ ...at, options: { chat_send } });
+            p.lines();
+            p.lines(line("Alex", "hello"));
+            await pressT(p);
+            assert.equal(p.document.activeElement, null);
+            assert.equal(p.area("screen"), null, "T opens nothing");
+            assert.equal(p.blocks("UI_Select"), false);
+            p.chat.open();
+            await p.wait(100);
+            assert.match(p.text("screen"), /hello/);
+            assert.equal(p.find("screen", "mp-chat-input").length + p.find("screen", "mp-chat-phrase").length, 0);
+            assert.equal(p.document.activeElement, null);
+            assert.equal(p.find(at.screen || "hub", "mp-chat-entry-key").length, 0);
+            p.chat.open("mute");
+            assert.equal(p.find("screen", "kit-row").length, 3);
+            assert.deepEqual(p.sent, []);
+        }
+    }
+});
+
+test("switching sending off while typing gives the keys back", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    await pressT(p);
+    assert.equal(p.blocks("UI_Select"), true);
+    p.bus.option({ key: "chat_send", value: false });
+    await p.wait(600);
+    assert.equal(p.document.activeElement, null);
+    assert.equal(p.blocks("UI_Select"), false);
+    assert.equal(p.find("weekend.bottom", "mp-chat-input").length, 0);
+    p.bus.option({ key: "chat_send", value: true });
+    await pressT(p);
+    assert.equal(p.document.activeElement?.tag, "input");
+});
+
+test("the hub entry follows the game's cog when a tab is added", async () => {
+    const p = await started();
+    let cog = 900;
+    const entry = () => p.find("hub", "mp-chat-entry-hub")[0];
+    const left = () => parseInt(entry().props.style?.left ?? "980", 10);
+    p.document.querySelector = () => ({ getBoundingClientRect: () => ({ right: cog, width: 40 }) });
+    entry().el.offsetLeft = 980;
+    entry().el.getBoundingClientRect = () => ({ left: left() + 100 });
+    await p.wait(1000);
+    assert.equal(left() + 100, 918);
+    cog = 962;
+    await p.wait(1000);
+    assert.equal(left() + 100, 980);
 });
 
 test("leaving the room while typing removes everything", async () => {

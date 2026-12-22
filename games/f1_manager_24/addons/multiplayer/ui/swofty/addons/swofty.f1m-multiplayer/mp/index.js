@@ -5,19 +5,21 @@ define([], function () {
     var ALWAYS = "always";
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
-        { id: "teams" },
+        { id: "teams", on: false },
         { id: "menu" },
         { id: "hub" },
-        { id: "days" },
+        { id: "days", on: false },
         { id: "deals" },
-        { id: "inbox" },
+        { id: "inbox", on: false },
         { id: "waiting" },
-        { id: "link" },
+        // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
+        { id: "link", deny: ["project/modules/dialogsModule/components/HorizontalDialogBox"] },
+        { id: "without" },
         { id: "chat", on: false },
-        { id: "live" },
-        { id: "finish" },
+        { id: "live", on: false },
+        { id: "finish", on: false },
         { id: "race", on: false },
-        { id: "season" },
+        { id: "season", on: false },
         { id: "orders" },
         { id: "here", css: false },
     ];
@@ -39,6 +41,8 @@ define([], function () {
     };
     // What one screen draws inside another, while both are in.
     var JOINS = [{ from: "season", to: "hub", place: "hub.compare", what: "Page" }];
+    // The bottom centre of the race belongs to these, the first one on top. Only two are on screen at once.
+    var STACK = { area: "weekend.bottom", order: ["chat", "orders", "live"], most: 2 };
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
     function define_(target, name, value) {
@@ -70,9 +74,67 @@ define([], function () {
         return typeof type === "function" && !!type.prototype && typeof type.prototype.render === "function";
     }
 
+    // Keeps the order of the mounts in STACK's area, hides those past the limit, and gives only the lowest one the
+    // distance to the edge that each of them brings.
+    function stacker(std) {
+        var entries = [];
+        var heard = null;
+
+        function filled(el) {
+            return !!el && !!el.children && el.children.length > 0;
+        }
+
+        function arrange() {
+            var live = entries.filter(function (e) { return e.handle.element; }).sort(function (a, b) { return a.rank - b.rank; });
+            var up = live.filter(function (e) { return filled(e.handle.element); });
+            live.forEach(function (e, i) {
+                var el = e.handle.element;
+                var place = up.indexOf(e);
+                var show = place < STACK.most ? "" : "none";
+                var name = "swofty-mount" + (place >= 0 && place < Math.min(up.length, STACK.most) - 1 ? " f1m-mp-stack-up" : "");
+                var next = live[i + 1] && live[i + 1].handle.element;
+                if (next && el.parentNode && el.nextSibling !== next)
+                    el.parentNode.insertBefore(el, next);
+                if (el.style.display !== show)
+                    el.style.display = show;
+                if (el.className !== name)
+                    el.className = name;
+            });
+        }
+
+        return {
+            add: function (id, area, handle) {
+                var rank = STACK.order.indexOf(id);
+                if (area !== STACK.area || rank < 0 || !handle)
+                    return handle;
+                var entry = { rank: rank, handle: handle };
+                entries.push(entry);
+                if (!heard && std.events)
+                    heard = std.events.on("poll", arrange);
+                arrange();
+                return {
+                    update: function (props) { handle.update(props); arrange(); },
+                    remove: function () {
+                        var i = entries.indexOf(entry);
+                        if (i >= 0)
+                            entries.splice(i, 1);
+                        handle.remove();
+                        arrange();
+                        if (!entries.length && heard) {
+                            heard.remove();
+                            heard = null;
+                        }
+                    },
+                    get element() { return handle.element; },
+                };
+            },
+            arrange: arrange,
+        };
+    }
+
     // What a module takes from std: every handle is kept so leaving the room removes it, and an error in a render,
     // a timer or a listener reaches fail().
-    function scope(std, fail, sheet) {
+    function scope(std, fail, sheet, mounted, deny) {
         var handles = [];
         var types = typeof WeakMap === "function" ? new WeakMap() : null;
         var closed = false;
@@ -200,7 +262,8 @@ define([], function () {
         if (std.ui && std.ui.mount)
             changes.ui = over(std.ui, {
                 mount: function (area, Component, props, opts) {
-                    return keep(std.ui.mount(area, guardType(Component), props, opts));
+                    var handle = std.ui.mount(area, guardType(Component), props, opts);
+                    return keep(mounted ? mounted(area, handle) : handle);
                 },
             });
         if (std.events)
@@ -212,6 +275,20 @@ define([], function () {
             if (typeof std[name] === "function")
                 changes[name] = function (ms, fn) { return keep(std[name](ms, safe(name, fn))); };
         });
+        // Escape for a page whose usual way out is missing, because this game version has no input module we know.
+        changes.wayOut = function (isStuck, close) {
+            var press = safe("Escape", function (e) {
+                if (!e || e.keyCode !== 27 || !isStuck())
+                    return;
+                if (e.stopImmediatePropagation)
+                    e.stopImmediatePropagation();
+                close();
+            });
+            if (typeof window === "undefined" || !window.addEventListener)
+                return keep({ remove: function () {} });
+            window.addEventListener("keydown", press, true);
+            return keep({ remove: function () { window.removeEventListener("keydown", press, true); } });
+        };
         if (typeof std.css === "function")
             changes.css = function (path, own) { return path === sheet && !own ? { remove: function () {} } : keep(std.css(path)); };
         if (std.game) {
@@ -220,6 +297,16 @@ define([], function () {
                 if (typeof std.game[name] === "function")
                     game[name] = function (a, b) { return keep(std.game[name](a, b)); };
             });
+            if (deny && deny.length)
+                ["require", "peek"].forEach(function (name) {
+                    if (typeof std.game[name] !== "function")
+                        return;
+                    game[name] = function (id) {
+                        if (deny.indexOf(id) < 0)
+                            return std.game[name].apply(std.game, arguments);
+                        return name === "peek" ? null : Promise.reject(new Error(id + " is switched off here"));
+                    };
+                });
             if (std.game.engine && std.game.engine.on)
                 game.engine = over(std.game.engine, { on: subscriber(std.game.engine, "on", "engine") });
             if (std.game.data && std.game.data.watch)
@@ -276,9 +363,10 @@ define([], function () {
             timers.push(timer);
         };
         var list = (deps.modules || MODULES).map(function (m) {
-            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM,
+            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM, deny: m.deny || null,
                 state: "out", scope: null, undo: null, module: null, turn: 0 };
         });
+        var stack = stacker(std);
         var inRoom = false;
         var stopped = false;
         var shared = deps.shared || SHARED;
@@ -380,7 +468,8 @@ define([], function () {
 
         function start(m) {
             var turn = m.turn;
-            m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null);
+            m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null,
+                function (area, handle) { return stack.add(m.id, area, handle); }, m.deny);
             try {
                 if (m.css)
                     m.scope.std.css("mp/" + m.id + ".css", true);
@@ -418,6 +507,11 @@ define([], function () {
         }
 
         function connect() {
+            // Link's line is quiet while the waiting band says it; no band when waiting is off or has failed.
+            var link = part("link");
+            var waiting = part("waiting");
+            if (link && link.hear)
+                link.hear((waiting && waiting.band) || null);
             joins.forEach(function (j) {
                 var from = part(j.from);
                 var to = part(j.to);
@@ -478,5 +572,5 @@ define([], function () {
         };
     }
 
-    return { create: create, scope: scope, offList: offList, culprit: culprit, PLACES: PLACES, MODULES: MODULES, SHARED: SHARED };
+    return { create: create, scope: scope, offList: offList, culprit: culprit, stacker: stacker, STACK: STACK, PLACES: PLACES, MODULES: MODULES, SHARED: SHARED };
 });

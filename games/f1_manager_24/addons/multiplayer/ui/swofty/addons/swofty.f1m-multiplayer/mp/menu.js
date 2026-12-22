@@ -20,12 +20,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return Array.isArray(v) ? v : [];
     }
 
-    function names(all) {
-        if (all.length > 3)
-            return all[0] + ", " + all[1] + " and " + (all.length - 2) + " more";
-        return all.length < 3 ? all.join(" and ") : all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
-    }
-
     // The room may name its save by file. The game knows it by the name alone.
     function slotOf(state) {
         var file = String((state && ((state.room && state.room.slot) || (state.launch && state.launch.slot))) || "").split(/[\\/]/).pop().replace(/\.sav$/i, "");
@@ -71,7 +65,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var gate = live && live.race && live.race.gate;
         var ids = list(gate ? gate.waiting_for : live && live.day && live.day.waiting_for);
         if (live && list(live.members).length)
-            return live.members.map(function (m) {
+            return live.members.filter(function (m) { return ids.indexOf(m.id) >= 0; })
+                .concat(live.members.filter(function (m) { return ids.indexOf(m.id) < 0; })).map(function (m) {
                 var c = condition(m);
                 if (c.text === "In the room" && ids.indexOf(m.id) >= 0)
                     c = { tone: "text", text: gate ? "Setting up" : "Working" };
@@ -124,7 +119,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var who = list(live.members).filter(function (m) { return ids.indexOf(m.id) >= 0; });
         if (who.length) {
             var others = who.filter(function (m) { return m.id !== live.me; }).map(function (m) { return m.name; });
-            return { tone: "waiting", title: "Waiting for " + names((others.length < who.length ? ["you"] : []).concat(others)),
+            return { tone: "waiting", title: "Waiting for " + Kit.names((others.length < who.length ? ["you"] : []).concat(others)),
                 text: gate ? "Then the session starts." : "Then the day moves on." };
         }
         if (gate || live.day)
@@ -304,8 +299,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                         lead: h(Kit.TeamMark, { team: p.team, size: "s" }),
                         title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" }),
                         note: roomy ? p.teamName : "",
-                        end: roomy || p.away || p.tone === "lost" ? null : h(Kit.Text, { size: "s", dim: true }, p.teamName),
-                        state: p.tone, stateText: roomy || p.away || p.tone === "lost" ? p.text : ""
+                        end: roomy || p.text ? null : h(Kit.Text, { size: "s", dim: true }, p.teamName),
+                        state: p.tone, stateText: p.text
                     }); })));
             }
         }

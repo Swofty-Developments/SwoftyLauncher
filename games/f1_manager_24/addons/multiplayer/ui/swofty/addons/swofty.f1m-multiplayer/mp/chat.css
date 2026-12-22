@@ -45,6 +45,6 @@
 .mp-chat-entry-count { margin-left: 0.8vh; font-family: DisplayFont; }
 .mp-chat-entry-key { margin-left: 1vh; font-size: 1.6vh; opacity: 0.6; }
 .mp-chat-entry:hover .mp-chat-entry-key { opacity: 1; }
-.mp-chat-entry-hub { position: absolute; left: 51rem; bottom: 0; height: 3.3rem; color: var(--background); }
-.mp-chat-entry-race { position: absolute; right: 21.9rem; top: 2.2rem; height: 3rem; padding: 0 1rem 0 1rem; background-color: var(--background); }
+.mp-chat-entry-hub { position: absolute; left: 54.5rem; bottom: 0; height: 3.3rem; color: var(--background); }
+.mp-chat-entry-race { position: absolute; right: 22rem; top: 2.2rem; height: 3rem; padding: 0 1rem 0 1rem; background-color: var(--background); }
 .mp-chat-entry-race .mp-chat-entry-key { opacity: 1; }

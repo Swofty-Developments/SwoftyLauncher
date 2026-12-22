@@ -218,12 +218,13 @@ function world(view = "RaceWeekend") {
     };
     const on = (n, f) => { (handlers[n] = handlers[n] || []).push(f); live.listeners++; return { remove() { handlers[n].splice(handlers[n].indexOf(f), 1); live.listeners--; } }; };
     const mounted = [];
+    const missing = new Set();
     const std = {
         screen: { view }, log: { warn() {}, error(...a) { throw new Error(a.join(" ")); } },
         preact: { Component: class { constructor(p) { this.props = p; } setState(s) { Object.assign(this.state, s); } } },
         h: (type, props, ...children) => ({ type, props: props || {}, children }),
         race: { session: { inSession: true, state: "active", kind: "race", stage: 9, lap: 1, totalLaps: 57 }, cars: [{ carId: 3, teamId: 2, driver: { code: "NOR", lastName: "Norris", staffId: 77 } }] },
-        events: { on }, game: { require: (p) => Promise.resolve(mods[p] || null), peek: () => null, engine: { on } },
+        events: { on }, game: { require: (p) => { throw new Error("loads " + p); }, peek: (p) => (missing.has(p) ? null : mods[p] || null), engine: { on } },
         ui: { mount(area, C, props) { live.mounts++; const m = { area, C, props, update(p) { Object.assign(m.props, p); }, remove() { live.mounts--; mounted.splice(mounted.indexOf(m), 1); } }; mounted.push(m); return m; } },
     };
     let state = room("a", [ALEX, SAM]);
@@ -239,7 +240,7 @@ function world(view = "RaceWeekend") {
     const Kit = { ...parts, use: () => { live.kit = 1; return () => { live.kit = 0; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: () => "", teamColour: () => ({ fill: "#FF8000", ink: "#15151E" }) };
     const document = { querySelector: () => null };
     const mod = load({ document }, Kit, { enter() {}, stop() {} });
-    return { live, handlers, sent, std, store, mounted, topics, cancel, mod, set(s) { state = s; watchers.slice().forEach((w) => w()); } };
+    return { live, handlers, missing, sent, std, store, mounted, topics, cancel, mod, set(s) { state = s; watchers.slice().forEach((w) => w()); } };
 }
 
 const flat = (n) => (Array.isArray(n) ? n.flatMap(flat) : n && typeof n === "object" ? [n, ...flat(n.children)] : []);
@@ -298,4 +299,22 @@ test("outside the race weekend nothing is mounted", () => {
     const w = world("TeamManagement");
     w.mod.mount(w.std, w.store, {})();
     assert.deepEqual(w.live, { mounts: 0, listeners: 0, signals: 0 });
+});
+
+test("a game script that isn't loaded yet is never asked for, only met once the game has it", () => {
+    const w = world();
+    const view = "project/modules/raceWeekend/RaceView";
+    w.missing.add(view);
+    const remove = w.mod.mount(w.std, w.store, {});
+    const before = w.live.signals;
+    const poll = () => { for (let i = 0; i < 4; i++) w.handlers.poll[0](); };
+    poll();
+    assert.equal(w.live.signals, before);
+    w.missing.delete(view);
+    poll();
+    poll();
+    assert.equal(w.live.signals, before + 1, "met once");
+    remove();
+    assert.equal(w.live.signals, 0);
+    assert.ok(!/game\.require\(/.test(source));
 });

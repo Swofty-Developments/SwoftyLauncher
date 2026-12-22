@@ -68,7 +68,7 @@ function text(node) {
 
 const realNames = amd("kit.js", []).names;
 const lineups = { followed: [], stopped: 0 };
-const teams = { model: Object.assign({}, amd("teams.js", [{}, {}, {}]).model, { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) }) };
+const teams = { model: Object.assign({}, amd("teams.js", []).model, { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) }) };
 const kit = () => {
     const calls = { used: 0, released: 0 };
     const named = (n) => Object.defineProperty(() => null, "name", { value: n });
@@ -170,6 +170,18 @@ test("only what changed moves", () => {
     assert.equal(model.changes(at([ready(ari), jo], ["b"]), at([ready(ari), ready(jo)], [])).all, true);
 });
 
+<<<<<<< HEAD
+=======
+test("only the host can go on, with the ids the room allows", () => {
+    const waiting = { members: [ready(ari), jo, kim], day: { waiting_for: ["b", "c"], can_advance_without: true } };
+    same(model.goOn(room(waiting)), { label: "Go on without Jo and Kim", without: ["b", "c"] });
+    assert.equal(model.goOn(room(Object.assign({}, waiting, { me: "b" }))), null);
+    assert.equal(model.goOn(room({ members: [ready(ari), jo], day: { waiting_for: ["b"], can_advance_without: false } })), null);
+    same(model.goOn(room({ race: { gate: { waiting_for: ["b"], can_start_without: ["b"] } } })), { label: "Start without Jo", without: ["b"] });
+    assert.equal(model.goOn(room({ paused: { member: "b", name: "Jo" } })), null, "without.js asks that");
+});
+
+>>>>>>> origin/feat/f1m-ui-teams
 test("events are newest first and show a time, or a date for another day", () => {
     const v = model.page(room({}, { notices: [{ id: 1, text: "old", at: 10 }, { id: 2, text: "new", at: 20 }, { id: 3, text: "", at: 30 }] }));
     same(v.events.map((e) => e.text), ["new", "old"]);

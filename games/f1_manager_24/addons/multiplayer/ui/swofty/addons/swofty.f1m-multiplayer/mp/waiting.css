@@ -4,11 +4,10 @@
 .f1m-wait-lines { display: flex; flex-direction: column; margin-top: 1vh; }
 .f1m-wait .f1m-wait-reason { color: var(--lightGrayColor); }
 .f1m-wait-people { display: flex; flex-direction: row; flex-wrap: wrap; align-items: stretch; width: 72vh; flex-shrink: 0; }
-.f1m-wait-person { width: 50%; padding-right: 2vh; }
+.f1m-wait-person { box-sizing: border-box; width: 50%; padding-right: 2vh; }
 .f1m-wait-rest { display: flex; align-items: center; padding-left: 2vh; }
 .f1m-wait-do { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; max-width: 40vh; margin-left: 2vh; }
 .f1m-wait-clock { margin-bottom: 1vh; font-family: F1Font; font-size: 1.8vh; text-align: right; color: var(--whiteColor); }
-.f1m-wait-hub { bottom: 8.2vh; }
 .f1m-wait-slim .f1m-wait-content { padding: 1vh 4vh; }
 .f1m-wait-slim .f1m-wait-say { flex-direction: row; align-items: center; }
 .f1m-wait-slim .f1m-wait-lines { margin-top: 0; margin-left: 4vh; flex: 1 1 0; min-width: 0; }

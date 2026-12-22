@@ -333,3 +333,35 @@ test("screens change the game's components only through mp/native.js, asked for 
         for (const [, dep] of text.slice(0, text.indexOf("function")).matchAll(/"([^"]*native[^"]*)"/g)) assert.equal(dep, "./native", f);
     }
 });
+
+test("the bottom of the race view: chat, orders, live from the top, two at most, and only the lowest keeps its distance", () => {
+    const parent = { list: [], insertBefore(el, next) { this.list.splice(this.list.indexOf(el), 1); this.list.splice(this.list.indexOf(next), 0, el); } };
+    let poll = null;
+    const stack = Frame.stacker({ events: { on: (_n, f) => { poll = f; return { remove() { poll = null; } }; } } });
+    const mount = (id, area = "weekend.bottom") => {
+        const el = { id, children: [], className: "swofty-mount", style: { display: "" }, parentNode: parent, get nextSibling() { return parent.list[parent.list.indexOf(el) + 1] || null; } };
+        parent.list.push(el);
+        const h = stack.add(id, area, { element: el, update() {}, remove() { parent.list.splice(parent.list.indexOf(el), 1); } });
+        return { el, h };
+    };
+    const live = mount("live");
+    const orders = mount("orders");
+    const chat = mount("chat");
+    const other = mount("chat", "hub");
+    assert.equal(other.el.className, "swofty-mount");
+    parent.list.splice(parent.list.indexOf(other.el), 1);
+    assert.deepEqual(parent.list.map((x) => x.id), ["chat", "orders", "live"]);
+    live.el.children = [{}];
+    orders.el.children = [{}];
+    poll();
+    assert.deepEqual([orders.el.className, live.el.className, live.el.style.display], ["swofty-mount f1m-mp-stack-up", "swofty-mount", ""]);
+    chat.el.children = [{}];
+    poll();
+    assert.deepEqual([chat, orders, live].map((x) => x.el.style.display), ["", "", "none"]);
+    assert.deepEqual([chat, orders].map((x) => /stack-up/.test(x.el.className)), [true, false]);
+    chat.el.children = [];
+    poll();
+    assert.equal(live.el.style.display, "");
+    [chat, orders, live].forEach((x) => x.h.remove());
+    assert.equal(poll, null);
+});

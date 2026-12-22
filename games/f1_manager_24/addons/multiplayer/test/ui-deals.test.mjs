@@ -206,9 +206,9 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 
 test("accepting asks first, waits for the room and only then says accepted", async () => {
     const s = stage(room([deal()]));
-    assert.match(s.draw("hub.right").text, /Alex has an offer/);
-    s.draw("hub.right").clicks[0]();
-    assert.equal(s.draw("hub.right"), null);
+    assert.match(s.draw("hub.bottom-right").text, /Alex has an offer/);
+    s.draw("hub.bottom-right").clicks[0]();
+    assert.equal(s.draw("hub.bottom-right"), null);
     s.draw("hub").buttons.Accept();
     assert.equal(s.sent.length, 0);
     assert.match(s.draw("hub").text, /Accept this deal\?/);
@@ -286,12 +286,12 @@ test("the list has open and past deals, and a result shows on the hub once", () 
     assert.match(text, /Open \| 1/);
     assert.match(text, /Past \| 1/);
     s.draw("hub").buttons.Close();
-    assert.match(s.draw("hub.right").text, /1 open/);
+    assert.match(s.draw("hub.bottom-right").text, /1 open/);
     s.set(room([deal({ by: "b", status: "applied" }), deal({ id: 2, status: "expired" })]));
-    assert.match(s.draw("hub.right").text, /Deal done/);
-    s.draw("hub.right").clicks[0]();
+    assert.match(s.draw("hub.bottom-right").text, /Deal done/);
+    s.draw("hub.bottom-right").clicks[0]();
     s.draw("hub").buttons.Close();
-    assert.equal(s.draw("hub.right"), null);
+    assert.equal(s.draw("hub.bottom-right"), null);
     s.undo();
 });
 
@@ -303,9 +303,9 @@ test("without the room's book the topics alone bring an offer and its yes", asyn
     s.draw("hub").buttons.Confirm();
     await settle();
     s.draw("hub").buttons.Close();
-    assert.equal(s.draw("hub.right"), null, "an answer on its way is not asked for again");
+    assert.equal(s.draw("hub.bottom-right"), null, "an answer on its way is not asked for again");
     s.set(room(undefined, [offer, { id: 2, topic: "deals.agreed", at: 6, body: deal({ status: "ready" }) }]));
-    assert.match(s.draw("hub.right").text, /Accepted/);
+    assert.match(s.draw("hub.bottom-right").text, /Accepted/);
     s.undo();
 });
 

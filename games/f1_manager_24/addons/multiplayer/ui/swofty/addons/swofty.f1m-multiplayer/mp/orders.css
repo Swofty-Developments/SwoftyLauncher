@@ -3,7 +3,7 @@
     display: flex;
     flex-direction: row;
     align-items: center;
-    height: 2.8vh;
+    min-height: 2.8vh;
     padding: 0 1vh;
     background-color: var(--background);
     color: var(--text);
@@ -26,7 +26,7 @@
 .f1m-orders-ready .f1m-orders-rule { background-color: var(--positive); opacity: 1; }
 .f1m-orders-lost .f1m-orders-word { color: var(--negative); }
 .f1m-orders-lost .f1m-orders-rule { background-color: var(--negative); opacity: 1; }
-.f1m-orders-lost .f1m-orders-note { opacity: 1; }
+.f1m-orders-lost .f1m-orders-note { opacity: 1; white-space: normal; padding: 0.4vh 0; line-height: 2vh; }
 
 .f1m-orders-row-sent, .f1m-orders-row-waiting { box-shadow: 0 0.1111111111rem 0 0 var(--caution); }
 .f1m-orders-row-taken { box-shadow: 0 0.1111111111rem 0 0 var(--positive); }
@@ -37,9 +37,11 @@
     flex-direction: row;
     align-items: center;
     margin-bottom: 9vh;
-    font-size: 1.8vh;
-    color: var(--whiteColor);
-    text-shadow: 0 0.1vh 0.4vh var(--blackColor);
+    height: 2.8vh;
+    padding: 0 1vh;
+    background-color: var(--background);
+    font-size: 1.6vh;
+    color: var(--text);
 }
 .f1m-orders-watching-name { font-family: DisplayFont; text-transform: uppercase; margin-right: 1vh; }
 .f1m-orders-watching-text { font-family: F1Font; }
