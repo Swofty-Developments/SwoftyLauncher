@@ -57,6 +57,13 @@ inline bool group_ok(std::string_view want, std::string_view current) { return !
 
 inline bool group_needs_write(std::string_view want, std::string_view current) { return !want.empty() && want != current; }
 
+// The continue screen lists its saves when it activates, under the wizard data group it finds then, so the group is written
+// just before that for the screen the pressed row opened.
+inline bool write_before_lookup(bool target_live, bool target_my_team, bool screen_my_team)
+{
+    return target_live && target_my_team == screen_my_team;
+}
+
 // The index of the first candidate word whose wizard state carries `group`, or -1. `group_at(word)` gives the data group of the
 // state a word points at (empty when the word is not a readable state). A tile press finds the wizard its route wrote the
 // tile's group to this way, so a list row press has a state to write the row's group to when no wizard screen ran.

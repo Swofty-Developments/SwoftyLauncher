@@ -210,6 +210,16 @@ static void zero_rows()
     expect(!rl::select(none, e, sel), "no listed slots selects nothing");
 }
 
+static void before_lookup()
+{
+    expect(rl::write_before_lookup(true, false, false) && rl::write_before_lookup(true, true, true),
+           "the continue screen the pressed row opened takes the row's group before it lists saves");
+    expect(!rl::write_before_lookup(true, false, true) && !rl::write_before_lookup(true, true, false),
+           "the other mode's continue screen is left alone");
+    expect(!rl::write_before_lookup(false, false, false) && !rl::write_before_lookup(false, true, true),
+           "with no live row press the screen keeps the group its tile wrote");
+}
+
 static void tile_wizard()
 {
     std::vector<std::string> states = {"", "f1_career_2025", "f1_career_sw_progressive", "f1_career_sw_progressive"};
@@ -227,6 +237,7 @@ static void tile_wizard()
 
 int main()
 {
+    before_lookup();
     tile_wizard();
     groups();
     cards();

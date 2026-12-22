@@ -607,6 +607,57 @@ void load_target(Handle *orig, bool my_team, void *vm)
     swofty::log("[career] resume screen: row %zu: asking Load Anyway / Back (%s)", t.row, t.body.c_str());
 }
 
+constexpr size_t ACTIVATE_SLOT = 13;
+constexpr uint8_t ACTIVATE_HEAD[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x68, 0x48, 0x89,
+                                     0xCE, 0x48, 0x8D, 0xB9, 0x68, 0x02, 0x00, 0x00};
+constexpr uint8_t ACTIVATE_LOOKUP[] = {0xFF, 0x90, 0xD8, 0x00, 0x00, 0x00, 0x48, 0x8B, 0xBE, 0x70, 0x13, 0x00, 0x00};
+constexpr uintptr_t ACTIVATE_LOOKUP_AT = 0xa2;
+using Activate = uint64_t(void *vm);
+Activate *orig_activate_driver = nullptr, *orig_activate_my_team = nullptr;
+
+bool activate_shaped(Activate *orig)
+{
+    auto fn = reinterpret_cast<uintptr_t>(orig);
+    uint8_t b = 0;
+    for (size_t i = 0; i < sizeof ACTIVATE_HEAD; i++)
+        if (!mem::read(fn + i, b) || b != ACTIVATE_HEAD[i])
+            return false;
+    for (size_t i = 0; i < sizeof ACTIVATE_LOOKUP; i++)
+        if (!mem::read(fn + ACTIVATE_LOOKUP_AT + i, b) || b != ACTIVATE_LOOKUP[i])
+            return false;
+    return true;
+}
+
+void group_before_lookup(Activate *orig, bool my_team, void *vm)
+{
+    rl::Target t;
+    if (!rl::peek_target(my_team, t))
+        return;
+    if (!activate_shaped(orig)) {
+        swofty::log("[career] resume screen: row %zu: the continue screen's activate is not the save lookup's code on this "
+                    "build; the wizard data group is left as it is",
+                    t.row);
+        return;
+    }
+    rl::Facts f;
+    f.row = t.row;
+    match_wizard(vm, t, f);
+    swofty::log("[career] resume screen: row %zu: the continue screen lists its saves next, under wizard data group %s", t.row,
+                rl::group_text(f.wizard_group).c_str());
+}
+
+uint64_t driver_activate(void *vm)
+{
+    group_before_lookup(orig_activate_driver, false, vm);
+    return orig_activate_driver(vm);
+}
+
+uint64_t my_team_activate(void *vm)
+{
+    group_before_lookup(orig_activate_my_team, true, vm);
+    return orig_activate_my_team(vm);
+}
+
 uint64_t entry(Handle *orig, bool my_team, void *vm, void *cmd, void *value)
 {
     uint32_t hash = command_hash(cmd);
@@ -723,6 +774,12 @@ private:
              {{DRIVER_VT, SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, 10), 100, (void *)&driver_entry, (void **)&orig_driver},
               {MY_TEAM_VT, SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, 10), 100, (void *)&my_team_entry,
                (void **)&orig_my_team}}});
+        if (list_on) {
+            out.back().mixins.push_back({DRIVER_VT, SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, ACTIVATE_SLOT), 100,
+                                         (void *)&driver_activate, (void **)&orig_activate_driver});
+            out.back().mixins.push_back({MY_TEAM_VT, SWOFTY_MIXIN_WITH_ARG(SWOFTY_MIXIN_VTABLE, ACTIVATE_SLOT), 100,
+                                         (void *)&my_team_activate, (void **)&orig_activate_my_team});
+        }
     }
 
     void settle() override
@@ -752,7 +809,7 @@ void set_wizard_group_early(size_t row, const std::string &group, const std::str
     auto at = reinterpret_cast<uintptr_t>(wizard);
     if (!wizard || (at & 7) || !mem::readable(wizard, 0x200)) {
         swofty::log("[career] resume screen: row %zu: no running career wizard state to set the data group on; the continue "
-                    "screen opens with the group its last tile left",
+                    "screen's own state takes it before the screen lists its saves",
                     row);
         return;
     }
