@@ -949,16 +949,22 @@ fn definition(conn: &Connection, kind: &str, name: &str) -> Result<String> {
 }
 
 pub(super) fn hold_triggers(conn: &Connection) -> Result<Vec<(String, String)>> {
-    hold_triggers_but(conn, "")
+    hold_triggers_but(conn, |_| false)
 }
 
-fn hold_triggers_but(conn: &Connection, keep: &str) -> Result<Vec<(String, String)>> {
+fn hold_triggers_but(conn: &Connection, keep: fn(&str) -> bool) -> Result<Vec<(String, String)>> {
     let held: Vec<(String, String)> = conn
         .prepare(
-            "SELECT name, sql FROM main.sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL AND name <> ?1 ORDER BY rowid",
+            "SELECT name, sql FROM main.sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL ORDER BY rowid",
         )
-        .and_then(|mut s| s.query_map([keep], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
-        .map_err(sql)?;
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<Vec<(String, String)>>>()
+        })
+        .map_err(sql)?
+        .into_iter()
+        .filter(|(name, _)| !keep(name))
+        .collect::<Vec<_>>();
     for (name, _) in &held {
         conn.execute_batch(&format!("DROP TRIGGER main.{}", quote(name)))
             .map_err(sql)?;
@@ -967,16 +973,18 @@ fn hold_triggers_but(conn: &Connection, keep: &str) -> Result<Vec<(String, Strin
 }
 
 pub(super) const AGE_TRIGGER: &str = "SW_GeneratedStaffAge_OnDay";
+pub(super) const JUNIOR_TRIGGERS: &str = "SW_Juniors_";
+
+fn fires_at_birth(trigger: &str) -> bool {
+    trigger == AGE_TRIGGER || trigger.starts_with(JUNIOR_TRIGGERS)
+}
 
 pub(super) fn age_at_birth(conn: &Connection) -> Result<()> {
-    let present = one(
-        conn,
-        &format!("SELECT count(*) FROM main.sqlite_master WHERE type = 'trigger' AND name = '{AGE_TRIGGER}'"),
-    )?;
-    if present == 0 {
+    let triggers = names(conn, "SELECT name FROM main.sqlite_master WHERE type = 'trigger'")?;
+    if !triggers.iter().any(|name| fires_at_birth(name)) {
         return Ok(());
     }
-    let held = hold_triggers_but(conn, AGE_TRIGGER)?;
+    let held = hold_triggers_but(conn, fires_at_birth)?;
     let fired = conn
         .execute_batch("UPDATE Player_State SET Day = Day")
         .map_err(sql);
