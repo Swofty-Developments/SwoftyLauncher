@@ -670,12 +670,13 @@ LONG CALLBACK draw_fault(EXCEPTION_POINTERS *info)
     const CONTEXT *c = info->ContextRecord;
     uintptr_t resume =
         swofty_f1m_draw_resume(image, reinterpret_cast<uintptr_t>(rec->ExceptionAddress) - reinterpret_cast<uintptr_t>(base),
-                               rec->ExceptionInformation[1], c->Rax, c->Rcx, reinterpret_cast<const uint8_t *>(c->Rbp));
+                               rec->ExceptionInformation[1], c->Rax, c->Rcx, reinterpret_cast<const uint8_t *>(c->Rbp),
+                               reinterpret_cast<const uint8_t *>(c->Rsp));
     if (!resume)
         return EXCEPTION_CONTINUE_SEARCH;
     static std::atomic<uint32_t> answered{0};
     if (answered.fetch_add(1) < 4)
-        f1m::log().line("draw.guard: the last image of a UI draw has no texture; it is skipped");
+        f1m::log().line("draw.guard: a UI image has no texture; it is skipped");
     info->ContextRecord->Rip = resume;
     return EXCEPTION_CONTINUE_EXECUTION;
 }

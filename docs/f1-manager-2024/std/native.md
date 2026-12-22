@@ -162,8 +162,8 @@ At Play, without an addon on that lists `track.slots`: `tracks past the game's s
 
 The game's UI renderer reads the next image's texture without the null check it makes for the current one, and ends the
 game on an image whose texture did not resolve (`RenoirCore.WindowsDesktop.dll+0x122e6`, reading `0x14`). Wherever the
-core is loaded and that image is the last of its draw, it submits the batch as for a last image, so the renderer's own
-check skips the missing one. It is no capability and no addon asks for it; the log says `draw.guard` the first four
+core is loaded it submits the batch at that point, as for a last image when no image with a texture follows, so the
+renderer's own check skips the missing one. It is no capability and no addon asks for it; the log says `draw.guard` the first four
 times it answers. Not verified in game.
 
 ## string.guard
