@@ -37,6 +37,8 @@ A name this launcher doesn't know is left out: `yourname.tracks asks for the nat
 
 `race.control` `no_pause_layers` takes a list of the modal screens that stop pausing the race while set, by name or by the game's pause layer id: `pit_options` (8), `strategy` (7 and 19), `notifications` (3) and `car_modals` (17 and 18). A number from 0 to 255 is taken as it is; any other name is refused with its name in the reason. The list is emptied when the connection that gave it closes. Only give a list to a core whose `hello` has `race.control.no_pause` as `ok`: an older core can leave the race paused after a red flag.
 
+`pit_options` and `strategy` replace the race screen, so with the race running a red flag or a radio question that comes meanwhile would never be seen. Give those two only while `hello` has `race.control.missed_dialogs` as `ok`, and always together with `notifications`. The status is `ok` while a race weekend is open whose UI shows a missed dialog again. The event `race.control.missed_dialogs` (`{"on": true | false}`) says when it changes.
+
 ## At Play
 
 With an addon on that lists a capability, **Play** puts three files in the game's own folder, next to its exe in `F1Manager24/Binaries/Win64/`. They are the only files the launcher ever puts in the game folder:

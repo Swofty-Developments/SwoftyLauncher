@@ -416,6 +416,13 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         }
     }
 
+    // One of the native core's own methods, on behalf of the addon that reports the race orders.
+    function report(method, args) {
+        if (!reporter)
+            return Promise.resolve({ status: "unavailable", reason: "no addon on asks for race.control", result: null });
+        return enqueue(reporter, "", method, args);
+    }
+
     function hookOrders() {
         if (!ordersWatch)
             ordersWatch = trigger.watch(localOrder, "the game's race orders");
@@ -452,6 +459,8 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     exports.forAddon = forAddon;
     exports.available = available;
     exports.hookOrders = hookOrders;
+    exports.report = report;
+    exports.reports = () => !!reporter;
     // For the core itself: it opens no socket, so it hears only what an addon's socket brings.
     exports.listen = (event, fn) => listen(event, fn, CORE_ADDON);
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);

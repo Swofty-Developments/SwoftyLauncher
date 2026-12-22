@@ -1,7 +1,7 @@
 // Swofty Core: the loader behind Swofty Std for F1 Manager 2024. Every Gameface view loads it through the pak's
 // js/config/RequireConfig.js. It reads swofty/registry.json, applies the runtime registries (strings, images, colours, fonts,
 // ui elements, menu pages and entries), loads each addon's entry module and hands it its std object.
-define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./std/progressive", "./std/left", "./lib/picker", "./lib/options", "./lib/stop", "./std/gate"], function (require, exports, log, quiet, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, progressive, left, picker, optionRows, stop, gate) {
+define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/data", "./lib/events", "./lib/style", "./lib/screens", "./lib/slots", "./lib/menu", "./lib/entry", "./lib/guard", "./lib/bridge", "./lib/http", "./lib/home", "./std/native", "./std/wrappers", "./std/race", "./std/strings", "./std/images", "./std/colours", "./std/fonts", "./std/elements", "./std/tracks", "./std/career", "./std/progressive", "./std/left", "./std/missed", "./lib/picker", "./lib/options", "./lib/stop", "./std/gate"], function (require, exports, log, quiet, game, data, events, style, screens, slots, menu, entry, guard, bridge, http, home, native, wrappers, race, strings, images, colours, fonts, elements, tracks, career, progressive, left, missed, picker, optionRows, stop, gate) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
 
@@ -1234,6 +1234,8 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
                 }
             });
             Engine.addListener("ShowTeamComms", (context, paused) => {
+                if (missed.showing())
+                    return;
                 try {
                     teamRadio(context, paused);
                 }
@@ -1547,6 +1549,8 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
                 race.setSender((name, arg) => modules.Engine.sendEvent(name, arg));
             race.setStageNames(modules.GameTypes);
             listenToGame();
+            if (status.view === "RaceWeekend")
+                missed.install({ engine: modules.Engine, native, data, bus, screen: readWeekendScreen });
             if (!modules.preact) {
                 log.core.error("the game's Preact is not available: areas and the SWOFTY menu are off");
                 return null;
