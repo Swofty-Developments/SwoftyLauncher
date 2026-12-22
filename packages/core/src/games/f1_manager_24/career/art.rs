@@ -3,6 +3,7 @@
 //! falls back to initials and the team's colour on the page.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use swofty_formats::texture::{Codec, decode_pixels};
@@ -26,6 +27,11 @@ pub const FACE_SIDE: u32 = 192;
 pub const BADGE_SIDE: u32 = 96;
 /// The largest side of a track photo the page draws, in pixels.
 pub const PHOTO_SIDE: u32 = 320;
+
+/// The largest logo file of a pack that is read, in bytes.
+pub(super) const PACK_LOGO_BYTES: u64 = 8 * 1024 * 1024;
+/// The longest side of a pack's logo that is shown, in pixels.
+pub(super) const PACK_LOGO_SIDE: u32 = 2048;
 
 const BULKDATA_UNUSED: u32 = 0x20;
 const BULKDATA_FORCE_INLINE: u32 = 0x40;
@@ -293,6 +299,39 @@ pub fn team_logo(team: i64) -> Option<&'static str> {
     TEAM_LOGOS.iter().find(|(id, _)| *id == team).map(|(_, key)| *key)
 }
 
+/// A team's logo: the season pack's, else the game's own, which `game` reads by its key.
+pub(super) fn team_picture(
+    season: Option<&Logo>,
+    team: i64,
+    mut game: impl FnMut(String) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    let pack = match season {
+        Some(Logo::File(path)) => pack_logo(path),
+        Some(Logo::Game(key)) => game(key.clone()),
+        None => None,
+    };
+    pack.or_else(|| team_logo(team).and_then(|key| game(key.to_owned())))
+}
+
+/// The bytes of a pack's PNG logo; none when it is too large or doesn't decode.
+fn pack_logo(path: &Path) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let file = std::fs::File::open(path).ok()?;
+    file.take(PACK_LOGO_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > PACK_LOGO_BYTES {
+        return None;
+    }
+    let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().ok()?;
+    let info = reader.info();
+    if info.width > PACK_LOGO_SIDE || info.height > PACK_LOGO_SIDE {
+        return None;
+    }
+    let mut pixels = vec![0; reader.output_buffer_size()?];
+    reader.next_frame(&mut pixels).ok()?;
+    drop(reader);
+    Some(bytes)
+}
+
 struct Found {
     rank: u8,
     container: usize,
@@ -446,14 +485,8 @@ impl Art {
             }
         }
         for team in &wanted.teams {
-            let season = match wanted.season_logos.get(team) {
-                Some(Logo::File(path)) => std::fs::read(path).ok(),
-                Some(Logo::Game(key)) => get(Kind::Logo, key.clone(), BADGE_SIDE),
-                None => None,
-            };
-            if let Some(bytes) = season
-                .or_else(|| team_logo(*team).and_then(|key| get(Kind::Logo, key.to_owned(), BADGE_SIDE)))
-            {
+            let season = wanted.season_logos.get(team);
+            if let Some(bytes) = team_picture(season, *team, |key| get(Kind::Logo, key, BADGE_SIDE)) {
                 out.logos.insert(*team, bytes);
             }
         }

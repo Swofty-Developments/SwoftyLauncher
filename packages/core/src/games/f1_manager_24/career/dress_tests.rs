@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use super::art::{PACK_LOGO_BYTES, PACK_LOGO_SIDE, Picture, png, team_picture};
 use super::dress::{Dress, Logo, team_names};
 use super::tests::fixture_db;
 use super::*;
@@ -155,6 +156,83 @@ fn logos_are_the_ones_of_the_saves_own_career_type() {
     let other = Dress::of(&root, &format!("{ADDON}/2020"), &[]);
     assert!(other.logos.is_empty());
     assert_eq!(other.names.len(), 1);
+    std::fs::remove_dir_all(root).ok();
+}
+
+fn square(width: u32) -> Vec<u8> {
+    png(&Picture {
+        width,
+        height: 1,
+        rgba: vec![255; width as usize * 4],
+    })
+    .unwrap()
+}
+
+fn drawn(file: &Path) -> Option<Vec<u8>> {
+    let logo = Logo::File(file.to_owned());
+    team_picture(Some(&logo), 2, |key| Some(key.into_bytes()))
+}
+
+#[test]
+fn a_pack_logo_that_cannot_be_shown_leaves_the_games_own() {
+    let root = temp("dress-bad-logos");
+    let file = root.join("logo.png");
+    let game = Some(b"mclaren".to_vec());
+    assert_eq!(drawn(&file), game);
+    write(&file, &square(8));
+    assert_eq!(drawn(&file), Some(square(8)));
+    let whole = square(8);
+    write(&file, &whole[..whole.len() / 2]);
+    assert_eq!(drawn(&file), game);
+    write(&file, b"not a picture");
+    assert_eq!(drawn(&file), game);
+    write(&file, &square(PACK_LOGO_SIDE + 1));
+    assert_eq!(drawn(&file), game);
+    write(&file, &square(8));
+    let long = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+    long.set_len(PACK_LOGO_BYTES + 1).unwrap();
+    assert_eq!(drawn(&file), game);
+    std::fs::remove_dir_all(root).ok();
+}
+
+#[test]
+fn a_pack_picture_is_only_read_from_inside_its_folder() {
+    let root = pack("dress-paths");
+    let dir = root.join(format!("games/f1_manager_24/addons/{ADDON}"));
+    let outside = root.join("outside.png");
+    write(&outside, &square(8));
+    let logo = |team: i64, file: &str| {
+        json!({ "registry": "image", "key": format!("team.{team}.logo"), "when": { "career": "2012" },
+                "data": { "file": file } })
+    };
+    records(
+        &root,
+        "images.json",
+        json!([
+            logo(1, "C:/x.png"),
+            logo(2, "\\\\server\\x.png"),
+            logo(3, "../../../../outside.png"),
+            logo(4, outside.to_str().unwrap()),
+            logo(5, "teams\\mclaren.png"),
+        ]),
+    );
+    let logos = Dress::of(&root, &format!("{ADDON}/2012"), &[]).logos;
+    assert!(logos.keys().all(|team| *team == 5));
+    assert_eq!(logos[&5], Logo::File(dir.join("teams").join("mclaren.png")));
+    for bad in [
+        "C:/x.png",
+        "\\\\server\\x",
+        "..",
+        "a/../b.png",
+        "/x.png",
+        "a:b.png",
+    ] {
+        assert_eq!(crate::games::store::pack_path(bad), None, "{bad}");
+    }
+    assert_eq!(
+        crate::games::store::pack_path("a\\b.png").as_deref(),
+        Some("a/b.png")
+    );
     std::fs::remove_dir_all(root).ok();
 }
 

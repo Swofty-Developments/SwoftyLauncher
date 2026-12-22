@@ -11,6 +11,7 @@ use super::super::build::addons::{Folder, OnAddon, Source};
 use super::super::build::records::{self, Record, Schemas};
 use super::super::saves::{Listed, career_type};
 use super::art;
+use crate::games::store::pack_path;
 
 const SCHEMAS: &[(&str, &str)] = &[
     (
@@ -127,8 +128,8 @@ fn logo(addon: &OnAddon, data: &Value) -> Option<Logo> {
     if let Some(game) = data.get("game").and_then(Value::as_str) {
         return game.rsplit('/').next().map(|n| Logo::Game(art::plain_key(n)));
     }
-    let file = data.get("file")?.as_str()?;
-    if !file.to_ascii_lowercase().ends_with(".png") || file.contains("..") {
+    let file = pack_path(data.get("file")?.as_str()?)?;
+    if !file.to_ascii_lowercase().ends_with(".png") {
         return None;
     }
     let ui = addon.dir.join("ui/swofty/addons").join(&addon.id);
