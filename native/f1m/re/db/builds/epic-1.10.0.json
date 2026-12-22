@@ -411,7 +411,12 @@
   "race.puppet.tyre_rows": "not ported to this Epic build: race.puppet is not available on it",
   "race.puppet.tyre_rows_num": "not ported to this Epic build: race.puppet is not available on it",
   "race.puppet.order": "not ported to this Epic build: race.puppet is not available on it",
-  "race.puppet.order_cars": "not ported to this Epic build: race.puppet is not available on it"
+  "race.puppet.order_cars": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.finish": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.classification": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.best_laps": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.best_lap_order": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.laps_grow": "not ported to this Epic build: race.puppet is not available on it"
  },
  "capabilities": {
   "game": true,

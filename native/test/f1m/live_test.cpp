@@ -3496,6 +3496,175 @@ static void puppet_guards()
     }
 }
 
+// The weekend a finish goes into, as the game's own tick leaves it while a session runs.
+struct WeekendImage {
+    std::vector<uint8_t> data = std::vector<uint8_t>(0x2e900, 0);
+    WeekendImage(Fake &p, uintptr_t sim)
+    {
+        using namespace f1m::recording;
+        p.allow(data.data(), data.size());
+        std::memcpy(data.data() + WEEKEND_SIM, &sim, 8);
+        data[WEEKEND_STATE] = STATE_RUNS;
+        data[WEEKEND_PHASE] = PHASE_RUNS;
+        data[WEEKEND_SESSION] = SESSION_RUNS;
+    }
+    uintptr_t at() { return reinterpret_cast<uintptr_t>(data.data()); }
+};
+
+static void puppet_finish()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    struct Rig {
+        Fake p;
+        SimImage guest{p, 20};
+        WeekendImage weekend{p, guest.at()};
+        Puppet puppet;
+        std::vector<Puppet::Result> cars;
+        std::vector<std::vector<uint8_t>> laps;
+        Rig()
+        {
+            guest.commit(1, 0, 1);
+            guest.put(CLASSIFIED_NUM, int32_t(20));
+            guest.sim[sim::SESSION_TYPE] = 2;
+            puppet.set_build("1.11.0");
+            // The last car won, the first came last.
+            for (unsigned i = 0; i < 20; i++)
+                cars.push_back({20 - i, 80.0f + float(20 - i) * 0.25f});
+            puppet.ticked(p, guest.at());
+            puppet.set_on(true);
+        }
+        Status finish(std::optional<int64_t> stage = 9, int64_t host = 9, int64_t now = 1000)
+        {
+            return puppet.finish(p, guest.at(), weekend.at(), stage, host, cars, now);
+        }
+        std::string state() { return puppet.feed().state; }
+        uint8_t over() { return guest.sim[sim::SESSION_TYPE]; }
+    };
+    auto refused = [](const char *what, auto change, Code code = Code::refused) {
+        Rig r;
+        std::optional<int64_t> stage = 9;
+        change(r, stage);
+        const auto before = r.guest.sim;
+        expect(r.finish(stage).code == code && r.guest.sim == before, what);
+        expect(r.puppet.step(r.p, r.guest.at(), 9), "and the guest's session goes on");
+    };
+    refused("finish needs begin", [](Rig &r, auto &) { r.puppet.set_on(false); });
+    refused("a result of another stage is refused", [](Rig &, auto &stage) { stage = 7; });
+    refused("a result is refused when this game's stage is not known", [](Rig &, auto &stage) { stage.reset(); });
+    refused("a session that is ending is left alone", [](Rig &r, auto &) { r.weekend.data[WEEKEND_END] = 2; });
+    refused("a session that is over is left alone", [](Rig &r, auto &) { r.guest.sim[sim::SESSION_TYPE] = 5; });
+    refused("the set-up screen is refused", [](Rig &r, auto &) { r.weekend.data[WEEKEND_SESSION] = 1; });
+    refused("a weekend of another sim is refused", [](Rig &r, auto &) { r.weekend.data[WEEKEND_SIM] ^= 1; });
+    refused("a place twice is refused", [](Rig &r, auto &) { r.cars[3].place = r.cars[4].place; });
+    refused("a place past the field is refused", [](Rig &r, auto &) { r.cars[0].place = 21; });
+    refused("a car short is refused", [](Rig &r, auto &) { r.cars.pop_back(); });
+    refused("a best lap that is not a number is refused",
+            [](Rig &r, auto &) { r.cars[2].best_lap = std::numeric_limits<float>::quiet_NaN(); });
+    {
+        Rig r;
+        r.guest.task[TASK_PENDING] = 1;
+        expect(r.finish().code == Code::busy && r.over() == 2, "while the sim computes a second it is busy");
+        r.guest.task[TASK_PENDING] = 0;
+        Fake hp;
+        SimImage host(hp, 20);
+        host.commit(50, 0, 1);
+        std::string why;
+        expect(r.puppet.take(r.p, r.guest.at(), recorded_frame(host), &why).has_value() && r.finish().code == Code::busy,
+               "while the host's last second waits it is busy");
+        expect(!r.puppet.step(r.p, r.guest.at(), 9) && r.finish().ok(), "once that is in the result goes in");
+        expect(r.guest.get<float>(PUBLISHED) == 50 && r.over() == STATE_OVER, "over the host's last second");
+    }
+    {
+        Rig r;
+        expect(r.finish().ok() && r.over() == STATE_OVER && r.state() == "ending",
+               "with no second shown the result alone leaves the session over");
+        bool order = true;
+        for (unsigned i = 0; i < 20; i++)
+            order = order && r.guest.car<int32_t>(i, CAR_PLACE) == int32_t(20 - i) && r.guest.get<uint8_t>(ORDER + i) == 19 - i &&
+                    r.guest.get<uintptr_t>(ORDER_CARS + i * 8) == car_block(r.guest.at(), 19 - i);
+        expect(order && r.guest.get<int32_t>(CLASSIFIED_NUM) == 0, "in the host's order, which the game classifies anew");
+        expect(r.guest.get<int32_t>(LAP_STORE + LAPS + 8) == 0, "a race's lap times are left alone");
+        expect(!r.puppet.step(r.p, r.guest.at(), 9), "and the guest's own sim does not go on");
+        expect(r.finish().code == Code::refused, "a second finish is refused");
+        r.puppet.follow_finish(r.p, r.weekend.at(), 1000 + Puppet::FINISH_MS - 1);
+        expect(r.state() == "ending", "until the game acts it is ending");
+        r.weekend.data[WEEKEND_END] = 2;
+        r.puppet.follow_finish(r.p, r.weekend.at(), 1000 + Puppet::FINISH_MS + 1);
+        expect(r.state() == "ended" && r.over() == STATE_OVER, "once the game begins its end it is ended");
+        expect(r.finish().code == Code::refused, "and stays finished");
+        r.guest.reset();
+        expect(r.puppet.step(r.p, r.guest.at(), 9) && r.state() == "dropped", "the next session is the guest's own again");
+    }
+    {
+        Rig r;
+        r.finish();
+        r.puppet.follow_finish(r.p, r.weekend.at(), 1000 + Puppet::FINISH_MS);
+        expect(r.state() == "failed" && r.over() == 2, "an end the game does not begin fails, and cannot come later");
+        r.puppet.follow_finish(r.p, r.weekend.at(), 1000 + 9 * Puppet::FINISH_MS);
+        expect(r.state() == "failed" && r.finish().code == Code::refused && !r.puppet.step(r.p, r.guest.at(), 9),
+               "once: it is not tried again and the guest's own sim stays still");
+    }
+    {
+        Rig r;
+        Fake hp;
+        SimImage host(hp, 20);
+        std::string why;
+        auto show = [&](unsigned second, float rate) {
+            host.put(RATE, rate);
+            host.commit(second, 0, 1);
+            return r.puppet.take(r.p, r.guest.at(), recorded_frame(host), &why).has_value();
+        };
+        expect(show(50, 4) && r.puppet.rate_wanted() == 0, "before the host's race shows its playback rate waits");
+        r.puppet.step(r.p, r.guest.at(), 9);
+        expect(r.puppet.rate_wanted() == 4, "once it shows the rate is the host's");
+        r.puppet.rate_set(4);
+        expect(show(51, 0) && r.puppet.rate_wanted() == 0, "once, and a host's pause is not taken for a rate");
+        expect(show(52, 2) && r.puppet.rate_wanted() == 2, "a new rate is followed");
+    }
+    {
+        Rig r;
+        r.finish();
+        r.puppet.follow_finish(r.p, 0, 1100);
+        expect(r.state() == "ended", "a weekend the game has left is ended");
+    }
+    {
+        Rig r;
+        r.laps.resize(20);
+        unsigned grown = 0;
+        r.p.fns[0x77] = [&](uintptr_t array, uintptr_t, uintptr_t) {
+            size_t car = (array - r.guest.at() - LAP_STORE - LAPS) / LAP_STORE_STRIDE;
+            r.laps[car].assign(4 * LAP_SIZE, 0);
+            r.p.allow(r.laps[car].data(), r.laps[car].size());
+            uintptr_t base = LAP_STORE + car * LAP_STORE_STRIDE + LAPS;
+            grown += r.guest.get<int32_t>(base + 8) == 1;
+            r.guest.put(base, SimImage::address(r.laps[car]));
+            r.guest.put(base + 0xc, int32_t(4));
+            return uintptr_t(0);
+        };
+        std::swap(r.cars[0].place, r.cars[1].place);
+        expect(r.finish(5, 5).code == Code::refused && !grown, "in qualifying places that do not follow the times are refused");
+        std::swap(r.cars[0].place, r.cars[1].place);
+        r.cars[0].best_lap = 0;
+        r.cars[1].best_lap = r.cars[2].best_lap;
+        expect(r.finish(5, 5).code == Code::refused, "and without a way to grow the game's lap times");
+        r.puppet.set_grow_laps(0x77);
+        expect(r.finish(5, 5).ok() && grown == 19, "in qualifying each car with a time gets the host's");
+        auto when = [&](unsigned car) {
+            float v;
+            std::memcpy(&v, r.laps[car].data(), 4);
+            return v;
+        };
+        uint32_t ms;
+        std::memcpy(&ms, r.laps[19].data() + 4, 4);
+        expect(ms == 80250 && r.laps[19][8] == 19 && when(19) < 0, "in milliseconds, set before any clock");
+        expect(when(2) < when(1), "of two equal times the host's first is the older");
+        expect(r.guest.get<int32_t>(LAP_STORE + LAPS + 8) == 0 &&
+                   r.guest.get<int32_t>(LAP_STORE + LAP_STORE_STRIDE + LAPS + 8) == 1,
+               "and one without a time has none");
+    }
+}
+
 static std::string arm_file(const std::string &caps)
 {
     return "{\"schema\": 1, \"exe_sha256\": \"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356\", "
@@ -3654,6 +3823,7 @@ int main()
     recording_wire();
     puppet_apply();
     puppet_guards();
+    puppet_finish();
     career();
     career_file();
     autosave_copy();

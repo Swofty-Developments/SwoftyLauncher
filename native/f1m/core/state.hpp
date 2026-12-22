@@ -59,6 +59,8 @@ struct GameState {
     bool db_here = false;
     // The world and the save handler it was read through (0 when not there); not in the JSON.
     uintptr_t world = 0, save_handler = 0;
+    // On a race weekend, its URaceWeekendManager.
+    uintptr_t weekend = 0;
     // On a race weekend, its URaceSimNotificationsManager, the `this` of the team radio's CommsResponse.
     uintptr_t comms = 0;
 

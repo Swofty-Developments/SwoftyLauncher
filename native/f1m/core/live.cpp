@@ -237,6 +237,7 @@ void Live::install_hooks(bool first)
     race_read_ = table.status("race.read").ok();
     writes_ok_ = p_ && table.status("race.puppet.writes").ok();
     puppet_.set_grow(row("race.puppet.records_grow"));
+    puppet_.set_grow_laps(row("race.puppet.laps_grow"));
     if (!gate_final_) {
         auto it = rows_.find("race.gate.stage_proceed");
         bool control = table.status("race.control").ok();
@@ -358,6 +359,10 @@ void Live::on_engine_tick(float delta)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     if (state_on_)
         poll_state();
+    if (puppet_.finishing())
+        puppet_.follow_finish(*p_, read_state(*p_, state_rows_, false).weekend, now_ms());
+    hold_guest_save();
+    follow_host_rate();
     report_feed();
     if (prune_pending_)
         prune_ai_list();
@@ -2246,6 +2251,83 @@ Status Live::apply(std::string frame, Done done)
         o["attached"] = t->attached;
         done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     });
+}
+
+Status Live::puppet_finish(std::string_view json, Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    if (!writes_ok_)
+        return table_ ? table_->status("race.puppet.writes") : Status::unavailable("race.puppet.writes");
+    const char *shape = "finish takes {\"stage\": n, \"cars\": [{\"car\": n, \"place\": n, \"best_lap\": seconds}, ...]}";
+    swofty::json::Error err;
+    const auto args = swofty::json::parse(json, &err);
+    const auto *list = err.ok() && args.is_object() ? args.find("cars") : nullptr;
+    if (!list || !list->if_array() || !args["stage"].is_int() || list->if_array()->size() > recording::SLOTS)
+        return Status::refused(shape);
+    std::vector<recording::Puppet::Result> cars(list->if_array()->size());
+    for (const auto &c : *list->if_array()) {
+        if (!c.is_object() || !c["car"].is_int() || !c["place"].is_int() || !c["best_lap"].is_number())
+            return Status::refused(shape);
+        int64_t car = c["car"].as_int(), place = c["place"].as_int();
+        if (car < 0 || car >= int64_t(cars.size()) || place < 1 || place > int64_t(cars.size()) ||
+            cars[static_cast<size_t>(car)].place)
+            return Status::refused("the result's places are not one for each car");
+        cars[static_cast<size_t>(car)] = {static_cast<unsigned>(place), static_cast<float>(c["best_lap"].as_double())};
+    }
+    return game_queue().post([this, stage = args["stage"].as_int(), cars = std::move(cars), done = std::move(done)] {
+        GameState g = read_state(*p_, state_rows_, false);
+        Status s = puppet_.finish(*p_, sim(), g.weekend, g.weekend_stage, stage, cars, now_ms());
+        // The game may save as soon as the session ends.
+        hold_guest_save();
+        if (log_)
+            log_("race.puppet: finish of stage " + std::to_string(stage) + ": " + (s.ok() ? "written" : text(s)));
+        done(s, {});
+    });
+}
+
+void Live::follow_host_rate()
+{
+    float rate = puppet_.rate_wanted();
+    uintptr_t fn = row("race.cmd.set_playback_rate"), handlers = handlers_, ret = 0;
+    if (rate <= 0 || !fn || !handlers)
+        return;
+    bool called = p_->call_float(fn, handlers, rate, &ret);
+    puppet_.rate_set(rate);
+    if (log_)
+        log_("race.puppet: the host's playback rate " + std::to_string(rate) +
+             (called ? "" : " could not be set: the call faulted"));
+}
+
+void Live::hold_guest_save()
+{
+    if (!p_ || (!guest_handler_ && !puppet_.attached()))
+        return;
+    if (!guest_handler_) {
+        uintptr_t handler = read_state(*p_, state_rows_, false).save_handler, save = 0;
+        if (!handler || !p_->get(handler + career::HANDLER_SAVE, &save) || !save) {
+            if (!std::exchange(guest_save_logged_, true) && log_)
+                log_("race.puppet: the game's autosave could not be held off: the save handler does not read");
+            return;
+        }
+        guest_handler_ = handler;
+        guest_save_ = save;
+        guest_autosave_ = guest_save_logged_ = false;
+    }
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    bool reads = p_->get(guest_handler_ + career::HANDLER_SAVE, &save) && p_->get(guest_handler_ + career::HANDLER_AUTOSAVE, &on);
+    if (reads && save == guest_save_) {
+        // Something else (a career received from the host) may hold it off too, and hand it back while this does.
+        if (on && p_->put<uint8_t>(guest_handler_ + career::HANDLER_AUTOSAVE, 0))
+            guest_autosave_ = true;
+        return;
+    }
+    // Another career is loaded: nothing of the shown session is in it. One received from the host keeps its own hold,
+    // which hands autosaves back later.
+    if (reads && guest_autosave_ && autosave_handler_ != guest_handler_)
+        p_->put<uint8_t>(guest_handler_ + career::HANDLER_AUTOSAVE, 1);
+    guest_handler_ = guest_save_ = 0;
 }
 
 Status Live::incident_rows_json(std::string *json)

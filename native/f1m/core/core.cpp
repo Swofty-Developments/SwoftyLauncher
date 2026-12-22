@@ -638,6 +638,10 @@ void Core::run(const Call &call, Reply reply)
         s = live().puppet_feed(queued);
         if (s.ok())
             return;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "finish") {
+        s = live().puppet_finish(call.args, queued);
+        if (s.ok())
+            return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "apply") {
         if (!args["frame"].is_object()) {
             reply(Status::refused("apply takes {\"frame\": <the host's race.tick>}"), {});

@@ -146,6 +146,8 @@ public:
     // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet}, which also goes out as
     // race.puppet_feed when state, why or quiet changes.
     Status puppet_feed(Done done);
+    // race.puppet finish: the host's result ends this game's session; race.puppet_feed says whether it did.
+    Status puppet_finish(std::string_view json, Done done);
     // race.puppet incidents: off sets every incident response of the local race control to None (kept to put back);
     // on, or the puppet's end, puts back the rows that still read. Answers {rows} on the game thread.
     Status incidents(bool on, Done done);
@@ -235,6 +237,12 @@ private:
     recording::Puppet puppet_;
     recording::Recorder recorder_;
     std::atomic<uint64_t> puppet_conn_{0};
+    // The save handler whose autosave is off, and the career it had, since a session of the host's was shown: what this
+    // game makes of it must not reach a save. On again once another career is loaded.
+    uintptr_t guest_handler_ = 0, guest_save_ = 0;
+    bool guest_autosave_ = false, guest_save_logged_ = false;
+    void hold_guest_save();
+    void follow_host_rate();
     // When the last new second of the host's came, and the last feed that was reported.
     int64_t second_at_ms_ = 0;
     std::string feed_seen_;
