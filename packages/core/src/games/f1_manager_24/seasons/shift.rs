@@ -117,6 +117,7 @@ pub(super) fn columns(conn: &Connection, schema: &str, table: &str) -> Result<Ve
 const GUARDED_FOREIGN_COLUMNS: &[(&str, &str)] = &[
     ("Staff_DriverNumbers", "CurrentHolder"),
     ("Races_Templates", "WeekendType"),
+    ("Parts_TeamHistory", "EngineManufacturer"),
 ];
 
 fn foreign_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String, String)>> {
