@@ -493,7 +493,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function Entry(props) {
         return props.on ? props.std.h("div", { className: "mp-rc-entry" },
-            props.std.h(Kit.IconButton, { icon: "penalty", label: "Race control", count: props.count || null, onSelect: props.open })) : null;
+            props.std.h(Kit.IconButton, { icon: "penalty", modifiers: "UtilityBar_button options darkBorder tabStyle fullOpacity border", count: props.count, onSelect: props.open })) : null;
     }
 
     function buildPanel(std, store, act, tools) {
@@ -613,7 +613,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 var m = panelModel(store.get(), std.race.session, st.dismissed);
                 var sub = st.step === "driver" ? "Choose a driver" : st.step === "decision" ? st.target.text || "Choose a decision" : m.sub;
                 return h("div", { className: "mp-rc-panel" },
-                    h(Kit.Panel, { title: st.step === "decision" ? st.target.name || st.target.code : "Race control", sub: sub,
+                    h(Kit.Panel, { title: st.step === "decision" ? st.target.name || st.target.code : "Race control", sub: sub, width: "38rem",
                         onBack: st.step === "reports" ? null : function () { self.back(); }, onClose: tools.close },
                         st.step === "driver" ? self.drivers() : st.step === "decision" ? self.decision() : self.reports(m),
                         st.said ? h("div", { key: "said", className: "mp-rc-said" }, h(Kit.Text, { tone: st.wrong ? "lost" : "ready" }, st.said)) : null));
@@ -621,6 +621,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         return RaceControlPanel;
+    }
+
+    var shownPanels = 0;
+
+    // For others in the race view that give way while the panel is there.
+    function isOpen() {
+        return shownPanels > 0;
     }
 
     function mount(std, store, act) {
@@ -836,6 +843,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 Promise.resolve(act.entrants()).then(null, function () { return null; });
             meet();
             page = std.ui.mount("weekend", Panel, {}, { every: 500 });
+            shownPanels += 1;
             entry.update(entryProps());
         }
 
@@ -844,6 +852,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 return;
             page.remove();
             page = null;
+            shownPanels -= 1;
             panel = null;
             entry.update(entryProps());
         }
@@ -862,10 +871,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function remove() {
             if (!alive)
                 return;
+            close();
             alive = false;
-            if (page)
-                page.remove();
-            page = null;
             undo.reverse().forEach(function (fn) {
                 try { fn(); }
                 catch (e) { std.log.warn("race control: " + e); }
@@ -876,5 +883,5 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return remove;
     }
 
-    return { id: "race", model: model, mount: mount };
+    return { id: "race", model: model, mount: mount, isOpen: isOpen };
 });

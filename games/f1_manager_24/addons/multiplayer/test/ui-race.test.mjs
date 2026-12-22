@@ -293,14 +293,19 @@ test("the host goes from a driver to a decision step by step, and nothing is lef
     assert.equal(entry.props.on, true, "and then closes the panel");
     assert.equal(cancel(), false, "and is the game's again");
 
+    assert.equal(w.mod.isOpen(), false);
     entry.props.open();
     assert.equal(w.mounted.length, 3);
+    assert.equal(w.mod.isOpen(), true);
     w.handlers.screen[0]({ id: "other" });
     assert.equal(w.mounted.length, 2, "a screen change closes it");
+    assert.equal(w.mod.isOpen(), false);
+    entry.props.open();
 
     remove();
     remove();
     assert.deepEqual(w.live, { mounts: 0, listeners: 0, signals: 0, kit: 0 });
+    assert.equal(w.mod.isOpen(), false, "also when the room ends with the panel open");
 });
 
 test("outside the race weekend nothing is mounted", () => {
