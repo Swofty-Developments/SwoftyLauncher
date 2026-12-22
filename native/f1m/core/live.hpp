@@ -63,7 +63,6 @@ public:
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
-    bool on_time_scale_pop(uint8_t layer);
     void on_registrar(uintptr_t handlers);
     // Whether the game's AdvanceToNextEvent handler runs (not while held: the press is reported instead).
     bool on_advance_pressed(uintptr_t view);

@@ -59,7 +59,6 @@ const std::vector<Need> &needs()
         {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control"}},
-        {Hook::time_scale_pop, "race.time_scale_pop", {"race.control"}},
         {Hook::registrar, "race.cmd_registrar", {"race.control"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
@@ -102,8 +101,6 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
-    case Hook::time_scale_pop:
-        return "RaceSimManager::ClearLayerTimeScale";
     case Hook::registrar:
         return "RaceGUIEvents::RegisterEvents";
     case Hook::advance_handler:
@@ -567,8 +564,6 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale) { return pause_.push(layer, on, scale); }
-
-bool Live::on_time_scale_pop(uint8_t layer) { return pause_.pop(layer); }
 
 void Live::on_registrar(uintptr_t handlers) { handlers_ = handlers; }
 

@@ -23,9 +23,8 @@ enum class Hook {
     car_update,
     // race.control.controller_for: the rel32 call in SetupCars, pointed at Live::on_controller_for through a relay.
     controller_for,
-    // race.time_scale_push / race.time_scale_pop: filtered by Live::on_time_scale_push / on_time_scale_pop.
+    // race.time_scale_push: filtered by Live::on_time_scale_push.
     time_scale_push,
-    time_scale_pop,
     // race.cmd_registrar: RegisterEvents(this, view); Live::on_registrar gets the handlers' `this`.
     registrar,
     // career.flow.advance_handler: the AdvanceToNextEvent handler; skipped while Live::on_advance_pressed says so.

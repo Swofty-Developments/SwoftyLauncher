@@ -92,7 +92,7 @@ void reentry_report(const char *hook, int limit)
 
 bool cut(const f1m::Reentry &in, const char *hook) { return f1m::reentry_cut(in, hook, reentry_report); }
 
-safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_pop, g_registrar, g_advance, g_day_end,
+safetyhook::InlineHook g_engine_tick, g_race_tick, g_sim_step, g_car_update, g_push, g_registrar, g_advance, g_day_end,
     g_can_advance, g_advance_days, g_stage, g_ai_setup, g_track_entry, g_track_fallback_data, g_track_fallback_autogen,
     g_car_setup, g_string_guard;
 std::vector<safetyhook::Allocation> g_relays;
@@ -103,7 +103,6 @@ struct RaceTickTag;
 struct SimStepTag;
 struct CarUpdateTag;
 struct PushTag;
-struct PopTag;
 struct RegistrarTag;
 struct AdvanceTag;
 struct StageTag;
@@ -168,16 +167,6 @@ uintptr_t time_scale_push(void *sim, uint8_t layer, bool on, float scale)
     if (!f1m::live().on_time_scale_push(layer, on, scale))
         return 0;
     return g_push.call<uintptr_t>(sim, layer, on, scale);
-}
-
-uintptr_t time_scale_pop(void *sim, uint8_t layer)
-{
-    f1m::Reentry in(f1m::ReentryDepth<PopTag>::value);
-    if (cut(in, "time scale pop"))
-        return 0;
-    if (!f1m::live().on_time_scale_pop(layer))
-        return 0;
-    return g_pop.call<uintptr_t>(sim, layer);
 }
 
 uintptr_t registrar(void *handlers, void *view)
@@ -497,8 +486,6 @@ public:
             return inline_hook(g_car_update, at, reinterpret_cast<void *>(&car_update));
         case f1m::Hook::time_scale_push:
             return inline_hook(g_push, at, reinterpret_cast<void *>(&time_scale_push));
-        case f1m::Hook::time_scale_pop:
-            return inline_hook(g_pop, at, reinterpret_cast<void *>(&time_scale_pop));
         case f1m::Hook::registrar:
             return inline_hook(g_registrar, at, reinterpret_cast<void *>(&registrar));
         case f1m::Hook::advance_handler:
