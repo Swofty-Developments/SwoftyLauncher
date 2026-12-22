@@ -112,8 +112,6 @@ void run_of_rebuilds()
     CHECK(load.looked_up == before + 1 && load.written == 2, "a career loaded again looks its season up again");
 }
 
-}
-
 void next_season(Game &g, bool game_rules)
 {
     g.record.clear();
