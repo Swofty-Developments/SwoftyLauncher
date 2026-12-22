@@ -43,7 +43,7 @@ define([], function () {
     };
     var LEAVE_LIMIT = { ms: 240, elements: 0, timers: 1 };
     var SWAPS = {
-        value: { out: "out-up", outMs: 90, into: "rise-short", inMs: 180, limit: { ms: 360, elements: 0, timers: 1 } },
+        value: { out: "out-short", outMs: 90, into: "rise-short", inMs: 180, limit: { ms: 360, elements: 0, timers: 1 } },
         player: { out: "out-left", outMs: 180, into: "join", inMs: 380, sweep: "band", limit: { ms: 800, elements: 2, timers: 2 } }
     };
     var COUNT = { ms: 600, min: 200, max: 1200, limit: { ms: 1300, elements: 0, timers: 2 } };

@@ -43,7 +43,9 @@
 @keyframes f1m-mo-out-right { 0% { transform: translateX(0vh); opacity: 1; } 100% { transform: translateX(2vh); opacity: 0; } }
 .f1m-mo-out-fade { animation-name: f1m-mo-out-fade; animation-duration: 140ms; animation-timing-function: ease-in; animation-fill-mode: both; }
 @keyframes f1m-mo-out-fade { 0% { opacity: 1; } 100% { opacity: 0; } }
-.f1m-mo-gone { opacity: 0; }
+.f1m-mo-out-short { animation-name: f1m-mo-out-short; animation-duration: 90ms; animation-timing-function: ease-in; animation-fill-mode: both; }
+@keyframes f1m-mo-out-short { 0% { transform: translateY(0vh); opacity: 1; } 100% { transform: translateY(-0.6vh); opacity: 0; } }
+.f1m-mo-gone { opacity: 0 !important; }
 .f1m-mo-host { position: relative; }
 .f1m-mo-d1 { animation-delay: 40ms; }
 .f1m-mo-d2 { animation-delay: 80ms; }
