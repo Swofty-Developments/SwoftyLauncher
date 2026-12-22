@@ -44,6 +44,7 @@ function world() {
         h: (type, props, ...kids) => ({ type, props: props || {}, kids: kids.flat(9).filter((k) => k !== null && k !== undefined && k !== false) }),
         cls: (...a) => a.filter(Boolean).join(" "),
         names: (all) => { const n = all.length > 3 ? [...all.slice(0, 2), all.length - 2 + " more"] : all; return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n.at(-1); },
+        nameTail: (who) => [who.me && "(you)", who.host && "\u00b7 Host"].filter(Boolean).join(" "),
         use: () => { w.kitUsers = (w.kitUsers || 0) + 1; return () => { w.kitUsers -= 1; }; },
     };
     for (const name of ["Text", "Button", "Panel", "InfoPanel", "SubTitle", "Value"])
@@ -364,6 +365,7 @@ test("the parts stand inside the game's own column: rows under the session's det
     const tree = w.column();
     assert.equal(find(tree, (n) => n.type.part === "InfoPanel")[0].props.title, "Players");
     assert.equal(find(tree, (n) => n.type.part === "Value").length, 3);
+    assert.deepEqual(find(tree, (n) => n.type.part === "Value").map((n) => n.props.label).sort(), ["Ari", "Bo", "Jo (you) \u00b7 Host"]);
     assert.equal(w.screenOf("overview").kids.length, 1);
     w.go("SessionOverview");
     assert.equal(w.screenOf("setup").kids.length, 1);
@@ -393,6 +395,28 @@ test("while nothing changes there is no timer but the one for help, and nothing 
     w.stop();
 });
 
+test("the countdown is drawn with the panel and moves once a second on its own", async () => {
+    const w = run(state("h", gate(["a"])));
+    await w.settle();
+    let left = 30;
+    w.store.gateLeft = () => left;
+    const [made] = find(w.column(), (n) => n.props.key === "clock");
+    const c = new made.type(made.props);
+    let drawn = 0;
+    c.setState = () => { drawn += 1; };
+    c.componentDidMount();
+    assert.deepEqual(c.render().kids, ["Starts without them in 30 s"]);
+    left = 28;
+    w.pass(2000);
+    assert.equal(drawn, 3);
+    assert.deepEqual(c.render().kids, ["Starts without them in 28 s"]);
+    c.componentWillUnmount();
+    w.pass(5000);
+    assert.equal(drawn, 3);
+    w.stop();
+    assert.equal(w.timers.length, 0);
+});
+
 test("without room in the column the players go and the rest stays", async () => {
     const w = run(state("h", gate(["a"], { can_start_without: ["a"] })));
     await w.settle();
@@ -402,7 +426,7 @@ test("without room in the column the players go and the rest stays", async () =>
     c.componentDidUpdate();
     const tree = c.render(c.props, c.state);
     assert.equal(find(tree, (n) => n.type.part === "Value").length, 0);
-    assert.equal(find(tree, (n) => n.type === "div" && n.props.className === "f1m-wait-clock").length, 1);
+    assert.equal(find(tree, (n) => n.props.key === "clock").length, 1);
     w.stop();
 });
 
