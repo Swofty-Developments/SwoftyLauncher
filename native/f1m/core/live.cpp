@@ -292,6 +292,8 @@ void Live::poll_state()
         return;
     last_poll_ms_ = now;
     GameState s = read_state(*p_, state_rows_, false);
+    if (s.career_loaded)
+        watch_career(s.save_handler);
     GameState was;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -303,8 +305,10 @@ void Live::poll_state()
             day_.reset();
         s.day = day_;
     }
-    if (s.screen == Screen::main_menu || s.screen == Screen::career)
+    if (s.screen == Screen::main_menu || s.screen == Screen::career) {
         puppet_.left();
+        handlers_ = checked_sim_ = 0;
+    }
     std::string json = state_json(s, build_);
     if (log_)
         log_("state (engine tick " + std::to_string(ticks_) + "): " + json);
@@ -358,6 +362,7 @@ void Live::on_engine_tick(float delta)
         puppet_.left();
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
+    check_hold();
     if (state_on_)
         poll_state();
     if (puppet_.finishing())
@@ -383,7 +388,6 @@ void Live::on_engine_tick(float delta)
 
 void Live::on_race_tick(uintptr_t sim)
 {
-    sim_ = sim;
     last_tick_ms_ = now_ms();
     if (p_)
         puppet_.ticked(*p_, sim);
@@ -403,7 +407,8 @@ void Live::on_race_tick(uintptr_t sim)
         last_pose_ms_ = now;
         emit_(SWOFTY_F1M_EVENT_RACE_POSE, poses_json(*p_, sim));
     }
-    bool records = writes_ok_ && !puppeted() && fields_missing().empty(), fresh = records && recorder_.see(*p_, sim);
+    bool records = writes_ok_ && controlled_ && !puppeted() && fields_missing().empty(),
+         fresh = records && recorder_.see(*p_, sim);
     float second = 0;
     if (!p_->get(sim + sim::SECOND, &second) || (second == last_second_ && !fresh))
         return;
@@ -420,11 +425,10 @@ void Live::on_race_tick(uintptr_t sim)
 
 bool Live::on_sim_step(uintptr_t sim)
 {
-    sim_ = sim;
     if (!p_ || (game_thread_ && p_->thread_id() != game_thread_))
         return true;
     // The game's step moves the cars on, so the second that just finished is read before it.
-    if (writes_ok_ && !puppeted())
+    if (writes_ok_ && controlled_ && !puppeted())
         recorder_.see(*p_, sim);
     keep_drivers(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
@@ -436,6 +440,14 @@ bool Live::on_sim_step(uintptr_t sim)
 bool Live::feed_quiet(const recording::Puppet::Feed &f) const
 {
     return std::string_view(f.state) == "showing" && now_ms() - second_at_ms_ > FEED_QUIET_MS;
+}
+
+// The session of a guest whose room is gone. One the game is ending goes on by itself.
+bool Live::guest_left(const recording::Puppet::Feed &f) const
+{
+    int64_t at = left_at_ms_;
+    std::string_view state(f.state);
+    return at && now_ms() >= at && puppet_.attached() && !puppet_.on() && state != "ending" && state != "ended";
 }
 
 std::string Live::feed_json(const recording::Puppet::Feed &f) const
@@ -450,13 +462,14 @@ std::string Live::feed_json(const recording::Puppet::Feed &f) const
     o["host_state"] = f.host_state ? Value(*f.host_state) : Value();
     o["ms_since_second"] = second_at_ms_ ? Value(now_ms() - second_at_ms_) : Value();
     o["quiet"] = feed_quiet(f);
+    o["left"] = guest_left(f);
     return swofty::json::dump(Value(std::move(o)));
 }
 
 void Live::report_feed()
 {
     auto f = puppet_.feed();
-    std::string seen = std::string(f.state) + "|" + f.why + (feed_quiet(f) ? "|quiet" : "");
+    std::string seen = std::string(f.state) + "|" + f.why + (feed_quiet(f) ? "|quiet" : "") + (guest_left(f) ? "|left" : "");
     if (seen == feed_seen_ || (feed_seen_.empty() && !puppet_.on() && !puppet_.attached()))
         return;
     feed_seen_ = std::move(seen);
@@ -1031,18 +1044,12 @@ std::string Live::fields_missing() const
     return s.ok() ? std::string() : s.reason;
 }
 
-uintptr_t Live::sim()
+uintptr_t Live::sim() { return p_ ? read_state(*p_, state_rows_, false).sim : 0; }
+
+uintptr_t Live::command_handlers()
 {
-    if (uintptr_t s = sim_)
-        return s;
-    if (!p_)
-        return 0;
-    uintptr_t s = 0;
-    if (uintptr_t h = handlers_; h && p_->get(h + sim::HANDLER_SIM, &s) && s)
-        return s;
-    if (resolved("ue.guobjectarray") && resolved("ue.name_pool"))
-        return Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")).find_by_class("RaceSimManager");
-    return 0;
+    uintptr_t h = handlers_, s = sim(), own = 0;
+    return h && s && p_->get(h + sim::HANDLER_SIM, &own) && own == s ? h : 0;
 }
 
 // The last one found stands in while the game has no world to reach it through, as long as it is still an object of the
@@ -1172,7 +1179,43 @@ void Live::keep_drivers(uintptr_t sim)
     drivers_.keep(*p_, sim, controllers_.teams);
 }
 
-Status Live::set_controllers(std::string_view json, std::string *result)
+void Live::drop_controllers(const char *why)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        controllers_ = {};
+        controllers_conn_ = 0;
+        controllers_career_.clear();
+        controlled_ = false;
+    }
+    if (log_)
+        log_("race.control: the controller map is dropped: " + std::string(why));
+    // The cars of a session that runs go back to the game now, not with its next second.
+    if (p_)
+        game_queue().post([this] {
+            if (uintptr_t s = sim())
+                keep_drivers(s);
+        });
+}
+
+void Live::watch_career(uintptr_t handler)
+{
+    if (!controlled_)
+        return;
+    std::string id = running_career_id(*p_, handler);
+    if (id.empty())
+        return;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (controllers_career_.empty())
+            controllers_career_ = id;
+        if (controllers_career_ == id)
+            return;
+    }
+    drop_controllers("another career is loaded");
+}
+
+Status Live::set_controllers(std::string_view json, std::string *result, uint64_t conn)
 {
     std::string why;
     auto map = parse_controllers(json, &why);
@@ -1183,7 +1226,12 @@ Status Live::set_controllers(std::string_view json, std::string *result)
     {
         std::lock_guard<std::mutex> lock(m_);
         controllers_ = std::move(*map);
+        controllers_conn_ = conn;
+        controllers_career_.clear();
+        controlled_ = n != 0;
     }
+    if (p_ && n)
+        game_queue().post([this] { watch_career(current_save_handler()); });
     swofty::json::Object o;
     o["applies"] = std::string(session_running() ? (teams ? "now" : "next_session") : "session_load");
     o[teams ? "teams" : "cars"] = static_cast<int64_t>(n);
@@ -1249,7 +1297,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         if (c->args == CommandArgs::car_setup) {
-            refusal = car_setup::apply(*p_, s, handlers_, {row(c->row), row("race.cmd.setup_submit")}, u_car, *params.car);
+            refusal =
+                car_setup::apply(*p_, s, command_handlers(), {row(c->row), row("race.cmd.setup_submit")}, u_car, *params.car);
             done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"handler\"}");
             return;
         }
@@ -1267,7 +1316,7 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         uintptr_t ret = 0;
-        uintptr_t handlers = handlers_;
+        uintptr_t handlers = command_handlers();
         const char *via = nullptr;
         bool ran = false;
         if (c->args == CommandArgs::setup) {
@@ -1318,8 +1367,7 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         if (name == "quali_replace_part" &&
-            !car_setup::part_is(*p_, handlers_, u_car, static_cast<uint8_t>(params.rest[0]), params.rest[1] != 0)
-                 .value_or(true)) {
+            !car_setup::part_is(*p_, handlers, u_car, static_cast<uint8_t>(params.rest[0]), params.rest[1] != 0).value_or(true)) {
             done(Status::refused("the game did not take the part change for this car"), {});
             return;
         }
@@ -1396,7 +1444,7 @@ Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::str
         uintptr_t s = sim();
         if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
             return done("");
-        auto v = car_setup::read(*p_, s, handlers_, static_cast<unsigned>(car));
+        auto v = car_setup::read(*p_, s, command_handlers(), static_cast<unsigned>(car));
         if (v)
             v->submit = submit;
         done(v ? car_setup::dump(*v) : "");
@@ -1414,7 +1462,7 @@ Status Live::rate_command(const Command &c, int32_t car, std::string_view args, 
     if (!p_)
         return Status::unavailable("hooks");
     return game_queue().post([this, row = row(c.row), r = *rate, done = std::move(done)] {
-        uintptr_t handlers = handlers_, ret = 0;
+        uintptr_t handlers = command_handlers(), ret = 0;
         if (!handlers) {
             done(Status::unavailable("the race's command handlers are not captured yet (they are when a race weekend's "
                                      "screen registers its events)"),
@@ -1446,6 +1494,11 @@ Status Live::no_pause_layers(std::string_view json)
 Status Live::puppet(bool on, uint64_t conn)
 {
     puppet_conn_ = on ? conn : 0;
+    if (on) {
+        puppet_owner_ = conn;
+        left_at_ms_ = 0;
+        stays(conn);
+    }
     puppet_.set_on(on);
     if (p_)
         game_queue().post([this, on] {
@@ -1456,9 +1509,28 @@ Status Live::puppet(bool on, uint64_t conn)
     return Status::good();
 }
 
+void Live::stays(uint64_t conn)
+{
+    if (conn)
+        bye_conn_.compare_exchange_strong(conn, 0);
+}
+
 void Live::closed(uint64_t conn)
 {
-    if (!conn || !puppet_conn_.compare_exchange_strong(conn, 0))
+    if (!conn)
+        return;
+    bool mapped;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        mapped = controllers_conn_ == conn;
+        if (hold_conns_.erase(conn) && hold_conns_.empty())
+            hold_lost_ms_ = now_ms();
+    }
+    if (mapped)
+        drop_controllers("the connection that gave it closed");
+    if (uint64_t owner = conn; puppet_owner_.compare_exchange_strong(owner, 0))
+        left_at_ms_ = now_ms() + (bye_conn_ == conn ? 0 : gone_ms_.load());
+    if (!puppet_conn_.compare_exchange_strong(conn, 0))
         return;
     puppet_.set_on(false, recording::Puppet::End::closed);
     if (p_)
@@ -1664,19 +1736,48 @@ Status Live::flow_views(Done done)
     });
 }
 
-Status Live::flow_hold(std::string reason)
+void Live::check_hold()
 {
     {
         std::lock_guard<std::mutex> lock(m_);
-        hold_reason_ = std::move(reason);
+        if (!hold_lost_ms_ || now_ms() - hold_lost_ms_ < gone_ms_)
+            return;
+        hold_lost_ms_ = 0;
+        held_ = false;
     }
-    held_ = true;
+    if (log_)
+        log_("career.flow: released Continue: nothing that held it has come back");
+    run_kept_step();
+}
+
+Status Live::flow_hold(std::string reason, uint64_t conn)
+{
+    stays(conn);
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        hold_reason_ = std::move(reason);
+        hold_conns_.insert(conn);
+        hold_lost_ms_ = 0;
+        held_ = true;
+    }
     return Status::good();
 }
 
-Status Live::flow_release()
+Status Live::flow_release(uint64_t conn)
 {
-    held_ = false;
+    if (conn)
+        bye_conn_ = conn;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        hold_conns_.clear();
+        hold_lost_ms_ = 0;
+        held_ = false;
+    }
+    return run_kept_step();
+}
+
+Status Live::run_kept_step()
+{
     {
         std::lock_guard<std::mutex> lock(m_);
         if (!season_step_)
@@ -2279,8 +2380,9 @@ Status Live::debug_read(std::string_view json, std::string *result)
     return Status::good();
 }
 
-Status Live::apply(std::string frame, Done done)
+Status Live::apply(std::string frame, Done done, uint64_t conn)
 {
+    stays(conn);
     if (!p_)
         return Status::unavailable("hooks");
     if (!writes_ok_)
@@ -2348,8 +2450,9 @@ Status Live::puppet_finish(std::string_view json, Done done)
 void Live::follow_host_rate()
 {
     float rate = puppet_.rate_wanted();
-    uintptr_t fn = row("race.cmd.set_playback_rate"), handlers = handlers_, ret = 0;
-    if (rate <= 0 || !fn || !handlers)
+    uintptr_t fn = row("race.cmd.set_playback_rate"), ret = 0;
+    uintptr_t handlers = rate > 0 && fn ? command_handlers() : 0;
+    if (!handlers)
         return;
     bool called = p_->call_float(fn, handlers, rate, &ret);
     puppet_.rate_set(rate);

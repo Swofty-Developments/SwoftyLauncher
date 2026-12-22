@@ -628,7 +628,7 @@ void Core::run(const Call &call, Reply reply)
     } else if (cap == SWOFTY_F1M_CAP_RACE_READ && m == "debug_read") {
         s = live().debug_read(call.args, &result);
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "set_controllers") {
-        s = live().set_controllers(call.args, &result);
+        s = live().set_controllers(call.args, &result, call.conn);
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "gate_arm") {
         const auto *armed = args.find("armed");
         if (!armed || !armed->is_bool()) {
@@ -673,7 +673,7 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused("apply takes {\"frame\": <the host's race.tick>}"), {});
             return;
         }
-        s = live().apply(swofty::json::dump(args["frame"]), queued);
+        s = live().apply(swofty::json::dump(args["frame"]), queued, call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "incident_rows") {
@@ -707,9 +707,9 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_FLOW && m == "hold") {
-        s = live().flow_hold(std::string(args["reason"].as_string()));
+        s = live().flow_hold(std::string(args["reason"].as_string()), call.conn);
     } else if (cap == SWOFTY_F1M_CAP_CAREER_FLOW && m == "release") {
-        s = live().flow_release();
+        s = live().flow_release(call.conn);
     } else if (cap == SWOFTY_F1M_CAP_CAREER_FLOW && m == "advance_to") {
         if (!args["day"].is_int()) {
             reply(Status::refused("advance_to takes {\"day\": n}"), {});

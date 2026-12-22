@@ -568,6 +568,21 @@ bool AutosaveHold::owned(Platform &p, uintptr_t handler)
     return tick(p, handler, true);
 }
 
+std::string running_career_id(Platform &p, uintptr_t handler)
+{
+    uintptr_t name = 0;
+    std::u16string text;
+    if (!handler || !p.get(handler + career::HANDLER_NAME, &name) || !name || !read_string(p, name + career::NAME_STRING, &text))
+        return {};
+    std::string id;
+    for (char16_t c : text) {
+        if (!c)
+            break;
+        id += c < 0x80 ? static_cast<char>(c) : '?';
+    }
+    return valid_career_id(id) ? id : std::string();
+}
+
 bool valid_career_id(std::string_view id)
 {
     return id.size() == 32 && id.find_first_not_of("0123456789ABCDEFabcdef") == std::string_view::npos;

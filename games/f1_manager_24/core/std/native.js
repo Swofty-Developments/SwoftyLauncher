@@ -27,6 +27,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         deadline_handled: "career.humans",
         "race.tick": "race.read", "race.pose": "race.read",
         "race.local_command": "race.control",
+        "race.puppet_feed": "race.puppet",
     };
     const URGENT = ["career.flow", "race.control", "race.puppet"];
     const CONNECTION = "connection";
@@ -451,6 +452,8 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     exports.forAddon = forAddon;
     exports.available = available;
     exports.hookOrders = hookOrders;
+    // For the core itself: it opens no socket, so it hears only what an addon's socket brings.
+    exports.listen = (event, fn) => listen(event, fn, CORE_ADDON);
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);
     exports.state = () => ({ state, reason: why, port: port || null, inFlight: pending.size, waiting: waiting.length, ordersHooked: !!ordersWatch && trigger.hooked() });
 });
