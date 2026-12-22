@@ -309,8 +309,7 @@ define([], function () {
         return h("div", { className: cls("mp-name", "mp-name-" + size, props.me && "mp-name-me", props.away && "mp-name-away", props.className), style: steady(props.style), ref: props.elRef },
             props.mark && isTeam(props.team) ? h(TeamMark, { team: props.team, size: size === "s" ? "s" : "m" }) : null,
             h("div", { className: "mp-name-text", style: colourStyle({ team: props.team, tinted: props.tinted }) }, props.name || "Player"),
-            props.me ? h("div", { className: "mp-name-tail" }, "you") : null,
-            props.host ? h("div", { className: "mp-name-tail" }, "host") : null);
+            props.me || props.host ? h("div", { className: "mp-name-tail" }, props.me && props.host ? "you, host" : props.me ? "you" : "host") : null);
     }
 
     function fraction(value) {

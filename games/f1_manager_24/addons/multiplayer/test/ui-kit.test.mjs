@@ -144,7 +144,7 @@ test("a row shows the player, the state in words and only reacts when it can be 
     let picked = null;
     const name = Kit.h(Kit.PlayerName, { name: "Alex", me: true, host: true });
     const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Working", userData: 7, onSelect: (d) => { picked = d; } });
-    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you host Working");
+    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you, host Working");
     assert.ok(find(row, has("mp-tone-waiting")));
     row.props.onClick();
     assert.equal(picked, 7);

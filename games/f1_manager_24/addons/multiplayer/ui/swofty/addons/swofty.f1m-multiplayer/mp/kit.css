@@ -144,6 +144,7 @@ body {
 .mp-button-wide { align-items: stretch; width: 100%; }
 .mp-button-why { margin-top: var(--mp-space-1); font-family: ParagraphFont; font-size: var(--mp-text-s); color: var(--lightGrayColor); }
 .SimpleButton_root.mp-button { padding-left: 1.3333333333rem; padding-right: 1.3333333333rem; font-family: F1Font; }
+.SimpleButton_root.mp-button .SimpleButton_label { white-space: nowrap; }
 .SimpleButton_root.mp-button.mp-button-quiet { background-color: transparent; border-bottom-color: var(--mp-line); border-radius: 0; padding-left: 0; padding-right: 0; }
 .SimpleButton_root.mp-button.mp-button-quiet.focused, .SimpleButton_root.mp-button.mp-button-quiet.hover, .SimpleButton_root.mp-button.mp-button-quiet.toggled { background-color: transparent; border-bottom-color: var(--whiteColor); text-shadow: none; }
 .SimpleButton_root.mp-button.mp-button-quiet.focused .SimpleButton_label, .SimpleButton_root.mp-button.mp-button-quiet.hover .SimpleButton_label, .SimpleButton_root.mp-button.mp-button-quiet.toggled .SimpleButton_label { color: var(--whiteColor); text-shadow: none; }
