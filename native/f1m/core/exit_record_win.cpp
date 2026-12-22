@@ -162,8 +162,8 @@ const char *install(const wchar_t *log)
     if (g_log == INVALID_HANDLE_VALUE)
         return "exit record: off (the log did not open again)";
     if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll"))
-        g_query_thread = reinterpret_cast<QueryThread>(
-            reinterpret_cast<void *>(GetProcAddress(ntdll, "NtQueryInformationThread")));
+        g_query_thread =
+            reinterpret_cast<QueryThread>(reinterpret_cast<void *>(GetProcAddress(ntdll, "NtQueryInformationThread")));
     const bool exit = hook(g_exit, L"ntdll.dll", "RtlExitUserProcess", reinterpret_cast<void *>(on_exit_process));
     const bool terminate = hook(g_terminate, L"ntdll.dll", "NtTerminateProcess", reinterpret_cast<void *>(on_terminate));
     const bool abort = hook(g_abort, L"ucrtbase.dll", "abort", reinterpret_cast<void *>(on_abort));
