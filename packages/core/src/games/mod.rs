@@ -61,9 +61,41 @@ pub trait Build: Sync {
         ))
     }
 
-    /// The textures the files of `addons` hold fewer bytes of than their headers need.
+    /// The textures the files of `addons` hold fewer bytes of than their headers need. Reads the files not
+    /// read before, which can take minutes: nothing may wait for it.
     fn short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
         Vec::new()
+    }
+
+    /// Those of [`Build::short_textures`] already found, without reading the files.
+    fn known_short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
+        Vec::new()
+    }
+
+    /// The sound files of the copy in `game_dir` too damaged to load.
+    fn damaged_sound_files(&self, _game_dir: &Path) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Takes out of `files` the sound files that the addons of `profile` supply in their place.
+    fn drop_supplied_sound_files(
+        &self,
+        _files: &mut Vec<String>,
+        _store: &crate::store::Store,
+        _profile: &str,
+    ) {
+    }
+
+    /// The damaged sound files of the copy in `game_dir` that no addon of `profile` supplies.
+    fn unsupplied_sound_files(
+        &self,
+        game_dir: &Path,
+        store: &crate::store::Store,
+        profile: &str,
+    ) -> Vec<String> {
+        let mut files = self.damaged_sound_files(game_dir);
+        self.drop_supplied_sound_files(&mut files, store, profile);
+        files
     }
 }
 

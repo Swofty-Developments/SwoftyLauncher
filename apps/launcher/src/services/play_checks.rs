@@ -141,29 +141,30 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                 timings.time("lonely", || {
                     notes.extend(lonely(&store, &p, &installed, &catalog))
                 });
+                let bad = timings.time("sounds", || {
+                    swofty_core::games::def(swofty_core::game::GameId::F1_25)
+                        .build
+                        .map(|build| build.unsupplied_sound_files(&game, &store, &p.name))
+                        .unwrap_or_default()
+                });
+                if !bad.is_empty() {
+                    let mut line = String::new();
+                    let _ = write!(
+                        line,
+                        "[play] not a sound bundle in the game folder: {}",
+                        bad.join(", ")
+                    );
+                    lines.push(line);
+                    notes.push(sound_bundle_note(&bad));
+                }
                 if !p.is_vanilla() {
-                    let short = timings.time("textures", || {
-                        let enabled: Vec<String> = p.enabled().map(str::to_owned).collect();
-                        swofty_core::games::def(swofty_core::game::GameId::F1_25)
-                            .build
-                            .map(|build| build.short_textures(&store, &enabled))
-                            .unwrap_or_default()
+                    let (note, found) = timings.time("textures", || {
+                        short_textures(&store, &p, &installed, |build, enabled| {
+                            build.known_short_textures(&store, enabled)
+                        })
                     });
-                    if !short.is_empty() {
-                        let places: Vec<String> = short
-                            .iter()
-                            .map(|s| {
-                                let name = installed.get(&s.addon).map_or(&s.addon, |m| &m.name);
-                                format!("{name}: {}", s.place())
-                            })
-                            .collect();
-                        for place in &places {
-                            let mut line = String::new();
-                            let _ = write!(line, "[play] incomplete texture: {place}");
-                            lines.push(line);
-                        }
-                        notes.push(short_texture_note(&places));
-                    }
+                    notes.extend(note);
+                    lines.extend(found);
                     let found = timings.time("withdrawn", || {
                         swofty_core::catalog::withdrawn::enabled(&store, p.enabled())
                     });
@@ -466,6 +467,54 @@ fn withdrawn_note(labels: &[String]) -> Note {
     }
 }
 
+/// The warning and log lines for the incomplete textures `find` gives of `profile`'s addons.
+fn short_textures(
+    store: &Store,
+    profile: &swofty_core::profile::Profile,
+    installed: &std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest>,
+    find: impl FnOnce(&dyn swofty_core::games::Build, &[String]) -> Vec<swofty_core::games::ShortTexture>,
+) -> (Option<Note>, Vec<String>) {
+    let enabled: Vec<String> = profile.enabled().map(str::to_owned).collect();
+    let short = swofty_core::games::def(swofty_core::game::GameId::F1_25)
+        .build
+        .map(|build| find(build, &enabled))
+        .unwrap_or_default();
+    let places: Vec<String> = short
+        .iter()
+        .map(|s| {
+            let name = installed.get(&s.addon).map_or(&s.addon, |m| &m.name);
+            format!("{name}: {}", s.place())
+        })
+        .collect();
+    let lines = places
+        .iter()
+        .map(|place| format!("[play] incomplete texture: {place}"))
+        .collect();
+    ((!places.is_empty()).then(|| short_texture_note(&places)), lines)
+}
+
+/// Reads the profile's archives that no Play has read yet, and gives the warning only when that found more than
+/// [`run`] already showed. Takes minutes on a hard drive at first, so it runs beside the game's start.
+pub(crate) fn late_textures(store: &Store, profile: &str) -> (Option<Note>, Vec<String>) {
+    static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Ok(_one) = BUSY.try_lock() else {
+        return Default::default();
+    };
+    let (Ok(p), Ok(installed)) = (store.profile(profile), store.addons()) else {
+        return Default::default();
+    };
+    if p.is_vanilla() {
+        return Default::default();
+    }
+    let mut known = Vec::new();
+    let (note, lines) = short_textures(store, &p, &installed, |build, enabled| {
+        known = build.known_short_textures(store, enabled);
+        let all = build.short_textures(store, enabled);
+        if all == known { Vec::new() } else { all }
+    });
+    (note, lines)
+}
+
 fn short_texture_note(places: &[String]) -> Note {
     let shown = places.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
     let shown = match places.len().saturating_sub(3) {
@@ -477,6 +526,16 @@ fn short_texture_note(places: &[String]) -> Note {
         trf!(
             "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.",
             textures = shown
+        ),
+    )
+}
+
+fn sound_bundle_note(files: &[String]) -> Note {
+    Note::warning(
+        tr("A game sound file is damaged"),
+        trf!(
+            "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.",
+            files = files.join(", ")
         ),
     )
 }
@@ -1000,6 +1059,119 @@ mod tests {
             Verdict::Go,
             "the build reports the other resolver errors"
         );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn play_warns_of_a_damaged_game_sound_file_and_goes_on() {
+        let root = std::env::temp_dir().join(format!("swofty-play-sounds-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        let bundles = root.join("game/audio/2025/bundles");
+        std::fs::create_dir_all(&bundles).unwrap();
+        std::fs::write(bundles.join("ferrari_2025.bdl"), b"RIFF").unwrap();
+        let checked = run(Inputs {
+            store,
+            profile: "p".into(),
+            game: root.join("game"),
+            build_id: None,
+        });
+        assert!(
+            !matches!(checked.verdict, Verdict::Stop(_)),
+            "{:?}",
+            checked.verdict
+        );
+        assert!(
+            checked.notes.iter().any(|n| n.body.contains("ferrari_2025.bdl")),
+            "{:?}",
+            checked.notes
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// An archive of one 64x64 BC1 surface that is one byte short.
+    fn short_archive() -> Vec<u8> {
+        let mut head = [0u8; 40];
+        for (at, v) in [(0, 2u32), (8, 52), (12, 64), (16, 64), (20, 1), (24, 1), (28, 1)] {
+            head[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let data = [head.as_slice(), &[0; 2047]];
+        let name = b"a.tif.image\0";
+        let mut entry = (name.len() as u16).to_le_bytes().to_vec();
+        entry.extend_from_slice(name);
+        entry.extend_from_slice(b"GfxSurfaceRes\0\0\0");
+        entry.extend_from_slice(&[0; 6]);
+        entry.push(data.len() as u8);
+        let mut offset = 0u64;
+        for fragment in data {
+            let len = fragment.len() as u64;
+            entry.extend_from_slice(b"temp");
+            entry.extend_from_slice(&offset.to_le_bytes());
+            entry.extend_from_slice(&len.to_le_bytes());
+            entry.extend_from_slice(&0u32.to_le_bytes());
+            entry.push(0x91);
+            entry.extend_from_slice(&len.to_le_bytes());
+            offset += len;
+        }
+        entry.extend_from_slice(&[0; 16]);
+        let info = 8 + 4 + entry.len() as u64;
+        let mut out = vec![0u8; 0x30];
+        out[..4].copy_from_slice(b"ERPK");
+        out[4..8].copy_from_slice(&4u32.to_le_bytes());
+        out[0x20..0x28].copy_from_slice(&(0x30 + info).to_le_bytes());
+        for v in [1, data.len() as u32, entry.len() as u32] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend(entry);
+        for fragment in data {
+            out.extend_from_slice(fragment);
+        }
+        out
+    }
+
+    #[test]
+    fn play_shows_the_sound_file_and_the_texture_warnings_together() {
+        let root = std::env::temp_dir().join(format!("swofty-play-both-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("swofty.json"),
+            r#"{"schema_version":1,"id":"a.kit","name":"Kit","version":"1.0.0","author":"a"}"#,
+        )
+        .unwrap();
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        store.install_addon(&src).unwrap();
+        store
+            .update_profile("p", |p| p.set_enabled("a.kit", true))
+            .unwrap();
+        std::fs::write(store.addon_dir("a.kit").join("helmet.erp"), short_archive()).unwrap();
+        let bundles = root.join("game/audio/2025/bundles");
+        std::fs::create_dir_all(&bundles).unwrap();
+        std::fs::write(bundles.join("ferrari_2025.bdl"), b"RIFF").unwrap();
+        let late = late_textures(&store, "p").0.expect("the first read finds it");
+        assert!(late.body.contains("Kit: a.tif.image in helmet.erp"), "{late:?}");
+        assert_eq!(late_textures(&store, "p").0, None);
+        let checked = run(Inputs {
+            store,
+            profile: "p".into(),
+            game: root.join("game"),
+            build_id: None,
+        });
+        assert!(
+            !matches!(checked.verdict, Verdict::Stop(_)),
+            "{:?}",
+            checked.verdict
+        );
+        for part in ["ferrari_2025.bdl", "Kit: a.tif.image in helmet.erp"] {
+            assert!(
+                checked.notes.iter().any(|n| n.body.contains(part)),
+                "{part}: {:?}",
+                checked.notes
+            );
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 

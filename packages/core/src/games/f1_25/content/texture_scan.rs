@@ -7,6 +7,7 @@ use swofty_formats::erp::ErpFile;
 
 use super::texture_check::shortfall;
 use crate::games::ShortTexture;
+use crate::platform::background::Background;
 use crate::store::Store;
 
 const CACHE: &str = "texture-sizes.json";
@@ -25,9 +26,21 @@ struct Seen {
     short: Vec<(String, u64, u64)>,
 }
 
-/// The textures in the archives `addons` supply that hold fewer bytes than their headers need. An archive is
-/// read again only once its size or time changes. A file that cannot be read is skipped: the build reports it.
+/// The textures in the archives `addons` supply that hold fewer bytes than their headers need. Of an archive
+/// only its index and each surface's header and stream descriptor are read, and it is read again only once its
+/// size or time changes. On a hard drive the first pass can take minutes, so nothing may wait for it. A file that
+/// cannot be read is skipped: the build reports it.
 pub fn short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
+    let _background = Background::begin();
+    scan(store, addons, true)
+}
+
+/// Those of [`short_textures`] already found, without reading any archive.
+pub fn known_short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
+    scan(store, addons, false)
+}
+
+fn scan(store: &Store, addons: &[String], reading: bool) -> Vec<ShortTexture> {
     let at = store.root.join("cache").join(CACHE);
     let mut cache: Cache = std::fs::read(&at)
         .ok()
@@ -35,7 +48,6 @@ pub fn short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
         .filter(|cache: &Cache| cache.rule == RULE)
         .unwrap_or_default();
     cache.rule = RULE;
-    let mut changed = false;
     let mut out = Vec::new();
     for id in addons {
         let roots = [
@@ -44,6 +56,7 @@ pub fn short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
             store.root.join("addon-storage").join(id),
             store.addon_cache_dir(id),
         ];
+        let mut changed = false;
         for root in &roots {
             let mut archives = Vec::new();
             find(root, &mut archives);
@@ -52,7 +65,7 @@ pub fn short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
                 let key = path.to_string_lossy().into_owned();
                 let seen = match cache.files.get(&key) {
                     Some(seen) if seen.len == len && seen.modified == modified => seen.clone(),
-                    _ => {
+                    _ if reading => {
                         let seen = Seen {
                             len,
                             modified,
@@ -62,6 +75,7 @@ pub fn short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
                         cache.files.insert(key, seen.clone());
                         seen
                     }
+                    _ => continue,
                 };
                 let file = path.strip_prefix(root).unwrap_or(&path);
                 let file = file.to_string_lossy().replace('\\', "/");
@@ -74,14 +88,24 @@ pub fn short_textures(store: &Store, addons: &[String]) -> Vec<ShortTexture> {
                 }));
             }
         }
-    }
-    if changed
-        && let Ok(bytes) = serde_json::to_vec(&cache)
-        && std::fs::create_dir_all(store.root.join("cache")).is_ok()
-    {
-        std::fs::write(&at, bytes).ok();
+        if changed {
+            save(&at, &cache);
+        }
     }
     out
+}
+
+/// Written aside and moved into place, so a launcher that closes or a reader never meets half a cache.
+fn save(at: &Path, cache: &Cache) {
+    let aside = at.with_extension(format!("{}.tmp", std::process::id()));
+    if let Ok(bytes) = serde_json::to_vec(cache)
+        && let Some(dir) = at.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+        && std::fs::write(&aside, bytes).is_ok()
+        && std::fs::rename(&aside, at).is_err()
+    {
+        std::fs::remove_file(&aside).ok();
+    }
 }
 
 fn find(dir: &Path, out: &mut Vec<(PathBuf, u64, u128)>) {

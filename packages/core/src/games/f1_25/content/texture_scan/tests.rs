@@ -36,6 +36,7 @@ fn a_short_texture_is_found_until_its_file_is_replaced() {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
     std::fs::write(&at, archive(2047)).unwrap();
     let ids = ["a.addon".to_owned()];
+    assert_eq!(known_short_textures(&store, &ids), Vec::new());
     for _ in 0..2 {
         let found = short_textures(&store, &ids);
         assert_eq!(found.len(), 1, "{found:?}");
@@ -43,6 +44,7 @@ fn a_short_texture_is_found_until_its_file_is_replaced() {
             (found[0].file.as_str(), found[0].have, found[0].need),
             ("kit/helmet.erp", 2047, 2048)
         );
+        assert_eq!(known_short_textures(&store, &ids), found);
     }
     std::fs::write(&at, archive(2048)).unwrap();
     assert_eq!(short_textures(&store, &ids), Vec::new());
