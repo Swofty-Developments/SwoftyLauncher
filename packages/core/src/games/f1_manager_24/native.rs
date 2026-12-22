@@ -522,7 +522,7 @@ fn layers_notice(found: &[crate::platform::run_as_admin::AdminLayer]) -> Option<
 
 /// Whether `modules.log` shows the game running on Windows' `version.dll` alone: a loader that did load lists the
 /// system's too, which it forwards to.
-fn kept_out(modules: &str) -> bool {
+pub(super) fn kept_out(modules: &str) -> bool {
     let versions = || modules.lines().filter(|l| l.starts_with("version.dll:"));
     versions().any(|l| l.ends_with(super::modules::SYSTEM_PROXY))
         && !versions().any(|l| l.ends_with("(the game's Win64 folder)"))
@@ -540,9 +540,10 @@ fn not_loaded_with(
     }
     let modules = std::fs::read_to_string(session.join(super::modules::FILE)).unwrap_or_default();
     let win64 = win64_dir(game_dir);
-    let loader = win64.join(LOADER).is_file();
+    let staged = win64.join(LOADER).is_file();
+    let loader = staged || super::stand_in::in_place(game_dir);
     let core = native_dir(game_dir).join(CORE).is_file();
-    let system_proxy = loader && core && kept_out(&modules);
+    let system_proxy = staged && core && kept_out(&modules);
     let saved = super::saved_dir(game_dir);
     let loader_ran = saved
         .as_ref()
@@ -1006,7 +1007,7 @@ pub fn is_native(name: &str) -> bool {
 }
 
 /// Words of the loader's first log line, in every build of it; no other mod's `version.dll` holds them.
-const LOADER_MARK: &[u8] = b"swofty std native loader";
+pub(super) const LOADER_MARK: &[u8] = b"swofty std native loader";
 
 /// Whether the native file `name` at `path` is the launcher's own, whichever record placed it: a file in the core's
 /// own folder, or a loader that holds [`LOADER_MARK`]. A record lost to a new data folder or a reinstall leaves these

@@ -519,6 +519,8 @@ fn apply_unless(
             Some(_) => applied::restore(&store, &inputs)?,
             None => Vec::new(),
         };
+        let mut lines = lines;
+        lines.extend(super::stand_in::take_out(&store, !running().is_empty()));
         let kept = Applied::read(&store).unwrap_or_default();
         if kept.files.is_empty() {
             Applied {
@@ -583,6 +585,12 @@ fn apply_unless(
     if busy() {
         return Ok(None);
     }
+    lines.extend(super::stand_in::select(
+        &store,
+        game_dir,
+        &mut wanted,
+        !running().is_empty(),
+    ));
     crate::now_doing("placing files");
     lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
     Ok(Some(lines))
@@ -1083,6 +1091,10 @@ pub fn tidy_holding(
     let Some(copy) = copy else {
         return lines;
     };
+    lines.extend(super::stand_in::repair(&store, copy, false));
+    if store.vanilla_active() {
+        lines.extend(super::stand_in::restore(copy, false));
+    }
     if native::stale_grant(copy, crate::catalog::now_secs()) || native::ownerless_grant(copy) {
         match native::revoke_grant(copy) {
             Ok(_) => lines.push(format!(
@@ -1186,7 +1198,11 @@ pub fn restore(root: &Path) -> Result<Vec<String>> {
         })
         .unwrap_or_default();
     let _held = applying();
-    applied::restore(&store, &inputs)
+    let mut lines = applied::restore(&store, &inputs)?;
+    if let Some(copy) = play_copy(root) {
+        lines.extend(super::stand_in::restore(&copy, false));
+    }
+    Ok(lines)
 }
 
 /// What Play would do for the copy in `game_dir`, without changing it: the build (made in the data folder), the
@@ -1218,7 +1234,12 @@ pub fn dry_run(root: &Path, game_dir: &Path, how: How) -> Result<Vec<String>> {
     );
     let before = Applied::read(&store).filter(|a| a.game_dir == game_dir);
     let mods = super::files_dir(game_dir)?;
+    let stood_in = super::stand_in::in_place(game_dir);
     for p in &built.files {
+        if stood_in && p.name == native::win64_name(native::LOADER) {
+            lines.push("load through the KeplerAPI.dll stand-in placed before".to_owned());
+            continue;
+        }
         let path = applied::target(game_dir, &mods, &p.name);
         let kept = before.as_ref().is_some_and(|b| {
             b.files_dir() == mods
