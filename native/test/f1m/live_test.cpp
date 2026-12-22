@@ -4148,12 +4148,14 @@ static void puppet_apply()
                !std::memcmp(&guest.sim[ROWS + 39 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
                guest.get<int32_t>(ROWS + 42 * ROW_SECOND + 0x528) == 22 && guest.sim[TIMELINE + 42 * TIMELINE_STRIDE] == 0x42,
            "the per-second rows are the host's, and the clock's own second has rows to read");
-    bool rains = guest.get<int32_t>(WEATHER_NUM) == 43;
-    for (unsigned n : {41, 42})
-        rains = rains && guest.get<float>(WEATHER + n * WEATHER_STRIDE) == 0.75f &&
-                !std::memcmp(&guest.sim[WEATHER + n * WEATHER_STRIDE], &host.sim[WEATHER + 42 * WEATHER_STRIDE], WEATHER_STRIDE);
-    expect(rains && guest.get<float>(WEATHER + 2 * WEATHER_STRIDE) == 0,
-           "it rains on a guest whose own session was dry, with the host's temperatures and wet track");
+    auto same_weather = [&](unsigned n, unsigned of) {
+        return !std::memcmp(&guest.sim[WEATHER + n * WEATHER_STRIDE], &host.sim[WEATHER + of * WEATHER_STRIDE], WEATHER_STRIDE);
+    };
+    expect(guest.get<int32_t>(WEATHER_NUM) == 43 && same_weather(39, 40) && same_weather(40, 40) && same_weather(41, 41) &&
+               same_weather(42, 42),
+           "each second has the host's weather, the clock's own second that of the first shown");
+    expect(guest.get<float>(WEATHER + 41 * WEATHER_STRIDE) == 0 && guest.get<float>(WEATHER + 42 * WEATHER_STRIDE) == 0.75f,
+           "and when it starts to rain on the host, it does on a guest whose own session was dry");
     expect(guest.car<uint8_t>(19, CAR_PLACE) == 0 && guest.car<uint8_t>(0, CAR_PLACE) == 19 &&
                guest.car<int32_t>(0, CAR_LAP) == 7 && guest.sim[ORDER] == 19 &&
                guest.get<uintptr_t>(ORDER_CARS) == car_block(guest.at(), 19) && guest.sim[TYRE_ROWS] == 0x42,
