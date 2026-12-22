@@ -17,6 +17,7 @@
   "{count} min": "{count} мин",
   "{h} h {m} min": "{h} ч {m} мин",
   "_language": "Русский",
+  "Using the room software saved on this PC, because the server didn't answer. It may be an older version.": "Используется программа комнат, сохранённая на этом ПК, потому что сервер не ответил. Возможно, это старая версия.",
   "Switch games here": "Здесь меняется игра",
   "Click to change which game you're playing. Each game has its own library, addons and Play.": "Нажмите, чтобы сменить игру. У каждой игры своя библиотека, свои аддоны и своя кнопка «Играть».",
   "The tours show again in a moment.": "Подсказки скоро появятся снова.",
