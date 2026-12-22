@@ -55,18 +55,17 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return kind === "race" || kind === "sprint";
     }
 
-    function sees(live, me, host, noun) {
-        var whose = host ? host.name + "'s" : "the host's";
+    function sees(live, me, noun) {
         var showing = live.race.showing;
         if (me && me.host)
             return { on: true, text: "Your game runs it", tone: null };
         if (live.not_live || (showing && showing.shows === false))
-            return { on: false, text: "Your game doesn't show " + whose + " " + noun + " right now", tone: "warning" };
+            return { on: false, text: "Your game doesn't show the host's " + noun + " right now", tone: "warning" };
         if (showing && showing.shows === true && live.race.frames_stale === true)
-            return { on: true, text: "Waiting for " + whose + " game", tone: "waiting" };
+            return { on: true, text: "Waiting for the host's game", tone: "waiting" };
         if (showing && showing.shows === true)
-            return { on: true, text: "You see " + whose + " " + noun + " live", tone: "live" };
-        return { on: true, text: (host ? host.name + "'s" : "The host's") + " game runs it", tone: null };
+            return { on: true, text: "You see the host's " + noun + " live", tone: "live" };
+        return { on: true, text: "The host's game runs it", tone: null };
     }
 
     function status(state, kind) {
@@ -76,7 +75,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var members = list(live.members);
         var find = function (test) { return members.filter(test)[0] || null; };
         var me = find(function (m) { return m.id === live.me; });
-        var host = find(function (m) { return m.host; });
         var noun = isRace(kind) ? "race" : "session";
         var call = function (m) { return m.id === live.me ? "You" : m.name || "Player"; };
         var own = function (m) { return m.id === live.me; };
@@ -98,7 +96,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             title: "Shared " + noun,
             rate: speed(live.race.rate),
             by: setter ? "set by " + (own(setter) ? "you" : setter.name) : null,
-            sees: sees(live, me, host, noun),
+            sees: sees(live, me, noun),
             people: people.join(". ")
         };
     }
@@ -299,8 +297,18 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             });
         }
 
+        // Rows that were drawn before the wrap, and may not change for minutes: Preact keeps the component on its element.
+        function redrawOld(found) {
+            for (var i = 0; i < found.length; i++) {
+                var row = found[i]._component;
+                if (row && row instanceof Row)
+                    row.enqueueForceUpdate();
+            }
+        }
+
         return {
             redraw: redraw,
+            redrawOld: redrawOld,
             remove: function () {
                 on = false;
                 if (proto.render === patchedRender)
@@ -472,6 +480,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (!alive || !Row || !Row.prototype || typeof Row.prototype.render !== "function")
                 return;
             rows = patchRows(Row, marks, warn);
+            rows.redrawOld(document.querySelectorAll(".RaceStandingsRow_root"));
         }).then(null, warn);
 
         return function () {
