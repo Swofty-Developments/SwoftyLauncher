@@ -419,7 +419,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         if (scopedSets(type.id) === mounted)
             return null;
         if (opts && opts.creating)
-            return "This career uses the " + type.name + " cars. The game will close and start again with them once the career is created. Confirm to continue.";
+            return "This career uses the " + type.name + " cars. Once it's created, save it, close the game and press Play in the launcher again.";
         const was = mounted ? find(mountedLook) : STOCK;
         return "This career uses the " + type.name + " cars, but the " + (was ? was.name : mountedLook) + " cars were loaded when you pressed Play. Save, close the game and press Play again to load them.";
     }
