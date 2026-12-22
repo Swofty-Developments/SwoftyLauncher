@@ -10,6 +10,9 @@ pub(super) mod juniors;
 #[cfg(test)]
 mod juniors_tests;
 pub mod routes;
+mod second_season;
+#[cfg(test)]
+mod second_season_tests;
 pub mod shift;
 pub mod start;
 #[cfg(test)]
