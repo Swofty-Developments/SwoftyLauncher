@@ -455,5 +455,7 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     // For the core itself: it opens no socket, so it hears only what an addon's socket brings.
     exports.listen = (event, fn) => listen(event, fn, CORE_ADDON);
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);
+    // The core's own word to the native side, which a view without a connection keeps to itself.
+    exports.tell = (method, args) => { if (available()) enqueue(CORE_ADDON, "", method, args); };
     exports.state = () => ({ state, reason: why, port: port || null, inFlight: pending.size, waiting: waiting.length, ordersHooked: !!ordersWatch && trigger.hooked() });
 });
