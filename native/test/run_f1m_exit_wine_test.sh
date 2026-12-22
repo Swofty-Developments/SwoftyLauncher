@@ -53,5 +53,14 @@ run return 0 'normal quit, code 0 \(ExitProcess\), screen race_weekend, session_
 run exit 5 'code 5 \(0x5\) by ExitProcess, screen race_weekend, session_state 5, from exit_wine_test\.exe\+0x'
 run terminate 1 'code 1 \(0x1\) by TerminateProcess, screen race_weekend, session_state 5, from exit_wine_test\.exe\+0x'
 run abort any 'abort\(\), screen race_weekend, session_state 5, from exit_wine_test\.exe\+0x'
+(cd "$OUT" && SWOFTY_F1M_EXIT_RECORD=0 timeout 120 "${RUN[@]}" ./exit_wine_test.exe off.log off)
+code=$?
+if [[ $code == 5 ]] && ! grep -q ' exit: ' "$OUT/off.log"; then
+    echo "ok  : SWOFTY_F1M_EXIT_RECORD=0: no hooks, no line"
+else
+    echo "FAIL: SWOFTY_F1M_EXIT_RECORD=0: exit code $code, the log was:"
+    cat "$OUT/off.log"
+    status=1
+fi
 [[ $status == 0 ]] && echo "f1m exit test: ALL PASSED" || echo "f1m exit test: FAILED"
 exit $status

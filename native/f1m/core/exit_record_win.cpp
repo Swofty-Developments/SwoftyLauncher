@@ -159,6 +159,10 @@ const char *install(const wchar_t *log)
 {
     if (g_log != INVALID_HANDLE_VALUE)
         return "exit record: on";
+    char value[8] = {};
+    const DWORD n = GetEnvironmentVariableA("SWOFTY_F1M_EXIT_RECORD", value, sizeof value);
+    if (n && n < sizeof value && (!std::strcmp(value, "0") || !std::strcmp(value, "off")))
+        return "exit record: off (SWOFTY_F1M_EXIT_RECORD=0)";
     g_log = CreateFileW(log, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                         FILE_ATTRIBUTE_NORMAL, nullptr);
     if (g_log == INVALID_HANDLE_VALUE)

@@ -7,7 +7,8 @@
 // lock and allocate nothing: they can run under the loader lock or with a broken heap.
 namespace f1m::exit_record {
 
-// Hooks the exits and appends to `log` through a handle opened now. Returns the line that says what is on.
+// Hooks the exits and appends to `log` through a handle opened now. Returns the line that says what is on. With
+// SWOFTY_F1M_EXIT_RECORD=0 (or off) in the game's environment nothing is hooked.
 const char *install(const wchar_t *log);
 
 } // namespace f1m::exit_record

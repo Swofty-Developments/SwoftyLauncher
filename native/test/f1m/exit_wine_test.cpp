@@ -20,10 +20,15 @@ int wmain(int argc, wchar_t **argv)
     const char *on = f1m::exit_record::install(argv[1]);
     std::puts(on);
     std::fflush(stdout);
+    const wchar_t *how = argv[2];
+    if (!wcscmp(how, L"off")) {
+        if (std::strcmp(on, "exit record: off (SWOFTY_F1M_EXIT_RECORD=0)") != 0)
+            return 92;
+        ExitProcess(5);
+    }
     if (std::strcmp(on, "exit record: on") != 0)
         return 92;
     f1m::crash::note_state("race_weekend", 5);
-    const wchar_t *how = argv[2];
     if (!wcscmp(how, L"exit"))
         ExitProcess(5);
     if (!wcscmp(how, L"terminate"))
