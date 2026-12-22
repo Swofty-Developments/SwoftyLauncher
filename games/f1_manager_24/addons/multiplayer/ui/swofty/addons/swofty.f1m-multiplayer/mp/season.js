@@ -515,9 +515,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
         else if (std.screen.view === "TeamManagement") {
             wrap(CELLS + "DSCollectionTableCellTeam", "DSCollectionTableCellTeam", {
-                when: function (props) { return !!owners[props.value] && isF1Standings(props.context); },
+                when: function (props) { return isF1Standings(props.context); },
                 render: function (vnode, at) {
-                    return Native.append(vnode, name(at.props.value, / focused /.test(" " + (at.props.modifiers || "") + " ")));
+                    // The team it drew: a driver with two contracts is shown at another team than the table's value.
+                    var drawn = withProp(vnode, "teamID");
+                    var team = drawn && drawn.attributes.teamID;
+                    return owners[team] ? Native.append(vnode, name(team, / focused /.test(" " + (at.props.modifiers || "") + " "))) : vnode;
                 }
             });
             wrap(CELLS + "DSCollectionTableCellDriverLink", "DSCollectionTableCellDriverName", {
