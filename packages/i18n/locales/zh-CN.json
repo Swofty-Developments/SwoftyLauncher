@@ -1702,5 +1702,7 @@
   "F1 Manager 2024 is being checked. Press Play again in a moment.": "正在检查 F1 Manager 2024。请稍后再次点击“开始游戏”。",
   "F1 Manager 2024 is still open with another version of the launcher's files, so it can't go on in your room. Close the game, then press Play.": "F1 Manager 2024 仍在使用另一版本的启动器文件运行，因此无法在你的房间中继续。请关闭游戏，然后点击“开始游戏”。",
   "Your game was still open, so the room goes on with it.": "你的游戏仍处于打开状态，因此房间会继续使用它。",
-  "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 已经打开。请先关闭它，然后点击“开始游戏”。"
+  "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 已经打开。请先关闭它，然后点击“开始游戏”。",
+  "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}，{date} 或之后（{save}）。无需在游戏中手动加载。",
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}（{save}）。无需在游戏中手动加载。"
 }

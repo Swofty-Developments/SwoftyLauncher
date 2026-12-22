@@ -258,6 +258,7 @@ fn room(host: bool) -> Option<Room> {
         ],
         "room_addons": true,
         "live": true,
+        "loads": {"slot": "save31", "team": "McLaren", "date": "2025-05-25", "line": ""},
         "open_seats": [
             {"team": 3, "name": "Red Bull Racing"}, {"team": 4, "name": "Mercedes"}, {"team": 5, "name": "Alpine"},
             {"team": 7, "name": "Haas"}, {"team": 8, "name": "RB"}, {"team": 9, "name": "Kick Sauber"},
