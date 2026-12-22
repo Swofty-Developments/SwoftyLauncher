@@ -14314,6 +14314,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_Replay_LoadFullReplay: Binding = Binding {
+        id: "Game_Replay_LoadFullReplay",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_Replay_LoadSavedReplayJob: Binding = Binding {
         id: "Game_Replay_LoadSavedReplayJob",
         kind: "func",

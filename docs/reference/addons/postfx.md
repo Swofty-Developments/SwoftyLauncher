@@ -542,3 +542,73 @@ One eligible request for the target is enough. Release a request by calling with
 without an eligible request or an unrecognized draw leaves the stock effect active. The game
 continues simulating the particles.
 The recognizer covers the verified Steam 1.0.145 pipeline.
+
+### Native scene lighting (Steam)
+
+Set `"scene_lighting": true` on a pass that reads the game's own lighting:
+
+```json
+"experimental_features": ["postfx"],
+"postfx": [{
+  "shader": "fx/sun_tint.hlsl",
+  "name": "sun_tint",
+  "scene_lighting": true
+}]
+```
+
+```hlsl
+#include "swofty/postfx.hlsli"
+
+float4 effect(float2 uv, uint2 pixel)
+{
+    float4 colour = scene(uv);
+    SwoftySun sun;
+    if (!has_scene_exposure() || !scene_sun(sun))
+        return colour;
+    float brightness = saturate(luminance(sun.colour) * scene_exposure());
+    float3 tint = sun.colour / max(luminance(sun.colour), 0.0001);
+    float3 linear_colour = to_linear(colour.rgb) * lerp(1, tint, 0.2 * brightness);
+    return float4(from_linear(linear_colour), colour.a);
+}
+```
+
+| Accessor | Gives |
+| --- | --- |
+| `has_scene_exposure()`, `scene_exposure()` | The multiplier the game's eye adaptation exposes the picture with. The picture a pass reads is already exposed, so don't apply it to the picture again. |
+| `scene_camera_position(out float3 position)` | World-space position of the associated primary camera. |
+| `scene_camera_basis(out float3 right, out float3 up, out float3 forward)` | Normalized world-space camera axes, with forward pointing into the scene. |
+| `scene_sun(out SwoftySun sun)` | The first active sky light (false if no sky light is active), including `direction` toward the source, `colour` (including intensity), `ambient_colour`, `diffuse_scale` and `tan_angular_radius` (the tangent of the configured angular radius). |
+| `scene_diffuse_irradiance(float3 position, float3 normal, out float3 irradiance)` | Incident diffuse lighting at a world-space location and normal. |
+| `scene_diffuse_irradiance_batch(float3 position, float3 normals[6], out float3 irradiance[6])` | The same query for six normals at one location, sharing the irradiance volume or probe lookup. One zero-length or non-finite normal makes the whole batch unavailable. |
+| `scene_direct_light_counts(out SwoftyDirectLightCounts counts)` | Active `sky_count`, `point_count` and `spot_count` counts (both shadowed and unshadowed sky lights are included). |
+| `scene_sky_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed sky light with near-cascade shadow visibility at the sample position. |
+| `scene_point_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed point light with range attenuation. |
+| `scene_spot_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed ordinary spotlight with range and cone attenuation. |
+
+The three direct-light queries return a `SwoftyDirectLightSample` with a world-space unit vector
+`direction` toward the source and linear RGB `diffuse` and `specular` contributions before
+the exposure multiplier. Diffuse scale, light group eligibility and supported attenuation are already
+applied. The effect supplies its own material response and normal weighting. A known zero contribution
+returns true with zero RGB. The direction is zero if no direction is needed to evaluate that zero.
+World-space positions and distances use the game's world units, consistent with metres in the verified
+capture. RGB values are unexposed engine lighting values with intensity included.
+
+The diffuse queries evaluate the local spherical-harmonic irradiance volume when covered and readable,
+or accumulate diffuse cubemap probes in index order with a spherical range fade over the outer
+20% of each probe. Coverage must exceed 95%. The sum is kept without normalization, so a sample can be up to 5% below full coverage. This evaluates local diffuse lighting,
+with spherical probe coverage. Full oriented-box probe selection and specular IBL are outside the
+contract. Sky shadow visibility uses the readable near cascade; a shadowed sky light outside that cascade returns false. Ordinary spotlights include their
+range and cone attenuation. Local spot shadow maps, video-colour lights and IES profiles are outside
+the supported evaluation. Contributing video/IES-driven spotlights return false.
+
+Each query independently reports availability for the associated scene view. Invalid light indices,
+unavailable resources and unsupported evaluations return false with zero outputs. A scene with zero
+active lights can return true with zero counts. The launcher's preview reports unavailable lighting
+with zero-valued outputs. An effect should handle unavailable inputs. A diffuse query can traverse up to 128 probes. Evaluate it in a small lighting-meter pass or at low resolution when practical. The batch query shares traversal for six normals. The volume and probes can contain different irradiance estimates at the same position. Effects that display continuously changing illumination can apply their own temporal filtering to reduce visible jumps when the available source changes.
+
+The values come from the game's primary view, matched between its forward and tone-map draws. They
+require a qualified primary forward draw with the named exposure view to match the tone map and either ambient lighting bindings or the complete direct-light layout. Each ambient source is optional within that matched view. Values are unavailable on layouts the core does not recognise, when the cameras don't match, while a
+resource's state is unknown and on builds other than F1 25 Steam 1.0.145 (depot 26566308). The core
+starts tracking at launch when an installed pass or shader-catalog effect asks, even while that
+effect is inactive. Native TAA, DLSS upscaling, FSR 3 upscaling, XeSS upscaling and FSR 3 Frame
+Generation have been verified on this build. Other frame generation backends have not.
