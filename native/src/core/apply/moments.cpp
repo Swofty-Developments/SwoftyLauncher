@@ -815,6 +815,8 @@ void session_load(const char *source)
             runtime::hub_calendar_load_loop();
     } else if (flow)
         career::plain_saves::note_moved_on();
+    if (flow)
+        runtime::session_load_without_weekend(f.mode);
     if (facts::ModeKind k = facts::mode_kind(true, true, f.mode); k != facts::ModeKind::unknown)
         note_mode(k, "the session load");
     if (!scheduler().session_enter(f, flow))
