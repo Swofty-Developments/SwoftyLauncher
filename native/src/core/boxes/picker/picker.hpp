@@ -226,6 +226,11 @@ struct ReplayGuard {
     ReplayLoad_t *orig = nullptr;
     std::atomic<bool> bound{};
     logic::ReplayHold hold;
+    // The full load that runs: its progress object's own end report, the session entrants from before it, and whether it
+    // was refused.
+    void (*finished)(void *progress, uint64_t read) = nullptr;
+    logic::ReplayIds before;
+    bool refused = false;
 };
 
 extern ReplayGuard replay_guard;

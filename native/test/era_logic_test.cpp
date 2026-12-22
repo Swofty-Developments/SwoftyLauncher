@@ -1217,6 +1217,31 @@ static void replay_load_lists()
            "the stop names the replay and does not put it all on add-ons");
 }
 
+static void replay_refusals()
+{
+    const era::ReplayRestored crash{true, false, false, 0, "swofty_f1"};
+    expect(era::replay_refused(crash), "a replay no list holds is refused where its session load would crash");
+    era::ReplayRestored r = crash;
+    r.entrants_changed = false;
+    expect(!era::replay_refused(r), "entrants from before the read say nothing about the replay");
+    r = crash;
+    r.has_list = true;
+    expect(!era::replay_refused(r), "a replay the game has a list for goes on");
+    r = crash;
+    r.list_found = true;
+    expect(!era::replay_refused(r), "a replay a list holds goes on");
+    r = crash;
+    r.list_kind = 1;
+    expect(!era::replay_refused(r), "a session load that checks the list goes on");
+    r = crash;
+    r.setup_mode = "f1_2025";
+    expect(!era::replay_refused(r), "a replay of the game's own modes goes on");
+    const std::string line = era::replay_refusal("no list");
+    expect(line.find("Replay load refused: no list") == 0 && line.find("another player's room") != std::string::npos &&
+               line.find("closes") == std::string::npos,
+           "the refusal names a room's ids and does not say the game closes");
+}
+
 static void replay_then_grand_prix()
 {
     era::ReplayHold hold;
@@ -1251,6 +1276,7 @@ static void replay_then_grand_prix()
 int main()
 {
     replay_load_lists();
+    replay_refusals();
     replay_then_grand_prix();
     std::vector<era::Box> have;
 

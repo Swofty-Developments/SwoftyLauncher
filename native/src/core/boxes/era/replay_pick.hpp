@@ -8,6 +8,7 @@
 #include <tuple>
 #include <vector>
 
+#include "core/boxes/era/box.hpp"
 #include "core/boxes/era/continue_pick.hpp"
 
 namespace runtime::era {
@@ -100,11 +101,42 @@ inline ReplayPick replay_list(const std::vector<ReplayList> &lists, const Replay
 
 inline bool replay_crashes_without_list(uint8_t list_kind) { return list_kind == 0 || list_kind == 3; }
 
+inline std::string replay_cause()
+{
+    return ". A season add-on the replay was recorded with being off does this, and so can a replay recorded in another "
+           "player's room or on another PC, whose team ids differ, or a custom or unknown team in it. ";
+}
+
 inline std::string replay_stop(const std::string &why)
 {
-    return "Replay load stopped: " + why +
-           ". A season add-on the replay was recorded with being off does this, and so can a custom or unknown team in it. "
-           "F1 25 closes now instead of crashing on it";
+    return "Replay load stopped: " + why + replay_cause() + "F1 25 closes now instead of crashing on it";
+}
+
+inline std::string replay_refusal(const std::string &why)
+{
+    return "Replay load refused: " + why + replay_cause() + "The game shows its load failed message and stays in the menu";
+}
+
+// Slot of the load's progress object that reports its end: (progress, read). The game calls it after the replay's
+// modules are restored and before Game_Replay_LoadFullReplay returns; with read 0 it shows its load failed message.
+constexpr size_t PROGRESS_FINISHED = 5;
+constexpr size_t PROGRESS_SLOTS = 16;
+// What Game_Replay_LoadFullReplay returns for a cancelled load. Its job then puts the modules back as they were before
+// the load, and does not mark the replay as broken, as it does for 1.
+constexpr uint64_t REPLAY_LOAD_CANCELLED = 4;
+
+struct ReplayRestored {
+    // The session entrants are not the ones from before the read, so they are the replay's.
+    bool entrants_changed = false;
+    bool has_list = false, list_found = false;
+    uint8_t list_kind = 0xff;
+    std::string setup_mode;
+};
+
+// Only a load that is certain to crash is refused. Anything unsure goes on to the check at StateLoadSession.
+inline bool replay_refused(const ReplayRestored &r)
+{
+    return r.entrants_changed && !r.has_list && !r.list_found && r.setup_mode == HOST && replay_crashes_without_list(r.list_kind);
 }
 
 // read_at is set by the game's full replay load (a job thread) and consumed by the next StateLoadSession; the player
