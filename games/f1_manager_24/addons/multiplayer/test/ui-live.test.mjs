@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, dayChoice, dayChoiceBlock, lineText } = addon();
+const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, dayChoice, dayChoiceBlock, lineText, screensOff } = addon();
 
 test("only the Escape key counts as Escape in the chat field", () => {
     assert.equal(isEscape({ keyCode: 27 }), true);
@@ -125,6 +125,13 @@ test("going back takes two presses, and another older day asks from the start", 
     assert.deepEqual(acts, ["go_back"]);
     assert.equal(c.askBack, null);
     assert.equal(dayChoiceBlock(h, c, {}), null);
+});
+
+test("the room's list turns screens off next to the player's own option", () => {
+    const names = (option, doc) => screensOff({ option: () => option }, doc).split(/\s+/).filter(Boolean);
+    assert.deepEqual(names("", { ui_off: "menu" }), ["menu"]);
+    assert.deepEqual(names("without", { ui_off: "menu" }), ["without", "menu"]);
+    assert.deepEqual(names("", null), []);
 });
 
 test("the line in the game tells the host about an older day", () => {

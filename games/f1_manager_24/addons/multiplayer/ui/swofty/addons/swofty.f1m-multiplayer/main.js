@@ -40,6 +40,11 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
 
     var STORE = null;
 
+    // The player's own option and the room's list, so a screen can be turned off for everyone without a new launcher.
+    function screensOff(std, doc) {
+        return (std.option ? std.option("ui_off", "") : "") + " " + String((doc && doc.ui_off) || "");
+    }
+
     function startUi(std) {
         if (typeof load !== "function" || !Frame)
             return;
@@ -56,9 +61,10 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                     }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),
                     log: warn,
                     load: function (id, ok, failed) { load([id], ok, failed); },
-                    off: function () { return std.option ? std.option("ui_off", "") : ""; },
+                    off: function () { return screensOff(std, client && client.doc); },
                 });
                 store.watch(function (s) { return !!(s && s.room); }, function (room) { UI.sync(room); }, { now: true });
+                store.watch(function (s) { return (s && s.ui_off) || ""; }, function () { UI.sync(); });
                 std.events.on("option", function () { UI.sync(); });
             } catch (e) {
                 warn("the room's screens are off: " + ((e && e.stack) || e));
@@ -1481,6 +1487,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 (std.native ? "; std.native " + std.native.state : ""));
         },
         createLaunch: createLaunch,
+        screensOff: screensOff,
         createToasts: createToasts,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
         dayLabel: dayLabel,
