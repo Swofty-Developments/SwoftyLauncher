@@ -42,10 +42,40 @@
   "made_on_target": "0x142f6d700",
   "twin": "made on steam-26566308; the target 0x142f6d700 is KB 0x142f6b170: Sess_RedFlag_InitSimVehicleState (0x2f6d070) and Sess_VirtualSession_EstimateLapTime (0x2f6ee70) on either side both sit 0x2590 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-23",
+   "verifier": "a765625f80bfb1721",
+   "kind": "global",
+   "item": "site_Sess_VirtualSession_SimulateLapEntry",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x142f6d700-0x142f6ee61;xref:0x142f6885b,0x142f68bdb,0x142f68c2f,0x142f68c50",
+   "notes": "gh:a765625f80bfb1721 Blind derivation on steam-26566308 before reading the record: 0x142f6d700 (push r15, first instruction) is the one-lap estimate the unlap loop calls with r8d = movsx word [entrant+0xb78], the loop's lap index; at entry r8d goes to edi and is sign tested; six direct callers."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
+   "date": "2026-12-23",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f6d700",
+    "target": "0x142f6d700"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "af7727724df84212002b0f9c29163f2fa47d60bd5b46efa0b99fc24afec394d2"
+  },
+  {
+   "by": "a765625f80bfb1721",
    "date": "2026-12-23",
    "tool": "binding.py verify",
    "exe": {
