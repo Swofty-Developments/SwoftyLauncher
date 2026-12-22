@@ -2,7 +2,7 @@
 //! track photos are UI textures in its IoStore containers. Nothing here ships with the launcher; a picture the copy doesn't have
 //! falls back to initials and the team's colour on the page.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use swofty_formats::texture::{Codec, decode_pixels};
@@ -13,6 +13,7 @@ use swofty_formats::unreal::zen::Package;
 use super::super::build::stock;
 use super::super::tracks::SLOTS;
 use super::db::{Db, sql};
+use super::dress::Logo;
 use super::names;
 use crate::{Error, Result};
 
@@ -113,6 +114,8 @@ pub enum Face {
 pub struct Wanted {
     pub faces: Vec<(i64, Face)>,
     pub teams: Vec<i64>,
+    /// The logos a season pack gives teams, over the game's own.
+    pub season_logos: BTreeMap<i64, Logo>,
     pub countries: Vec<(i64, String)>,
     pub tracks: Vec<(i64, String)>,
 }
@@ -170,6 +173,7 @@ pub fn wanted(db: &Db) -> Result<Wanted> {
     Ok(Wanted {
         faces,
         teams,
+        season_logos: BTreeMap::new(),
         countries,
         tracks,
     })
@@ -442,7 +446,13 @@ impl Art {
             }
         }
         for team in &wanted.teams {
-            if let Some(bytes) = team_logo(*team).and_then(|key| get(Kind::Logo, key.to_owned(), BADGE_SIDE))
+            let season = match wanted.season_logos.get(team) {
+                Some(Logo::File(path)) => std::fs::read(path).ok(),
+                Some(Logo::Game(key)) => get(Kind::Logo, key.clone(), BADGE_SIDE),
+                None => None,
+            };
+            if let Some(bytes) = season
+                .or_else(|| team_logo(*team).and_then(|key| get(Kind::Logo, key.to_owned(), BADGE_SIDE)))
             {
                 out.logos.insert(*team, bytes);
             }
