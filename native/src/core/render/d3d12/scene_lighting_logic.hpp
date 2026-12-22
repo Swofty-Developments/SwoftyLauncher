@@ -5,10 +5,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace render::d3d12::scene_lighting {
+
+// Stock tracks use either filename for the same world-space map SRV.
+inline constexpr bool is_baked_lightmap_name(std::wstring_view name)
+{
+    return name.starts_with(L"eaid://environment_package/tracks/") &&
+           (name.ends_with(L"/terrain/textures/ws_lightmap.dds.image") ||
+            name.ends_with(L"/terrain/textures/world_space_light_map_d.dds.image"));
+}
 
 // The engine's primary forward and tone-map draws may use different CBV
 // allocations. Match the actual camera values, not those allocation identities.
@@ -133,11 +142,13 @@ private:
     const char *reason_ = "no tone map";
 };
 
-// The groups a shader may read, and the group each of the eight resource slots belongs to: volume,
-// exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow.
+// The groups a shader may read, and the group each resource slot belongs to: volume,
+// exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow, baked illumination, specular cube array.
 inline constexpr uint32_t VALID_VOLUME = 1, VALID_EXPOSURE = 2, VALID_DIRECT = 4, VALID_PROBES = 8, VALID_SHADOW = 16;
-inline constexpr uint32_t SLOT_GROUPS[] = {VALID_VOLUME, VALID_EXPOSURE, VALID_DIRECT, VALID_DIRECT,
-                                           VALID_DIRECT, VALID_PROBES,   VALID_PROBES, VALID_SHADOW};
+inline constexpr uint32_t VALID_BAKED = 32, VALID_SPECULAR = 64;
+inline constexpr uint32_t SLOT_GROUPS[] = {
+    VALID_VOLUME, VALID_EXPOSURE, VALID_DIRECT,  VALID_DIRECT, VALID_DIRECT, VALID_PROBES, VALID_PROBES | VALID_SPECULAR,
+    VALID_SHADOW, VALID_BAKED,    VALID_SPECULAR};
 inline constexpr uint32_t MAX_LIGHTS = 256, MAX_SKY_LIGHTS = 4, MAX_PROBES = 128;
 
 // A qualified forward draw must bind the named exposure used for matching the
@@ -145,7 +156,8 @@ inline constexpr uint32_t MAX_LIGHTS = 256, MAX_SKY_LIGHTS = 4, MAX_PROBES = 128
 // Exposure by itself is also used by unrelated primary-target draws.
 template <class Bound> bool qualifies_forward(Bound bound)
 {
-    return bound(1u) && (bound(0u) || (bound(5u) && bound(6u)) || (bound(2u) && bound(3u) && bound(4u)));
+    return bound(1u) &&
+           (bound(8u) || bound(0u) || ((bound(5u) || bound(9u)) && bound(6u)) || (bound(2u) && bound(3u) && bound(4u)));
 }
 
 // Select an unambiguous live CPU mapping. Dead mappings cannot shadow a newer
@@ -180,6 +192,10 @@ template <class Readable> uint32_t validity(const uint32_t (&lights)[4], uint32_
         valid |= VALID_PROBES;
     if (readable(7u))
         valid |= VALID_SHADOW;
+    if (readable(8u))
+        valid |= VALID_BAKED;
+    if (probes <= MAX_PROBES && readable(9u) && readable(6u))
+        valid |= VALID_SPECULAR;
     return valid;
 }
 

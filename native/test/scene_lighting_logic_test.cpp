@@ -1,5 +1,6 @@
 #include "core/render/d3d12/scene_lighting_logic.hpp"
 #include "core/render/d3d12/scene_lighting_address_filter.hpp"
+#include "core/render/d3d12/scene_lighting_baked_state.hpp"
 #include <cassert>
 #include <iostream>
 #include <map>
@@ -69,15 +70,100 @@ void test_resource_state()
     assert(single.readable_on(1, non_pixel));
 }
 
+void test_baked_resource_names()
+{
+    assert(is_baked_lightmap_name(L"eaid://environment_package/tracks/monaco/terrain/textures/ws_lightmap.dds.image"));
+    assert(is_baked_lightmap_name(
+        L"eaid://environment_package/tracks/singapore/terrain/textures/world_space_light_map_d.dds.image"));
+    assert(
+        is_baked_lightmap_name(L"eaid://environment_package/tracks/bahrain/terrain/textures/world_space_light_map_d.dds.image"));
+    assert(!is_baked_lightmap_name(L"eaid://ego_package/default_lightmap"));
+    assert(!is_baked_lightmap_name(L"eaid://environment_package/tracks/singapore/terrain/textures/world_space_light_map_d.dds"));
+    assert(!is_baked_lightmap_name(
+        L"eaid://environment_package/tracks/singapore/objects/textures/world_space_light_map_d.dds.image"));
+}
+
+void test_baked_resource_state()
+{
+    constexpr uint32_t non_pixel = 0x40, pixel = 0x80;
+    unsigned finished = 0;
+    auto complete = [&](unsigned fence) { return fence <= finished; };
+    BakedMapState<unsigned> map;
+    assert(!map.readable_on(1, non_pixel));
+    assert(map.copy(3, true, true));
+    assert(!map.readable_on(1, non_pixel));
+    map.submitted(3, 1);
+    map.retire(complete);
+    assert(!map.readable_on(1, non_pixel));
+    finished = 1;
+    map.retire(complete);
+    assert(map.readable_on(1, non_pixel)); // actual copy completion, implicit COMMON promotion
+    assert(map.readable_on(2, non_pixel));
+
+    assert(map.copy(3, true, false)); // partial update of initialized map
+    map.submitted(3, 2);
+    assert(map.copy(3, true, false)); // newer submission on the same queue
+    map.submitted(3, 3);
+    assert(map.copy(4, true, false)); // independent copy queue
+    map.submitted(4, 4);
+    finished = 3;
+    map.retire(complete);
+    assert(!map.readable_on(1, non_pixel));
+    finished = 4;
+    map.retire(complete);
+    assert(map.readable_on(1, non_pixel));
+
+    assert(!map.transition(1, false, pixel, true));
+    assert(!map.readable_on(1, non_pixel));
+    assert(!map.transition(1, false, pixel | non_pixel, true));
+    assert(map.readable_on(1, non_pixel));
+    assert(!map.readable_on(2, non_pixel));
+    map.invalidate();
+    assert(!map.readable_on(1, non_pixel));
+
+    BakedMapState<unsigned> partial;
+    assert(partial.copy(3, true, false));
+    partial.submitted(3, 1);
+    partial.retire(complete);
+    assert(!partial.readable_on(1, non_pixel)); // no complete mip upload
+
+    BakedMapState<unsigned> unproven;
+    assert(unproven.copy(3, true, true));
+    unproven.submitted(3, 5);
+    assert(!unproven.transition(1, false, non_pixel, true)); // cross-queue order unknown
+    finished = 5;
+    unproven.retire(complete);
+    assert(!unproven.readable_on(1, non_pixel));
+    assert(!unproven.transition(1, false, non_pixel, true)); // after completed upload
+    assert(unproven.readable_on(1, non_pixel));
+
+    BakedMapState<unsigned> direct;
+    assert(!direct.copy(1, false, true));
+    assert(!direct.readable_on(1, non_pixel));
+    assert(!direct.transition(1, false, non_pixel, true));
+    assert(direct.readable_on(1, non_pixel));
+
+    BakedMapState<unsigned> failed;
+    assert(failed.copy(3, true, true));
+    failed.submitted(3, {}); // failed private signal
+    failed.retire(complete);
+    assert(!failed.readable_on(1, non_pixel));
+    failed.invalidate();
+    assert(!failed.readable_on(1, non_pixel));
+}
+
 void test_forward_qualification_and_mappings()
 {
     auto qualifies = [](unsigned slots) { return qualifies_forward([&](unsigned i) { return slots & (1u << i); }); };
-    assert(qualifies(0b00000011));  // exposure + volume
-    assert(qualifies(0b01100010));  // exposure + probes
-    assert(qualifies(0b00011110));  // exposure + direct lights, no ambient
-    assert(!qualifies(0b00000010)); // exposure alone
-    assert(!qualifies(0b00011100)); // unmatchable exposure
-    assert(!qualifies(0b00001110)); // incomplete direct layout
+    assert(qualifies(0b00000011));                        // exposure + volume
+    assert(qualifies(0b01100010));                        // exposure + probes
+    assert(qualifies(0b00011110));                        // exposure + direct lights, no ambient
+    assert(qualifies(0b100000010));                       // exposure association + baked, other groups absent
+    assert(qualifies((1u << 9) | (1u << 6) | (1u << 1))); // exposure + specular probes
+    assert(!qualifies((1u << 9) | (1u << 1)));            // no probe records
+    assert(!qualifies(0b00000010));                       // exposure alone
+    assert(!qualifies(0b00011100));                       // unmatchable exposure
+    assert(!qualifies(0b00001110));                       // incomplete direct layout
 
     struct Mapping {
         uint64_t base, bytes;
@@ -101,15 +187,16 @@ void test_validity()
         return validity(lights, probes, [&](unsigned slot) { return !(missing & (1u << slot)); });
     };
     const uint32_t lights[4] = {256, 256, 1, 3};
-    constexpr uint32_t all = VALID_VOLUME | VALID_EXPOSURE | VALID_DIRECT | VALID_PROBES | VALID_SHADOW;
+    constexpr uint32_t all =
+        VALID_VOLUME | VALID_EXPOSURE | VALID_DIRECT | VALID_PROBES | VALID_SHADOW | VALID_BAKED | VALID_SPECULAR;
     assert(bits(lights, 128, 0) == all);
-    for (unsigned slot : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u})
+    for (unsigned slot : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u})
         assert(bits(lights, 128, 1u << slot) == (all & ~SLOT_GROUPS[slot]));
     const uint32_t points[4] = {257, 0, 0, 0}, spots[4] = {0, 257, 0, 0}, suns[4] = {0, 0, 3, 2};
     const uint32_t wrapping[4] = {0, 0, 2, UINT32_MAX};
     for (const auto *bad : {&points, &spots, &suns, &wrapping})
         assert(bits(*bad, 128, 0) == (all & ~VALID_DIRECT));
-    assert(bits(lights, 129, 0) == (all & ~VALID_PROBES));
+    assert(bits(lights, 129, 0) == (all & ~(VALID_PROBES | VALID_SPECULAR)));
     float values[3] = {0, 1, -1};
     assert(all_finite(values));
     values[2] = NAN;
@@ -156,6 +243,8 @@ int main()
     test_validity();
     test_submit_order();
     test_resource_state();
+    test_baked_resource_names();
+    test_baked_resource_state();
     test_address_filter();
     // Captured root signatures 17498 and 21331, reconstituted from PIX C++.
     // Primary material CBV4 is parameter 2 offset 0; CBV9 is offset 5;
