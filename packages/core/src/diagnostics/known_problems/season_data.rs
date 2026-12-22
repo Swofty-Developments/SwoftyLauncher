@@ -28,8 +28,9 @@ pub(super) const STANDINGS_PRESET_AT: [u64; 3] = [0xa7c41eb, 0xa7c4225, 0xab01ec
 pub(super) const EMPTY_SETUP_TAB_AT: [u64; 2] = [0xc1577b, 0xc14cbb];
 
 /// One crash on a database row an addon added or pointed at: the fault addresses on Steam 1.0.145 and on KB, and what
-/// the player reads. The game looks a row or one of its keys up by name and reads the result without a check, so a
-/// missing one faults right there.
+/// the player reads. The game looks a row or one of its keys up by name, tests the result for null and reads through
+/// it, so what faults is a value that is neither null nor a pointer. A missing row or key most likely put it there; a
+/// bad reference in the one field read at that address fails the same way.
 pub(super) struct RowCrash {
     pub id: &'static str,
     pub at: [u64; 2],
@@ -91,8 +92,8 @@ pub(super) const DRIVER_KEYS: RowCrash = RowCrash {
     when: "while it loaded its database, before the main menu",
     cause: "most likely a driver row (entrants.drivers) that lacks some of the keys its stock rows have, such as \
             rev_lights_configuration",
-    fix: "Ask its author to build the addon again with the newest Swofty, whose add-row copies every key of the \
-          source row.",
+    fix: "Ask its author to list the full names of the rev_lights_configuration and date_of_birth keys in the \
+          fields of the op file, then build the addon again.",
 };
 
 pub(super) const ROW_CRASHES: [&RowCrash; 5] = [

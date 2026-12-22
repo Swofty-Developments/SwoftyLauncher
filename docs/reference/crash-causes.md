@@ -7,7 +7,7 @@ description: Crashes an addon's own data or code causes in F1 25, each traced to
 
 Each row is a crash seen in game with a track, season or native addon. When the launcher recognises a crash, it shows the cause and the fix after the session. Use this page when you build an addon and the game closes without a message.
 
-The addresses are offsets from the start of `F1_25.exe`, as the crash report writes them: first Steam 1.0.145 (build 26566308), then the build of the knowledge base. The EA app's builds have other addresses.
+The addresses are offsets from the start of `F1_25.exe`, as the crash report writes them: first Steam 1.0.145 (build 26566308), then Steam 1.0.141. The EA app's builds have other addresses.
 
 **How sure** says what the cause rests on:
 
@@ -17,7 +17,7 @@ The addresses are offsets from the start of `F1_25.exe`, as the crash report wri
 
 ## Database rows
 
-The game looks a row or one of its keys up by name and reads the result without a check. A missing one faults on the spot, usually reading `0xffffffffffffffff`, and before the main menu.
+The game looks a row or one of its keys up by name. It checks that it got a result, but not that the result is a good value, so a missing row or key most likely faults on the spot, usually reading `0xffffffffffffffff`. A bad reference in the one field read there fails the same way.
 
 | Fault | Where | Cause | Fix | How sure |
 |---|---|---|---|---|
@@ -25,7 +25,7 @@ The game looks a row or one of its keys up by name and reads the result without 
 | `+0x24e0016`, `+0x24de416` | `Sess_Parse_EntrantTemplateRef` | A driver pool or entrant list with an `entrant_reference` to an entrant no row has | Add a row for every entrant the pools and lists refer to | Fixed |
 | `+0x611d12`, `+0x611cd2` | `Ai_Build_DataFileNamesFromRow`, as the session loads its cars | A vehicle package folder of your own without the table `ai.asset_data.<folder>` | Add the table, with one row for every car in the folder | Fixed |
 | `+0x12797c0`, `+0x1279180` | `Career_ActivityOnTrackCutscene_BuildFromGdb` | A copied `schedule.activities.activity_on_track_cutscene` row without all keys of its source | Copy every key, nested ones included | Fixed |
-| `+0x24679d2`, `+0x2465dd2` | `Ent_EntrantsSystem_LoadDriverRecordsFromGdb` | A copied `entrants.drivers` row without all keys of its source, such as `rev_lights_configuration` | Build with a Swofty whose `add-row` copies every key (1.2.6 or newer) | Read |
+| `+0x24679d2`, `+0x2465dd2` | `Ent_EntrantsSystem_LoadDriverRecordsFromGdb` | A copied `entrants.drivers` row without all keys of its source, such as `rev_lights_configuration` | List the keys the copy lacks in the op file's [`fields`](/reference/ops/database#key-names) under `entrants.drivers.driver`, such as `rev_lights_configuration.*` and `date_of_birth.*`, each by its full name. `add-row` does not copy these on its own | Read |
 | `+0x45a65e2`, `+0x45a3d72` | `Gdb_Read_DateTimeRowAsTm` | An own `schedule.all_track_events.fixed_event` row without all of its `date_time` fields, the year included | Give every event row a full `date_time` | Fixed |
 
 Four more season crashes the launcher names, which come later than the boot:
@@ -71,9 +71,9 @@ These crashed the game too. The in-game core now steps in, so they only matter w
 
 | Cause | Without the guard |
 |---|---|
-| More than 256 AI markers on one channel of a lane (a very long track) | `+0x677b1c` or `+0x67fa7c` as the session loads |
+| More than 256 AI markers on one channel of a lane (a very long track) | `+0x677b5c` or `+0x67fabc` (on 1.0.141, `+0x677b1c` or `+0x67fa7c`) as the session loads |
 | A career with a 13th team at the season's grid reveal | `+0x23f96a` |
-| A car whose tyre class has no row in the lap time estimate, at the end of the race | `+0x2e80ce0` |
+| A car just retired, with no tyre object, in a lap time estimate, such as at the end of the race | `+0x2e83270`, `+0x2e80ce0` |
 | A race strategy without stints | `+0x369b70e` |
 
 ## Not the addon
