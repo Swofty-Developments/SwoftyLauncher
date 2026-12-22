@@ -4,7 +4,8 @@
 // host's session) and release() forgets it and stops holding. pre_session says what the pre-session screen asks for,
 // read from the datastore the screen reads: a car missing parts, or a destroyed powertrain part. While a press is kept
 // the native core is asked to hold the game to 60 fps (race.control frame_limit): the game draws that screen as fast as
-// it can, and a wait for the room can be long. The core puts the limit back by itself once nobody renews the request.
+// it can, and a wait for the room can be long. A press stays kept when the player goes back from that screen, and the
+// request ends there until he returns. The core puts the limit back by itself once nobody renews the request.
 define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "../lib/game", "./native"], function (require, exports, log, trigger, data, game, native) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -13,6 +14,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
     const VIEW = "RaceWeekend";
     const POLL_MS = 1000;
     const NEEDED = "race.control";
+    const LIMIT_CHECK_MS = 1000;
     const LIMIT_RENEW_MS = 5000;
     const PART_TYPES = ["Engine", "ERS", "Gearbox", "Body", "FrontWing", "RearWing", "SidePods", "Floor", "Suspension"];
     const POWERTRAIN = [0, 1, 2];
@@ -26,7 +28,8 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
     let holder = "";
     let kept = null;
     let limitTimer = 0;
-    let limitAsked = false;
+    let limitAt = 0;
+    let limitRefused = null;
     let filter = null;
     let pollTimer = 0;
     let lastNeeds = null;
@@ -53,20 +56,22 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
     function limitFrames() {
         clearTimeout(limitTimer);
         limitTimer = 0;
-        const press = kept;
-        if (!press) {
-            if (limitAsked)
+        if (kept)
+            limitTimer = setTimeout(limitFrames, LIMIT_CHECK_MS);
+        if (!kept || screenShown() === false) {
+            if (limitAt)
                 native.callFor(holder, NEEDED, "frame_limit", { on: false });
-            limitAsked = false;
+            limitAt = 0;
             return;
         }
-        limitAsked = true;
-        limitTimer = setTimeout(limitFrames, LIMIT_RENEW_MS);
+        if (limitRefused === kept || (limitAt && Date.now() - limitAt < LIMIT_RENEW_MS))
+            return;
+        const press = kept;
+        limitAt = Date.now();
         native.callFor(holder, NEEDED, "frame_limit", { on: true }).then((r) => {
             if (r.status === "refused" && kept === press) {
-                clearTimeout(limitTimer);
-                limitTimer = 0;
-                limitAsked = false;
+                limitRefused = press;
+                limitAt = 0;
             }
         });
     }
@@ -148,17 +153,18 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
         return levels && typeof levels.Destroyed === "number" ? levels.Destroyed : DESTROYED;
     }
 
-    function onScreen() {
+    // Whether a pre-session screen is up; null while the game's navigation is not loaded.
+    function screenShown() {
         const nav = game.peek("project/utils/RaceWeekendNavigation");
         const screens = game.peek("project/data/RaceWeekendScreens");
         if (!nav || typeof nav.get !== "function" || !screens || !screens.ScreenID)
-            return false;
+            return null;
         const now = nav.get();
         return SCREENS.some((name) => screens.ScreenID[name] === now);
     }
 
     function needs() {
-        if (!data.available() || !onScreen())
+        if (!data.available() || !screenShown())
             return [];
         const out = [];
         const destroyed = destroyedLevel();

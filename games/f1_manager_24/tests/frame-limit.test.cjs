@@ -9,6 +9,11 @@ const CORE = path.join(__dirname, "..", "core");
 function load(answer) {
     const calls = [];
     const sent = [];
+    const screen = { now: null };
+    const modules = {
+        "project/utils/RaceWeekendNavigation": { get: () => screen.now },
+        "project/data/RaceWeekendScreens": { ScreenID: { Home: 1, PreSession: 2, PreSessionDriverSetup: 3, PreSessionCarStrategy: 4 } },
+    };
     const log = { core: { info() {}, warn() {}, error() {} }, scoped: () => log.core };
     let filter = null;
     const trigger = { filter: (fn) => { filter = fn; return { remove() {} }; }, hooked: () => true, send: (args) => sent.push(args) };
@@ -16,7 +21,7 @@ function load(answer) {
         "../lib/log": log,
         "../lib/trigger": trigger,
         "../lib/data": { get: (at, name, other) => other, available: () => false },
-        "../lib/game": { peek: () => null },
+        "../lib/game": { peek: (id) => (screen.now === null ? null : modules[id] || null) },
         "./native": { callFor: (addon, capability, method, args) => { calls.push({ addon, capability, method, on: args.on }); return Promise.resolve(answer || { status: "ok" }); } },
     };
     let deps = null;
@@ -25,7 +30,7 @@ function load(answer) {
     const exports = {};
     factory.apply(null, deps.map((d) => (d === "exports" ? exports : d === "require" ? () => ({}) : lookup[d])));
     return {
-        gate: exports.forAddon("swofty.mp", ["race.control"]), drop: exports.drop, calls, sent,
+        gate: exports.forAddon("swofty.mp", ["race.control"]), drop: exports.drop, calls, sent, screen,
         press: () => filter(["PreSessionClosed"]),
     };
 }
@@ -33,16 +38,16 @@ function load(answer) {
 const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
 test("a kept start asks for the frame limit and goes on asking until it is sent", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
     const w = load();
     await w.gate.hold("the room");
     assert.deepStrictEqual(w.calls, []);
     assert.ok(w.press());
     assert.deepStrictEqual(w.calls, [{ addon: "swofty.mp", capability: "race.control", method: "frame_limit", on: true }]);
     await flush();
-    t.mock.timers.tick(5000);
+    for (let i = 0; i < 5; i++) t.mock.timers.tick(1000);
     await flush();
-    t.mock.timers.tick(5000);
+    for (let i = 0; i < 5; i++) t.mock.timers.tick(1000);
     assert.deepStrictEqual(w.calls.map((c) => c.on), [true, true, true]);
     await w.gate.start();
     assert.strictEqual(w.sent.length, 1);
@@ -52,7 +57,7 @@ test("a kept start asks for the frame limit and goes on asking until it is sent"
 });
 
 test("a dropped start and a released hold let the limit go once", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
     const w = load();
     await w.gate.hold("the room");
     w.press();
@@ -67,7 +72,7 @@ test("a dropped start and a released hold let the limit go once", async (t) => {
 });
 
 test("a native core that refuses it is asked once a wait", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
     const w = load({ status: "refused", reason: "unknown method race.control.frame_limit" });
     await w.gate.hold("the room");
     w.press();
@@ -79,11 +84,30 @@ test("a native core that refuses it is asked once a wait", async (t) => {
 });
 
 test("one that can't take it now is asked again", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
     const w = load({ status: "unavailable", reason: "no launcher is connected" });
     await w.gate.hold("the room");
     w.press();
     await flush();
-    t.mock.timers.tick(5000);
+    for (let i = 0; i < 5; i++) t.mock.timers.tick(1000);
     assert.strictEqual(w.calls.length, 2);
+});
+
+test("leaving the pre-session screen lets the limit go, and coming back asks again", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const w = load();
+    w.screen.now = 2;
+    await w.gate.hold("the room");
+    w.press();
+    assert.deepStrictEqual(w.calls.map((c) => c.on), [true]);
+    w.screen.now = 1;
+    for (let i = 0; i < 20; i++)
+        t.mock.timers.tick(1000);
+    assert.deepStrictEqual(w.calls.map((c) => c.on), [true, false]);
+    assert.ok(w.gate.kept);
+    w.screen.now = 3;
+    t.mock.timers.tick(1000);
+    assert.deepStrictEqual(w.calls.map((c) => c.on), [true, false, true]);
+    await w.gate.start();
+    assert.deepStrictEqual(w.calls.map((c) => c.on), [true, false, true, false]);
 });
