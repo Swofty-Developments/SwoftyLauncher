@@ -548,7 +548,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var now = Date.now();
                 var over = !mails.open(m);
                 return h("div", { className: "f1m-inbox-mail", ref: this.setPane },
-                    h(Kit.Title, { size: "l", team: m.team, over: m.from + ", " + ago(m.at, now).toLowerCase() }, m.subject),
+                    h(Kit.Title, { size: m.subject.length > 40 ? "m" : "l", team: m.team, over: m.from + ", " + ago(m.at, now).toLowerCase() }, m.subject),
                     h(Kit.Rule, { team: m.team }),
                     h("div", { className: "f1m-inbox-body" },
                         m.Body ? h(m.Body, { std: std, mail: m }) : m.lines.map(function (l, i) { return h(Kit.Text, { key: "l" + i, size: "l", className: "f1m-inbox-text" }, l); })),
@@ -581,8 +581,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var rows = all.map(function (m) {
                     var ask = mails.open(m);
                     return h(Kit.Row, {
-                        key: m.id, userData: m.id, team: m.team, title: m.subject, note: m.from, selected: m === chosen, dim: m.read && !ask,
-                        state: ask ? "waiting" : "live", stateText: ask ? "Answer" : m.read ? undefined : "New", end: ago(m.at, now), onSelect: self.select
+                        key: m.id, userData: m.id, team: m.team, title: m.subject, note: m.from + ", " + ago(m.at, now).toLowerCase(), selected: m === chosen, dim: m.read && !ask && m !== chosen,
+                        state: ask ? "waiting" : "live", stateText: ask ? "Answer" : m.read ? undefined : "New", onSelect: self.select
                     });
                 });
                 return h("div", null,
