@@ -176,6 +176,7 @@ UNITS = [
     Unit('sequencer_records', 'Events sequencer record guard unit test'),
     Unit('session_enter', 'Session enter guard unit test'),
     Unit('session_job_probe', 'Session job list scan probe unit test'),
+    Unit('cutscene_wait', 'Cutscene asset wait log unit test'),
     Unit('part_pool', 'Model part pool log unit test'),
     Unit('small_pool', 'Small allocation pool log unit test'),
     Unit('pit_probe', 'Pit probe unit test'),

@@ -56,6 +56,7 @@ init
   src/core/diagnostics/part_pool.cpp
   src/core/diagnostics/session_loader.cpp
   src/core/diagnostics/session_job_probe.cpp
+  src/core/diagnostics/cutscene_wait.cpp
   src/core/guards/session/session_enter.cpp
   src/core/guards/frontend/tile_list_select_guard.cpp
   src/core/guards/frontend/theatre_list.cpp
@@ -416,6 +417,7 @@ exit
   src/core/guards/frontend/theatre_list.cpp
   src/core/guards/frontend/tile_list_select_guard.cpp
   src/core/guards/session/session_enter.cpp
+  src/core/diagnostics/cutscene_wait.cpp
   src/core/diagnostics/session_job_probe.cpp
   src/core/diagnostics/session_loader.cpp
   src/core/diagnostics/part_pool.cpp
@@ -473,6 +475,7 @@ mixins
   src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates)
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state)
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
+  src/core/diagnostics/cutscene_wait.cpp  SWOFTY_ON_LOAD
   src/core/hooks/car_live.cpp  SWOFTY_ON_LOAD
   src/core/hooks/session_points.cpp  SWOFTY_ON_LOAD
   src/core/guards/tracks/gp_weekend_track_guard.cpp  SWOFTY_HOOK_GUARD(gp_weekend_track)
@@ -511,6 +514,7 @@ on-load
   src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
   src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
+  src/core/diagnostics/cutscene_wait.cpp  SWOFTY_ON_LOAD
   src/core/hooks/car_live.cpp  SWOFTY_ON_LOAD
   src/core/hooks/session_points.cpp  SWOFTY_ON_LOAD
   src/core/guards/tracks/gp_weekend_track_guard.cpp  SWOFTY_HOOK_GUARD(gp_weekend_track), arms gp_weekend_track
@@ -550,6 +554,7 @@ explicit
   myteam_partrates  src/core/guards/career/myteam_partrates_guard.cpp  SWOFTY_HOOK_GUARD(myteam_partrates), arms myteam_partrates
   pit_garage_state  src/core/guards/garage/pit_garage_state.cpp  SWOFTY_HOOK_GUARD(pit_garage_state), arms pit_garage_state
   session_job_probe  src/core/diagnostics/session_job_probe.cpp  SWOFTY_ON_LOAD
+  cutscene_wait  src/core/diagnostics/cutscene_wait.cpp  SWOFTY_ON_LOAD
   car_live  src/core/hooks/car_live.cpp  SWOFTY_ON_LOAD
   session_points  src/core/hooks/session_points.cpp  SWOFTY_ON_LOAD
   gp_weekend_track  src/core/guards/tracks/gp_weekend_track_guard.cpp  SWOFTY_HOOK_GUARD(gp_weekend_track), arms gp_weekend_track
