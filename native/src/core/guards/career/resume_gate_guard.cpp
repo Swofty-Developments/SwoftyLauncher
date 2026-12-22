@@ -1,6 +1,7 @@
 #include "core/guards/guard.hpp"
 #include "core/runtime/build.hpp"
 #include "core/runtime/build_proof.hpp"
+#include "core/runtime/loader/code_encryption.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <swofty/mem.hpp>
@@ -478,13 +479,33 @@ template <size_t N> bool code_is(uintptr_t fn, const uint8_t (&want)[N])
     return true;
 }
 
-ModeLookup *verified_mode_lookup(ListSaves *orig, void *vm)
+ModeLookup *mode_lookup_in(ListSaves *orig, uintptr_t vt)
 {
-    uintptr_t vt = 0, fn = 0;
-    if (!code_is(reinterpret_cast<uintptr_t>(orig), LIST_SAVES_HEAD) || !mem::read(reinterpret_cast<uintptr_t>(vm), vt) ||
-        !mem::in_image(vt) || !mem::read(vt + MODE_LOOKUP_VT, fn) || !mem::in_image(fn) || !code_is(fn, MODE_LOOKUP_HEAD))
+    uintptr_t fn = 0;
+    if (!code_is(reinterpret_cast<uintptr_t>(orig), LIST_SAVES_HEAD) || !mem::in_image(vt) ||
+        !mem::read(vt + MODE_LOOKUP_VT, fn) || !mem::in_image(fn) || !code_is(fn, MODE_LOOKUP_HEAD))
         return nullptr;
     return reinterpret_cast<ModeLookup *>(fn);
+}
+
+ModeLookup *verified_mode_lookup(ListSaves *orig, void *vm)
+{
+    uintptr_t vt = 0;
+    return mem::read(reinterpret_cast<uintptr_t>(vm), vt) ? mode_lookup_in(orig, vt) : nullptr;
+}
+
+const char *lookup_at_install(ListSaves *orig, const char *vtable)
+{
+    if (!orig)
+        return "off (the list screen is not on)";
+    uintptr_t vt = swofty::api->resolve(vtable), fn = 0;
+    if (mode_lookup_in(orig, vt))
+        return "active";
+    auto &code = runtime::loader::code();
+    if (code.packed() && (code.page_encrypted(reinterpret_cast<uintptr_t>(orig)) ||
+                          (mem::read(vt + MODE_LOOKUP_VT, fn) && code.page_encrypted(fn))))
+        return "unknown (the code still reads encrypted; it is checked again when the screen opens)";
+    return "OFF (the code is not what it was checked on)";
 }
 
 rl::Unlisted unlisted;
@@ -897,6 +918,10 @@ private:
                 "[career] resume screen: armed; Resume Career opens the list screen when the content select hooks are live");
         } else if (career::resume_list::wanted())
             swofty::log("[career] resume screen: not armed (the gate or the direct load is not available on this build)");
+        if (offered_set(MIXIN))
+            swofty::log(
+                "[career] resume screen: the no game mode protection of the continue screens: Driver Career %s, My Team %s",
+                lookup_at_install(orig_list_driver, DRIVER_VT), lookup_at_install(orig_list_my_team, MY_TEAM_VT));
         if (offered_set(MIXIN))
             swofty::log("[career] resume gate %s; a career that needs add-ons this profile lacks asks before it loads (%s)",
                         guards::install_state(runtime::core_mixins_active(MIXIN), "armed"),

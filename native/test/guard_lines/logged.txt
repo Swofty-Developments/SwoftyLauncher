@@ -153,6 +153,7 @@
 [career] resume screen: SWOFTY_RESUME_LIST=0: the list screen is off
 [career] resume screen: armed; Resume Career opens the list screen when the content select hooks are live
 [career] resume screen: not armed (the gate or the direct load is not available on this build)
+[career] resume screen: the no game mode protection of the continue screens: Driver Career %s, My Team %s
 [career] resume gate %s; a career that needs add-ons this profile lacks asks before it loads (%s)
 [career] resume screen: row %zu: no running career wizard state to set the data group on; the continue screen's own state takes it before the screen lists its saves
 [career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s (suffix %s); the screen's save lookup reads it

@@ -351,6 +351,9 @@ static void no_mode()
     expect(rl::modes_of(true, true, true) == rl::Modes::matched, "a lookup that finds a mode is matched");
     expect(rl::modes_of(false, true, false) == rl::Modes::unknown && rl::modes_of(true, false, false) == rl::Modes::unknown,
            "a lookup that cannot be asked says nothing");
+    expect(rl::unlisted_text().find("this career's season") != std::string::npos &&
+               rl::unlisted_text().find("car year") == std::string::npos,
+           "the popup names the season, which an add-on career's tile is too");
     expect(rl::unlisted_text().find("saves are safe") != std::string::npos &&
                rl::unlisted_text().find("this screen") == std::string::npos,
            "the popup sends nobody to a card on the screen it left");

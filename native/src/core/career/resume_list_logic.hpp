@@ -154,8 +154,8 @@ inline std::string failed_text()
 // Shown on the Career menu, after a continue screen with no game mode for its data group was left.
 inline std::string unlisted_text()
 {
-    return "This career couldn't be listed. Your saves are safe. Choose Driver Career or My Team, then this career's car year, "
-           "and select your save again. Don't start a new career. If that year isn't there, turn its add-on on in the "
+    return "This career couldn't be listed. Your saves are safe. Choose Driver Career or My Team, then this career's season, "
+           "and select your save again. Don't start a new career. If that season isn't there, turn its add-on on in the "
            "launcher and restart the game.";
 }
 
