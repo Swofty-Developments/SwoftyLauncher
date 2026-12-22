@@ -241,6 +241,22 @@ static void early_group()
            "a second write by the same press keeps the group it first found");
 }
 
+static void no_mode()
+{
+    expect(!rl::may_list_saves(true, true, false), "a group with no game mode is not listed");
+    expect(rl::may_list_saves(true, true, true), "a group with a game mode is listed");
+    expect(rl::may_list_saves(false, true, false) && rl::may_list_saves(true, false, false),
+           "a lookup that cannot be asked leaves the listing to the game");
+    rl::Facts f = good();
+    f.mode_found = false;
+    expect(rl::refused_for_no_mode(f, rl::press_refusal(f)) && rl::refused_for_no_mode(f, rl::wizard_reason(f)),
+           "the no game mode refusal puts the group back");
+    f.busy = 1;
+    expect(!rl::refused_for_no_mode(f, rl::press_refusal(f)), "a refusal before the mode was asked is not that one");
+    f = good();
+    expect(!rl::refused_for_no_mode(f, rl::press_refusal(f)), "a pressed row is not refused for its mode");
+}
+
 static void tile_wizard()
 {
     std::vector<std::string> states = {"", "f1_career_2025", "f1_career_sw_progressive", "f1_career_sw_progressive"};
@@ -260,6 +276,7 @@ int main()
 {
     before_lookup();
     early_group();
+    no_mode();
     tile_wizard();
     groups();
     cards();

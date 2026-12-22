@@ -465,6 +465,8 @@ void refuse(Handle *orig, void *vm, const rl::Facts &f, const std::string &why)
         swofty::log("[career] resume screen: row %zu: not pressed: %s", f.row, why.c_str());
         return;
     }
+    if (rl::refused_for_no_mode(f, why))
+        group_write.no_mode = true;
     put_back(rl::leave_empty_screen(f));
     if (rl::leave_empty_screen(f)) {
         swofty::log("[career] resume screen: row %zu: not pressed: %s. No save cards, taking Back", f.row, why.c_str());
@@ -695,20 +697,32 @@ void group_before_lookup(ListSaves *orig, bool my_team, void *vm)
         group_write.no_mode = true;
         put_back(false);
     }
-    swofty::log("[career] resume screen: row %zu: the continue screen lists its saves next, under wizard data group %s", t.row,
+    swofty::log("[career] resume screen: row %zu: the wizard data group for the continue screen's listing is %s", t.row,
                 rl::group_text(wizard_group(wizard_of(vm))).c_str());
+}
+
+bool listing_safe(ListSaves *orig, void *vm)
+{
+    ModeLookup *lookup = verified_mode_lookup(orig, vm);
+    void *wizard = wizard_of(vm);
+    if (rl::may_list_saves(lookup != nullptr, wizard != nullptr, lookup && wizard && lookup(vm)))
+        return true;
+    swofty::log("[career] resume screen: no game mode matches the continue screen's wizard data group %s; its saves are not "
+                "listed, which would crash",
+                rl::group_text(wizard_group(wizard)).c_str());
+    return false;
 }
 
 uint64_t driver_list_saves(void *vm)
 {
     group_before_lookup(orig_list_driver, false, vm);
-    return orig_list_driver(vm);
+    return listing_safe(orig_list_driver, vm) ? orig_list_driver(vm) : 0;
 }
 
 uint64_t my_team_list_saves(void *vm)
 {
     group_before_lookup(orig_list_my_team, true, vm);
-    return orig_list_my_team(vm);
+    return listing_safe(orig_list_my_team, vm) ? orig_list_my_team(vm) : 0;
 }
 
 uint64_t entry(Handle *orig, bool my_team, void *vm, void *cmd, void *value)

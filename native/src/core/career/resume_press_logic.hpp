@@ -75,6 +75,13 @@ inline Early early_write(bool lookup_verified, bool wizard_bound)
     return wizard_bound ? Early::write : Early::unbound;
 }
 
+// Where the lookup can be asked and finds no mode, the listing is skipped: the screen keeps the empty cards its activate
+// filled before it.
+inline bool may_list_saves(bool lookup_verified, bool wizard_bound, bool mode_found)
+{
+    return !lookup_verified || !wizard_bound || mode_found;
+}
+
 // What a row press wrote to a wizard state, so a refused row leaves the group it found.
 struct GroupWrite {
     const void *wizard = nullptr;
@@ -142,6 +149,13 @@ inline std::string busy_reason(const Facts &f)
     return {};
 }
 
+inline std::string no_mode_reason(const Facts &f)
+{
+    return "no game mode matches the wizard data group " + group_text(f.wizard_group);
+}
+
+inline bool refused_for_no_mode(const Facts &f, std::string_view why) { return !f.mode_found && why == no_mode_reason(f); }
+
 inline std::string wizard_reason(const Facts &f)
 {
     if (f.want_group.empty())
@@ -151,7 +165,7 @@ inline std::string wizard_reason(const Facts &f)
     if (!group_ok(f.want_group, f.wizard_group))
         return "the wizard data group is " + group_text(f.wizard_group) + ", the career's is " + group_text(f.want_group);
     if (!f.mode_found)
-        return "no game mode matches the wizard data group " + group_text(f.wizard_group);
+        return no_mode_reason(f);
     if (f.want_stat < 0)
         return "the row's game mode " + f.game_mode + " is not in the game's data";
     if (f.mode_stat != f.want_stat)

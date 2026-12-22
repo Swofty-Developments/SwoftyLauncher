@@ -140,7 +140,8 @@
 [career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; the wizard data group is not written early
 [career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) as it lists its saves; the wizard data group is not written early
 [career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would crash
-[career] resume screen: row %zu: the continue screen lists its saves next, under wizard data group %s
+[career] resume screen: row %zu: the wizard data group for the continue screen's listing is %s
+[career] resume screen: no game mode matches the continue screen's wizard data group %s; its saves are not listed, which would crash
 [career] resume gate: slot %u key %s: %s%s
 [career] resume gate off (SWOFTY_RESUME_GATE=%s)
 [career] resume gate off: needs %s and %s, which this build does not resolve
