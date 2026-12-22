@@ -312,3 +312,4 @@ src/core/guards/session/race_strategy_plan_guard.cpp
 src/core/guards/ai/ai_speed_walk_guard.cpp
 src/core/guards/career/absent_team_guard.cpp
 src/core/guards/session/replay_page_guard.cpp
+src/core/guards/session/grid_portrait_guard.cpp

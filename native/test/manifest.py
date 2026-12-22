@@ -200,6 +200,7 @@ UNITS = [
          args=['../../re/db/relocations/vehicle_table.tsv'], inputs=['../re/db/relocations/vehicle_table.tsv']),
     Unit('session_loader', 'Load-stall report session loader section unit test'),
     Unit('unload_unstick', 'Unload unstick decision unit test'),
+    Unit('grid_portrait', 'Grid portrait timeout decision unit test'),
     Unit('boot_route', 'Load-stall report front end boot route section unit test'),
     Unit('setup_vm', 'Setup screen car guard unit test'),
     Unit('srv_clamp', 'Shader resource view clamp unit test'),
