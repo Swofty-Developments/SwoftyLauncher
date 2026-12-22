@@ -63,13 +63,18 @@ const std::vector<Need> &needs()
         {Hook::engine_tick, "ue.game_engine_tick", {}},
         {Hook::race_tick,
          "race.manager_tick",
-         {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes", "race.puppet.knowledge"}},
-        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge"}},
-        {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge"}},
+         {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes", "race.puppet.knowledge",
+          "race.puppet.laps"}},
+        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.laps"}},
+        {Hook::car_update,
+         "race.read.car_actor_update",
+         {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.laps"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
-        {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause", "race.puppet.knowledge"}},
+        {Hook::registrar,
+         "race.cmd_registrar",
+         {"race.control", "race.control.no_pause", "race.puppet.knowledge", "race.puppet.laps"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
         {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
@@ -480,7 +485,8 @@ void Live::on_race_tick(uintptr_t sim)
     last_tick_ms_ = now_ms();
     if (p_)
         puppet_.ticked(*p_, sim);
-    check_session(sim);
+    if (check_session(sim) && puppeted())
+        show_laps(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -497,16 +503,20 @@ void Live::on_race_tick(uintptr_t sim)
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
-    std::string recorded, known;
+    std::string recorded, known, laps;
     const auto who = driving(sim);
     if (fresh) {
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
         if (shares_knowledge())
             known = knowledge_.due(*p_, sim, command_handlers(), who, now_ms());
+        if (shares_laps())
+            laps = laps_.due(*p_, sim, who);
     }
     std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded);
     if (!known.empty())
         frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
+    if (!laps.empty())
+        frame.insert(frame.size() - 1, ",\"laps\":" + laps);
     emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame);
 }
 
@@ -532,6 +542,32 @@ Status Live::knowledge(bool on, uint64_t conn)
 {
     knowledge_off_ = !on;
     knowledge_conn_ = on ? 0 : conn;
+    return Status::good();
+}
+
+bool Live::shares_laps() const { return !laps_off_ && table_ && table_->status("race.puppet.laps").ok(); }
+
+void Live::show_laps(uintptr_t sim)
+{
+    if (!shares_laps())
+        return;
+    pages_.follow(*p_, sim, command_handlers(),
+                  {row("race.puppet.laps"), row("race.puppet.stint_plan"), row("race.puppet.stint")});
+    if (!log_)
+        return;
+    if (pages_.points() && !std::exchange(laps_told_, true))
+        log_("race.puppet: the lap graph of the player's own cars follows the host's game");
+    if (pages_.stints() != stints_told_)
+        log_("race.puppet: stints of the player's own cars begun after a stop in the host's game: " +
+             std::to_string(stints_told_ = pages_.stints()));
+    if (const std::string why = pages_.problem(); !why.empty())
+        log_("race.puppet: laps or stops of the player's own cars are not shown: " + why);
+}
+
+Status Live::share_laps(bool on, uint64_t conn)
+{
+    laps_off_ = !on;
+    laps_conn_ = on ? 0 : conn;
     return Status::good();
 }
 
@@ -1753,6 +1789,8 @@ void Live::closed(uint64_t conn)
     frame_limit_.closed(conn);
     if (uint64_t off = conn; knowledge_conn_.compare_exchange_strong(off, 0))
         knowledge_off_ = false;
+    if (uint64_t off = conn; laps_conn_.compare_exchange_strong(off, 0))
+        laps_off_ = false;
     bool mapped;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -2962,6 +3000,8 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             if (check_session(sim())) {
                 echo_.show(*p_, sim(), frame);
                 show_knowledge(frame);
+                if (shares_laps())
+                    pages_.take(*p_, sim(), frame);
             }
         }
         swofty::json::Object o;

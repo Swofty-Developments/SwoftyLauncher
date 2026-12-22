@@ -30,6 +30,7 @@
 #include "career.hpp"
 #include "core.hpp"
 #include "knowledge.hpp"
+#include "laps.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "queue.hpp"
@@ -359,9 +360,9 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 24,
-           "twenty-four capabilities, with career.import_file, race.control.no_pause, "
-           "race.control.practice_drivers, race.puppet.writes, race.puppet.knowledge, career.humans, "
+    expect(capability_defs().size() == 25,
+           "twenty-five capabilities, with career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.puppet.writes, race.puppet.knowledge, race.puppet.laps, career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
            "career.advance_lock and string.guard");
@@ -388,6 +389,9 @@ static void database()
     expect(t.status("race.puppet.knowledge").ok() && table(arm_of({"race.puppet"})).status("race.puppet.knowledge").ok() &&
                !table(arm_of({"race.control"})).status("race.puppet.knowledge").ok(),
            "race.puppet.knowledge is told with race.puppet, and only with it");
+    expect(t.status("race.puppet.laps").ok() && table(arm_of({"race.puppet"})).status("race.puppet.laps").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.laps").ok(),
+           "and so is race.puppet.laps");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -5720,6 +5724,363 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     ok(has(second(n++), "\"knowledge\""), "until the connection that turned it off is gone");
 }
 
+// A game in the race, with what its screens keep of it: the rows of the finished laps, the plans of the player's cars and
+// the lap graph its own function draws. Cars 2 and 3 are the guest's.
+struct RaceScreens {
+    using Graph = std::map<unsigned, float>;
+    RoomGame g;
+    std::vector<uint8_t> view = std::vector<uint8_t>(0x1000, 0), plans = std::vector<uint8_t>(2 * f1m::laps::SLOT_SIZE, 0),
+                         sets = std::vector<uint8_t>(20 * f1m::car_setup::TYRE_SET_SIZE, 0),
+                         asset = std::vector<uint8_t>(0x800, 0), fuel = std::vector<uint8_t>(0x80, 0);
+    std::vector<std::vector<uint8_t>> rows = std::vector<std::vector<uint8_t>>(20);
+    static constexpr unsigned LAPS = 57;
+    std::map<unsigned, Graph> tyre, tank;
+    std::vector<std::array<uintptr_t, 4>> followed;
+    std::vector<std::array<uintptr_t, 5>> stints;
+    unsigned points = 0;
+    float burn = 0;
+
+    template <class T> static void put(std::vector<uint8_t> &v, uintptr_t off, T value)
+    {
+        std::memcpy(v.data() + off, &value, sizeof value);
+    }
+    static uintptr_t address(std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); }
+
+    RaceScreens(const Layout &build, unsigned team, int64_t id) : g(build)
+    {
+        using namespace f1m;
+        using namespace f1m::laps;
+        for (auto *v : {&view, &plans, &sets, &asset, &fuel})
+            g.r.p.allow(v->data(), v->size());
+        g.r.p.allow(g.screen.data(), g.screen.size());
+        std::memcpy(g.screen.data() + setup::WEEKEND, &g.weekend, sizeof g.weekend);
+        g.own.session[sim::TEAM_COUNT] = 10;
+        g.own.session[car_setup::STAGE] = car_setup::RACE;
+        for (unsigned i = 0; i < 20; i++) {
+            const uintptr_t block = sim::CARS + i * sim::CAR_STRIDE;
+            g.own.put(block + sim::CAR_TEAM, uint8_t(i >> 1));
+            g.own.put(block + CAR_DATA_ASSET, address(asset));
+            g.own.put(block + CAR_FUEL, 1.0f);
+            g.own.put(FUEL_TABLES + FUEL_BASE + (i * FUEL_BASE_STRIDE + FUEL_FIELD) * 4, int32_t(50));
+            g.r.world.put(g.weekend + car_setup::TYRE_SETS + i * car_setup::TYRE_SETS_STRIDE, address(sets));
+            g.r.world.put(g.weekend + car_setup::TYRE_SETS + i * car_setup::TYRE_SETS_STRIDE + 8, int32_t(20));
+            rows[i].assign(ROW_SIZE * MAX_LAPS, 0);
+            g.r.p.allow(rows[i].data(), rows[i].size());
+            put(view, ROWS + i * 16, address(rows[i]));
+            put(view, ROWS + i * 16 + 12, int32_t(MAX_LAPS));
+            lap(i, 1);
+        }
+        for (unsigned i = 0; i < 20; i++)
+            sets[i * car_setup::TYRE_SET_SIZE + car_setup::TYRE_SET_TYPE] = uint8_t(i % 5);
+        for (unsigned n = 0; n < 10; n++) {
+            const int64_t other = n == 0 ? 20 : n == 1 ? 4 : 20 + n;
+            std::memcpy(g.own.session.data() + sim::TEAMS + n * sim::TEAM_STRIDE, &other, sizeof other);
+        }
+        std::memcpy(g.own.session.data() + sim::PLAYER_TEAM_ID, &id, sizeof id);
+        g.own.put(sim::PLAYER_TEAM, uint8_t(team));
+        put(asset, ASSET_FUEL, address(fuel));
+        put(fuel, FUEL_WEIGHT, 1.4f);
+        g.own.put(VIEW, address(view));
+        put(view, VIEW_SIM, g.own.at());
+        put(view, PLANS, address(plans));
+        for (unsigned seat = 0; seat < 2; seat++) {
+            const uintptr_t slot = seat * SLOT_SIZE;
+            plans[slot] = uint8_t(team * 2 + seat);
+            put(plans, slot + SLOT_DONE, address(plans) + slot + SLOT_PLANS);
+            put(plans, slot + SLOT_PLANS + PLAN_STINTS, int32_t(1));
+        }
+        auto &fns = g.r.p.fns;
+        // As the game's own: the lap after the finished ones, and all to the end after it.
+        fns[at(g.r.rows, "race.puppet.laps")] = [this](uintptr_t screens, uintptr_t point, uintptr_t done) {
+            std::array<float, 7> v;
+            std::memcpy(v.data(), reinterpret_cast<const void *>(point), sizeof v);
+            const unsigned car = *reinterpret_cast<const uint8_t *>(point);
+            points += screens == address(view);
+            burn = v[6];
+            for (unsigned x = unsigned(done) + 1; x <= LAPS; x++) {
+                tyre[car][x] = v[5];
+                tank[car][x] = v[4];
+            }
+            return uintptr_t(0);
+        };
+        fns[at(g.r.rows, "race.puppet.stint_plan")] = [this](uintptr_t which, uintptr_t car, uintptr_t when) {
+            followed.push_back({which == address(plans), car, when, g.r.p.fourth});
+            return uintptr_t(0);
+        };
+        fns[at(g.r.rows, "race.puppet.stint")] = [this](uintptr_t which, uintptr_t car, uintptr_t when) {
+            const auto &a = g.r.p.last6;
+            stints.push_back({which == address(plans), car, when, a[3], a[4]});
+            uint8_t *done = plans.data() + (car & 1) * SLOT_SIZE + SLOT_PLANS;
+            done[PLAN_STINT]++;
+            done[PLAN_STINTS]++;
+            return uintptr_t(0);
+        };
+    }
+    void lap(unsigned car, int32_t n) { put(g.own.actors[car], f1m::cardata::CAR_DATA + f1m::cardata::LAP_COUNT, n); }
+    static uint8_t worn(unsigned car, unsigned row) { return uint8_t(99 - row - car); }
+    static float left(unsigned row) { return 100 - 1.5f * float(row + 1); }
+    // Every car finishes a lap.
+    void finish_lap()
+    {
+        using namespace f1m::laps;
+        for (unsigned car = 0; car < 20; car++) {
+            int32_t n = 0;
+            std::memcpy(&n, &view[ROWS + car * 16 + 8], sizeof n);
+            uint8_t *row = rows[car].data() + n * ROW_SIZE;
+            const float tank_now = left(unsigned(n));
+            row[ROW_CAR] = uint8_t(car);
+            row[ROW_LAP] = uint8_t(n);
+            std::memcpy(row + ROW_FUEL, &tank_now, sizeof tank_now);
+            row[ROW_ERS] = 97;
+            row[ROW_GEARBOX] = 96;
+            row[ROW_ENGINE] = 95;
+            row[ROW_TYRE] = worn(car, unsigned(n));
+            put(view, ROWS + car * 16 + 8, n + 1);
+            lap(car, n + 2);
+        }
+    }
+    void leaves_box(unsigned car, uint8_t set)
+    {
+        const uintptr_t block = f1m::sim::CARS + car * f1m::sim::CAR_STRIDE;
+        g.own.put(block + f1m::laps::STOPS, uint8_t(g.own.get<uint8_t>(block + f1m::laps::STOPS) + 1));
+        g.own.put(block + f1m::laps::TYRE_SET, set);
+    }
+    unsigned stops(unsigned car) const { return g.own.car<uint8_t>(car, f1m::laps::STOPS); }
+    unsigned stint(unsigned car) const
+    {
+        return plans[(car & 1) * f1m::laps::SLOT_SIZE + f1m::laps::SLOT_PLANS + f1m::laps::PLAN_STINT];
+    }
+    // Whether the line is the host's up to the start of lap `to`.
+    bool line(unsigned car, unsigned to)
+    {
+        for (unsigned x = 2; x <= to; x++)
+            if (tyre[car][x] != float(worn(car, x - 2)) || std::fabs(tank[car][x] - left(x - 2)) > 0.006f)
+                return false;
+        return true;
+    }
+};
+
+// A race's finished laps and stops, from the host's game to the guest's pages.
+static void race_laps(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ", laps: ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    RaceScreens host(host_build, 0, 20), guest(guest_build, 1, 4);
+    host.g.r.control(4);
+    auto joins = [](RaceScreens &s) {
+        s.g.r.l.puppet(true, 4);
+        s.g.own.commit(1, 900000, 1);
+        s.g.r.tick(s.g.own.at());
+    };
+    joins(guest);
+    unsigned n = 1;
+    auto second = [&] {
+        n++;
+        host.g.own.commit(n, 0, uint8_t(n), 40000);
+        return host.g.finished();
+    };
+    auto shows = [](RaceScreens &s, const std::string &frame) {
+        const bool took = s.g.r.apply(frame).ok();
+        s.g.r.l.on_sim_step(s.g.own.at());
+        s.g.r.tick(s.g.own.at());
+        s.g.r.l.on_engine_tick();
+        return took;
+    };
+    auto without = [](std::string frame) {
+        const size_t from = frame.find(",\"laps\":{");
+        if (from == std::string::npos)
+            return frame;
+        int depth = 0;
+        size_t to = from + 8;
+        do
+            depth += frame[to] == '{' ? 1 : frame[to] == '}' ? -1 : 0;
+        while (++to < frame.size() && depth);
+        return frame.erase(from, to - from);
+    };
+
+    std::string frame = second();
+    swofty::json::Error err;
+    auto sent = swofty::json::parse(frame, &err)["laps"];
+    ok(err.ok() && sent["cars"].if_array() && sent["cars"].if_array()->size() == 2 &&
+           (*sent["cars"].if_array())[0]["car"].as_int() == 2 && (*sent["cars"].if_array())[1]["car"].as_int() == 3 &&
+           sent["stops"].if_array() && sent["stops"].if_array()->size() == 20,
+       "the host sends the laps of the other players' cars, and the number of stops of every car");
+    ok(shows(guest, frame) && !guest.points && guest.stints.empty(), "nothing is drawn before a lap is over");
+
+    for (unsigned lap = 1; lap <= 12; lap++) {
+        host.finish_lap();
+        const unsigned before = guest.points;
+        ok(shows(guest, second()) && guest.points == before + 2, "a finished lap is one more point for each of the guest's cars");
+        guest.lap(2, int32_t(lap + 1));
+        guest.lap(3, int32_t(lap + 1));
+        ok(shows(guest, second()) && guest.points == before + 2 && guest.line(2, lap + 1) && guest.line(3, lap + 1),
+           "with the host's values, and none twice");
+    }
+    ok(std::fabs(guest.burn - 1.2f) < 0.001f, "with what the host's car takes for a lap");
+    ok(!guest.tyre.contains(0) && !guest.tyre.contains(4), "no other car's line is drawn");
+
+    host.leaves_box(2, 7);
+    guest.g.own.put(sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + 3, uint8_t(3));
+    frame = second();
+    ok(shows(guest, frame) && guest.stints == std::vector<std::array<uintptr_t, 5>>{{1, 2, 13, 7, guest.stints.at(0)[4]}} &&
+           guest.followed == std::vector<std::array<uintptr_t, 4>>{{1, 2, 13, 2}},
+       "a stop takes the car's plan to the next stint, with the lap, the tyre set and its kind");
+    ok(guest.stops(2) == 1 && guest.stops(3) == 0 && guest.stops(4) == 0 && guest.stint(2) == 1 && guest.stint(3) == 0,
+       "and is counted for that car alone");
+    host.leaves_box(4, 3);
+    host.leaves_box(0, 3);
+    host.leaves_box(19, 3);
+    ok(shows(guest, second()) && guest.stops(4) == 1 && guest.stops(0) == 1 && guest.stops(19) == 1 && guest.stops(1) == 0 &&
+           guest.stops(2) == 1 && guest.stints.size() == 1,
+       "a stop of the host's or of a car nobody plays is counted too, and is all that changes for it");
+    shows(guest, frame);
+    for (unsigned i = 0; i < 3; i++)
+        shows(guest, second());
+    ok(guest.stints.size() == 1 && guest.followed.size() == 1 && guest.stops(2) == 1, "once, however often it comes");
+
+    for (unsigned lap = 13; lap <= 30; lap++) {
+        host.finish_lap();
+        if (lap == 20)
+            host.leaves_box(3, 9);
+        if (lap == 25)
+            host.leaves_box(2, 11);
+        shows(guest, second());
+        guest.lap(2, int32_t(lap + 1));
+        guest.lap(3, int32_t(lap + 1));
+    }
+    ok(guest.line(2, 31) && guest.line(3, 31) && guest.stint(2) == 2 && guest.stint(3) == 1 && guest.stops(2) == 2 &&
+           guest.stops(3) == 1 && guest.stints.size() == 3,
+       "a race on, both lines and all three stops are there");
+
+    RaceScreens back(guest_build, 1, 4);
+    joins(back);
+    back.lap(2, 31);
+    back.lap(3, 31);
+    const auto whole = [&] { return back.line(2, 31) && back.line(3, 31); };
+    unsigned took = 0;
+    while (took < 40 && !whole()) {
+        shows(back, second());
+        took++;
+    }
+    ok(whole() && back.points == 60, "a guest that comes back has every lap again, each drawn once");
+    ok(took <= 16, "within 16 seconds");
+    ok(back.stint(2) == 2 && back.stint(3) == 1 && back.stops(2) == 2 && back.stops(3) == 1 && back.stops(4) == 1 &&
+           back.stops(19) == 1 && back.stops(5) == 0 && back.stints.size() == 3 && back.stints[0][2] == 13 &&
+           back.stints[1][2] == 26,
+       "and its stops, with the laps they were on");
+
+    RaceScreens early(guest_build, 1, 4);
+    joins(early);
+    for (unsigned i = 0; i < 12; i++)
+        shows(early, second());
+    ok(early.points == 2 && early.line(2, 2), "no lap is drawn before the page is there");
+
+    RaceScreens gap(guest_build, 1, 4);
+    joins(gap);
+    gap.lap(2, 31);
+    auto only = [&](const std::string &cars, const std::string &stops = "[]") {
+        std::string f = without(second());
+        f.insert(f.size() - 1,
+                 ",\"laps\":{\"stage\":6,\"second\":" + std::to_string(n) + ",\"stops\":" + stops + ",\"cars\":[" + cars + "]}");
+        return shows(gap, f);
+    };
+    ok(only("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[0,95,96,97,98,9850],[2,95,96,97,96,9550]]}") &&
+           gap.points == 1 && gap.tyre[2][3] == 98,
+       "a lap that is missing keeps the ones after it out");
+    ok(only("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[1,95,96,97,97,9700]]}") && gap.points == 3 &&
+           gap.tyre[2][4] == 96,
+       "until it is there");
+    for (const std::string &bad :
+         {std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[3,95,96,97,101,9400]]}"),
+          std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[3,95,96,97,95,-1]]}"),
+          std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":1000,\"rows\":[[3,95,96,97,95]]}"),
+          std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"burn\":20000,\"rows\":[[3,95,96,97,95,9400]]}"),
+          std::string("{\"car\":2,\"stops\":0,\"pits\":[],\"rows\":[[3,95,96,97,95,9400]]}"),
+          std::string("{\"car\":2,\"stops\":0,\"pits\":[[2,1,3]],\"rows\":[]}"),
+          std::string("{\"car\":2,\"stops\":2,\"pits\":[[3,1,3],[3,1,3]],\"rows\":[]}"),
+          std::string("{\"car\":2,\"stops\":99,\"pits\":[],\"rows\":[]}"),
+          std::string("{\"car\":4,\"stops\":1,\"pits\":[[2,1,3]],\"rows\":[]}"),
+          std::string("{\"car\":20,\"stops\":1,\"pits\":[[2,1,3]],\"rows\":[]}"), std::string("{\"car\":2}"), std::string("7")})
+        ok(only(bad) && gap.points == 3 && gap.stints.empty() && gap.stops(2) == 0 && gap.stops(4) == 0,
+           "a bad value draws and counts nothing, and the second still goes in");
+    ok(only("{\"car\":2,\"stops\":2,\"pits\":[[2,1,3]],\"rows\":[]}") && gap.stints.empty(),
+       "with a stop the host did not see the plan stays where it is");
+    const auto twenty = [](const std::string &first, int rest = 0) {
+        std::string s = "[" + first;
+        for (int i = 1; i < 20; i++)
+            s += "," + std::to_string(rest);
+        return s + "]";
+    };
+    for (const std::string &bad : {std::string("[1,1]"), twenty("121", 1), twenty("-1", 1), twenty("\"1\"", 1), twenty("1.5", 1),
+                                   std::string("7"), std::string("null")})
+        ok(only("", bad) && gap.stops(0) == 0 && gap.stops(4) == 0, "a list of stops with a bad value counts none of them");
+    ok(only("", twenty("2", 1)) && gap.stops(0) == 2 && gap.stops(2) == 1 && gap.stops(19) == 1, "a good one counts them all");
+    ok(only("", twenty("1", 0)) && gap.stops(0) == 2 && gap.stops(2) == 1, "and a count never goes back");
+
+    // Nobody's own race: the same core and the same frames, without the host's race on screen.
+    const auto untouched = [](RaceScreens &s) {
+        for (unsigned car = 0; car < 20; car++)
+            if (s.stops(car))
+                return false;
+        return !s.points && s.stints.empty();
+    };
+    RaceScreens own(guest_build, 1, 4);
+    own.g.own.commit(1, 900000, 1);
+    own.g.r.tick(own.g.own.at());
+    for (unsigned i = 0; i < 6; i++)
+        shows(own, second());
+    ok(untouched(own), "a race of the player's own takes nothing, whatever comes in");
+    RaceScreens left(guest_build, 1, 4);
+    joins(left);
+    shows(left, second());
+    left.g.r.l.puppet(false, 4);
+    const unsigned had = left.stops(4);
+    host.leaves_box(4, 5);
+    for (unsigned i = 0; i < 6; i++) {
+        left.g.r.apply(second());
+        left.g.r.tick(left.g.own.at());
+    }
+    ok(left.stops(4) == had, "and nor does one that shows the host's no longer");
+    RaceScreens quali(guest_build, 1, 4);
+    quali.g.own.session[car_setup::STAGE] = 5;
+    joins(quali);
+    for (unsigned i = 0; i < 6; i++)
+        shows(quali, second());
+    ok(untouched(quali), "nor another session");
+    ok(only("{\"car\":3,\"stops\":1,\"pits\":[[2,5,25]],\"rows\":[]}") && gap.stints.empty() && gap.stint(3) == 0,
+       "a tyre set the car does not have leaves the plan too");
+    ok(only("{\"car\":3,\"stops\":1,\"pits\":[[7000,5,4]],\"rows\":[]}") && gap.stints.empty(),
+       "and so does a second that is not one yet");
+
+    RaceScreens old(guest_build, 1, 4);
+    joins(old);
+    old.lap(2, 31);
+    for (unsigned i = 0; i < 6; i++)
+        ok(shows(old, without(second())), "a host with an older core shows as before");
+    ok(!old.points && old.stints.empty() && old.stops(2) == 0 && old.stops(4) == 0, "and draws and counts nothing");
+    old.g.r.l.share_laps(false, 4);
+    for (unsigned i = 0; i < 6; i++)
+        shows(old, second());
+    ok(!old.points && old.stints.empty() && old.stops(2) == 0, "turned off, a guest's game takes none");
+    old.g.r.p.fns.erase(at(old.g.r.rows, "race.puppet.laps"));
+    old.g.r.l.share_laps(true, 4);
+    for (unsigned i = 0; i < 6; i++)
+        shows(old, second());
+    ok(!old.points && old.stints.empty(), "after the game's own function failed nothing more is tried");
+    ok(std::ranges::count_if(old.g.r.lines,
+                             [](const std::string &l) { return has(l, "are not shown: the game's own function"); }) == 1,
+       "and it is said once");
+
+    host.g.r.l.share_laps(false, 9);
+    ok(!has(second(), "\"laps\":"), "turned off, a host sends none");
+    host.g.r.l.closed(9);
+    ok(has(second(), "\"laps\":"), "until the connection that turned it off is gone");
+    host.g.own.session[car_setup::STAGE] = 5;
+    ok(!has(second(), "\"laps\":"), "and none outside a race");
+}
+
 // What a room leaves behind in the game when its connection goes.
 static void room_gone()
 {
@@ -6110,6 +6471,7 @@ int main()
         for (const Layout &guest : {STEAM, EPIC}) {
             whole_session(host, guest);
             practice_knowledge(host, guest);
+            race_laps(host, guest);
         }
     career();
     career_file();

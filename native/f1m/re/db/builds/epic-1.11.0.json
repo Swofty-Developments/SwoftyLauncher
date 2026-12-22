@@ -758,6 +758,62 @@
   "race.puppet.knowledge_confidence": {
    "match": "0x1422bf445",
    "target": "0x1422bf445"
+  },
+  "race.puppet.laps": {
+   "match": "0x1423371e0",
+   "target": "0x1423371e0"
+  },
+  "race.puppet.laps_values": {
+   "match": "0x1423555d7",
+   "target": "0x1423555d7"
+  },
+  "race.puppet.laps_screens": {
+   "match": "0x1422deeab",
+   "target": "0x1422deeab"
+  },
+  "race.puppet.laps_sim": {
+   "match": "0x142337d5f",
+   "target": "0x142337d5f"
+  },
+  "race.puppet.laps_rows": {
+   "match": "0x1423542aa",
+   "target": "0x1423542aa"
+  },
+  "race.puppet.laps_row": {
+   "match": "0x142344483",
+   "target": "0x142344483"
+  },
+  "race.puppet.laps_fuel": {
+   "match": "0x1422b2590",
+   "target": "0x1422b2590"
+  },
+  "race.puppet.laps_fuel_tables": {
+   "match": "0x1422d5d40",
+   "target": "0x1422d5d40"
+  },
+  "race.puppet.stint": {
+   "match": "0x1423564d8",
+   "target": "0x142292820"
+  },
+  "race.puppet.stint_plan": {
+   "match": "0x1423564a5",
+   "target": "0x142272a80"
+  },
+  "race.puppet.stint_count": {
+   "match": "0x1422867ff",
+   "target": "0x1422867ff"
+  },
+  "race.puppet.stint_max": {
+   "match": "0x14228669b",
+   "target": "0x14228669b"
+  },
+  "race.puppet.stint_slot": {
+   "match": "0x1422821d0",
+   "target": "0x1422821d0"
+  },
+  "race.puppet.stops": {
+   "match": "0x142362454",
+   "target": "0x142362454"
   }
  },
  "unresolvable": {},
@@ -785,6 +841,7 @@
   "race.puppet.writes": true,
   "race.control.no_pause": true,
   "race.control.practice_drivers": true,
-  "race.puppet.knowledge": true
+  "race.puppet.knowledge": true,
+  "race.puppet.laps": true
  }
 }
