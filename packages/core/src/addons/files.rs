@@ -99,6 +99,8 @@ impl Damage {
 pub struct Damaged {
     pub id: String,
     pub name: String,
+    /// The installed version.
+    pub version: semver::Version,
     pub damage: Vec<Damage>,
 }
 
@@ -539,6 +541,7 @@ pub fn damaged<'a>(
             (!damage.is_empty()).then(|| Damaged {
                 id: id.to_owned(),
                 name: m.name.clone(),
+                version: m.version.clone(),
                 damage,
             })
         })
@@ -720,6 +723,7 @@ pub(crate) mod tests {
         let d = Damaged {
             id: "a.real".into(),
             name: "Real Liveries".into(),
+            version: semver::Version::new(1, 0, 0),
             damage: found,
         };
         assert!(!d.stops_play());
@@ -961,6 +965,7 @@ pub(crate) mod tests {
         let d = Damaged {
             id: "a".into(),
             name: "A".into(),
+            version: semver::Version::new(1, 0, 0),
             damage: vec![
                 damage("b.erp", Problem::Empty, false),
                 damage("assets/lang.json", Problem::Empty, true),

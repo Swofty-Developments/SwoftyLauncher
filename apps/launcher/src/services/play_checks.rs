@@ -970,6 +970,7 @@ mod tests {
         Damaged {
             id: id.into(),
             name: format!("Liveries {id}"),
+            version: semver::Version::new(1, 0, 0),
             damage: vec![Damage {
                 path: "assets/lang.json".into(),
                 problem: Problem::Empty,
