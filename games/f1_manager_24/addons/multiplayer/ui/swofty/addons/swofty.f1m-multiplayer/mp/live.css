@@ -1,0 +1,27 @@
+/* The timing tower: a line on the row's left edge, and the name in the place of the time while it is asked for. */
+.mp-live-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 0.2222222222rem; transform-origin: left center; }
+.mp-live-edge-now { animation-name: mp-live-edge; animation-duration: 0.45s; animation-timing-function: ease-out; }
+.mp-live-who { position: absolute; left: 8.4444444444rem; top: 0; bottom: 0; width: 6.7777777778rem; display: flex; flex-direction: row; align-items: center; justify-content: flex-end; padding-left: 0.3333333333rem; padding-right: 0.5555555556rem; background-color: var(--panel); color: var(--whiteColor); pointer-events: none; }
+.mp-live-who-camera { background-color: var(--whiteColor); color: var(--interactive); }
+.mp-live-who-on { animation-name: mp-live-in; animation-duration: 0.16s; animation-timing-function: ease-out; animation-fill-mode: both; }
+.mp-live-who-brief { animation-name: mp-live-brief; animation-duration: 2.6s; animation-timing-function: linear; animation-fill-mode: both; }
+.mp-live-who-name { min-width: 0; font-family: F1Font; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-live-who-away .mp-live-who-name { opacity: 0.5; }
+
+/* Above the game's speed and camera controls, between the two driver panels. */
+.mp-live-line { display: flex; flex-direction: column; align-items: center; width: 33rem; margin-bottom: 4.1rem; transition: transform 0.18s ease-out; }
+.mp-live-line-raised { transform: translateY(-3.6rem); }
+.mp-live-body { display: flex; flex-direction: column; align-items: center; max-width: 33rem; padding: 0.5vh 2.6vh; color: var(--whiteColor); background-image: linear-gradient(to right, transparent, rgba(var(--panel-triplet), 0.85) 14%, rgba(var(--panel-triplet), 0.85) 86%, transparent); }
+.mp-live-status, .mp-live-moment { display: flex; flex-direction: row; align-items: center; max-width: 100%; line-height: 1.3; white-space: nowrap; }
+.mp-live-title { flex-shrink: 0; font-family: DisplayFont; font-size: 1.7vh; text-transform: uppercase; }
+.mp-live-rate { flex-shrink: 0; margin-left: 1.4vh; font-family: DisplayFont; font-size: 1.9vh; }
+.mp-live-by { flex-shrink: 1; min-width: 0; margin-left: 0.6vh; font-family: ParagraphFont; font-size: 1.7vh; overflow: hidden; text-overflow: ellipsis; }
+.mp-live-sees { flex-shrink: 1; min-width: 0; margin-left: 1.4vh; font-family: ParagraphFont; font-size: 1.7vh; overflow: hidden; text-overflow: ellipsis; }
+.mp-live-people { max-width: 100%; margin-top: 0.2vh; font-family: ParagraphFont; font-size: 1.6vh; line-height: 1.3; color: var(--lightGrayColor); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-live-mark { flex-shrink: 0; width: 0.4vh; height: 2.6vh; margin-right: 1.1vh; }
+.mp-live-player { flex-shrink: 1; min-width: 0; max-width: 14rem; font-family: DisplayFont; font-size: 2.2vh; overflow: hidden; text-overflow: ellipsis; }
+.mp-live-text { flex-shrink: 0; margin-left: 1.1vh; font-family: F1Font; font-size: 2vh; }
+
+@keyframes mp-live-edge { 0% { transform: scaleX(1); } 35% { transform: scaleX(3); } 100% { transform: scaleX(1); } }
+@keyframes mp-live-in { 0% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes mp-live-brief { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }

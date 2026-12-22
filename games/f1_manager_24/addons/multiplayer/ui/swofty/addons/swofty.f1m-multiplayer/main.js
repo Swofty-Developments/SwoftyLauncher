@@ -1,4 +1,4 @@
-define(["./deals", "./racecontrol"], function (Deals, RC) {
+define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, RC, load, Frame) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -9,6 +9,62 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     var PARTS_WAIT_S = 180;
     var client = null;
     var Page = null;
+    var UI = null;
+    var LAUNCH = null;
+    var PLAYERS = { from: "teams", of: null };
+    var CHAT = { from: "chat", of: function (chat) { return chat.Entry; } };
+
+    function covered(place) {
+        return !!UI && UI.covers(place);
+    }
+
+    // A component of one of the room's screens, made once for each store.
+    function screenPart(id, make) {
+        var part = UI && covered("page." + id) ? UI.part(make.from) : null;
+        if (!part)
+            return null;
+        if (make.part !== part) {
+            make.part = part;
+            make.type = make.of(part);
+        }
+        return make.type;
+    }
+
+    // For what the room may know but nobody waits for. An older launcher refuses these calls.
+    function tell(name, body) {
+        if (!client || !client.socket || !client.std.native.available)
+            return Promise.resolve({ ok: false, reason: null });
+        return Promise.resolve(client.socket.call(name, body || {})).then(function (r) {
+            return { ok: !!r && r.status === "ok", reason: (r && r.reason) || null };
+        }, function (e) { return { ok: false, reason: (e && e.message) || null }; });
+    }
+
+    function startUi(std) {
+        if (typeof load !== "function" || !Frame)
+            return;
+        var warn = function (line) { std.log.error(line); };
+        load(["./mp/store"], function (Store) {
+            try {
+                var store = Store.create(client, { log: warn });
+                PLAYERS.of = function (teams) { return teams.view(std, store); };
+                UI = Frame.create({
+                    std: std,
+                    store: store,
+                    act: Object.assign({}, store.act, {
+                        here: function (a) { return tell("here", a); },
+                        seasonSeen: function (a) { return tell("season_seen", a); }
+                    }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),
+                    log: warn,
+                    load: function (id, ok, failed) { load([id], ok, failed); },
+                    off: function () { return std.option ? std.option("ui_off", "") : ""; },
+                });
+                store.watch(function (s) { return !!(s && s.room); }, function (room) { UI.sync(room); }, { now: true });
+                std.events.on("option", function () { UI.sync(); });
+            } catch (e) {
+                warn("the room's screens are off: " + ((e && e.stack) || e));
+            }
+        }, function (e) { warn("the room's screens are off, mp/store did not load: " + ((e && e.message) || e)); });
+    }
 
     function ago(at) {
         if (!at)
@@ -155,8 +211,16 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var busy = false;
         var resumed = false;
         var trace = deps.trace || function () {};
+        var info = { state: "pending", action: null, slot: null, step: null, why: null };
+
+        function now(state, more) {
+            info = Object.assign({}, info, { state: state, step: null, why: null }, more || {});
+            if (deps.changed)
+                deps.changed(info);
+        }
 
         function fail(step, why) {
+            now("failed", { step: step, why: String(why) });
             trace("failed at " + step + ": " + why);
             deps.log("room launch failed at " + step + ": " + why);
             return deps.post("/room/failed", { step: step, why: String(why) }).then(null, function () { return null; })
@@ -165,7 +229,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
 
         function report(path, slot, step) {
             trace("report " + path + " " + slot);
-            return deps.post(path, { slot: slot }).then(function () { return step; },
+            return deps.post(path, { slot: slot }).then(function () { now(step, { slot: slot || info.slot }); return step; },
                 function (e) { return fail("report", (e && e.message) || e); });
         }
 
@@ -265,9 +329,31 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             });
         }
 
+        // The menu's button. It never runs beside the start the launcher asks for, and only ever loads a save.
+        function open(slot) {
+            var name = String(slot || info.slot || "");
+            if (busy)
+                return Promise.resolve({ ok: false, reason: "The career is opening already." });
+            if (!deps.atMenu())
+                return Promise.resolve({ ok: false, reason: "Go back to the main menu first." });
+            if (!SLOT.test(name))
+                return Promise.resolve({ ok: false, reason: "The launcher named no save. Close the game and press Play on the room page." });
+            busy = true;
+            return Promise.resolve().then(function () { return act({ action: "load", slot: name }); }).then(function (r) {
+                busy = false;
+                return r === "failed" ? { ok: false, reason: info.why } : { ok: true, reason: null };
+            }, function (e) {
+                busy = false;
+                return { ok: false, reason: String((e && e.message) || e) };
+            });
+        }
+
         function act(intent) {
-            if (intent.action === "none")
+            if (intent.action === "none") {
+                now("none", { action: null });
                 return Promise.resolve("none");
+            }
+            now("opening", { action: intent.action, slot: SLOT.test(String(intent.slot || "")) ? intent.slot : null });
             var api = deps.api();
             if (!api)
                 return fail("api", "std.career.newCareer or std.career.loadGame missing");
@@ -292,13 +378,14 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                     tries += 1;
                     if (tries >= FETCH_TRIES)
                         started = true;
+                    now("none");
                     deps.log("room launch not asked: " + ((e && e.message) || e));
                     return "unanswered";
                 });
             }).then(function (r) { busy = false; return r; }, function (e) { busy = false; throw e; });
         }
 
-        return { run: run, resume: resume, started: function () { return started; } };
+        return { run: run, resume: resume, open: open, info: function () { return info; }, started: function () { return started; } };
     }
 
     function wire(std) {
@@ -317,6 +404,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             api: function () { return seasonsApi(std); },
             log: function (line) { std.log.info(line); },
             trace: say,
+            changed: function (info) { if (client) client.launch = info; },
             waitHub: function (ms) {
                 return new Promise(function (resolve) {
                     var sub = null;
@@ -952,11 +1040,12 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
 
     function playersPanel(h, c, room, live) {
         var day = live.day;
+        var Grid = screenPart("players", PLAYERS);
         return h("div", { className: "f1m-mp-players" },
             h("div", { className: "f1m-mp-panel-head" },
                 h("span", { className: "f1m-mp-code-label" }, "PLAYERS"),
                 day ? h("span", { className: "f1m-mp-day" }, "Day " + dayLabel(day.date)) : null),
-            h("div", { className: "f1m-mp-seats" }, (live.members || []).map(function (m) { return playerRow(h, c, room, live, m); })));
+            Grid ? h(Grid, {}) : h("div", { className: "f1m-mp-seats" }, (live.members || []).map(function (m) { return playerRow(h, c, room, live, m); })));
     }
 
     function gateLeft(c, gate) {
@@ -1165,7 +1254,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                     h("div", { className: "f1m-mp-note" }, linkText(doc.link)),
                     c.error ? h("div", { className: "f1m-mp-error" }, c.error) : null,
                     live ? liveBlock(h, c, room, live) : h("div", { className: "f1m-mp-note" }, "The room's live game starts when the career is in the room."),
-                    RoomChat ? h(RoomChat, {}) : null);
+                    screenPart("chat", CHAT) ? h(screenPart("chat", CHAT), {}) : RoomChat ? h(RoomChat, {}) : null);
             }
         }
 
@@ -1184,30 +1273,47 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return "Waiting for the host's game to play the room live" + why + ". Continue waits until it does.";
     }
 
-    function stripText(c) {
-        var live = c.live();
-        if (!live)
-            return null;
+    function inTrouble(live) {
+        return !!live && !!(live.host_left || live.not_live || live.paused);
+    }
+
+    // The link line explains these, or the waiting band while it is up. Only without both does the strip do it.
+    function troubleTold() {
+        var waiting = UI ? UI.part("waiting") : null;
+        return covered("strip.link") || !!(waiting && waiting.band && waiting.band.up);
+    }
+
+    function troubleText(live) {
         if (live.host_left)
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
         if (live.not_live)
             return { text: notLiveLine(live), kind: "host" };
-        var fresh = c.fresh();
+        return { text: pausedText(live), kind: "paused" };
+    }
+
+    function stripText(c) {
+        var live = c.live();
+        if (!live)
+            return null;
+        if (inTrouble(live))
+            return troubleTold() ? null : troubleText(live);
+        var dayTold = covered("strip.day");
+        var fresh = covered("strip.notice") ? [] : c.fresh();
         if (fresh.length)
             return { text: fresh[0].text, kind: fresh[0].kind };
         var race = live.race;
         if (race && race.gate)
             return { text: gateLine(c, live), kind: (race.gate.parts || []).length ? "parts" : "wait" };
         var day = live.day;
-        if (live.phase === 2 && day && day.advancing)
+        if (!dayTold && live.phase === 2 && day && day.advancing)
             return { text: "Advancing" + (day.next ? " to " + day.next : " the day") + "...", kind: "info" };
         var me = c.me();
-        if (live.phase === 2 && day && me && (me.ready || Date.now() - c.continued < POLL_MS * 2)) {
+        if (!dayTold && live.phase === 2 && day && me && (me.ready || Date.now() - c.continued < POLL_MS * 2)) {
             var waiting = c.waitingFor().filter(function (m) { return m.id !== me.id; }).map(waitName);
             if (waiting.length)
                 return { text: "Ready. Waiting for " + names(waiting) + ".", kind: "wait", without: me.host && day.can_advance_without };
         }
-        if (me && me.host && race && Array.isArray(race.asks) && race.asks.length)
+        if (!covered("strip.asks") && me && me.host && race && Array.isArray(race.asks) && race.asks.length)
             return { text: null, kind: "asks" };
         return null;
     }
@@ -1242,7 +1348,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var layer = tagLayer();
         layer.textContent = "";
         var live = c.live();
-        if (!live)
+        if (!live || covered("tags"))
             return;
         var byTeam = {};
         (live.members || []).forEach(function (m) {
@@ -1303,7 +1409,8 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         }
         if (document.body) {
             paintTags(this);
-            paintStopLine(live, this.me());
+            if (!covered("stopline"))
+                paintStopLine(live, this.me());
         }
     };
 
@@ -1341,13 +1448,13 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var h = std.h;
         var c = client;
         var live0 = c ? c.live() : null;
-        if (live0 && live0.race && live0.race.gate)
+        if (live0 && live0.race && live0.race.gate && covered("gate") && !inTrouble(live0))
+            return null;
+        if (live0 && live0.race && live0.race.gate && !covered("gate"))
             return h("div", { className: "f1m-mp-gatecard" }, gateBlock(h, c, live0));
         var s = c ? stripText(c) : null;
         var live = c ? c.live() : null;
-        if (!s && live && live.phase === 2 && live.paused)
-            s = { text: pausedText(live), kind: "paused" };
-        if (!s && live && live.phase === 2 && c.me() && c.me().ready)
+        if (!s && live && !inTrouble(live) && live.phase === 2 && c.me() && c.me().ready && !covered("strip.day"))
             s = { text: "Your game is set. Nothing to do until the room moves on.", kind: "ready" };
         if (!s)
             return null;
@@ -1446,6 +1553,10 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var live = client ? client.live() : null;
         if (!OFFERS || !live)
             return null;
+        if (covered("offers")) {
+            OFFERS.sync([]);
+            return null;
+        }
         var items = Deals.incoming((client.dealTopics || []).concat(live.topics || []), live.me);
         OFFERS.sync(items);
         var topics = (client.dealTopics || []).concat(live.topics || []);
@@ -1456,11 +1567,13 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return Deals.panel(props.std.h, button, items, function (act, id) { OFFERS.answer(act, id); });
     }
 
+    var TOAST_PLACE = { fia: "fia", offer: "offer" };
+
     function Toasts(props) {
         var h = props.std.h;
         var c = client;
-        var list = TOASTS.list();
-        var recaps = c ? recapCards(h, c) : null;
+        var list = TOASTS.list().filter(function (t) { return !covered("toasts." + (TOAST_PLACE[t.kind] || "notice")); });
+        var recaps = c && !covered("recap") ? recapCards(h, c) : null;
         if (!list.length && !(recaps && recaps.length))
             return null;
         return h("div", { className: "f1m-mp-toasts" }, (recaps || []).concat(list.map(function (t) {
@@ -1486,8 +1599,16 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             var root = typeof globalThis !== "undefined" ? globalThis : window;
             root.swoftyMp = Object.freeze(Object.assign({}, root.swoftyMp || {}, {
                 notify: Object.freeze({
-                    show: TOASTS.show,
-                    dismiss: TOASTS.dismiss,
+                    show: function (o) {
+                        var inbox = o && !TOAST_PLACE[o.kind] && covered("toasts.notice") ? UI.part("inbox") : null;
+                        return inbox && inbox.notify ? inbox.notify.show(o) : TOASTS.show(o);
+                    },
+                    dismiss: function (id) {
+                        TOASTS.dismiss(id);
+                        var inbox = UI ? UI.part("inbox") : null;
+                        if (inbox && inbox.notify)
+                            inbox.notify.dismiss(id);
+                    },
                     onAction: TOASTS.onAction,
                 }),
             }));
@@ -1497,7 +1618,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                 send: function (m) { if (client && client.socket) client.socket.call("topic", m); },
             }) : null;
             Page = build(std);
-            wire(std);
+            LAUNCH = wire(std);
             client.topicIds = {};
             client.rc = RC.mount(std, { host: false, read: function (name, body) { return client && client.socket && std.native.available ? client.socket.call(name, body || {}) : Promise.resolve(null); }, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
             if (std.game && typeof std.game.require === "function")
@@ -1512,6 +1633,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             std.ui.mount("hub.top", Offers, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Offers, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Toasts, {}, { every: 500 });
+            startUi(std);
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
                 (std.native ? "; std.native " + std.native.state : ""));
         },

@@ -1,0 +1,417 @@
+define([], function () {
+    "use strict";
+
+    var PREACT = "common/lib/preact";
+    var BUTTON = "project/components/SimpleButton";
+    var PRESS = "common/components/ButtonBehaviour";
+    var FOCUS = "common/components/Focusable";
+    var LOGO = "project/components/TeamLogo";
+    var DARK = "#15151E";
+    var LIGHT = "#F7F4F1";
+    var READABLE = 4.5;
+    var CUSTOM_TEAM = 32;
+    var STYLES_KEPT = 400;
+    var STOCK = {
+        1: "#E8002D", 2: "#FF8000", 3: "#3671C6", 4: "#27F4D2", 5: "#0093CC",
+        6: "#64C4FF", 7: "#B6BABD", 8: "#6692FF", 9: "#52E252", 10: "#229971"
+    };
+    var TONES = ["ready", "waiting", "live", "warning", "lost", "idle", "text"];
+    var STATE_ICONS = { ready: "checkmark", waiting: "timer", live: "resumeRace", warning: "warningTriangle", lost: "cross" };
+    var ICONS = {
+        ready: "checkmark", waiting: "timer", live: "resumeRace", warning: "warningTriangle", lost: "cross",
+        host: "steeringWheel", player: "person", chat: "speechBubble", trade: "swap", report: "investigation",
+        penalty: "penalty", flag: "flag", locked: "lock", day: "calendar", race: "sessionRace", podium: "podium",
+        pause: "pause", watch: "eye", info: "info", next: "continueArrow", mail: "inbox", leave: "quit"
+    };
+    var TITLE_SIZES = ["hero", "xl", "l", "m", "s"];
+    var TEXT_SIZES = ["l", "m", "s", "xs"];
+    var MARK_SIZES = ["s", "m", "l", "xl", "full"];
+
+    var current = null;
+    var uses = 0;
+    var sheet = null;
+    var game = {};
+    var loading = null;
+    var colours = {};
+    var styles = {};
+    var styleCount = 0;
+
+    function cls() {
+        var out = [];
+        for (var i = 0; i < arguments.length; i++) {
+            var a = arguments[i];
+            if (!a)
+                continue;
+            if (Array.isArray(a)) {
+                var inner = cls.apply(null, a);
+                if (inner)
+                    out.push(inner);
+            }
+            else if (typeof a === "object")
+                Object.keys(a).forEach(function (k) { if (a[k]) out.push(k); });
+            else
+                out.push(String(a));
+        }
+        return out.join(" ");
+    }
+
+    function names(list, max) {
+        var all = (list || []).map(function (n) { return String(n || "Player"); });
+        var most = Math.max(1, max || 3);
+        var shown = all.length > most ? all.slice(0, Math.max(1, most - 1)).concat(all.length - Math.max(1, most - 1) + " more") : all;
+        if (shown.length < 2)
+            return shown.join("");
+        return shown.slice(0, -1).join(", ") + " and " + shown[shown.length - 1];
+    }
+
+    function oneOf(list, value, otherwise) {
+        return list.indexOf(value) >= 0 ? value : otherwise;
+    }
+
+    function steady() {
+        var style = Object.assign.apply(null, [{}].concat(Array.prototype.slice.call(arguments)));
+        var key = JSON.stringify(style);
+        if (key === "{}")
+            return undefined;
+        if (styles[key])
+            return styles[key];
+        if (styleCount >= STYLES_KEPT) {
+            styles = {};
+            styleCount = 0;
+        }
+        styleCount += 1;
+        return styles[key] = style;
+    }
+
+    function toneOf(value) {
+        return oneOf(TONES, value, null);
+    }
+
+    function isTeam(team) {
+        return typeof team === "number" && team > 0 && team % 1 === 0;
+    }
+
+    function rgb(hex) {
+        var m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex === null || hex === undefined ? "" : hex).trim());
+        if (!m)
+            return null;
+        var s = m[1].length === 3 ? m[1].replace(/./g, "$&$&") : m[1];
+        return [0, 2, 4].map(function (i) { return parseInt(s.substr(i, 2), 16); });
+    }
+
+    function toHex(c) {
+        return "#" + c.map(function (v) { return ("0" + Math.round(v).toString(16)).slice(-2); }).join("").toUpperCase();
+    }
+
+    function luminance(c) {
+        var l = c.map(function (v) {
+            var s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+    }
+
+    function contrast(a, b) {
+        var ca = rgb(a);
+        var cb = rgb(b);
+        if (!ca || !cb)
+            return 1;
+        var la = luminance(ca);
+        var lb = luminance(cb);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    function readable(hex, on) {
+        var c = rgb(hex);
+        if (!c)
+            return LIGHT;
+        var back = on || DARK;
+        var up = contrast(LIGHT, back) >= contrast(DARK, back);
+        var goal = up ? 255 : 0;
+        for (var t = 0; t < 1; t += 0.05) {
+            var tried = toHex(c.map(function (v) { return v + (goal - v) * t; }));
+            if (contrast(tried, back) >= READABLE)
+                return tried;
+        }
+        return up ? "#FFFFFF" : "#000000";
+    }
+
+    function inkOn(hex) {
+        return contrast(DARK, hex) >= contrast(LIGHT, hex) ? DARK : LIGHT;
+    }
+
+    function shades(hex) {
+        var c = rgb(hex);
+        var fill = c ? toHex(c) : LIGHT;
+        return { fill: fill, text: readable(fill), ink: inkOn(fill) };
+    }
+
+    function liveHex(team) {
+        try {
+            var body = typeof document !== "undefined" && document.body;
+            var value = body && body.style.getPropertyValue("--team" + team);
+            return rgb(value) ? value : null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+
+    function teamColour(team) {
+        var hex = isTeam(team) ? liveHex(team) || STOCK[team] || LIGHT : LIGHT;
+        return colours[hex] || (colours[hex] = shades(hex));
+    }
+
+    function teamVar(team) {
+        return isTeam(team) && (STOCK[team] || team === CUSTOM_TEAM) ? "var(--team" + team + ")" : "var(--mp-idle)";
+    }
+
+    function peek(path) {
+        try {
+            var r = typeof globalThis !== "undefined" ? globalThis.require : null;
+            return typeof r === "function" && r.defined && r.defined(path) ? r(path) : null;
+        }
+        catch (e) {
+            return null;
+        }
+    }
+
+    function h() {
+        var make = current && current.h;
+        if (make)
+            return make.apply(null, arguments);
+        var preact = peek(PREACT);
+        return preact ? preact.h.apply(null, arguments) : null;
+    }
+
+    function pickRow() {
+        return game.decorate(class MultiplayerRow extends game.ButtonBehaviour {
+            render(props, state) {
+                var root = super.render(props, state);
+                root.attributes.style = props.look;
+                root.attributes.ref = props.elRef;
+                return root;
+            }
+        });
+    }
+
+    function load(std) {
+        if (loading)
+            return loading;
+        var take = function (path, name) {
+            return std.game.require(path).then(function (m) {
+                game[name] = m && typeof m[name] === "function" ? m[name] : null;
+                return m;
+            }).then(null, function () { game[name] = null; });
+        };
+        if (!std.game || typeof std.game.require !== "function")
+            return Promise.resolve(false);
+        loading = Promise.all([
+            take(BUTTON, "SimpleButton"),
+            take(LOGO, "TeamLogoSmall"),
+            take(PRESS, "ButtonBehaviour"),
+            take(FOCUS, "decorate")
+        ]).then(function (all) {
+            game.logos = game.TeamLogoSmall ? all[1] : null;
+            try {
+                game.PickRow = game.ButtonBehaviour && game.decorate ? game.PickRow || pickRow() : null;
+            }
+            catch (e) {
+                game.PickRow = null;
+            }
+            var whole = !!(game.SimpleButton && game.logos && game.PickRow);
+            if (!whole)
+                loading = null;
+            return whole;
+        });
+        return loading;
+    }
+
+    function use(std) {
+        if (!std)
+            throw new TypeError("Kit.use(std): std is missing");
+        current = std;
+        uses += 1;
+        if (!sheet && typeof std.css === "function")
+            sheet = std.css("mp/kit.css");
+        load(std);
+        var done = false;
+        return function () {
+            if (done)
+                return;
+            done = true;
+            uses -= 1;
+            if (uses > 0)
+                return;
+            uses = 0;
+            if (sheet && typeof sheet.remove === "function")
+                sheet.remove();
+            sheet = null;
+        };
+    }
+
+    function ready() {
+        return current ? load(current) : Promise.resolve(false);
+    }
+
+    function colourStyle(props) {
+        return steady(isTeam(props.team) && props.tinted ? { color: teamColour(props.team).text } : null, props.style);
+    }
+
+    function Icon(props) {
+        var name = ICONS[props.name] || props.name;
+        if (!/^[A-Za-z0-9_-]+$/.test(String(name || "")))
+            return null;
+        var tone = toneOf(props.tone) || "text";
+        return h("div", {
+            className: cls("mp-icon", "mp-icon-" + oneOf(TITLE_SIZES, props.size, "s"), "mp-icon-" + tone, props.className),
+            style: steady({ backgroundImage: "url(img/icons/" + name + ".svg)" }, props.style),
+            ref: props.elRef
+        });
+    }
+
+    function State(props) {
+        var tone = toneOf(props.tone) || "idle";
+        return h("div", { className: cls("mp-state", "mp-tone-" + tone, props.className), ref: props.elRef },
+            props.icon ? h(Icon, { name: props.icon === true ? STATE_ICONS[tone] : props.icon, tone: tone }) : null,
+            h("div", { className: "mp-state-word" }, props.text === undefined ? props.children : props.text));
+    }
+
+    function Text(props) {
+        return h("div", {
+            className: cls("mp-text", "mp-text-" + oneOf(TEXT_SIZES, props.size, "m"), toneOf(props.tone) && "mp-tone-" + props.tone, props.dim && "mp-dim", props.className),
+            style: colourStyle(props), ref: props.elRef
+        }, props.children);
+    }
+
+    function Title(props) {
+        var size = oneOf(TITLE_SIZES, props.size, "l");
+        return h("div", { className: cls("mp-title", "mp-title-" + size, props.align === "center" && "mp-title-center", props.className), style: steady(props.style), ref: props.elRef },
+            props.over ? h("div", { className: "mp-title-over" }, props.over) : null,
+            h("div", { className: cls("mp-title-text", toneOf(props.tone) && "mp-tone-" + props.tone), style: colourStyle({ team: props.team, tinted: true }) },
+                props.text === undefined ? props.children : props.text),
+            props.sub ? h("div", { className: "mp-title-sub" }, props.sub) : null);
+    }
+
+    function TeamMark(props) {
+        var size = oneOf(MARK_SIZES, props.size, "m");
+        var logos = game.logos;
+        var Logo = !logos || !isTeam(props.team) ? null
+            : size === "full" ? logos.TeamLogoBig || logos.TeamLogo
+                : size === "l" || size === "xl" ? logos.TeamLogo || logos.TeamLogoSmall
+                    : logos.TeamLogoSmall;
+        return h("div", { className: cls("mp-mark", "mp-mark-" + size, props.dim && "mp-dim", props.className), style: steady(props.style), ref: props.elRef },
+            Logo ? h(Logo, { team: props.team, rootClassName: "mp-mark-logo", modifiers: props.onTeam ? "hasTeamColorBackground" : undefined }) : null);
+    }
+
+    function PlayerName(props) {
+        var size = oneOf(TITLE_SIZES, props.size, "m");
+        return h("div", { className: cls("mp-name", "mp-name-" + size, props.me && "mp-name-me", props.away && "mp-name-away", props.className), style: steady(props.style), ref: props.elRef },
+            props.mark && isTeam(props.team) ? h(TeamMark, { team: props.team, size: size === "s" ? "s" : "m" }) : null,
+            h("div", { className: "mp-name-text", style: colourStyle({ team: props.team, tinted: props.tinted }) }, props.name || "Player"),
+            props.me || props.host ? h("div", { className: "mp-name-tail" }, props.me && props.host ? "you, host" : props.me ? "you" : "host") : null);
+    }
+
+    function fraction(value) {
+        var n = Number(value);
+        return isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+    }
+
+    function markStyle(props) {
+        if (typeof props.of === "number" && props.of > 0) {
+            var at = Math.min(props.of - 1, Math.max(0, Number(props.at) || 0));
+            return { width: 100 / props.of + "%", transform: "translateX(" + at * 100 + "%)" };
+        }
+        if (props.value !== undefined && props.value !== null)
+            return { width: "100%", transform: (props.upright ? "scaleY(" : "scaleX(") + fraction(props.value) + ")" };
+        return null;
+    }
+
+    function Rule(props) {
+        var mark = markStyle(props);
+        var colour = isTeam(props.team) ? { backgroundColor: teamVar(props.team) } : {};
+        var tone = toneOf(props.tone);
+        return h("div", {
+            className: cls("mp-rule", props.upright && "mp-rule-upright", props.strong && "mp-rule-strong", mark && "mp-rule-track", !mark && tone && "mp-fill-" + tone, props.className),
+            style: steady(mark ? null : colour, props.style), ref: props.elRef
+        }, mark ? h("div", {
+            className: cls("mp-rule-mark", props.of ? "mp-rule-moves" : "mp-rule-fills", "mp-fill-" + (tone || "text")),
+            style: steady(colour, mark), ref: props.markRef
+        }) : null);
+    }
+
+    function halt(e) {
+        if (e && typeof e.stopPropagation === "function")
+            e.stopPropagation();
+    }
+
+    function Row(props) {
+        var can = typeof props.onSelect === "function" && !props.disabled;
+        var tone = toneOf(props.state);
+        var look = cls("mp-row", "mp-row-" + oneOf(["l", "m", "s"], props.size, "m"), can && "mp-row-can", props.selected && "mp-row-selected", props.dim && "mp-dim", props.disabled && "mp-row-disabled", props.className);
+        var style = steady(props.style);
+        var pick = can ? function () { props.onSelect(props.userData); } : undefined;
+        var type = can && game.PickRow ? game.PickRow : "div";
+        return h(type, type === "div" ? { className: look, style: style, ref: props.elRef, onClick: pick } : {
+            rootClassName: look, look: style, elRef: props.elRef, onSelect: pick,
+            focusable: !!props.focus, defaultFocus: !!props.defaultFocus, outcome: props.outcome || "open"
+        },
+            isTeam(props.team) ? h("div", { className: "mp-row-edge", style: steady({ backgroundColor: teamVar(props.team) }) }) : null,
+            props.lead !== undefined && props.lead !== null ? h("div", { className: "mp-row-lead" }, props.lead) : null,
+            h("div", { className: "mp-row-main" },
+                props.title !== undefined ? h("div", { className: "mp-row-title" }, props.title) : null,
+                props.note ? h("div", { className: "mp-row-note" }, props.note) : null,
+                props.children),
+            props.stateText ? h(State, { tone: tone, text: props.stateText, icon: props.stateIcon }) : null,
+            props.end !== undefined && props.end !== null ? h("div", { className: "mp-row-end", onMouseDown: can ? halt : undefined, onClick: can ? halt : undefined }, props.end) : null,
+            h("div", { className: "mp-row-line" }));
+    }
+
+    function gameText(label) {
+        var text = String(label === undefined || label === null ? "" : label);
+        return !text || /^\[[A-Z0-9_]+(:.*)?\]$/.test(text) ? text : "[STRING_LITERAL:Value=|" + text.replace(/\|/g, "/") + "|]";
+    }
+
+    function Button(props) {
+        var kind = oneOf(["main", "quiet", "danger"], props.kind, "main");
+        var size = oneOf(["m", "l"], props.size, "m");
+        var press = function () { if (!props.disabled && typeof props.onSelect === "function") props.onSelect(props.userData); };
+        var label = props.label === undefined ? [].concat(props.children || []).join("") : props.label;
+        var icon = props.icon ? "img/icons/" + (ICONS[props.icon] || props.icon) + ".svg" : undefined;
+        var look = cls("mp-button", "mp-button-" + kind, props.className);
+        var body = game.SimpleButton ? h(game.SimpleButton, {
+            rootClassName: look, label: gameText(label), icon: icon, disabled: !!props.disabled, toggled: !!props.toggled,
+            modifiers: cls(size === "l" && "height-60", props.modifiers), onSelect: press,
+            focusable: !!props.focus, defaultFocus: !!props.defaultFocus,
+            outcome: props.outcome || "open",
+            shortcutControlContextID: props.controlContext, inputName: props.inputName
+        }) : h("div", { className: cls("SimpleButton_root", look, { disabled: props.disabled, toggled: props.toggled, "height-60": size === "l" }), onClick: press },
+            icon ? h(Icon, { name: props.icon }) : null,
+            h("div", { className: cls("SimpleButton_label", { disabled: props.disabled, toggled: props.toggled }) }, label));
+        return h("div", { className: cls("mp-button-wrap", props.wide && "mp-button-wide"), style: steady(props.style), ref: props.elRef },
+            body,
+            props.disabled && props.why ? h("div", { className: "mp-button-why" }, props.why) : null);
+    }
+
+    return {
+        use: use,
+        ready: ready,
+        h: h,
+        cls: cls,
+        names: names,
+        Title: Title,
+        Text: Text,
+        State: State,
+        Row: Row,
+        PlayerName: PlayerName,
+        TeamMark: TeamMark,
+        Rule: Rule,
+        Button: Button,
+        Icon: Icon,
+        TONES: TONES,
+        ICONS: ICONS,
+        teamColour: teamColour,
+        teamVar: teamVar,
+        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText }
+    };
+});
