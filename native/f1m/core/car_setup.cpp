@@ -371,4 +371,43 @@ std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers,
     return std::nullopt;
 }
 
+std::optional<std::string> settle(Platform &p, uintptr_t sim, uintptr_t handlers, const Calls &calls, unsigned car,
+                                  const Values &v, bool taken)
+{
+    uintptr_t weekend = weekend_of(p, handlers);
+    if (!weekend)
+        return "the weekend's set-ups are not there yet";
+    if (!orders::own_car(p, sim, car))
+        return "only a car of this game's own player waits for an answer";
+    if (!v.submit || orders::before_session(p, sim))
+        return std::nullopt;
+    const uintptr_t at = orders::block(sim, car), stored = setup::block(weekend, car), record = stored - STORED;
+    uint8_t parts_on = 0, tyre_on = 0, fuel_on = 0, tyre = 0;
+    float fuel = 0;
+    std::array<float, 5> parts{};
+    Bytes has{};
+    if (!p.get(at + PARTS_ON, &parts_on) || !p.get(at + TYRE_ON, &tyre_on) || !p.get(at + FUEL_ON, &fuel_on) ||
+        !p.read(at + PARTS, parts.data(), sizeof parts) || !p.get(at + TYRE_ID, &tyre) || !p.get(at + FUEL, &fuel) ||
+        !p.read(stored, has.data(), has.size()))
+        return "the car's orders do not read";
+    if (taken && tyre_type(p, handlers, car, v.tyre_id) != v.tyre_type)
+        return "the car does not have that tyre set";
+    auto same = [](float a, float b) { return std::abs(a - b) <= SAME; };
+    const bool new_parts = parts_on && !std::equal(parts.begin(), parts.end(), v.parts.begin(), same);
+    const bool new_tyre = tyre_on && tyre != v.tyre_id, new_fuel = fuel_on && !same(fuel, v.fuel);
+    // A refused one gives the car what it has, and with it the screen.
+    if (auto why = update(p, weekend, handlers, calls, car, taken ? v : from_bytes(has)))
+        return why;
+    bool wrote = p.put(at + SUBMITTED, uint8_t(0));
+    wrote = (new_parts || p.put(at + PARTS_ON, uint8_t(0))) && wrote;
+    wrote = (new_tyre || p.put(at + TYRE_ON, uint8_t(0))) && wrote;
+    wrote = (new_fuel || p.put(at + FUEL_ON, uint8_t(0))) && wrote;
+    for (size_t i = 0; i < parts.size(); i++)
+        wrote = p.put(record + (new_parts ? SHOWN : PART_TIMES) + i * 4, new_parts ? parts[i] : 0.0f) && wrote;
+    if (!new_tyre)
+        wrote = p.put(record + LOOKED_AT_TYRE, int32_t(-1)) && wrote;
+    wrote = p.put(record + CHANGED, uint8_t(1)) && wrote;
+    return wrote ? std::nullopt : std::optional<std::string>("the car's orders do not take a write");
+}
+
 } // namespace f1m::car_setup

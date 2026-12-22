@@ -149,6 +149,8 @@ public:
     // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
     // Off, or once the connection that said so is closed, it stays in this game.
     Status session_setup(bool on, uint64_t conn = 0);
+    // race.control setup_answer: whether the host's game took the set-up `args` this game's player confirmed in a session.
+    Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);

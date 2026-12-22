@@ -3289,7 +3289,70 @@ static void car_setups()
     l.closed(7);
     expect(ask(true).empty(), "it ends with the connection that said so");
     expect(l.session_setup(true, 7).ok() && l.session_setup(false, 7).ok() && ask(true).empty(), "or when it is taken back");
+
+    // The guest's own game: its simulation never takes the confirmed set-up, so the host's answer ends the wait.
+    const uintptr_t record = setup::block(0, 2) - car_setup::STORED;
+    auto pend = [&](const car_setup::Values &x) {
+        for (uintptr_t on : {car_setup::PARTS_ON, car_setup::TYRE_ON, car_setup::FUEL_ON, car_setup::SUBMITTED})
+            orders_of[on] = 1;
+        std::memcpy(orders_of + car_setup::PARTS, x.parts.data(), sizeof x.parts);
+        orders_of[car_setup::TYRE_ID] = x.tyre_id;
+        std::memcpy(orders_of + car_setup::FUEL, &x.fuel, 4);
+        std::memset(weekend.data() + record + car_setup::PART_TIMES, 1, 20);
+        std::memset(weekend.data() + record + car_setup::LOOKED_AT_TYRE, 0, 4);
+        weekend[record + car_setup::CHANGED] = 0;
+    };
+    auto answer = [&](const car_setup::Values &x, bool ok) {
+        a = {};
+        Status queued = l.setup_answer(2, ok, car_setup::dump(x), a.done());
+        if (!queued.ok())
+            return queued;
+        l.on_engine_tick();
+        return a.status;
+    };
+    auto waits = [&] {
+        return orders_of[car_setup::PARTS_ON] || orders_of[car_setup::TYRE_ON] || orders_of[car_setup::FUEL_ON] ||
+               orders_of[car_setup::SUBMITTED];
+    };
+    auto holds = [&](const car_setup::Values &x) {
+        return !std::memcmp(stored + setup::TOE, x.parts.data(), sizeof x.parts) &&
+               !std::memcmp(stored + setup::FUEL, &x.fuel, 4);
+    };
+    auto first = *v;
+    first.parts = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f};
+    pend(first);
+    expect(answer(first, true).ok() && holds(first) && !waits(), "the car has it and nothing waits any more");
+    float took = 1;
+    int32_t looked = 0;
+    std::memcpy(&took, weekend.data() + record + car_setup::PART_TIMES + 16, 4);
+    std::memcpy(&looked, weekend.data() + record + car_setup::LOOKED_AT_TYRE, 4);
+    expect(took == 0 && looked == -1 && weekend[record + car_setup::CHANGED], "and the screen starts again from there");
+    auto second = first;
+    second.parts[4] = 0.9f;
+    pend(second);
+    expect(answer(second, true).ok() && holds(second) && !waits(), "a second one in the same session as well");
+    auto third = second;
+    third.parts[0] = 0.7f;
+    pend(third);
+    expect(answer(third, false).ok() && holds(second) && !waits(), "a refused one leaves the set-up the car has");
+    pend(third);
+    expect(answer(second, true).ok() && holds(second) && orders_of[car_setup::PARTS_ON] && !orders_of[car_setup::TYRE_ON] &&
+               !orders_of[car_setup::SUBMITTED] &&
+               !std::memcmp(weekend.data() + record + car_setup::SHOWN, third.parts.data(), sizeof third.parts),
+           "a slider moved since the confirm stays, on the screen too");
+    pend(third);
+    takes = false;
+    expect(answer(third, true).code == Code::refused && waits(), "one this game did not take is not called settled");
+    takes = true;
+    put(sim::PLAYER_TEAM, uint8_t(0));
+    expect(has(answer(third, true).reason, "own player") && waits(), "another player's car is left alone");
+    put(sim::PLAYER_TEAM, uint8_t(1));
+    auto early_one = third;
+    early_one.submit = false;
+    expect(answer(early_one, true).ok() && waits() && holds(second), "nor does a choice from before the session count");
     l.puppet(false);
+    expect(has(answer(third, true).reason, "does not show") && waits(), "a game with its own race fits it itself");
+    pend(*v);
     expect(!ask(true).empty(), "the player's own game keeps its confirm");
     expect(has(give(car_setup::dump(*v)).reason, "being fitted"), "one at a time");
     block[car_setup::SUBMITTED] = 0;

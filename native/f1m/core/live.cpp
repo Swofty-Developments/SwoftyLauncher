@@ -1696,6 +1696,30 @@ Status Live::session_setup(bool on, uint64_t conn)
     return Status::good();
 }
 
+Status Live::setup_answer(int32_t car, bool taken, std::string_view args, Done done)
+{
+    std::string why;
+    auto v = car_setup::parse(args, &why);
+    if (!v)
+        return Status::refused(why);
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, car, taken, v = *v, done = std::move(done)] {
+        uintptr_t s = sim();
+        if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s)) {
+            done(Status::refused("no race session has car " + std::to_string(car)), {});
+            return;
+        }
+        if (!puppeted()) {
+            done(Status::refused("this game does not show another game's race"), {});
+            return;
+        }
+        auto refusal = car_setup::settle(*p_, s, command_handlers(), {row("race.cmd.setup_update"), 0, 0, false},
+                                         static_cast<unsigned>(car), v, taken);
+        done(refusal ? Status::refused(*refusal) : Status::good(), {});
+    });
+}
+
 bool Live::host_sets_up()
 {
     std::lock_guard<std::mutex> lock(m_);
