@@ -2,6 +2,7 @@
 #include "core/render/d3d12/scene_lighting_address_filter.hpp"
 #include <cassert>
 #include <iostream>
+#include <map>
 #include <vector>
 
 using namespace render::d3d12::scene_lighting;
@@ -68,6 +69,32 @@ void test_resource_state()
     assert(single.readable_on(1, non_pixel));
 }
 
+void test_forward_qualification_and_mappings()
+{
+    auto qualifies = [](unsigned slots) { return qualifies_forward([&](unsigned i) { return slots & (1u << i); }); };
+    assert(qualifies(0b00000011));  // exposure + volume
+    assert(qualifies(0b01100010));  // exposure + probes
+    assert(qualifies(0b00011110));  // exposure + direct lights, no ambient
+    assert(!qualifies(0b00000010)); // exposure alone
+    assert(!qualifies(0b00011100)); // unmatchable exposure
+    assert(!qualifies(0b00001110)); // incomplete direct layout
+
+    struct Mapping {
+        uint64_t base, bytes;
+        bool live;
+        bool alive() const { return live; }
+    };
+    std::map<int, Mapping> ranges{{1, {100, 100, false}}, {2, {100, 100, true}}};
+    assert(find_mapping(ranges, 110, 20)->first == 2);
+    assert(find_mapping(ranges, 195, 10) == ranges.end());
+    ranges.emplace(3, Mapping{105, 50, true});
+    assert(find_mapping(ranges, 110, 20) == ranges.end()); // ambiguous live overlap
+    ranges.at(3).live = false;
+    assert(find_mapping(ranges, 110, 20)->first == 2);
+    ranges.at(2).live = false;
+    assert(find_mapping(ranges, 110, 20) == ranges.end());
+}
+
 void test_validity()
 {
     auto bits = [](const uint32_t (&lights)[4], uint32_t probes, unsigned missing) {
@@ -125,6 +152,7 @@ void test_submit_order()
 
 int main()
 {
+    test_forward_qualification_and_mappings();
     test_validity();
     test_submit_order();
     test_resource_state();

@@ -140,6 +140,33 @@ inline constexpr uint32_t SLOT_GROUPS[] = {VALID_VOLUME, VALID_EXPOSURE, VALID_D
                                            VALID_DIRECT, VALID_PROBES,   VALID_PROBES, VALID_SHADOW};
 inline constexpr uint32_t MAX_LIGHTS = 256, MAX_SKY_LIGHTS = 4, MAX_PROBES = 128;
 
+// A qualified forward draw must bind the named exposure used for matching the
+// tone map, and either an ambient source or the complete direct-light layout.
+// Exposure by itself is also used by unrelated primary-target draws.
+template <class Bound> bool qualifies_forward(Bound bound)
+{
+    return bound(1u) && (bound(0u) || (bound(5u) && bound(6u)) || (bound(2u) && bound(3u) && bound(4u)));
+}
+
+// Select an unambiguous live CPU mapping. Dead mappings cannot shadow a newer
+// allocation at a reused address, and two live overlaps are not safe to read.
+template <class Mappings> auto find_mapping(const Mappings &mappings, uint64_t address, uint64_t size)
+{
+    auto result = mappings.end();
+    for (auto it = mappings.begin(); it != mappings.end(); ++it) {
+        const auto &mapping = it->second;
+        if (!mapping.alive() || address < mapping.base)
+            continue;
+        const auto offset = address - mapping.base;
+        if (offset > mapping.bytes || size > mapping.bytes - offset)
+            continue;
+        if (result != mappings.end())
+            return mappings.end();
+        result = it;
+    }
+    return result;
+}
+
 // Each resource group has independent readability for the matched scene.
 template <class Readable> uint32_t validity(const uint32_t (&lights)[4], uint32_t probes, Readable readable)
 {

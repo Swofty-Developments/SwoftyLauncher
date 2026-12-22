@@ -67,6 +67,41 @@ struct Mapping {
     D3D12_GPU_VIRTUAL_ADDRESS base;
     UINT64 bytes;
     const std::byte *data;
+    std::shared_ptr<std::atomic<bool>> lifetime;
+    bool alive() const { return lifetime->load(std::memory_order_acquire); }
+};
+
+// D3D12 allows persistently mapped buffers to be destroyed without Unmap.
+// Private data owns this marker and releases it with the resource. The callback
+// only invalidates the marker, so it can run while the observer mutex is held.
+class MappingLifetime final : public IUnknown {
+public:
+    explicit MappingLifetime(std::shared_ptr<std::atomic<bool>> alive) : alive_(std::move(alive)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override
+    {
+        if (!out)
+            return E_POINTER;
+        *out = nullptr;
+        if (iid != __uuidof(IUnknown))
+            return E_NOINTERFACE;
+        *out = static_cast<IUnknown *>(this);
+        AddRef();
+        return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+    ULONG STDMETHODCALLTYPE Release() override
+    {
+        const ULONG references = --references_;
+        if (!references) {
+            alive_->store(false, std::memory_order_release);
+            delete this;
+        }
+        return references;
+    }
+
+private:
+    std::atomic<ULONG> references_ = 1;
+    std::shared_ptr<std::atomic<bool>> alive_;
 };
 struct Root {
     std::optional<Slot> scene, grid;
@@ -88,9 +123,9 @@ struct Source {
     {
         if (!camera.same_view(other.camera))
             return false;
-        if (!std::equal(std::begin(data.world_to_grid), std::end(data.world_to_grid), std::begin(other.data.world_to_grid)))
-            return false;
-        if (!std::equal(std::begin(data.grid_bounds), std::end(data.grid_bounds), std::begin(other.data.grid_bounds)))
+        if (resources[0].resource && other.resources[0].resource &&
+            (!std::equal(std::begin(data.world_to_grid), std::end(data.world_to_grid), std::begin(other.data.world_to_grid)) ||
+             !std::equal(std::begin(data.grid_bounds), std::end(data.grid_bounds), std::begin(other.data.grid_bounds))))
             return false;
         if (!std::equal(std::begin(data.light_counts), std::end(data.light_counts), std::begin(other.data.light_counts)) ||
             data.probe_count != other.data.probe_count)
@@ -109,6 +144,10 @@ struct Source {
     // Merge only bindings proven to belong to the same scene and picture.
     void merge(Source other)
     {
+        if (!resources[0].resource && other.resources[0].resource) {
+            std::copy(std::begin(other.data.world_to_grid), std::end(other.data.world_to_grid), data.world_to_grid);
+            std::copy(std::begin(other.data.grid_bounds), std::end(other.data.grid_bounds), data.grid_bounds);
+        }
         if (!resources[7].resource && other.resources[7].resource)
             std::copy(std::begin(other.data.sky_cascade), std::end(other.data.sky_cascade), data.sky_cascade);
         for (unsigned i = 0; i < resource_count; ++i)
@@ -331,16 +370,13 @@ bool bound(const ListState &list, const std::optional<Slot> &slot)
 }
 bool read_bytes(State &s, D3D12_GPU_VIRTUAL_ADDRESS address, void *out, SIZE_T size)
 {
-    for (const auto &[resource, mapping] : s.mappings) {
-        if (address < mapping.base)
-            continue;
-        const auto offset = address - mapping.base;
-        if (offset > mapping.bytes || size > mapping.bytes - offset)
-            continue;
-        SIZE_T got = 0;
-        return ReadProcessMemory(GetCurrentProcess(), mapping.data + offset, out, size, &got) && got == size;
-    }
-    return false;
+    const auto found = find_mapping(s.mappings, address, size);
+    if (found == s.mappings.end())
+        return false;
+    const auto &mapping = found->second;
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), mapping.data + (address - mapping.base), out, size, &got) && got == size &&
+           mapping.alive();
 }
 bool read_camera(State &s, const Descriptor &descriptor, Camera &camera)
 {
@@ -360,14 +396,14 @@ std::optional<Source> source_of(State &s, const Bindings &h)
     if (!read_camera(s, camera_descriptor, value.camera))
         return {};
     const auto &grid = h.grid;
-    if (grid.bytes != 256 || !read_bytes(s, grid.address, value.data.world_to_grid, 80))
-        return {};
-    for (float f : value.data.world_to_grid)
-        if (!std::isfinite(f))
-            return {};
-    for (unsigned k = 0; k < 3; ++k)
-        if (!std::isfinite(value.data.grid_bounds[k]) || value.data.grid_bounds[k] < 0 || value.data.grid_bounds[k] > 32)
-            return {};
+    const bool grid_context = grid.bytes == 256 && read_bytes(s, grid.address, value.data.world_to_grid, 80) &&
+                              all_finite(value.data.world_to_grid) &&
+                              std::all_of(value.data.grid_bounds, value.data.grid_bounds + 3,
+                                          [](float v) { return std::isfinite(v) && v >= 0 && v <= 32; });
+    if (!grid_context) {
+        std::fill(std::begin(value.data.world_to_grid), std::end(value.data.world_to_grid), 0.0f);
+        std::fill(std::begin(value.data.grid_bounds), std::end(value.data.grid_bounds), 0.0f);
+    }
     std::copy(value.camera.inverse_view.begin(), value.camera.inverse_view.end(), value.data.inverse_view);
     std::copy(value.camera.position.begin(), value.camera.position.end(), value.data.camera_position);
     uint32_t light_counts[8]{};
@@ -388,13 +424,12 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         std::fill(std::begin(value.data.sky_cascade), std::end(value.data.sky_cascade), 0.0f);
     for (unsigned i = 0; i < resource_count; ++i) {
         const auto *d = &h.views[i];
-        if (i == 7 && !shadow_context)
+        if ((i == 0 && !grid_context) || (i == 7 && !shadow_context))
             continue;
         if (valid_view(s, d, i))
             value.resources[i] = *d;
     }
-    if (!value.resources[1].resource ||
-        (!value.resources[0].resource && !(value.resources[5].resource && value.resources[6].resource)))
+    if (!qualifies_forward([&](unsigned slot) { return value.resources[slot].resource != nullptr; }))
         return {};
     return value;
 }
@@ -461,6 +496,7 @@ void disable(const char *why)
     s.states.clear();
     s.named.clear();
     s.names.clear();
+    s.mappings.clear();
     swofty::log("[scene-lighting] off: %s", why);
 }
 void root(ID3D12RootSignature *signature, const void *blob, SIZE_T size)
@@ -517,9 +553,19 @@ void mapped(ID3D12Resource *resource, const void *Bytes)
     const auto desc = resource->GetDesc();
     if (desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER)
         return;
+    auto alive = std::make_shared<std::atomic<bool>>(true);
+    auto *lifetime = new MappingLifetime(alive);
+    constexpr GUID key = {0x6beb7114, 0x89b8, 0x4ce4, {0xa2, 0x5d, 0x34, 0x19, 0xa9, 0x31, 0x64, 0x3f}};
+    const bool attached = SUCCEEDED(resource->SetPrivateDataInterface(key, lifetime));
+    lifetime->Release();
     auto &s = state();
     std::lock_guard guard(s.lock);
-    s.mappings[resource] = {resource->GetGPUVirtualAddress(), desc.Width, static_cast<const std::byte *>(Bytes)};
+    std::erase_if(s.mappings, [](const auto &entry) { return !entry.second.alive(); });
+    if (attached && enabled())
+        s.mappings.insert_or_assign(resource, Mapping{resource->GetGPUVirtualAddress(), desc.Width,
+                                                      static_cast<const std::byte *>(Bytes), std::move(alive)});
+    else
+        s.mappings.erase(resource);
 }
 void unmapped(ID3D12Resource *resource)
 {
@@ -549,8 +595,6 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
     if (!bound(*bindings, layout.scene) || !bound(*bindings, layout.views[1]))
         return;
     const bool forward = l.target == Kind::primary;
-    if (forward && !bound(*bindings, layout.grid))
-        return;
     const auto kind = forward ? EventKind::forward : EventKind::tone;
     engine_context::Context context;
     if (!engine_context::current(s.bindings, list, context)) {
@@ -563,14 +607,14 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
     Bindings captured;
     if (!engine_context::constant(context, 4, captured.camera.address, captured.camera.bytes) || captured.camera.bytes != 5888)
         return;
-    if (forward &&
+    if (forward && bound(*bindings, layout.grid) &&
         (!engine_context::constant(context, 9, captured.grid.address, captured.grid.bytes) || captured.grid.bytes != 256))
-        return;
+        captured.grid = {};
     DrawIdentity identity{};
     identity.camera = captured.camera.address;
     identity.grid = captured.grid.address;
     for (unsigned i = 0; i < resource_count; ++i) {
-        if ((!forward && i != 1) || !bound(*bindings, layout.views[i]))
+        if ((!forward && i != 1) || (i == 0 && !captured.grid.address) || !bound(*bindings, layout.views[i]))
             continue;
         uintptr_t resource = 0;
         auto &view = captured.views[i];
@@ -594,7 +638,7 @@ void draw(ID3D12GraphicsCommandList *list, const ListState *bindings)
         identity.views[i] = view_identity(resource, view.srv);
     }
     if (!identity.views[1].resource ||
-        (forward && !identity.views[0].resource && !(identity.views[5].resource && identity.views[6].resource)))
+        (forward && !qualifies_forward([&](unsigned slot) { return identity.views[slot].resource != 0; })))
         return;
     if (l.last == identity)
         return;
