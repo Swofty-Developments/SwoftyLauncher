@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "name": "site_Sess_RedFlag_UnlapLapCount",
+ "table": "globals",
+ "author": "Swofty-Developments",
+ "row": {
+  "addr": "0x142f663f9",
+  "type": "code",
+  "level": "L2",
+  "subsystem": "session",
+  "evidence": "decomp:own disasm 0x142f68280-0x142f69280;xref:0x142f68892,0x142f68991,0x142f68c5a",
+  "notes": "In Sess_RedFlag_SimulateUnlapLaps: mov [rsp+0x90],r15 before test ebp,ebp. ebp = laps to simulate = suspension lap (RedFlagSystem +0x70, the leader's completed laps when the red flag was suspended) - the car's completed laps + 2. 0 skips the loop; the loop ends only when its counter equals ebp, so a car 3 or more laps past the suspension lap (negative ebp) walks past the 200-lap history (0xc8 bytes a lap) until it faults. Four jumps and the fallthrough land on this instruction."
+ },
+ "signature": {
+  "id": "session.red_flag_unlap_lap_count",
+  "section": ".xtls",
+  "pattern": "4C 89 BC 24 90 00 00 00 85 ED 0F 84",
+  "match": "0x142f663f9",
+  "anchor": "0x0",
+  "resolve": {
+   "kind": "addr"
+  },
+  "target": "0x142f663f9",
+  "kind": "mid",
+  "expect": "4C 89 BC 24 90 00 00 00",
+  "names": [
+   "site_Sess_RedFlag_UnlapLapCount"
+  ],
+  "verified": [
+   {
+    "build": "46009bd31f49d93a",
+    "date": "2026-12-23",
+    "by": "Swofty-Developments",
+    "how": "static"
+   }
+  ],
+  "used_by": [
+   "native/src/core/guards/session/estimate_laptime_guard.cpp"
+  ],
+  "made_on": "46009bd31f49d93a",
+  "made_on_match": "0x142f68989",
+  "made_on_target": "0x142f68989",
+  "twin": "made on steam-26566308; the target 0x142f68989 is KB 0x142f663f9: Sess_RedFlag_SimulateUnlapLaps (0x2f68280) and Sess_VirtualSession_SimulateEntrantStep (0x2f69280) on either side both sit 0x2590 above their KB addresses"
+ },
+ "verify": [],
+ "proofs": [
+  {
+   "by": "Swofty-Developments",
+   "date": "2026-12-23",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f68989",
+    "target": "0x142f68989"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "f2e74d67e9323bcd24dcfbce1803d15568723680b688a81a1121ad9d648e243b"
+  }
+ ]
+}
