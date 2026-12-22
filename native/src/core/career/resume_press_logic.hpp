@@ -57,11 +57,46 @@ inline bool group_ok(std::string_view want, std::string_view current) { return !
 
 inline bool group_needs_write(std::string_view want, std::string_view current) { return !want.empty() && want != current; }
 
-// The continue screen lists its saves when it activates, under the wizard data group it finds then, so the group is written
-// just before that for the screen the pressed row opened.
+// The continue screen lists its saves under the wizard data group it holds then, so the group is written just before the
+// listing of the screen the pressed row opened.
 inline bool write_before_lookup(bool target_live, bool target_my_team, bool screen_my_team)
 {
     return target_live && target_my_team == screen_my_team;
+}
+
+// The listing reads the game mode matching the group without a null check, so it is only written early where that lookup
+// can be asked first.
+enum class Early { write, unverified, unbound };
+
+inline Early early_write(bool lookup_verified, bool wizard_bound)
+{
+    if (!lookup_verified)
+        return Early::unverified;
+    return wizard_bound ? Early::write : Early::unbound;
+}
+
+// What a row press wrote to a wizard state, so a refused row leaves the group it found.
+struct GroupWrite {
+    const void *wizard = nullptr;
+    std::string previous, previous_suffix, wrote;
+    bool no_mode = false;
+};
+
+inline void note_group_write(GroupWrite &w, const void *wizard, std::string_view previous, std::string_view previous_suffix,
+                             std::string_view wrote)
+{
+    if (w.wizard != wizard) {
+        w = {};
+        w.wizard = wizard;
+        w.previous = previous;
+        w.previous_suffix = previous_suffix;
+    }
+    w.wrote = wrote;
+}
+
+inline bool restore_group(const GroupWrite &w, std::string_view current, bool no_cards)
+{
+    return w.wizard && current == w.wrote && w.previous != w.wrote && (w.no_mode || no_cards);
 }
 
 // The index of the first candidate word whose wizard state carries `group`, or -1. `group_at(word)` gives the data group of the

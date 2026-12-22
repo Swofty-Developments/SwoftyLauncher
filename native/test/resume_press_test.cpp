@@ -220,6 +220,27 @@ static void before_lookup()
            "with no live row press the screen keeps the group its tile wrote");
 }
 
+static void early_group()
+{
+    const int state = 0;
+    rl::GroupWrite w;
+    expect(rl::early_write(true, true) == rl::Early::write, "a verified lookup on a bound wizard writes early");
+    expect(rl::early_write(false, true) == rl::Early::unverified && rl::early_write(false, false) == rl::Early::unverified,
+           "an unverified lookup never writes early");
+    expect(rl::early_write(true, false) == rl::Early::unbound, "an unbound wizard is not written");
+    expect(!rl::restore_group(w, "", true), "nothing written, nothing put back");
+    rl::note_group_write(w, &state, "f1_career_2025", "25", "f1_career_1990");
+    expect(!rl::restore_group(w, "f1_career_1990", false), "a group with a game mode stays");
+    expect(rl::restore_group(w, "f1_career_1990", true), "a row refused with no cards puts the previous group back");
+    w.no_mode = true;
+    expect(rl::restore_group(w, "f1_career_1990", false), "a group with no game mode is put back");
+    expect(!rl::restore_group(w, "f1_career_2026", true), "a group someone else wrote since is left alone");
+    rl::note_group_write(w, &state, "f1_career_2025", "25", "f1_career_1990");
+    rl::note_group_write(w, &state, "f1_career_1990", "90", "f1_career_1990");
+    expect(w.previous == "f1_career_2025" && w.previous_suffix == "25" && w.no_mode,
+           "a second write by the same press keeps the group it first found");
+}
+
 static void tile_wizard()
 {
     std::vector<std::string> states = {"", "f1_career_2025", "f1_career_sw_progressive", "f1_career_sw_progressive"};
@@ -238,6 +259,7 @@ static void tile_wizard()
 int main()
 {
     before_lookup();
+    early_group();
     tile_wizard();
     groups();
     cards();
