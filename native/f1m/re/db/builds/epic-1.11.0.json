@@ -746,6 +746,18 @@
   "race.puppet.knowledge_parts": {
    "match": "0x1422b4450",
    "target": "0x1422b4450"
+  },
+  "race.puppet.knowledge_driver": {
+   "match": "0x1422aa63e",
+   "target": "0x1422aa63e"
+  },
+  "race.puppet.knowledge_kept": {
+   "match": "0x14232bd00",
+   "target": "0x14232bd00"
+  },
+  "race.puppet.knowledge_confidence": {
+   "match": "0x1422bf445",
+   "target": "0x1422bf445"
   }
  },
  "unresolvable": {},

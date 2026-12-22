@@ -4424,6 +4424,87 @@
    "expect": "48 63 C2 48"
   },
   {
+   "id": "race.puppet.knowledge_driver",
+   "section": ".udata",
+   "pattern": "80 FA 16 0F B6 CA 0F 28 F2 0F 93 C0 89 8B 58 1D 00 00 88 43 55 72 1E 83 C1 EA B8 CD CC CC CC F7 E1 C1 EA 03 0F B6 C2 C0 E0 02 02 D0 02 D2 2A CA 80 C1 02 EB 06 80 E2 01 0F B6 CA 0F B6 D1 48 8B 8B 10 21 00 00 E8 ?? ?? ?? ?? F2 0F 10 93 A0 1C 00 00 F3 0F 11 83 30 01 00 00",
+   "match": "0x1422515be",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422515be",
+   "kind": "mid",
+   "names": [
+    "site_RaceCarSetup_SetDriver_Knowledge"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.knowledge",
+   "match_count": 1,
+   "expect": "80 FA 16 0F"
+  },
+  {
+   "id": "race.puppet.knowledge_kept",
+   "section": ".udata",
+   "pattern": "0F B6 C2 F3 0F 11 94 81 50 42 00 00 C3",
+   "match": "0x1422d2970",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422d2970",
+   "kind": "func_start",
+   "names": [
+    "RaceTeamSetup_SetTrackKnowledge"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.knowledge",
+   "match_count": 1,
+   "expect": "0F B6 C2 F3"
+  },
+  {
+   "id": "race.puppet.knowledge_confidence",
+   "section": ".udata",
+   "pattern": "F3 41 0F 10 8F 9C 00 00 00 48 8D 8E B0 00 00 00 F3 41 0F 59 C8 48 8B D7 F3 0F 58 C9 F3 0F 58 CF F3 44 0F 2D C1 41 D1 F8",
+   "match": "0x1422663c5",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422663c5",
+   "kind": "mid",
+   "names": [
+    "site_RaceCarSetup_FillScreen_Confidence"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.knowledge",
+   "match_count": 1,
+   "expect": "F3 41 0F 10"
+  },
+  {
    "id": "race.puppet.finish",
    "section": ".udata",
    "pattern": "80 BF 4F 0B 00 00 03 75 ?? 4A 8B 04 3F 80 B8 C0 45 A0 00 05 75 ?? 80 BF 08 01 00 00 02 75 ?? 48 8B CE E8 ?? ?? ?? ?? 0F B6 D0 45 33 C9 45 33 C0 48 8B CF E8 ?? ?? ?? ?? C6 87 4D 0B 00 00 02",

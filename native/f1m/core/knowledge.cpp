@@ -32,10 +32,13 @@ std::optional<int64_t> whole(Platform &p, uintptr_t at)
 std::optional<Values> values_at(Platform &p, uintptr_t block)
 {
     Values v;
-    auto track = whole(p, block + TRACK);
-    if (!track)
+    uint32_t driver = 0;
+    const auto track = whole(p, block + TRACK), confidence = whole(p, block + CONFIDENCE);
+    if (!track || !confidence || !p.get(block + DRIVER, &driver) || driver > MAX_DRIVER)
         return std::nullopt;
+    v.driver = driver;
     v.track = *track;
+    v.confidence = *confidence;
     for (size_t i = 0; i < PART_COUNT; i++) {
         auto part = whole(p, block + PARTS + i * PART_STRIDE);
         if (!part)
@@ -47,15 +50,16 @@ std::optional<Values> values_at(Platform &p, uintptr_t block)
 
 std::optional<Values> parse(const swofty::json::Value &o)
 {
-    auto take = [](const swofty::json::Value &n, int64_t *out) {
-        if (!n.is_int() || n.as_int() < 0 || n.as_int() > WHOLE)
+    auto take = [](const swofty::json::Value &n, int64_t *out, int64_t most = WHOLE) {
+        if (!n.is_int() || n.as_int() < 0 || n.as_int() > most)
             return false;
         *out = n.as_int();
         return true;
     };
     Values v;
     const auto *parts = o["parts"].if_array();
-    if (!take(o["track"], &v.track) || !parts || parts->size() != PART_COUNT)
+    if (!take(o["driver"], &v.driver, MAX_DRIVER) || !take(o["track"], &v.track) || !take(o["confidence"], &v.confidence) ||
+        !parts || parts->size() != PART_COUNT)
         return std::nullopt;
     for (size_t i = 0; i < PART_COUNT; i++)
         if (!take((*parts)[i], &v.parts[i]))
@@ -65,7 +69,35 @@ std::optional<Values> parse(const swofty::json::Value &o)
 
 float share(int64_t v) { return static_cast<float>(double(v) / double(WHOLE)); }
 
-bool write(Platform &p, uintptr_t block, const Values &v)
+// Where the car's team keeps the track's value of the driver in the car; 0 when the block does not read as expected.
+uintptr_t driver_track(Platform &p, uintptr_t weekend, unsigned car, uintptr_t block)
+{
+    uintptr_t team = 0;
+    uint32_t driver = 0;
+    uint8_t reserve = 0;
+    if (!p.get(block + TEAM, &team) || team != weekend + setup::BLOCK - 8 + (car >> 1) * setup::TEAM_STRIDE ||
+        !p.get(block + DRIVER, &driver) || driver > MAX_DRIVER || !p.get(block + RESERVE, &reserve) ||
+        reserve != uint8_t(driver >= RESERVES_FROM))
+        return 0;
+    const uint32_t place = reserve ? 2 + (driver - RESERVES_FROM) % RESERVES_PER_TEAM : driver & 1;
+    return team + DRIVER_TRACK + place * sizeof(float);
+}
+
+// Whether the set-up screen shows another whole percent, which is when the game fills it again (rva 0x225b5b3).
+bool looks_different(const Values &a, const Values &b)
+{
+    auto percent = [](int64_t v, int64_t whole) { return (v * 100 + whole / 2) / whole; };
+    auto parts = [&](const Values &v) {
+        int64_t sum = 0;
+        for (int64_t part : v.parts)
+            sum += part;
+        return percent(sum, WHOLE * int64_t(PART_COUNT));
+    };
+    return percent(a.track, WHOLE) != percent(b.track, WHOLE) || parts(a) != parts(b) ||
+           percent(a.confidence, WHOLE) != percent(b.confidence, WHOLE);
+}
+
+bool write(Platform &p, uintptr_t block, uintptr_t kept, const Values &now, const Values &v)
 {
     uintptr_t data = 0;
     float track_weight = 0, parts_weight = 0;
@@ -78,8 +110,10 @@ bool write(Platform &p, uintptr_t block, const Values &v)
         sum += share(v.parts[i]);
         wrote = wrote && p.put(block + PARTS + i * PART_STRIDE, share(v.parts[i]));
     }
+    wrote = wrote && p.put(kept, share(v.track)) && p.put(block + CONFIDENCE, share(v.confidence));
     return wrote && p.put(block + TRACK_SHARE, share(v.track) * track_weight) &&
-           p.put(block + PARTS_SHARE, sum / float(PART_COUNT) * parts_weight) && p.put(block + CHANGED, uint8_t(1));
+           p.put(block + PARTS_SHARE, sum / float(PART_COUNT) * parts_weight) &&
+           (!looks_different(now, v) || p.put(block + CHANGED, uint8_t(1)));
 }
 
 } // namespace
@@ -111,7 +145,9 @@ std::string Sender::due(Platform &p, uintptr_t sim, uintptr_t handlers, const st
             continue;
         swofty::json::Object o;
         o["car"] = static_cast<int64_t>(car);
+        o["driver"] = v->driver;
         o["track"] = v->track;
+        o["confidence"] = v->confidence;
         swofty::json::Array parts;
         for (int64_t part : v->parts)
             parts.emplace_back(part);
@@ -141,16 +177,24 @@ unsigned show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view f
         const auto host = parse(c);
         const uintptr_t block = block_of(p, sim, handlers, car);
         const auto now = block ? values_at(p, block) : std::nullopt;
+        const uintptr_t kept = now ? driver_track(p, block - setup::block(0, car) + setup::IN_BLOCK, car, block) : 0;
+        const auto known = kept ? whole(p, kept) : std::nullopt;
         if (!host)
             *why = "a value of the host's is out of range";
         else if (!block)
             *why = "this game's weekend is not there";
         else if (!now)
             *why = "this game's own values are not from 0 to 1";
-        else if (*now != *host && !write(p, block, *host))
+        else if (now->driver != host->driver)
+            *why = "another driver is in the car here than in the host's game";
+        else if (!known)
+            *why = "the driver's own value of the track is not where it is expected";
+        else if (*now == *host && *known == host->track)
+            continue;
+        else if (!write(p, block, kept, *now, *host))
             *why = "this game's values do not take a write";
         else
-            changed += *now != *host;
+            changed++;
     }
     return changed;
 }

@@ -340,6 +340,18 @@
   "race.puppet.knowledge_parts": {
    "match": "0x14228dc60",
    "target": "0x14228dc60"
+  },
+  "race.puppet.knowledge_driver": {
+   "match": "0x142283e4e",
+   "target": "0x142283e4e"
+  },
+  "race.puppet.knowledge_kept": {
+   "match": "0x142305440",
+   "target": "0x142305440"
+  },
+  "race.puppet.knowledge_confidence": {
+   "match": "0x142298c25",
+   "target": "0x142298c25"
   }
  },
  "unresolvable": {
