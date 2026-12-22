@@ -220,7 +220,7 @@ function gameButton() {
     return { Inner, Wrapped, Panel, events };
 }
 
-async function mounted(first = room()) {
+async function mounted(first = room(), stuck = null) {
     const env = load();
     const g = gameButton();
     const stockRender = g.Inner.prototype.render;
@@ -236,7 +236,7 @@ async function mounted(first = room()) {
         flow: { onContinue: (fn) => { pressed = fn; return { remove() { pressed = null; } }; } },
         ui: { mount: (area, C, props) => { const m = { area, props, on: true, remove() { m.on = false; } }; mounts.push(m); props.elRef({}); return m; } },
         game: {
-            require: (id) => Promise.resolve({
+            require: (id) => id === stuck ? new Promise(() => {}) : Promise.resolve({
                 "project/components/ContinueButtonContainer": { ContinueButtonContainer: g.Wrapped },
                 "project/modules/teamManagement/TimeProgressionPanel": { TimeProgressionPanel: g.Panel },
                 "common/core/DataStore": { getValue: () => hud },
@@ -344,6 +344,13 @@ test("the calendar's Stop is off while the room runs the days", async () => {
     assert.deepEqual([button().label, button().disabled], ["Days are running", true]);
     t.stop();
     assert.equal(button().label, "Stop");
+});
+
+test("the button does not wait for a calendar panel that never loads", async () => {
+    const t = await mounted(room(), "project/modules/teamManagement/TimeProgressionPanel");
+    assert.notEqual(t.g.Inner.prototype.render, t.stockRender);
+    t.stop();
+    assert.equal(t.g.Inner.prototype.render, t.stockRender);
 });
 
 test("leaving the room gives the stock button back and leaves nothing behind", async () => {
