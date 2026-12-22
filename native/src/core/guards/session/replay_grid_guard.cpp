@@ -330,6 +330,11 @@ void reset_read(uintptr_t component, uintptr_t stream)
                 swofty::log("%s", rg::reset_line(records, items).c_str());
             return;
         }
+        if (rg::reset_damaged(records, items)) {
+            std::lock_guard<std::mutex> g(reset_lock);
+            if (reset_seen.fresh(component, records, items))
+                swofty::log("%s", rg::reset_damaged_line(records, items).c_str());
+        }
     }
     h_reset.call<void>(component, stream);
 }

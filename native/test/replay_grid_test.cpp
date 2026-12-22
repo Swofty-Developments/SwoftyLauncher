@@ -135,6 +135,12 @@ int main()
     CHECK(rg::reset_overruns(24, 0) && rg::reset_overruns(24, 22), "more records than items would write past the array");
     CHECK(!rg::reset_overruns(24, 24) && !rg::reset_overruns(22, 24) && !rg::reset_overruns(0, 0),
           "records the array holds are read by the game");
+    CHECK(rg::reset_overruns(64, 0) && !rg::reset_damaged(64, 0), "a count at the cap is read past");
+    CHECK(!rg::reset_overruns(65, 0) && rg::reset_damaged(65, 0), "a count past the cap is left to the game");
+    CHECK(!rg::reset_overruns(~uint64_t(0), 0) && !rg::reset_overruns(uint64_t(1) << 62, 24) &&
+              rg::reset_damaged(~uint64_t(0), 24),
+          "a huge count never moves the cursor");
+    CHECK(!rg::reset_damaged(24, 0) && !rg::reset_damaged(22, 24), "a real count is not damage");
     CHECK(rg::reset_cursor_after(0x5000, 24) == 0x5000 + 8 + 24 * 11, "the stream ends where the game's loop leaves it");
     CHECK(rg::reset_cursor_after(0x5000, 0) == 0x5008, "an empty state is its count alone");
     rg::ResetSeen reset;

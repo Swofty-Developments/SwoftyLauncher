@@ -177,7 +177,12 @@ constexpr uint64_t RESET_COUNT_BYTES = 8, RESET_RECORD_BYTES = 4 + 4 + 1 + 1 + 1
 
 inline uint64_t reset_items(uintptr_t begin, uintptr_t end) { return begin && end >= begin ? (end - begin) / 8 : 0; }
 
-inline bool reset_overruns(uint64_t records, uint64_t items) { return records > items; }
+// A count past the cap is a damaged file: it is left to the game's read, so the cursor is never moved by it.
+constexpr uint64_t RESET_MAX_RECORDS = 64;
+
+inline bool reset_overruns(uint64_t records, uint64_t items) { return records > items && records <= RESET_MAX_RECORDS; }
+
+inline bool reset_damaged(uint64_t records, uint64_t items) { return records > items && records > RESET_MAX_RECORDS; }
 
 inline uintptr_t reset_cursor_after(uintptr_t cursor, uint64_t records)
 {
@@ -196,6 +201,13 @@ struct ResetSeen {
         return true;
     }
 };
+
+inline std::string reset_damaged_line(uint64_t records, uint64_t items)
+{
+    return "[replay] reset-to-garage state: a count of " + std::to_string(records) +
+           " car records (this session's component has " + std::to_string(items) + " item(s)) is past " +
+           std::to_string(RESET_MAX_RECORDS) + ", a damaged replay; the game reads it as it is";
+}
 
 inline std::string reset_line(uint64_t records, uint64_t items)
 {
