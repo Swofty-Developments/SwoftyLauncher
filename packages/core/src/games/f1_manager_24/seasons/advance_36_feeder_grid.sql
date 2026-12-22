@@ -114,7 +114,7 @@ CREATE TEMP TABLE _pairs AS
   JOIN main.Staff_Contracts c ON c.TeamID = p.TeamID AND c.PosInTeam = p.pos AND c.ContractType = 0
   JOIN main.Staff_GameData g ON g.StaffID = c.StaffID AND g.StaffType = 2
   GROUP BY p.StaffID;
-DELETE FROM main.Staff_RaceEngineerDriverAssignments WHERE RaceEngineerID IN (
+UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 0 WHERE IsCurrentAssignment = 1 AND RaceEngineerID IN (
     SELECT c.StaffID FROM main.Staff_Contracts c JOIN main.Staff_GameData g ON g.StaffID = c.StaffID AND g.StaffType = 2
     WHERE c.ContractType = 0 AND c.TeamID BETWEEN 11 AND 31)
   AND DriverID NOT IN (SELECT StaffID FROM temp._signed) AND DriverID NOT IN (SELECT StaffID FROM temp._held)

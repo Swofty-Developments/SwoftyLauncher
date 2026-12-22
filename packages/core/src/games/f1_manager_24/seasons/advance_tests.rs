@@ -298,6 +298,8 @@ const FEEDER_SCHEMA: &str = "CREATE TABLE Swofty_Career (Key TEXT PRIMARY KEY NO
      CREATE TABLE Staff_DriverNumbers (Number INTEGER PRIMARY KEY, CurrentHolder INTEGER);\
      CREATE TABLE Staff_RaceEngineerDriverAssignments (RaceEngineerID INTEGER, DriverID INTEGER, DaysTogether INTEGER,\
        RelationshipLevel INTEGER, IsCurrentAssignment INTEGER);\
+     CREATE TABLE Staff_CareerHistory (StaffID INTEGER, TeamID INTEGER, StartDay INTEGER, EndDay INTEGER, PosInTeam INTEGER,\
+       PRIMARY KEY (StaffID, TeamID, StartDay));\
      CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, State INTEGER);\
      CREATE TABLE Races_DriverStandings (SeasonID INTEGER, DriverID INTEGER, Points INTEGER, Position INTEGER,\
        LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, DriverID, RaceFormula));\
@@ -581,38 +583,81 @@ fn a_season_adds_only_its_feeder_drivers_while_the_market_is_the_games() {
 }
 
 #[test]
-fn a_released_junior_stays_out_for_that_season_and_is_hidden_again_unless_scouted() {
+fn a_junior_the_player_released_stays_visible() {
     let d = Season::new("released");
     d.pack()
-        .execute_batch("INSERT INTO Custom_SW_Juniors VALUES (101, 2030), (102, 2030)")
+        .execute_batch("INSERT INTO Custom_SW_Juniors VALUES (101, 2030), (102, 2030), (103, 2030)")
         .unwrap();
     sign(&d.c, 101, PLAYER, 3, 0);
-    let release = format!(
-        "DELETE FROM main.Staff_Contracts WHERE StaffID IN (101, 102) AND TeamID IN ({PLAYER}, 11);\
-         UPDATE main.Staff_GameData SET Retired = 1 WHERE StaffID = 101;"
-    );
+    d.c.execute_batch(&format!(
+        "DELETE FROM Staff_Contracts WHERE StaffID IN (102, 103);\
+         INSERT INTO Staff_CareerHistory VALUES (103, {PLAYER}, 1, 2, 3);"
+    ))
+    .unwrap();
     let due = Due {
         year: 2023,
         from: 2022,
+        settings: [("my_drivers".to_owned(), Value::String("real".into()))]
+            .into_iter()
+            .collect(),
+    };
+    let steps = [CTX_STEP, LISTED, MARKET, DUE, REHIDE, MARKER_STEP];
+    for _ in 0..3 {
+        apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+        assert!(d.contracts(101).iter().all(|c| c / 100 != PLAYER));
+        assert_eq!(
+            d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102, 103) ORDER BY StaffID"),
+            [0, 1, 0]
+        );
+        assert_eq!(
+            d.numbers("SELECT StaffID FROM Custom_SW_Juniors ORDER BY 1"),
+            [102]
+        );
+    }
+    assert_eq!(
+        d.numbers("SELECT EndDay FROM Staff_CareerHistory WHERE StaffID = 101"),
+        [DAY]
+    );
+}
+
+#[test]
+fn staff_take_the_seasons_birth_date_and_nobody_retires_over_it() {
+    let d = Season::new("newey");
+    for (id, kind) in [(332, 1), (401, 0)] {
+        for c in [&d.c, &d.pack()] {
+            driver(c, id);
+            c.execute_batch(&format!(
+                "UPDATE Staff_GameData SET StaffType = {kind}, RetirementAge = 60 WHERE StaffID = {id};\
+                 UPDATE Staff_BasicData SET DOB = 26376, DOB_ISO = '1972-03-18' WHERE StaffID = {id};"
+            ))
+            .unwrap();
+        }
+    }
+    d.pack()
+        .execute_batch(
+            "UPDATE Staff_BasicData SET DOB = 21545, DOB_ISO = '1958-12-26' WHERE StaffID IN (332, 401)",
+        )
+        .unwrap();
+    let lines: Vec<&str> = IDENTITY
+        .lines()
+        .filter(|l| l.starts_with("UPDATE main.Staff_"))
+        .filter(|l| l.contains("DOB"))
+        .collect();
+    let steps = [CTX_STEP, &lines.join("\n"), MARKER_STEP];
+    let due = Due {
+        year: 2026,
+        from: 2025,
         settings: Default::default(),
     };
-    let retired = "SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID";
-    let listed = "SELECT StaffID FROM Custom_SW_Juniors ORDER BY 1";
-    let steps = [CTX_STEP, LISTED, DUE, release.as_str(), REHIDE, MARKER_STEP];
     apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
-    assert_eq!(d.numbers(retired), [0, 1]);
-    assert_eq!(d.numbers(listed), [102]);
-    let steps = [CTX_STEP, LISTED, DUE, REHIDE, MARKER_STEP];
-    d.c.execute_batch(&format!(
-        "INSERT INTO Scouting_Staff_Bookmark VALUES ({PLAYER}, 101)"
-    ))
-    .unwrap();
-    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
-    assert_eq!(d.numbers(retired), [0, 1]);
-    d.c.execute_batch("DELETE FROM Scouting_Staff_Bookmark").unwrap();
-    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
-    assert_eq!(d.numbers(retired), [1, 1]);
-    assert_eq!(d.numbers(listed), [101, 102]);
+    assert_eq!(
+        d.numbers("SELECT DOB FROM Staff_BasicData WHERE StaffID IN (332, 401) ORDER BY StaffID"),
+        [21545, 26376]
+    );
+    assert_eq!(
+        d.numbers("SELECT RetirementAge FROM Staff_GameData WHERE StaffID IN (332, 401) ORDER BY StaffID"),
+        [69, 60]
+    );
 }
 
 #[test]
@@ -989,8 +1034,10 @@ fn seated_drivers_take_the_seasons_licences_and_a_new_engineer_pairing() {
         [11]
     );
     assert_eq!(
-        d.numbers("SELECT DriverID FROM Staff_RaceEngineerDriverAssignments WHERE RaceEngineerID = 900"),
-        [201]
+        d.numbers(
+            "SELECT DriverID * 10 + IsCurrentAssignment FROM Staff_RaceEngineerDriverAssignments WHERE RaceEngineerID = 900 ORDER BY 1"
+        ),
+        [1010, 2011]
     );
 }
 

@@ -6,6 +6,11 @@ UPDATE main.Staff_GameData SET Retired = min(max(Retired, 0), 1) WHERE Retired N
 DROP TABLE IF EXISTS temp._seat_gone;
 CREATE TEMP TABLE _seat_gone AS SELECT o.* FROM main.Staff_Contracts o WHERE o.ContractType = 0 AND o.TeamID IN (SELECT TeamID FROM temp._ai)
   AND o.StaffID IN (SELECT k.StaffID FROM main.Staff_Contracts k WHERE k.ContractType = 0 AND k.TeamID IN (SELECT TeamID FROM temp._keep));
+-- someone released from the player's team goes into the career history, as a stint that has ended
+INSERT OR IGNORE INTO main.Staff_CareerHistory (StaffID, TeamID, StartDay, EndDay, PosInTeam)
+  SELECT StaffID, TeamID, StartDay, (SELECT Day FROM main.Player_State), PosInTeam FROM main.Staff_Contracts
+  WHERE ContractType = 0 AND TeamID = (SELECT team FROM temp._ctx) AND TeamID IN (SELECT TeamID FROM temp._ai)
+  AND StaffID NOT IN (SELECT StaffID FROM s.Staff_Contracts WHERE ContractType = 0 AND TeamID = (SELECT team FROM temp._ctx));
 DELETE FROM main.Staff_Contracts WHERE ContractType = 0 AND TeamID IN (SELECT TeamID FROM temp._ai);
 INSERT OR REPLACE INTO main.Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause)
   SELECT StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause
