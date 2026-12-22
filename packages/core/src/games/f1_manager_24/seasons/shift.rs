@@ -1471,6 +1471,14 @@ pub fn repair_save_facts(
             facts.extend(seen);
             n
         }),
+        (super::second_season::LATER, {
+            let mut seen = Vec::new();
+            let n = guarded(conn, super::second_season::LATER, skipped, |c| {
+                super::second_season::repair_later(c, &mut seen)
+            })?;
+            facts.extend(seen);
+            n
+        }),
         (REALIGN, guarded(conn, REALIGN, skipped, realign_testing)?),
         (CADILLAC, guarded(conn, CADILLAC, skipped, repair_cadillac)?),
         (
