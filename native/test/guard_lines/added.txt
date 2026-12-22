@@ -202,3 +202,9 @@ not_installed [session] empty stint list guard did not install (see the [core] l
 off [options] restriction condition guard off (SWOFTY_OPTION_CONDITION_GUARD=%s)
 failed [options] restriction condition guard: the hook failed: %s
 armed [options] restriction condition guard armed: a restriction condition of an unknown kind is skipped and a moved condition list ends its walk, instead of faulting
+
+[ai_corner_marker_guard]
+off [ai] corner marker guard off (SWOFTY_AI_CORNER_MARKER_GUARD=%s)
+unresolved [ai] corner marker guard off: needs Ai_TrackLine_FindSideMarkerInCorner, which this build does not resolve
+armed [ai] corner marker guard armed: a car whose corner start line or its marker is missing gets no side marker inside that corner
+not_installed [ai] corner marker guard did not install (see the [core] lines)

@@ -119,6 +119,7 @@ init
   src/core/guards/engine/placed_record.cpp
   src/core/guards/ai/ai_curves_guard.cpp
   src/core/guards/ai/ai_ers_guard.cpp
+  src/core/guards/ai/ai_corner_marker_guard.cpp
   src/core/guards/ai/ai_corner_guard.cpp
   src/core/guards/career/calendar_track_guard.cpp
   src/core/guards/career/teamhq_track_guard.cpp
@@ -369,6 +370,7 @@ exit
   src/core/guards/career/teamhq_track_guard.cpp
   src/core/guards/career/calendar_track_guard.cpp
   src/core/guards/ai/ai_corner_guard.cpp
+  src/core/guards/ai/ai_corner_marker_guard.cpp
   src/core/guards/ai/ai_ers_guard.cpp
   src/core/guards/ai/ai_curves_guard.cpp
   src/core/guards/engine/placed_record.cpp

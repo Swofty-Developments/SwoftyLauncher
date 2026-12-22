@@ -81,6 +81,7 @@ UNITS = [
     Unit('results_points', 'Session results points guard unit test'),
     Unit('ui_walk', 'UI walk guard unit test'),
     Unit('ai_corner', 'AI brake line guard unit test'),
+    Unit('ai_corner_marker', 'AI corner marker guard unit test'),
     Unit('ai_curves', 'AI team curves guard unit test'),
     Unit('ai_speed_walk', 'AI speed walk guard unit test'),
     Unit('replay_page', 'Replay page write guard unit test'),
