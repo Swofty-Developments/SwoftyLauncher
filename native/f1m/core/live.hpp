@@ -135,7 +135,7 @@ public:
     // cars are the game's again then. While there is one a room wants this game's seconds, and only then are they
     // recorded.
     Status set_controllers(std::string_view json, std::string *result, uint64_t conn = 0);
-    Status command(int32_t car, std::string_view name, std::string_view args, Done done);
+    Status command(int32_t car, std::string_view name, std::string_view args, Done done, uint64_t conn = 0);
     // After the player changed something on a car's set-up screen or its race plan: the car_setup args that say all of it,
     // or nothing while a session runs, where only the screen's confirm (`submit`) changes the car.
     Status setup_changed(int32_t car, bool submit, std::function<void(std::string)> done);
@@ -409,7 +409,17 @@ private:
     void poll_state();
     Status start_advance(std::optional<int64_t> target, Done done);
     Status rate_command(const Command &c, int32_t car, std::string_view args, Done done);
-    Status pause_command(const Command &c, int32_t car, std::string_view args, Done done);
+    Status pause_command(const Command &c, int32_t car, std::string_view args, Done done, uint64_t conn);
+    // Whether the player's pause is on in this session, whoever set it; nullopt when it does not read.
+    std::optional<bool> user_paused(uintptr_t sim);
+    // Whether that pause is the one `conn` ordered. Once the player ends it, a later one is the player's.
+    bool pause_is_of(uint64_t conn, uintptr_t sim);
+    // SimPauseChange(on) for an order, on the game thread. False when it faulted.
+    bool order_pause(uintptr_t handlers, bool on);
+    // The session an order paused, until anything else in the game sets the same pause; 0 for none.
+    std::atomic<uintptr_t> ordered_pause_{0};
+    std::atomic<bool> ordering_pause_{false};
+    uint64_t ordered_pause_conn_ = 0;
     // UpdateCarSetup on the game thread: the car's current setup, the args on top, parc ferme, then the read-back.
     void setup_command(uintptr_t handlers, uintptr_t fn, int32_t car, const SetupArgs &args, const Done &done);
     struct SlotJob {

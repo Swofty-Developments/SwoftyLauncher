@@ -842,7 +842,7 @@ static void race()
     World w;
     w.race(p, rows);
     l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
-    std::vector<uint8_t> sim(0xa04600, 0), session(0x5d610, 0);
+    std::vector<uint8_t> sim(p.layout.size, 0), session(0x5d610, 0);
     auto s = reinterpret_cast<uintptr_t>(sim.data());
     p.allow(sim.data(), sim.size());
     p.allow(session.data(), session.size());
@@ -1006,6 +1006,29 @@ static void race()
     expect(a.status.ok() && p.last_float == 0.5f && has(a.result, "\"puppeted\":true"),
            "while puppeted a member applies the host's rate to its own game, and says it is puppeted");
     l.puppet(false);
+    // The game's time-scale map, holding the player's pause or nothing, and its SimPauseChange, which both the pause
+    // button and an order end in.
+    struct {
+        uint8_t layer = USER_PAUSE;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } layer;
+    static_assert(sizeof layer == 0x14);
+    p.allow(&layer, sizeof layer);
+    const uintptr_t layers = p.layout.rate - LAYERS_BEFORE_RATE;
+    put(layers, reinterpret_cast<uintptr_t>(&layer));
+    put(layers + 0x48, int32_t(1));
+    auto paused = [&] { return layer_pauses(p, s + layers, USER_PAUSE) == true; };
+    auto press_pause = [&](bool on) {
+        if (!on || l.on_time_scale_push(USER_PAUSE, true, 0))
+            put(layers + 0x8, int32_t(on));
+    };
+    p.fns[at(rows, "race.cmd.sim_pause")] = [&](uintptr_t h, uintptr_t on, uintptr_t which) {
+        calls.push_back({h, on, which});
+        press_pause(on != 0);
+        return uintptr_t(0);
+    };
     a = {};
     expect(l.command(NO_CAR, "pause", "{\"value\": true}", a.done()).ok(), "pause with car null is queued");
     l.on_engine_tick();
@@ -1016,6 +1039,50 @@ static void race()
     l.on_engine_tick();
     expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 0, 2} && has(a.result, "\"paused\":false"),
            "pause with false ends it");
+    auto order_pause = [&](bool on, uint64_t conn) {
+        a = {};
+        l.command(NO_CAR, "pause", on ? "{\"value\": true}" : "{\"value\": false}", a.done(), conn);
+        l.on_engine_tick();
+    };
+    auto close = [&](uint64_t conn) {
+        l.closed(conn);
+        l.on_engine_tick();
+    };
+    order_pause(true, 7);
+    expect(paused() && has(a.result, "\"own\":true"), "a connection's pause is its own");
+    close(8);
+    expect(paused(), "another connection that closes leaves it on");
+    close(7);
+    expect(!paused(), "the pause ends with the connection that ordered it");
+    order_pause(true, 7);
+    press_pause(false);
+    press_pause(true);
+    close(7);
+    expect(paused(), "a pause the player set after ending the ordered one outlives the connection");
+
+    order_pause(false, 7);
+    expect(a.status.ok() && paused() && has(a.result, "\"own\":false") && has(a.result, "\"paused\":true"),
+           "an order does not end the player's own pause, and says the session is still paused");
+    order_pause(true, 7);
+    expect(paused() && has(a.result, "\"own\":false"), "a pause ordered over the player's stays the player's");
+    order_pause(false, 7);
+    expect(paused(), "so the order that takes it back leaves it on");
+    press_pause(false);
+    order_pause(true, 7);
+    press_pause(false);
+    press_pause(true);
+    order_pause(false, 7);
+    expect(paused(), "nor does it end one the player set after ending the ordered one");
+    press_pause(false);
+    order_pause(true, 7);
+    order_pause(false, 8);
+    expect(paused(), "nor another connection's");
+    order_pause(false, 7);
+    expect(!paused() && has(a.result, "\"paused\":false"), "its own it ends");
+    put(layers + 0x8, int32_t(-1));
+    order_pause(true, 7);
+    expect(a.status.code == Code::failed, "a session whose pauses do not read is not paused");
+    put(layers + 0x8, int32_t(0));
     expect(l.command(1, "pause", "{\"value\": true}", a.done()).code == Code::refused, "pause with a car is refused");
     expect(l.command(NO_CAR, "pause", "{}", a.done()).code == Code::refused &&
                l.command(NO_CAR, "pause", "{\"value\": 1}", a.done()).code == Code::refused,
