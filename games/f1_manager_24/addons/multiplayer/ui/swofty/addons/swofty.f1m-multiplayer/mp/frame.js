@@ -284,6 +284,8 @@ define([], function () {
                         sharedUndo.push(std.css("mp/" + part.id + ".css"));
                     if (found && typeof found.use === "function")
                         kits.push({ use: found.use, undo: null });
+                    if (found && typeof found.stop === "function" && std.events)
+                        sharedUndo.push(std.events.on("screen", function () { found.stop(); }));
                     done();
                 }, function (e) {
                     log("mp/" + part.id + " did not load: " + ((e && e.message) || e));

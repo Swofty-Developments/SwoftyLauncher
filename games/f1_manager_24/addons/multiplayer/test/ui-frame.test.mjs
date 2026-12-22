@@ -193,9 +193,10 @@ test("the shared kit is there first, keeps the shared std, names the module that
     const logs = [];
     let current = null;
     let uses = 0;
+    let stops = 0;
     const kit = { use(s) { current = s; uses += 1; s.css("mp/kit.css"); return () => { uses -= 1; }; } };
     const mount = (s) => { const off = kit.use(s); s.css("mp/a.css"); return off; };
-    const mods = { "./mp/kit": kit, "./mp/motion": {}, "./mp/a": { mount }, "./mp/b": { mount } };
+    const mods = { "./mp/kit": kit, "./mp/motion": { stop() { stops += 1; } }, "./mp/a": { mount }, "./mp/b": { mount } };
     const seen = [];
     const frame = Frame.create({ std, modules: [{ id: "a" }, { id: "b" }], log: (l) => logs.push(l), defer: (f) => f(),
         load: (id, ok) => { seen.push(id); ok(mods[id]); } });
@@ -206,9 +207,17 @@ test("the shared kit is there first, keeps the shared std, names the module that
     assert.equal(drawn.type(), null);
     assert.deepEqual({ ...frame.states() }, { a: "in", b: "failed" });
     assert.equal(logs.length, 1);
+    [...std.live].find((h) => h.kind === "on screen").fn();
+    assert.equal(stops, 1, "a screen change ends every animation");
     frame.sync(false);
     assert.equal(uses, 0);
     assert.deepEqual(kinds(std).filter((k) => !k.includes("kit")), []);
+});
+
+test("no sheet of the addon animates forever", () => {
+    for (const dir of [root, path.join(root, "mp")])
+        for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".css")))
+            assert.doesNotMatch(fs.readFileSync(path.join(dir, f), "utf8"), /infinite/, f);
 });
 
 test("every module of the table has its files, and every file in mp/ is known", () => {
