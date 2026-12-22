@@ -3126,6 +3126,14 @@ static void car_setups()
     v->parts[1] = 3.1f;
     expect(give(car_setup::dump(*v)).code == Code::refused, "degrees are refused");
     v->parts[1] = 0.5f;
+    l.puppet(true);
+    auto early = car_setup::parse(ask(true), &why);
+    expect(early && early->submit, "a guest's confirm before a session leaves its game, also while it shows the host's");
+    l.puppet(false);
+    takes = true;
+    v->submit = true;
+    expect(give(car_setup::dump(*v)).ok(), "and the host's game takes a confirmed one before a session");
+    v->submit = false;
 
     put(sim::SESSION_TYPE, uint8_t(2));
     expect(ask(false).empty(), "in a session only the confirm changes the car");
@@ -3215,6 +3223,11 @@ static void car_setups()
         expect(refused && has(*refused, "this game version") && submits == 0,
                "a game version without the addresses refuses it, and never falls back to the confirm");
     }
+
+    a = {};
+    l.command(2, "setup_submit", "null", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && submits == 0, "nor does the plain order confirm it");
 
     // The host's own car stays with the game's own confirm.
     put(sim::PLAYER_TEAM, uint8_t(1));
