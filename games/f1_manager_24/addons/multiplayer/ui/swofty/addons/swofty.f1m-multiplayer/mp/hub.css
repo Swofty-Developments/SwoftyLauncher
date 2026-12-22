@@ -1,0 +1,37 @@
+.mp-hub-none { display: none; }
+
+/* In the game's header, between the screen's title and Continue. */
+.mp-hub-line { display: flex; flex-direction: row; align-items: center; flex: 0 100 auto; min-width: 0; height: 5.6vh; margin-left: 3.2vh; margin-right: 52vh; color: var(--whiteColor); pointer-events: auto; cursor: pointer; }
+.mp-hub-line.mp-hub-light { color: var(--background); }
+.mp-hub-alone { margin: 0; padding: 0 2vh; background-color: var(--background); }
+.mp-hub-people { display: flex; flex-direction: row; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.mp-hub-player { position: relative; display: flex; flex-direction: column; justify-content: center; flex-shrink: 0; max-width: 15vh; height: 5vh; margin-right: 2vh; padding-left: 1.1vh; }
+.mp-hub-edge { position: absolute; left: 0; top: 0.5vh; bottom: 0.5vh; width: 0.4vh; }
+.mp-hub-name { font-family: F1Font; font-size: 1.9vh; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-hub-awaited .mp-hub-name { font-family: DisplayFont; }
+.mp-hub-state { font-family: ParagraphFont; font-size: 1.6vh; line-height: 1.2; opacity: 0.75; white-space: nowrap; }
+.mp-hub-under { position: absolute; left: 1.1vh; right: 0; bottom: 0; height: 0.25vh; transform: scaleX(0); transform-origin: left center; transition: transform 0.24s ease-out; }
+.mp-hub-under-on { transform: scaleX(1); }
+.mp-hub-away { opacity: 0.45; }
+.mp-hub-more { flex-shrink: 0; margin-right: 2vh; font-family: DisplayFont; font-size: 1.9vh; }
+.mp-hub-now { flex-shrink: 0; max-width: 34vh; font-family: DisplayFont; font-size: 1.9vh; line-height: 1.2; overflow: hidden; }
+.mp-hub-line:hover .mp-hub-now { opacity: 0.7; }
+
+/* The room page. */
+.mp-hub-screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: row; justify-content: center; }
+.mp-hub-page { display: flex; flex-direction: row; width: 170vh; max-width: 100%; height: 100%; padding: 14vh 0 8vh 0; color: var(--whiteColor); }
+.mp-hub-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.mp-hub-top { display: flex; flex-direction: column; }
+.mp-hub-actions { display: flex; flex-direction: row; align-items: center; margin-top: 1.2vh; }
+.mp-hub-head { margin-bottom: 1.2vh; font-family: DisplayFont; font-size: 2.2vh; text-transform: uppercase; color: var(--lightGrayColor); }
+.mp-hub-list { display: flex; flex-direction: column; margin-top: 4vh; }
+.mp-hub-side { display: flex; flex-direction: column; flex-shrink: 0; width: 54vh; margin-left: 7vh; }
+.mp-hub-events { display: flex; flex-direction: column; flex-shrink: 0; }
+.mp-hub-event { display: flex; flex-direction: row; margin-bottom: 1.4vh; color: var(--lightGrayColor); }
+.mp-hub-event-first { color: var(--whiteColor); }
+.mp-hub-when { flex-shrink: 0; width: 8vh; font-family: F1Font; font-size: 1.8vh; line-height: 1.35; }
+.mp-hub-what { flex: 1 1 0; min-width: 0; font-family: ParagraphFont; font-size: 1.8vh; line-height: 1.35; overflow-wrap: break-word; }
+.mp-hub-place { display: flex; flex-direction: column; pointer-events: auto; }
+.mp-hub-place-continue { margin-right: 2vh; }
+.mp-hub-place-compare { margin-top: 3.2vh; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.mp-hub-place-chat { flex: 1 1 0; min-height: 0; margin-top: 3.2vh; overflow: hidden; }
