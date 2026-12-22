@@ -13,6 +13,9 @@ define([], function () {
         { id: "inbox", on: false },
         { id: "waiting", on: false },
         { id: "link", on: false },
+        { id: "chat", on: false },
+        { id: "live", on: false },
+        { id: "finish", on: false },
     ];
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
