@@ -811,7 +811,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             addTo("setup", SETUP_VIEW, "PreSessionView", true, "PreSessionView_infoPanel");
             addTo("overview", OVERVIEW_VIEW, "SessionOverviewContent", false, "SessionOverviewContent_right");
         }
-        if (weekend && std.game && std.game.require) {
+        if (weekend && !std.inside && std.game && std.game.require) {
             native.wrap(TOAST_BOX, "NotificationContainer", {
                 when: function (props, self) {
                     toastBox = self;

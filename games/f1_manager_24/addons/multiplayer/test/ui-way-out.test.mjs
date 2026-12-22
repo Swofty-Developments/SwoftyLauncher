@@ -35,6 +35,11 @@ async function screen(id, room, { deaf = false } = {}) {
             render(props) { return stage.std.h("div", { className: props.rootClassName }, props.children); }
         } },
     };
+    // The game's parts the kit draws with, each as one plain element.
+    for (const [, id, name] of fs.readFileSync(path.join(root, "mp/kit.js"), "utf8").matchAll(/\["(project\/[^"]+)", "([A-Z]\w+)"\]/g))
+        parts[id] = Object.assign(parts[id] || {}, { [name]: class extends stage.preact.Component {
+            render(p) { return stage.std.h("div", { className: p.rootClassName, onClick: p.disabled ? undefined : p.onSelect }, p.children); }
+        } });
     if (deaf)
         ["common/core/Input", "common/core/InputTypes"].forEach((n) => { parts[n] = {}; });
     const state = { broken: false };
@@ -61,6 +66,7 @@ async function screen(id, room, { deaf = false } = {}) {
     return {
         escape() { stage.context.window.dispatchEvent({ type: "keydown", keyCode: 27, preventDefault() { }, stopPropagation() { }, stopImmediatePropagation() { } }); },
         stage, frame, find, state, before, blockers,
+        open(p) { const el = find(p.open); (p.inner ? el.childNodes[0] : el).click(); },
         cancel() {
             if ([...blockers].map((f) => f(PRESS)).some(Boolean))
                 return;
@@ -71,13 +77,13 @@ async function screen(id, room, { deaf = false } = {}) {
 
 const PAGES = [
     { id: "deals", room: "deals", open: "mp-deals-line", page: "mp-deals-root" },
-    { id: "chat", room: "chat", open: "mp-chat-entry", page: "mp-chat-panel" },
+    { id: "chat", room: "chat", open: "mp-chat-entry", inner: true, page: "mp-chat-panel" },
 ];
 
 for (const p of PAGES) {
     test(p.id + ": Escape or B closes the page", async () => {
         const s = await screen(p.id, p.room);
-        s.find(p.open).click();
+        s.open(p);
         await s.stage.run(1000);
         assert.ok(s.find(p.page), "it is open");
         for (let i = 0; i < 3 && s.find(p.page); i++) {
@@ -89,7 +95,7 @@ for (const p of PAGES) {
     });
     test(p.id + ": a page that can't be drawn goes, with every key it held", async () => {
         const s = await screen(p.id, p.room);
-        s.find(p.open).click();
+        s.open(p);
         await s.stage.run(1000);
         s.state.broken = true;
         s.stage.set(JSON.parse(fs.readFileSync(path.join(here, "rooms", "alone.json"), "utf8")));
@@ -106,7 +112,7 @@ for (const p of PAGES) {
 for (const p of PAGES)
     test(p.id + ": Escape closes the page in a game version without the input module we know", async () => {
         const s = await screen(p.id, p.room, { deaf: true });
-        s.find(p.open).click();
+        s.open(p);
         await s.stage.run(1000);
         assert.ok(s.find(p.page), "it is open");
         for (let i = 0; i < 3 && s.find(p.page); i++) {
