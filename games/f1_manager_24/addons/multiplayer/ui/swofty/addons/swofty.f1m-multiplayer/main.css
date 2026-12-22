@@ -73,3 +73,5 @@
 /* The one line of the room over the game, while mp/link.js is off: between the page title and Continue. */
 .f1m-mp-line { max-width: 34vw; padding: 1vh 1.6vh; font-size: 1.7vh; line-height: 1.25; text-align: center; color: #ffffff; background-color: rgba(21, 21, 30, 0.94); border-top: 0.45vh solid rgba(247, 244, 241, 0.3); pointer-events: none; }
 .f1m-mp-beside { max-width: 14vw; font-size: 1.7vh; line-height: 1.35; color: #ffffff; pointer-events: none; }
+.f1m-mp-skips { display: flex; flex-direction: row; justify-content: center; margin-top: 0.8vh; }
+.f1m-mp-skip { margin: 0 0.4vh; pointer-events: auto; }

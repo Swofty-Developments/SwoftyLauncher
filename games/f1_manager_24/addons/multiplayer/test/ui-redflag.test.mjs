@@ -34,7 +34,9 @@ function room(...guests) {
             screen: { view: "RaceWeekend" },
             race: { session: page.session, cars: page.cars },
             events: { on: (_n, f) => { page.polls.add(f); return { remove: () => page.polls.delete(f) }; } },
-            game: { engine: { on: (name, f) => { page.engine[name] = f; return { remove: () => delete page.engine[name] }; } } },
+            h: (type, props, ...kids) => ({ type, props, kids: kids.flat() }),
+            ui: { mount: (slot, part) => { page.slot = slot; page.part = part; return { remove: () => { page.part = null; } }; } },
+            game: { require: async () => ({ SimpleButton: "game's button" }), engine: { on: (name, f) => { page.engine[name] = f; return { remove: () => delete page.engine[name] }; } } },
         };
         page.live = { me: id, members: r.members, race: { session: "Race", orders: page.orders } };
         const act = {
@@ -49,6 +51,7 @@ function room(...guests) {
             },
         };
         page.stop = module.mount(std, { get: () => ({ live: page.live, topics: page.topics }) }, act);
+        page.buttons = () => ((page.part && page.part()) || { kids: [] }).kids;
         page.text = (beside) => module.text(!!beside);
         r.pages[id] = page;
         return page;
@@ -130,6 +133,57 @@ test("a guest who comes back in the same red flag is not asked for what is order
     assert.equal(r.pages.a.text(), null, "their launcher and game have forgotten the orders, the host has not");
     assert.equal(r.pages.b.text(), orderFor("Hunt"));
     assert.equal(r.host(), "Red flag. Bo is choosing tyres: 1 of 2 cars ordered. Ari has ordered. Restart when they're ready.");
+});
+
+test("one press says that a car needs no stop, and the host reads ready", async () => {
+    const r = room("a", "b");
+    const [a, b] = [r.pages.a, r.pages.b];
+    await r.run();
+    assert.equal(a.buttons().length, 0);
+    await r.red();
+    assert.equal(a.slot, "raceweekend.top");
+    assert.deepEqual(a.buttons().map((x) => x.props.label), ["No stop for Hill", "No stop for Rindt"]);
+    assert.equal(a.buttons()[0].props.focusable, false, "it never takes the race's own controls from a pad");
+    assert.equal(r.pages.h.buttons().length, 0);
+    a.buttons()[0].props.onSelect();
+    assert.equal(a.text(), orderFor("Rindt"), "at once");
+    await r.run();
+    assert.match(r.host(), /Ari is choosing tyres: 1 of 2 cars ready\./);
+    r.order("a", 5);
+    await r.run();
+    assert.deepEqual([a.text(), a.buttons().length], [null, 0]);
+    b.buttons()[1].props.onSelect();
+    b.buttons()[0].props.onSelect();
+    await r.run();
+    assert.equal(r.host(), "Red flag. Ari and Bo are ready. You can restart.");
+});
+
+test("no stop needed lasts through a rejoin, gives way to an order and ends with its red flag", async () => {
+    const r = room("a");
+    await r.red();
+    r.pages.a.buttons()[0].props.onSelect();
+    await r.run();
+    r.members[1].connected = false;
+    r.pages.a.stop();
+    assert.equal(r.pages.a.part, null);
+    await r.run();
+    r.members[1].connected = true;
+    r.open("a");
+    await r.run();
+    assert.deepEqual(r.pages.a.buttons().map((x) => x.props.label), ["No stop for Rindt"]);
+    r.order("a", 4);
+    r.order("a", 5);
+    await r.run();
+    assert.equal(r.host(), "Red flag. Ari has ordered. You can restart.");
+    r.pages.h.session.redFlag = false;
+    r.time += 2;
+    await r.run();
+    assert.equal(r.pages.a.buttons().length, 0);
+    r.time += 600;
+    await r.red();
+    assert.equal(r.pages.a.buttons().length, 2);
+    r.pages.a.screens = [".StrategyView_root"];
+    assert.equal(r.pages.a.buttons().length, 0, "they go with the line");
 });
 
 test("the end of the red flag takes both lines away, and the next one starts from nothing", async () => {

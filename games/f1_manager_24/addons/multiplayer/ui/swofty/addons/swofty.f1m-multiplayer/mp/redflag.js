@@ -1,12 +1,13 @@
 // A red flag in the room's race. Only the host's game asks its player for tyres and repairs and says when the race goes on,
-// so the host's page tells the others' pages, and each of those says back which of its cars have a stop ordered. Both
-// travel as race control topics with `red_flag` in their body, which every room carries. It draws nothing itself.
+// so the host's page tells the others' pages, and each of those says back which of its cars have a stop ordered or need none. Both
+// travel as race control topics with `red_flag` in their body, which every room carries. The page's own line has the text.
 define([], function () {
     "use strict";
 
     var FIA = "racecontrol.fia";
     var REPORT = "racecontrol.report";
     var STOPS = ["pit_request", "pit_call_in", "pit_cancel"];
+    var BUTTON = "project/components/SimpleButton";
     var DIALOG = ".PitOptionsRedFlagModal_content";
     var SCREENS = ".StrategyView_root, .DataViewContent_root";
     var AGAIN_MS = 2000;
@@ -50,18 +51,27 @@ define([], function () {
         return list(cars).filter(function (c) { return c && c.carId !== null && c.carId !== undefined && !c.finished && c.status !== "dnf"; });
     }
 
-    // The room's last red flag as its topics tell it: { id, on, since, raceTime, ordered: { car: true }, heard: { member: true } }.
+    function mark(flag, said) {
+        list(said.ordered).forEach(function (car) { flag.ordered[car] = true; });
+        list(said.skipped).forEach(function (car) { flag.skipped[car] = true; });
+    }
+
+    // The room's last red flag as its topics tell it: { id, on, since, raceTime, ordered: { car: true },
+    // skipped: { car: true }, heard: { member: true } }.
     function flagOf(topics) {
         var flag = null;
         list(topics).filter(isMine).forEach(function (t) {
             var said = t.body.red_flag;
             if (t.topic === FIA) {
                 var known = !!flag && flag.id === said.id;
-                flag = { id: said.id, on: said.on === true, since: known ? flag.since : seconds(t.at), raceTime: number(said.race_time), ordered: {}, heard: known ? flag.heard : {} };
-                list(said.ordered).forEach(function (car) { flag.ordered[car] = true; });
+                flag = { id: said.id, on: said.on === true, since: known ? flag.since : seconds(t.at), raceTime: number(said.race_time), ordered: {}, skipped: {}, heard: known ? flag.heard : {} };
+                mark(flag, said);
             } else if (flag && flag.id === said.id) {
-                list(said.cars).forEach(function (car) { delete flag.ordered[car]; });
-                list(said.ordered).forEach(function (car) { flag.ordered[car] = true; });
+                list(said.cars).forEach(function (car) {
+                    delete flag.ordered[car];
+                    delete flag.skipped[car];
+                });
+                mark(flag, said);
                 if (t.from_id)
                     flag.heard[t.from_id] = true;
             }
@@ -86,31 +96,39 @@ define([], function () {
         return all.length < 2 ? all.join("") : all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
     }
 
-    function guestText(cars, ordered) {
-        var open = cars.filter(function (c) { return !ordered[c.carId]; });
+    function lastName(c) {
+        var d = c.driver || {};
+        return d.lastName || d.fullName || "your car";
+    }
+
+    // `ready`: the cars with a stop ordered, and those that need none.
+    function guestText(cars, ready) {
+        var open = cars.filter(function (c) { return !ready[c.carId]; });
         if (cars.length && !open.length)
             return null;
-        var d = (open[0] && open[0].driver) || {};
-        var whose = open.length === 1 ? d.lastName || d.fullName || "your car" : "both cars";
-        return "Red flag. Order tyres and repairs for " + whose + " now. The race restarts without asking you.";
+        return "Red flag. Order tyres and repairs for " + (open.length === 1 ? lastName(open[0]) : "both cars") + " now. The race restarts without asking you.";
     }
 
     // One sentence for each guest who still drives, or null in a room without any.
     function hostText(flag, members, cars) {
         var there = list(members).filter(function (m) { return !m.host && plays(m) && m.connected !== false; }).map(function (m) {
             var own = running(cars).filter(function (c) { return c.teamId === m.team; });
-            return { name: m.name || "A player", heard: !!flag.heard[m.id], cars: own.length, ordered: own.filter(function (c) { return flag.ordered[c.carId]; }).length };
+            var ordered = own.filter(function (c) { return flag.ordered[c.carId]; }).length;
+            var ready = own.filter(function (c) { return flag.ordered[c.carId] || flag.skipped[c.carId]; }).length;
+            return { name: m.name || "A player", heard: !!flag.heard[m.id], cars: own.length, ready: ready, skips: ready > ordered };
         }).filter(function (g) { return g.cars > 0; });
         if (!there.length)
             return null;
-        var done = there.filter(function (g) { return g.ordered === g.cars; });
-        var open = there.filter(function (g) { return g.ordered < g.cars; });
-        var ready = done.length ? names(done.map(function (g) { return g.name; })) + (done.length === 1 ? " has ordered." : " have ordered.") : "";
+        var skips = function (g) { return g.skips; };
+        var done = there.filter(function (g) { return g.ready === g.cars; });
+        var open = there.filter(function (g) { return g.ready < g.cars; });
+        var ready = !done.length ? "" : names(done.map(function (g) { return g.name; })) +
+            (done.some(skips) ? (done.length === 1 ? " is ready." : " are ready.") : done.length === 1 ? " has ordered." : " have ordered.");
         if (!open.length)
             return "Red flag. " + ready + " You can restart.";
         return ["Red flag."].concat(open.map(function (g) {
             // An older page of theirs says nothing back, so nothing is claimed about their orders.
-            var state = g.ordered ? g.ordered + " of " + g.cars + " cars ordered" : g.heard ? "nothing ordered yet" : "";
+            var state = g.ready ? g.ready + " of " + g.cars + " cars " + (g.skips ? "ready" : "ordered") : g.heard ? "nothing ordered yet" : "";
             return g.name + " is choosing tyres" + (state ? ": " + state : "") + ".";
         }), ready || [], "Restart when they're ready.").join(" ");
     }
@@ -136,6 +154,9 @@ define([], function () {
         var saying = false;
         var sayAt = 0;
         var said = null;
+        // The cars this player said need no stop: { flag, cars: { car: true } }.
+        var skips = { flag: null, cars: {} };
+        var Button = null;
 
         function flag() {
             return flagOf(store.get().topics);
@@ -154,7 +175,7 @@ define([], function () {
         }
 
         function announce(f, on, done) {
-            send(act.topic({ topic: FIA, body: { text: on ? "Red flag" : "The race goes on", red_flag: { id: f.id, on: on, race_time: f.raceTime, ordered: Object.keys(f.ordered).map(Number) } } }), done);
+            send(act.topic({ topic: FIA, body: { text: on ? "Red flag" : "The race goes on", red_flag: { id: f.id, on: on, race_time: f.raceTime, ordered: Object.keys(f.ordered).map(Number), skipped: Object.keys(f.skipped).map(Number) } } }), done);
         }
 
         function connected(live) {
@@ -177,7 +198,7 @@ define([], function () {
                 raised = f;
             } else if (up && s && !raised) {
                 raisedAt = Date.now();
-                raised = { id: s.stageName + "-" + raisedAt, raceTime: time, ordered: {} };
+                raised = { id: s.stageName + "-" + raisedAt, raceTime: time, ordered: {}, skipped: {} };
             }
             if (raised && Date.now() - raisedAt < SETTLE_MS)
                 stood = time;
@@ -213,19 +234,35 @@ define([], function () {
             return list(std.race.cars).filter(function (c) { return c && c.isPlayer; });
         }
 
+        // Which of a guest's own cars in the race have a stop ordered, which need none, and which are left to decide.
+        function mineIn(f, live) {
+            var cars = running(own());
+            var ordered = orderedOf(f, cars, live.race.orders);
+            var here = skips.flag === f.id ? skips.cars : {};
+            var ready = {};
+            var skipped = {};
+            cars.forEach(function (c) {
+                if (!ordered[c.carId] && (here[c.carId] || f.skipped[c.carId]))
+                    skipped[c.carId] = true;
+                if (ordered[c.carId] || skipped[c.carId])
+                    ready[c.carId] = true;
+            });
+            return { cars: cars, ordered: ordered, skipped: skipped, ready: ready };
+        }
+
         function guest(live, s) {
             var f = guestFlag(live, s);
-            var cars = f ? running(own()) : [];
-            if (!cars.length || saying || Date.now() < sayAt)
+            var now = f ? mineIn(f, live) : null;
+            if (!now || !now.cars.length || saying || Date.now() < sayAt)
                 return;
-            var ordered = orderedOf(f, cars, live.race.orders);
-            var ids = cars.map(function (c) { return c.carId; });
-            var done = ids.filter(function (id) { return ordered[id]; });
+            var ids = now.cars.map(function (c) { return c.carId; });
+            var ordered = ids.filter(function (id) { return now.ordered[id]; });
+            var skipped = ids.filter(function (id) { return now.skipped[id]; });
             var last = list(store.get().topics).filter(function (t) { return isMine(t) && t.topic === FIA; }).pop();
-            var key = [last.id, ids.join(), done.join()].join("|");
+            var key = [last.id, ids.join(), ordered.join(), skipped.join()].join("|");
             if (key === said)
                 return;
-            send(act.topic({ topic: REPORT, body: { id: Date.now() % 1000000, car: ids[0], lap: Math.max(0, Math.floor(number(s.lap) || 0)), kind: "other", red_flag: { id: f.id, cars: ids, ordered: done } } }), function () { said = key; });
+            send(act.topic({ topic: REPORT, body: { id: Date.now() % 1000000, car: ids[0], lap: Math.max(0, Math.floor(number(s.lap) || 0)), kind: "other", red_flag: { id: f.id, cars: ids, ordered: ordered, skipped: skipped } } }), function () { said = key; });
         }
 
         function look() {
@@ -250,9 +287,33 @@ define([], function () {
                 return up && f && f.on ? hostText(f, live.members, std.race.cars) : null;
             }
             var told = plays(me) ? guestFlag(live, s) : null;
-            var cars = told ? own() : [];
-            var left = running(cars);
-            return told && (left.length || !cars.length) ? guestText(left, orderedOf(told, left, live.race.orders)) : null;
+            var now = told ? mineIn(told, live) : null;
+            return now && (now.cars.length || !own().length) ? guestText(now.cars, now.ready) : null;
+        }
+
+        // The guest's cars that still wait for an order or a word that they need none.
+        function open() {
+            var live = store.get().live;
+            var me = meIn(live);
+            var s = racing(std.race);
+            var f = me && !me.host && plays(me) && s ? guestFlag(live, s) : null;
+            var now = f ? mineIn(f, live) : null;
+            return now ? now.cars.filter(function (c) { return !now.ready[c.carId]; }).map(function (c) { return { flag: f.id, car: c.carId, name: lastName(c) }; }) : [];
+        }
+
+        function skip(it) {
+            if (skips.flag !== it.flag)
+                skips = { flag: it.flag, cars: {} };
+            skips.cars[it.car] = true;
+            look();
+        }
+
+        // Under the page's line. A mouse presses them: the race's own controls have the pad.
+        function Skips() {
+            var left = Button && mine(false) ? open() : [];
+            return !left.length ? null : std.h("div", { className: "f1m-mp-skips" }, left.map(function (it) {
+                return std.h(Button, { key: it.car, rootClassName: "f1m-mp-skip", label: "No stop for " + it.name, focusable: false, focusOnHover: false, onSelect: function () { skip(it); } });
+            }));
         }
 
         var engine = std.game && std.game.engine;
@@ -284,6 +345,14 @@ define([], function () {
             return has(SCREENS) || has(DIALOG) !== !!beside ? null : text();
         };
         current = mine;
+        if (std.ui && typeof std.ui.mount === "function" && std.game && typeof std.game.require === "function")
+            std.game.require(BUTTON).then(function (m) {
+                Button = !gone && m && m.SimpleButton;
+                if (!Button)
+                    return;
+                var shownSkips = std.ui.mount("raceweekend.top", Skips, {}, { every: 500 });
+                undo.push(function () { shownSkips.remove(); });
+            }, function () { /* without the game's button a guest still orders as usual */ });
 
         return function () {
             gone = true;
