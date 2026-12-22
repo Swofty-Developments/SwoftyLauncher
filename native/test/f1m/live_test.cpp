@@ -2416,10 +2416,10 @@ static void puppet_apply()
     r.p.thread = 7;
 
     r.p.fns[at(r.rows, "race.puppet.records_grow")] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
-    expect(!r.l.on_sim_step(guest.at()), "once the host is under way its second goes in and the game's own step is skipped");
-    expect(guest.get<float>(PUBLISHED) == 41 && guest.get<float>(NEXT) == 41 && guest.get<float>(CLOCK) == 40 &&
+    expect(!r.l.on_sim_step(guest.at()), "once the host is under way its seconds go in and the game's own step is skipped");
+    expect(guest.get<float>(PUBLISHED) == 41 && guest.get<float>(NEXT) == 41 && guest.get<float>(CLOCK) == 39 &&
                guest.get<int32_t>(ROW_NUM) == 42 && guest.get<int32_t>(TIMELINE_NUM) == 42,
-           "the clock, the published second and the row counts are as the game's commit leaves them");
+           "the published second and the row counts are as the game's commit leaves them, the clock at the first second shown");
     bool same = true, record = true;
     for (unsigned f = 40 * FPS; f < 41 * FPS; f++)
         for (unsigned i = 0; i < 20; i++) {
@@ -2431,7 +2431,8 @@ static void puppet_apply()
     expect(same, "every pose of the second is the host's, the frames between its samples too");
     expect(record, "each pose names a record that holds the host's");
     expect(!std::memcmp(&guest.sim[ROWS + 41 * ROW_SECOND], &host.sim[ROWS + 41 * ROW_SECOND], 20 * ROW_STRIDE) &&
-               !std::memcmp(&guest.sim[ROWS + 40 * ROW_SECOND], &host.sim[ROWS + 41 * ROW_SECOND], 20 * ROW_STRIDE) &&
+               !std::memcmp(&guest.sim[ROWS + 40 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
+               !std::memcmp(&guest.sim[ROWS + 39 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
                guest.get<int32_t>(ROWS + 41 * ROW_SECOND + 0x528) == 22 && guest.sim[TIMELINE + 41 * TIMELINE_STRIDE] == 0x41,
            "the per-second rows are the host's, and the clock's own second has rows to read");
     expect(guest.car<int32_t>(19, CAR_PLACE) == 1 && guest.car<int32_t>(0, CAR_PLACE) == 20 && guest.car<int32_t>(0, CAR_LAP) == 7 &&
@@ -2444,7 +2445,7 @@ static void puppet_apply()
     host.commit(42, 0, 0x42);
     r.apply(recorded_frame(host, 41));
     r.l.on_sim_step(guest.at());
-    expect(guest.get<float>(PUBLISHED) == 42 && guest.get<float>(CLOCK) == 40 && guest.record_count(0) == records + 1,
+    expect(guest.get<float>(PUBLISHED) == 42 && guest.get<float>(CLOCK) == 39 && guest.record_count(0) == records + 1,
            "the next second follows on without moving the clock");
     host.commit(43, 0, 0x43);
     host.commit(44, 0, 0x44);
