@@ -37,7 +37,7 @@
 .mp-chat-radio-head { display: flex; flex-direction: row; align-items: center; }
 .mp-chat-radio-label { font-family: F1Font; }
 .mp-chat-wave { flex-shrink: 0; width: 9vh; height: 1.8vh; margin-left: 1.2vh; background-repeat: no-repeat; background-size: contain; background-position: left center; opacity: 0.35; }
-.mp-chat-radio-text { max-height: 5.4vh; overflow: hidden; }
+.mp-chat-radio-text { max-height: 8.1vh; overflow: hidden; }
 .mp-chat-quick { display: flex; flex-direction: column; margin-top: 0.6vh; padding: 0 1.8vh 1vh 1.8vh; background-color: rgba(var(--background-triplet), 0.95); pointer-events: auto; }
 
 .mp-chat-entry { display: flex; flex-direction: row; align-items: center; font-family: F1Font; font-size: 2vh; cursor: pointer; pointer-events: auto; }
