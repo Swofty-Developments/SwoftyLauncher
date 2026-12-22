@@ -4,6 +4,9 @@
 define(["./kit", "./motion"], function (Kit, Motion) {
     "use strict";
 
+    // Off until the game's dialog was seen whole with its button: it takes all input while it is open. Off, nothing here
+    // takes input, and the line adds what the player can do once the dialog would have opened.
+    var OPTIONS = { dialog: false };
     var DIALOG = "project/modules/dialogsModule/components/HorizontalDialogBox";
     var DIALOG_TYPES = "project/modules/dialogsModule/data/DialogTypes";
     var LAYERS = "project/utils/VoltaLayerPriority";
@@ -168,45 +171,53 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return p.name || "a player";
     }
 
-    // line: at the top of the screen. title and body: the dialog, at most two short sentences under the title.
+    // line: at the top of the screen. way: added to it when there is no dialog. title and body: the dialog, at most two short sentences under the title.
     var TEXTS = {
         "closed:removed": {
             tone: "lost", line: "The host removed you from the room.",
+            way: "You can join another room in the launcher.",
             title: "The host removed you from the room",
             body: "Your save stays on this PC, but it gets no more of the room's days. You can join another room in the launcher."
         },
         "closed:replaced": {
             tone: "lost", line: "You're in the room from another PC now.",
+            way: "To play here, join again in the launcher.",
             title: "You joined from another PC",
             body: "Nothing is lost: go on there. To play here instead, join the room again in the launcher."
         },
         "closed:away_too_long": {
             tone: "lost", line: "You were away too long and left the room.",
+            way: "Join again in the launcher.",
             title: "You were away too long",
             body: "The room goes on and your save is still here. Join again with the room code in the launcher."
         },
         "closed:sign_in": {
             tone: "lost", line: "The launcher is signed out.",
+            way: "Sign in there, then join again.",
             title: "The launcher is signed out",
             body: "Your save is safe on this PC. Sign in again in the launcher, then join the room again."
         },
         "closed:no_access": {
             tone: "lost", line: "Your account can't join this room.",
+            way: "The room page in the launcher says why.",
             title: "Your account can't join this room",
             body: "Your save is safe on this PC. The room page in the launcher says what is missing."
         },
         "closed:launcher_old": {
             tone: "lost", line: "This room needs a newer Swofty Launcher.",
+            way: "Close the game and update it.",
             title: "This room needs a newer launcher",
             body: "Your save is safe on this PC. Close the game, update Swofty Launcher and join the room again."
         },
         "closed": function (p) {
             return p.own ? {
                 tone: "lost", line: "Your room is closed.",
+                way: "Open it again in the launcher.",
                 title: "Your room is closed",
                 body: "The career is safe in its save. Open the room again in the launcher and give the players the new code."
             } : {
                 tone: "lost", line: "The room is closed. Your save stays here.",
+                way: "Ask the host for the new code.",
                 title: "The room is closed",
                 body: "Your save stays on this PC and the host still has the career. Ask them for the new code and join again in the launcher."
             };
@@ -214,6 +225,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "launcher": function (p) {
             return {
                 tone: "lost", line: "The launcher isn't answering. Open it again.",
+                way: "It picks up this game by itself.",
                 title: "Swofty Launcher isn't answering",
                 body: p.own ? "Your career is safe, but the players wait until the launcher is back. Open it again and it picks up this game by itself."
                     : "Your save is safe, but the room can't reach you. Open the launcher again and it picks up this game by itself."
@@ -222,32 +234,38 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "lost": function (p) {
             return {
                 tone: "waiting", line: "Connection lost. Your game is reconnecting.",
+                way: "Check your internet connection.",
                 title: "No connection to the room",
                 body: "Your save is safe and your game keeps trying by itself. Check your internet connection, or restart the launcher."
             };
         },
         "launch:create": {
             tone: "lost", line: "The room's career couldn't be made.",
+            way: "Close the game and make the room again.",
             title: "The new career couldn't be made",
             body: "Your other saves are untouched. Close the game and make the room again in the launcher."
         },
         "launch:season": {
             tone: "lost", line: "This season couldn't be set up.",
+            way: "Close the game and make the room again.",
             title: "This season couldn't be set up",
             body: "Your other saves are untouched. Close the game and make the room again in the launcher."
         },
         "launch:save": {
             tone: "lost", line: "The new career couldn't be saved.",
+            way: "Free some space on the drive, then make the room again.",
             title: "The new career couldn't be saved",
             body: "Your other saves are untouched. Check that the drive has free space, then make the room again in the launcher."
         },
         "launch:launcher_old": {
             tone: "lost", line: "This room needs a newer Swofty Launcher.",
+            way: "Close the game and update it.",
             title: "This room needs a newer launcher",
             body: "Nothing is lost. Close the game, update Swofty Launcher and press Play on the room page."
         },
         "launch": {
             tone: "lost", line: "The room's career didn't open.",
+            way: "Close the game and press Play again.",
             title: "The room's career didn't open",
             body: "Your saves are untouched. Close the game and press Play on the room page to try again."
         },
@@ -256,6 +274,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var what = need ? "Missing here: " + p.names + "." : "Not in the room: " + p.names + ".";
             return {
                 tone: "warning", line: "Your addons differ from the room's.",
+                way: need ? "Close the game and choose Get room addons in the launcher." : "Close the game and press Play again.",
                 title: "Your addons differ from the room's",
                 body: what + (need ? " Close the game, choose Get room addons on the room page and press Play."
                     : " Close the game and press Play on the room page; it turns on the right ones.")
@@ -263,31 +282,37 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         },
         "blocked:version": {
             tone: "lost", line: "Your game's version can't play in the room.",
+            way: "Update the game and the launcher.",
             title: "Your version of the game can't join yet",
             body: "Your save is safe, and the others can go on without you. Update the game and the launcher, then press Play again."
         },
         "blocked:launcher_old": {
             tone: "lost", line: "Update Swofty Launcher to play in this room.",
+            way: "Close the game first.",
             title: "This room needs a newer launcher",
             body: "Your save is safe, and the others can go on without you. Close the game, update the launcher and press Play again."
         },
         "blocked:other_mod": {
             tone: "lost", line: "Another mod keeps your game out of the room.",
+            way: "Close the game and turn that mod off.",
             title: "Another mod is in the way",
             body: "Your save is safe, and the others can go on without you. Close the game, turn the other mod off and press Play again."
         },
         "blocked:live_off": {
             tone: "lost", line: "Your game needs a restart.",
+            way: "Close it and press Play again.",
             title: "Your game needs a restart",
             body: "Your save is safe, and the others can go on without you. Close the game and press Play on the room page."
         },
         "blocked:career_failed": {
             tone: "lost", line: "The host's career didn't open in your game.",
+            way: "Close the game and press Play again.",
             title: "The host's career didn't open",
             body: "Your own saves are untouched. Close the game and press Play on the room page to get it again."
         },
         "blocked": {
             tone: "lost", line: "Your game can't play in the room right now.",
+            way: "Close the game and press Play again.",
             title: "Your game can't play in the room",
             body: "Your save is safe, and the others can go on without you. Close the game and press Play on the room page."
         },
@@ -297,49 +322,58 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "host_left": function (p) {
             return {
                 tone: "waiting", line: They(p) + (p.works ? " is gone. You can keep working." : " is gone. The room waits for them."),
+                way: "You can also come back later.",
                 title: They(p) + " is gone",
                 body: "The career is safe up to the last finished day, and the room goes on by itself when they are back. " + (p.works ? "Until then you can keep working on this day, or come back later." : "Wait here, or close the game and come back later.")
             };
         },
         "own_weekend": {
             tone: "warning", line: "Your game is in its own race weekend.",
+            way: "Load the room's save from before it.",
             title: "Your game is in its own race weekend",
             body: "This weekend doesn't count for the room. Go to the main menu and load the room's save from before it; the host's career then opens by itself."
         },
         "no_live:live_off": {
             tone: "warning", line: "The host is racing. You get the results after.",
+            way: "Changes until then are not kept. Restart to join the next one.",
             title: "You can't join this weekend live",
             body: "Your game gets the results by itself; changes you make until then are not kept. Start the game again to join the next weekend live."
         },
         "no_live:live_launcher": {
             tone: "warning", line: "The host is racing. You get the results after.",
+            way: "Changes until then are not kept. Update the launcher to join the next one.",
             title: "You can't join this weekend live",
             body: "Your game gets the results by itself; changes you make until then are not kept. Update the launcher to join the next weekend live."
         },
         "no_live:version": {
             tone: "warning", line: "The host is racing. You get the results after.",
+            way: "Changes until then are not kept.",
             title: "Your game can't show live weekends yet",
             body: "The host races this one and your game gets the results by itself. Changes you make until then are not kept."
         },
         "no_live:capability": function (p) {
             return p.own ? {
                 tone: "warning", line: "Weekends aren't live in this room.",
+                way: "The players get your results.",
                 title: "Your game can't share live weekends yet",
                 body: "You race the weekends, and the players get the results by themselves. The days between work as usual."
             } : {
                 tone: "warning", line: "Weekends aren't live in your game.",
+                way: "You get the host's results.",
                 title: "Your game can't show live weekends yet",
                 body: "The host races the weekends, and your game gets the results by itself. The days between work as usual."
             };
         },
         "no_live": {
             tone: "warning", line: "The host is racing. You get the results after.",
+            way: "Changes until then are not kept.",
             title: "This weekend isn't live",
             body: "One player's game can't show it, so the host races and you get the results by themselves. Changes you make until then are not kept."
         },
         "paused": function (p) {
             return {
                 tone: "waiting", line: "The room waits for " + them(p) + ".",
+                way: "It goes on when their game is back.",
                 title: "The room waits for " + them(p),
                 body: "Their game can't " + p.can + " yet, and nothing is lost. " +
                     (p.own ? "Wait until they have started it again, or go on without them." : "It goes on by itself when they have started it again.")
@@ -359,12 +393,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "join:starting": { tone: "live", line: "Starting the room" },
         "join:stuck": {
             tone: "warning", line: "The career takes too long to open.",
+            way: "Close the game and press Play again.",
             title: "The career takes too long to open",
             body: "Nothing is lost. Close the game and press Play on the room page to try again."
         },
         "join:load_first": { tone: "waiting", line: "Load the room's save. The host's career then opens over it." },
         "join:start_again": {
             tone: "warning", line: "Your game isn't in the room yet.",
+            way: "If this stays, close it and press Play again.",
             title: "Your game isn't in the room yet",
             body: "Nothing is lost. If this stays, close the game and press Play on the room page."
         },
@@ -711,13 +747,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var since = id === "join" ? mem.keyAt : s.first;
         var may = screen !== undefined && !!text.title && !(f.own && f.session);
         var acked = mem.acked[key] !== undefined && now - mem.acked[key] < AGAIN_MS;
-        if (may && !acked && active[id] && now - since < screen)
+        var timed = screen !== undefined && !!text.title && active[id];
+        if (timed && now - since < screen)
             at(since + screen - now);
         var open = may && !acked && (mem.open === key || (active[id] && ready && now - since >= screen));
         mem.open = open ? key : null;
         return {
             line: silent ? null : line,
             dialog: open ? { key: key, id: pr.id, tone: text.tone, title: text.title, body: text.body, without: pr.id === "paused" && pr.p.own ? pr.p.member : null, name: pr.p.name } : null,
+            long: !silent && text.way && screen !== undefined && now - since >= screen ? text.line + " " + text.way : null,
             raw: pr.known ? "" : pr.raw,
             due: due
         };
@@ -814,7 +852,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             enterLine();
         };
         var lineUi = std.ui.mount("screen.top", Line, { line: null, long: null, lineRef: setLine }, { live: false });
-        var dialogUi = std.ui.mount("screen", Dialog, { dialog: null, game: null, closing: false }, { live: false });
+        var dialogUi = !OPTIONS.dialog ? null : std.ui.mount("screen", Dialog, { dialog: null, game: null, closing: false }, { live: false });
 
         function enterLine() {
             if (!el || !entering)
@@ -924,9 +962,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             log(view.raw);
             var boxed = !!view.dialog && !!game;
             var hadDialog = !!dialog;
-            // Without the game's dialog the line says it all.
-            var long = view.dialog && !game ? view.dialog.title + ". " + view.dialog.body : null;
-            drawLine(boxed ? null : view.line, long, hadDialog);
+            drawLine(boxed ? null : view.line, game ? null : view.long || null, hadDialog);
             drawDialog(boxed ? view.dialog : null);
             if (view.due !== null)
                 timer = std.after(Math.max(50, view.due), look);
@@ -948,7 +984,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 look();
             }));
         }
-        if (std.game && typeof std.game.require === "function")
+        if (OPTIONS.dialog && std.game && typeof std.game.require === "function")
             Promise.all([DIALOG, DIALOG_TYPES, LAYERS].map(function (m) { return std.game.require(m); })).then(function (ms) {
                 if (off || !ms[0] || !ms[0].ModalHorizontalDialogBox || !ms[1] || !ms[1].EDialogStatus || !ms[2] || !ms[2].VoltaLayerPriority)
                     return;
@@ -972,7 +1008,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (el)
                 Motion.stop(el);
             lineUi.remove();
-            dialogUi.remove();
+            if (dialogUi)
+                dialogUi.remove();
             release();
         };
     }
@@ -980,7 +1017,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     return {
         id: "link",
         model: {
-            RULES: RULES, TEXTS: TEXTS, SAYS: SAYS, CAUSES: CAUSES,
+            OPTIONS: OPTIONS, RULES: RULES, TEXTS: TEXTS, SAYS: SAYS, CAUSES: CAUSES,
             cause: cause,
             // The player's text for any reason the room, the launcher or the game gives.
             say: function (raw) { return SAYS[cause(raw)]; },
