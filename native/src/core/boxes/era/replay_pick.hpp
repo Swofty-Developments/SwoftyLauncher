@@ -149,6 +149,8 @@ struct ReplayRestored {
     bool has_list = false, list_found = false;
     uint8_t list_kind = 0xff;
     std::string setup_mode;
+    // It was recorded in someone else's room and no list here holds its teams (replay_rooms.hpp).
+    bool room = false;
 };
 
 // Whether the session entrants after a read are the replay's. The game puts the ones from before back when a load is
@@ -158,10 +160,13 @@ inline bool replay_entrants(const ReplayIds &now, const ReplayIds &before, const
     return now != before || (!now.teams.empty() && now == refused);
 }
 
-// Only a load that is certain to crash is refused. Anything unsure goes on to the check at StateLoadSession.
+// Only a load that is certain to crash, or to put another season's cars in a room's replay, is refused. Anything unsure
+// goes on to the check at StateLoadSession.
 inline bool replay_refused(const ReplayRestored &r)
 {
-    return r.entrants_changed && !r.has_list && !r.list_found && r.setup_mode == HOST && replay_crashes_without_list(r.list_kind);
+    if (!r.entrants_changed || r.list_found || r.setup_mode != HOST)
+        return false;
+    return r.room || (!r.has_list && replay_crashes_without_list(r.list_kind));
 }
 
 // read_at is set by the game's full replay load (a job thread) and consumed by the next StateLoadSession; the player

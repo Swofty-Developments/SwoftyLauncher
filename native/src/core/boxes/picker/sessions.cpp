@@ -14,6 +14,7 @@
 #include "core/guards/session/option_condition_logic.hpp"
 
 #include <cstring>
+#include <ctime>
 #include <optional>
 #include <set>
 
@@ -108,6 +109,9 @@ int entrant_vector_entry(void *vector, void *bag)
     int result = alias_guard.orig(vector, bag);
     const logic::IdAliases &aliases = id_aliases();
     if (result != 0 || !vector || !aliases.any())
+        return result;
+    // A room's replay holds the host's ids: an earlier id of this install's can be one of them.
+    if (runtime::option_condition::replay.reading.load() > 0 && replay_guard.room.any())
         return result;
     uintptr_t at = reinterpret_cast<uintptr_t>(vector), begin = 0, end = 0;
     if (!mem::read(at + VECTOR_BEGIN, begin) || !mem::read(at + VECTOR_END, end) || logic::entrant_count(begin, end) <= 0)
@@ -287,6 +291,35 @@ logic::ReplayIds replay_ids(uintptr_t begin, uintptr_t end)
     return {teams_of(begin, end), ids_of(begin, end, logic::ENTRANT_VEHICLE_ID), ids_of(begin, end, logic::ENTRANT_DRIVER)};
 }
 
+// The ids of the room the replay at `path` was recorded in (replay_rooms.hpp), by the time the file was written.
+logic::RoomMap replay_room(const void *path)
+{
+    namespace moments = swofty_core::apply::moments;
+    WIN32_FILE_ATTRIBUTE_DATA file{};
+    if (!path || !mem::readable(path, sizeof(wchar_t)) ||
+        !GetFileAttributesExW(static_cast<const wchar_t *>(path), GetFileExInfoStandard, &file))
+        return {};
+    ULARGE_INTEGER t{};
+    t.LowPart = file.ftLastWriteTime.dwLowDateTime;
+    t.HighPart = file.ftLastWriteTime.dwHighDateTime;
+    const std::string rooms = moments::registry_file("room-ids.json");
+    const logic::RoomIds host = logic::room_at(rooms, logic::unix_seconds(t.QuadPart));
+    if (!host.any())
+        return {};
+    std::map<std::string, int64_t> rows = logic::kept_rows(moments::registry_file("row-ids.json"));
+    // In a room this start's rows have its host's ids, as the registry's records do.
+    if (moments::room_boot())
+        for (auto &[row, id] : logic::room_at(rooms, int64_t(std::time(nullptr))).rows)
+            rows[row] = id;
+    logic::RoomMap map = logic::room_map(host, rows, [](const std::string &registry, const std::string &record) {
+        return swofty_core::apply::ids::store().get(registry, record).id;
+    });
+    swofty::log("[era] replay load: a replay from a session in another player's room; %zu team(s), %zu vehicle(s) and %zu "
+                "driver(s) of the host's have an id here, %zu team(s) have none",
+                map.ids.teams.size(), map.ids.vehicles.size(), map.ids.drivers.size(), map.unknown.size());
+    return map;
+}
+
 // The replay's session entrants against the lists of its setup mode (replay_pick.hpp).
 struct ReplayLoad {
     uintptr_t setup = 0, entrant_setup = 0, list = 0, begin = 0, end = 0;
@@ -297,8 +330,10 @@ struct ReplayLoad {
     std::vector<logic::ListCars> cars;
     logic::ReplayPick pick;
     bool aliased = false;
+    // The room's ids become this install's; the replay is a room's and no list here holds it.
+    bool translate = false, room_refused = false;
 
-    bool selected_holds() const { return std::get<0>(logic::replay_fit(replay, selected)); }
+    bool selected_holds() const { return !room_refused && (translate || std::get<0>(logic::replay_fit(replay, selected))); }
 };
 
 // left_out: also against the lists a box press or a Time Trial guard keeps out of the setup mode now.
@@ -344,7 +379,16 @@ bool read_replay(uintptr_t ctx, ReplayLoad &r, bool left_out = false)
             {r.cars[i].name, list_ids(reinterpret_cast<uintptr_t>(r.ptrs[i])), time_trial_lists.count(r.cars[i].name) != 0});
     r.selected = list_ids(r.list);
     const logic::ReplayIds *current = r.list ? &r.selected : nullptr;
-    r.pick = logic::replay_list(lists, r.replay, r.setup_mode, current);
+    if (replay_guard.room.any()) {
+        logic::RoomPick room = logic::room_replay_list(lists, r.replay, r.setup_mode, replay_guard.room, current);
+        r.pick = room.pick;
+        r.translate = room.translate;
+        r.room_refused = room.refuse;
+        if (r.translate || r.room_refused)
+            return true;
+    } else {
+        r.pick = logic::replay_list(lists, r.replay, r.setup_mode, current);
+    }
     const logic::IdAliases &aliases = id_aliases();
     if (r.pick.index < 0 && !r.selected_holds() && aliases.any()) {
         logic::ReplayIds mapped{logic::remap_teams(aliases, r.replay.teams), r.replay.vehicles, r.replay.drivers};
@@ -376,6 +420,10 @@ void replay_load(uintptr_t ctx)
                 restore_lists();
             }))
         return;
+    if (r.translate) {
+        uint32_t n = remap_entrants(r.begin, r.end, replay_guard.room.ids);
+        swofty::log("[era] replay load: %u entrant id(s) of the room's host mapped to this install's", n);
+    }
     if (r.aliased) {
         uint32_t n = remap_entrants(r.begin, r.end, id_aliases());
         swofty::log("[era] replay load: mapped %u saved entrant id(s) to the ids the rows have now", n);
@@ -432,8 +480,12 @@ void replay_finished(void *progress, uint64_t read)
     ReplayLoad r;
     const uintptr_t ctx = (read & 0xff) ? mode_context() : 0;
     if (ctx && read_replay(ctx, r, true)) {
-        logic::ReplayRestored state{logic::replay_entrants(r.replay, replay_guard.before, replay_guard.last_refused), r.list != 0,
-                                    r.pick.index >= 0 || r.selected_holds(), r.list_kind, r.setup_mode};
+        logic::ReplayRestored state{logic::replay_entrants(r.replay, replay_guard.before, replay_guard.last_refused),
+                                    r.list != 0,
+                                    r.pick.index >= 0 || r.selected_holds(),
+                                    r.list_kind,
+                                    r.setup_mode,
+                                    r.room_refused};
         replay_guard.refused = logic::replay_refused(state);
         swofty::log("[era] replay read: teams %s, setup mode %s (list kind %u), entrants %s, list %s, %s",
                     logic::team_text(logic::distinct_teams(r.replay.teams)).c_str(),
@@ -815,6 +867,8 @@ uint64_t replay_load_entry(void *manager, void *path, uint64_t keep_slot, uint64
     auto &read = runtime::option_condition::replay;
     read.reading += full;
     uint64_t result = 0;
+    if (full)
+        replay_guard.room = replay_room(path);
     {
         ProgressWatch watch(progress, full);
         result = replay_guard.orig(manager, path, keep_slot, deserialise, header, info, progress);
