@@ -70,6 +70,8 @@ class Database(unittest.TestCase):
         self.assertEqual(by['Epic 1.11.0']['track.slots'], '')
         for cap in ('career.live', 'career.humans', 'career.flow', 'race.read', 'race.control', 'race.puppet'):
             self.assertEqual(by['Epic 1.11.0'][cap], '', cap)
+        self.assertEqual(by['Steam 1.11.0']['race.puppet.writes'], '')
+        self.assertNotEqual(by['Epic 1.11.0']['race.puppet.writes'], '', 'its sim offsets are not proven yet')
 
     def test_a_build_file_must_account_for_every_row(self):
         db = tmp_db()

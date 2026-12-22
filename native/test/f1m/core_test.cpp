@@ -245,6 +245,9 @@ static void build_rows()
     expect(id(on_epic111, "career.export").why.empty() &&
                id(on_epic111, "career.export").address == reinterpret_cast<uintptr_t>(code.data() + 128),
            "on Epic 1.11.0 career.export's thunk is found in .rsrc, the analysed .udata");
+    auto writes = id(on_epic111, "race.puppet.writes");
+    expect(has(writes.why, "held off") && !writes.address,
+           "on Epic 1.11.0 race.puppet.writes is off, and its log line says why, until the sim's offsets are proven there");
 }
 
 static void rows()
