@@ -212,6 +212,32 @@ fn a_background_build_gives_way_to_a_waiting_addon_change() {
 }
 
 #[test]
+fn a_build_stopped_between_career_databases_is_built_again_whole() {
+    use crate::games::f1_manager_24::play;
+
+    let t = Tree::new("gives-way-late");
+    let (stock, std_lib) = season_fixture(&t, true);
+    let built = || {
+        build(
+            &build_dir(&t.data()),
+            &Folder::new(&t.data()),
+            &stock,
+            &game("stock 1"),
+            &std_lib,
+        )
+    };
+    play::CHANGE_AFTER.set(Some(4));
+    let yielding = play::yielding();
+    assert_eq!(built().unwrap_err().to_string(), play::GAVE_WAY);
+    drop(yielding);
+    assert!(build_dir(&t.data()).join(careers::DIR).is_dir());
+    assert!(saved(&build_dir(&t.data())).is_none());
+    let whole = built().unwrap();
+    assert!(!whole.reused);
+    assert_eq!(whole.careers.len(), 2);
+}
+
+#[test]
 fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
     let t = Tree::new("bridge");
     let core = t.core();

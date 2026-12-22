@@ -72,6 +72,21 @@ pub(super) fn applying_for_change() -> MutexGuard<'static, ()> {
     held
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Set by a test: how many more [`give_way`] checks of a yielding build pass before an addon change waits.
+    pub(super) static CHANGE_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+fn change_arrived() -> bool {
+    #[cfg(test)]
+    if let Some(left) = CHANGE_AFTER.get() {
+        CHANGE_AFTER.set(Some(left.saturating_sub(1)));
+        return left == 0;
+    }
+    change_waits()
+}
+
 pub(super) fn change_waits() -> bool {
     CHANGES_WAITING.load(Ordering::SeqCst) > 0
 }
@@ -92,7 +107,7 @@ impl Drop for Yielding {
 
 /// Called by a build between its steps.
 pub(super) fn give_way() -> Result<()> {
-    if YIELDS.get() && change_waits() {
+    if YIELDS.get() && change_arrived() {
         return Err(Error::Other(GAVE_WAY.to_owned()));
     }
     Ok(())
@@ -1207,7 +1222,7 @@ pub fn tidy_holding(
             Err(e) => lines.push(format!("could not take the session grant out: {e}")),
         }
     }
-    let dir = match stale(&store, copy, place) {
+    let dir = match stale(root, copy, place) {
         Ok(Some(dir)) => dir,
         Ok(None) => return lines,
         Err(e) => {
@@ -1238,12 +1253,14 @@ fn settle_room(root: &Path) -> Vec<String> {
 }
 
 /// The folder `place` keeps the files of `copy` in when what Play would place there differs from what it placed last,
-/// `None` when nothing changed.
-fn stale(store: &Store, copy: &Path, place: super::Place) -> Result<Option<PathBuf>> {
+/// `None` when nothing changed and the build they came from is whole.
+fn stale(root: &Path, copy: &Path, place: super::Place) -> Result<Option<PathBuf>> {
+    let store = &Store::new(root);
     let before = Applied::read(store);
     let dir = place.dir(copy)?;
     let inputs = addons::inputs(store, copy, &dir, &launcher());
-    Ok((!before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy)).then_some(dir))
+    let built = store.vanilla_active() || build::saved(&build::build_dir(root)).is_some();
+    Ok((!(built && before.is_some_and(|b| b.inputs == inputs && b.game_dir == copy))).then_some(dir))
 }
 
 /// Whether an addon change is waiting for F1 Manager 2024 to close: what Play would place for the copy Play uses
@@ -1265,7 +1282,7 @@ pub fn waits_with(
     copy: Option<&Path>,
     place: super::Place,
 ) -> bool {
-    copy.is_some_and(|copy| matches!(stale(&Store::new(root), copy, place), Ok(Some(_))))
+    copy.is_some_and(|copy| matches!(stale(root, copy, place), Ok(Some(_))))
         && (!running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs()))
 }
 
