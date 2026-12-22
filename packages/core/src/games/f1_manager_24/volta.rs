@@ -16,6 +16,7 @@ use serde_json::Value;
 use swofty_formats::unreal::zen;
 
 use super::build::stock::{Paks, Stock};
+use super::game_sqlite;
 use crate::{Error, Result, io_err};
 
 /// The package below the mount root.
@@ -166,16 +167,25 @@ pub fn apply(db: &[u8], changes: &[Named], work: &Path) -> Result<Applied> {
         let mut conn = Connection::open(&path)
             .map_err(|e| Error::Other(format!("{}: open working database: {e}", path.display())))?;
         guard(&conn).map_err(sql_err(&path))?;
+        let mut schema = game_sqlite::schema(&conn).map_err(sql_err(&path))?;
         for named in changes {
             conn.execute_batch("SAVEPOINT swofty_change")
                 .map_err(sql_err(&path))?;
             allow_only_changes(&mut conn, true).map_err(sql_err(&path))?;
             let result = run(&conn, &named.change);
             allow_only_changes(&mut conn, false).map_err(sql_err(&path))?;
+            let result = match result {
+                Ok(()) => match game_sqlite::unreadable(&conn, &schema).map_err(sql_err(&path))? {
+                    Some(why) => Err(why),
+                    None => Ok(()),
+                },
+                failed => failed,
+            };
             match result {
                 Ok(()) => {
                     conn.execute_batch("RELEASE swofty_change")
                         .map_err(sql_err(&path))?;
+                    schema = game_sqlite::schema(&conn).map_err(sql_err(&path))?;
                     applied.push(named.id.clone());
                 }
                 Err(e) => {

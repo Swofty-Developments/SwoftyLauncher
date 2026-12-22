@@ -12,6 +12,7 @@ pub mod car_data;
 pub mod career;
 pub mod conflicts;
 pub mod elements;
+pub mod game_sqlite;
 pub mod home;
 pub mod manifest;
 pub mod modules;
