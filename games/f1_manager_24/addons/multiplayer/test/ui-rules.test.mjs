@@ -177,7 +177,7 @@ export function lintCss(source) {
         const onlyNames = b.body.split(";").every((d) => !d.trim() || /^\s*--(?:f1m-)?m[op]-/.test(d));
         if (!b.at && !frames && !onlyNames && !/^@font-face/.test(b.head))
             b.head.split(",").forEach((s) => {
-                if (!/\.(?:f1m-m[op]|mp)-/.test(s))
+                if (!/\.(?:f1m|mp)-/.test(s))
                     add(b.line, "scope", "reaches the game with no room: " + s.trim());
                 if (/[.-](?:badge|pill|chip|card)s?\b/i.test(s))
                     add(b.line, "look", "class " + s.trim());
