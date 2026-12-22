@@ -1,5 +1,6 @@
 #include "core/guards/engine/blank_element_logic.hpp"
 #include "core/guards/mid_hook.hpp"
+#include "core/runtime/pages.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
@@ -8,6 +9,9 @@
 #include <swofty/mixin.hpp>
 
 #include <cstdint>
+#include <cstdio>
+#include <mutex>
+#include <string>
 #include <utility>
 
 // Blank UI element guard (re/db/functions.tsv Vm_Instantiate_ElementDefTree).
@@ -19,10 +23,14 @@
 //
 // At the miss (r13 = the factory) the guard takes the function's own return, whose result still holds no element. Most
 // callers take that: the one element is missing and the rest of the screen builds. Three calls in the screen builder
-// (returns at +0x417ca3e, +0x417cce5 and +0x417cfb3) go on to use the element as a root or as a parent; where its
+// (returns at +0x417ca3e, +0x417ccea and +0x417cfb8) go on to use the element as a root or as a parent; where its
 // result is empty there, the guard takes the builder's exit for a definition it cannot look up (+0x417d2fb), so the
 // rest of that screen is not built. The two crashes this was written for came through the call at +0x417df8e, which
 // takes a missing element.
+//
+// The log names each missing definition once per screen: its name, type and id, the path of definitions above it
+// (parent at +0x38, name at +0x50) and how many of its parent's definitions are blank. The screen is the newest one the
+// game opened (ui.cpp's open hook), which is what tells an add-on's screen from the game's.
 //
 // The sites are found by byte scan and the return is checked byte for byte before any hook goes in; the factory call is
 // only hooked once the three callers are.
@@ -69,8 +77,10 @@ const runtime::Sig S_STOP{"site_Ui_ElementBuildStop",
 
 uintptr_t exit_at = 0;
 uintptr_t stop_at = 0;
-be::Tally tally;
-be::Tally stopped;
+std::mutex lock;
+char screen[be::NAME_BYTES + 1] = "none yet";
+be::Cases left_out;
+be::Cases stopped;
 safetyhook::MidHook h_factory;
 safetyhook::MidHook h_root;
 safetyhook::MidHook h_attach;
@@ -80,9 +90,13 @@ void stop_without(safetyhook::Context &c, uint64_t element)
 {
     if (!be::has_no_element(element))
         return;
-    if (stopped.first())
-        swofty::log("[session] blank UI element: a screen cannot be built without the missing element, so the rest of it "
-                    "is left out");
+    {
+        std::lock_guard<std::mutex> held(lock);
+        if (stopped.first(be::case_key(screen)))
+            swofty::log("[session] blank UI element: the screen \"%s\" cannot be built without the missing element, so "
+                        "the rest of it is left out",
+                        screen);
+    }
     c.rip = stop_at;
 }
 
@@ -109,9 +123,16 @@ void factory_call(safetyhook::Context &c)
 {
     if (!be::has_no_factory(c.r13))
         return;
-    if (tally.first())
-        swofty::log("[session] blank UI element: a definition with no known type was left out of a screen instead of "
-                    "faulting");
+    const be::Definition d =
+        be::describe(c.r14, [](uintptr_t at, size_t n) { return runtime::readable(reinterpret_cast<const void *>(at), n); });
+    {
+        std::lock_guard<std::mutex> held(lock);
+        if (left_out.first(
+                be::case_key(std::string(screen) + '\n' + d.path + '\n' + d.name + '\n' + d.type + '\n' + std::to_string(d.id))))
+            swofty::log("[session] blank UI element: left out \"%s\" (type \"%s\", id 0x%08x) under \"%s\" on screen "
+                        "\"%s\"; %u of the %u definitions there have no type",
+                        d.name.c_str(), d.type.c_str(), d.id, d.path.c_str(), screen, d.blank, d.siblings);
+    }
     c.rip = exit_at;
 }
 
@@ -144,6 +165,18 @@ const swofty_core::guards::MidHookSpec spec{
     .hook = h_factory,
     .armed = "a UI definition with no known type is left out of its screen instead of faulting",
 };
+
+}
+
+namespace runtime {
+
+void blank_element_screen(const char *name)
+{
+    if (!name || !*name)
+        return;
+    std::lock_guard<std::mutex> held(lock);
+    std::snprintf(screen, sizeof screen, "%s", name);
+}
 
 }
 

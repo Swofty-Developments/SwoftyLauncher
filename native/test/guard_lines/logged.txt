@@ -252,8 +252,8 @@
 [audio] queue fix: no thunk left for worker %p; its requests pass through
 
 [log engine/blank_element_guard.cpp]
-[session] blank UI element: a screen cannot be built without the missing element, so the rest of it is left out
-[session] blank UI element: a definition with no known type was left out of a screen instead of faulting
+[session] blank UI element: the screen "%s" cannot be built without the missing element, so the rest of it is left out
+[session] blank UI element: left out "%s" (type "%s", id 0x%08x) under "%s" on screen "%s"; %u of the %u definitions there have no type
 [session] blank UI element guard off: needs %s and the return after it, which this build does not resolve
 [session] blank UI element guard off: the callers that need the element could not be guarded
 
