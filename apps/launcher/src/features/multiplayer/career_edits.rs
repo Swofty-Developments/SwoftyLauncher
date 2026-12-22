@@ -17,7 +17,7 @@ use swofty_core::launcher::ProfileTracks;
 use swofty_core::online::multiplayer::client as diag;
 use swofty_core::online::multiplayer::edits::{
     BatchOutcome, CareerEdits, CareerReport, Draft, DraftDriver, DraftRound, EditBatch, EditOp, Refusal,
-    TrackPick, read_report, track_picks,
+    TrackPick, read_report, track_picks, wrong_tracks,
 };
 use swofty_core::online::multiplayer::matching::CAREER_PROFILE;
 use swofty_core::store::Store;
@@ -43,6 +43,8 @@ pub(crate) struct CareerEditor {
     picks: Vec<TrackPick>,
     /// Why no modded track is among `picks`, when this career's own build can't name them.
     no_modded: Option<&'static str>,
+    /// The weekends still to come that hold another track id than their track has in this career's own build.
+    wrong: Vec<String>,
     edits: Option<CareerEdits>,
     listing: bool,
     sending: bool,
@@ -64,6 +66,7 @@ impl CareerEditor {
             draft: Draft::default(),
             picks: Vec::new(),
             no_modded: None,
+            wrong: Vec::new(),
             edits: None,
             listing: false,
             sending: false,
@@ -82,6 +85,7 @@ impl CareerEditor {
         self.report = Some(local.report);
         self.picks = local.picks;
         self.no_modded = local.no_modded;
+        self.wrong = local.wrong;
     }
 
     fn took_list(&mut self, result: Result<CareerEdits, String>) {
@@ -133,6 +137,7 @@ struct LocalCareer {
     report: Option<CareerReport>,
     picks: Vec<TrackPick>,
     no_modded: Option<&'static str>,
+    wrong: Vec<String>,
 }
 
 /// Reads the career's report from the game folder, and the tracks its rounds can race: the ones of the career's
@@ -158,12 +163,19 @@ fn read_local(data: &Path, dir: Option<PathBuf>, token: &str, career_id: &str) -
         Ok(tracks) => (Some(tracks), None),
         Err(why) => (swofty_core::tracks::stock(data, &game).ok(), Some(why)),
     };
+    let wrong = report
+        .as_ref()
+        .and_then(|r| r.calendar.as_ref())
+        .zip(tracks.as_ref().filter(|_| no_modded.is_none()))
+        .map(|(calendar, t)| wrong_tracks(calendar, &t.tracks))
+        .unwrap_or_default();
     LocalCareer {
         report,
         picks: tracks
             .map(|t| track_picks(&t.tracks, &season))
             .unwrap_or_default(),
         no_modded,
+        wrong,
     }
 }
 
@@ -492,7 +504,7 @@ impl Shell {
         let note = |text: &'static str| div().text_size(font_px(12.)).text_color(p.text_muted).child(text);
         let rows: Vec<AnyElement> = rounds
             .iter()
-            .map(|r| self.round_row(r, (first, last), &rounds, &e.picks, p, cx))
+            .map(|r| self.round_row(r, (first, last), &rounds, e, p, cx))
             .collect();
         v_flex()
             .gap(px(8.))
@@ -501,6 +513,11 @@ impl Shell {
                 "The first round keeps the game's own track, and a track you choose here is raced this season only.",
             )))
             .children(e.no_modded.map(note))
+            .when(rounds.iter().any(|r| e.wrong.contains(&r.weekend)), |d| {
+                d.child(Callout::warning(tr(
+                    "A marked round has a modded track under a wrong number, so the game may race another track there or crash. Choose another track for it.",
+                )))
+            })
             .child(list_box(p).children(rows))
             .into_any_element()
     }
@@ -510,7 +527,7 @@ impl Shell {
         r: &DraftRound,
         (first, last): (Option<u32>, u32),
         rounds: &[DraftRound],
-        picks: &[TrackPick],
+        e: &CareerEditor,
         p: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -518,6 +535,8 @@ impl Shell {
             Some(Pill::new(tr("Done")))
         } else if r.current {
             Some(Pill::new(tr("Now")).tone(Tone::Info))
+        } else if e.wrong.contains(&r.weekend) {
+            Some(Pill::new(tr("Wrong track")).tone(Tone::Warning))
         } else if r.retracked {
             Some(Pill::new(tr("Changed")).tone(Tone::Warning))
         } else {
@@ -550,7 +569,8 @@ impl Shell {
                 });
             }));
         let taken: Vec<String> = rounds.iter().map(|x| x.weekend.clone()).collect();
-        let choices: Vec<TrackPick> = picks
+        let choices: Vec<TrackPick> = e
+            .picks
             .iter()
             .filter(|t| !taken.contains(&t.weekend))
             .cloned()
@@ -976,6 +996,7 @@ pub(super) fn preview_editor(name: &str) -> Option<CareerEditor> {
         report: has_report.then(|| preview_report(missed)),
         picks: picks.clone(),
         no_modded: None,
+        wrong: Vec::new(),
     });
     let op = |op: &str, label: &str| EditOp {
         op: op.into(),
