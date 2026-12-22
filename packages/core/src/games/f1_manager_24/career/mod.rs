@@ -7,6 +7,7 @@ pub mod calendar;
 pub mod compare;
 pub mod db;
 pub mod edit;
+mod face;
 mod game_names;
 pub mod grid;
 pub mod history;

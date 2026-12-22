@@ -3,6 +3,7 @@
 
 use super::db::{Cell, Db, quote, sql};
 use super::edit::{Edit, Writer};
+use super::face;
 use super::names;
 use super::transfer;
 use crate::{Error, Result};
@@ -86,7 +87,7 @@ fn template(db: &Db, staff_type: i64) -> Result<i64> {
 }
 
 /// Adds a free agent of `staff_type`: a copy of the person `from`, who must be of that type, or from scratch (named
-/// "New <kind>", every rating at the game's default). Gives the new person's `StaffID`.
+/// "New <kind>", every rating at the game's default), with a face of their own. Gives the new person's `StaffID`.
 pub(super) fn create(w: &mut Writer, staff_type: i64, from: Option<i64>) -> Result<i64> {
     let source = match from {
         Some(from) => {
@@ -111,6 +112,7 @@ pub(super) fn create(w: &mut Writer, staff_type: i64, from: Option<i64>) -> Resu
             .collect()
     };
     let mut basic = fresh(w.db(), "Staff_BasicData");
+    basic.extend(face::fresh(w.db(), source)?);
     if from.is_none() {
         basic.push(("FirstName", Cell::Text(names::literal("New"))));
         basic.push(("LastName", Cell::Text(names::literal(scratch_name(staff_type)))));

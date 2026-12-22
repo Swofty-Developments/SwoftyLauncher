@@ -239,7 +239,7 @@ pub(crate) fn fixture_db() -> Vec<u8> {
     bytes
 }
 
-fn fixture(name: &str) -> (PathBuf, PathBuf) {
+pub(crate) fn fixture(name: &str) -> (PathBuf, PathBuf) {
     let t = temp(name);
     let path = t.join("save0.sav");
     let db = fixture_db();
