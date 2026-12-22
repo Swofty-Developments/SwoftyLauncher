@@ -3326,7 +3326,7 @@ static void game_state()
     put_file(auto_file, own_auto);
     in_db = mine;
     a = {};
-    guest.import_file(db_image, a.done());
+    guest.import_file(db_image, a.done(), {std::string(32, 'B'), false});
     game_queue().drain();
     bool off = !a.called && autosave() == 0;
     guest.on_engine_tick();
