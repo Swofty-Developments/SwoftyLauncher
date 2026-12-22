@@ -836,7 +836,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function start() {
-            if (startProblem(store.get(), deals()))
+            if ((outbox && !outbox.late) || startProblem(store.get(), deals()))
                 return;
             ui.make = { side: "give" };
             step("who");
@@ -1342,7 +1342,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             };
             var most = Math.ceil(Math.max(open.length, past.length) / PER_PAGE);
             var turn = function (dir) { return function () { ui.page += dir; redraw(); }; };
-            var why = outbox ? "Your last offer is still on its way." : startProblem(store.get(), all);
+            var why = outbox && !outbox.late ? "Your last offer is still on its way." : startProblem(store.get(), all);
             return h("div", { className: "mp-deals mp-deals-list" },
                 h("div", { ref: once("list-head", "drop") }, h(Kit.Title, { size: "xl", sub: "Between the players in this career" }, "Deals")),
                 h("div", { className: "mp-deals-columns" },
@@ -1353,6 +1353,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     ui.page > 0 ? h("div", { key: "newer", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Newer", focus: true, onSelect: turn(-1) })) : null,
                     ui.page < most - 1 ? h("div", { key: "older", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Older", focus: true, onSelect: turn(1) })) : null,
                     h("div", { key: "back", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Close", focus: true, defaultFocus: !!why, onSelect: hide })),
+                    unsent ? h("div", { key: "unsent", className: "mp-deals-button" }, h(Kit.Button, { size: "l", kind: "quiet", label: "Open the unsent offer", focus: true, onSelect: reopen })) : null,
+                    unsent ? h("div", { key: "unsent-why", className: "mp-deals-why" }, h(Kit.Text, { size: "m", tone: "warning" }, unsent.text)) : null,
                     why ? h("div", { key: "why", className: "mp-deals-why" }, h(Kit.Text, { size: "m", tone: "warning" }, why)) : null));
         }
 

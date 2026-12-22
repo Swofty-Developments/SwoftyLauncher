@@ -512,6 +512,12 @@ test("a room that never answers an offer doesn't make it sent", async () => {
     s.timers.find((t) => t.ms === 15000).fn();
     assert.match(s.draw("hub").text, /hasn't confirmed it/);
     assert.ok(s.draw("hub").buttons["Send this offer"]);
+    s.draw("hub").buttons["All deals"]();
+    assert.ok(s.draw("hub").buttons["Make an offer"], "silence doesn't block the next offer");
+    s.tell({ kind: "order_refused", text: "as before", command: "deals.offer", reason: "that manager isn't in the room" });
+    assert.match(s.draw("hub").text, /isn't in the room any more/);
+    s.draw("hub").buttons["Open the unsent offer"]();
+    assert.match(s.draw("hub").text, /Not sent yet/);
     s.undo();
 });
 
