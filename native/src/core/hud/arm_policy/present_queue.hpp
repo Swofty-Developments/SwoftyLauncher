@@ -47,6 +47,16 @@ inline const ExecSeen *present_queue_from_execs(const std::vector<ExecSeen> &see
     return same ? same : newest;
 }
 
+// Whether the queue a swapchain object holds is one that has executed command lists as a direct queue; only such a
+// pointer is used as a queue.
+inline bool seen_direct(const std::vector<ExecSeen> &seen, const void *queue)
+{
+    for (auto &e : seen)
+        if (e.queue == queue && e.type == LIST_TYPE_DIRECT)
+            return true;
+    return false;
+}
+
 // Whether work of the core's own may go on a swapchain's queue at Present. A queue guessed from ExecuteCommandLists
 // on a Streamline swapchain may not be the one that presents it, and the first list that writes a back buffer from
 // another queue removes the device (DXGI_ERROR_ACCESS_DENIED).
