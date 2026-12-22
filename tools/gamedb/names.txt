@@ -3701,3 +3701,6 @@ tyres.race_length_tyre_wear_scaling.9_laps
 unlockable_content.unlockable_items.current_unlockable_item_list
 weather.drying_line_heavy_rain
 weather.drying_line_light_rain
+chapters.ChapterContent
+chapters.placeholder
+EventContent

@@ -11,12 +11,12 @@ Every table family found in `gamedatabases.2025.bin`, generated from the databas
 | | |
 |---|---|
 | Records | 742,857 |
-| Records with a known name | 602,932 |
-| Table families | 2,090 |
-| Families with a full path | 991 |
+| Records with a known name | 602,934 |
+| Table families | 2,066 |
+| Families with a full path | 1,029 |
 | Table instances | 11,220 |
 | Rows | 60,796 |
-| Schema keys (`Table_N.field` form) | 17,440 |
+| Schema keys (`Table_N.field` form) | 17,270 |
 | Names the exe reads | 8,286 |
 | Exe names with no match in the DB | 3,839 |
 | Full key hashes held as exe immediates | 1,098 |
@@ -886,7 +886,45 @@ Every table family found in `gamedatabases.2025.bin`, generated from the databas
 | `story_mode.StoryModeSaga_N.bonus_objectives.BonusObjectivesChapter_N.BonusObjectivesGroup_N.StoryModeObjectiveFinishAboveDrivers_N` | Braking Point story mode data *(inferred)* | 1 × 3 | 1 | 10 |  | 10 | IAFC\_CH8\_1\_R2\_StoryModeObjectiv…, IAFC\_CH8\_2\_R1\_StoryModeObjectiv…, Ch5\_Default |
 | `story_mode.StoryModeSaga_N.bonus_objectives.BonusObjectivesChapter_N.BonusObjectivesGroup_N.StoryModeObjectiveFinishPosition_N` | Braking Point story mode data *(inferred)* | 1 × 7 | 1 | 11 |  | 11 | PFTT\_CH12\_1\_R1\_StoryModeObjecti…, PFTT\_CH12\_1\_R2\_StoryModeObjecti…, PP\_CH13\_1\_R2\_StoryModeObjective… |
 | `story_mode.StoryModeSaga_N.cinematics.Cinematic_N` | Braking Point story mode data *(inferred)* | 18-40 × 2 | 18-40 | 4 |  | 4 | Zenith\_Trailer, Zenith\_cinematic\_01, Zenith\_cinematic\_02 |
-| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N` | Braking Point story mode data *(inferred)* | 1 × 2 | 1 | 3 |  | 3 | StoryModeContentConfig, StoryModeContentConfig |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N` | Braking Point story mode data *(inferred)* | 1 × 2 | 1 | 4 |  | 3 | StoryModeContentConfig, StoryModeContentConfig |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N` | Braking Point story mode data *(inferred)* | 7-16 × 2 | 7-16 | 2 |  | 2 | Prologue, Chapter 1, Chapter 2 |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N` | Braking Point story mode data *(inferred)* | 1-2 × 23 | 1-2 | 32 |  | 31 | Event\_Aiden, Event\_Callie, Event\_Aiden |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N` | Braking Point story mode data *(inferred)* | 1-45 × 26 | 1-45 | 4 |  | 4 | EventModifierAIDifficulty - May…, EventModifierAIDifficulty - Per…, EventModifierAIDifficulty - Per… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N.EventModifierConditionAfterMidRaceCutscene_N` | Braking Point story mode data *(inferred)* | 1 × 3 | 1 | 2 |  | 2 | EventModifierConditionAfterMidR…, EventModifierConditionAfterMidR…, EventModifierConditionAfterMidR… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N.EventModifierConditionObjectiveCompleted_N` | Braking Point story mode data *(inferred)* | 1 × 79 | 1 | 4 |  | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N.EventModifierConditionProgressReached_N` | Braking Point story mode data *(inferred)* | 1 × 76 | 1 | 3 |  | 3 | EventModifierConditionProgressR…, EventModifierConditionProgressR…, EventModifierConditionProgressR… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDisableDamage_N` | Braking Point story mode data *(inferred)* | 1-2 × 11 | 1-2 | 3 |  | 3 | EventModifierDisableDamage - be…, EventModifierDisableDamage - af…, EventModifierDisableDamage |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDisableDamage_N.EventModifierConditionObjectiveCompleted_N` | Braking Point story mode data *(inferred)* | 1 × 7 | 1 | 4 |  | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDisableDisqualifications_N` | Braking Point story mode data *(inferred)* | 1-2 × 9 | 1-2 | 2 |  | 2 | EventModifierDisableDisqualific…, EventModifierDisableDisqualific…, EventModifierDisableDisqualific… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDisableDisqualifications_N.EventModifierConditionObjectiveCompleted_N` | Braking Point story mode data *(inferred)* | 1 × 6 | 1 | 4 |  | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDisableRulesAndFlags_N` | Braking Point story mode data *(inferred)* | 1 × 2 | 1 | 1 |  | 1 | EventModifierDisableRulesAndFla…, EventModifierDisableRulesAndFla… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDistanceBasedAIDifficulty_N` | Braking Point story mode data *(inferred)* | 2-5 × 16 | 2-5 | 8 |  | 8 | EventModifierDistanceBasedAIDif…, EventModifierDistanceBasedAIDif…, EventModifierDistanceBasedAIDif… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDistanceBasedAIDifficulty_N.EventModifierConditionObjectiveCompleted_N` | Braking Point story mode data *(inferred)* | 1 × 15 | 1 | 4 |  | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierDistanceBasedAIDifficulty_N.EventModifierConditionProximityToDriver_N` | Braking Point story mode data *(inferred)* | 1 × 55 | 1 | 5 |  | 5 | EventModifierConditionProximity…, EventModifierConditionProximity…, EventModifierConditionProximity… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierEnableAutoReset_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 2 |  | 2 | EventModifierEnableAutoReset - … |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierEnableAutoReset_N.EventModifierConditionProximityToDriver_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 5 |  | 5 | EventModifierConditionProximity… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierEnableImmersivePitstop_N` | Braking Point story mode data *(inferred)* | 1 × 2 | 1 | 1 |  | 1 | EventModifierEnableImmersivePit…, EventModifierEnableImmersivePit… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierForceDrivethrough_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 1 |  | 1 | EventModifierForceDrivethrough |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierKeepInGarage_N` | Braking Point story mode data *(inferred)* | 10 | 10 | 2 |  | 2 | KeepInGarage\_Verstappen, KeepInGarage\_Leclerc, KeepInGarage\_Hamilton |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierKeepInGarage_N.EventModifierConditionProgressReached_N` | Braking Point story mode data *(inferred)* | 1 × 10 | 1 | 3 |  | 3 | EventModifierConditionProgressR…, EventModifierConditionProgressR…, EventModifierConditionProgressR… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierSimplifiedSurfaceType_N` | Braking Point story mode data *(inferred)* | 1 × 2 | 1 | 1 |  | 1 | EventModifierSimplifiedSurfaceT…, EventModifierSimplifiedSurfaceT… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierVOLine_N` | Braking Point story mode data *(inferred)* | 1-3 × 27 | 1-3 | 3 |  | 3 | EventModifierVOLine - Intro, EventModifierVOLine - Puncture, EventModifierVOLine |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierVOLine_N.EventModifierConditionAfterMidRaceCutscene_N` | Braking Point story mode data *(inferred)* | 1 × 8 | 1 | 2 |  | 2 | EventModifierConditionAfterMidR…, EventModifierConditionAfterMidR…, EventModifierConditionAfterMidR… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierVOLine_N.EventModifierConditionElapsedTime_N` | Braking Point story mode data *(inferred)* | 1 × 23 | 1 | 2 |  | 2 | EventModifierConditionElapsedTi…, EventModifierConditionElapsedTi…, EventModifierConditionElapsedTi… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierVOLine_N.EventModifierConditionObjectiveCompleted_N` | Braking Point story mode data *(inferred)* | 1 × 6 | 1 | 4 |  | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierWetnessGripScale_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 3 |  | 3 | EventModifierWetnessGripScale -… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.EventModifierWetnessGripScale_N.EventModifierConditionAfterMidRaceCutscene_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 2 |  | 2 | EventModifierConditionAfterMidR… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveAchieveLapTime_N` | Braking Point story mode data *(inferred)* | 1 × 2 | 1 | 10 |  | 10 | StoryModeObjectiveAchieveLapTime, StoryModeObjectiveAchieveLapTime |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveAchievePosition_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 9 |  | 9 | StoryModeObjectiveAchievePositi… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveDistanceToDriver_N` | Braking Point story mode data *(inferred)* | 1-2 × 8 | 1-2 | 14 |  | 14 | StoryModeObjectiveDistanceToDri…, StoryModeObjectiveDistanceToDri…, StoryModeObjectiveDistanceToDri… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveFinishAboveDrivers_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 10 |  | 10 | StoryModeObjectiveFinishAboveDr… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveFinishPosition_N` | Braking Point story mode data *(inferred)* | 1 × 16 | 1 | 11 |  | 11 | StoryModeObjectiveFinishPosition, StoryModeObjectiveFinishPosition, StoryModeObjectiveFinishPosition |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveFinishRace_N` | Braking Point story mode data *(inferred)* | 1 × 3 | 1 | 9 |  | 9 | StoryModeObjectiveFinishRace, StoryModeObjectiveFinishRace, StoryModeObjectiveFinishRace |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveHoldOnToPosition_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 13 |  | 13 | StoryModeObjectiveHoldOnToPosit… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectivePitStop_N` | Braking Point story mode data *(inferred)* | 1 × 5 | 1 | 12 |  | 12 | StoryModeObjectivePitStop, StoryModeObjectivePitStop, StoryModeObjectivePitStop |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectivePreventOvertake_N` | Braking Point story mode data *(inferred)* | 1 | 1 | 11 |  | 11 | StoryModeObjectivePreventOverta… |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.EventContent_N.StoryModeObjectiveReachProgress_N` | Braking Point story mode data *(inferred)* | 1 × 7 | 1 | 11 |  | 11 | StoryModeObjectiveReachProgress, StoryModeObjectiveReachProgress, StoryModeObjectiveReachProgress |
+| `story_mode.StoryModeSaga_N.config.StoryModeContentConfig_N.chapters.ChapterContent_N.HubContent_N` | Braking Point story mode data *(inferred)* | 1-3 × 15 | 1-3 | 12 |  | 12 | PreEventHub\_Aiden, PreEventHub\_Callie, PostEventHub\_Andreo |
 | `story_mode.StoryModeSaga_N.config.StoryModeWeekendSetup_N` | Braking Point story mode data *(inferred)* | 3-4 × 2 | 3-4 | 3 | season | 3 | story\_mode\_setup\_prologue, story\_mode\_setup\_f1\_2024, story\_mode\_setup\_f1\_2025 |
 | `story_mode.StoryModeSaga_N.emails.missed_call_emails.Email_N` | Braking Point story mode data *(inferred)* | 14 | 14 | 9 |  | 9 | Decline\_Brian1, Decline\_Brian2, Decline\_Mum2 |
 | `story_mode.StoryModeSaga_N.hubs.StoryModeHubData_N` | Braking Point story mode data *(inferred)* | 5 | 5 | 4 |  | 4 | StoryHubA, StoryHubB, StoryHubTeamA |
@@ -1021,7 +1059,7 @@ Every table family found in `gamedatabases.2025.bin`, generated from the databas
 
 ## Tables with an unresolved container
 
-1099 families sit under a container whose path is not known. They are listed in `tools/gamedb/catalog/tables.tsv` as `{hash}` placeholders (see [Unresolved paths](/reference/gamedb/format#unresolved-paths)). The largest:
+1037 families sit under a container whose path is not known. They are listed in `tools/gamedb/catalog/tables.tsv` as `{hash}` placeholders (see [Unresolved paths](/reference/gamedb/format#unresolved-paths)). The largest:
 
 | Table | Meaning | Rows | Fields | Labels |
 |---|---|---|---|---|
@@ -1036,19 +1074,14 @@ Every table family found in `gamedatabases.2025.bin`, generated from the databas
 | `{78c616c2de9963a2}.DriverStatisticsHolder_N` | Rows of driver statistics holder *(inferred)* | 117 | 2 | default\_player, max\_verstappen, sergio\_perez |
 | `{13c5d2048aa484f5}.regulation_changes_schedule_N.regulation_change_season_N` | Rows of regulation change season under regulation changes schedule *(inferred)* | 112 | 8 | season\_0, season\_2, season\_4 |
 | `{9ae6dfffe0087d19}.regulation_changes_schedule_N.regulation_change_season_N` | Rows of regulation change season under regulation changes schedule *(inferred)* | 112 | 8 | season\_0, season\_1, season\_2 |
-| `{edf26a27bded58a4}.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N` | Rows of event modifier AI difficulty under event content *(inferred)* | 108 | 4 | EventModifierAIDifficulty - Ham…, EventModifierAIDifficulty - Lec…, EventModifierAIDifficulty - Hay… |
 | `{8b4085ceee4b369d}N` | *unknown* | 101 | 7 | Completed\_Parts\_Found, Failed\_Parts\_Found, Completed\_Parts\_Not\_Found |
 | `{e938c8a7d8a1e402}N` | *unknown* | 100 | 8 | OutcomeModifierMyTeamReward\_Mor…, OutcomeModifierMyTeamReward\_Mor…, OutcomeModifierMyTeamReward\_Mor… |
-| `{2985d484cb6942f1}.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N` | Rows of event modifier AI difficulty under event content *(inferred)* | 94 | 4 | EventModifierAIDifficulty - May…, EventModifierAIDifficulty - Per…, EventModifierAIDifficulty - Per… |
 | `{475949dac56cd69d}N` | *unknown* | 70 | 7 | ConeCheckPoint\_0, ConeCheckPoint\_1, ConeCheckPoint\_2 |
 | `{3ee8e2d378a2847b}N` | *unknown* | 68 | 7 | ConeCheckPoint\_0, ConeCheckPoint\_1, ConeCheckPoint\_2 |
 | `{109009810650371a}N` | *unknown* | 66 | 7 | ConeCheckPoint\_0, ConeCheckPoint\_1, ConeCheckPoint\_2 |
 | `{6a9a3262ff5a55c9}N` | *unknown* | 66 | 7 | ConeCheckPoint\_0, ConeCheckPoint\_1, ConeCheckPoint\_2 |
 | `{7c574611847c8ff7}.SocialMediaCharacter_N` | Rows of social media character *(inferred)* | 58 | 3 | Aarav Amin, Jimmy Broadbent, Maxime Bijmans |
 | `{a3f6f54d9b5010ea}N` | *unknown* | 56 | 9 | Ch1\_hub2\_1\_Aiden, Ch1\_hub2\_2\_Aiden, Ch1\_hub2\_3\_Aiden |
-| `{edf26a27bded58a4}.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N.EventModifierConditionProgressReached_N` | Rows of event modifier condition progress reached under event modifier AI difficulty *(inferred)* | 53 | 3 | EventModifierConditionProgressR…, EventModifierConditionProgressR…, EventModifierConditionProgressR… |
-| `{2985d484cb6942f1}.ChapterContent_N.EventContent_N.EventModifierDistanceBasedAIDifficulty_N` | Rows of event modifier distance based AI difficulty under event content *(inferred)* | 52 | 8 | EventModifierDistanceBasedAIDif…, EventModifierDistanceBasedAIDif…, EventModifierDistanceBasedAIDif… |
-| `{2985d484cb6942f1}.ChapterContent_N.EventContent_N.EventModifierDistanceBasedAIDifficulty_N.EventModifierConditionProximityToDriver_N` | Rows of event modifier condition proximity to driver under event modifier distance based AI difficulty *(inferred)* | 52 | 5 | EventModifierConditionProximity…, EventModifierConditionProximity…, EventModifierConditionProximity… |
 | `{11b0f4df4f408742}N` | *unknown* | 51 | 7 | constructor\_championship\_sixth\_…, constructor\_championship\_fourth, constructor\_championship\_top\_th… |
 | `{d33bc63fbb02f6c4}N` | *unknown* | 49 | 7 | ConeCheckPoint\_0, ConeCheckPoint\_1, ConeCheckPoint\_2 |
 | `{dbaaefb89c204ff5}N.Email_N` | Rows of email under &#123;dbaaefb89c204ff5&#125;n *(inferred)* | 49 | 9 | Ch9\_hub2\_1, Ch9\_hub2\_2, Ch9\_hub2\_3 |
@@ -1063,5 +1096,10 @@ Every table family found in `gamedatabases.2025.bin`, generated from the databas
 | `{933352131338ce96}N.RaceSession_N.GridOrderOverride_N.driver_reference_N` | Rows of driver reference under grid order override *(inferred)* | 44 | 3 | russell, leclerc, hamilton |
 | `{7cf129cfd620a8cb}.email_contact_info_N` | Rows of email contact info *(inferred)* | 41 | 5 | emma\_email\_info, carl\_email\_info, jeff\_email\_info |
 | `{104aec4e4fff94fd}N` | *unknown* | 40 | 9 | Ch11\_hub3\_1, Ch11\_hub3\_2, Ch11\_hub3\_3 |
-| `{edf26a27bded58a4}.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N.EventModifierConditionObjectiveCompleted_N` | Rows of event modifier condition objective completed under event modifier AI difficulty *(inferred)* | 40 | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
-| `{2985d484cb6942f1}.ChapterContent_N.EventContent_N.EventModifierAIDifficulty_N.EventModifierConditionObjectiveCompleted_N` | Rows of event modifier condition objective completed under event modifier AI difficulty *(inferred)* | 39 | 4 | EventModifierConditionObjective…, EventModifierConditionObjective…, EventModifierConditionObjective… |
+| `{030b0e74acaeb8a9}N` | *unknown* | 38 | 1 | weekend\_index, resource\_points, weeks\_on\_current\_contract |
+| `{c3d724be4e0175d2}N` | *unknown* | 38 | 9 | Ch7\_hub1\_1\_Aiden, Ch7\_hub1\_2\_Aiden, Ch7\_hub1\_3\_Aiden |
+| `{e4b11959ae5da4a7}N` | *unknown* | 38 | 9 | Ch15\_hub2\_1\_Aiden, Ch15\_hub2\_2\_Aiden, Ch15\_hub2\_3\_Aiden |
+| `{53e4112cdc615b80}N` | *unknown* | 37 | 5 | PerformanceSmallIncrease\_Fastes…, ReputationSmallIncrease\_RacingE…, ReputationMediumIncrease\_Racing… |
+| `{89b5ea7ce36f95a5}.Round_N` | Rows of round *(inferred)* | 36 | 26 | 01\_checkpoint\_netherlands\_Easy, 01\_checkpoint\_netherlands\_Medium, 01\_checkpoint\_netherlands\_Hard |
+| `{89b5ea7ce36f95a5}.Round_N.Round_Settings_N` | Rows of round settings under round *(inferred)* | 36 | 3 | Round\_Settings, Round\_Settings, Round\_Settings |
+| `{4c7304eccdaa5ed9}N` | *unknown* | 35 | 1 | weather\_qualifying\_dry, weather\_race\_dry, clean\_race |

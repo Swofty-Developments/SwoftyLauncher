@@ -2,11 +2,11 @@
  "db": "gamedatabases.2025.bin",
  "db_bytes": 19341077,
  "records": 742857,
- "named_records": 602932,
- "unnamed_records": 139925,
+ "named_records": 602934,
+ "unnamed_records": 139923,
  "unnamed_by_type": {
   "float": 39261,
-  "bool": 22237,
+  "bool": 22235,
   "int": 20391,
   "id": 18558,
   "string": 17351,
@@ -40,20 +40,20 @@
   "t18": 2458,
   "t17": 12
  },
- "tables": 2090,
+ "tables": 2066,
  "table_instances": 11220,
  "rows": 60796,
- "named_tables": 991,
- "schema_keys": 17440,
+ "named_tables": 1029,
+ "schema_keys": 17270,
  "schema_keys_exe_path": 1888,
- "schema_keys_exe_leaf": 13570,
+ "schema_keys_exe_leaf": 13424,
  "exe_names": 8286,
  "exe_names_in_db": 4447,
  "exe_names_not_in_db": 3839,
  "exe_key_immediates": 1098,
  "exe_key_immediates_named": 123,
  "scopes": {
-  "other": 1992,
+  "other": 1968,
   "track": 34,
   "team": 28,
   "driver": 23,
@@ -61,12 +61,12 @@
   "vehicle": 3
  },
  "table_evidence": {
-  "inferred": 1525,
+  "inferred": 1501,
   "unknown": 516,
   "proven": 49
  },
  "key_evidence": {
-  "inferred": 13272,
-  "proven": 4168
+  "inferred": 13150,
+  "proven": 4120
  }
 }
