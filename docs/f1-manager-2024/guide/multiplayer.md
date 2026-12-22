@@ -62,6 +62,8 @@ The game waits for a quiet moment before it loads, so this can take a few minute
 
 The host's game runs every session. When the weekend is live, the guests see the host's session in their own game and give orders to their own cars. Weekends can be live on Steam 1.11.0 and Epic Games 1.11.0, and only when every player's game supports it.
 
+Live race weekends are new. If something looks wrong, [send your logs](#if-something-goes-wrong).
+
 ### The host
 
 1. Choose **Manage session**. If you simulate a session, it is skipped for everyone.
