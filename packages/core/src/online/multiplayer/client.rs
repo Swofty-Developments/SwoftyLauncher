@@ -184,7 +184,9 @@ pub fn load(data: &Path, token: Option<&str>) -> Result<(), Unavailable> {
 /// Opens the module; with it its version and, when it is the cached copy, why the server's could not be had.
 fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<String>), Unavailable> {
     let api = Api::new(token.unwrap_or_default());
-    let module = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|_| {})?;
+    let module = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|line| {
+        eprintln!("{line}");
+    })?;
     let config = json!({
         "data": data,
         "server": api.server(),
