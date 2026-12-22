@@ -515,9 +515,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
         else if (std.screen.view === "TeamManagement") {
             wrap(CELLS + "DSCollectionTableCellTeam", "DSCollectionTableCellTeam", {
-                when: function (props) { return !!owners[props.value] && isF1Standings(props.context); },
+                when: function (props) { return isF1Standings(props.context); },
                 render: function (vnode, at) {
-                    return Native.append(vnode, name(at.props.value, / focused /.test(" " + (at.props.modifiers || "") + " ")));
+                    // The team it drew: a driver with two contracts is shown at another team than the table's value.
+                    var drawn = withProp(vnode, "teamID");
+                    var team = drawn && drawn.attributes.teamID;
+                    return owners[team] ? Native.append(vnode, name(team, / focused /.test(" " + (at.props.modifiers || "") + " "))) : vnode;
                 }
             });
             wrap(CELLS + "DSCollectionTableCellDriverLink", "DSCollectionTableCellDriverName", {
@@ -580,17 +583,17 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }));
     }
 
-    function Versus(props) {
+    function Duel(props) {
         var h = Kit.h;
         var a = props.pair[0];
         var b = props.pair[1];
-        return h("div", { className: "mp-season-versus" },
+        return h("div", { className: "mp-season-duel" },
             h("div", { className: "mp-season-heads" },
                 h("div", { className: "mp-season-left", style: { color: Kit.teamColour(a.team).text } }, a.name),
                 h("div", { className: "mp-season-figure" }),
                 h("div", { className: "mp-season-right", style: { color: Kit.teamColour(b.team).text } }, b.name)),
             compare(a, b).map(function (f) {
-                return h("div", { key: f.label, className: "mp-season-versus-row" },
+                return h("div", { key: f.label, className: "mp-season-duel-row" },
                     h("div", { className: Kit.cls("mp-season-left", f.better === "b" && "mp-season-less") }, f.a),
                     h("div", { className: "mp-season-figure" }, f.label),
                     h("div", { className: Kit.cls("mp-season-right", f.better === "a" && "mp-season-less") }, f.b));
@@ -658,7 +661,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     s.players.length ? order(s, two && s.players.length > 2 ? two[1].team : null, s.players.length > 2 ? this.choose : null)
                         : h(Kit.Text, { dim: true }, "No player has a team yet."),
                     s.finished && s.players.length ? h(Chart, { season: s, pair: s.players.length > 2 ? two : null, width: props.width || CHART_W, height: CHART_H }) : null,
-                    s.finished && two ? h("div", { ref: this.keepCompare }, h(Versus, { pair: two })) : null,
+                    s.finished && two ? h("div", { ref: this.keepCompare }, h(Duel, { pair: two })) : null,
                     s.over && s.players.length ? h("div", { className: "mp-season-again" }, h(Kit.Button, { kind: "quiet", label: "See the final result", onSelect: function () { finale.show(s); } })) : null);
             }
         };

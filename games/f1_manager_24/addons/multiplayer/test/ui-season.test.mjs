@@ -376,11 +376,15 @@ test("the game's standings get the players' names, and only there", () => {
     const s = stage(career(RACES, { total: 4 }), PAIR);
     const cell = s.native.wraps.DSCollectionTableCellTeam;
     const at = ["SeasonStandings", "2024", "1", "Teams", "2"];
+    class TeamLabel extends Component { render(p) { return h("div", {}, "Team " + p.teamID); } }
+    const drew = (team, value = team) => draw(cell.render(h("div", {}, h(TeamLabel, { teamID: team })), { props: { value } }));
     assert.equal(cell.when({ value: 2, context: at }), true);
-    assert.equal(cell.when({ value: 3, context: at }), false, "a team no player runs");
     assert.equal(cell.when({ value: 2, context: ["Staff", "2"] }), false, "a table that is no standings");
-    assert.deepEqual(draw(cell.render(h("div", {}, "McLaren"), { props: { value: 2 } })), ["McLaren", "Ash"]);
-    assert.deepEqual(draw(cell.render(h("div", {}, "Ferrari"), { props: { value: 1 } })), ["Ferrari", "You"]);
+    assert.equal(cell.when({ value: 1, context: ["SeasonStandings", "2024", "1", "Drivers", "11"] }), true, "the drivers' table has the same team cell");
+    assert.deepEqual(drew(2), ["Team 2", "Ash"]);
+    assert.deepEqual(drew(1), ["Team 1", "You"]);
+    assert.deepEqual(drew(3), ["Team 3"], "a team no player runs");
+    assert.deepEqual(drew(2, 3), ["Team 2", "Ash"], "a driver with two contracts is named by the team the game shows");
 
     class StandingsRow extends Component { }
     class StandingsContent extends Component { }
@@ -393,7 +397,7 @@ test("the game's standings get the players' names, and only there", () => {
 
     s.store.set(roomOf([member("a", "Robin", 1), member("b", "Ash", 3)]));
     assert.ok(s.native.redraws > 0);
-    assert.equal(cell.when({ value: 3, context: at }), true, "a player who changes team");
+    assert.deepEqual(drew(3), ["Team 3", "Ash"], "a player who changes team");
     s.off();
 
     const race = stage(career(RACES, { total: 4 }), PAIR, { view: "RaceWeekend" });

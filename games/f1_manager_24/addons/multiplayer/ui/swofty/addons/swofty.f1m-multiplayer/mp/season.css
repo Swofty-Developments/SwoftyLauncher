@@ -18,10 +18,10 @@
 .mp-season-name { position: absolute; max-width: 18vh; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: F1Font; font-size: var(--mp-text-s); line-height: 2.4vh; }
 .mp-season-name-me { font-family: DisplayFont; }
 
-.mp-season-versus { display: flex; flex-direction: column; width: 100%; max-width: 84vh; }
-.mp-season-heads, .mp-season-versus-row { display: flex; flex-direction: row; align-items: center; min-height: 4.4vh; }
+.mp-season-duel { display: flex; flex-direction: column; width: 100%; max-width: 84vh; }
+.mp-season-heads, .mp-season-duel-row { display: flex; flex-direction: row; align-items: center; min-height: 4.4vh; }
 .mp-season-heads { font-family: DisplayFont; font-size: var(--mp-size-s); border-bottom: 0.2vh solid var(--whiteColor); }
-.mp-season-versus-row { font-family: DisplayFont; font-size: var(--mp-size-m); border-bottom: 0.1vh solid var(--mp-line); }
+.mp-season-duel-row { font-family: DisplayFont; font-size: var(--mp-size-m); border-bottom: 0.1vh solid var(--mp-line); }
 .mp-season-left, .mp-season-right { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mp-season-right { text-align: right; }
 .mp-season-less { opacity: 0.45; }
