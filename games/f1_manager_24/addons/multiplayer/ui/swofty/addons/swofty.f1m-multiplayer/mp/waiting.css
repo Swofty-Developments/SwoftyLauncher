@@ -12,18 +12,22 @@
 .f1m-wait-slim .f1m-wait-say { flex-direction: row; align-items: center; }
 .f1m-wait-slim .f1m-wait-lines { margin-top: 0; margin-left: 4vh; flex: 1 1 0; min-width: 0; }
 
-.f1m-lights { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: rgba(var(--background-triplet), 0.82); pointer-events: none; }
-.f1m-lights-row { display: flex; flex-direction: row; width: 100%; height: 22vh; justify-content: center; }
-.f1m-lights-one { width: 14vh; height: 22vh; margin: 0 0.4vh; background-color: var(--f1Red); opacity: 0; animation-duration: 1.5s; animation-fill-mode: both; animation-timing-function: linear; }
-.f1m-lights-words { margin-top: 4vh; }
+.f1m-wait-name { display: flex; flex-direction: row; align-items: center; min-width: 0; }
+.f1m-wait-tail { flex-shrink: 0; margin-left: 1vh; font-family: ParagraphFont; font-size: 1.8vh; color: var(--lightGrayColor); }
+
+.f1m-lights { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; background-color: rgba(var(--background-triplet), 0.88); pointer-events: none; }
+.f1m-lights-row { display: flex; flex-direction: row; justify-content: center; align-items: center; width: 100%; height: 24vh; background-color: rgba(0, 0, 0, 0.75); }
+.f1m-lights-one { position: relative; width: 15vh; height: 15vh; margin: 0 1.6vh; border-radius: 50%; background-color: #2a0b0c; }
+.f1m-lights-lit { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background-color: #ff1801; opacity: 0; animation-duration: 1.5s; animation-fill-mode: both; animation-timing-function: linear; }
+.f1m-lights-words { margin-top: 5vh; }
 .f1m-lights-1 { animation-name: f1m-light-1; }
 .f1m-lights-2 { animation-name: f1m-light-2; }
 .f1m-lights-3 { animation-name: f1m-light-3; }
 .f1m-lights-4 { animation-name: f1m-light-4; }
 .f1m-lights-5 { animation-name: f1m-light-5; }
-.f1m-lights-still .f1m-lights-one { animation-name: none; opacity: 0.25; }
-@keyframes f1m-light-1 { 0% { opacity: 0; } 5% { opacity: 1; } 78% { opacity: 1; } 80% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes f1m-light-2 { 0% { opacity: 0; } 14% { opacity: 0; } 17% { opacity: 1; } 78% { opacity: 1; } 80% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes f1m-light-3 { 0% { opacity: 0; } 26% { opacity: 0; } 29% { opacity: 1; } 78% { opacity: 1; } 80% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes f1m-light-4 { 0% { opacity: 0; } 38% { opacity: 0; } 41% { opacity: 1; } 78% { opacity: 1; } 80% { opacity: 0; } 100% { opacity: 0; } }
-@keyframes f1m-light-5 { 0% { opacity: 0; } 50% { opacity: 0; } 53% { opacity: 1; } 78% { opacity: 1; } 80% { opacity: 0; } 100% { opacity: 0; } }
+.f1m-lights-still .f1m-lights-lit { animation-name: none; opacity: 1; }
+@keyframes f1m-light-1 { 0% { opacity: 0; } 6.7% { opacity: 0; } 8.2% { opacity: 1; } 80% { opacity: 1; } 81% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes f1m-light-2 { 0% { opacity: 0; } 20.0% { opacity: 0; } 21.5% { opacity: 1; } 80% { opacity: 1; } 81% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes f1m-light-3 { 0% { opacity: 0; } 33.3% { opacity: 0; } 34.8% { opacity: 1; } 80% { opacity: 1; } 81% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes f1m-light-4 { 0% { opacity: 0; } 46.7% { opacity: 0; } 48.2% { opacity: 1; } 80% { opacity: 1; } 81% { opacity: 0; } 100% { opacity: 0; } }
+@keyframes f1m-light-5 { 0% { opacity: 0; } 60.0% { opacity: 0; } 61.5% { opacity: 1; } 80% { opacity: 1; } 81% { opacity: 0; } 100% { opacity: 0; } }
