@@ -37,6 +37,9 @@ define(["./kit", "./race"], function (Kit, Race) {
         var why = gate ? "start" : live.paused ? "paused" : "day";
         var ids = gate ? list(gate.can_start_without) : live.paused ? [live.paused.member]
             : day && day.can_advance_without && !day.advancing ? list(day.waiting_for) : [];
+        // A paused player isn't in the room's list for the start, but the start waits for them too: one answer covers both.
+        if (gate && ids.length && live.paused && ids.indexOf(live.paused.member) < 0)
+            ids = ids.concat([live.paused.member]);
         ids = ids.filter(function (id) { var m = byId(id); return id && id !== live.me && !(m && m.spectator); });
         if (!ids.length)
             return null;

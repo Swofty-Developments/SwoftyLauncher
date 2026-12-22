@@ -21,6 +21,7 @@ define([], function () {
         { id: "race", on: false },
         { id: "season", on: false },
         { id: "orders", on: false },
+        { id: "tell", css: false },
         { id: "keepteam", css: false },
         { id: "here", css: false },
     ];
@@ -506,6 +507,9 @@ define([], function () {
             var waiting = part("waiting");
             if (link && link.hear)
                 link.hear((waiting && waiting.band) || null);
+            var tell = part("tell");
+            if (waiting && waiting.tellWith)
+                waiting.tellWith((tell && tell.say) || null);
             joins.forEach(function (j) {
                 var from = part(j.from);
                 var to = part(j.to);

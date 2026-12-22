@@ -420,6 +420,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
     };
 
+    // The room's own queue of toasts, while mp/tell.js is in: say(args, still) is false when it can't take one.
+    var sayFirst = null;
+
+    function tellWith(say) {
+        sayFirst = say || null;
+    }
+
     function explains(on) {
         if (bandFlag.up === on)
             return;
@@ -638,9 +645,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (!says)
                 return;
             dropToast();
-            toast = { wanted: true, description: { description: says.text } };
+            var mine = toast = { wanted: true, description: { description: says.text } };
+            var args = [says.title, 0, "img/icons/timer.svg", undefined, mine.description, { duration: TOAST_MS }];
             try {
-                toasts.show(says.title, 0, "img/icons/timer.svg", undefined, toast.description, { duration: TOAST_MS });
+                if (!sayFirst || !sayFirst(args, function () { return mine.wanted; }))
+                    toasts.show.apply(toasts, args);
             }
             catch (e) {
                 toast = null;
@@ -811,7 +820,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             addTo("setup", SETUP_VIEW, "PreSessionView", true, "PreSessionView_infoPanel");
             addTo("overview", OVERVIEW_VIEW, "SessionOverviewContent", false, "SessionOverviewContent_right");
         }
-        if (weekend && !std.inside && std.game && std.game.require) {
+        if (weekend && std.game && std.game.require) {
             native.wrap(TOAST_BOX, "NotificationContainer", {
                 when: function (props, self) {
                     toastBox = self;
@@ -879,6 +888,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor
         },
         band: bandFlag,
+        tellWith: tellWith,
         mount: mount
     };
 });

@@ -1303,36 +1303,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return out;
     }
 
-    function tagLayer() {
-        var el = document.getElementById("f1m-mp-tags");
-        if (!el) {
-            el = document.createElement("div");
-            el.id = "f1m-mp-tags";
-            el.className = "f1m-mp-tags";
-            document.body.appendChild(el);
-        }
-        return el;
-    }
-
     function racesAsGuest(live, me) {
         return !!(live && live.race && me && !me.host);
-    }
-
-    var NO_AUTO_STOP = "Your cars don't make their planned stops by themselves. Order each stop.";
-
-    // Above the first car's strategy, on every screen that shows one. The game's own race screens have no way to hand a
-    // car to its driver, so this holds for every guest.
-    function paintStopLine(live, me) {
-        var at = racesAsGuest(live, me) ? document.querySelector(".StrategyDriverContent_root") : null;
-        var box = at && at.getBoundingClientRect ? at.getBoundingClientRect() : null;
-        if (!box || !box.height)
-            return;
-        var line = document.createElement("div");
-        line.className = "f1m-mp-stopline";
-        line.textContent = NO_AUTO_STOP;
-        line.style.left = Math.round(box.left) + "px";
-        line.style.top = Math.round(box.top) + "px";
-        tagLayer().appendChild(line);
     }
 
     Client.prototype.tick = function () {
@@ -1349,11 +1321,6 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             this.recap = { session: this.sessionOn, rows: this.snap, at: Date.now(), dismissed: false };
             this.sessionOn = null;
             this.snap = null;
-        }
-        if (document.body) {
-            tagLayer().textContent = "";
-            if (!covered("stopline"))
-                paintStopLine(live, this.me());
         }
     };
 
@@ -1459,7 +1426,6 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         createLaunch: createLaunch,
         createToasts: createToasts,
         racesAsGuest: racesAsGuest,
-        paintStopLine: paintStopLine,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
         dayLabel: dayLabel,
         playerState: playerState,

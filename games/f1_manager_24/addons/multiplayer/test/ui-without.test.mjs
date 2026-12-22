@@ -144,7 +144,7 @@ test("who the host can go on without", async () => {
     assert.equal(who(day({ advancing: true })), null);
     assert.deepEqual(who(Object.assign(day(), { paused: { member: "c" } })), ["paused", "c"], "a pause comes before the day");
     assert.equal(who({ paused: { member: "h" } }), null, "not without the host's own game");
-    assert.deepEqual(who({ paused: { member: "c" }, race: { gate: { can_start_without: ["b"] } } }), ["start", "b"]);
+    assert.deepEqual(who({ paused: { member: "c" }, race: { gate: { can_start_without: ["b"] } } }), ["start", "b,c"], "one answer for the start and the pause");
     assert.equal(who({ paused: { member: "c" }, race: { gate: { can_start_without: [] } } }), null);
     assert.equal(who(Object.assign(day(), { me: "b" })), null, "guests can't");
     assert.equal(who(Object.assign(day(), { host_left: true })), null);
