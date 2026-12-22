@@ -38,18 +38,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return Array.isArray(v) ? v : [];
     }
 
-    function sentence(text) {
-        var s = String(text || "").trim();
-        return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
-    }
-
     function names(people) {
         var all = people.map(function (p) { return p.name || "a player"; });
         if (all.length < 2)
             return all[0] || "";
-        if (all.length === 2)
-            return all[0] + " and " + all[1];
-        return all[0] + " and " + (all.length - 1) + " others";
+        if (all.length > 3)
+            all = all.slice(0, 2).concat([all.length - 2 + " more"]);
+        return all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
     }
 
     function silent(state) {
@@ -94,12 +89,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return view.members.filter(function (m) { return m.id !== view.me && !m.spectator && ids.indexOf(m.id) >= 0; });
     }
 
-    function doing(m, paused) {
+    function doing(m) {
         if (!m.connected)
-            return "is away";
-        if (m.blocked || (paused && paused.member === m.id))
-            return "can't play right now";
-        return "is still working";
+            return "Away";
+        return m.blocked ? "Can't play" : "Working";
     }
 
     function autoLeft(view, now) {
@@ -112,14 +105,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function without(view) {
         var me = person(view, view.me);
-        if (!me || !me.host || !view.day || view.day.advancing)
+        if (!me || !me.host || !view.day || view.day.advancing || !view.day.canGoOn)
             return [];
-        if (view.day.canGoOn)
-            return missing(view).map(function (m) { return m.id; });
-        return view.paused && view.paused.member && view.paused.member !== me.id ? [view.paused.member] : [];
+        return missing(view).map(function (m) { return m.id; });
     }
 
+    // The connection line at the top of the screen explains a pause and a host who left; nothing here says it again.
     function lineOf(view, now) {
+        if (view.paused || view.hostLeft || view.notLive)
+            return null;
         var people = missing(view);
         var left = autoLeft(view, now);
         var go = without(view);
@@ -128,10 +122,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (going.length)
             tail = "Going on without " + names(going) + " in " + left + " s";
         else if (people.length === 1)
-            tail = doing(people[0], view.paused);
+            tail = doing(people[0]);
         else if (people.length)
-            tail = "are still working";
-        if (!people.length && !go.length && !tail)
+            tail = "Working";
+        if (!people.length && !tail)
             return null;
         return {
             people: people.slice(0, SHOWN),
@@ -139,7 +133,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             tail: tail,
             left: left,
             go: go,
-            goText: go.length ? "Go on without " + (people.length ? "them" : names([person(view, go[0]) || { name: (view.paused || {}).name }])) : null
+            goText: go.length ? "Go on without them" : null
         };
     }
 
@@ -158,12 +152,12 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (v.silent || v.link === "closed") {
             if (!plain)
                 return null;
-            return hold("Continue", v.link === "closed" ? "The room is gone. Join it again in the launcher" : "The launcher isn't answering. Keep it open", "game");
+            return hold("Continue", v.link === "closed" ? "The room is closed" : "Not connected", "game");
         }
         if (!me)
             return null;
         if (me.spectator)
-            return { mode: "watch", label: "Spectating", sub: "The days run when the players are ready", press: "none", line: v.day && !v.day.advancing ? lineOf(v, i.now) : null };
+            return { mode: "watch", label: "Watching", sub: "The days run when the players are ready", press: "none", line: v.day && !v.day.advancing ? lineOf(v, i.now) : null };
         if (v.day && v.day.advancing)
             return { mode: "run", label: "Days are running", sub: "For everyone in the room", press: "none" };
         if (i.running)
@@ -178,11 +172,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var host = hostOf(v);
         var hostName = (host && host.name) || "the host";
         if (v.hostLeft)
-            return hold("Waiting for " + hostName, "The host left. Days go on when they're back");
+            return hold("Waiting for " + hostName, "");
         if (v.blocked)
-            return hold("Your game can't go on", sentence(v.blocked));
+            return hold("Can't play", "");
         if (v.notLive)
-            return hold("Waiting for the room", me.host ? "Close the game and press Play on the room page" : sentence(v.notLive));
+            return hold("Waiting for the room", "");
         if (!v.day)
             return v.racing ? hold("Race weekend", "The days go on after it") : null;
         if (!v.day.date)
@@ -194,16 +188,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var out = ready
             ? { mode: "ready", label: "Ready", sub: "Press again if you're not done", press: "unready", line: line }
             : { mode: "turn", label: "I'm ready", sub: null, press: "ready", line: line };
-        if (ready && !line)
+        if (ready && !line && !v.paused)
             out.sub = "Everyone is ready";
         if (!ready && !v.members.some(function (m) { return m.id !== me.id && !m.spectator; }))
             out.label = null;
-        else if (!ready && !line && v.day.waiting.indexOf(me.id) >= 0)
+        else if (!ready && !line && !v.paused && v.day.waiting.indexOf(me.id) >= 0)
             out.sub = "Everyone else is ready";
-        if (v.paused)
-            out.sub = v.paused.member === me.id ? "The room waits for your game" : "The room waits for " + (v.paused.name || "a player") + "'s game";
         if (v.link === "down")
-            out.sub = "Reconnecting to the room";
+            out.sub = "Reconnecting";
         if (i.said)
             out.sub = i.said;
         return out;
@@ -444,7 +436,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 var stock = a.onSelect;
                 if (d.label)
                     a.label = d.label;
-                if (d.sub)
+                if (d.sub !== null)
                     a.subLabel = d.sub;
                 a.onSelect = press(d.press, stock, self);
                 if (d.mode === "ready") {
