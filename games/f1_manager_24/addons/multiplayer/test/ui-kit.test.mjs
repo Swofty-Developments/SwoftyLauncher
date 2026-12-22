@@ -11,6 +11,11 @@ const source = fs.readFileSync(path.join(dir, "kit.js"), "utf8");
 const css = fs.readFileSync(path.join(dir, "kit.css"), "utf8");
 
 function h(type, attributes, ...children) {
+    if (attributes && attributes.children !== undefined) {
+        if (!children.length)
+            children = [attributes.children];
+        delete attributes.children;
+    }
     const flat = children.flat(Infinity).filter((c) => typeof c !== "boolean" && c !== null && c !== undefined);
     if (typeof type === "function")
         return type.stock ? { type: type.stock, props: attributes, children: flat } : type(Object.assign({ children: flat }, attributes));
@@ -143,8 +148,8 @@ test("a row shows the player, the state in words and only reacts when it can be 
     Kit.use(std);
     let picked = null;
     const name = Kit.h(Kit.PlayerName, { name: "Alex", me: true, host: true });
-    const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Working", userData: 7, onSelect: (d) => { picked = d; } });
-    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you, host Working");
+    const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Not ready", userData: 7, onSelect: (d) => { picked = d; } });
+    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex (you) \u00b7 Host Not ready");
     assert.ok(find(row, has("mp-tone-waiting")));
     row.props.onClick();
     assert.equal(picked, 7);
@@ -169,6 +174,119 @@ test("a row that can be picked is the game's own pressable, focusable only when 
     assert.equal(Kit.h(Kit.Row, { title: "Alex" }).type, "div");
 });
 
+test("a title wraps by word, with the last name or the count kept with its and", () => {
+    const { Kit, std } = kit();
+    Kit.use(std);
+    const drawn = (t) => find(Kit.h(Kit.Title, {}, t), has("mp-title-text")).children.map(words);
+    assert.deepEqual(drawn("Waiting for you, Quinn and Sky"), ["Waiting", "for", "you,", "Quinn", "and Sky"]);
+    assert.deepEqual(drawn("Waiting for Alex, Sam and 4 more"), ["Waiting", "for", "Alex,", "Sam", "and 4 more"]);
+    assert.deepEqual(drawn("Waiting for Alex"), ["Waiting for Alex"]);
+    assert.deepEqual(drawn("You and Sam, wait"), ["You and Sam, wait"]);
+    assert.match(css, /\.mp-title-part \{ max-width: 100%;[^}]*overflow-wrap: break-word; \}/, "a very long name can still break");
+});
+
+test("a title with a width takes the largest size that needs at most two lines", () => {
+    const { Kit, std } = kit();
+    Kit.use(std);
+    const fit = Kit.model.fitTitle;
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l", 29), "l");
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "hero", 29), "l");
+    assert.equal(fit("Waiting for Alexandria Featherstonehaugh and WWWWWWWWWWWWWWWWWWWWWWWW", "l", 29), "s");
+    assert.equal(fit("Race day", "hero", 118), "hero");
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l"), "l", "no width, no change");
+    const title = Kit.h(Kit.Title, { size: "hero", width: 29 }, "Waiting for Ash, Quinn and Sky");
+    assert.ok(has("mp-title-l")(title));
+});
+
+const PARTS = {
+    "common/util/CSSUtil": { loadCSS() { } },
+    "project/components/PanelWithFocusableChildren": { PanelWithFocusAppearance: stock("Panel"), PanelWithFocusableChildren: stock("FocusPanel") },
+    "project/components/dataTable/DSCollectionFocusableRow": { DSCollectionRowBase: stock("RowBase") },
+    "common/components/Tab": { Tab: stock("Tab") },
+    "project/components/TabBarWithInputIcons": { TabBarWithInputIcons: stock("TabBar") },
+    "project/components/ButtonTile": { ButtonTile: stock("ButtonTile") },
+    "project/components/IconButton": { IconButton: stock("IconButton") },
+    "project/components/IconLabel": { IconLabel: stock("IconLabel") },
+    "project/components/InfoPanel": { InfoPanel: stock("InfoPanel") },
+    "project/modules/DialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: stock("Dialog") },
+};
+const is = (type) => (n) => n.type === type;
+
+test("a panel is the game's, with its heading, second line and buttons, and takes the focus only when asked", async () => {
+    const { Kit, std } = kit({ modules: { ...GAME, ...PARTS } });
+    Kit.use(std);
+    await Kit.ready();
+    let closed = 0;
+    const panel = Kit.h(Kit.Panel, { title: "Room", sub: "3 players", width: "38rem", onClose: () => { closed += 1; } }, "body");
+    assert.equal(panel.props.style.width, "38rem");
+    assert.match(words(find(panel, is("Panel"))).replace(/\s+/g, " "), /Room 3 players .*body/);
+    assert.match(words(Kit.h(Kit.Panel, { title: "Room" }, "one", "two")), /Room.*one.*two/, "the game's h takes the children out of the object it gets");
+    find(panel, is("IconButton")).props.onSelect();
+    assert.equal(closed, 1);
+    assert.ok(find(Kit.h(Kit.Panel, { focus: true }, "x"), is("FocusPanel")));
+});
+
+test("a table draws its columns, the own row and the selected row, and picks by id", async () => {
+    const { Kit, std } = kit({ modules: { ...GAME, ...PARTS } });
+    Kit.use(std);
+    await Kit.ready();
+    const table = (extra) => Kit.h(Kit.Table, Object.assign({
+        columns: [{ id: "n", label: "Player" }, { id: "s", label: "Status", width: "width2" }],
+        rows: [{ id: "a", mine: true, cells: { n: "Alex", s: "Ready" }, tones: { s: "ready" } }, { id: "b", selected: true, cells: { n: "Sam" } }],
+    }, extra));
+    const still = table();
+    assert.equal(words(find(still, has("DSCollectionTable_header"))), "Player Status");
+    const own = find(still, is("RowBase"));
+    assert.equal(own.props.modifiers, "highlightedRow");
+    assert.ok(find(own, has("positiveValue")));
+    assert.match(words(still), /Sam -/, "an empty cell shows the game's dash");
+    let picked = null;
+    const row = find(table({ onSelect: (id) => { picked = id; } }), is("PickRow"));
+    row.props.onSelect();
+    assert.equal(picked, "a");
+    assert.equal(row.props.focusable, false);
+    assert.ok(row.props.paint(true).filter(Boolean).some(has("DSCollectionTable_focusStripes")));
+});
+
+test("tabs, tiles, icon buttons and values pass on what is selected, disabled and counted", async () => {
+    const { Kit, std } = kit({ modules: { ...GAME, ...PARTS } });
+    Kit.use(std);
+    await Kit.ready();
+    let tab = null;
+    const bar = find(Kit.h(Kit.Tabs, { tabs: [{ id: "a", label: "A" }, { id: "b", label: "B" }], selected: "b", onChange: (id) => { tab = id; } }), is("TabBar"));
+    assert.equal(bar.props.toggledIndex, 1);
+    bar.props.onChange("b");
+    assert.equal(tab, null);
+    bar.props.onChange("a");
+    assert.equal(tab, "a");
+    const tile = Kit.h(Kit.Tile, { label: "Warning", team: 3, selected: true, disabled: true, onSelect() { } });
+    assert.equal(find(tile, is("ButtonTile")).props.toggled, true);
+    assert.equal(find(tile, is("ButtonTile")).props.onSelect, undefined);
+    assert.match(words(tile), /Warning/);
+    assert.match(words(Kit.h(Kit.IconButton, { icon: "chat", count: 4 })), /4/);
+    assert.equal(find(Kit.h(Kit.IconButton, { icon: "chat", count: 0 }), has("NavTab_notification")), null);
+    assert.equal(Kit.h(Kit.Value, { label: "Ann", value: "Ready", tone: "ready" }).props.valueModifiers, "positiveValue");
+    const box = Kit.h(Kit.MessageBox, { title: "Leave?", buttons: [{ label: "Leave", onSelect() { } }] });
+    assert.ok(has("mp-box")(box), "one element that stays, so taking the mount down takes the box along");
+    assert.equal(find(box, is("Dialog")).props.defaultButtons[0].label, "[STRING_LITERAL:Value=|Leave|]");
+});
+
+test("a part the game no longer has draws nothing", async () => {
+    const { Kit, std } = kit({ modules: GAME });
+    Kit.use(std);
+    await Kit.ready();
+    assert.equal(Kit.h(Kit.Value, { label: "a" }), null);
+    assert.equal(Kit.h(Kit.Table, { columns: [{ id: "a" }], rows: [] }), null);
+    assert.equal(Kit.h(Kit.Banner, { title: "a" }), null);
+    assert.equal(Kit.h(Kit.Panel, { title: "a" }, "x").children.length, 0);
+    assert.equal(Kit.toast("a"), false);
+});
+
+test("the words after a name are the same everywhere", () => {
+    const { Kit } = kit();
+    assert.deepEqual([{ me: true, host: true }, { me: true }, { host: true }, {}, null].map(Kit.nameTail), ["(you) \u00b7 Host", "(you)", "\u00b7 Host", "", ""]);
+});
+
 test("names read as a sentence at every count", () => {
     const { Kit } = kit();
     const all = ["Alex", "Sam", "Kim", "Jo", "Pat"];
@@ -176,6 +294,33 @@ test("names read as a sentence at every count", () => {
         ["", "Alex", "Alex and Sam", "Alex, Sam and Kim", "Alex, Sam and 2 more", "Alex, Sam and 3 more"]);
     assert.equal(Kit.names(all, 1), "Alex and 4 more");
     assert.equal(Kit.names(all.slice(0, 3), 2), "Alex and 2 more");
+});
+
+test("Cyrillic and Japanese letters load the game's own files for them, once, and only then", () => {
+    const { Kit, std } = kit();
+    const made = [];
+    std.game.cssText = (t) => { const x = { t, gone: false, remove() { x.gone = true; } }; made.push(x); return x; };
+    const stop = Kit.use(std);
+    Kit.h("div", null, "Jos\u00e9 \u0160koda", ["Ready"], 3, null);
+    assert.equal(made.length, 0);
+    Kit.h("div", null, ["\u042e\u0440\u0438\u0439"]);
+    Kit.h(Kit.PlayerName, { name: "\u0410\u043d\u043d\u0430" });
+    assert.equal(made.length, 1);
+    assert.match(made[0].t, /MpF1Ru; src: url\("fonts\/RU\//);
+    Kit.h(Kit.Value, { label: "\u3055\u304f\u3089" });
+    assert.equal(made.length, 2);
+    assert.match(made[1].t, /MpDisplayJp; src: url\("fonts\/JP\/NotoSansJP-Black/);
+    assert.doesNotMatch(made.map((m) => m.t).join(), /font-family: (F1Font|DisplayFont|ParagraphFont)/, "the game's own fonts stay");
+    stop();
+    assert.ok(made.every((m) => m.gone));
+    for (const m of css.matchAll(/font-family: ([^;]*);/g))
+        assert.match(m[1], /^(F1Font, MpF1Ru, MpF1Jp|DisplayFont, MpDisplayRu, MpDisplayJp|ParagraphFont, MpParagraphRu, MpParagraphJp)$/);
+});
+
+test("a player's name never becomes markup or a key of the game", () => {
+    const { Kit } = kit();
+    assert.equal(Kit.model.richText("<img src=x> & \"A\""), "&lt;img src=x&gt; &amp; &quot;A&quot;");
+    assert.equal(Kit.model.richText("[QUIT]"), "&#91;QUIT]");
 });
 
 test("the rule's mark moves by whole steps and fills by share, inside its ends", () => {
