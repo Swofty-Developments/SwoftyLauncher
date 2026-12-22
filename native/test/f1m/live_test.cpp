@@ -38,6 +38,7 @@
 #include "ws.hpp"
 
 #include "check.hpp"
+#include "practice_second.hpp"
 
 using check::expect;
 using check::has;
@@ -1025,7 +1026,7 @@ static void race_fields()
     swofty::json::Error err;
     auto f = swofty::json::parse(json, &err);
     const auto &c1 = f["cars"][1];
-    expect(err.ok() && c1["position"].as_int() == 3 && c1["lap"].as_int() == 7 && c1["lap_progress"].as_double() == 0.5 &&
+    expect(err.ok() && c1["position"].as_int() == 4 && c1["lap"].as_int() == 7 && c1["lap_progress"].as_double() == 0.5 &&
                c1["complete"].as_int() == 1 && c1["pit_state"].as_int() == 4 && c1["tyre"]["compound"].as_int() == 2 &&
                c1["tyre"]["wear"].as_int() == 37 && c1["fuel"].as_double() == 55.5 && c1["gap_to_leader"].as_double() == 1.5 &&
                c1["wear"]["engine"].as_int() == 12 && c1["times"]["sectors"][1]["time"].as_double() == 31.25 &&
@@ -2930,6 +2931,8 @@ struct SimImage {
     // 100 on the main lap, then the pit lane.
     static constexpr int32_t SEGMENTS = 120, LAP_SEGMENTS = 100;
     unsigned cars;
+    // How hard it rains in the seconds commit() makes.
+    float rain = 0;
     std::vector<uint8_t> sim, session, task, poses, safety, track, segments;
     f1m::recording::Recorder recorder;
     std::vector<std::vector<uint8_t>> actors, records;
@@ -2958,6 +2961,8 @@ struct SimImage {
         put(SAFETY_POSES, address(safety));
         put(ROW_MAX, int32_t(7328));
         put(TIMELINE_MAX, int32_t(7328));
+        put(WEATHER_MAX, int32_t(7328));
+        put(WEATHER_NUM, int32_t(1));
         put(RECORD_ARRAYS, int32_t(SLOTS));
         put(TYRE_ROW_NUM, int32_t(n));
         put(ORDER_NUM, int32_t(n));
@@ -2975,7 +2980,7 @@ struct SimImage {
             put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_INDEX, uint8_t(i));
             put(ORDER + i, uint8_t(i));
             put(ORDER_CARS + i * 8, car_block(at(), i));
-            put(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE, int32_t(i + 1));
+            put(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE, static_cast<uint8_t>(i));
         }
         recorder.set_rate_at(p.layout.rate);
         // Where the other build has its rate this one has something else.
@@ -3021,7 +3026,7 @@ struct SimImage {
             float time = 81.5f;
             std::memcpy(r, &time, 4);
             r[RECORD_LAP] = 7;
-            r[RECORD_PLACE] = static_cast<uint8_t>(cars - i);
+            r[RECORD_PLACE] = static_cast<uint8_t>(cars - 1 - i);
             r[RECORD_COMPOUND] = 0xff;
             r[RECORD_TYRE_ROW] = static_cast<uint8_t>(i);
             r[0x30] = mark;
@@ -3056,6 +3061,12 @@ struct SimImage {
         sim[TIMELINE + n * TIMELINE_STRIDE] = mark;
         put(ROW_NUM, int32_t(n + 1));
         put(TIMELINE_NUM, int32_t(n + 1));
+        put(WEATHER + n * WEATHER_STRIDE, rain);
+        put(WEATHER + n * WEATHER_STRIDE + 0x10, 23.5f);
+        put(WEATHER + n * WEATHER_STRIDE + 0x18, float(n));
+        put(WEATHER + n * WEATHER_STRIDE + WEATHER_STATE, uint8_t(rain > 0 ? 0x10 : 1));
+        put(WEATHER + n * WEATHER_STRIDE + 0x24, rain * 2);
+        put(WEATHER_NUM, int32_t(n + 1));
         put(PUBLISHED, float(n));
         put(NEXT, float(n));
         put(CLOCK, float(n) - 1);
@@ -3068,6 +3079,7 @@ struct SimImage {
         using namespace f1m::recording;
         for (uintptr_t off : {PUBLISHED, NEXT, CLOCK, CLOCK_MAX, ROW_NUM, TIMELINE_NUM})
             put(off, int32_t(0));
+        put(WEATHER_NUM, int32_t(1));
         for (unsigned i = 0; i < cars; i++)
             put(RECORDS + i * 0x10 + 8, int32_t(0));
     }
@@ -3145,7 +3157,7 @@ static void recording_wire()
         Second off = *s;
         off.cars[1].row[ROW_SEGMENT] = uint8_t(SimImage::SEGMENTS - 1);
         expect(!misfit(off, *lane).empty(), "a segment whose next one is past the table does not fit");
-        refused("a place past the field is refused", [&](Second &b) { b.cars[0].records[0][RECORD_PLACE] = uint8_t(cars + 1); });
+        refused("a place past the field is refused", [&](Second &b) { b.cars[0].records[0][RECORD_PLACE] = uint8_t(cars); });
         refused("a record's tyre row past the table is refused",
                 [](Second &b) { b.cars[0].records[0][RECORD_TYRE_ROW] = MAX_TYRE_ROWS; });
         refused("a tyre row past the table is refused", [](Second &b) { b.tyre_rows[0].first = MAX_TYRE_ROWS; });
@@ -3855,6 +3867,20 @@ static void puppet_apply()
            "a frame of the same track laid out differently is refused");
     expect(has(swapped("\"build\":\"1.11.0\"", "\"build\":\"1.10.0\"").reason, "another version (1.10.0"),
            "a frame of another version of the game is refused, and says which");
+    auto weather_as = [&](const std::string &value) {
+        std::string f = frame;
+        size_t from = f.find("\"weather\":\"") + 11;
+        f.replace(from, f.find('"', from) - from, value);
+        return r.apply(f).code == Code::refused;
+    };
+    std::array<uint8_t, WEATHER_STRIDE> sky{};
+    sky[WEATHER_STATE] = 0x21;
+    expect(weather_as("AAAA") && weather_as(ws::base64(sky.data(), sky.size())),
+           "weather of another size, or in a state the game does not have, is refused");
+    sky[WEATHER_STATE] = 4;
+    sky[2] = 0x80;
+    sky[3] = 0x7f;
+    expect(weather_as(ws::base64(sky.data(), sky.size())), "and so is a temperature that is not finite");
     bad = frame;
     bad.replace(bad.find("\"data\":\"") + 8, 8, "AAAAAAAA");
     expect(r.apply(bad).code == Code::refused, "a frame with a bad second is refused");
@@ -3864,6 +3890,7 @@ static void puppet_apply()
     host.commit(41, 0, 0x41, 200);
     expect(r.apply(recorded_frame(host)).ok() && r.l.on_sim_step(guest.at()),
            "in a race the guest's own start runs until a host car is 300 m into a lap");
+    host.rain = 0.75f;
     host.commit(42, 0, 0x42);
     frame = recorded_frame(host);
     expect(r.apply(frame, &result).ok() && has(result, "\"seconds\":1") && has(result, "\"attached\":false"),
@@ -3899,7 +3926,15 @@ static void puppet_apply()
                !std::memcmp(&guest.sim[ROWS + 39 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
                guest.get<int32_t>(ROWS + 42 * ROW_SECOND + 0x528) == 22 && guest.sim[TIMELINE + 42 * TIMELINE_STRIDE] == 0x42,
            "the per-second rows are the host's, and the clock's own second has rows to read");
-    expect(guest.car<int32_t>(19, CAR_PLACE) == 1 && guest.car<int32_t>(0, CAR_PLACE) == 20 &&
+    auto same_weather = [&](unsigned n, unsigned of) {
+        return !std::memcmp(&guest.sim[WEATHER + n * WEATHER_STRIDE], &host.sim[WEATHER + of * WEATHER_STRIDE], WEATHER_STRIDE);
+    };
+    expect(guest.get<int32_t>(WEATHER_NUM) == 43 && same_weather(39, 40) && same_weather(40, 40) && same_weather(41, 41) &&
+               same_weather(42, 42),
+           "each second has the host's weather, the clock's own second that of the first shown");
+    expect(guest.get<float>(WEATHER + 41 * WEATHER_STRIDE) == 0 && guest.get<float>(WEATHER + 42 * WEATHER_STRIDE) == 0.75f,
+           "and when it starts to rain on the host, it does on a guest whose own session was dry");
+    expect(guest.car<uint8_t>(19, CAR_PLACE) == 0 && guest.car<uint8_t>(0, CAR_PLACE) == 19 &&
                guest.car<int32_t>(0, CAR_LAP) == 7 && guest.sim[ORDER] == 19 &&
                guest.get<uintptr_t>(ORDER_CARS) == car_block(guest.at(), 19) && guest.sim[TYRE_ROWS] == 0x42,
            "the standing, laps, race order and tyre rows are the host's");
@@ -4458,7 +4493,7 @@ static void puppet_finish()
                "with no second shown the result alone leaves the session over");
         bool order = true;
         for (unsigned i = 0; i < 20; i++)
-            order = order && r.guest.car<int32_t>(i, CAR_PLACE) == int32_t(20 - i) && r.guest.get<uint8_t>(ORDER + i) == 19 - i &&
+            order = order && r.guest.car<uint8_t>(i, CAR_PLACE) == 19 - i && r.guest.get<uint8_t>(ORDER + i) == 19 - i &&
                     r.guest.get<uintptr_t>(ORDER_CARS + i * 8) == car_block(r.guest.at(), 19 - i);
         expect(order && r.guest.get<int32_t>(CLASSIFIED_NUM) == 0, "in the host's order, which the game classifies anew");
         expect(r.guest.get<int32_t>(LAP_STORE + LAPS + 8) == 0, "a race's lap times are left alone");
@@ -4549,6 +4584,75 @@ static void puppet_finish()
                    r.guest.get<int32_t>(LAP_STORE + LAP_STORE_STRIDE + LAPS + 8) == 1,
                "and one without a time has none");
     }
+}
+
+// A second of a real session, from the host's core over what the room makes of its order to the guest's game.
+static void real_practice()
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    namespace real = practice_second;
+    Fake hp;
+    SimImage host(hp, 20);
+    host.commit(1, 0, 1);
+    for (unsigned i = 0; i < 20; i++) {
+        uint8_t *car = host.actors[i].data() + cardata::CAR_DATA;
+        std::memcpy(car + cardata::RACE_POS, &real::PLACES[i], 4);
+        std::memcpy(car + cardata::BEST_LAP, &real::BEST_LAPS[i], 4);
+    }
+    const std::string recording =
+        "{\"v\": 2, \"build\": \"1.11.0\", \"track\": " + std::to_string(real::TRACK) +
+        ", \"segments\": " + std::to_string(real::SEGMENTS) + ", \"stage\": 1, \"clock\": " + std::to_string(real::SECOND - 1) +
+        ", \"rate\": 1, \"seconds\": [{\"second\": " + std::to_string(real::SECOND) + ", \"data\": \"" + real::DATA + "\"}]}";
+    const std::string frame = frame_json(hp, host.at(), {}, {}, recording);
+    swofty::json::Error err;
+    const auto read = swofty::json::parse(frame, &err);
+    std::vector<Puppet::Result> result(20);
+    std::set<int64_t> places;
+    for (const auto &c : *read["cars"].if_array()) {
+        places.insert(c["position"].as_int());
+        result[static_cast<size_t>(c["index"].as_int())] = {static_cast<unsigned>(c["position"].as_int()),
+                                                            static_cast<float>(c["times"]["best_lap"].as_double())};
+    }
+    expect(err.ok() && places.size() == 20 && *places.begin() == 1 && *places.rbegin() == 20 && result[13].place == 1,
+           "a frame of a real practice has the places 1 to 20, each once, though one car alone has a time");
+
+    Fake p;
+    SimImage guest(p, 20, 400);
+    guest.commit(1, 0, 1);
+    guest.session[SESSION_TRACK_ID] = real::TRACK;
+    guest.segments.assign(size_t(real::SEGMENTS) * 0x98, 0);
+    p.allow(guest.segments.data(), guest.segments.size());
+    guest.put_track(TRACK_SEGMENTS, SimImage::address(guest.segments));
+    guest.put_track(TRACK_SEGMENT_COUNT, real::SEGMENTS);
+    guest.put(sim::SESSION_TYPE, uint8_t(1));
+    guest.put(CLASSIFIED_NUM, int32_t(20));
+    WeekendImage weekend{p, guest.at()};
+    Puppet puppet;
+    puppet.set_build("1.11.0");
+    puppet.set_rate_at(p.layout.rate);
+    puppet.ticked(p, guest.at());
+    puppet.set_on(true);
+    auto in_order = [&] {
+        bool same = true;
+        for (unsigned i = 0; i < 20; i++) {
+            const auto place = static_cast<uint8_t>(real::PLACES[i]);
+            same = same && guest.get<uint8_t>(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE) == place &&
+                   guest.sim[ORDER + place] == i && guest.get<uintptr_t>(ORDER_CARS + place * 8u) == car_block(guest.at(), i);
+        }
+        return same;
+    };
+    std::string why;
+    const int32_t weather = guest.get<int32_t>(WEATHER_NUM);
+    expect(puppet.take(p, guest.at(), frame, &why).has_value(), "the guest's game takes the real second");
+    expect(!puppet.step(p, guest.at(), 1) && guest.get<float>(PUBLISHED) == float(real::SECOND) && in_order(),
+           "and shows its cars in the host's order, the leader too");
+    expect(guest.get<int32_t>(WEATHER_NUM) == weather, "with the weather left alone, which an older core does not send");
+    for (unsigned i = 0; i < 20; i++)
+        guest.put(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE, uint8_t(0));
+    expect(puppet.finish(p, guest.at(), weekend.at(), 1, 1, result, 1000).ok() && in_order() &&
+               guest.get<uint8_t>(sim::SESSION_TYPE) == STATE_OVER,
+           "the order made from the host's frame ends the guest's practice, with the places the host's game has");
 }
 
 // A game of a room in the race of its weekend, with the hooks and the queue its core has there.
@@ -4660,7 +4764,7 @@ static void whole_session(const Layout &host_build, const Layout &guest_build)
     ok(guest.r.l.puppet_finish(result + "]}", a.done()).ok(), "the host's result is taken");
     guest.r.l.on_engine_tick();
     ok(a.called && a.status.ok() && guest.own.get<uint8_t>(sim::SESSION_TYPE) == STATE_OVER &&
-           guest.own.car<int32_t>(19, CAR_PLACE) == 1 && guest.own.car<int32_t>(0, CAR_PLACE) == 20,
+           guest.own.car<uint8_t>(19, CAR_PLACE) == 0 && guest.own.car<uint8_t>(0, CAR_PLACE) == 19,
        "it goes into the guest's session, which is over in the host's order");
     guest.r.world.put(guest.weekend + WEEKEND_END, uint8_t(2));
     guest.r.l.on_engine_tick();
@@ -5060,6 +5164,7 @@ int main()
         game = layout;
         std::printf("the live race on a sim laid out as %s has it\n", layout.build);
         puppet_apply();
+        real_practice();
         puppet_guards();
         puppet_finish();
         room_gone();

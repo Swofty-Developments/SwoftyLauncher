@@ -68,6 +68,8 @@ struct Reader {
 constexpr std::array<uintptr_t, 6> ROW_FLOATS = {0x1c, 0x20, 0x24, 0x2c, 0x30, 0x34};
 constexpr std::array<uintptr_t, 7> RECORD_FLOATS = {0x0, 0x4, 0x8, 0xc, 0x10, 0x14, 0x18};
 constexpr std::array<uintptr_t, 3> TIMELINE_FLOATS = {0x8, 0xc, 0x10};
+constexpr std::array<uintptr_t, 6> WEATHER_FLOATS = {0x0, 0x8, 0x10, 0x18, 0x20, 0x24};
+constexpr uint8_t MAX_WEATHER_STATE = 0x20;
 
 bool sane(float v) { return std::isfinite(v) && std::fabs(v) <= MAX_VALUE; }
 float tamed(float v) { return std::isfinite(v) ? std::clamp(v, -MAX_VALUE, MAX_VALUE) : 0; }
@@ -82,6 +84,7 @@ template <size_t N, size_t M> void tame(std::array<uint8_t, N> &data, const std:
         store(data.data() + o, tamed(load<float>(data.data() + o)));
 }
 
+// From 0, the leader's.
 unsigned place_of(const Car &c) { return c.records.back()[RECORD_PLACE] & 0x1f; }
 
 void put_pose(std::string &out, const Pose &q)
@@ -306,6 +309,14 @@ unsigned published(Platform &p, uintptr_t sim)
     return p.get(sim + PUBLISHED, &v) && in_session(v) ? static_cast<unsigned>(v) : 0;
 }
 
+// Whether the sim's weather is laid out as expected and has seconds up to `second`.
+static bool has_weather(Platform &p, uintptr_t sim, unsigned second)
+{
+    int32_t num = 0, max = 0;
+    return p.get(sim + WEATHER_NUM, &num) && p.get(sim + WEATHER_MAX, &max) && max == int32_t(MAX_SECOND + 1) &&
+           num > int32_t(second) && num <= max;
+}
+
 std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second)
 {
     unsigned cars = car_count(p, sim);
@@ -322,6 +333,12 @@ std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second)
     if (!p.get(sim + TIMELINE + second * TIMELINE_STRIDE, &s.timeline))
         return std::nullopt;
     tame(s.timeline, TIMELINE_FLOATS);
+    std::array<uint8_t, WEATHER_STRIDE> weather;
+    if (has_weather(p, sim, second) && p.get(sim + WEATHER + second * WEATHER_STRIDE, &weather) &&
+        weather[WEATHER_STATE] <= MAX_WEATHER_STATE) {
+        tame(weather, WEATHER_FLOATS);
+        s.weather = weather;
+    }
     for (unsigned f = 0; f < FPS; f += KEY_STEP)
         s.frames.push_back(static_cast<uint8_t>(f));
     if (s.frames.back() != FPS - 1)
@@ -469,7 +486,7 @@ std::optional<Second> decode(std::string_view bytes, unsigned cars, std::string 
             return bad("car " + std::to_string(i) + " is out of range");
         for (auto &record : c.records) {
             record = r.get<std::array<uint8_t, RECORD_SIZE>>();
-            if (!r.ok || !sane(record, RECORD_FLOATS) || (record[RECORD_PLACE] & 0x1fu) > cars ||
+            if (!r.ok || !sane(record, RECORD_FLOATS) || (record[RECORD_PLACE] & 0x1fu) >= cars ||
                 record[RECORD_PLACE] >> TYRE_TYPE_SHIFT >= TYRE_TYPES || record[RECORD_TYRE_ROW] >= MAX_TYRE_ROWS)
                 return bad("a record of car " + std::to_string(i) + " is out of range");
             // The pit crew indexes its wheel table by the compound of a tyre change, and ends the game on "none".
@@ -511,7 +528,8 @@ bool Recorder::see(Platform &p, uintptr_t sim)
         if (layout_problem(p, sim).empty())
             if (auto s = capture(p, sim, newest)) {
                 std::string data = encode(*s);
-                kept_.push_back({newest, ws::base64(reinterpret_cast<const uint8_t *>(data.data()), data.size())});
+                kept_.push_back({newest, ws::base64(reinterpret_cast<const uint8_t *>(data.data()), data.size()),
+                                 s->weather ? ws::base64(s->weather->data(), s->weather->size()) : ""});
                 while (kept_.size() > FRAME_SECONDS)
                     kept_.pop_front();
             }
@@ -531,6 +549,8 @@ std::string Recorder::frame(Platform &p, uintptr_t sim, std::optional<int64_t> s
         swofty::json::Object o;
         o["second"] = static_cast<int64_t>(first->number);
         o["data"] = first->data;
+        if (!first->weather.empty())
+            o["weather"] = first->weather;
         seconds.emplace_back(std::move(o));
     }
     sent_ = last();
@@ -648,6 +668,15 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
         auto s = decode(bytes, cars, why);
         if (!s)
             return std::nullopt;
+        if (const auto *w = e.find("weather")) {
+            std::array<uint8_t, WEATHER_STRIDE> weather;
+            if (!w->is_string() || !ws::unbase64(w->as_string(), &bytes) || bytes.size() != weather.size())
+                return refuse("the weather of a second of the host's recording is not laid out as expected");
+            std::copy(bytes.begin(), bytes.end(), weather.begin());
+            if (!sane(weather, WEATHER_FLOATS) || weather[WEATHER_STATE] > MAX_WEATHER_STATE)
+                return refuse("the weather of a second of the host's recording is out of range");
+            s->weather = weather;
+        }
         if (std::string off = misfit(*s, *track); !off.empty())
             return refuse(off);
         if (!seconds.empty() && s->number <= seconds.back().number)
@@ -954,6 +983,8 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
             return "a pose frame does not read";
     }
 
+    // The first second, which the session starts with, is there in any sim laid out as expected.
+    const bool weather = s.weather && has_weather(p, sim, 0);
     for (unsigned second = n - gap; second <= n; second++) {
         std::vector<uint8_t> row(ROW_SECOND);
         if (!p.read(sim + ROWS + second * ROW_SECOND, row.data(), row.size()))
@@ -964,6 +995,8 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
         store(row.data() + SLOTS * ROW_STRIDE + 4, int32_t(SLOTS));
         out.emplace_back(sim + ROWS + second * ROW_SECOND, std::move(row));
         out.emplace_back(sim + TIMELINE + second * TIMELINE_STRIDE, bytes_of(s.timeline));
+        if (weather)
+            out.emplace_back(sim + WEATHER + second * WEATHER_STRIDE, bytes_of(*s.weather));
     }
 
     int32_t tyre_rows = 0;
@@ -984,12 +1017,11 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
     bool whole = p.get(sim + ORDER_NUM, &ordered) && ordered == int32_t(cars);
     for (unsigned i = 0; i < cars; i++) {
         unsigned place = place_of(s.cars[i]);
-        whole = whole && place >= 1 && order[place - 1] == 0xff;
+        whole = whole && place < cars && order[place] == 0xff;
         if (whole)
-            order[place - 1] = static_cast<uint8_t>(i);
+            order[place] = static_cast<uint8_t>(i);
         uintptr_t block = car_block(sim, i);
-        if (place >= 1)
-            out.emplace_back(block + CAR_PLACE, bytes_of(int32_t(place)));
+        out.emplace_back(block + CAR_PLACE, bytes_of(static_cast<uint8_t>(place)));
         out.emplace_back(block + CAR_LAP, bytes_of(s.cars[i].lap));
         out.emplace_back(block + CAR_RACE_TIME, bytes_of(s.cars[i].race_time));
         const auto &run = s.cars[i].run;
@@ -1013,6 +1045,8 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
 
     out.emplace_back(sim + ROW_NUM, bytes_of(int32_t(n + 1)));
     out.emplace_back(sim + TIMELINE_NUM, bytes_of(int32_t(n + 1)));
+    if (weather)
+        out.emplace_back(sim + WEATHER_NUM, bytes_of(int32_t(n + 1)));
     float clock = 0;
     if (!p.get(sim + CLOCK, &clock))
         return "the playback clock does not read";
@@ -1103,7 +1137,7 @@ Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::option
             return Status::refused("the result's places do not follow its best laps");
         for (uint8_t byte : bytes_of(car_block(sim, car)))
             cars_at.push_back(byte);
-        out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(int32_t(at + 1)));
+        out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(static_cast<uint8_t>(at)));
     }
     out.emplace_back(sim + ORDER, order);
     out.emplace_back(sim + ORDER_CARS, std::move(cars_at));

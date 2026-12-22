@@ -527,7 +527,8 @@ void car_fields(Platform &p, uintptr_t sim, unsigned car, swofty::json::Object &
         return;
     auto i64 = [](auto v) { return Value(static_cast<int64_t>(v)); };
     auto f64 = [](float v) { return Value(static_cast<double>(v)); };
-    c["position"] = i64(at<int32_t>(d, RACE_POS));
+    // The game counts places from 0 and adds 1 for its screens.
+    c["position"] = i64(at<int32_t>(d, RACE_POS) + 1);
     c["lap"] = i64(at<int32_t>(d, LAP_COUNT));
     c["lap_progress"] = f64(at<float>(d, LAP_PROGRESS));
     c["complete"] = i64(d[COMPLETE]);

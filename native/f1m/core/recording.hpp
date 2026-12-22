@@ -38,6 +38,10 @@ inline constexpr uintptr_t ROWS = 0x8c84, ROW_SECOND = 0x530, ROW_STRIDE = 0x3c,
 inline constexpr uintptr_t RECORDS = 0x950a90, RECORD_ARRAYS = 0x950bf0, RECORD_SIZE = 0x44, RECORD_LAP = 0x1c,
                            RECORD_TYRE = 0x1f, RECORD_PLACE = 0x20, RECORD_COMPOUND = 0x22, RECORD_TYRE_ROW = 0x3a;
 inline constexpr uintptr_t TIMELINE = 0x976f68, TIMELINE_STRIDE = 0x14, TIMELINE_NUM = 0x99abe8, TIMELINE_MAX = 0x99abec;
+// The weather of each second: rain, the air (+0x10) and track (+0x18) temperatures, the state the game draws, and water.
+// The game's readers answer zeros for a second it has none of.
+inline constexpr uintptr_t WEATHER = 0x99bdc0, WEATHER_STRIDE = 0x28, WEATHER_NUM = 0x9e36c0, WEATHER_MAX = 0x9e36c4,
+                           WEATHER_STATE = 0x1d;
 inline constexpr uintptr_t TYRE_ROWS = 0x972f9c, TYRE_ROW_SIZE = 0x34, TYRE_ROW_NUM = 0x976264;
 // The cars in race order: their blocks, then their indexes and how many.
 inline constexpr uintptr_t ORDER_CARS = 0x972e98, ORDER = 0x972f50, ORDER_NUM = 0x972f68;
@@ -92,6 +96,8 @@ struct Second {
     std::vector<std::vector<Pose>> poses;
     std::vector<Pose> safety;
     std::vector<std::pair<uint8_t, std::array<uint8_t, TYRE_ROW_SIZE>>> tyre_rows;
+    // Beside the wire form in a frame, so a core that does not know it still reads the second.
+    std::optional<std::array<uint8_t, WEATHER_STRIDE>> weather;
 };
 
 // Lap and sector times, which CarActor_UpdateCarData takes from a store the recording does not feed.
@@ -150,7 +156,7 @@ public:
 private:
     struct Kept {
         unsigned number = 0;
-        std::string data;
+        std::string data, weather;
     };
     uintptr_t sim_ = 0, rate_at_ = 0;
     unsigned tried_ = 0, sent_ = 0;
@@ -198,7 +204,7 @@ public:
     void ticked(Platform &p, uintptr_t sim);
     // The game is in its menu or career: the session that was shown is gone.
     void left();
-    // One car of the host's result; best_lap 0 is no time.
+    // One car of the host's result: its place from 1, though the game's own count from 0; best_lap 0 is no time.
     struct Result {
         unsigned place = 0;
         float best_lap = 0;
