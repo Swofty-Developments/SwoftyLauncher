@@ -100,6 +100,10 @@ int Core::start(const Env &env)
     log().line("swofty std native %s (std %s, plugin api %d) started", NATIVE_VERSION, STD_VERSION, SWOFTY_F1M_API_VERSION);
     log().line("exe %s, sha256 %s (hashed in %.2f s)", utf8(env.exe).c_str(), sha_.c_str(), env.hash_seconds);
 
+    // First of all: the menu's Continue opens the autosave.
+    if (std::string line = live().set_saved_dir(env.saved_dir); !line.empty())
+        log().line("%s", line.c_str());
+
     const auto *known = known_build(sha_);
     const auto *twin = known || !env.image_size ? nullptr : twin_build(env.image_size, env.pe_timestamp);
     build_ = known ? known->name : twin ? std::string(twin->name) + " (other file)" : "";
@@ -229,7 +233,6 @@ int Core::start(const Env &env)
     if (arm_.armed("track.ai_base") && arm_.track_bases.empty())
         table_.set_unavailable("track.ai_base", "no track_slots entry names a base track");
     live().set_track_bases(arm_.track_bases);
-    live().set_saved_dir(env.saved_dir);
     if (table_.status(SWOFTY_F1M_CAP_CAREER_IMPORT_FILE).ok() && env.saved_dir.empty())
         table_.set_unavailable(SWOFTY_F1M_CAP_CAREER_IMPORT_FILE, "the game's save folder is not known");
     if (arm_.armed("career.looks")) {

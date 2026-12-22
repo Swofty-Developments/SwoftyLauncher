@@ -1848,10 +1848,14 @@ void Live::finish_slot(const Status &s)
     if (job->load && !s.ok() && autosave_handler_ && p_->get(autosave_handler_ + career::HANDLER_SAVE, &save) &&
         save == autosave_before_)
         release_autosave();
-    if (job->load)
-        put_autosave_back();
-    if (job->load && s.ok() && job->name == RELOAD_SLOT)
-        remove_slot(saved_dir_ / "SaveGames", job->slot);
+    if (job->load && job->name == RELOAD_SLOT) {
+        // A load that ran out of time can still write the autosave, so the copy stays for the next import or start.
+        std::string line = put_autosave_back(s.ok());
+        if (log_ && !line.empty())
+            log_(line);
+        if (s.ok())
+            remove_slot(saved_dir_ / "SaveGames", job->slot);
+    }
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
     swofty::json::Object o;
@@ -1904,20 +1908,25 @@ Status Live::career_import(std::string bytes, int mode, Done done)
     return s;
 }
 
-void Live::set_saved_dir(std::filesystem::path dir)
+std::string Live::set_saved_dir(std::filesystem::path dir)
 {
-    if (!dir.empty() && dir != saved_dir_)
-        remove_slot(dir / "SaveGames", slot_for(RELOAD_SLOT));
+    bool fresh = !dir.empty() && dir != saved_dir_;
     saved_dir_ = std::move(dir);
+    if (!fresh)
+        return {};
+    remove_slot(saved_dir_ / "SaveGames", slot_for(RELOAD_SLOT));
+    return put_autosave_back(true);
 }
 
-void Live::put_autosave_back()
+AutosaveCopy Live::autosave_copy() const { return AutosaveCopy(saved_dir_ / "SaveGames", saved_dir_ / "Swofty"); }
+
+std::string Live::put_autosave_back(bool over)
 {
     bool changed = false;
-    Status st = autosave_copy_.put_back(&changed);
-    if (changed && log_)
-        log_("career.live: the load wrote the received career over the player's autosave: " +
-             (st.ok() ? std::string("their own is back") : text(st)));
+    Status st = autosave_copy().put_back(over, &changed);
+    if (!st.ok())
+        return "career.live: the player's autosave after a received career: " + text(st);
+    return changed ? "career.live: a received career's load had written the autosave; it is as the player left it" : "";
 }
 
 Status Live::import_file(std::string bytes, Done done)
@@ -1950,15 +1959,19 @@ Status Live::import_file(std::string bytes, Done done)
             st = career_to_save(*p_, career_sites(), g.save_handler, bytes.data(), bytes.size(), &file);
         if (st.ok())
             st = write_slot(saved_dir_ / "SaveGames", slot, file);
-        if (st.ok())
-            st = autosave_copy_.take(saved_dir_ / "SaveGames", saved_dir_ / "Swofty" / "autosave.keep");
+        bool copied = false;
+        if (st.ok()) {
+            st = autosave_copy().take(file);
+            copied = st.ok();
+        }
         if (st.ok())
             st = start_load(*p_, slot_sites(), g.world, slot);
         if (log_)
             log_("career.live: loading a received career of " + std::to_string(bytes.size()) + " bytes from slot " + slot +
                  (st.ok() ? std::string() : ": " + text(st)));
         if (!st.ok()) {
-            put_autosave_back();
+            if (copied)
+                put_autosave_back(true);
             remove_slot(saved_dir_ / "SaveGames", slot);
             career_busy_ = false;
             done(st, {});

@@ -2,8 +2,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "platform.hpp"
 #include "status.hpp"
@@ -84,25 +86,38 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
 // Frees the images the game's own loads left in the database manager's file store; nothing when the handler is busy.
 void drop_loaded(Platform &p, const CareerSites &s, uintptr_t handler);
 
+// The career a save file holds, from the description in front of its databases.
+struct SaveId {
+    std::string career;
+    int64_t day = 0;
+};
+
+// Nothing when `file` is not a whole career save: another file, or one the game had not finished writing.
+std::optional<SaveId> read_save_id(const std::string &file);
+
 // The player's own autosave around a load of a received career. The game's load turns autosaves on (0x2165e10) and
 // writes the loaded career to "autosave" (0x12886010 calls 0x2161e90) before it opens the level, all inside one engine
-// tick, so its flag cannot stop that write. The level opens once the write is done.
+// tick, so its flag cannot stop that write. The level opens once the write is done. All it knows is on disk, in `dir`:
+// autosave.keep is the copy, with the original's time, and autosave.room says which career was received and whether
+// there was an autosave. The game can end at any moment and the next start puts the autosave back.
 class AutosaveCopy {
 public:
-    // Copies <saves>/autosave.sav to `copy`; nothing to keep when there is none.
-    Status take(const std::filesystem::path &saves, const std::filesystem::path &copy);
-    // Puts it back with its time when the game wrote over it, and removes the copy.
-    Status put_back(bool *changed);
+    AutosaveCopy(std::filesystem::path saves, std::filesystem::path dir) : saves_(std::move(saves)), dir_(std::move(dir)) {}
+    // Copies the autosave before `received` (a save file) loads. A copy still there goes back first; when it cannot, it
+    // stays and this fails.
+    Status take(const std::string &received) const;
+    // Puts the copy back unless the autosave is a whole save of another career that is newer than the copy, then removes
+    // the copy. With no autosave before, the received career moves to autosave.received. `over` false leaves the copy in
+    // place: the load may still write.
+    Status put_back(bool over, bool *changed) const;
 
 private:
-    static constexpr const char *AUTOSAVE_FILE = "autosave.sav";
-    std::filesystem::path saves_, copy_;
-    std::filesystem::file_time_type written_{};
+    std::filesystem::path saves_, dir_;
 };
 
 void remove_slot(const std::filesystem::path &saves, const std::string &slot);
 
-// Writes `file` as <saves>/<slot>.sav: under a temporary name, then renamed over it.
+// Writes `file` as <saves>/<slot>.sav: under a temporary name, flushed, then renamed over it.
 Status write_slot(const std::filesystem::path &saves, const std::string &slot, const std::string &file);
 
 } // namespace f1m

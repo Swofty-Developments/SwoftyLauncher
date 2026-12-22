@@ -1177,6 +1177,132 @@ struct CareerGame {
     }
 };
 
+// A career save as the game writes one: the description's CareerID and Day, then the sizes and the stream.
+static std::string career_save(const std::string &career, int64_t day, const std::string &stream)
+{
+    auto raw = [](auto v) { return std::string(reinterpret_cast<const char *>(&v), sizeof v); };
+    auto str = [&](const std::string &s) { return raw(static_cast<int32_t>(s.size() + 1)) + s + '\0'; };
+    auto prop = [&](const char *name, const char *type, const std::string &value) {
+        return str(name) + str(type) + raw(static_cast<int32_t>(value.size())) + raw(int32_t{0}) + '\0' + value;
+    };
+    return "GVAS" + prop("Day", "Int64Property", raw(day)) + prop("CareerID", "StrProperty", str(career)) + str("None") +
+           str("None") + raw(int32_t{0}) + raw(static_cast<int32_t>(stream.size())) + raw(std::array<int32_t, 3>{}) + stream;
+}
+
+static void put_file(const std::filesystem::path &to, const std::string &text)
+{
+    std::filesystem::create_directories(to.parent_path());
+    std::ofstream(to, std::ios::binary | std::ios::trunc) << text;
+}
+
+// Each AutosaveCopy is a new one, as after the game was killed: what it knows is on disk.
+static void autosave_copy()
+{
+    using namespace f1m;
+    namespace fs = std::filesystem;
+    const std::string own = career_save("OWN", 30, "own"), room = career_save("ROOM", 90, "room"),
+                      room2 = career_save("ROOM2", 91, "room two"), solo = career_save("SOLO", 2, "a new solo career");
+    auto id = read_save_id(room);
+    expect(id && id->career == "ROOM" && id->day == 90, "a save file says which career and day it holds");
+    expect(!read_save_id(room.substr(0, room.size() - 1)) && !read_save_id("SQLite") && !read_save_id(""),
+           "one the game had not finished writing says nothing");
+
+    struct Disk {
+        check::TempDir dir{"f1m-keep"};
+        fs::path saves = dir.path / "SaveGames", ours = dir.path / "Swofty", autosave = saves / "autosave.sav",
+                 copy = ours / "autosave.keep", note = ours / "autosave.room";
+        fs::file_time_type time = fs::file_time_type::clock::now() - std::chrono::hours(5);
+        bool changed = false;
+        explicit Disk(const std::string &first)
+        {
+            fs::create_directories(saves);
+            if (!first.empty())
+                put(first, 0);
+        }
+        void put(const std::string &text, int hours)
+        {
+            put_file(autosave, text);
+            fs::last_write_time(autosave, time + std::chrono::hours(hours));
+        }
+        Status take(const std::string &received) { return AutosaveCopy(saves, ours).take(received); }
+        bool back(bool over = true) { return AutosaveCopy(saves, ours).put_back(over, &changed).ok(); }
+        bool has(const std::string &text) { return fs::exists(autosave) && check::read(autosave) == text; }
+        bool clean() { return !fs::exists(copy) && !fs::exists(note); }
+    };
+    {
+        Disk d(own);
+        expect(d.take(room).ok() && check::read(d.copy) == own && fs::last_write_time(d.copy) == d.time && fs::exists(d.note) &&
+                   !fs::exists(d.ours / "autosave.keep.tmp") && !fs::exists(d.ours / "autosave.room.tmp"),
+               "the copy is whole, under its own name and with its time before a load");
+        for (const std::string &left : {room, room.substr(0, room.size() / 2), std::string()}) {
+            expect(d.take(room).ok(), "a copy is made");
+            d.put(left, 1);
+            expect(d.back() && d.changed && d.has(own) && fs::last_write_time(d.autosave) == d.time && d.clean(),
+                   "a game killed during the load, or its write, has the player's autosave at the next start");
+        }
+        expect(d.take(room).ok(), "a copy is made");
+        fs::remove(d.autosave);
+        expect(d.back() && d.has(own) && d.clean(), "also when the autosave is gone");
+        expect(d.take(room).ok() && d.back() && !d.changed && d.has(own) && d.clean(), "or was never written over");
+        expect(d.back() && !d.changed && d.has(own), "a start with nothing kept does nothing");
+    }
+    {
+        Disk d(own);
+        fs::create_directories(d.ours / "autosave.keep.tmp" / "in the way");
+        Status st = d.take(room);
+        expect(st.code == Code::failed && has(st.reason, "autosave was not copied") && d.has(own) && !fs::exists(d.note),
+               "a copy that cannot be written fails with the reason");
+        expect(d.take("GVAS and no career").code == Code::failed, "and so does a save that names no career");
+        put_file(d.copy, own);
+        expect(d.back() && d.has(own) && d.clean(), "a copy from a load that never started goes");
+    }
+    {
+        Disk d(own);
+        expect(d.take(room).ok(), "a copy is made");
+        d.put(room, 1);
+        expect(d.take(room2).ok() && check::read(d.copy) == own && d.has(own),
+               "a second import puts the player's autosave back first and copies that, not the first room's career");
+        fs::remove(d.autosave);
+        fs::create_directories(d.autosave / "in the way");
+        expect(!d.take(room).ok() && check::read(d.copy) == own && fs::exists(d.note),
+               "when it cannot go back the copy stays and the import fails");
+    }
+    {
+        Disk d(own);
+        expect(d.take(room).ok(), "a copy is made");
+        d.put(solo, 2);
+        expect(d.back() && !d.changed && d.has(solo) && d.clean(), "a solo autosave newer than the copy stays");
+        expect(d.take(career_save("SOLO", 2, "the room's")).ok(), "a copy is made");
+        d.put(career_save("SOLO", 3, "a day later"), 3);
+        expect(d.back() && d.has(career_save("SOLO", 3, "a day later")) && d.clean(),
+               "also when the room played the player's own career");
+        d.put(solo, 0);
+        expect(d.take(room).ok(), "a copy is made");
+        d.put(own, -1);
+        expect(d.back() && d.has(solo) && d.clean(), "an older one, as the launcher's own copy can be, does not win");
+    }
+    {
+        Disk d("");
+        expect(d.take(room).ok() && !fs::exists(d.copy) && d.back() && !d.changed && d.clean(), "no autosave, no copy");
+        expect(d.take(room).ok(), "a note is made");
+        d.put(room, 1);
+        expect(d.back() && d.changed && !fs::exists(d.autosave) && check::read(d.ours / "autosave.received") == room && d.clean(),
+               "the room's career is not what Continue opens for a player who had no autosave, and is not lost");
+        expect(d.take(room).ok(), "a note is made");
+        d.put(solo, 1);
+        expect(d.back() && d.has(solo) && d.clean(), "their first solo autosave stays");
+    }
+    {
+        Disk d(own);
+        expect(d.take(room).ok(), "a copy is made");
+        d.put(room, 1);
+        expect(d.back(false) && d.has(own) && check::read(d.copy) == own && fs::exists(d.note),
+               "after a load that ran out of time the autosave is back and the copy stays");
+        d.put(room, 2);
+        expect(d.back() && d.has(own) && d.clean(), "for the load that finishes late");
+    }
+}
+
 static void career_file()
 {
     using namespace f1m;
@@ -1586,15 +1712,18 @@ static void game_state()
     check::TempDir dir("f1m-reload");
     l.set_saved_dir(dir.path);
     auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav", auto_file = dir.path / "SaveGames" / "autosave.sav";
-    auto put_file = [](const std::filesystem::path &to, const std::string &text) {
-        std::filesystem::create_directories(to.parent_path());
-        std::ofstream(to, std::ios::binary | std::ios::trunc) << text;
-    };
+    auto keep_file = dir.path / "Swofty" / "autosave.keep";
+    const std::string own_auto = career_save("OWN", 30, "the player's own");
     l.set_saved_dir({});
     put_file(slot_file, "left by a game that ended during its load");
     l.set_saved_dir(dir.path);
     expect(!std::filesystem::exists(slot_file), "a received career left on disk is gone before Continue can open it");
-    put_file(auto_file, "the player's own");
+    put_file(auto_file, own_auto);
+    AutosaveCopy(dir.path / "SaveGames", dir.path / "Swofty").take(career_save("ROOM", 90, "room"));
+    put_file(auto_file, career_save("ROOM", 90, "room"));
+    l.set_saved_dir({});
+    expect(!l.set_saved_dir(dir.path).empty() && check::read(auto_file) == own_auto && !std::filesystem::exists(keep_file),
+           "the next start puts back the autosave of a game killed during its load, and says so");
     auto own_time = std::filesystem::last_write_time(auto_file) - std::chrono::hours(1);
     std::filesystem::last_write_time(auto_file, own_time);
     GameHeap game_heap(p, at(all, "ue.fmemory_malloc"), at(all, "ue.fmemory_free"));
@@ -1623,7 +1752,7 @@ static void game_state()
         return uintptr_t(0);
     };
     p.fns[at(all, "career.save_to_memory")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
-        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), "GVAS" + in_save);
+        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), career_save("ROOM", 90, in_save));
         std::memcpy(reinterpret_cast<void *>(out), reinterpret_cast<void *>(arr), 16);
         p.fns[at(all, "ue.fmemory_free")](arr, 0, 0);
         return uintptr_t(1);
@@ -1637,7 +1766,9 @@ static void game_state()
         return params;
     };
     p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
-        order.push_back("start " + loaded + ": " + check::read(slot_file).substr(20));
+        std::string file = check::read(slot_file);
+        order.push_back("start " + loaded + ": " + file.substr(file.rfind('\0') + 1));
+        expect(check::read(keep_file) == own_auto, "the copy of the player's autosave is whole before the load starts");
         return uintptr_t(0);
     };
     auto autosave = [&] {
@@ -1674,6 +1805,15 @@ static void game_state()
     }
     w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
 
+    std::filesystem::create_directories(dir.path / "Swofty" / "autosave.keep.tmp" / "in the way");
+    a = {};
+    l.import_file(db_image, a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::failed && has(a.status.reason, "autosave was not copied") && order.empty() &&
+               check::read(auto_file) == own_auto && !std::filesystem::exists(slot_file),
+           "no load starts without a copy of the player's autosave");
+    std::filesystem::remove_all(dir.path / "Swofty");
+
     for (uintptr_t mode : {mgmt, sim_mode}) {
         w.put(viewport + state::VIEWPORT_WORLD, world);
         w.put(world + state::WORLD_GAME_MODE, mode);
@@ -1690,12 +1830,12 @@ static void game_state()
         expect(autosave() == 0, "the game writes no autosave of a received career");
         uintptr_t next_save = w.obj(0x290, 0, "CareerSaveGame_n");
         p.allow(reinterpret_cast<void *>(next_save), 0x290);
-        put_file(auto_file, "the received career, saved by the game's load");
+        put_file(auto_file, career_save("ROOM", 90, "the received career, saved by the game's load"));
         arrives(next_save, mode);
         wait();
-        expect(check::read(auto_file) == "the player's own" && std::filesystem::last_write_time(auto_file) == own_time,
+        expect(check::read(auto_file) == own_auto && std::filesystem::last_write_time(auto_file) == own_time,
                "the player's own autosave is back after the game's load wrote over it");
-        expect(!std::filesystem::exists(slot_file) && !std::filesystem::exists(dir.path / "Swofty" / "autosave.keep"),
+        expect(!std::filesystem::exists(slot_file) && !std::filesystem::exists(keep_file),
                "with no received career left for Continue, and no copy");
         expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-reload\",\"slot\":\"swofty_mp-reload\"}",
                "it answers its name and slot once the career is back");
@@ -2831,6 +2971,7 @@ int main()
     puppet_apply();
     career();
     career_file();
+    autosave_copy();
     reflection();
     game_state();
     radio();

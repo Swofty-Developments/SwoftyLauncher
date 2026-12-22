@@ -1,10 +1,20 @@
 #include "career.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdio>
 #include <cstring>
-#include <fstream>
+#include <sstream>
 #include <system_error>
 #include <vector>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#include "paths.hpp"
 
 namespace f1m {
 
@@ -279,43 +289,197 @@ void drop_loaded(Platform &p, const CareerSites &s, uintptr_t handler)
     p.unlock(handler + career::HANDLER_LOCK);
 }
 
-Status AutosaveCopy::take(const std::filesystem::path &saves, const std::filesystem::path &copy)
+namespace {
+
+constexpr size_t MAX_SAVE = 256u << 20;
+constexpr const char *AUTOSAVE_FILE = "autosave.sav";
+constexpr const char *COPY_FILE = "autosave.keep";
+constexpr const char *ROOM_FILE = "autosave.room";
+constexpr const char *RECEIVED_FILE = "autosave.received";
+
+// Writes `bytes` to <to>.tmp, flushes them to the disk, gives the file `time`, then renames it over `to`.
+Status write_whole(const std::filesystem::path &to, const std::string &bytes, const std::filesystem::file_time_type *time)
 {
     std::error_code ec;
-    saves_ = saves;
-    copy_.clear();
-    if (!std::filesystem::exists(saves / AUTOSAVE_FILE, ec))
-        return ec ? Status::failed("the player's autosave does not read: " + ec.message()) : Status::good();
-    std::filesystem::create_directories(copy.parent_path(), ec);
-    std::filesystem::copy_file(saves / AUTOSAVE_FILE, copy, std::filesystem::copy_options::overwrite_existing, ec);
-    if (!ec)
-        written_ = std::filesystem::last_write_time(saves / AUTOSAVE_FILE, ec);
-    if (ec)
-        return Status::failed("the player's autosave was not kept aside: " + ec.message());
-    copy_ = copy;
-    return Status::good();
+    std::filesystem::create_directories(to.parent_path(), ec);
+    auto tmp = to;
+    tmp += ".tmp";
+#ifdef _WIN32
+    std::FILE *f = _wfopen(tmp.c_str(), L"wb");
+#else
+    std::FILE *f = std::fopen(tmp.c_str(), "wb");
+#endif
+    if (!f)
+        return Status::failed("the file did not open");
+    bool ok = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size() && std::fflush(f) == 0;
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+#else
+    ok = ok && ::fsync(::fileno(f)) == 0;
+#endif
+    ok = std::fclose(f) == 0 && ok;
+    Status st = ok ? Status::good() : Status::failed("the file did not write");
+    if (ok && time) {
+        std::filesystem::last_write_time(tmp, *time, ec);
+        if (ec)
+            st = Status::failed("the file did not take its time: " + ec.message());
+    }
+    if (st.ok()) {
+        std::filesystem::rename(tmp, to, ec);
+        if (ec)
+            st = Status::failed("the file did not move into place: " + ec.message());
+    }
+    if (!st.ok())
+        std::filesystem::remove(tmp, ec);
+    return st;
 }
 
-Status AutosaveCopy::put_back(bool *changed)
+std::string gvas_string(const char *s)
+{
+    int32_t n = static_cast<int32_t>(std::strlen(s)) + 1;
+    return std::string(reinterpret_cast<const char *>(&n), sizeof n).append(s, static_cast<size_t>(n));
+}
+
+int32_t int_at(const std::string &file, size_t at)
+{
+    int32_t v = 0;
+    std::memcpy(&v, file.data() + at, sizeof v);
+    return v;
+}
+
+struct Room {
+    SaveId id;
+    bool kept = false;
+};
+
+std::optional<Room> read_room(const std::filesystem::path &file)
+{
+    auto text = read_file(file, 4096);
+    Room r;
+    std::string kept;
+    if (!text || !(std::istringstream(*text) >> r.id.career >> r.id.day >> kept))
+        return std::nullopt;
+    r.kept = kept == "kept";
+    return r;
+}
+
+} // namespace
+
+std::optional<SaveId> read_save_id(const std::string &file)
+{
+    // A property is its name, type, int32 size, int32 index and one flag byte, then its value.
+    constexpr size_t TAG = 9;
+    auto value = [&](const char *name, const char *type, size_t size) {
+        std::string head = gvas_string(name) + gvas_string(type);
+        size_t at = file.find(head);
+        return at == std::string::npos || file.size() - at < head.size() + TAG + size ? std::string::npos
+                                                                                      : at + head.size() + TAG;
+    };
+    if (file.compare(0, 4, "GVAS") != 0)
+        return std::nullopt;
+    SaveId id;
+    size_t career = value("CareerID", "StrProperty", 4), day = value("Day", "Int64Property", 8);
+    if (career == std::string::npos || day == std::string::npos)
+        return std::nullopt;
+    int32_t len = int_at(file, career);
+    if (len < 2 || len > 256 || file.size() - career - 4 < static_cast<size_t>(len))
+        return std::nullopt;
+    id.career = file.substr(career + 4, static_cast<size_t>(len) - 1);
+    if (id.career.find_first_of(std::string(" \t\r\n\0", 5)) != std::string::npos)
+        return std::nullopt;
+    std::memcpy(&id.day, file.data() + day, sizeof id.day);
+    // The properties end with None; 0, the stream's size and three database sizes follow, then the stream to the end.
+    const std::string none = gvas_string("None");
+    for (size_t at = file.find(none, std::max(career, day)); at != std::string::npos; at = file.find(none, at + 1)) {
+        size_t tail = at + none.size();
+        if (file.size() - tail < 20)
+            return std::nullopt;
+        int32_t size = int_at(file, tail + 4);
+        if (int_at(file, tail) == 0 && size > 0 && file.size() - tail - 20 == static_cast<size_t>(size))
+            return id;
+    }
+    return std::nullopt;
+}
+
+Status AutosaveCopy::take(const std::string &received) const
+{
+    auto id = read_save_id(received);
+    if (!id)
+        return Status::failed("the received career's save file does not name its career");
+    bool changed = false;
+    if (Status st = put_back(true, &changed); !st.ok())
+        return st;
+    std::error_code ec;
+    auto autosave = saves_ / AUTOSAVE_FILE;
+    bool kept = std::filesystem::exists(autosave, ec);
+    if (ec)
+        return Status::failed("the player's autosave does not read: " + ec.message());
+    if (kept) {
+        auto time = std::filesystem::last_write_time(autosave, ec);
+        auto size = ec ? 0 : std::filesystem::file_size(autosave, ec);
+        auto own = ec ? std::nullopt : read_file(autosave, MAX_SAVE);
+        if (!own || own->size() != size)
+            return Status::failed("the player's autosave does not read, so no copy of it was made");
+        if (Status st = write_whole(dir_ / COPY_FILE, *own, &time); !st.ok())
+            return Status::failed("the player's autosave was not copied: " + st.reason);
+    }
+    // Written last: a copy without it is from a load that never started.
+    Status st =
+        write_whole(dir_ / ROOM_FILE, id->career + " " + std::to_string(id->day) + (kept ? " kept\n" : " none\n"), nullptr);
+    return st.ok() ? st : Status::failed("the note beside the player's autosave copy was not written: " + st.reason);
+}
+
+Status AutosaveCopy::put_back(bool over, bool *changed) const
 {
     *changed = false;
-    if (copy_.empty())
-        return Status::good();
     std::error_code ec;
-    auto copy = std::move(copy_), to = saves_ / AUTOSAVE_FILE;
-    copy_.clear();
-    auto now = std::filesystem::last_write_time(to, ec);
-    if (ec || now != written_) {
-        *changed = true;
-        ec.clear();
-        std::filesystem::copy_file(copy, to, std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec)
-            return Status::failed("the player's autosave did not go back: " + ec.message() + "; it is kept in " +
-                                  copy.filename().string());
-        std::filesystem::last_write_time(to, written_, ec);
+    auto autosave = saves_ / AUTOSAVE_FILE, copy = dir_ / COPY_FILE, note = dir_ / ROOM_FILE;
+    auto drop = [&](const std::filesystem::path &file) {
+        std::filesystem::remove(file, ec);
+        return ec ? Status::failed(file.filename().string() + " was not removed: " + ec.message()) : Status::good();
+    };
+    bool noted = std::filesystem::exists(note, ec);
+    if (ec)
+        return Status::failed("the note beside the player's autosave copy does not read: " + ec.message());
+    if (!noted)
+        return drop(copy);
+    auto room = read_room(note);
+    bool kept = std::filesystem::exists(copy, ec);
+    bool there = !ec && std::filesystem::exists(autosave, ec);
+    if (ec)
+        return Status::failed("the player's autosave does not read: " + ec.message());
+    if (room && room->kept && !kept)
+        return over ? drop(note) : Status::good();
+    std::optional<std::string> own, now;
+    if ((kept && !(own = read_file(copy, MAX_SAVE))) || (there && !(now = read_file(autosave, MAX_SAVE))))
+        return Status::failed("the player's autosave or its copy does not read");
+    auto now_id = now ? read_save_id(*now) : std::nullopt, own_id = own ? read_save_id(*own) : std::nullopt;
+    bool other_career = room && own_id && own_id->career != room->id.career;
+    bool rooms = now_id && (!room || (now_id->career == room->id.career && (other_career || now_id->day == room->id.day)));
+    bool newer = now_id && !rooms;
+    if (newer && kept) {
+        auto at = std::filesystem::last_write_time(autosave, ec);
+        newer = !ec && at > std::filesystem::last_write_time(copy, ec) && !ec;
     }
-    std::filesystem::remove(copy, ec);
-    return Status::good();
+    if (!newer && kept) {
+        auto time = std::filesystem::last_write_time(copy, ec);
+        if (over && !ec)
+            std::filesystem::rename(copy, autosave, ec);
+        Status st = ec ? Status::failed(ec.message()) : over ? Status::good() : write_whole(autosave, *own, &time);
+        if (!st.ok())
+            return Status::failed("the player's autosave did not go back: " + st.reason + "; it is kept in " + COPY_FILE);
+        *changed = now != own;
+    } else if (!newer && there) {
+        std::filesystem::rename(autosave, dir_ / RECEIVED_FILE, ec);
+        if (ec)
+            return Status::failed("the received career did not move out of the autosave: " + ec.message());
+        *changed = true;
+    }
+    if (!over)
+        return Status::good();
+    if (Status st = drop(copy); !st.ok())
+        return st;
+    return drop(note);
 }
 
 void remove_slot(const std::filesystem::path &saves, const std::string &slot)
@@ -326,24 +490,8 @@ void remove_slot(const std::filesystem::path &saves, const std::string &slot)
 
 Status write_slot(const std::filesystem::path &saves, const std::string &slot, const std::string &file)
 {
-    std::error_code ec;
-    std::filesystem::create_directories(saves, ec);
-    auto to = saves / (slot + ".sav"), tmp = saves / (slot + ".sav.tmp");
-    {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        f.write(file.data(), static_cast<std::streamsize>(file.size()));
-        f.close();
-        if (!f) {
-            std::filesystem::remove(tmp, ec);
-            return Status::failed("the save file did not write");
-        }
-    }
-    std::filesystem::rename(tmp, to, ec);
-    if (!ec)
-        return Status::good();
-    Status st = Status::failed("the save file did not move into place: " + ec.message());
-    std::filesystem::remove(tmp, ec);
-    return st;
+    Status st = write_whole(saves / (slot + ".sav"), file, nullptr);
+    return st.ok() ? st : Status::failed("the save was not written: " + st.reason);
 }
 
 namespace {
