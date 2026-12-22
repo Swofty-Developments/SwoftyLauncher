@@ -3,6 +3,8 @@
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "Обновлять и аддоны, выключенные в профиле, когда «Играть» обновляет аддоны. Если выключено, обновляются только включённые аддоны.",
   "Cancel build was pressed on this PC": "На этом ПК нажали «Отменить сборку»",
   "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "F1 25 собирается для комнаты, в которой вы находитесь. Если отменить, игра не запустится, и комната будет ждать, пока вы не нажмёте «Повторить» на её странице.",
+  "See F1 25's own menus while it starts": "Показать меню F1 25 во время запуска",
+  "Show F1 25": "Показать F1 25",
   "Stop F1 25 from starting for the room?": "Не запускать F1 25 для комнаты?",
   "Update turned-off addons": "Обновлять выключенные аддоны",
   "{count} addon": ["{count} аддон", "{count} аддона", "{count} аддонов"],

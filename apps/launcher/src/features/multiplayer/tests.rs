@@ -2507,6 +2507,20 @@ mod career {
     }
 
     #[test]
+    fn a_room_offers_to_show_the_game_only_while_its_cover_hides_it() {
+        use super::super::model::shows_game_button;
+        let mut state = at_lobby(true, None, None);
+        assert!(!shows_game_button(&state), "no game yet");
+        state.game = Some(game("other", false, true));
+        assert!(shows_game_button(&state), "the game starts under its cover");
+        let cover = state.game.as_mut().and_then(|g| g.cover.as_mut()).unwrap();
+        cover.step = swofty_core::online::multiplayer::types::LIFTED_STEP.into();
+        assert!(!shows_game_button(&state), "the player already sees the game");
+        state.game = Some(game("main_menu", false, false));
+        assert!(!shows_game_button(&state), "the start is over");
+    }
+
+    #[test]
     fn a_career_rooms_wait_gets_the_lines_that_go_with_it() {
         let menu = || Some(game("main_menu", false, false));
         let lines = |state: &SessionState, wait: &str, back: bool| {

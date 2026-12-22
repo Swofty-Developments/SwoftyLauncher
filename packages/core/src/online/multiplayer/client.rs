@@ -416,6 +416,14 @@ pub fn forget_status(game_dir: &Path) {
     call("game.forget_status", json!({ "game_dir": game_dir })).ok();
 }
 
+/// The file the running game's core looks for under its launch cover, in the game folder.
+pub const SHOW_GAME_FILE: &str = "swofty/show_game";
+
+/// Asks the running game to lift its launch cover, so the player sees its own menus.
+pub fn show_game(game_dir: &Path) -> std::io::Result<()> {
+    std::fs::write(game_dir.join(SHOW_GAME_FILE), "")
+}
+
 /// The environment a game started for sessions gets; empty while the module isn't loaded.
 pub fn launch_env(for_session: bool) -> Vec<(String, String)> {
     read("launch.env", json!({ "room": for_session })).unwrap_or_default()

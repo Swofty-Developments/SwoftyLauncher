@@ -400,6 +400,18 @@ impl Shell {
         self.rooms.copied = Some(Instant::now());
         cx.notify();
     }
+
+    /// Shows the player the game's own menus while the room's game starts under its cover.
+    pub(super) fn room_show_game(&mut self, cx: &mut Context<Self>) {
+        if let Some(session) = &self.rooms.session {
+            let shown = diag::show_game(session.game_dir());
+            crate::app::app_log::note(&match shown {
+                Ok(()) => "multiplayer: asked f1 25 to show its menus".to_owned(),
+                Err(e) => format!("multiplayer: couldn't ask f1 25 to show its menus: {e}"),
+            });
+        }
+        cx.notify();
+    }
 }
 
 impl Multiplayer {
