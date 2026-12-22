@@ -680,7 +680,7 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         s = live().command(car->is_null() ? NO_CAR : static_cast<int32_t>(car->as_int()), args["command"].as_string(),
-                           swofty::json::dump(args["args"]), queued);
+                           swofty::json::dump(args["args"]), queued, call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {

@@ -404,7 +404,9 @@ the sim's car index, `command` the name `race.command` takes (`pace`, `ers`, `li
 `args` is what `race.command` takes: `{ value }` for a single value, `pit_call_in` `{ value, reason }`, `pit_request`
 `{ tyre?, parts?, penalty? }` (the set to fit, and only what the pit screen asked for), `fuel_load` `{ fuel, laps? }`,
 `quali_replace_part` `{ part, replace }`, `radio` `{ accept, dilemma }`, `setup_submit` and `pit_cancel` `{}`, `pause` `{ value, layer }`
-(as an order, `pause` takes `{ value }` alone, sets the pause of the player's own button, and is refused in a game that shows another's session);
+(as an order, `pause` takes `{ value }` alone, sets the pause of the player's own button, and is refused in a game that shows another's session. `{ value: false }` ends only a
+pause the same connection ordered, which also ends when that connection closes. The result is `{ paused, own }`: whether the session
+is paused, and whether by that order);
 any other order (`setup_update`, for now) gives the game's own arguments as `{ values }`. The std lib also sends each
 one to Swofty Std native on behalf of the first addon that lists `race.control`, which passes it to its other
 connections (a launcher module, say) as the same event.
