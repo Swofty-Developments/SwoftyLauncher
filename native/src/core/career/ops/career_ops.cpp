@@ -697,8 +697,8 @@ std::vector<cs::Seat> seats_at(uintptr_t begin_field)
     for (uintptr_t p = b; p < e; p += sizeof(EntrantRecord)) {
         EntrantRecord r{};
         if (mem::read(p, r) && has_car(r))
-            out.push_back({driver_of(r), teamless(r) ? cs::NONE : r.team_stat_id,
-                           r.car_number == kNoNumber ? uint8_t(0) : r.car_number});
+            out.push_back(
+                {driver_of(r), teamless(r) ? cs::NONE : r.team_stat_id, r.car_number == kNoNumber ? uint8_t(0) : r.car_number});
     }
     return out;
 }
