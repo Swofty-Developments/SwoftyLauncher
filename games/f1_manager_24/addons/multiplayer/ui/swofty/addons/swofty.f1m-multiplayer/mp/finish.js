@@ -2,7 +2,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var TABLE = "project/modules/raceWeekend/postRaceSummary/PostRaceTable";
-    var TABS = "common/components/TabBarWithInputIcons";
+    var TABS = "project/components/TabBarWithInputIcons";
     var PANEL = "mp-rc-panel";
     var FEED = "race.puppet_feed";
     // The game's own parts the room's table is made of. Loading them also loads their stylesheets.
