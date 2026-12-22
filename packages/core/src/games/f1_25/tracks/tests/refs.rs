@@ -126,6 +126,46 @@ fn missing_track_lines_name_the_addon_that_set_it_and_the_one_to_turn_on() {
 }
 
 #[test]
+fn a_race_weekend_moved_to_a_track_with_no_data_is_named() {
+    let shipped = db();
+    let mut built = shipped.clone();
+    let path = format!("{ACTIVITIES}_0.track");
+    assert!(untracked_weekends(&built, &shipped, &[]).is_empty());
+    built
+        .set(
+            "content_sets.content_set_1.available_tracks_0.tracks",
+            "okayama",
+            None,
+        )
+        .unwrap();
+    assert!(untracked_weekends(&built, &shipped, &[]).is_empty());
+    built.set(&path, "Okayama", None).unwrap();
+    assert!(untracked_weekends(&built, &shipped, &[]).is_empty());
+    built
+        .set(
+            "content_sets.content_set_1.available_tracks_0.tracks",
+            "shipped_only",
+            None,
+        )
+        .unwrap();
+    assert!(untracked_weekends(&built, &shipped, &["okayama"]).is_empty());
+    let found = untracked_weekends(&built, &shipped, &[]);
+    assert_eq!(
+        found,
+        [UntrackedWeekend {
+            key: fnv1a64(&path),
+            weekend: "suzuka".into(),
+            track: "Okayama".into(),
+        }]
+    );
+    assert_eq!(
+        found[0].line(Some("P Career track Changes")),
+        "P Career track Changes sets race weekend suzuka to Okayama, which has no track data: F1 25 can crash \
+         on career screens that show that race. Change it in DB Editor"
+    );
+}
+
+#[test]
 fn a_track_list_held_twice_is_read_and_fixed_in_its_first_record() {
     let shipped = db();
     let mut built = shipped.clone();
