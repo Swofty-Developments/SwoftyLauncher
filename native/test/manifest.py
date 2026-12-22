@@ -393,7 +393,7 @@ SCHEMA = [
 JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK]
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
-F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'frame_limit', 'gui', 'guard', 'humans', 'live', 'load',
+F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'database', 'frame_limit', 'gui', 'guard', 'humans', 'live', 'load',
                                              'looks', 'looks_guard', 'log', 'net', 'orders', 'queue', 'race', 'race_rules', 'recording', 'sites', 'state', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
@@ -406,6 +406,7 @@ F1M = [
     Program('f1m_core_test', [Objects(['test/f1m/core_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_bridge_test', [Objects(['test/f1m/bridge_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_live_test', [Objects(['test/f1m/live_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_database_test', [Objects(['test/f1m/database_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_guard_test', [Objects(['test/f1m/guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_follow_slice_test', [Objects(['test/f1m/follow_slice_test.cpp'], F1M_FLAGS)]),
     Program('f1m_looks_test', [Objects(['test/f1m/looks_test.cpp'], F1M_FLAGS), F1M_CORE]),
