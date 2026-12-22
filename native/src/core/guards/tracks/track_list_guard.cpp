@@ -1,4 +1,5 @@
 #include "core/guards/guard.hpp"
+#include "core/guards/mid_hook.hpp"
 #include "core/runtime/runtime.hpp"
 
 #include <windows.h>
@@ -8,6 +9,9 @@
 #include <swofty/mem.hpp>
 #include <swofty/mixin.hpp>
 
+#include <safetyhook.hpp>
+
+#include <array>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -56,6 +60,12 @@
 // calendar has race weekends, one line per event names its event row, date, activity and whether it has a race
 // weekend. Game_Season_CompleteSeason, the game's end-of-season check, logs where the season stands when it is about to
 // end it: the current weekend is the last one and complete, or there is no current weekend.
+//
+// The missing weekend guard. GameModeChampionship::setWhereToNext (0x1407ba8a0 on Steam 1.0.145, called as Team HQ is
+// left) reads the current weekend's progress state with no null check. A season whose career calendar holds more race
+// weekends than the championship has rounds still offers a race weekend after its last round, and with no current
+// weekend the read faults on 0x23c. A null weekend there continues at the function's own branch that sets SessionExit
+// to Team HQ, so nothing loads and nothing in the career changes. SWOFTY_MISSING_WEEKEND_GUARD=0 turns it off.
 
 namespace {
 
@@ -173,6 +183,49 @@ uint64_t season_complete(uintptr_t entity, uint64_t b, uint64_t c, uint64_t d)
     return complete_season(entity, b, c, d);
 }
 
+const runtime::Sig S_CURRENT_WEEKEND_STATE{"site_Career_Championship_WhereToNextWeekendState",
+                                           "49 8B 06 4C 89 F1 FF 90 90 00 00 00 83 B8 3C 02 00 00 02 0F 85",
+                                           0x7baeab,
+                                           runtime::Sig::addr,
+                                           0,
+                                           12,
+                                           0};
+
+safetyhook::MidHook h_weekend_state;
+uintptr_t team_hq_exit = 0;
+
+void weekend_state(safetyhook::Context &c)
+{
+    if (c.rax)
+        return;
+    swofty::log("[career] missing weekend guard: the season has no current race weekend; back to Team HQ instead of "
+                "faulting");
+    c.rip = team_hq_exit;
+}
+
+uintptr_t weekend_state_site()
+{
+    uintptr_t at = runtime::find(S_CURRENT_WEEKEND_STATE, "career", "career");
+    std::array<uint8_t, tl::TEAM_HQ_EXIT_SPAN> before{};
+    size_t back = at && swofty::mem::read(at - before.size(), before) ? tl::team_hq_exit_back(before.data(), before.size()) : 0;
+    if (!back) {
+        swofty::log("[career] missing weekend guard off: the weekend state read or its Team HQ branch is not found on "
+                    "this build");
+        return 0;
+    }
+    team_hq_exit = at - back;
+    return at;
+}
+
+const guards::MidHookSpec weekend_spec{
+    .name = "[career] missing weekend guard",
+    .env = "SWOFTY_MISSING_WEEKEND_GUARD",
+    .site = weekend_state_site,
+    .destination = weekend_state,
+    .hook = h_weekend_state,
+    .armed = "a Team HQ exit with no current race weekend stays at Team HQ instead of faulting",
+};
+
 bool env_off()
 {
     char v[16] = {};
@@ -221,6 +274,7 @@ private:
 
     void settle() override
     {
+        guards::install_mid_hook(weekend_spec);
         if (guarded) {
             guarded = runtime::core_mixins_active(MIXIN);
             swofty::log("[saves] career calendar track list guard %s",

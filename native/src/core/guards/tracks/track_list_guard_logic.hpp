@@ -64,6 +64,22 @@ constexpr uintptr_t SEASON_COMPLETION = 0x538;
 constexpr uintptr_t WEEKEND_STATE = 0x23c;
 constexpr uint32_t SEASON_COMPLETED = 2;
 
+constexpr uint8_t TEAM_HQ_EXIT[] = {0x48, 0x89, 0xf1, 0xb2, 0x05, 0x45, 0x31, 0xc0, 0xe8};
+constexpr size_t TEAM_HQ_EXIT_SPAN = 0x400;
+
+inline size_t team_hq_exit_back(const uint8_t *before, size_t n)
+{
+    size_t back = 0;
+    for (size_t i = 0; i + sizeof TEAM_HQ_EXIT <= n; ++i) {
+        if (!std::equal(TEAM_HQ_EXIT, TEAM_HQ_EXIT + sizeof TEAM_HQ_EXIT, before + i))
+            continue;
+        if (back)
+            return 0;
+        back = n - i;
+    }
+    return back;
+}
+
 struct Load {
     uintptr_t component = 0;
     uint64_t entry = UINT64_MAX;
