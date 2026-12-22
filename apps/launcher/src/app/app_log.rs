@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use swofty_core::diagnostics::live_memory;
 
 pub(crate) const FILE: &str = "state/launcher-app.log";
-/// A log past this size starts over.
+/// A log past this size loses its older half.
 const CAP: u64 = 256 << 10;
 
 fn path() -> PathBuf {
@@ -32,15 +32,27 @@ fn append(path: &Path, text: &str) {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).ok();
     }
-    let full = std::fs::metadata(path).is_ok_and(|m| m.len() > CAP);
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > CAP) {
+        halve(path);
+    }
     std::fs::OpenOptions::new()
         .create(true)
-        .append(!full)
-        .write(true)
-        .truncate(full)
+        .append(true)
         .open(path)
         .and_then(|mut f| f.write_all(line(text).as_bytes()))
         .ok();
+}
+
+fn halve(path: &Path) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    let half = bytes.len() / 2;
+    let cut = bytes[half..]
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(bytes.len(), |i| half + i + 1);
+    std::fs::write(path, &bytes[cut..]).ok();
 }
 
 pub(crate) fn note(text: &str) {
@@ -362,7 +374,7 @@ mod tests {
     }
 
     #[test]
-    fn appends_lines_and_starts_over_when_full() {
+    fn appends_lines_and_keeps_the_newer_half_when_full() {
         let dir = std::env::temp_dir().join(format!("swofty-app-log-{}", std::process::id()));
         let log = dir.join(FILE);
         append(&log, "started 1.0.0");
@@ -372,10 +384,12 @@ mod tests {
         assert_eq!(lines.len(), 2, "{text}");
         assert!(lines[0].ends_with(&format!("[{}] started 1.0.0", std::process::id())));
         assert!(lines[1].ends_with("administrator: no"));
-        std::fs::write(&log, vec![b'x'; CAP as usize + 1]).unwrap();
+        let old = format!("{}\n", "x".repeat(CAP as usize));
+        std::fs::write(&log, format!("{old}the window has not answered\n")).unwrap();
         append(&log, "started 1.0.1");
         let text = std::fs::read_to_string(&log).unwrap();
-        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.starts_with("the window has not answered\n"), "{text}");
+        assert_eq!(text.lines().count(), 2, "{text}");
         assert!(text.ends_with("started 1.0.1\n"));
         std::fs::remove_dir_all(&dir).ok();
     }

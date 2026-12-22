@@ -38,7 +38,7 @@ impl Shelved for Manifest {
     }
 
     fn changing_addons() -> Option<Box<dyn std::any::Any>> {
-        Some(Box::new(super::play::applying()))
+        Some(Box::new(super::play::applying_for_change()))
     }
 
     fn id(&self) -> &str {

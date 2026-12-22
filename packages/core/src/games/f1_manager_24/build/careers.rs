@@ -125,6 +125,7 @@ pub fn build(
     };
     let base = volta::sqlite_range(&package).map(|r| package[r].to_vec())?;
     for record in types {
+        super::super::play::give_way()?;
         let Some(addon) = on.iter().find(|a| a.id == record.addon) else {
             continue;
         };

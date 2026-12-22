@@ -3,7 +3,9 @@
 //! follows is the game's own `F1Manager24/Binaries/Win64/F1Manager24.exe`, which the root exe of the same name
 //! starts.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -48,6 +50,50 @@ static APPLYING: Mutex<()> = Mutex::new(());
 
 pub(super) fn applying() -> MutexGuard<'static, ()> {
     APPLYING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What a background build says when it stops for an addon change; the next [`tidy`] builds again.
+pub const GAVE_WAY: &str =
+    "stopped building the addons for an addon change that was waiting; they are built after it";
+
+static CHANGES_WAITING: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static YIELDS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// [`applying`] for an addon being replaced or removed, which a background build on another thread gives way to.
+pub(super) fn applying_for_change() -> MutexGuard<'static, ()> {
+    CHANGES_WAITING.fetch_add(1, Ordering::SeqCst);
+    let held = applying();
+    CHANGES_WAITING.fetch_sub(1, Ordering::SeqCst);
+    held
+}
+
+pub(super) fn change_waits() -> bool {
+    CHANGES_WAITING.load(Ordering::SeqCst) > 0
+}
+
+/// While held, a build on this thread stops at its next step once an addon change waits for it.
+pub(super) struct Yielding(());
+
+pub(super) fn yielding() -> Yielding {
+    YIELDS.set(true);
+    Yielding(())
+}
+
+impl Drop for Yielding {
+    fn drop(&mut self) {
+        YIELDS.set(false);
+    }
+}
+
+/// Called by a build between its steps.
+pub(super) fn give_way() -> Result<()> {
+    if YIELDS.get() && change_waits() {
+        return Err(Error::Other(GAVE_WAY.to_owned()));
+    }
+    Ok(())
 }
 /// A game found by its start time must have started this close to the request or after it.
 const START_SLACK: Duration = Duration::from_secs(2);
@@ -1145,7 +1191,12 @@ pub fn tidy_holding(
         return lines;
     }
     let busy = || !running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs());
+    let _yields = yielding();
     match apply_unless(root, copy, &dir, &busy) {
+        Err(e) if e.to_string() == GAVE_WAY => {
+            crate::catalog::log(root, GAVE_WAY);
+            lines.push(GAVE_WAY.to_owned());
+        }
         Ok(Some(done)) => lines.extend(done),
         Ok(None) => lines.push(WAITS.to_owned()),
         Err(e) => lines.push(format!("could not apply the addons to {}: {e}", copy.display())),

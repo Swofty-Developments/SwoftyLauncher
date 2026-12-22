@@ -181,6 +181,37 @@ fn run(t: &Tree, stock: &FakeStock, core: Option<&CoreDir>) -> Built {
 }
 
 #[test]
+fn a_background_build_gives_way_to_a_waiting_addon_change() {
+    use crate::games::f1_manager_24::{manifest::Manifest, play};
+    use crate::games::store::Shelved;
+
+    let t = Tree::new("gives-way");
+    let core = t.core();
+    t.addon("swofty.hello", "ui".into(), json!({}));
+    t.enable(&["swofty.hello"]);
+    let built = || {
+        build(
+            &build_dir(&t.data()),
+            &Folder::new(&t.data()),
+            &FakeStock::pages(),
+            &game("stock 1"),
+            &std_of(Some(&core)),
+        )
+    };
+    let held = play::applying();
+    let change = std::thread::spawn(|| drop(Manifest::changing_addons()));
+    while !play::change_waits() {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let yielding = play::yielding();
+    assert_eq!(built().unwrap_err().to_string(), play::GAVE_WAY);
+    drop(yielding);
+    assert!(!built().unwrap().reused);
+    drop(held);
+    change.join().unwrap();
+}
+
+#[test]
 fn the_registry_names_the_options_bridge_and_a_new_bridge_url_rebuilds() {
     let t = Tree::new("bridge");
     let core = t.core();

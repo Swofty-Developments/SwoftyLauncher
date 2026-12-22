@@ -531,6 +531,7 @@ pub fn build(
         saved.reused = true;
         return Ok(saved);
     }
+    super::play::give_way()?;
     std::fs::create_dir_all(dir).map_err(io_err(dir))?;
     let mut built = Built {
         hash,
@@ -632,6 +633,7 @@ pub fn build(
     let shared = std::mem::take(&mut out.db);
     let mut changes = shared.clone();
     changes.extend(db_changes);
+    super::play::give_way()?;
     crate::now_doing("editing the game database");
     let merged = database::merge(stock, changes, &work);
     built.problems.extend(
@@ -755,6 +757,7 @@ pub fn build(
         writer.add(rel, bytes);
     }
     clear(dir)?;
+    super::play::give_way()?;
     crate::now_doing("building the career databases");
     let made = careers::build(
         dir,
@@ -771,6 +774,7 @@ pub fn build(
         .problems
         .extend(made.dropped.iter().map(|d| Problem::of(&on, d, true)));
     built.careers = made.dbs;
+    super::play::give_way()?;
     crate::now_doing("writing the pak sets");
     let mut written = Vec::new();
     if !packages.is_empty() {
@@ -803,6 +807,7 @@ pub fn build(
         written.push(pak);
     }
     for set in &sets {
+        super::play::give_way()?;
         match container::write_named(dir, &set.name, &set.packages, &set.files, &PakWriter::new(MOUNT)) {
             Ok(files) => written.extend(files),
             Err(e) if out_of_space(&e) => return Err(e),
