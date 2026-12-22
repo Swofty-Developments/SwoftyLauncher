@@ -186,6 +186,11 @@ public:
     // A received career's slot left there by a game that ended during its load is removed: Continue would open it.
     // Undoes what a game that ended during a received career's load left there, and says what it did ("" for nothing).
     std::string set_saved_dir(std::filesystem::path dir);
+    // The page shows `id`, a screen's name ("hub" is the career's). From any thread.
+    void page_screen(std::string_view id);
+    // For the tests: how long the hub has to be up before a received career is loaded over its career, and how long after
+    // that career opened it is loaded anyway.
+    void set_hub_wait(int64_t quiet_ms, int64_t limit_ms) { hub_quiet_ms_ = quiet_ms, hub_limit_ms_ = limit_ms; }
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
     Status load_slot(std::string_view name, Done done);
@@ -410,6 +415,33 @@ private:
         bool own = false;
     };
     std::optional<SlotJob> slot_job_;
+    struct Import {
+        std::string bytes;
+        Done done;
+        ImportAs as;
+    };
+    // A received career whose load waits for the hub of the career it replaces: a load while that hub is still being made
+    // interrupts the game there. Game thread, as all of these but page_seen_.
+    std::optional<Import> import_;
+    static constexpr int64_t HUB_QUIET_MS = 5000, HUB_LIMIT_MS = 30000;
+    int64_t hub_quiet_ms_ = HUB_QUIET_MS, hub_limit_ms_ = HUB_LIMIT_MS;
+    // What the page said since the last look: 0 nothing, 1 a screen, 2 the hub.
+    std::atomic<int> page_seen_{0};
+    // Without a page that names its screens there is nothing to wait for.
+    bool page_speaks_ = false;
+    // The world that runs and since when, the one whose hub was seen, and the one whose career was replaced in place.
+    uintptr_t world_ = 0, hub_world_ = 0, changed_world_ = 0;
+    int64_t world_at_ms_ = 0, hub_at_ms_ = 0, world_look_ms_ = 0;
+    void see_world(const GameState &g);
+    bool hub_waits(const GameState &g) const;
+    // Whether the game has loaded the very career that came in.
+    bool holds_already(const GameState &g, const Import &in);
+    void poll_import();
+    void load_import(Import in);
+    // The game's committed memory, once a minute and around each load.
+    int64_t memory_at_ms_ = 0, memory_mb_ = 0;
+    uint64_t memory_ticks_ = 0;
+    void log_memory(const char *when);
     int64_t last_slot_poll_ms_ = 0;
     Status start_slot(bool load, std::string_view name, Done done);
     SlotSites slot_sites() const;

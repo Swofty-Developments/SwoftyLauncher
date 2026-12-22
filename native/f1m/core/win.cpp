@@ -5,6 +5,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include <psapi.h>
+
 #include <atomic>
 #include <cstring>
 #include <ctime>
@@ -482,6 +484,11 @@ public:
     void unlock(uintptr_t cs) override { LeaveCriticalSection(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     uint32_t thread_id() override { return GetCurrentThreadId(); }
     int64_t process_cpu_us() override { return f1m::process_cpu_us(); }
+    uint64_t committed() override
+    {
+        PROCESS_MEMORY_COUNTERS m{};
+        return K32GetProcessMemoryInfo(GetCurrentProcess(), &m, sizeof m) ? m.PagefileUsage : 0;
+    }
     std::string hook(f1m::Hook which, uintptr_t at, uintptr_t target, bool) override
     {
         switch (which) {

@@ -834,6 +834,10 @@ static void relay()
            "local_command is a core method that answers race.control's status");
     a = call(page, 8, "swofty.mp", "race.control", "frame_limit", "{\"on\": true}");
     expect(a["status"].as_string() == "unavailable", "frame_limit answers race.control's status");
+    a = call(page, 2, "swofty.core", "", "screen", "{\"id\": \"hub\"}");
+    expect(a["status"].as_string() == "ok", "the page tells which screen it shows");
+    a = call(page, 2, "swofty.core", "", "screen", "{}");
+    expect(a["status"].as_string() == "refused", "a screen needs its name");
     a = call(module, 1, "", "", "serve", "{\"name\": \"swofty.mp\", \"nonce\": \"wrong\"}");
     expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "nonce"), "serve needs the session's nonce");
     a = call(module, 2, "", "", "serve", "{\"name\": \"race.mp\", \"nonce\": \"" + NONCE + "\"}");
