@@ -707,7 +707,8 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "export") {
-        s = live().career_export([reply](const Status &st, std::string bytes) {
+        auto stage = std::make_shared<ExportStage>();
+        auto exported = [reply, stage](const Status &st, std::string bytes) {
             if (!st.ok()) {
                 reply(st, {});
                 return;
@@ -715,8 +716,12 @@ void Core::run(const Call &call, Reply reply)
             swofty::json::Object o;
             o["size"] = static_cast<int64_t>(bytes.size());
             o["bytes"] = ws::base64(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size());
+            swofty::json::Error bad;
+            if (std::string weekend = stage_json(*stage); !weekend.empty())
+                o["weekend"] = swofty::json::parse(weekend, &bad);
             reply(st, swofty::json::dump(swofty::json::Value(std::move(o))));
-        });
+        };
+        s = live().career_export(exported, stage);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && (m == "save_slot" || m == "load_slot")) {
