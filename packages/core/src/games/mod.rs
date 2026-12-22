@@ -913,7 +913,7 @@ pub trait Addons: Sync {
     }
 
     /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
-    fn careers(&self, _root: &Path) -> Careers {
+    fn careers(&self, _root: &Path, _game_dir: Option<&Path>) -> Careers {
         Careers::default()
     }
 

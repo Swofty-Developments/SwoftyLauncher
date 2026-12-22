@@ -28,6 +28,7 @@ pub(crate) struct Prefs {
     pub(crate) vr_profiles: BTreeSet<String>,
     pub(crate) career_notices_dismissed: BTreeMap<String, BTreeMap<String, bool>>,
     pub(crate) career_play_accepted: BTreeMap<String, BTreeMap<String, bool>>,
+    pub(crate) career_stranded_accepted: BTreeMap<String, usize>,
 }
 
 impl Prefs {
@@ -47,6 +48,7 @@ impl Prefs {
             vr_profiles: config.vr_profiles.clone(),
             career_notices_dismissed: config.career_notices_dismissed.clone(),
             career_play_accepted: config.career_play_accepted.clone(),
+            career_stranded_accepted: config.career_stranded_accepted.clone(),
         }
     }
 

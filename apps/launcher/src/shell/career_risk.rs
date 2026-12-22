@@ -24,6 +24,7 @@ impl Shell {
         &mut self,
         opening: Opening,
         careers: usize,
+        seasons: Vec<CareerWarning>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -31,14 +32,17 @@ impl Shell {
             "play: {}",
             swofty_core::games::needs_files_warning(careers)
         ));
-        let text = format!(
-            "{} {}",
-            needs_files_warning(careers),
-            tr("To play them, switch to a profile with their track add-ons on.")
-        );
+        let lines = season_lines(&seasons);
+        let switch = match lines.is_empty() {
+            true => tr("To play them, switch to a profile with their track add-ons on."),
+            false => tr(
+                "To play them, switch to a profile with their track and season add-ons on. Without its season, a career also counts as a stock one.",
+            ),
+        };
+        let text = format!("{} {switch}", needs_files_warning(careers));
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
-            let (shell, opening) = (shell.clone(), opening.clone());
+            let (shell, opening, seasons) = (shell.clone(), opening.clone(), seasons.clone());
             let footer = DialogFooter::new()
                 .justify_end()
                 .flex_wrap()
@@ -52,11 +56,15 @@ impl Shell {
                             let opening = opening.clone();
                             shell
                                 .update(cx, |s, cx| {
-                                    let tracks = Accepted {
-                                        tracks: true,
-                                        ..Accepted::default()
+                                    s.remember_stranded(careers);
+                                    if !seasons.is_empty() {
+                                        s.accept_seasons(&seasons, window, cx);
+                                    }
+                                    let both = Accepted {
+                                        careers: true,
+                                        seasons: true,
                                     };
-                                    s.start_side_with(opening, false, tracks, window, cx)
+                                    s.start_side_with(opening, false, both, window, cx)
                                 })
                                 .ok();
                         }),
@@ -67,11 +75,15 @@ impl Shell {
                         .label(tr("Cancel"))
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 );
-            alert
+            let alert = alert
                 .width(px(560.))
                 .title(tr("Some careers need add-on tracks"))
                 .description(text.clone())
-                .footer(footer)
+                .footer(footer);
+            match lines.is_empty() {
+                true => alert,
+                false => alert.child(season_list(&lines)),
+            }
         });
     }
 
@@ -186,7 +198,7 @@ impl Shell {
                             anyway
                                 .update(cx, |s, cx| {
                                     let tracks = Accepted {
-                                        tracks: true,
+                                        careers: true,
                                         ..Accepted::default()
                                     };
                                     s.start_side_with(opening, false, tracks, window, cx)
@@ -220,6 +232,14 @@ impl Shell {
     ) {
         let lines = season_lines(&found);
         crate::app::app_log::note(&format!("play: asking about seasons: {}", lines.join(" ")));
+        let text = match self.vanilla() {
+            true => tr(
+                "Loaded without its season, a career counts as a stock one. Switch to a profile with the season on first, or play anyway and leave that career alone.",
+            ),
+            false => tr(
+                "Loaded without its season, a career counts as a stock one. Turn the season on first, or play anyway and leave that career alone.",
+            ),
+        };
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (anyway, opening, found) = (shell.clone(), opening.clone(), found.clone());
@@ -255,17 +275,8 @@ impl Shell {
             alert
                 .width(px(560.))
                 .title(tr("Seasons missing for your careers"))
-                .description(tr(
-                    "Loaded without its season, a career counts as a stock one. Turn the season on first, or play anyway and leave that career alone.",
-                ))
-                .child(
-                    v_flex()
-                        .id("seasons-list")
-                        .max_h(px(SEASONS_MAX))
-                        .overflow_y_scroll()
-                        .gap(px(8.))
-                        .children(lines.iter().map(|line| div().child(line.clone()))),
-                )
+                .description(text.clone())
+                .child(season_list(&lines))
                 .footer(footer)
         });
     }
@@ -445,4 +456,14 @@ pub(super) fn needs_files_warning(careers: usize) -> String {
         "{count} career save uses add-on tracks and will crash the game without Swofty's files.",
         "{count} career saves use add-on tracks and will crash the game without Swofty's files.",
     )
+}
+
+/// The season sentences of a Play dialog, scrolling once there are many.
+fn season_list(lines: &[String]) -> impl IntoElement {
+    v_flex()
+        .id("seasons-list")
+        .max_h(px(SEASONS_MAX))
+        .overflow_y_scroll()
+        .gap(px(8.))
+        .children(lines.iter().map(|line| div().child(line.clone())))
 }

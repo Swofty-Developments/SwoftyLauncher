@@ -148,7 +148,7 @@ impl Shell {
 
     /// Forgets the recorded seasons the active profile's saves no longer miss, so they can warn and ask again.
     pub(crate) fn settle_career_notice(&mut self) {
-        let Some(side) = self.games.side().filter(|s| !s.careers.unread) else {
+        let Some(side) = self.games.side().filter(|s| s.detected && !s.careers.unread) else {
             return;
         };
         let key = record_key(side.game(), &self.lib().profile.name);
@@ -184,6 +184,34 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.remember_seasons(|c| &mut c.career_play_accepted, seen_in(found), window, cx);
+    }
+
+    /// How many saves needing add-on tracks Start anyway was last chosen for, in the active profile.
+    pub(crate) fn stranded_accepted(&self) -> usize {
+        let Some(side) = self.games.side() else {
+            return 0;
+        };
+        let key = record_key(side.game(), &self.lib().profile.name);
+        self.prefs
+            .career_stranded_accepted
+            .get(&key)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn remember_stranded(&mut self, careers: usize) {
+        let Some(side) = self.games.side() else {
+            return;
+        };
+        let key = record_key(side.game(), &self.lib().profile.name);
+        let mut config = self.store.config();
+        config.career_stranded_accepted.insert(key, careers);
+        match self.store.save_config(&config) {
+            Ok(()) => self.prefs.career_stranded_accepted = config.career_stranded_accepted,
+            Err(e) => {
+                crate::app::app_log::action("save settings").failed(&e);
+            }
+        }
     }
 
     fn dismiss_career_notice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
