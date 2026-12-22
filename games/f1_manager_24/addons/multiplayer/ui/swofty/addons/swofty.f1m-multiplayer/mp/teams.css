@@ -12,6 +12,6 @@
 .mp-teams-names { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 0.6vh; margin-bottom: 0.6vh; }
 .mp-teams-name { margin-right: 2.8vh; font-family: F1Font; font-size: 2.2vh; line-height: 1.5; color: var(--whiteColor); white-space: nowrap; }
 
-.mp-teams-moment { position: absolute; left: 0; right: 0; top: 14vh; display: flex; flex-direction: row; align-items: center; height: 13vh; overflow: hidden; background-color: rgba(var(--blackColor-triplet), 0.86); pointer-events: none; }
+.mp-teams-moment { position: absolute; left: 0; right: 0; top: 14vh; display: flex; flex-direction: row; align-items: center; height: 13vh; overflow: hidden; background-color: rgba(var(--blackColor-triplet), 0.97); pointer-events: none; }
 .mp-teams-moment .mp-teams-block { width: 18vh; height: 100%; margin-right: 3.2vh; }
 .mp-teams-moment .mp-title { position: relative; }
