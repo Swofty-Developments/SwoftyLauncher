@@ -337,7 +337,48 @@ impl<'a> Planner<'a> {
             erps.retain(|rel| !same(rel));
             !erps.is_empty()
         });
+        self.forget_writers(archive, keep);
         dropped
+    }
+
+    // Takes the addons `keep` doesn't take out of what is recorded as changing `archive`.
+    fn forget_writers(&mut self, archive: &str, keep: impl Fn(&str) -> bool) {
+        let same = |rel: &str| rel.eq_ignore_ascii_case(archive);
+        let inside = |t: &Target| match t {
+            Target::Resource { erp, .. } | Target::Slice { erp, .. } => same(erp),
+            Target::File(rel) => same(rel),
+            _ => false,
+        };
+        self.writers.retain(|target, writers| {
+            if inside(target) {
+                writers.retain(|o| keep(&o.addon));
+            }
+            !writers.is_empty()
+        });
+        let ranks = &self.ranks;
+        self.planned.conflicts.retain_mut(|c| {
+            if !inside(&c.target) {
+                return true;
+            }
+            c.overridden.retain(|o| keep(&o.addon));
+            if !keep(&c.winner.addon) {
+                let rank = |o: &Origin| ranks.iter().position(|r| r == o);
+                let latest = (0..c.overridden.len()).max_by_key(|&i| rank(&c.overridden[i]));
+                let Some(latest) = latest else {
+                    return false;
+                };
+                c.winner = c.overridden.remove(latest);
+                self.writers
+                    .entry(c.target.clone())
+                    .or_insert_with(|| vec![c.winner.clone()]);
+            }
+            !c.overridden.is_empty()
+        });
+        for (addon, touched) in &mut self.touched {
+            if !keep(addon) {
+                touched.other.retain(|t| !inside(t));
+            }
+        }
     }
 
     /// Makes the ERP ops that change or read `from` change or read `to` instead.

@@ -478,8 +478,8 @@ fn made_for(addons: &BTreeMap<String, AddonManifest>, addon: &str, track: &str) 
             .is_some_and(|m| m.requires.iter().any(|r| r.id == track))
 }
 
-/// A track in a stock track's place keeps its own AI data for each team: a change to that team's stock
-/// file by an addon not made for the track describes the stock layout.
+/// A track in a stock track's place keeps its own AI data for each team the game ships a file for: a
+/// change to that stock file by an addon not made for the track describes the stock layout.
 pub(super) fn keep_track_ai(
     built: &mut Built,
     planner: &mut Planner,
@@ -487,9 +487,10 @@ pub(super) fn keep_track_ai(
     files: &BTreeMap<String, String>,
     track: &str,
     addons: &BTreeMap<String, AddonManifest>,
+    stock: impl Fn(&str) -> bool,
 ) {
     let name = |id: &str| addons.get(id).map_or_else(|| id.to_owned(), |m| m.name.clone());
-    for (folder, rel) in files {
+    for (folder, rel) in files.iter().filter(|(_, rel)| stock(rel)) {
         let team = folder.rsplit('/').next().unwrap_or(folder);
         for addon in planner.drop_archive_edits(rel, |id| made_for(addons, id, track)) {
             built.warnings.push(format!(
@@ -602,15 +603,16 @@ impl Pipeline<'_, '_> {
                 .collect();
             let main = track_file(&pkg.track_code);
             let split_ai = slot.is_none() && !edited(planner, &main);
-            let stock = stock_track_file(&pkg.track_code);
-            let replaces_stock =
-                slot.is_none() && game.dir.join(&stock).is_file() && !left_over(store, game, &stock);
+            let stock = |rel: &str| game.dir.join(rel).is_file() && !left_over(store, game, rel);
+            let replaces_stock = slot.is_none() && stock(&stock_track_file(&pkg.track_code));
             let shared = shared_ai(
                 &pkg.track_code,
                 planner.registered_groups(),
                 planner
                     .file_puts()
-                    .filter(|(by, _, _)| !replaces_stock || made_for(run.addons, &by.addon, &origin.addon))
+                    .filter(|(by, _, target)| {
+                        !(replaces_stock && stock(target)) || made_for(run.addons, &by.addon, &origin.addon)
+                    })
                     .map(|(_, _, target)| target),
             );
             let mut placement = place(
@@ -632,7 +634,7 @@ impl Pipeline<'_, '_> {
             caches.push(placement.dir.clone());
             if replaces_stock {
                 let (code, files) = (&pkg.track_code, &placement.ai_files);
-                keep_track_ai(built, planner, code, files, &origin.addon, run.addons);
+                keep_track_ai(built, planner, code, files, &origin.addon, run.addons, stock);
             }
             if !split_ai {
                 for rel in placement.ai_files.values() {

@@ -2154,7 +2154,20 @@ fn a_track_in_a_stock_tracks_place_keeps_its_own_ai_data_over_another_addons_sto
         ("f1_2025_vehicle_package/mclaren".to_owned(), mclaren.clone()),
     ]);
     let mut built = Built::default();
-    keep_track_ai(&mut built, &mut planner, "melbourne", &files, "layout", &addons);
+    keep_track_ai(
+        &mut built,
+        &mut planner,
+        "melbourne",
+        &files,
+        "layout",
+        &addons,
+        |_| true,
+    );
+    let changes = planner.changes();
+    assert!(
+        changes.get("pace-mod").is_none_or(|c| *c == Default::default()),
+        "{changes:?}"
+    );
 
     let erp: Vec<_> = planner
         .erp_ops()
@@ -2284,12 +2297,48 @@ fn team_edits_follow_the_track_archive_through_a_build_that_edits_it() {
 
 #[test]
 fn a_build_leaves_a_stock_team_edit_out_of_a_track_in_a_stock_tracks_place() {
+    let (built, held) = build_over_a_stock_team_file("stock-place", false);
+    assert_ne!(held["mclaren"], [7; 5]);
+    assert_eq!(held["sauber"], [7; 5]);
+    let left_out: Vec<_> = built
+        .warnings
+        .iter()
+        .filter(|w| w.contains("is left out at"))
+        .collect();
+    assert_eq!(left_out.len(), 1, "{left_out:?}");
+    assert!(left_out[0].starts_with("Tune: its change to the AI data of mclaren "));
+    assert!(
+        built
+            .conflicts
+            .iter()
+            .all(|c| !c.target.to_string().contains("mclaren")),
+        "{:?}",
+        built.conflicts
+    );
+}
+
+#[test]
+fn a_leftover_common_archive_does_not_make_an_added_track_replace_a_stock_one() {
+    let (built, held) = build_over_a_stock_team_file("leftover-common", true);
+    assert_eq!(held["mclaren"], [7; 5]);
+    assert!(
+        built.warnings.iter().all(|w| !w.contains("is left out at")),
+        "{:?}",
+        built.warnings
+    );
+}
+
+/// The added track `testring` has mclaren, sauber and haas folders over a game that ships a mclaren team file
+/// only; `mod.tune` edits mclaren and sauber and puts haas. The track's common archive is the game's own, or
+/// one an earlier session added.
+fn build_over_a_stock_team_file(name: &str, leftover: bool) -> (Built, BTreeMap<String, Vec<u8>>) {
     use swofty_formats::erp::ErpFile;
 
     use super::archives::install_ops;
     use crate::addons::builtin::LoaderPin;
+    use crate::install::Installer;
 
-    let root = std::env::temp_dir().join(format!("swofty-build-stock-place-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("swofty-build-{name}-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let _pin = LoaderPin::none();
     crate::games::f1_25::build::setup::PINNED_FEATURES.set(Some(crate::asset::Features {
@@ -2300,55 +2349,120 @@ fn a_build_leaves_a_stock_team_edit_out_of_a_track_in_a_stock_tracks_place() {
     let store = Store::new(root.join("data"));
 
     let code = "testring";
-    let mclaren = "2025_asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package/mclaren/mclaren.erp";
-    let data =
-        "eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package/mclaren/mclaren.vp_times";
+    let teams = "2025_asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package";
+    let file = |team: &str| format!("{teams}/{team}/{team}.erp");
+    let data = |team: &str| {
+        format!(
+            "eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package/{team}/{team}.vp_times"
+        )
+    };
     let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
-    let stock = crate::activation::place::stock_track_file(code);
-    for (rel, bytes) in [
-        (stock.as_str(), archive_of("WEP", &[world], 1)),
-        (mclaren, archive_of("WEP", &[data], 1)),
-    ] {
+    let common = crate::activation::place::stock_track_file(code);
+    let shipped = archive_of("WEP", &[world], 1);
+    let put_in_game = |rel: &str, bytes: &[u8]| {
         std::fs::create_dir_all(game.dir.join(rel).parent().unwrap()).unwrap();
         std::fs::write(game.dir.join(rel), bytes).unwrap();
+    };
+    put_in_game(&file("mclaren"), &archive_of("WEP", &[&data("mclaren")], 1));
+    if leftover {
+        let source = root.join("leftover.erp");
+        std::fs::write(&source, &shipped).unwrap();
+        let mut earlier = Built::default();
+        earlier.plan.profile = "default".into();
+        earlier.plan.added.insert(common.clone(), source);
+        Installer::new(&store.root, &game).apply(&earlier.plan).unwrap();
+    } else {
+        put_in_game(&common, &shipped);
     }
     record_addon_with_video(&store, &root, "mod.track", code, None);
     std::fs::write(
         store.addons_dir().join("mod.track/track/testring.erp"),
-        archive_of("WEP", &[world, data], 0),
+        archive_of(
+            "WEP",
+            &[world, &data("mclaren"), &data("sauber"), &data("haas")],
+            0,
+        ),
     )
     .unwrap();
-    let edit = format!(
-        r#"{{"op":"erp.replace-resource","erp":"{mclaren}","resource":"{data}","source":"tune.bin"}}"#
+    let edit = |team: &str| {
+        format!(
+            r#"{{"op":"erp.replace-resource","erp":"{}","resource":"{}","source":"tune.bin"}}"#,
+            file(team),
+            data(team)
+        )
+    };
+    let haas = archive_of("WEP", &[&data("haas")], 2);
+    let put = format!(
+        r#"{{"op":"file.put","source":"haas.erp","target":"{}"}}"#,
+        file("haas")
     );
     install_ops(
         &store,
         &root,
         "mod.tune",
         "Tune",
-        &edit,
-        &[("tune.bin", vec![7; 5])],
+        &[edit("mclaren"), edit("sauber"), put].join(","),
+        &[("tune.bin", vec![7; 5]), ("haas.erp", haas.clone())],
     );
 
     let built = build(&store, "default", &game).unwrap();
-    let src = built
-        .plan
-        .added
-        .get(mclaren)
-        .or_else(|| built.plan.data.get(mclaren))
-        .unwrap_or_else(|| panic!("{:?}", built.warnings));
-    let file = ErpFile::open(src).unwrap();
-    let held = file.load(&file.erp.resources[0]).unwrap().fragments[0]
-        .data()
-        .unwrap();
-    assert_ne!(held, [7; 5]);
-    assert!(
+    let source = |rel: &str| {
         built
-            .warnings
-            .iter()
-            .any(|w| w.starts_with("Tune: its change to the AI data of mclaren is left out")),
-        "{:?}",
-        built.warnings
-    );
+            .plan
+            .added
+            .get(rel)
+            .or_else(|| built.plan.data.get(rel))
+            .unwrap_or_else(|| panic!("{rel}: {:?}", built.warnings))
+            .clone()
+    };
+    assert_eq!(std::fs::read(source(&file("haas"))).unwrap(), haas);
+    let held = ["mclaren", "sauber"]
+        .into_iter()
+        .map(|team| {
+            let erp = ErpFile::open(source(&file(team))).unwrap();
+            let bytes = erp.load(&erp.erp.resources[0]).unwrap().fragments[0]
+                .data()
+                .unwrap();
+            (team.to_owned(), bytes)
+        })
+        .collect();
     std::fs::remove_dir_all(&root).ok();
+    (built, held)
+}
+
+#[test]
+fn a_left_out_stock_edit_does_not_stay_the_winner_of_a_conflict() {
+    use crate::asset::Features;
+    use crate::planner::{Planner, Target};
+
+    let mclaren = "2025_asset_groups/environment_package/tracks/melbourne/ai/f1_2025_vehicle_package/mclaren/mclaren.erp";
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut planner = Planner::new(&features, &opt_in);
+    for addon in ["layout", "tune", "ai-mod"] {
+        let json = format!(
+            r#"{{"op":"erp.replace-resource","erp":"{mclaren}","resource":"eaid://a","source":"a.bin"}}"#
+        );
+        planner.push(Op {
+            op: serde_json::from_str(&json).unwrap(),
+            origin: Origin {
+                addon: addon.into(),
+                item: None,
+            },
+        });
+    }
+    planner.drop_archive_edits(mclaren, |addon| addon != "ai-mod");
+
+    let conflicts = planner.finish().conflicts;
+    let target = Target::Resource {
+        erp: mclaren.to_owned(),
+        uri: "eaid://a".to_owned(),
+    };
+    let [conflict] = conflicts.as_slice() else {
+        panic!("{conflicts:?}");
+    };
+    assert_eq!(conflict.target, target);
+    assert_eq!(conflict.winner.addon, "tune");
+    let overridden: Vec<_> = conflict.overridden.iter().map(|o| o.addon.as_str()).collect();
+    assert_eq!(overridden, ["layout"]);
 }
