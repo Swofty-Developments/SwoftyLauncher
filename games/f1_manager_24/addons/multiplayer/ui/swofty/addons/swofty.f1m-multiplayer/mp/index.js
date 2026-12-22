@@ -6,6 +6,13 @@ define([], function () {
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
         { id: "teams" },
+        { id: "menu", on: false },
+        { id: "hub", on: false },
+        { id: "days", on: false },
+        { id: "deals", on: false },
+        { id: "inbox", on: false },
+        { id: "waiting", on: false },
+        { id: "link", on: false },
     ];
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
