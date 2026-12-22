@@ -131,8 +131,11 @@ pub fn settle_with(career: &Career) -> Vec<String> {
     std::fs::remove_file(&file).ok();
     vec![match result {
         Ok((picked, started)) => format!(
-            "the game closed before {} was applied to {}: the launcher applied the {} season to it",
-            plan.career, picked.slot, started.year
+            "the game closed before {} was applied to {}: the launcher applied the {} season to it ({})",
+            plan.career,
+            picked.slot,
+            started.year,
+            started.repairs.join("; ")
         ),
         Err(Refused::Stale(p)) => format!(
             "warning: the {} start did not finish: the game closed before it was applied to {}, which is older than that start, so it was left as a normal F1 Manager 2024 career",
