@@ -53,6 +53,7 @@ test("a mode is only confirmed after the host had time to put it back", () => {
     assert.equal(g.state(), "sent", "the core still waits for the host's value");
     g.run(1500);
     assert.equal(g.state(), "taken");
+    assert.equal(model.lineOf(g.t.view(4), {}).word, "Done");
     g.run(4000);
     assert.equal(g.state(), null);
     assert.equal(g.t.busy(), false, "nothing is left to tick for");
@@ -67,7 +68,7 @@ test("a mode the host's game puts back is not taken, and names the old one", () 
     g.run(2000);
     assert.equal(g.state(), "returned");
     const line = model.lineOf(g.t.view(4), { host: "Ari", label: (_g, v) => ["Attack", "Aggressive", "Standard"][v] });
-    assert.equal(line.word, "Not taken");
+    assert.equal(line.word, "Refused");
     assert.equal(line.note, "The car stays on Standard");
 });
 
@@ -120,8 +121,8 @@ test("a refusal without a car is not pinned on one of two cars", () => {
     g.press("pit_request", {}, 5);
     const text = (why) => ({ kind: "order_refused", text: "The host's game refused your pit_request order: " + why });
     g.t.notice(text("the car is retiring"), 10);
-    assert.match(model.lineOf(g.t.view(4), {}).note, /^One of your cars: /);
-    assert.match(model.lineOf(g.t.view(5), {}).note, /^One of your cars: /);
+    assert.match(model.lineOf(g.t.view(4), {}).note, / It may be your other car\.$/);
+    assert.match(model.lineOf(g.t.view(5), {}).note, / It may be your other car\.$/);
     g.press("pit_request", {}, 4);
     g.press("pit_request", {}, 5);
     g.t.notice(text("car 5 is not in this session (4 cars)"), 20);
@@ -294,14 +295,15 @@ test("mount follows the room, and leaves nothing behind", async () => {
     const car = { tyreWearStrategy: 2, pitStopState: 6 };
     let order = null;
     let tick = null;
+    let watching = null;
     const std = {
         h: node, preact: { Component }, screen: { view: "RaceWeekend" },
         race: { session: { kind: "race", raceTime: 10, inSession: true, focusedCar: null } },
-        ui: { mount: () => handle("mount") },
+        ui: { mount: (_area, type) => { watching = type; return handle("mount"); } },
         every: (_ms, fn) => { tick = fn; return handle("timer"); },
         native: { on: (_e, fn) => { order = fn; return handle("listener"); } },
         game: {
-            require: (id) => Promise.resolve(id.endsWith("Localisation") ? { translate: (x) => x } : {}), peek: () => null,
+            require: (id) => Promise.resolve(id.endsWith("Localisation") ? { translate: (x) => x.charAt(0) + x.slice(1) } : {}), peek: () => null,
             data: {
                 get: (at, prop, or) => (prop === "index" ? { PlayerCar1: 4, PlayerCar2: 5 }[at[1]] : prop in car ? car[prop] : or),
                 watch: (at, _p, fn) => { if (at[1] === "PlayerCar1") fn(2); return handle("watch"); },
@@ -344,6 +346,13 @@ test("mount follows the room, and leaves nothing behind", async () => {
     order({ car: 4, command: "pit_release", args: { value: true }, at: now });
     set({ ...state, notices: [{ id: 10, kind: "order_refused", text: "The host's game refused your pit_release order: the car's own release hold is on (x)" }, ...state.notices] });
     assert.deepEqual(plain(pit.set), { pitStopState: 6 }, "the send out button comes back");
+
+    await Promise.resolve();
+    std.race.session.focusedCar = 7;
+    Object.assign(car, { teamID: 2, driverLastName: 12 });
+    assert.equal(watching().children[0].children[0], "This car", "a name that is no text is not translated");
+    car.driverLastName = "Norris";
+    assert.equal(watching().children[0].children[0], "Norris");
 
     now += 20000;
     tick();
