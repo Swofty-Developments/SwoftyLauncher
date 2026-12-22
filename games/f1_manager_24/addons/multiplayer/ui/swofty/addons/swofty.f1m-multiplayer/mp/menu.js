@@ -9,7 +9,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     };
     var SAVES = ["Save", "Saves"];
     var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
-    var PAGE = 5;
     var HEADING = 36;
     var FOOT = 72;
     var PLAY_AGAIN = "Close the game and press Play on the room page";
@@ -67,7 +66,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 .concat(live.members.filter(function (m) { return ids.indexOf(m.id) < 0; })).map(function (m) {
                 var c = condition(m);
                 if (c.text === "In the room" && ids.indexOf(m.id) >= 0)
-                    c = { tone: "text", text: gate ? "Setting up" : "Working" };
+                    c = { tone: "text", text: gate ? "Setting up" : "Not ready" };
                 return { id: String(m.id), name: m.name || "Player", team: m.team, teamName: m.spectator ? "" : teamName(room, m.team),
                     host: !!m.host, me: m.id === live.me, away: !m.connected, tone: c.tone, text: c.text };
             });
@@ -190,31 +189,29 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return find(tree, function (a) { return hasClass(a, key, name); }, 0);
     }
 
-    function news(a) {
-        return hasClass(a, "rootClassName", "MainMenu_carousel");
-    }
-
-    // The game's own Continue tile and news panel, given the room's content. Nothing is added, moved or resized.
+    // The game's own Continue tile gets the room's content. The players take the place of the core's own Discord and video
+    // parts, in the corner the core puts them. Nothing of the game's is added to, moved or covered.
     // All or nothing: a menu that isn't the known one stays as it is.
     function place(tree, parts) {
         var tile = byClass(tree, "className", "MainMenu_hasSaveButtonsBox");
-        var right = byClass(tree, "className", "MainMenu_rightBox");
+        var corner = byClass(tree, "className", "MainMenu_bottomRightDisplay");
         var at = tile ? list(tile.children).findIndex(function (c) { return !!(c && c.attributes && c.attributes.saveContext); }) : -1;
-        var panel = right ? list(right.children).findIndex(function (c) { return !!(c && c.attributes && news(c.attributes)); }) : -1;
-        if (at < 0 || panel < 0)
+        if (at < 0 || !corner)
             return tree;
-        var swap = function (i, fn) {
-            return function (v) {
-                return Native.rebuild(v, v.attributes, v.children.map(function (c, n) { return n === i ? fn(c) : c; }));
-            };
-        };
-        tree = Native.inside(tree, "MainMenu_hasSaveButtonsBox", swap(at, function (c) {
-            return Native.rebuild(c, Object.assign({}, c.attributes, parts.tile, { disabled: !!c.attributes.disabled || parts.tile.disabled }), c.children);
-        }));
-        return Native.inside(tree, "MainMenu_rightBox", swap(panel, function (c) {
-            // Its own key: the game's panel remembers its page by number, and ours may have fewer.
-            return Object.assign(Native.rebuild(c, Object.assign({}, c.attributes, parts.panel), c.children), { key: "f1m-menu-room-" + parts.panel.pages.length });
-        }));
+        tree = Native.inside(tree, "MainMenu_hasSaveButtonsBox", function (v) {
+            return Native.rebuild(v, v.attributes, v.children.map(function (c, n) {
+                return n !== at ? c : Native.rebuild(c, Object.assign({}, c.attributes, parts.tile, { disabled: !!c.attributes.disabled || parts.tile.disabled }), c.children);
+            }));
+        });
+        return Native.inside(tree, "MainMenu_bottomRightDisplay", function (v) {
+            return Native.rebuild(v, v.attributes, [parts.players].concat(list(v.children).filter(function (c) {
+                return !(c && c.attributes && hasClass(c.attributes, "className", "swofty-home"));
+            })));
+        });
+    }
+
+    function tail(p) {
+        return [p.me ? "(you)" : "", p.host ? "\u00b7 Host" : ""].filter(Boolean).join(" ");
     }
 
     function readSave(data, slot, m) {
@@ -315,29 +312,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         function row(p) {
             return h("div", { key: p.id, className: "f1m-menu-row", ref: rowRef(p.id) },
                 h(Kit.TeamMark, { team: p.team, size: "s" }),
-                h("div", { className: "f1m-menu-name" }, h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" })),
+                h("div", { className: "f1m-menu-name" }, h(Kit.PlayerName, { name: p.name, away: p.away, size: "s" }),
+                    h("div", { className: "f1m-menu-tail" }, tail(p))),
                 p.text ? h(Kit.State, { tone: p.tone, text: p.text }) : h(Kit.Text, { size: "s", dim: true }, p.teamName));
         }
 
-        // One page in the frame of the game's news panel, without its button: there is nothing to press.
-        function page(title, some) {
-            return h("div", { className: "Carousel_contentBox button" },
+        // In the frame of the game's news panel, as high as its rows, growing upwards from the corner.
+        function players(state) {
+            var all = people(state);
+            var panel = h("div", { key: "f1m-menu-players", className: "f1m-menu-players" },
                 h("div", { className: "Carousel_whiteBg" }),
                 h("div", { className: "Carousel_contentBg" }),
-                h("div", { className: "Carousel_content f1m-menu-page" },
-                    h("div", { className: "CarouselContent_label f1m-menu-heading" }, title),
-                    some.map(row)));
-        }
-
-        function pages(state) {
-            var all = people(state);
-            var title = heading(waits(state));
-            var out = [];
-            for (var i = 0; i === 0 || i < all.length; i += PAGE)
-                out.push({ page: page(title, all.slice(i, i + PAGE)) });
+                h("div", { className: "f1m-menu-list" },
+                    h("div", { className: "CarouselContent_label f1m-menu-heading" }, heading(waits(state))),
+                    all.map(row)));
             if (!known)
                 known = all.map(function (p) { return p.id; });
-            return out;
+            return panel;
         }
 
         function draw(tree) {
@@ -350,7 +341,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 f1mRoom: { foot: foot(s), code: String(state.room.code || ""), team: me && me.team > 0 ? me.team : 0, own: !!(save && save.found) } };
             if (save && save.key)
                 given.saveContext = SAVES.concat(save.key);
-            return place(tree, { tile: given, panel: { rootClassName: "MainMenu_carousel withContentBox f1m-menu-panel", hasContentBox: false, contentAbove: false, pages: pages(state) } });
+            return place(tree, { tile: given, players: players(state) });
         }
 
         function words(tree, room) {
@@ -429,7 +420,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     return {
         id: "menu",
-        model: { slotOf: slotOf, isoDay: isoDay, people: people, waits: waits, step: step, foot: foot, heading: heading, place: place, readSave: readSave },
+        model: { slotOf: slotOf, isoDay: isoDay, people: people, waits: waits, step: step, foot: foot, heading: heading, tail: tail, place: place, readSave: readSave },
         mount: mount
     };
 });
