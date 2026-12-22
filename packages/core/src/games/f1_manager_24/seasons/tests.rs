@@ -3029,7 +3029,10 @@ fn a_create_a_team_career_numbers_astons_customer_units_later_and_alpine_still_g
         assert_eq!(design, Some(expect));
     }
     assert_eq!(
-        q(&c, "SELECT count(*) FROM Parts_Designs WHERE DesignID < 91 AND TeamID = 9"),
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs WHERE DesignID < 91 AND TeamID = 9"
+        ),
         3
     );
     assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0);
