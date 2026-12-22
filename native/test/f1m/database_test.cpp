@@ -50,9 +50,10 @@ int main(int argc, char **argv)
     std::string cut = base.substr(0, base.size() / 2);
     cut.resize(cut.size() / 4096 * 4096);
     expect(!same(base, cut).same, "half an image is not");
+    // Every page of this image is some table's; the other layout has free ones, whose bytes are nobody's.
     bool safe = true;
     for (size_t i = 0; i < 400; i++) {
-        std::string broken = other_layout;
+        std::string broken = base;
         const size_t page = i * 7919 % (broken.size() / 4096);
         for (size_t at = page * 4096 + (page ? 0 : 100), n = 0; n < 24; n++)
             broken[at + n] = static_cast<char>(i * 31 + n * 17);
