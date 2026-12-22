@@ -1818,3 +1818,109 @@ fn a_track_record_s_per_box_videos_go_to_each_box_s_own_slot() {
     );
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn an_addon_editing_one_teams_ai_data_reaches_that_teams_archive_and_removal_leaves_nothing() {
+    use swofty_formats::erp::{Entry, ErpFile, Fragment, STORED};
+
+    use crate::games::f1_25::build::archives::stage_erps;
+    use crate::games::f1_25::build::tracks::{SplitLater, split_into_plan};
+    use crate::install::Installer;
+
+    let root = std::env::temp_dir().join(format!("swofty-split-ai-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(dir.join("2025_asset_groups/environment_package/tracks/melbourne")).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let main = crate::activation::place::track_file("testring");
+    let ai = "eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package";
+    let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
+    let resources = [
+        world.to_owned(),
+        format!("{ai}/lotus/lotus.vp_times"),
+        format!("{ai}/mclaren/mclaren.vp_times"),
+    ];
+    let resources: Vec<&str> = resources.iter().map(String::as_str).collect();
+    let placed = root.join("data/cache/maps/testring/stamp").join(&main);
+    std::fs::create_dir_all(placed.parent().unwrap()).unwrap();
+    std::fs::write(&placed, archive_of("WEP", &resources, 0)).unwrap();
+
+    let mut built = Built {
+        overlay: root.join("data/cache/overlay/default/hash"),
+        ..Built::default()
+    };
+    built.plan.profile = "default".into();
+    built.plan.added.insert(main.clone(), placed.clone());
+    let edited = built.overlay.join(&main);
+    std::fs::create_dir_all(edited.parent().unwrap()).unwrap();
+    let file = ErpFile::open(&placed).unwrap();
+    let target = format!("{ai}/mclaren/mclaren.vp_times");
+    let entries = file
+        .erp
+        .resources
+        .iter()
+        .map(|r| {
+            if r.name != target {
+                return Entry::Copy(r);
+            }
+            let mut changed = file.load(r).unwrap();
+            changed.fragments = vec![Fragment::new(*b"temp", 5, 0x10, STORED, vec![42; 5])];
+            Entry::Owned(changed)
+        })
+        .collect();
+    file.write(entries, &edited).unwrap();
+    stage_erps(&mut built, &BTreeMap::new(), vec![main.clone()]).unwrap();
+
+    let folder = |team: &str| {
+        (
+            format!("f1_2025_vehicle_package/{team}"),
+            format!(
+                "2025_asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package/{team}/{team}.erp"
+            ),
+        )
+    };
+    let track = SplitLater {
+        code: "testring".into(),
+        main: main.clone(),
+        files: BTreeMap::from([folder("lotus"), folder("mclaren")]),
+    };
+    split_into_plan(&mut built, &store, &game, &track).unwrap();
+    assert!(!edited.exists());
+    let held = |rel: &str| {
+        let file = ErpFile::open(&built.plan.added[rel]).unwrap();
+        file.erp
+            .resources
+            .iter()
+            .map(|r| (r.name.clone(), file.load(r).unwrap().fragments[0].data().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        held(&main).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        [world]
+    );
+    assert_eq!(held(&folder("mclaren").1), [(target.clone(), vec![42; 5])]);
+    assert_eq!(held(&folder("lotus").1).len(), 1);
+    assert_ne!(held(&folder("lotus").1)[0].1, [42u8; 5]);
+
+    let installer = Installer::new(&store.root, &game);
+    installer.apply(&built.plan).unwrap();
+    for rel in [&main, &folder("lotus").1, &folder("mclaren").1] {
+        assert!(dir.join(rel).is_file(), "{rel}");
+    }
+    installer.restore().unwrap();
+    assert!(
+        !dir.join("2025_asset_groups/environment_package/tracks/testring")
+            .exists()
+    );
+    assert!(
+        dir.join("2025_asset_groups/environment_package/tracks/melbourne")
+            .is_dir()
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

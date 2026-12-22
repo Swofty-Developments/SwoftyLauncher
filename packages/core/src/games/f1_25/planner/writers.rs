@@ -293,6 +293,13 @@ impl<'a> Planner<'a> {
         })
     }
 
+    pub fn registered_groups(&self) -> impl Iterator<Item = &str> {
+        self.writers.keys().filter_map(|t| match t {
+            Target::Group(group) => Some(group.as_str()),
+            _ => None,
+        })
+    }
+
     /// The origin that writes any of `targets` last in load order.
     pub fn last_writer(&self, targets: &[Target]) -> Option<&Origin> {
         let rank = |o: &Origin| self.ranks.iter().position(|r| r == o);

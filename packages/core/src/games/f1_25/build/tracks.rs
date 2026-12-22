@@ -11,8 +11,9 @@ use super::registry::replaced_operations;
 use super::run::Run;
 use super::{Built, GVDB, Pipeline, original, source_dir};
 use crate::activation::place::{
-    ASSET_ROOT, AiTeam, LayerWorld, PlaceInput, SLOTS, ai_alias_lines, ai_scaled_lines, missing_worlds,
-    place, room_for, slot_asset_group, slot_file, track_group,
+    ASSET_ROOT, AiTeam, LayerWorld, PlaceInput, SLOTS, ai_alias_lines, ai_scaled_lines, group_erp,
+    missing_worlds, place, room_for, shared_ai, slot_asset_group, slot_file, split_archive, track_file,
+    track_group,
 };
 use crate::activation::season_ai::{Reference, STOCK_TEAMS, SeasonAi};
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
@@ -21,6 +22,7 @@ use crate::addons::settings::OnAddons;
 use crate::asset::{AssetOp, GroupOp, LangOp, Op, Origin, TrackOp};
 use crate::asset::{FileKind, Kind};
 use crate::content::track_package::{TrackPackage, Unusable};
+use crate::erp::{reads, writes};
 use crate::game_folder::baseline::{Baseline, sha256_opt};
 use crate::game_folder::placed::Placed;
 use crate::install::Game;
@@ -453,7 +455,70 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
         .collect()
 }
 
+pub(super) struct SplitLater {
+    pub code: String,
+    pub main: String,
+    pub files: BTreeMap<String, String>,
+}
+
+fn edited(planner: &Planner, archive: &str) -> bool {
+    let same = |rel: &str| rel.eq_ignore_ascii_case(archive);
+    planner
+        .erp_ops()
+        .iter()
+        .any(|op| matches!(&op.op, AssetOp::Erp(e) if reads(e).into_iter().chain(writes(e)).any(same)))
+        || planner.file_puts().any(|(_, _, target)| same(target))
+}
+
+pub(super) fn split_into_plan(
+    built: &mut Built,
+    store: &Store,
+    game: &Game,
+    track: &SplitLater,
+) -> Result<()> {
+    let source = built
+        .plan
+        .added
+        .iter()
+        .chain(&built.plan.data)
+        .find(|(rel, _)| rel.eq_ignore_ascii_case(&track.main))
+        .map(|(rel, src)| (rel.clone(), src.clone()));
+    let Some((main, source)) = source else {
+        return Ok(());
+    };
+    let out = built.overlay.join("track-ai");
+    let written = split_archive(&source, &track.code, &track.files, &out, &track.main)?;
+    if written.is_empty() {
+        return Ok(());
+    }
+    match built.plan.added.get_mut(&main) {
+        Some(src) => *src = out.join(&track.main),
+        None => {
+            built.plan.data.insert(main, out.join(&track.main));
+        }
+    }
+    if source.starts_with(&built.overlay) {
+        std::fs::remove_file(&source).map_err(io_err(&source))?;
+    }
+    for rel in written {
+        let src = out.join(&rel);
+        if game.dir.join(&rel).is_file() && !left_over(store, game, &rel) {
+            built.replace(rel, src)?;
+        } else if built.plan.added.insert(rel.clone(), src).is_some() {
+            return Err(Error::Map(format!("{rel} is placed by two tracks")));
+        }
+    }
+    Ok(())
+}
+
 impl Pipeline<'_, '_> {
+    pub(super) fn split_track_archives(&mut self) -> Result<()> {
+        for track in std::mem::take(&mut self.split_later) {
+            split_into_plan(&mut self.built, self.run.store, self.run.game, &track)?;
+        }
+        Ok(())
+    }
+
     /// Places each kept track's archive, world files and the AI data the added AI teams borrow in the plan,
     /// and registers its asset groups.
     pub(super) fn place_tracks(
@@ -465,6 +530,7 @@ impl Pipeline<'_, '_> {
         lengths: &BTreeMap<String, f32>,
     ) -> Result<()> {
         let (run, planner, built, caches) = (self.run, &mut self.planner, &mut self.built, &mut self.caches);
+        let split_later = &mut self.split_later;
         let (store, game) = (run.store, run.game);
         let packer = &run.eager_packer();
         let core = loader_dir().is_some();
@@ -486,7 +552,14 @@ impl Pipeline<'_, '_> {
                 })
                 .cloned()
                 .collect();
-            let placement = place(
+            let main = track_file(&pkg.track_code);
+            let split_ai = slot.is_none() && !edited(planner, &main);
+            let shared = shared_ai(
+                &pkg.track_code,
+                planner.registered_groups(),
+                planner.file_puts().map(|(_, _, target)| target),
+            );
+            let mut placement = place(
                 &PlaceInput {
                     pkg,
                     dir,
@@ -496,6 +569,8 @@ impl Pipeline<'_, '_> {
                     worlds: &track_worlds,
                     ai_teams: &track_ai,
                     season_ai: &season_ai,
+                    split_ai,
+                    shared_ai: &shared,
                 },
                 &store.root.join("cache/maps").join(&pkg.track_code),
                 packer,
@@ -516,11 +591,26 @@ impl Pipeline<'_, '_> {
                     placement.groups.len()
                 ));
             }
-            for group in placement.groups {
+            if !placement.ai_files.is_empty() {
+                built.lines.push(format!(
+                    "{}: {} team AI folder(s) go in archives of their own",
+                    pkg.track_code,
+                    placement.ai_files.len()
+                ));
+                if !split_ai {
+                    split_later.push(SplitLater {
+                        code: pkg.track_code.clone(),
+                        main,
+                        files: placement.ai_files.clone(),
+                    });
+                }
+            }
+            for group in std::mem::take(&mut placement.groups) {
+                let erp = group_erp(&placement.ai_files, &placement.archive, &group).to_owned();
                 planner.push(Op {
                     op: AssetOp::Group(GroupOp::Register {
                         group,
-                        erp: Some(placement.archive.clone()),
+                        erp: Some(erp),
                         erps: Vec::new(),
                         deps: Vec::new(),
                         template: None,

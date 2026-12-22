@@ -199,6 +199,7 @@ struct Pipeline<'a, 'p> {
     session: SessionSettings,
     /// The cache folders the build uses, which the cache prune keeps.
     caches: Vec<PathBuf>,
+    split_later: Vec<tracks::SplitLater>,
 }
 
 /// A `checking` build gives addon build hooks a host that lists addons but
@@ -298,6 +299,7 @@ fn build_inner(
     run.cancel()?;
     crate::now_doing("placing files");
     pipeline.place_files(&inputs, archives, &ers_maps)?;
+    pipeline.split_track_archives()?;
     pipeline.loader_files(&inputs, &edits, &std16)?;
     pipeline.finish(inputs, edits, &setup).map(Some)
 }
