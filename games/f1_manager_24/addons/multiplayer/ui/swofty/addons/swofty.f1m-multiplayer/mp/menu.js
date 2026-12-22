@@ -14,13 +14,15 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var AUTOSAVE = /^autosave$/i;
     var PICTURE = "Frontend/CreateASeason_TeamLineup";
     var ROOMY = 6;
-    var PLAY_AGAIN = "Close the game, then press Play on the room page.";
+    var PLAY_AGAIN = "Close the game and press Play on the room page.";
 
     function list(v) {
         return Array.isArray(v) ? v : [];
     }
 
     function names(all) {
+        if (all.length > 3)
+            return all[0] + ", " + all[1] + " and " + (all.length - 2) + " more";
         return all.length < 3 ? all.join(" and ") : all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
     }
 
@@ -53,7 +55,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     function condition(m) {
         if (m.spectator)
-            return { tone: "idle", text: "Spectating" };
+            return { tone: "idle", text: "Watching" };
         if (!m.connected)
             return { tone: "idle", text: "Away" };
         if (m.blocked || (m.live && list(m.live.missing).length))
@@ -94,7 +96,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var live = state.live;
         var host = isHost(state);
         if (link.state === "closed")
-            return { tone: "lost", title: "The room is gone", text: "" };
+            return { tone: "lost", title: "The room is closed", text: "" };
         if (link.state === "down")
             return { tone: "warning", title: "Reconnecting to the room", text: "" };
         if (!live) {
@@ -243,23 +245,26 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 this.rows = {};
                 this.keep = {};
                 this.head = null;
-                this.setHead = (el) => { this.head = el; };
+                var self = this;
+                this.setHead = function (el) { self.head = el; };
             }
             componentDidMount() {
-                this.off = store.watch(view, (next) => { this.setState({ view: next }); });
+                var self = this;
+                self.off = store.watch(view, function (next) { self.setState({ view: next }); });
                 Motion.enter(this.head, "fade", { sound: false });
-                Object.keys(this.rows).forEach((id, i) => { Motion.enter(this.rows[id], "right", { order: i, sound: false }); });
+                Object.keys(this.rows).forEach(function (id, i) { Motion.enter(self.rows[id], "right", { order: i, sound: false }); });
                 this.seen = Object.keys(this.rows);
             }
             componentDidUpdate(props, old) {
                 if (old.view === this.state.view || !this.seen)
                     return;
+                var self = this;
                 var was = JSON.parse(old.view);
                 var now = JSON.parse(this.state.view);
                 var ids = now ? now.people.map(function (p) { return p.id; }) : [];
-                ids.forEach((id) => {
-                    if (this.seen.indexOf(id) < 0 && this.rows[id])
-                        Motion.enter(this.rows[id], "join");
+                ids.forEach(function (id) {
+                    if (self.seen.indexOf(id) < 0 && self.rows[id])
+                        Motion.enter(self.rows[id], "join");
                 });
                 this.seen = ids;
                 if (was && now && was.waits.title !== now.waits.title)
@@ -273,14 +278,16 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     Motion.stop(this.base);
             }
             rowRef(id) {
-                return this.keep[id] || (this.keep[id] = (el) => {
+                var rows = this.rows;
+                return this.keep[id] || (this.keep[id] = function (el) {
                     if (el)
-                        this.rows[id] = el;
+                        rows[id] = el;
                     else
-                        delete this.rows[id];
+                        delete rows[id];
                 });
             }
             render() {
+                var self = this;
                 var v = JSON.parse(this.state.view);
                 if (!v)
                     return h("div", { className: "f1m-menu-room" });
@@ -288,14 +295,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 return h("div", { className: "f1m-menu-room" },
                     h("div", { className: "f1m-menu-waits", ref: this.setHead },
                         h(Kit.Title, { size: "m", tone: v.waits.tone, text: v.waits.title, sub: v.waits.text })),
-                    h("div", { className: "f1m-menu-people" }, v.people.map((p) => h(Kit.Row, {
-                        key: p.id, size: "s", team: p.team, elRef: this.rowRef(p.id),
+                    h("div", { className: "f1m-menu-people" }, v.people.map(function (p) { return h(Kit.Row, {
+                        key: p.id, size: "s", team: p.team, elRef: self.rowRef(p.id),
                         lead: h(Kit.TeamMark, { team: p.team, size: "s" }),
                         title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" }),
                         note: roomy ? p.teamName : "",
                         end: roomy || p.away || p.tone === "lost" ? null : h(Kit.Text, { size: "s", dim: true }, p.teamName),
                         state: p.tone, stateText: roomy || p.away || p.tone === "lost" ? p.text : ""
-                    }))));
+                    }); })));
             }
         }
         return RoomPanel;

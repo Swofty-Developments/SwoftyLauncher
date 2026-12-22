@@ -59,12 +59,14 @@ test("what the room waits for", () => {
     const title = (over) => model.waits(state(over)).title;
     assert.equal(title({}), "Waiting for Alex");
     assert.equal(title({ live: live({ day: { waiting_for: ["a", "b"] } }) }), "Waiting for you and Alex");
+    const many = ["a", "c", "d", "e"].map((id, i) => member({ id, name: ["Alex", "Cy", "Di", "Ed"][i] }));
+    assert.equal(title({ live: live({ members: many, day: { waiting_for: ["a", "c", "d", "e"] } }) }), "Waiting for Alex, Cy and 2 more");
     assert.equal(title({ live: live({ day: { waiting_for: [] } }) }), "Everyone is ready");
     assert.equal(title({ live: live({ host_left: true }) }), "Alex left");
     assert.equal(title({ live: live({ not_live: "x" }) }), "Waiting for Alex");
     assert.equal(title({ live: live({ not_live: "x", me: "a" }) }), "Waiting for you");
     assert.equal(title({ live: null, room: room({ slot: null }) }), "Waiting for Alex");
-    assert.equal(title({ link: { state: "closed", why: "x" } }), "The room is gone");
+    assert.equal(title({ link: { state: "closed", why: "x" } }), "The room is closed");
 });
 
 test("the one next step: wait, open, or go back to the launcher", () => {
