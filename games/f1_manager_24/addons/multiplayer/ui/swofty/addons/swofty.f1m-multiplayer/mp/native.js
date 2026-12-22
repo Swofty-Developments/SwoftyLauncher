@@ -7,7 +7,8 @@ define([], function () {
     var STRIKES = 3;
     var MANY = 64;
     var DIALOG_LAYER = 11;
-    var FOCUSABLE = / \(Focusable\)$/;
+    var FOCUSABLE = / \((Focusable|TutorialComponent)\)$/;
+    var OWN_RENDER = / \(DataStoreComponent\)$/;
     var NAV = {
         Frontend: { nav: "project/utils/FrontendNavigation", ids: "project/data/FrontendScreens" },
         TeamManagement: { nav: "project/utils/TeamManagementNavigation", ids: "project/data/TeamScreens" },
@@ -271,9 +272,11 @@ define([], function () {
             var all = document.getElementsByTagName("*");
             for (var i = 0; i < all.length; i++) {
                 for (var c = all[i]._component, deep = 0; c && deep < 60; c = c._component, deep++) {
-                    var rec = recordOf(c.constructor);
-                    if (rec)
-                        seen(rec, c);
+                    for (var K = c.constructor; patchable(K); K = Object.getPrototypeOf(K)) {
+                        var rec = recordOf(K);
+                        if (rec)
+                            seen(rec, c);
+                    }
                 }
             }
         });
@@ -282,6 +285,13 @@ define([], function () {
 
     function patchable(Class) {
         return typeof Class === "function" && !!Class.prototype && typeof Class.prototype.render === "function";
+    }
+
+    // A DataStoreComponent gives each instance its own render, which calls the class it extends: that one can be wrapped.
+    function drawing(Class) {
+        while (patchable(Class) && OWN_RENDER.test(String(Class.name)))
+            Class = Object.getPrototypeOf(Class);
+        return Class;
     }
 
     // The private class behind a Focusable.decorate() export. Its render only passes the props on, so it is safe to ask.
@@ -364,6 +374,7 @@ define([], function () {
                 var Class = mod && mod[name];
                 if (Class && spec.inner)
                     Class = peel(Class);
+                Class = drawing(Class);
                 if (!patchable(Class)) {
                     say("there is no component " + patch.name + " in this game version");
                     patch.off = true;
