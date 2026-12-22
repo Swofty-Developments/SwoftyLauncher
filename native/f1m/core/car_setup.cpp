@@ -328,9 +328,6 @@ std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers,
     bool before = orders::before_session(p, sim);
     if (!before && !v.submit)
         return "the session had already started";
-    // The game's own confirm goes through the records of its player's two cars, and past them for any other (rva 0x2288160).
-    if (!before && !orders::own_car(p, sim, car))
-        return "another player's car can't be set up during a session yet";
     if (auto stage = stage_of(p, sim); !before && (!stage || *stage == RACE || *stage == SPRINT))
         return "the fuel and set-up of a car do not change during a race";
     const bool own = orders::own_car(p, sim, car), checked = calls.pit_lane && !own;
