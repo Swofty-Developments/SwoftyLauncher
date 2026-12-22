@@ -30,6 +30,15 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return make.type;
     }
 
+    // For what the room may know but nobody waits for. An older launcher refuses these calls.
+    function tell(name, body) {
+        if (!client || !client.socket || !client.std.native.available)
+            return Promise.resolve({ ok: false, reason: null });
+        return Promise.resolve(client.socket.call(name, body || {})).then(function (r) {
+            return { ok: !!r && r.status === "ok", reason: (r && r.reason) || null };
+        }, function (e) { return { ok: false, reason: (e && e.message) || null }; });
+    }
+
     function startUi(std) {
         if (typeof load !== "function" || !Frame)
             return;
@@ -41,7 +50,10 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 UI = Frame.create({
                     std: std,
                     store: store,
-                    act: LAUNCH ? Object.assign({}, store.act, { openCareer: function (a) { return LAUNCH.open(a && a.slot); } }) : store.act,
+                    act: Object.assign({}, store.act, {
+                        here: function (a) { return tell("here", a); },
+                        seasonSeen: function (a) { return tell("season_seen", a); }
+                    }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),
                     log: warn,
                     load: function (id, ok, failed) { load([id], ok, failed); },
                     off: function () { return std.option ? std.option("ui_off", "") : ""; },

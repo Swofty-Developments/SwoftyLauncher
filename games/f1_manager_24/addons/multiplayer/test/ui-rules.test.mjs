@@ -14,7 +14,7 @@ const root = process.env.UI_RULES_ROOT || path.join(here, "../ui/swofty/addons/s
 const mp = path.join(root, "mp");
 
 const SHARED = ["kit", "motion", "store", "native", "index", "frame"];
-const LANES = ["chat", "days", "deals", "finish", "hub", "inbox", "link", "live", "menu", "orders", "race", "season", "sound", "teams", "waiting"];
+const LANES = ["chat", "days", "deals", "finish", "here", "hub", "inbox", "link", "live", "menu", "orders", "race", "season", "sound", "teams", "waiting"];
 const PREFIX = "games/f1_manager_24/addons/multiplayer/";
 const ADDON = PREFIX + "ui/swofty/addons/swofty.f1m-multiplayer/";
 
