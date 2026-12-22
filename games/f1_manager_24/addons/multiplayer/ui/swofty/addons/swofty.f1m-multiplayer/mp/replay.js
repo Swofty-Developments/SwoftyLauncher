@@ -1,0 +1,51 @@
+// The game's banner for a crash, a spin or a slow stop offers its replay. A guest's game has none of the host's race, so
+// there the banner only says what happened.
+define(["./native"], function (Native) {
+    "use strict";
+
+    var BANNER = "project/modules/raceWeekend/notifications/ReplayNotification";
+    var PRESSES = ["onClick", "onMouseDown", "onMouseEnter", "onMouseLeave"];
+
+    function guestIn(state) {
+        var live = state && state.room ? state.live : null;
+        var me = live ? (live.members || []).filter(function (m) { return m.id === live.me; })[0] : null;
+        return !!(live && live.race && live.race.session && !live.not_live && me && !me.host);
+    }
+
+    function without(vnode, box, name) {
+        return Native.inside(vnode, box, function (v) {
+            return Object.assign({}, v, { children: (v.children || []).filter(function (c) { return !Native.hasClass(c, name); }) });
+        });
+    }
+
+    function plain(vnode) {
+        var out = without(vnode, "ReplayNotification_text", "ReplayNotification_watchLabel");
+        out = without(out, "ReplayNotification_inputContainer", "ReplayNotification_inputIcon");
+        return Native.inside(out, "ReplayNotification_buttonBehaviour", function (v) {
+            var a = Object.assign({}, v.attributes);
+            PRESSES.forEach(function (name) { delete a[name]; });
+            return Object.assign({}, v, { attributes: a });
+        });
+    }
+
+    function mount(std, store) {
+        if (!std.screen || std.screen.view !== "RaceWeekend")
+            return function () { };
+        var native = Native.create(std);
+        var wrap = native.wrap(BANNER, "ReplayNotification", {
+            when: function () { return guestIn(store.get()); },
+            render: function (vnode, it) {
+                // The pad's button for it doesn't go through what is drawn.
+                it.self.onSelect = function () { };
+                return plain(vnode);
+            }
+        });
+        var off = store.watch(guestIn, function () { wrap.redraw(); });
+        return function () {
+            off();
+            native.remove();
+        };
+    }
+
+    return { id: "replay", covers: [], mount: mount, model: { guestIn: guestIn, plain: plain } };
+});

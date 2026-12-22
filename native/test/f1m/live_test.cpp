@@ -1535,6 +1535,94 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
        "nothing comes of a run that was left behind");
 }
 
+// The guest's game tells what happens in the host's race, and no message of it holds the guest's race.
+static void race_messages(const Layout &layout)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    RoomGame host(layout), guest(layout);
+    World &w = guest.r.world;
+    const uintptr_t manager = w.obj(0x600, w.cls("RaceSimNotificationsManager"), "RaceSimNotificationsManager_0");
+    w.put(w.race_mode + state::SIM_MODE_COMMS, manager);
+    w.put(manager + events::MANAGER_SIM, guest.own.at());
+    w.allow_all(guest.r.p);
+    std::vector<std::array<uint8_t, 16>> told;
+    const uintptr_t row = at(guest.r.rows, "race.puppet.events");
+    guest.r.p.fns[row] = [&](uintptr_t m, uintptr_t event, uintptr_t) {
+        std::array<uint8_t, 16> e{};
+        std::memcpy(e.data(), reinterpret_cast<const void *>(event), e.size());
+        expect(m == manager, "the game's own message manager gets it");
+        told.push_back(e);
+        // As a question of the engineer's does.
+        expect(!guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0) &&
+                   !guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1),
+               "a message neither holds nor slows the guest's race");
+        return uintptr_t(0);
+    };
+    std::array<uint8_t, 16> raw{};
+    host.r.p.allow(raw.data(), raw.size());
+    auto happens = [&](uint8_t type) {
+        const uint64_t data = 0x1122334455667788;
+        std::memcpy(raw.data(), &data, sizeof data);
+        raw[events::TYPE] = type;
+        raw[events::CAR] = 5;
+        raw[events::OTHER] = 0xff;
+        host.r.l.on_race_event(reinterpret_cast<uintptr_t>(raw.data()));
+    };
+    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 0), "the player's own race before the room pauses as ever");
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    host.own.commit(1, 900000, 1);
+    host.r.tick(host.own.at());
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    unsigned n = 2;
+    auto second = [&] {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        n++;
+        const bool in = guest.r.apply(host.finished()).ok();
+        guest.r.l.on_sim_step(guest.own.at());
+        guest.r.tick(guest.own.at());
+        guest.r.l.on_engine_tick();
+        return in;
+    };
+    expect(second() && told.empty(), "nothing happened yet");
+    expect(guest.r.l.on_time_scale_push(events::MESSAGE_LAYER, true, 1), "what held the game before the room lets go");
+    happens(0x1a);
+    expect(second() && second() && told.size() == 1 && told[0] == raw,
+           "the guest's game is given the host's event, once and whole");
+    told.clear();
+    happens(0x4d);
+    expect(second() && told.empty(), "the session's start it has told itself");
+    guest.r.l.messages(false, 9);
+    happens(0x1a);
+    expect(second() && told.empty(), "a page can turn the messages off");
+    guest.r.l.closed(9);
+    happens(0x1a);
+    expect(second() && told.size() == 1, "and they are back when it is gone, without the one from before");
+    told.clear();
+    const uintptr_t chassis = sim::CARS + 5 * sim::CAR_STRIDE + events::CAR_LEVELS;
+    host.own.put(chassis, uint8_t(3));
+    guest.own.put(chassis, uint8_t(1));
+    uint8_t during = 0;
+    const auto tells = guest.r.p.fns[row];
+    guest.r.p.fns[row] = [&](uintptr_t m, uintptr_t event, uintptr_t c) {
+        during = guest.own.get<uint8_t>(chassis);
+        return tells(m, event, c);
+    };
+    happens(events::BODY_DAMAGE);
+    expect(second() && told.size() == 1 && during == 3 && guest.own.get<uint8_t>(chassis) == 1,
+           "body damage is told with the host's level, and the guest's car keeps its own");
+    told.clear();
+    w.put(manager + events::MANAGER_SIM, host.own.at());
+    happens(0x1a);
+    expect(second() && told.empty(), "a manager of another session is left alone");
+    w.put(manager + events::MANAGER_SIM, guest.own.at());
+    guest.r.p.fns.erase(row);
+    happens(0x1a);
+    expect(second(), "a function that faults does no harm to the second");
+}
+
 // A guest whose core has the field turned off, or a frame of a core without it: all else stays as it was.
 static void race_events_off()
 {
@@ -6356,6 +6444,7 @@ int main()
         puppet_guards();
         puppet_finish();
         room_gone();
+        race_messages(layout);
     }
     game = STEAM;
     race_events_off();

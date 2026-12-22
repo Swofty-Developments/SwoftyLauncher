@@ -692,6 +692,13 @@ void Core::run(const Call &call, Reply reply)
         }
         const Status has = table_.status("race.puppet.knowledge");
         s = has.ok() ? live().knowledge(args["on"].as_bool(), call.conn) : has;
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "messages") {
+        if (!args["on"].is_bool()) {
+            reply(Status::refused("messages takes {\"on\": true | false}"), {});
+            return;
+        }
+        const Status has = table_.status("race.puppet.events");
+        s = has.ok() ? live().messages(args["on"].as_bool(), call.conn) : has;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "feed") {
         s = live().puppet_feed(queued);
         if (s.ok())

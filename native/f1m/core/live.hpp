@@ -72,6 +72,8 @@ public:
     void on_race_event(uintptr_t event);
     // `use` gets what happened in the host's race, each event once and in its second, on the game thread of a guest.
     void on_host_event(std::function<void(const events::Event &)> use);
+    // Whether a guest's game makes its messages of it: on, unless a connection turned it off and is still there.
+    Status messages(bool on, uint64_t conn = 0);
     // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
     practice::Held practice_begin(uintptr_t manager, uint8_t team);
     void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
@@ -297,6 +299,11 @@ private:
     bool shares_events() const;
     void take_events(const std::string &frame, int64_t shown);
     void hand_out_events();
+    void show_message(const events::Event &e);
+    std::atomic<bool> messages_off_{false};
+    std::atomic<uint64_t> messages_conn_{0};
+    std::string messages_why_;
+    bool messages_told_ = false, message_holds_ = false;
     bool shares_knowledge() const;
     void show_knowledge(const std::string &frame);
     recording::Recorder recorder_;

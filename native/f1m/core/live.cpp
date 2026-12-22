@@ -553,9 +553,34 @@ void Live::hand_out_events()
 {
     if (!events_in_.waiting() || !puppet_.on() || !puppet_.attached())
         return;
-    for (const auto &e : events_in_.reached(puppet_.feed().second))
+    for (const auto &e : events_in_.reached(puppet_.feed().second)) {
         for (const auto &use : event_uses_)
             use(e);
+        show_message(e);
+    }
+}
+
+// The game's own message of what happened in the host's race. Without the pause filter in, one could hold the guest's game.
+void Live::show_message(const events::Event &e)
+{
+    if (messages_off_ || !events::has_message(e.type) || !table_->status("race.control").ok())
+        return;
+    const std::string why = events::show(*p_, row("race.puppet.events"), read_state(*p_, state_rows_, false).comms, sim(), e);
+    if (!log_)
+        return;
+    if (why.empty() && !std::exchange(messages_told_, true))
+        log_("race.puppet: the game tells what happens in the host's race");
+    if (!why.empty() && why != messages_why_)
+        log_("race.puppet: what happened in the host's race is not told: " + why);
+    if (!why.empty())
+        messages_why_ = why;
+}
+
+Status Live::messages(bool on, uint64_t conn)
+{
+    messages_off_ = !on;
+    messages_conn_ = on ? 0 : conn;
+    return Status::good();
 }
 
 void Live::on_host_event(std::function<void(const events::Event &)> use) { event_uses_.push_back(std::move(use)); }
@@ -680,6 +705,13 @@ bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
 {
     if (layer == USER_PAUSE && !ordering_pause_)
         ordered_pause_ = 0;
+    if (layer == events::MESSAGE_LAYER) {
+        // The host's race waits for no guest's message. One that held the game before may still let go.
+        const bool holds = on && scale < 1;
+        if (puppet_.on() && puppet_.attached() && (holds || !message_holds_))
+            return false;
+        message_holds_ = holds;
+    }
     return pause_.push(layer, on, scale);
 }
 
@@ -1803,6 +1835,8 @@ void Live::closed(uint64_t conn)
     frame_limit_.closed(conn);
     if (uint64_t off = conn; knowledge_conn_.compare_exchange_strong(off, 0))
         knowledge_off_ = false;
+    if (uint64_t off = conn; messages_conn_.compare_exchange_strong(off, 0))
+        messages_off_ = false;
     bool mapped;
     {
         std::lock_guard<std::mutex> lock(m_);

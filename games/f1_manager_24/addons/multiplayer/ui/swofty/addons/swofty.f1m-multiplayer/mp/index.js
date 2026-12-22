@@ -22,6 +22,7 @@ define([], function () {
         { id: "season", on: false },
         { id: "orders", on: false },
         { id: "tell", css: false },
+        { id: "replay", css: false },
         { id: "keepteam", css: false },
         { id: "here", css: false },
     ];

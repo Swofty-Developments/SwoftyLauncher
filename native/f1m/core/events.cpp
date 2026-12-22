@@ -1,8 +1,9 @@
 #include "events.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
-#include <cmath>
+#include <cstring>
 #include <iterator>
 
 #include <swofty/json.hpp>
@@ -14,6 +15,8 @@
 namespace f1m::events {
 namespace {
 
+constexpr uint8_t SESSION_START = 0x4d;
+
 enum class Of : uint8_t { race, crash, car, own };
 
 struct Known {
@@ -24,46 +27,46 @@ struct Known {
 // ERaceSimEvent, the ones a guest is told of. What a car's own player alone is asked or told (fuel, wear, the best lap to
 // stop) is not here until it is known that the host's game has it for another player's car.
 constexpr Known KNOWN[] = {
-    {0x26, Of::race},  // SafetyCarRequestedStart
-    {0x27, Of::race},  // SafetyCarRequestedEnd
-    {0x29, Of::race},  // SafetyCarOnTrackEnd
-    {0x2a, Of::race},  // VirtualSafetyCarStart
-    {0x2b, Of::race},  // VirtualSafetyCarEnd
-    {0x51, Of::race},  // VirtualSafetyCarEndingSoon
-    {0x6c, Of::race},  // SafetyCarBeginUnlapping
-    {0x6d, Of::race},  // SafetyCarNoUnlapping
-    {0x36, Of::race},  // RedFlagStart
-    {0x37, Of::race},  // RedFlagEnd
-    {0x38, Of::race},  // ChequeredFlagStart
-    {0x4d, Of::race},  // SessionStart
-    {0x1c, Of::crash}, // CollisionWithBarrier
-    {0x1d, Of::crash}, // CollisionWithCar
-    {0x47, Of::crash}, // CarDNF
-    {0x48, Of::crash}, // TeamDNF
-    {0x6e, Of::crash}, // Puncture
-    {0x0e, Of::car},   // EnterPitLane
-    {0x0f, Of::car},   // StartPitStop
-    {0x10, Of::car},   // PitStopMistake
-    {0x11, Of::car},   // EndPitStop
-    {0x12, Of::car},   // ExitPitLane
-    {0x19, Of::car},   // Lockup
-    {0x1a, Of::car},   // Spin
-    {0x1b, Of::car},   // RunWide
-    {0x1f, Of::car},   // DamagedCarPart
-    {0x20, Of::car},   // DamagedCarBody
-    {0x21, Of::car},   // DamagedCarFloor
-    {0x30, Of::car},   // WavedYellowFlagStart
-    {0x4b, Of::car},   // WaterOnTrackChange
-    {0x4c, Of::car},   // WeatherStateChangeWarning
-    {0x53, Of::car},   // DriverPenalty
-    {0x63, Of::car},   // StartedRaining
-    {0x64, Of::car},   // StoppedRaining
-    {0x71, Of::car},   // PenaltyInvestigation
-    {0x72, Of::car},   // PenaltyNoFurtherAction
-    {0x74, Of::car},   // MechanicalFaultDeveloped
-    {0x75, Of::car},   // MechanicalFaultResolved
-    {0x76, Of::car},   // MechanicalFaultEscalated
-    {0x1e, Of::own},   // DamageToTyre
+    {0x26, Of::race},          // SafetyCarRequestedStart
+    {0x27, Of::race},          // SafetyCarRequestedEnd
+    {0x29, Of::race},          // SafetyCarOnTrackEnd
+    {0x2a, Of::race},          // VirtualSafetyCarStart
+    {0x2b, Of::race},          // VirtualSafetyCarEnd
+    {0x51, Of::race},          // VirtualSafetyCarEndingSoon
+    {0x6c, Of::race},          // SafetyCarBeginUnlapping
+    {0x6d, Of::race},          // SafetyCarNoUnlapping
+    {0x36, Of::race},          // RedFlagStart
+    {0x37, Of::race},          // RedFlagEnd
+    {0x38, Of::race},          // ChequeredFlagStart
+    {SESSION_START, Of::race}, // SessionStart
+    {0x1c, Of::crash},         // CollisionWithBarrier
+    {0x1d, Of::crash},         // CollisionWithCar
+    {0x47, Of::crash},         // CarDNF
+    {0x48, Of::crash},         // TeamDNF
+    {0x6e, Of::crash},         // Puncture
+    {0x0e, Of::car},           // EnterPitLane
+    {0x0f, Of::car},           // StartPitStop
+    {0x10, Of::car},           // PitStopMistake
+    {0x11, Of::car},           // EndPitStop
+    {0x12, Of::car},           // ExitPitLane
+    {0x19, Of::car},           // Lockup
+    {0x1a, Of::car},           // Spin
+    {0x1b, Of::car},           // RunWide
+    {0x1f, Of::car},           // DamagedCarPart
+    {0x20, Of::car},           // DamagedCarBody
+    {0x21, Of::car},           // DamagedCarFloor
+    {0x30, Of::car},           // WavedYellowFlagStart
+    {0x4b, Of::car},           // WaterOnTrackChange
+    {0x4c, Of::car},           // WeatherStateChangeWarning
+    {0x53, Of::car},           // DriverPenalty
+    {0x63, Of::car},           // StartedRaining
+    {0x64, Of::car},           // StoppedRaining
+    {0x71, Of::car},           // PenaltyInvestigation
+    {0x72, Of::car},           // PenaltyNoFurtherAction
+    {0x74, Of::car},           // MechanicalFaultDeveloped
+    {0x75, Of::car},           // MechanicalFaultResolved
+    {0x76, Of::car},           // MechanicalFaultEscalated
+    {0x1e, Of::own},           // DamageToTyre
 };
 
 const Known *known(uint8_t type)
@@ -135,6 +138,31 @@ unsigned rank(uint8_t type, bool players_car)
     if (k && k->of == Of::race)
         return 0;
     return !players_car ? 3 : k && k->of == Of::crash ? 1 : 2;
+}
+
+bool has_message(uint8_t type) { return allowed(type) && type != SESSION_START; }
+
+std::string show(Platform &p, uintptr_t row, uintptr_t manager, uintptr_t sim, const Event &e)
+{
+    uintptr_t of = 0, ret = 0;
+    if (!row || !manager || !sim || !p.get(manager + MANAGER_SIM, &of) || of != sim)
+        return "this game's messages are not those of the session on screen";
+    alignas(16) std::array<uint8_t, EVENT_SIZE> raw{};
+    std::memcpy(raw.data() + DATA, &e.data, sizeof e.data);
+    raw[TYPE] = e.type;
+    raw[CAR] = e.car;
+    raw[OTHER] = e.other;
+    const auto call = [&] { return p.call(row, manager, reinterpret_cast<uintptr_t>(raw.data()), 0, &ret); };
+    constexpr char FAULT[] = "the game's message function faulted";
+    if (e.type != BODY_DAMAGE)
+        return call() ? "" : FAULT;
+    // The game asks the car for the level: it has the host's for the length of this one call.
+    uint8_t own = 0;
+    const uintptr_t at = e.level ? level_at(sim, e) : 0;
+    if (!at || !p.get(at, &own) || !p.put(at, *e.level))
+        return "the car's damage does not read";
+    const bool ran = call();
+    return !p.put(at, own) ? "the car's damage did not go back" : ran ? "" : FAULT;
 }
 
 std::optional<int64_t> Sender::now(Platform &p, uintptr_t sim)

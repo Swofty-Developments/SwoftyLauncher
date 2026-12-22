@@ -18,6 +18,7 @@ namespace f1m::events {
 
 // The event as the game hands it over, 16 bytes.
 inline constexpr uintptr_t DATA = 0x0, TYPE = 0xb, CAR = 0xc, OTHER = 0xd;
+inline constexpr size_t EVENT_SIZE = 16;
 inline constexpr uint8_t NO_CAR = 0xff;
 // Damage to a car's body. Other damage has its level in the event's data; for this one the game reads it from the car
 // (rva 0x2259d70), which a guest's sim doesn't damage: the row race.puppet.events_level pins where.
@@ -48,6 +49,18 @@ bool private_to_car(uint8_t type);
 // What goes first when there are too many: 0 for the whole race's, 1 for a crash or a retirement of a player's car, 2 for
 // what else a player's car does, 3 for the rest.
 unsigned rank(uint8_t type, bool players_car);
+
+// RaceSimNotificationsManager: the sim whose messages it shows.
+inline constexpr uintptr_t MANAGER_SIM = 0x440;
+// The pause layer a message holds or slows the race with until it is answered (rva 0x22bb760).
+inline constexpr uint8_t MESSAGE_LAYER = 3;
+
+// Whether a guest's game is given the event for its messages. Its own session's start it has already told.
+bool has_message(uint8_t type);
+// Has this game make its messages of the event, as if its own sim had it: the row race.puppet.events with the manager,
+// which writes only into the manager and the page (rva 0x22b7d30). For BODY_DAMAGE the car has the host's level during the
+// call and its own again after it. "" or why not.
+std::string show(Platform &p, uintptr_t row, uintptr_t manager, uintptr_t sim, const Event &e);
 
 // The host's side. Game thread.
 class Sender {
