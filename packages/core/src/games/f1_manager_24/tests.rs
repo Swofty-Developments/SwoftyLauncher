@@ -2810,6 +2810,36 @@ fn an_uninstalled_addon_leaves_every_profile() {
 }
 
 #[test]
+fn an_update_keeps_an_addon_on_or_off_in_its_place_and_a_new_one_comes_on() {
+    let t = Tree::new("update-state");
+    let data = t.0.join("data");
+    let store = addons::Store::new(&data);
+    let version: semver::Version = "1.0.0".parse().unwrap();
+    let install = |id: &str| {
+        let src = ui_addon(&t, &format!("src/{id}"), id, "f1_manager_24");
+        store.install_folder(&src, Some((id, &version))).unwrap().enabled
+    };
+    for id in ["a.first", "a.off", "a.last"] {
+        assert!(install(id), "{id} is new");
+    }
+    store.create_profile("race", Some("default")).unwrap();
+    store.set_enabled("a.off", false).unwrap();
+    let options = store.addon_data_dir("a.off").join("options.json");
+    std::fs::create_dir_all(options.parent().unwrap()).unwrap();
+    std::fs::write(&options, br#"{"size":4}"#).unwrap();
+    let race = store.profile("race").unwrap();
+
+    assert!(install("a.first"));
+    assert!(!install("a.off"));
+    assert_eq!(store.enabled(), ["a.first", "a.last"]);
+    assert_eq!(std::fs::read(&options).unwrap(), br#"{"size":4}"#);
+    assert_eq!(store.profile("race").unwrap(), race);
+
+    assert!(install("a.required"));
+    assert_eq!(store.enabled(), ["a.first", "a.last", "a.required"]);
+}
+
+#[test]
 fn the_vanilla_profile_places_nothing_not_even_the_intro() {
     let t = Tree::new("profiles-vanilla");
     let data = t.0.join("data");
