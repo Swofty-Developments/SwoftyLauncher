@@ -11,6 +11,7 @@
 # reads it, under each unit's rank; the build fails unless it is the order of the mixins and on-load sections. After
 # an intended change, copy native/build/init-order.txt here.
 init
+  src/core/guards/career/absent_team_guard.cpp
   src/core/guards/ai/ai_speed_walk_guard.cpp
   src/core/guards/session/race_strategy_plan_guard.cpp
   src/core/guards/career/leverage_event_guard.cpp
@@ -463,7 +464,9 @@ exit
   src/core/guards/career/leverage_event_guard.cpp
   src/core/guards/session/race_strategy_plan_guard.cpp
   src/core/guards/ai/ai_speed_walk_guard.cpp
+  src/core/guards/career/absent_team_guard.cpp
 mixins
+  src/core/guards/career/absent_team_guard.cpp  SWOFTY_HOOK_GUARD(absent_team)
   src/core/guards/ai/ai_speed_walk_guard.cpp  SWOFTY_HOOK_GUARD(ai_speed_walk)
   src/core/guards/session/race_strategy_plan_guard.cpp  SWOFTY_HOOK_GUARD(race_strategy_plan)
   src/core/guards/career/leverage_event_guard.cpp  SWOFTY_MID_HOOK_GUARD(leverage_event)
@@ -504,6 +507,7 @@ mixins
   src/core/frontend/home_tiles.cpp  SWOFTY_WRAP(FeHome_Handle_Command)
   src/core/frontend/home_tiles.cpp  SWOFTY_ON_LOAD
 on-load
+  src/core/guards/career/absent_team_guard.cpp  SWOFTY_HOOK_GUARD(absent_team), arms absent_team
   src/core/guards/ai/ai_speed_walk_guard.cpp  SWOFTY_HOOK_GUARD(ai_speed_walk), arms ai_speed_walk
   src/core/guards/session/race_strategy_plan_guard.cpp  SWOFTY_HOOK_GUARD(race_strategy_plan), arms race_strategy_plan
   src/core/guards/career/leverage_event_guard.cpp  SWOFTY_MID_HOOK_GUARD(leverage_event), arms leverage_event
@@ -545,6 +549,7 @@ bindings
   src/core/assets/entitlements.cpp
   src/core/frontend/home_tiles.cpp
 explicit
+  absent_team  src/core/guards/career/absent_team_guard.cpp  SWOFTY_HOOK_GUARD(absent_team), arms absent_team
   ai_speed_walk  src/core/guards/ai/ai_speed_walk_guard.cpp  SWOFTY_HOOK_GUARD(ai_speed_walk), arms ai_speed_walk
   race_strategy_plan  src/core/guards/session/race_strategy_plan_guard.cpp  SWOFTY_HOOK_GUARD(race_strategy_plan), arms race_strategy_plan
   leverage_event  src/core/guards/career/leverage_event_guard.cpp  SWOFTY_MID_HOOK_GUARD(leverage_event), arms leverage_event
