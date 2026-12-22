@@ -713,7 +713,7 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
 {
     if (replaced(p, sim))
         drop("the game started another session");
-    if (barred_)
+    if (!barred_.empty())
         return !attached_;
     if (!attached_) {
         // The session's own first step comes before its first tick, while its cars are still being set up.
@@ -749,7 +749,10 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
     }
 }
 
-float Puppet::rate_wanted() const { return attached_ && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0; }
+float Puppet::rate_wanted() const
+{
+    return attached_ && barred_.empty() && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0;
+}
 
 std::string Puppet::problem() { return std::exchange(problem_, {}); }
 
@@ -768,6 +771,7 @@ bool Puppet::replaced(Platform &p, uintptr_t sim) const
 
 void Puppet::drop(const char *why)
 {
+    drops_++;
     attached_ = ticked_ = 0;
     stands_ = written_ = 0;
     finish_ = Finish::none;
@@ -812,6 +816,11 @@ Puppet::Feed Puppet::feed() const
     Feed f;
     f.second = written_;
     f.host_state = host_state_;
+    if (!barred_.empty() && finish_ == Finish::none) {
+        f.state = on_ || attached_ ? "failed" : "off";
+        f.why = barred_.c_str();
+        return f;
+    }
     if (!attached_) {
         f.state = skip_ ? "dropped" : on_ ? "waiting" : "off";
         f.why = skip_ ? dropped_ : "";
@@ -1164,7 +1173,7 @@ void Puppet::car_updated(Platform &p, uintptr_t actor)
     using namespace cardata;
     uint8_t car = 0;
     uintptr_t own = 0;
-    if (!attached_ || times_.empty() || !p.get(actor + ACTOR_SIM_ID, &car) || car >= times_.size() ||
+    if (!attached_ || !barred_.empty() || times_.empty() || !p.get(actor + ACTOR_SIM_ID, &car) || car >= times_.size() ||
         !p.get(attached_ + CAR_ACTORS + car * 8, &own) || own != actor)
         return;
     const Times &t = times_[car];

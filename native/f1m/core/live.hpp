@@ -276,7 +276,7 @@ private:
     // The sim whose session was looked at last, its last finished second then, and whether the session passed its check.
     // Game thread.
     uintptr_t checked_sim_ = 0;
-    unsigned checked_second_ = 0;
+    unsigned checked_second_ = 0, checked_drops_ = 0;
     bool checked_ok_ = false;
     bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};

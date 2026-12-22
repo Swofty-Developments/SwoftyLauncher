@@ -173,8 +173,10 @@ public:
     void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
-    // The session failed its check: no more seconds go in. One that shows the host's already stands still.
-    void bar() { barred_ = true; }
+    // A session failed its check: nothing more goes in, and the feed says why. One that shows the host's stands still.
+    void bar(std::string why) { barred_ = std::move(why); }
+    // How many attached sessions the game left or replaced.
+    unsigned drops() const { return drops_; }
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
     void set_grow(uintptr_t fn) { grow_ = fn; }
     void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
@@ -248,7 +250,8 @@ private:
     std::string build_;
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
-    bool barred_ = false;
+    std::string barred_;
+    unsigned drops_ = 0;
     Finish finish_ = Finish::none;
     uintptr_t finish_weekend_ = 0;
     int64_t finish_ms_ = 0;

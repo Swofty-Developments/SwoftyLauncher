@@ -402,8 +402,9 @@ bool Live::check_session(uintptr_t sim)
     if (!p_ || !sim || !writes_ok_)
         return false;
     unsigned second = recording::published(*p_, sim);
-    if (sim != checked_sim_ || second < checked_second_ || !second)
+    if (sim != checked_sim_ || second < checked_second_ || !second || puppet_.drops() != checked_drops_)
         checked_ok_ = false;
+    checked_drops_ = puppet_.drops();
     checked_sim_ = sim;
     checked_second_ = second;
     if (checked_ok_ || !second || !recording::idle(*p_, sim))
@@ -412,8 +413,8 @@ bool Live::check_session(uintptr_t sim)
     if (why.empty())
         return checked_ok_ = true;
     writes_ok_ = false;
-    puppet_.bar();
     why += " of the running session is not laid out as expected";
+    puppet_.bar("live is off until the game starts again: " + why);
     table_mut_->set_unavailable("race.puppet.writes", why);
     if (log_)
         log_("race.puppet.writes: off, " + why);
