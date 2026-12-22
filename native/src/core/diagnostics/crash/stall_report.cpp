@@ -393,6 +393,9 @@ bool stall_report(int index, int max, const char *why, const char *state)
     local_stamp(now, sizeof now, false);
     local_stamp(stamp, sizeof stamp, true);
     t.put("== Load stall report %d of at most %d (%s)\n", index, max, now);
+    char waits[512];
+    if (runtime::session_load_summary(waits, sizeof waits))
+        t.put("%s", waits);
     t.put("%s\n", why);
     t.put("%s", state);
     t.put("game: F1_25.exe stamp %08x%s, %llu s since the core loaded%s%s\n", process.exe_stamp,

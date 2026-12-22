@@ -1,6 +1,7 @@
 #include "core/apply/files_api.hpp"
 #include "core/diagnostics/cutscene_wait_logic.hpp"
 #include "core/runtime/loader/core_rank.hpp"
+#include "core/runtime/build.hpp"
 #include "core/runtime/loader/hook_install.hpp"
 #include "core/runtime/runtime.hpp"
 
@@ -23,12 +24,24 @@
 // the log cannot name the group that is unfinished. A path names its team, car or driver; an add-on is named when the
 // core's own file route redirects that group's archive (archives the launcher merged are not tracked by the core).
 // A set that loads logs nothing.
-// SWOFTY_CUTSCENE_WAIT_LOG=0 turns it off.
+//
+// A second hook on Game_CutsceneManager_IsPreparingScenes(manager, dt, mode), which a session load's cutscene step waits
+// on, returns its answer unchanged and after 60 s of "busy" names each queued scene. The names are asked of the scenes on
+// the calling thread under the manager's own critical section, as the game's log lines do.
+// SWOFTY_CUTSCENE_WAIT_LOG=0 turns both off.
 
 namespace {
 
 namespace mem = swofty::mem;
 namespace cw = runtime::cutscene_wait;
+namespace bp = runtime::build_proof;
+
+constexpr const char *PREPARING = "Game_CutsceneManager_IsPreparingScenes";
+constexpr bp::Proof PREPARING_LAYOUT{"the cutscene manager's scene queue (+0x0, +0x78, +0x80) and a scene's name getter (+0x28)",
+                                     bp::bit(bp::Build::kb) | bp::bit(bp::Build::ea) | bp::bit(bp::Build::steam_1_0_145) |
+                                         bp::bit(bp::Build::ea_1_0_145)};
+constexpr const char *PREPARING_BINDINGS[] = {PREPARING};
+constexpr bp::Gate PREPARING_GATE{"the cutscene scene wait log", &PREPARING_LAYOUT, PREPARING_BINDINGS};
 
 constexpr uintptr_t NAME_CALL = 0xbf;
 constexpr uintptr_t ENTRIES_BEGIN = 0xb8;
@@ -55,7 +68,9 @@ struct Name {
 };
 using NameFn = void (*)(Name *, uint64_t);
 
-safetyhook::InlineHook hook;
+safetyhook::InlineHook hook, preparing_hook;
+cw::Tracker preparing_tracker;
+cw::Scenes scenes;
 NameFn name_of = nullptr;
 std::mutex lock;
 cw::Tracker tracker;
@@ -135,6 +150,77 @@ uint64_t loaded_hook(void *manager, const uint64_t *set_ref)
     return answer;
 }
 
+bool read_guarded(uint64_t at, void *out, size_t n)
+{
+    if (!at || at + n < at || !mem::readable(uintptr_t(at), n))
+        return false;
+    std::memcpy(out, reinterpret_cast<const void *>(uintptr_t(at)), n);
+    return true;
+}
+
+bool game_code(uint64_t at)
+{
+    MEMORY_BASIC_INFORMATION info{};
+    return at && VirtualQuery(reinterpret_cast<const void *>(uintptr_t(at)), &info, sizeof info) &&
+           info.AllocationBase == GetModuleHandleA(nullptr) &&
+           (info.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+}
+
+void report_scenes(uintptr_t manager, uint32_t mode)
+{
+    uint64_t section = 0;
+    if (!read_guarded(manager + cw::kScenesLock, &section, sizeof section) ||
+        !mem::readable(uintptr_t(section), sizeof(CRITICAL_SECTION)))
+        section = 0;
+    CRITICAL_SECTION *cs = reinterpret_cast<CRITICAL_SECTION *>(uintptr_t(section));
+    if (!cs || !TryEnterCriticalSection(cs)) {
+        swofty::log("[cutscene-wait] the cutscene manager has been preparing scenes for %llu s (mode %u); its scene list "
+                    "could not be locked",
+                    (unsigned long long)(cw::kWaitMs / 1000), mode);
+        return;
+    }
+    cw::read_scenes(read_guarded, manager, scenes);
+    swofty::log("%s", cw::preparing_head(mode, scenes).c_str());
+    uint64_t image = uint64_t(reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr)));
+    for (size_t i = 0; i < scenes.got; i++) {
+        const cw::Scene &s = scenes.scene[i];
+        std::string name;
+        if (s.read && game_code(s.getter)) {
+            auto get = reinterpret_cast<const char *(*)(void *)>(uintptr_t(s.getter));
+            name = cw::scene_name(read_guarded,
+                                  uint64_t(reinterpret_cast<uintptr_t>(get(reinterpret_cast<void *>(uintptr_t(s.object))))));
+        }
+        swofty::log("%s", cw::scene_line(i, s, name, image).c_str());
+    }
+    if (scenes.got < scenes.total)
+        swofty::log("[cutscene-wait]   and %zu more", scenes.total - scenes.got);
+    LeaveCriticalSection(cs);
+}
+
+uint64_t preparing_busy(void *manager, float dt, uint32_t mode)
+{
+    uint64_t answer = preparing_hook.call<uint64_t>(manager, dt, mode);
+    bool due;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        due = preparing_tracker.poll(reinterpret_cast<uintptr_t>(manager) + mode, (answer & 0xff) == 0, GetTickCount64());
+    }
+    if (due)
+        report_scenes(reinterpret_cast<uintptr_t>(manager), mode);
+    return answer;
+}
+
+void setup_preparing()
+{
+    if (!runtime::holds(PREPARING_GATE))
+        return;
+    uintptr_t at = swofty::api->resolve(PREPARING);
+    if (!at)
+        return;
+    if (auto r = runtime::loader::install(preparing_hook, at, PREPARING, reinterpret_cast<void *>(&preparing_busy)); !r)
+        swofty::log("[cutscene-wait] scene preparation not hooked: %s", r.why.c_str());
+}
+
 void setup()
 {
     char v[16] = {};
@@ -143,6 +229,7 @@ void setup()
         swofty::log("[cutscene-wait] off (SWOFTY_CUTSCENE_WAIT_LOG=%s)", v);
         return;
     }
+    setup_preparing();
     uintptr_t at = runtime::find(S_LOADED, "cutscene-wait", "cutscene-wait");
     if (!at)
         return;
