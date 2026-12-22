@@ -222,9 +222,8 @@ static std::vector<std::string> watched(tl::ExitWatch &watch, const std::vector<
 static void a_season_change_without_the_guard_logs_nothing()
 {
     tl::ExitWatch watch;
-    expect(watched(watch, {"StateTeamHQUpdate", "StateTeamHQToSession", "#ee00d615", "#1ee88f53", "#05f014a4",
-                           "#0909c0c4", "#573a66a7", "StateTeamHQ", "StateTeamHQUpdate", "StateTeamHQTimeAdvance",
-                           "StateLoadSession"})
+    expect(watched(watch, {"StateTeamHQUpdate", "StateTeamHQToSession", "#ee00d615", "#1ee88f53", "#05f014a4", "#0909c0c4",
+                           "#573a66a7", "StateTeamHQ", "StateTeamHQUpdate", "StateTeamHQTimeAdvance", "StateLoadSession"})
                .empty(),
            "10515 and 10546: the guard never fired, so no next state is logged");
     expect(tl::exit_origin(watch.fired_ms, 5000) ==
@@ -239,8 +238,7 @@ static void the_states_after_the_guard_end_at_the_load()
     expect(watched(watch, {"#d7a3c16e", "StateLoadSession", "StateSession"}) ==
                std::vector<std::string>{"#d7a3c16e", "StateLoadSession"},
            "10622: the states up to the load that followed the guard");
-    expect(tl::exit_origin(watch.fired_ms, 2330) ==
-               "SessionExit set to eTEAM_HQ by the missing weekend guard 1330 ms ago",
+    expect(tl::exit_origin(watch.fired_ms, 2330) == "SessionExit set to eTEAM_HQ by the missing weekend guard 1330 ms ago",
            "the guard's exit and its age");
     watch.fired(3000);
     expect(watched(watch, {"StateTeamHQ", "StateLoadSession"}) == std::vector<std::string>{"StateTeamHQ"},

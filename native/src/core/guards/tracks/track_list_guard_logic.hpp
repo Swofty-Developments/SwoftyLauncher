@@ -82,10 +82,9 @@ inline size_t team_hq_exit_back(const uint8_t *before, size_t n)
     return back;
 }
 
-constexpr const char *SESSION_EXIT_NAMES[] = {"eNONE",           "eFRONT_END",  "eNEXT_SESSION",
-                                              "eNEXT_TRACK",     "eFRONT_END_DISCONNECT",
-                                              "eTEAM_HQ",        "eSTORY_HUB",  "eCONTRACT",
-                                              "eCHALLENGE_CAREER"};
+constexpr const char *SESSION_EXIT_NAMES[] = {
+    "eNONE",    "eFRONT_END", "eNEXT_SESSION", "eNEXT_TRACK",      "eFRONT_END_DISCONNECT",
+    "eTEAM_HQ", "eSTORY_HUB", "eCONTRACT",     "eCHALLENGE_CAREER"};
 
 inline const char *session_exit_name(uint32_t exit)
 {
