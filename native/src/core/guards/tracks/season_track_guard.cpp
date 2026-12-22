@@ -82,10 +82,8 @@ void missing_track(SwoftyContext *c)
 void empty_row(SwoftyContext *c)
 {
     uint64_t track = st::track_of_offset(c->r8);
-    if (st::row_of(track, c->rdx, c->rdi) != st::Row::empty)
+    if (!st::fill_empty_row(*c, reinterpret_cast<uintptr_t>(no_track), [c](uint64_t t) { zero_event_track(c, t); }))
         return;
-    c->rdi = reinterpret_cast<uintptr_t>(no_track);
-    zero_event_track(c, track);
     runtime::session_host_track_missing(uint32_t(track), uint32_t(c->rbp));
     if (auto line = missing.note())
         swofty::log("[season] championship event %llu names track %llu, and no track of this game has that id (the host "

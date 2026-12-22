@@ -42,5 +42,19 @@ int main()
           "the track id comes back from its row offset");
     CHECK(st::owns_track(88, st::track_of_offset(88 << 4)) && !st::owns_track(88, 88 << 4),
           "the empty row path matches the stored byte by its id, not its offset");
+
+    struct Registers {
+        uint64_t rdx, rdi, r8;
+    };
+    const uint64_t zeros = 0x1000;
+    uint64_t cleared = ~0ull;
+    auto clear = [&](uint64_t track) { cleared = track; };
+    Registers empty{with_added, 0, 88 << 4};
+    CHECK(st::fill_empty_row(empty, zeros, clear) && empty.rdi == zeros && cleared == 88,
+          "an empty row gets the empty record and its event's byte is cleared");
+    cleared = ~0ull;
+    Registers present{with_added, record, 98 << 4};
+    CHECK(!st::fill_empty_row(present, zeros, clear) && present.rdi == record && cleared == ~0ull,
+          "a row with a record is left as the game loaded it");
     return failures ? 1 : 0;
 }
