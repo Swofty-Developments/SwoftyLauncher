@@ -3182,6 +3182,8 @@ struct PuppetRig {
         rows["race.puppet.rate"].address = reinterpret_cast<uintptr_t>(&p.operand);
         world.race(p, rows);
         l.start(&p, rows, t, ev.emit(), [this](const std::string &s) { lines.push_back(s); }, layout.build);
+        // The seconds of a test take no time.
+        l.set_doubt_for(0);
     }
     void tick(uintptr_t sim)
     {
@@ -4133,7 +4135,7 @@ static void puppet_guards()
         const uintptr_t self = guest.at();
         std::memcpy(screen.data() + sim::HANDLER_SIM, &self, sizeof self);
         r.l.on_registrar(SimImage::address(screen));
-        r.l.set_doubt_for(60);
+        r.l.set_doubt_for(300);
         r.tick(guest.at());
         r.l.puppet(true);
         r.apply(recorded_frame(host));
@@ -4150,10 +4152,18 @@ static void puppet_guards()
             std::memcpy(&lap, guest.actors[3].data() + cardata::CAR_DATA + cardata::BEST_LAP, 4);
             return stands && guest.sim == doubtful && lap == untouched && !rates;
         };
+        guest.task[TASK_PENDING] = 1;
+        expect(still(), "nothing goes in while the sim computes the first second there is to check");
+        guest.task[TASK_PENDING] = 0;
         host.commit(51, 0, 1);
         expect(still() && r.apply(recorded_frame(host)).ok() && still() && r.t.status("race.puppet.writes").ok(),
                "when that one does not fit it stands still: no second, no lap time and no playback rate go in");
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        expect(still() && r.t.status("race.puppet.writes").ok(), "a game that hung is given a few more looks");
+        for (int i = 0; i < 3; i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+            r.l.on_sim_step(guest.at());
+        }
         expect(still() && r.t.status("race.puppet.writes").code == Code::unavailable && still() &&
                    has(r.feed(), "\"state\":\"failed\""),
                "after a while live is off, and it goes on standing still");
@@ -4210,6 +4220,29 @@ static void puppet_guards()
         expect(r.apply(recorded_frame(host)).ok() && !r.l.on_sim_step(guest.at()) && guest.get<float>(PUBLISHED) == 61 &&
                    guest.get<uint8_t>(PACE) == 4 && has(r.feed(), "\"state\":\"showing\""),
                "and the healthy one after it shows the host's race");
+    }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        // A save's race goes into a session the game is still setting up, and takes its clock along.
+        guest.put(ORDER_NUM, int32_t(99));
+        for (unsigned n : {1u, 70u, 71u}) {
+            guest.commit(n, 0, 1);
+            for (int i = 0; i < 5; i++)
+                r.tick(guest.at());
+        }
+        expect(r.t.status("race.puppet.writes").ok(), "a clock that jumps is one more second, not many");
+        r.l.set_doubt_for(60000);
+        r.runs_on(guest, 72);
+        r.runs_on(guest, 76);
+        expect(r.t.status("race.puppet.writes").ok(), "nor do seconds that pass in no time turn live off");
+        guest.put(ORDER_NUM, int32_t(20));
+        r.tick(guest.at());
+        r.l.puppet(true);
+        host.commit(80, 0, 1);
+        expect(r.apply(recorded_frame(host)).ok() && !r.l.on_sim_step(guest.at()) && guest.get<float>(PUBLISHED) == 80,
+               "and once it fits it shows the host's race");
     }
     for (uint32_t operand : {0u, 0x1000u, 0xa129f9u, 0xa132e0u}) {
         PuppetRig r(game, operand);

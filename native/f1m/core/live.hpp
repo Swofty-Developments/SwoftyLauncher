@@ -279,12 +279,13 @@ private:
     uintptr_t checked_sim_ = 0;
     unsigned checked_second_ = 0, checked_drops_ = 0;
     bool checked_ok_ = false;
-    // A session that does not fit, the second and the time that was first seen, and how long it may go on.
-    static constexpr unsigned DOUBT_SECONDS = 3;
+    // A session that does not fit: when that was first seen, the looks since then that counted, the second and the time of
+    // the last one, and how many and how long it takes before live goes off.
+    static constexpr unsigned DOUBT_LOOKS = 3;
     static constexpr int64_t DOUBT_MS = 5000;
     bool doubt_ = false;
-    unsigned doubt_second_ = 0;
-    int64_t doubt_since_ms_ = 0;
+    unsigned doubt_second_ = 0, doubt_looks_ = 0;
+    int64_t doubt_since_ms_ = 0, doubt_look_ms_ = 0;
     std::atomic<int64_t> doubt_ms_{DOUBT_MS};
     bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
