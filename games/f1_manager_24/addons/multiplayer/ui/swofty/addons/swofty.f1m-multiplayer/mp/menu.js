@@ -24,10 +24,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return all.length < 3 ? all.join(" and ") : all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
     }
 
-    // The room names its save by file. The game knows it by the name alone.
-    function slotOf(room) {
-        var file = String((room && room.slot) || "").split(/[\\/]/).pop().replace(/\.sav$/i, "");
+    // The room may name its save by file. The game knows it by the name alone.
+    function slotOf(state) {
+        var file = String((state && ((state.room && state.room.slot) || (state.launch && state.launch.slot))) || "").split(/[\\/]/).pop().replace(/\.sav$/i, "");
         return SLOT.test(file) ? file : null;
+    }
+
+    function hasCareer(state) {
+        var room = state.room;
+        return !!(slotOf(state) || room.career || Number(room.version) > 0 || (state.live && state.live.day));
     }
 
     // A date as the game stores it: day, month and year are its fifth to seventh parts.
@@ -93,7 +98,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (link.state === "down")
             return { tone: "warning", title: "Reconnecting to the room", text: "" };
         if (!live) {
-            if (!slotOf(state.room) && !host)
+            if (!hasCareer(state) && !host)
                 return { tone: "waiting", title: "Waiting for " + hostName(state), text: "They start the career." };
             return { tone: "text", title: "The career isn't open yet", text: "" };
         }
@@ -124,8 +129,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     // The one thing this player can do now. `save` is what the game's own save list says about the room's save.
     function step(state, save, more) {
         var o = more || {};
-        var room = state.room;
-        var slot = slotOf(room);
         var host = isHost(state);
         var launch = state.launch || null;
         var create = !!(launch && launch.action === "create");
@@ -137,7 +140,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var failure = o.failure || (launch && launch.state === "failed" ? launch.why || "The career didn't open." : "");
         if (create && failure)
             return { can: !!o.canOpen, tone: "warning", label: o.canOpen ? "Try again" : PLAY_AGAIN, detail: failure };
-        if (!slot)
+        if (!hasCareer(state))
             return host ? stay("waiting", "Start the career from the room page in the launcher", "")
                 : stay("waiting", "Wait for " + hostName(state) + " to start the career", "");
         if (save && save.found === false)
@@ -156,7 +159,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function otherSaves(slot, continues, hasSave) {
         if (!hasSave)
             return "Not part of the room";
-        if (slot && continues && continues === slot)
+        if (!slot)
+            return "Other careers. The room's opens above";
+        if (continues === slot)
             return "Continue opens the room's career too";
         if (continues && AUTOSAVE.test(continues))
             return "Continue opens your last autosave, not the room's save";
@@ -326,7 +331,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function read() {
             var state = store.get();
             try {
-                save = readSave(std.game.data, slotOf(state && state.room), m);
+                save = readSave(std.game.data, slotOf(state), m);
             } catch (e) {
                 save = null;
                 warn("the game's save list can't be read", e);
@@ -359,7 +364,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 if (!off)
                     redraw();
             };
-            Promise.resolve().then(function () { return act.openCareer({ slot: slotOf(state.room) }); })
+            Promise.resolve().then(function () { return act.openCareer({ slot: slotOf(state) }); })
                 .then(done, function (e) { done({ ok: false, reason: e && e.message }); });
         }
 
@@ -401,7 +406,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     h("div", { className: "f1m-menu-shade" })),
                 entry: entry(state),
                 other: h("div", { key: "f1m-menu-other", className: "f1m-menu-other" },
-                    otherSaves(slotOf(state.room), save && save.continues, !!(menu.state && menu.state.currentSaveCtx))),
+                    otherSaves(slotOf(state), save && save.continues, !!(menu.state && menu.state.currentSaveCtx))),
                 room: h(Panel, { key: "f1m-menu-room" })
             });
         }
@@ -432,7 +437,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 redraw();
             }, { immediate: false });
             subs.push(function () { watched.remove(); });
-            subs.push(store.watch(function (s) { return slotOf(s && s.room); }, function () {
+            subs.push(store.watch(slotOf, function () {
                 failure = "";
                 read();
                 redraw();
