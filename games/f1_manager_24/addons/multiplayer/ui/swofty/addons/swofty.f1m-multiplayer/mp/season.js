@@ -265,7 +265,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return { team: p.team, name: p.name, me: p.me, pieces: pieces, x: s.finished * wide, y: y(p.line[p.line.length - 1]) };
         });
         var named = lines.filter(function (l) { return !shown || shown(l); });
-        var names = spread(named.map(function (l) { return l.y; }), Math.min(NAME_GAP, (height - 0.8) / Math.max(1, named.length)), height - 0.8);
+        var names = spread(named.map(function (l) { return l.y; }), Math.min(NAME_GAP, (height - 0.8) / Math.max(1, named.length - 1)), height - 0.8);
         named.forEach(function (l, i) { l.nameY = names[i]; });
         return { width: width, height: height, plot: plot, levels: levels, rounds: rounds, lines: lines };
     }
