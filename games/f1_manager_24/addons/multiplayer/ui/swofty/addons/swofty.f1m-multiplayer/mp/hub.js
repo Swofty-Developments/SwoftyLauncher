@@ -301,8 +301,11 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
             }
 
             componentDidMount() {
+                var self = this;
                 super.componentDidMount();
                 this.last = this.state.view;
+                // The team logos come with the kit's game parts, which can be later than the line.
+                Kit.ready().then(function () { if (self.off) self.forceUpdate(); });
                 if (!entered && this.base && this.state.view) {
                     entered = true;
                     Motion.enter(this.base, "fade", { sound: false });
@@ -423,7 +426,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
                         player: h("div", { className: Kit.cls("mp-hub-player", p.me && "mp-hub-me") },
                             h("div", { className: "mp-hub-cut" }, p.name),
                             tail ? h("div", { className: "mp-hub-tail" }, tail) : null),
-                        drivers: cars.length ? h("div", { className: "mp-hub-cut" }, cars.join(", ")) : null,
+                        drivers: cars.length ? h("div", { className: "mp-hub-cut mp-hub-fill" }, cars.join(", ")) : null,
                         status: p.text
                     }
                 };
@@ -493,7 +496,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
             }
             var entry = {
                 id: SCREEN, parent: 0, label: TITLE, descr: "", icon: "/img/icons/genericTeam.svg", isMenu: true,
-                hasUIBackground: true, uiBackgroundModifier: "teamManagement finances", component: RoomScreen
+                hasUIBackground: true, uiBackgroundModifier: "teamManagement", component: RoomScreen
             };
             var heard = function (request) {
                 var was = screen;

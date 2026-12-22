@@ -23,7 +23,8 @@
 
 .mp-hub-player { display: flex; flex-direction: row; align-items: center; flex: 1 1 0; min-width: 0; }
 .mp-hub-me { font-family: DisplayFont; }
-.mp-hub-cut { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-hub-cut { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-hub-fill { flex: 1 1 0; }
 .mp-hub-tail { flex-shrink: 0; margin-left: 0.5555555556rem; font-family: F1Font; opacity: 0.5; }
 
 .mp-hub-tile { position: relative; }
