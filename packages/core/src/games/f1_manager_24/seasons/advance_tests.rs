@@ -4,8 +4,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::advance::{
-    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look, MARKER_STEP, REHIDE,
-    ROW, STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
+    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look, MARKER_STEP, MARKET,
+    REHIDE, ROW, STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
 };
 use crate::games::f1_manager_24::build::addons::OnAddon;
 
@@ -536,6 +536,30 @@ fn a_driver_who_only_loses_a_seat_is_a_free_agent() {
     assert!(d.contracts(101).is_empty());
     assert_eq!(
         d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID = 101"),
+        [0]
+    );
+}
+
+#[test]
+fn a_retired_flag_is_never_added_up() {
+    let d = Season::new("flags");
+    driver(&d.pack(), 201);
+    driver(&d.c, 201);
+    let v = Connection::open(&d.v).unwrap();
+    driver(&v, 201);
+    hide(&v, "201");
+    let flag = MARKET
+        .lines()
+        .find(|l| l.starts_with("UPDATE main.\"Staff_GameData\" AS m SET \"Retired\""))
+        .unwrap();
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: Default::default(),
+    };
+    apply(&d.c, &due, &d.s, &d.v, Some(&[CTX_STEP, flag, MARKER_STEP])).unwrap();
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID = 201"),
         [0]
     );
 }
