@@ -37,6 +37,8 @@ pub struct Made {
     pub lines: Vec<String>,
     pub warnings: Vec<String>,
     pub dropped: Vec<Dropped>,
+    /// The ids of the changes the game's SQLite can't read, left out without stopping Play.
+    pub unreadable: Vec<String>,
 }
 
 /// The marker rows of the career `record` of `addon`.
@@ -158,6 +160,14 @@ pub fn build(
             made.dropped.push(Dropped::of(&record.addon, text.clone()));
             made.warnings.push(text);
         }
+        for f in &applied.unreadable {
+            made.warnings.push(format!(
+                "{}: its database change is left out of {}: {}",
+                f.id, record.id, f.error
+            ));
+            made.unreadable.push(f.id.clone());
+        }
+        made.lines.extend(applied.notes);
         let target = path(dir, &record.addon, &record.key);
         if let Some(parent) = target.parent() {
             std::fs::create_dir_all(parent).map_err(io_err(parent))?;

@@ -27,6 +27,8 @@ pub struct Merged {
     pub warnings: Vec<String>,
     /// The changes left out, which Play won't start the game without; warnings too.
     pub dropped: Vec<Dropped>,
+    /// The ids of the changes the game's SQLite can't read, left out without stopping Play.
+    pub unreadable: Vec<String>,
 }
 
 impl Merged {
@@ -237,6 +239,13 @@ pub fn merge(stock: &dyn Stock, changes: Vec<Named>, work: &Path) -> Merged {
                 let text = format!("{}: its database change is left out: {}", f.id, f.error);
                 merged.left_out(vec![addon_of(&f.id).to_owned()], text);
             }
+            for f in &applied.unreadable {
+                merged
+                    .warnings
+                    .push(format!("{}: its database change is left out: {}", f.id, f.error));
+                merged.unreadable.push(f.id.clone());
+            }
+            merged.lines.extend(applied.notes);
             if !applied.applied.is_empty() {
                 merged.lines.push(format!(
                     "database: {} change(s) from {}",

@@ -24,7 +24,7 @@ const AFTER: &str = "
   WHERE SeasonID=NEW.CurrentSeason AND RaceFormula IN (2,3);
 END";
 
-pub(super) fn broken() -> String {
+pub fn broken() -> String {
     [BEFORE, BROKEN, AFTER].concat()
 }
 
@@ -41,8 +41,8 @@ pub(super) fn may_hold(bytes: &[u8]) -> bool {
     memchr::memmem::find(bytes, NAME.as_bytes()).is_some()
 }
 
-/// Puts the trigger the game can read in the place of the broken one. Any other trigger of that name is left alone.
-pub(super) fn mend(conn: &Connection) -> Result<bool> {
+/// Whether `conn` has the packs' broken trigger, word for word.
+pub fn is_broken(conn: &Connection) -> Result<bool> {
     let held: Option<String> = conn
         .query_row(
             "SELECT sql FROM main.sqlite_master WHERE type = 'trigger' AND name = ?1",
@@ -51,15 +51,21 @@ pub(super) fn mend(conn: &Connection) -> Result<bool> {
         )
         .optional()
         .map_err(sql)?;
-    let Some(held) = held.filter(|h| *h == broken()) else {
+    Ok(held.is_some_and(|h| h == broken()))
+}
+
+/// Puts the trigger the game can read in the place of the broken one. Any other trigger of that name is left alone.
+pub fn mend(conn: &Connection) -> Result<bool> {
+    if !is_broken(conn)? {
         return Ok(false);
-    };
+    }
     conn.execute_batch(&format!(
-        "BEGIN IMMEDIATE; DROP TRIGGER main.{NAME}; {}; COMMIT",
-        readable(held)
+        "SAVEPOINT swofty_mend; DROP TRIGGER main.{NAME}; {}; RELEASE swofty_mend",
+        readable(broken())
     ))
     .inspect_err(|_| {
-        conn.execute_batch("ROLLBACK").ok();
+        conn.execute_batch("ROLLBACK TO swofty_mend; RELEASE swofty_mend")
+            .ok();
     })
     .map_err(sql)?;
     Ok(true)

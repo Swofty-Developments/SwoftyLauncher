@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use rusqlite::types::Value;
 
 use super::juniors::{NAME, broken, may_hold, mend, readable};
-use super::start::{repair_feeder_all, repair_slots};
+use super::start::{repair_feeder_all, repair_juniors, repair_slots};
 use crate::games::f1_manager_24::build::careers::stamp;
 use crate::games::f1_manager_24::career::db::Db;
 use crate::games::f1_manager_24::game_sqlite::{self, tests::asked};
@@ -201,37 +201,85 @@ fn the_replacement_does_what_the_broken_trigger_meant() {
     );
 }
 
-#[test]
-fn a_pack_the_game_cannot_read_is_left_out_of_the_career_with_the_reason() {
-    let d = Dir::new("refused");
-    let stock = std::fs::read(career(&d, "stock.db", "")).unwrap();
-    let change = |id: &str, sql: String| Named {
+fn change(id: &str, sql: String) -> Named {
+    Named {
         id: id.into(),
         file: "registry/db.json".into(),
         change: Change::Sql(vec![sql]),
-    };
-    let insert = "INSERT INTO Teams VALUES (77, 1)";
+    }
+}
+
+#[test]
+fn a_pack_with_the_broken_trigger_goes_in_with_the_one_the_game_can_read() {
+    let d = Dir::new("corrected");
+    let stock = std::fs::read(career(&d, "stock.db", "")).unwrap();
+    let sql = format!("INSERT INTO Teams VALUES (77, 1); {}", broken());
+    let built = volta::apply(&stock, &[change("a.pack/juniors", sql)], &d.0.join("work")).unwrap();
+    assert_eq!(built.applied, ["a.pack/juniors"]);
+    assert!(built.failed.is_empty() && built.unreadable.is_empty());
+    assert!(built.notes[0].contains(NAME), "{:?}", built.notes);
+    assert_eq!(held(&built.db), readable(broken()));
+    assert!(content(&built.db).iter().any(|row| row.contains("Integer(77)")));
+    if let Some(said) = game_opens(&d, &built.db) {
+        assert_eq!(said.unwrap(), "2009");
+    }
+}
+
+#[test]
+fn a_part_the_game_cannot_read_is_left_out_without_stopping_the_other_packs() {
+    let d = Dir::new("refused");
+    let stock = std::fs::read(career(&d, "stock.db", "")).unwrap();
+    let unreadable = "CREATE TABLE Extra (n); CREATE TRIGGER X AFTER UPDATE OF Day ON Player_State \
+                      BEGIN DELETE FROM Extra AS e WHERE e.n = 1; END";
     let built = volta::apply(
         &stock,
         &[
-            change("a.pack/juniors", format!("{insert}; {}", broken())),
-            change("b.pack/good", readable(broken())),
+            change("a.pack/bad", unreadable.into()),
+            change("a.pack/needs-it", "INSERT INTO Extra VALUES (1)".into()),
+            change("b.pack/good", "INSERT INTO Teams VALUES (77, 1)".into()),
+            change("c.pack/wrong", "INSERT INTO Nowhere VALUES (1)".into()),
         ],
         &d.0.join("work"),
     )
     .unwrap();
+    let ids = |list: &[volta::Failed]| list.iter().map(|f| f.id.clone()).collect::<Vec<_>>();
     assert_eq!(built.applied, ["b.pack/good"]);
-    let [failed] = &built.failed[..] else {
-        panic!("{:?}", built.failed)
-    };
-    assert_eq!(failed.id, "a.pack/juniors");
+    assert_eq!(ids(&built.unreadable), ["a.pack/bad", "a.pack/needs-it"]);
+    assert_eq!(ids(&built.failed), ["c.pack/wrong"]);
+    let why = &built.unreadable[0].error;
     assert!(
-        failed.error.contains(NAME) && failed.error.contains("DELETE FROM Races_DriverStandings AS"),
-        "{}",
-        failed.error
+        why.contains("trigger X") && why.contains("DELETE FROM Extra AS"),
+        "{why}"
     );
-    assert!(!content(&built.db).iter().any(|row| row.contains("Integer(77)")));
     if let Some(said) = game_opens(&d, &built.db) {
         assert_eq!(said.unwrap(), "2009");
     }
+}
+
+#[test]
+fn a_second_repair_keeps_the_first_backup_and_a_failed_one_leaves_none() {
+    let d = Dir::new("again");
+    let db = std::fs::read(career(&d, "broken.db", &broken())).unwrap();
+    let plain = std::fs::read(career(&d, "plain.db", "")).unwrap();
+    let path = d.0.join("save0.sav");
+    let first = career_file([&db, &db, &db]);
+    std::fs::write(&path, &first).unwrap();
+    for _ in 0..2 {
+        let calls = std::cell::Cell::new(0);
+        let locked = || {
+            calls.set(calls.get() + 1);
+            calls.get() == 2
+        };
+        repair_juniors(&d.0, &path, &locked).unwrap_err();
+        assert!(saves::backups(&d.0).is_empty());
+        assert!(!d.0.join("save0.sav.swofty-pre-trigger").exists());
+        assert_eq!(std::fs::read(&path).unwrap(), first);
+    }
+    assert!(repair_juniors(&d.0, &path, &|| false).unwrap());
+    let second = career_file([&db, &plain, &plain]);
+    std::fs::write(&path, &second).unwrap();
+    assert!(repair_juniors(&d.0, &path, &|| false).unwrap());
+    let kept = |name: &str| std::fs::read(d.0.join(name)).unwrap();
+    assert_eq!(kept("save0.sav.swofty-pre-trigger"), first);
+    assert_eq!(kept("save0.sav.swofty-pre-trigger-2"), second);
 }

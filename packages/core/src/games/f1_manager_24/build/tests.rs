@@ -2148,6 +2148,40 @@ fn container_volta(built: &Built, dir: &Path) -> (Vec<(i64, String, i64)>, Store
 }
 
 #[test]
+fn an_addon_with_sql_the_game_cannot_read_stops_neither_the_build_nor_the_other_addons() {
+    let t = Tree::new("unreadable");
+    let stock = volta_stock(&t);
+    for (id, sql) in [
+        (
+            "a.old",
+            "CREATE TRIGGER X AFTER INSERT ON Races_Tracks BEGIN DELETE FROM Races_Tracks AS r WHERE r.Laps = 0; END",
+        ),
+        ("b.good", "UPDATE Races_Tracks SET Laps = 50 WHERE TrackID = 16"),
+    ] {
+        t.addon(id, "ui".into(), Value::Null);
+        record_file(
+            &t,
+            id,
+            "db.json",
+            json!([{ "registry": "db", "key": "laps", "data": { "sql": [sql] } }]),
+        );
+    }
+    t.enable(&["a.old", "b.good"]);
+    let built = run(&t, &stock, None);
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+    has(&built.lines, "database: 1 change(s) from b.good");
+    has(&built.warnings, "a.old/laps: its database change is left out");
+    assert_eq!(built.left_out.len(), 1, "{:?}", built.left_out);
+    let line = &built.left_out[0];
+    assert!(
+        line.starts_with("Addon a.old ") && line.contains("part laps "),
+        "{line}"
+    );
+    t.enable(&["b.good"]);
+    assert!(run(&t, &stock, None).left_out.is_empty());
+}
+
+#[test]
 fn db_records_each_run_in_a_savepoint_and_legacy_database_files_still_apply() {
     let t = Tree::new("dbrecords");
     let stock = volta_stock(&t);

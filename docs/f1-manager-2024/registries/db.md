@@ -101,8 +101,7 @@ SQL from an addon reads and changes the database's tables, nothing else. The lau
 - virtual tables;
 - any function that isn't SQLite's own.
 
-The game reads the database with SQLite 3.40.1. A trigger, view, table or index that needs a newer one is refused
-with the reason, because the game could not open a career with it. Example: `DELETE FROM t AS x` inside a trigger.
+The game reads the database with SQLite 3.40.1. A record whose trigger, view, table or index has syntax from a newer version, such as `DELETE FROM t AS x` inside a trigger, is left out: the game could not open a career with it. Play still starts and tells the player to update the addon.
 
 A refused statement fails its record.
 

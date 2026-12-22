@@ -1342,8 +1342,13 @@ impl Shell {
             let (started, report, room, fixed, asks) = cx
                 .background_executor()
                 .spawn(async move {
+                    let mut warned: Vec<String> = Vec::new();
                     let mut note = |n: ClientNote| match n {
                         ClientNote::Log(line) => crate::app::app_log::note(&format!("play: {name}: {line}")),
+                        ClientNote::Warn(line) => {
+                            crate::app::app_log::note(&format!("play: {name}: warning: {line}"));
+                            warned.push(line);
+                        }
                         ClientNote::Stage(text) => {
                             if let Ok(mut s) = stage.lock() {
                                 *s = Some(text);
@@ -1387,6 +1392,12 @@ impl Shell {
                             launch, &root, &copy, opening, set_up, accepted, &mut asks, how, &mut note,
                         )
                     });
+                    let mut fixed = fixed;
+                    fixed.extend(
+                        warned
+                            .into_iter()
+                            .map(|line| (tr("An addon needs an update"), line)),
+                    );
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,

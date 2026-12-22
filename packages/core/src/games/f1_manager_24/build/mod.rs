@@ -80,6 +80,9 @@ pub struct Built {
     /// [`records::COSMETIC`] registries were left out for a reason other than their addon being off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
+    /// For the player: the addons that are on with a part the game can't read, which the build leaves out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<String>,
     /// The names past the game's stock track ids the build's tracks need, which `arm.json` carries for the
     /// `track.slots` capability ([`super::native::TrackSlot`]).
     #[serde(default)]
@@ -311,6 +314,30 @@ pub fn refusal(problems: &[Problem], summary: &Path) -> String {
         "the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: {}{more}{way_out}",
         named.join("; ")
     )
+}
+
+/// One line for each of the addons `on` that has one of the changes `unreadable` (`<addon>/<key>`).
+fn left_out(on: &[OnAddon], unreadable: &[String]) -> Vec<String> {
+    on.iter()
+        .filter_map(|a| {
+            let mut parts: Vec<&str> = unreadable
+                .iter()
+                .filter_map(|id| id.strip_prefix(a.id.as_str())?.strip_prefix('/'))
+                .collect();
+            parts.sort_unstable();
+            parts.dedup();
+            (!parts.is_empty()).then(|| {
+                format!(
+                    "{} {} has a mistake in its database part {} that F1 Manager 2024 can't read. This start leaves \
+                     that part out, so new careers don't have it; everything else works. Update {}.",
+                    a.name,
+                    a.version,
+                    parts.join(", "),
+                    a.name
+                )
+            })
+        })
+        .collect()
 }
 
 /// `problems` as the game's Swofty card lists them: each one, then the [`way_out`].
@@ -635,7 +662,8 @@ pub fn build(
     changes.extend(db_changes);
     super::play::give_way()?;
     crate::now_doing("editing the game database");
-    let merged = database::merge(stock, changes, &work);
+    let mut merged = database::merge(stock, changes, &work);
+    let mut unreadable = std::mem::take(&mut merged.unreadable);
     built.problems.extend(
         out.dropped
             .iter()
@@ -774,6 +802,8 @@ pub fn build(
         .problems
         .extend(made.dropped.iter().map(|d| Problem::of(&on, d, true)));
     built.careers = made.dbs;
+    unreadable.extend(made.unreadable);
+    built.left_out = left_out(&on, &unreadable);
     super::play::give_way()?;
     crate::now_doing("writing the pak sets");
     let mut written = Vec::new();

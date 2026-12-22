@@ -583,23 +583,30 @@ pub(super) fn repair_juniors(root: &Path, path: &Path, running: &dyn Fn() -> boo
             continue;
         }
         let db = Db::open(bytes)?;
-        let sound = quick_check(&db)?;
-        if juniors::mend(&db.conn)? {
-            if sound == "ok" && quick_check(&db)? != "ok" {
-                return Err(Error::Other(
-                    "the repaired database fails its integrity check".into(),
-                ));
-            }
-            *bytes = db.bytes()?;
-            changed = true;
+        if !juniors::is_broken(&db.conn)? {
+            continue;
         }
+        let sound = quick_check(&db)?;
+        juniors::mend(&db.conn)?;
+        if sound == "ok" && quick_check(&db)? != "ok" {
+            return Err(Error::Other(
+                "the repaired database fails its integrity check".into(),
+            ));
+        }
+        *bytes = db.bytes()?;
+        changed = true;
     }
     if changed {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let backup = path.with_file_name(format!("{name}.swofty-pre-trigger"));
+        let mut backup = path.with_file_name(format!("{name}.swofty-pre-trigger"));
+        let mut n = 1;
+        while backup.exists() {
+            n += 1;
+            backup = path.with_file_name(format!("{name}.swofty-pre-trigger-{n}"));
+        }
         saves::write_repair(root, path, &save, &held, &backup, running)?;
     }
     Ok(changed)

@@ -41,16 +41,33 @@ pub fn schema(conn: &Connection) -> rusqlite::Result<Schema> {
         .collect()
 }
 
-/// Why the game could not open a database with the entries `conn` has beyond `before`; none when it can.
-pub fn unreadable(conn: &Connection, before: &Schema) -> rusqlite::Result<Option<String>> {
-    Ok(schema(conn)?.difference(before).find_map(|(kind, name, sql)| {
-        newer(sql).map(|what| {
-            format!(
+/// What [`check`] found in the entries a change added.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    Nothing,
+    /// The game opens the career, but what the entry does may fail in it.
+    Doubt(String),
+    /// The game could not open a career with it.
+    Unreadable(String),
+}
+
+/// What the game would make of the entries `conn` has beyond `before`.
+pub fn check(conn: &Connection, before: &Schema) -> rusqlite::Result<Found> {
+    let mut found = Found::Nothing;
+    for (kind, name, sql) in schema(conn)?.difference(before) {
+        if let Some(what) = newer_syntax(sql) {
+            return Ok(Found::Unreadable(format!(
                 "its {kind} {name} uses {what}, which the SQLite in F1 Manager 2024 ({GAME}) can't read, so the game \
                  could not open a career with it"
-            )
-        })
-    }))
+            )));
+        }
+        if let Some(what) = newer_function(sql) {
+            found = Found::Doubt(format!(
+                "its {kind} {name} seems to use {what}, which the SQLite in F1 Manager 2024 ({GAME}) doesn't have"
+            ));
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,61 +137,77 @@ fn quoted(text: &str, end: char) -> usize {
     text.len()
 }
 
-struct Open {
-    at: usize,
+struct Call {
+    /// Where its bracket opens and closes.
+    from: usize,
+    to: usize,
+    /// The word before the bracket; empty for none.
     name: String,
     commas: Vec<usize>,
+    /// Whether ORDER stands in it, not in a bracket of its own.
+    ordered: bool,
 }
 
-/// What the definition `sql` uses that the game's SQLite doesn't have.
-fn newer(sql: &str) -> Option<String> {
-    let t = tokens(sql);
-    if let Some(what) = aliased(&t) {
-        return Some(what);
-    }
-    let mut open: Vec<Open> = Vec::new();
+fn calls(t: &[Token<'_>]) -> Vec<Call> {
+    let mut open: Vec<Call> = Vec::new();
+    let mut done = Vec::new();
     for (i, token) in t.iter().enumerate() {
-        if token.kind == Kind::Number && token.text.contains('_') {
-            return Some(format!("the number {}", token.text));
-        }
         if token.is("(") {
             let name = i
                 .checked_sub(1)
                 .filter(|&p| t[p].kind == Kind::Word)
                 .map(|p| t[p].text.to_ascii_lowercase())
                 .unwrap_or_default();
-            open.push(Open {
-                at: i,
+            open.push(Call {
+                from: i,
+                to: i,
                 name,
                 commas: Vec::new(),
+                ordered: false,
             });
-        } else if token.is(",")
-            && let Some(o) = open.last_mut()
-        {
-            o.commas.push(i);
-        } else if token.is("order")
-            && let Some(o) = open.last()
-            && !matches!(o.name.as_str(), "" | "over" | "as")
-            && !t[o.at + 1].any(&["select", "with", "values"])
-        {
-            return Some(format!("ORDER BY inside {}()", o.name));
-        } else if token.is(")")
-            && let Some(o) = open.pop()
-        {
-            let given = o.commas.len() + 1;
-            let new = NEWER_FUNCTIONS.contains(&o.name.as_str())
-                || o.name.starts_with("jsonb")
-                || (o.name == "iif" && given != 3)
-                || (o.name == "json_valid" && given == 2);
-            if new {
-                return Some(format!("{}() with {given} argument(s)", o.name));
+        } else if token.is(")") {
+            done.extend(open.pop().map(|c| Call { to: i, ..c }));
+        } else if let Some(c) = open.last_mut() {
+            if token.is(",") {
+                c.commas.push(i);
             }
-            if o.name == "raise" && o.commas.first().is_some_and(|c| i - c != 2) {
-                return Some("RAISE() with a message that is worked out".into());
-            }
+            c.ordered |= token.is("order");
         }
     }
-    None
+    done
+}
+
+/// Syntax in the definition `sql` that the game's SQLite doesn't have: it can't read the schema with it.
+fn newer_syntax(sql: &str) -> Option<String> {
+    let t = tokens(sql);
+    aliased(&t)
+        .or_else(|| {
+            t.iter()
+                .find(|t| t.kind == Kind::Number && t.text.contains('_'))
+                .map(|t| format!("the number {}", t.text))
+        })
+        .or_else(|| {
+            calls(&t).into_iter().find_map(|c| {
+                let query = t[c.from + 1].any(&["select", "with", "values", "("]);
+                if c.ordered && !query && !matches!(c.name.as_str(), "" | "over" | "as") {
+                    return Some(format!("ORDER BY inside {}()", c.name));
+                }
+                let worked_out = c.name == "raise" && c.commas.first().is_some_and(|n| c.to - n != 2);
+                worked_out.then(|| "RAISE() with a message that is worked out".into())
+            })
+        })
+}
+
+/// A function in `sql` that the game's SQLite doesn't have. It looks a function up only when it runs the entry.
+fn newer_function(sql: &str) -> Option<String> {
+    calls(&tokens(sql)).into_iter().find_map(|c| {
+        let given = c.commas.len() + 1;
+        let new = NEWER_FUNCTIONS.contains(&c.name.as_str())
+            || c.name.starts_with("jsonb")
+            || (c.name == "iif" && given != 3)
+            || (c.name == "json_valid" && given == 2);
+        new.then(|| format!("{}() with {given} argument(s)", c.name))
+    })
 }
 
 /// A trigger's `DELETE FROM t AS x`, `UPDATE t AS x` or `INSERT INTO t AS x`: 3.40.1 knows no alias there.
@@ -261,13 +294,15 @@ pub(crate) mod tests {
             on_day("INSERT OR IGNORE INTO a AS q VALUES (1, 2)"),
             on_day("REPLACE INTO a AS q VALUES (1, 2)"),
             on_day("UPDATE a SET y = (SELECT group_concat(x ORDER BY y) FROM a)"),
+            on_day("UPDATE a SET y = 1_000"),
+            on_day("SELECT RAISE(ABORT, 'a' || 'b')"),
+        ];
+        let doubted = [
             on_day("UPDATE a SET y = concat(x, 1)"),
             on_day("UPDATE a SET y = if(x, 1, 2)"),
             on_day("UPDATE a SET y = iif(x, 1)"),
             on_day("UPDATE a SET y = octet_length(x)"),
             on_day("UPDATE a SET y = jsonb('{}')"),
-            on_day("UPDATE a SET y = 1_000"),
-            on_day("SELECT RAISE(ABORT, 'a' || 'b')"),
             "CREATE VIEW z AS SELECT string_agg(x, ',') FROM a".to_owned(),
         ];
         let read = [
@@ -287,10 +322,10 @@ pub(crate) mod tests {
         let dir = std::env::temp_dir().join(format!("swofty-game-sqlite-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.db");
-        for (sql, bad) in refused
+        let all = [(&refused[..], 2), (&doubted[..], 1), (&read[..], 0)];
+        for (sql, bad) in all
             .iter()
-            .map(|s| (s, true))
-            .chain(read.iter().map(|s| (s, false)))
+            .flat_map(|(list, bad)| list.iter().map(move |s| (s, *bad)))
         {
             std::fs::remove_file(&path).ok();
             let c = Connection::open(&path).unwrap();
@@ -298,15 +333,23 @@ pub(crate) mod tests {
                 .unwrap();
             let before = schema(&c).unwrap();
             c.execute_batch(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
-            assert_eq!(unreadable(&c, &before).unwrap().is_some(), bad, "{sql}");
+            let found = match check(&c, &before).unwrap() {
+                Found::Nothing => 0,
+                Found::Doubt(_) => 1,
+                Found::Unreadable(_) => 2,
+            };
+            assert_eq!(found, bad, "{sql}");
             drop(c);
             let view = if sql.starts_with("CREATE VIEW") {
                 "SELECT * FROM z"
             } else {
                 "SELECT 1"
             };
+            if let Some(said) = asked(&path, "SELECT * FROM p") {
+                assert_eq!(said.is_err(), bad == 2, "{sql}: {said:?}");
+            }
             if let Some(said) = asked(&path, &format!("UPDATE p SET d = 2; {view}")) {
-                assert_eq!(said.is_err(), bad, "{sql}: {said:?}");
+                assert_eq!(said.is_err(), bad > 0, "{sql}: {said:?}");
             }
         }
         std::fs::remove_dir_all(&dir).ok();
