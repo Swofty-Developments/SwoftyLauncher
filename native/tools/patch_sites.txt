@@ -384,6 +384,7 @@ core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpr
 core/testing/direct_start.cpp: auto h = safetyhook::InlineHook::create(reinterpret_cast<void *>(at), reinterpret_cast<void *>(ftue_exit_detour)); => inline sig SIG_FTUE_EXIT
 core/testing/direct_start_tt.cpp: auto h = safetyhook::InlineHook::create(ptr<void>(game().current_track), reinterpret_cast<void *>(track_detour)); => inline sig SIG_CURRENT_TRACK
 core/testing/title_skip.cpp: auto h = safetyhook::InlineHook::create(addr_of(ga.intro_update), reinterpret_cast<void *>(intro_detour)); => inline sig SIG_INTRO_UPDATE
+core/testing/title_skip.cpp: auto h = safetyhook::InlineHook::create(addr_of(update), reinterpret_cast<void *>(listener_detour), => inline sig SIG_LISTENER_UPDATE
 core/testing/virtual_pad.cpp: auto g = safetyhook::InlineHook::create(get, reinterpret_cast<void *>(x_get_state)); => outside xinput
 core/testing/virtual_pad.cpp: auto c = safetyhook::InlineHook::create(caps, reinterpret_cast<void *>(x_get_caps)); => outside xinput
 loader/version.c: if (!VirtualProtect(slot, sizeof *slot, PAGE_READWRITE, &old)) => import USER32.dll!RegisterClassExW USER32.dll!CreateWindowExW KERNEL32.dll!CreateMutexW
