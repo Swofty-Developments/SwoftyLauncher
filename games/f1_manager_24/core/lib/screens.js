@@ -48,6 +48,27 @@ define(["require", "exports", "./trigger"], function (require, exports, trigger)
             detectors.unshift(detector);
     }
 
+    // What the native side hears of the screen `id`. The weekend's set-up screen has no name among the detectors: it is up
+    // once the game's navigation is at it (`weekend`) and its view is drawn, with no options menu over it.
+    function nativeId(id, weekend) {
+        const named = id || "other";
+        return named === "other" && weekend === "PreSession" && present(".RaceWeekend_root") && present(".PreSessionView_root")
+            ? "preparation" : named;
+    }
+
+    // say() tells the screen `read` gives now; check() only when that isn't what was told last, since a view is drawn
+    // after the step that leads to it.
+    function teller(read, tell) {
+        let told = null;
+        function say() {
+            told = read();
+            tell(told);
+        }
+        return { say, check() { if (read() !== told) say(); } };
+    }
+
+    exports.nativeId = nativeId;
+    exports.teller = teller;
     exports.onNavigate = (fn) => trigger.watch((args) => {
         if (NAVIGATIONS.indexOf(args[0]) >= 0)
             fn();

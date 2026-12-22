@@ -2438,15 +2438,22 @@ void Live::page_screen(std::string_view id, uint64_t conn)
 {
     page_conn_ = conn;
     page_up_ = id == "hub" || id == "weekend";
+    page_prepares_ = id == "preparation";
     page_says_++;
 }
 
 bool Live::steady() const { return now_ms() - steady_since_ms_ >= quiet_ms_; }
 
+bool Live::page_shows(const GameState &g) const
+{
+    return page_up_ || !page_heard_ ||
+           (page_prepares_ && g.screen == Screen::race_weekend && g.weekend_stage && g.session_state == 0);
+}
+
 void Live::when_settled(const GameState &g, WaitingLoad load)
 {
     see_world(g);
-    if ((g.screen != Screen::career && g.screen != Screen::race_weekend) || (steady() && (page_up_ || !page_heard_))) {
+    if ((g.screen != Screen::career && g.screen != Screen::race_weekend) || (steady() && page_shows(g))) {
         load.run();
         return;
     }
@@ -2480,7 +2487,7 @@ void Live::connection_over(uint64_t conn)
     uint64_t page = conn;
     const bool was_page = page_conn_.compare_exchange_strong(page, 0);
     if (was_page) {
-        page_up_ = false;
+        page_up_ = page_prepares_ = false;
         steady_since_ms_ = now_ms();
     }
     if (!waiting_load_)
@@ -2539,7 +2546,7 @@ void Live::poll_settled()
         return;
     }
     const int64_t waited = now_ms() - waiting_load_->since_ms;
-    const bool up = page_up_ || !page_heard_;
+    const bool up = page_shows(g);
     if (steady() && (up || waited >= settle_limit_ms_)) {
         if (log_)
             log_("career.live: the load goes on after " + std::to_string(waited) + " ms: " +
