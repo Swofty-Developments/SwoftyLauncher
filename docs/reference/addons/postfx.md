@@ -581,6 +581,7 @@ float4 effect(float2 uv, uint2 pixel)
 | `scene_diffuse_irradiance(float3 position, float3 normal, out float3 irradiance)` | Incident diffuse lighting at a world-space location and normal. |
 | `scene_diffuse_irradiance_batch(float3 position, float3 normals[6], out float3 irradiance[6])` | The same query for six normals at one location, sharing the irradiance volume or probe lookup. One zero-length or non-finite normal makes the whole batch unavailable. |
 | `scene_baked_illumination(float3 world_position, out float3 illumination)` | Baked track illumination at world X/Z, with no surface normal or light direction. |
+| `scene_specular_radiance(float3 position, float3 reflection_direction, float perceptual_roughness, out float3 radiance)` | Prefiltered static specular IBL in a world-space reflected direction, with perceptual roughness from 0 (sharp) to 1 (broad). |
 | `scene_direct_light_counts(out SwoftyDirectLightCounts counts)` | Active `sky_count`, `point_count` and `spot_count` counts (both shadowed and unshadowed sky lights are included). |
 | `scene_sky_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed sky light with near-cascade shadow visibility at the sample position. |
 | `scene_point_light_at(uint index, float3 position, out SwoftyDirectLightSample light)` | Indexed point light with range attenuation. |
@@ -597,8 +598,7 @@ capture. RGB values are unexposed engine lighting values with intensity included
 The diffuse queries evaluate the local spherical-harmonic irradiance volume when covered and readable,
 or accumulate diffuse cubemap probes in index order with a spherical range fade over the outer
 20% of each probe. Coverage must exceed 95%. The sum is kept without normalization, so a sample can be up to 5% below full coverage. This evaluates local diffuse lighting,
-with spherical probe coverage. Full oriented-box probe selection and specular IBL are outside the
-contract. Sky shadow visibility uses the readable near cascade; a shadowed sky light outside that cascade returns false. Ordinary spotlights include their
+with spherical probe coverage. The specular query uses the static specular cubearray independently of diffuse availability, with the same spherical coverage and fade. It selects a mip using perceptual roughness and the probe minimum mip, and applies the probe RGB specular scale and scene IBL reflection intensity. It returns false when meaningful coverage requires an oriented-box or dynamic probe, or the needed resource is unavailable. The value is unexposed radiance before the material BRDF, Fresnel term, or specular occlusion. It describes the captured static environment; dynamic car cubemaps and screen-space/ray-traced reflections are outside this contract. Sky shadow visibility uses the readable near cascade; a shadowed sky light outside that cascade returns false. Ordinary spotlights include their
 range and cone attenuation. Local spot shadow maps, video-colour lights and IES profiles are outside
 the supported evaluation. Contributing video/IES-driven spotlights return false.
 

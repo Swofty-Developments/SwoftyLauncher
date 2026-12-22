@@ -30,7 +30,7 @@ Resource hold(ID3D12Resource *resource)
     resource->AddRef();
     return Resource(resource, [](ID3D12Resource *r) { r->Release(); });
 }
-enum class Kind { none, primary, tonemap, volume, exposure, sky, point, spot, diffuse, probes, shadow, baked };
+enum class Kind { none, primary, tonemap, volume, exposure, sky, point, spot, diffuse, probes, shadow, baked, specular };
 Kind name_kind(LPCWSTR name)
 {
     if (!name)
@@ -56,6 +56,8 @@ Kind name_kind(LPCWSTR name)
         return Kind::probes;
     if (n == L"eaid://ego_package/g_skyShadowTex.image")
         return Kind::shadow;
+    if (n == L"eaid://ego_package/IBL_interpolated_specular")
+        return Kind::specular;
     if (is_baked_lightmap_name(n))
         return Kind::baked;
     return Kind::none;
@@ -142,6 +144,9 @@ struct Source {
                          std::begin(other.data.baked_scale_bias)) ||
              !std::equal(std::begin(data.baked_factors), std::end(data.baked_factors), std::begin(other.data.baked_factors))))
             return false;
+        if (resources[9].resource && other.resources[9].resource &&
+            data.ibl_reflection_intensity != other.data.ibl_reflection_intensity)
+            return false;
         for (unsigned i = 0; i < resource_count; ++i)
             if (resources[i].resource && other.resources[i].resource &&
                 view_identity(reinterpret_cast<uintptr_t>(resources[i].resource), resources[i].srv) !=
@@ -163,6 +168,8 @@ struct Source {
             std::copy(std::begin(other.data.baked_scale_bias), std::end(other.data.baked_scale_bias), data.baked_scale_bias);
             std::copy(std::begin(other.data.baked_factors), std::end(other.data.baked_factors), data.baked_factors);
         }
+        if (!resources[9].resource && other.resources[9].resource)
+            data.ibl_reflection_intensity = other.data.ibl_reflection_intensity;
         for (unsigned i = 0; i < resource_count; ++i)
             if (!resources[i].resource && other.resources[i].resource)
                 resources[i] = std::move(other.resources[i]);
@@ -229,8 +236,8 @@ std::atomic<bool> active = false;
 thread_local ID3D12GraphicsCommandList *target_list = nullptr;
 thread_local Kind target_kind = Kind::none;
 constexpr Kind expected[] = {Kind::volume,  Kind::exposure, Kind::sky,    Kind::point, Kind::spot,
-                             Kind::diffuse, Kind::probes,   Kind::shadow, Kind::baked};
-constexpr UINT registers[] = {48, 39, 77, 78, 79, 26, 81, 32, 38};
+                             Kind::diffuse, Kind::probes,   Kind::shadow, Kind::baked, Kind::specular};
+constexpr UINT registers[] = {48, 39, 77, 78, 79, 26, 81, 32, 38, 27};
 bool is_scene_target(Kind kind) { return kind == Kind::primary || kind == Kind::tonemap; }
 Kind kind_of(State &s, ID3D12Resource *r)
 {
@@ -488,9 +495,14 @@ std::optional<Source> source_of(State &s, const Bindings &h)
         read_bytes(s, camera_descriptor.address + 5280, value.data.baked_factors, sizeof value.data.baked_factors) &&
         all_finite(value.data.baked_scale_bias) && all_finite(value.data.baked_factors) && value.data.baked_scale_bias[0] > 0 &&
         value.data.baked_scale_bias[1] > 0 && value.data.baked_factors[0] > 0 && value.data.baked_factors[1] > 0;
+    const bool specular_context =
+        h.views[9].resource &&
+        read_bytes(s, camera_descriptor.address + 4904, &value.data.ibl_reflection_intensity, sizeof(float)) &&
+        std::isfinite(value.data.ibl_reflection_intensity) && value.data.ibl_reflection_intensity >= 0;
     for (unsigned i = 0; i < resource_count; ++i) {
         const auto *d = &h.views[i];
-        if ((i == 0 && !grid_context) || (i == 7 && !shadow_context) || (i == 8 && !baked_context))
+        if ((i == 0 && !grid_context) || (i == 7 && !shadow_context) || (i == 8 && !baked_context) ||
+            (i == 9 && !specular_context))
             continue;
         if (valid_view(s, d, i))
             value.resources[i] = *d;

@@ -102,6 +102,27 @@ void test_scene_view_contract()
     baked.Width = 1024;
     baked.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     assert(!valid_description(8, baked, view));
+
+    D3D12_RESOURCE_DESC specular{};
+    specular.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    specular.Width = specular.Height = 64;
+    specular.DepthOrArraySize = 504;
+    specular.MipLevels = 7;
+    specular.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    specular.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    view = null_lighting_view(9);
+    view.TextureCubeArray.NumCubes = 84;
+    view.TextureCubeArray.MipLevels = UINT_MAX;
+    assert(valid_description(9, specular, view));
+    assert(!valid_description(5, specular, view));
+    view.TextureCubeArray.NumCubes = 85;
+    assert(!valid_description(9, specular, view));
+    view.TextureCubeArray.NumCubes = 84;
+    view.TextureCubeArray.First2DArrayFace = 6;
+    assert(!valid_description(9, specular, view));
+    view.TextureCubeArray.First2DArrayFace = 0;
+    view.TextureCubeArray.MostDetailedMip = 1;
+    assert(!valid_description(9, specular, view));
 }
 
 int main()

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <d3d12.h>
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 
@@ -23,14 +24,16 @@ struct Upload {
     float camera_position[4]{};
     uint32_t light_counts[4]{};
     uint32_t probe_count = 0;
-    uint32_t probe_padding[3]{};
+    float ibl_reflection_intensity = 0;
+    uint32_t probe_padding[2]{};
     float sky_cascade[52]{};
     float baked_scale_bias[4]{};
     float baked_factors[4]{};
 };
 static_assert(sizeof(Upload) == 448);
+static_assert(offsetof(Upload, ibl_reflection_intensity) == 196);
 inline constexpr unsigned resource_count =
-    9; // volume, exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow, baked map
+    10; // volume, exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow, baked map, specular cube array
 struct Pending;
 using PendingPtr = std::shared_ptr<Pending>;
 

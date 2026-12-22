@@ -155,13 +155,15 @@ void test_baked_resource_state()
 void test_forward_qualification_and_mappings()
 {
     auto qualifies = [](unsigned slots) { return qualifies_forward([&](unsigned i) { return slots & (1u << i); }); };
-    assert(qualifies(0b00000011));  // exposure + volume
-    assert(qualifies(0b01100010));  // exposure + probes
-    assert(qualifies(0b00011110));  // exposure + direct lights, no ambient
-    assert(qualifies(0b100000010)); // exposure association + baked, other groups absent
-    assert(!qualifies(0b00000010)); // exposure alone
-    assert(!qualifies(0b00011100)); // unmatchable exposure
-    assert(!qualifies(0b00001110)); // incomplete direct layout
+    assert(qualifies(0b00000011));                        // exposure + volume
+    assert(qualifies(0b01100010));                        // exposure + probes
+    assert(qualifies(0b00011110));                        // exposure + direct lights, no ambient
+    assert(qualifies(0b100000010));                       // exposure association + baked, other groups absent
+    assert(qualifies((1u << 9) | (1u << 6) | (1u << 1))); // exposure + specular probes
+    assert(!qualifies((1u << 9) | (1u << 1)));            // no probe records
+    assert(!qualifies(0b00000010));                       // exposure alone
+    assert(!qualifies(0b00011100));                       // unmatchable exposure
+    assert(!qualifies(0b00001110));                       // incomplete direct layout
 
     struct Mapping {
         uint64_t base, bytes;
@@ -185,15 +187,16 @@ void test_validity()
         return validity(lights, probes, [&](unsigned slot) { return !(missing & (1u << slot)); });
     };
     const uint32_t lights[4] = {256, 256, 1, 3};
-    constexpr uint32_t all = VALID_VOLUME | VALID_EXPOSURE | VALID_DIRECT | VALID_PROBES | VALID_SHADOW | VALID_BAKED;
+    constexpr uint32_t all =
+        VALID_VOLUME | VALID_EXPOSURE | VALID_DIRECT | VALID_PROBES | VALID_SHADOW | VALID_BAKED | VALID_SPECULAR;
     assert(bits(lights, 128, 0) == all);
-    for (unsigned slot : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u})
+    for (unsigned slot : {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u})
         assert(bits(lights, 128, 1u << slot) == (all & ~SLOT_GROUPS[slot]));
     const uint32_t points[4] = {257, 0, 0, 0}, spots[4] = {0, 257, 0, 0}, suns[4] = {0, 0, 3, 2};
     const uint32_t wrapping[4] = {0, 0, 2, UINT32_MAX};
     for (const auto *bad : {&points, &spots, &suns, &wrapping})
         assert(bits(*bad, 128, 0) == (all & ~VALID_DIRECT));
-    assert(bits(lights, 129, 0) == (all & ~VALID_PROBES));
+    assert(bits(lights, 129, 0) == (all & ~(VALID_PROBES | VALID_SPECULAR)));
     float values[3] = {0, 1, -1};
     assert(all_finite(values));
     values[2] = NAN;

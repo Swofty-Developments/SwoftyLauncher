@@ -18,7 +18,7 @@ inline D3D12_SHADER_RESOURCE_VIEW_DESC null_lighting_view(unsigned slot)
         desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
         desc.Texture3D.MipLevels = 1;
-    } else if (slot == 5) {
+    } else if (slot == 5 || slot == 9) {
         desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
         desc.TextureCubeArray.MipLevels = 1;
@@ -55,6 +55,15 @@ inline bool valid_description(unsigned slot, const D3D12_RESOURCE_DESC &resource
                view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBEARRAY && view.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
                resource.Width == 16 && resource.Height == 16 && view.TextureCubeArray.MostDetailedMip == 0 &&
                view.TextureCubeArray.MipLevels != 0 && view.TextureCubeArray.NumCubes != 0;
+    if (slot == 9)
+        return resource.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && resource.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+               view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBEARRAY && view.Format == DXGI_FORMAT_R16G16B16A16_FLOAT &&
+               resource.Width == 64 && resource.Height == 64 && resource.DepthOrArraySize % 6 == 0 &&
+               view.TextureCubeArray.First2DArrayFace == 0 && view.TextureCubeArray.NumCubes > 0 &&
+               view.TextureCubeArray.NumCubes <= resource.DepthOrArraySize / 6 && view.TextureCubeArray.MostDetailedMip == 0 &&
+               view.TextureCubeArray.MipLevels != 0 &&
+               (view.TextureCubeArray.MipLevels == UINT_MAX || view.TextureCubeArray.MipLevels <= resource.MipLevels) &&
+               view.TextureCubeArray.ResourceMinLODClamp == 0;
     if (slot == 7)
         return resource.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
                view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DARRAY && view.Format == DXGI_FORMAT_R32_FLOAT &&

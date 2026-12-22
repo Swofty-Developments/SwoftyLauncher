@@ -90,6 +90,7 @@ struct SwoftyIBLight { float3 position; float range; float3 obbOffset; uint grou
 StructuredBuffer<SwoftyIBLight> swofty_ibl_probes : register(t18);
 Texture2DArray<float> swofty_sky_shadow : register(t19);
 Texture2D<float4> swofty_baked_lightmap : register(t20);
+TextureCubeArray<float4> swofty_ibl_specular : register(t21);
 
 
 #endif
@@ -593,6 +594,60 @@ bool swofty_diffuse_irradiance(float3 position, float3 normals[6], uint normal_c
     return false;
 }
 
+// Sample the prefiltered static specular probes using the same spherical
+// coverage/order as diffuse IBL. Perceptual roughness selects the mip, with
+// the game-provided per-probe minimum mip and scene reflection intensity.
+bool swofty_specular_probe_radiance(float3 position, float3 direction, float roughness, out float3 radiance)
+{
+    radiance = 0;
+    float length_squared = dot(direction, direction);
+    if ((swofty_scene_lighting_valid() & 64u) == 0 || !all(isfinite(position)) ||
+        !isfinite(length_squared) || length_squared <= 0 || !isfinite(roughness) || roughness < 0 || roughness > 1)
+        return false;
+    direction *= rsqrt(length_squared);
+    const float4 context = swofty_scene_lighting_data(192);
+    const uint count = asuint(context.x);
+    const float intensity = context.y;
+    uint entries, stride, width, height, cubes, levels;
+    swofty_ibl_probes.GetDimensions(entries, stride);
+    swofty_ibl_specular.GetDimensions(0, width, height, cubes, levels);
+    if (count > entries || levels == 0 || cubes == 0 || !isfinite(intensity) || intensity < 0)
+        return false;
+
+    float remaining = 1;
+    float3 accumulated = 0;
+    [loop] for (uint i = 0; i < count && remaining >= .05; ++i) {
+        SwoftyIBLight probe = swofty_ibl_probes[i];
+        float3 delta = position - probe.position;
+        float distance_squared = dot(delta, delta);
+        if (!isfinite(distance_squared) || !isfinite(probe.range) || !isfinite(probe.rangeSq) ||
+            probe.range <= 0 || distance_squared > probe.rangeSq)
+            continue;
+        const float weight = saturate(5.0 - 5.0 * sqrt(distance_squared) / probe.range);
+        if (weight <= 0)
+            continue;
+        // Dynamic probes use a different cubearray. A spherical query also
+        // cannot use an oriented-box probe with its parallax geometry omitted.
+        const uint cube = probe.textureIndexPriority & 65535u;
+        if ((probe.group & 8u) != 0 || cube >= cubes ||
+            all(isfinite(probe.obbWorldToLocal0)) || all(isfinite(probe.obbWorldToLocal1)) ||
+            all(isfinite(probe.obbWorldToLocal2)) || !isfinite(probe.specularMinMipLevel) ||
+            !all(isfinite(probe.specularScale)) || any(probe.specularScale < 0))
+            return false;
+        const float mip = clamp(max(probe.specularMinMipLevel, roughness * (levels - 1)), 0.0, float(levels - 1));
+        float3 sample = swofty_ibl_specular.SampleLevel(swofty_linear, float4(direction, cube), mip).rgb;
+        if (!all(isfinite(sample)))
+            return false;
+        accumulated += max(0.0, sample) * probe.specularScale * (weight * remaining);
+        remaining *= 1 - weight;
+    }
+    const float3 value = accumulated * intensity;
+    if (remaining >= .05 || !all(isfinite(value)))
+        return false;
+    radiance = value;
+    return true;
+}
+
 // The near cascade uses the game's remapping, constant depth bias and
 // four-texel bilinear comparison. Return unavailable outside the readable slice.
 bool swofty_sky_visibility(float3 position, out float visibility)
@@ -649,6 +704,18 @@ bool swofty_direct_sample(float3 direction, float3 radiance, float diffuse_scale
     return true;
 }
 #endif
+
+// Prefiltered specular environment radiance before exposure or material BRDF.
+// Direction points away from the surface along the reflected ray in world space.
+bool scene_specular_radiance(float3 position, float3 reflection_direction, float perceptual_roughness, out float3 radiance)
+{
+    radiance = 0;
+#ifdef __spirv__
+    return false;
+#else
+    return swofty_specular_probe_radiance(position, reflection_direction, perceptual_roughness, radiance);
+#endif
+}
 
 // Six normals at one world position share the volume or probe lookup.
 bool scene_diffuse_irradiance_batch(float3 position, float3 normals[6], out float3 irradiance[6])
