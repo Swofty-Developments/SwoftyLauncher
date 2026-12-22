@@ -134,6 +134,12 @@ pub fn variation(pkg: &Pkg) -> Option<String> {
 /// table of any track carries the track's corners into the season's cars. None when the three tables don't
 /// have the same sample sets.
 pub fn rescale_corners(added: &Pkg, season: &Pkg, stock: &Pkg) -> Option<Pkg> {
+    corners(added, season, stock, false)
+}
+
+/// [`rescale_corners`], reading an added table with another number of corner radii at the season's radii when
+/// `resample` is set: an older track's tables have more of them than the game's.
+fn corners(added: &Pkg, season: &Pkg, stock: &Pkg, resample: bool) -> Option<Pkg> {
     let (a, s, r) = (sets(added)?, sets(season)?, sets(stock)?);
     if a.len() != s.len() || s.len() != r.len() {
         return None;
@@ -145,7 +151,16 @@ pub fn rescale_corners(added: &Pkg, season: &Pkg, stock: &Pkg) -> Option<Pkg> {
             return None;
         }
         let speeds = |set: &Node| floats(field(set, "speedList")?);
-        let (va, vs, vr) = (speeds(&a[i])?, speeds(&s[i])?, speeds(&r[i])?);
+        let (mut va, vs, vr) = (speeds(&a[i])?, speeds(&s[i])?, speeds(&r[i])?);
+        if resample && va.len() != vs.len() {
+            let radii = |set: &Node| floats(field(set, "distanceList")?);
+            let (from, to) = (radii(&a[i])?, radii(&s[i])?);
+            if from.len() != va.len() || to.len() != vs.len() {
+                return None;
+            }
+            let curve: Vec<(f32, f32)> = from.into_iter().zip(va).collect();
+            va = to.iter().map(|radius| ratio_at(&curve, *radius)).collect();
+        }
         if va.len() != vs.len() || vs.len() != vr.len() {
             return None;
         }
@@ -385,7 +400,14 @@ struct Scaled {
     vp: Vec<u8>,
 }
 
-fn scale_from(resources: &[Resource], r: &Reference, from: &str, same: SameBrakeLines) -> Option<Scaled> {
+/// How closely a reference has to match: the data of the game's own year matches exactly.
+#[derive(Clone, Copy)]
+struct Fit {
+    same_brake_lines: SameBrakeLines,
+    resample_corners: bool,
+}
+
+fn scale_from(resources: &[Resource], r: &Reference, from: &str, fit: Fit) -> Option<Scaled> {
     let find = |ext: &str| {
         let end = format!(".{ext}");
         resources.iter().find(|x| x.name.ends_with(&end))
@@ -397,11 +419,12 @@ fn scale_from(resources: &[Resource], r: &Reference, from: &str, same: SameBrake
     if variation(&added_acpd)? != variation(&season_acpd)? {
         return None;
     }
-    let stock = stock_donor(&season, r, from, same)?;
-    let copd = rescale_corners(
+    let stock = stock_donor(&season, r, from, fit.same_brake_lines)?;
+    let copd = corners(
         &Pkg::parse(&added("copd")?).ok()?,
         &pkg_of(&season, "copd")?,
         &pkg_of(&stock, "copd")?,
+        fit.resample_corners,
     )?;
     let vp = rescale_vp(
         &added("vp_times")?,
@@ -429,17 +452,26 @@ pub fn apply(
     from: &str,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    apply_refs(resources, &team.refs, from, packer, |a, b| a == b)
+    let fit = Fit {
+        same_brake_lines: |a, b| a == b,
+        resample_corners: false,
+    };
+    apply_refs(resources, &team.refs, from, packer, fit)
 }
 
-/// [`apply`] for the track's [`LATER_AI`] stand-in, whose originals may differ in their corner modifiers.
+/// [`apply`] for the track's [`LATER_AI`] stand-in, whose originals may differ in their corner modifiers and
+/// whose corner tables may have another number of radii.
 pub fn apply_later(
     resources: &mut [Resource],
     team: &SeasonAi,
     from: &str,
     packer: &Packer,
 ) -> Result<Option<String>> {
-    apply_refs(resources, &team.later, from, packer, near_brake_lines)
+    let fit = Fit {
+        same_brake_lines: near_brake_lines,
+        resample_corners: true,
+    };
+    apply_refs(resources, &team.later, from, packer, fit)
 }
 
 fn apply_refs(
@@ -447,12 +479,12 @@ fn apply_refs(
     refs: &[Reference],
     from: &str,
     packer: &Packer,
-    same: SameBrakeLines,
+    fit: Fit,
 ) -> Result<Option<String>> {
     let mut refs: Vec<&Reference> = refs.iter().collect();
     refs.sort_by(|a, b| a.track.cmp(&b.track));
     for r in refs {
-        let Some(scaled) = scale_from(resources, r, from, same) else {
+        let Some(scaled) = scale_from(resources, r, from, fit) else {
             continue;
         };
         let mut set = |ext: &str, data: &[u8]| -> Result<bool> {

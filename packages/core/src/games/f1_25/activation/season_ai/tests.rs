@@ -95,6 +95,25 @@ fn corner_speeds_are_left_when_the_tables_do_not_line_up() {
     assert!(rescale_corners(&other_grip, &season, &stock).is_none());
 }
 
+#[test]
+fn only_a_later_original_reads_an_added_table_with_more_radii() {
+    let with_radii = |speeds: &[f32], radii: &[f32]| {
+        let mut pkg = table("medium", 800.0, &[speeds]);
+        let set = sets_mut(&mut pkg).unwrap()[0].as_obj_mut().unwrap();
+        set.items.push((Val::str("distanceList"), list(radii)));
+        pkg
+    };
+    let stock = with_radii(&[50.0, 70.0], &[100.0, 300.0]);
+    let season = with_radii(&[45.0, 63.0], &[100.0, 300.0]);
+    let added = with_radii(&[40.0, 60.0, 80.0], &[100.0, 200.0, 300.0]);
+    assert!(rescale_corners(&added, &season, &stock).is_none());
+    let got = speeds_of(&reparsed(&corners(&added, &season, &stock, true).unwrap()));
+    assert!(
+        (got[0][0] - 36.0).abs() < 1e-3 && (got[0][1] - 72.0).abs() < 1e-3,
+        "{got:?}"
+    );
+}
+
 fn vp_set(mass: f32, grip: f32, speeds: &[f32]) -> VpSet {
     let mut head = [0u8; 32];
     head[4..8].copy_from_slice(&1.0f32.to_le_bytes());
