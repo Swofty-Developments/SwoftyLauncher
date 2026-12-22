@@ -389,6 +389,8 @@ test("the host's race pictures: quiet, left and live switched off", () => {
     assert.equal(key({ state: "showing", quiet: false }), null);
     assert.equal(key({ state: "holding", left: true }), "room_gone:");
     assert.equal(key({ state: "failed", why: "live is off until the game starts again: x" }), "no_live:live_off");
+    assert.equal(key({ state: "showing", quiet: true }, room({ race: { session: "race", paused: { by: "a" } } })), null, "the race's own line says who paused");
+    assert.equal(key({ state: "showing", quiet: true }, room({ race: { session: "race", frames_stale: true } })), null, "and that nothing comes");
     assert.equal(key({ state: "showing", quiet: true }, asHost({ race: { session: "race" } })), null);
 });
 
