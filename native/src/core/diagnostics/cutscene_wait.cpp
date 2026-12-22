@@ -15,6 +15,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 // Cutscene asset wait log. Cutscene scripts, the New Season Grid Reveal among them, hold their Load step until
 // Game_CutsceneManager_AreAssetGroupsLoaded(manager, set) answers 1 for the set of asset groups they asked for
@@ -180,7 +181,7 @@ void report_scenes(uintptr_t manager, uint32_t mode)
         return;
     }
     cw::read_scenes(read_guarded, manager, scenes);
-    swofty::log("%s", cw::preparing_head(mode, scenes).c_str());
+    std::vector<std::string> lines{cw::preparing_head(mode, scenes)};
     uint64_t image = uint64_t(reinterpret_cast<uintptr_t>(GetModuleHandleA(nullptr)));
     for (size_t i = 0; i < scenes.got; i++) {
         const cw::Scene &s = scenes.scene[i];
@@ -190,16 +191,18 @@ void report_scenes(uintptr_t manager, uint32_t mode)
             name = cw::scene_name(read_guarded,
                                   uint64_t(reinterpret_cast<uintptr_t>(get(reinterpret_cast<void *>(uintptr_t(s.object))))));
         }
-        swofty::log("%s", cw::scene_line(i, s, name, image).c_str());
+        lines.push_back(cw::scene_line(i, s, name, image));
     }
     if (scenes.got < scenes.total)
-        swofty::log("[cutscene-wait]   and %zu more", scenes.total - scenes.got);
+        lines.push_back("[cutscene-wait]   and " + std::to_string(scenes.total - scenes.got) + " more");
     LeaveCriticalSection(cs);
+    for (const std::string &line : lines)
+        swofty::log("%s", line.c_str());
 }
 
 uint64_t preparing_busy(void *manager, float dt, uint32_t mode)
 {
-    uint64_t answer = preparing_hook.call<uint64_t>(manager, dt, mode);
+    uint64_t answer = preparing_hook.unsafe_call<uint64_t>(manager, dt, mode);
     bool due;
     {
         std::lock_guard<std::mutex> hold(lock);
@@ -215,8 +218,10 @@ void setup_preparing()
     if (!runtime::holds(PREPARING_GATE))
         return;
     uintptr_t at = swofty::api->resolve(PREPARING);
-    if (!at)
+    if (!at) {
+        swofty::log("[cutscene-wait] scene preparation not hooked: %s does not resolve on this build", PREPARING);
         return;
+    }
     if (auto r = runtime::loader::install(preparing_hook, at, PREPARING, reinterpret_cast<void *>(&preparing_busy)); !r)
         swofty::log("[cutscene-wait] scene preparation not hooked: %s", r.why.c_str());
 }

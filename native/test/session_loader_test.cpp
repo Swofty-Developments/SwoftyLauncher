@@ -991,12 +991,16 @@ struct Load {
         m.put<uint64_t>(at + to, p + list.size() * 4);
     }
 
+    uint64_t now = 100000, tick_age = 0;
+    bool probed = true;
+
     std::string summary(bool proven = true, uint64_t object = 0)
     {
         static sl::LoadWait w;
         sl::read_load_wait(m.reader(), at, w);
-        char out[512];
-        sl::load_summary(sl::read_load_state(m.reader(), object), w, proven, out, sizeof out);
+        char out[768];
+        sl::Seen tick{probed, at, now - tick_age, 1};
+        sl::load_summary(sl::read_load_state(m.reader(), object), w, tick, now, proven, out, sizeof out);
         return out;
     }
 };
@@ -1011,7 +1015,14 @@ static void load_waits()
         l.map.row(2, 1);
         l.ids(sl::kLoadGridBegin, sl::kLoadGridEnd, {0x111, 0x222, 0x333});
         l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 0);
-        CHECK(l.summary() == "session load: waiting for 2 of 3 grid thumbnails (+0x168) not ready (first 0x00000222)\n");
+        CHECK(l.summary() == "session load: waiting for 2 of 3 grid thumbnails (+0x168) not ready (first 0x00000222) "
+                             "[Sess_Loader_Update last ran 0.0 s ago]\n");
+        l.tick_age = 61000;
+        CHECK(l.summary() == "session load: what it waits for is unknown (the loader is not ticking); its fields show: 2 of 3 "
+                             "grid thumbnails (+0x168) not ready (first 0x00000222) [Sess_Loader_Update last ran 61.0 s ago]\n");
+        l.probed = false;
+        CHECK(has(l.summary().c_str(), "waiting for 2 of 3 grid thumbnails"));
+        CHECK(has(l.summary().c_str(), "[Sess_Loader_Update is not probed]"));
 
         static sl::LoadWait w;
         sl::read_load_wait(l.m.reader(), l.at, w);
@@ -1033,21 +1044,32 @@ static void load_waits()
         l.map.row(4, 1);
         l.ids(sl::kLoadSpawnBegin, sl::kLoadSpawnEnd, {0x444});
         l.m.put<uint8_t>(l.at + sl::kLoadSpawnMade, 0);
-        CHECK(l.summary() == "session load: waiting for 1 of 1 vehicle thumbnails (+0x1a8) not ready (first 0x00000444)\n");
+        CHECK(has(l.summary().c_str(), "waiting for 1 of 1 vehicle thumbnails (+0x1a8) not ready (first 0x00000444) ["));
     }
     {
         Load l;
         l.m.put<uint32_t>(l.at + sl::kLoadCutscene, 1);
         l.m.put<uint8_t>(l.at + sl::kLoadCutsceneOn, 1);
         l.m.put<uint32_t>(l.at + sl::kLoadCutsceneStep, 1);
-        CHECK(l.summary() == "session load: waiting for cutscene preparation, step +0x21c 1 (the cutscene manager is preparing "
-                             "scenes)\n");
+        CHECK(has(l.summary().c_str(), "session load: waiting for cutscene preparation, step +0x21c 1 (the cutscene manager is "
+                                       "preparing scenes) ["));
     }
     {
         Load l;
-        CHECK(has(l.summary().c_str(), "so it waits for a +0x1d8 sub-task"));
+        CHECK(has(l.summary().c_str(), "unknown (every loader field is met and the +0x1d8 sub-task list is empty)"));
+        uint64_t tasks = l.m.alloc(32);
+        l.m.put<uint64_t>(l.at + sl::kListCBegin, tasks);
+        l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks + 32);
+        CHECK(has(l.summary().c_str(), "the 2 +0x1d8 sub-task(s) were not asked"));
+        l.m.put<uint64_t>(l.at + sl::kListCEnd, tasks - 16);
+        CHECK(has(l.summary().c_str(), "sub-task list is not readable"));
+        l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 0);
+        CHECK(has(l.summary().c_str(), "why is unknown (the +0x168 list is empty)"));
+        l.m.put<uint64_t>(l.at + sl::kLoadGridEnd, 3);
+        CHECK(has(l.summary().c_str(), "why is unknown (the +0x168 list is not readable)"));
+        l.m.put<uint8_t>(l.at + sl::kLoadThumbsDone, 1);
         CHECK(has(l.summary(false).c_str(), "unknown"));
-        CHECK(has(l.summary(true, l.state).c_str(), "so it waits for a +0x1d8 sub-task"));
+        CHECK(has(l.summary(true, l.state).c_str(), "every loader field is met"));
         l.m.put<uint8_t>(l.state + sl::kStateReady, 1);
         CHECK(has(l.summary(true, l.state).c_str(), "ready flag (+0xdf4) is set"));
         l.m.put<uint8_t>(l.state + sl::kStateReady, 0);

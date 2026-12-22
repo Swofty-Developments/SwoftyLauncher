@@ -177,6 +177,22 @@ inline void ids_reason(stall_order::Out &o, const char *what, const IdList &l)
     o.put("%zu of %zu %s not ready (first 0x%08x); ", waiting, l.total, what, l.first_waiting);
 }
 
+constexpr uint64_t kTickStaleMs = 5000;
+
+// A wait whose own list does not explain it: nothing left in it, or nothing that can be read.
+inline void ids_unknown(stall_order::Out &o, const char *what, const char *list, const IdList &l)
+{
+    o.put("%s; why is unknown (the %s list ", what, list);
+    if (!l.read)
+        o.put("is not readable); ");
+    else if (!l.total)
+        o.put("is empty); ");
+    else if (l.ready < l.total)
+        o.put("has %zu of %zu id(s) not readable); ", l.total - l.ready, l.total);
+    else
+        o.put("has every id reporting 2); ");
+}
+
 // Every condition of Sess_Loader_Update's that does not hold, each ending in "; ".
 inline void load_reasons(stall_order::Out &o, const LoadWait &w)
 {
@@ -189,21 +205,25 @@ inline void load_reasons(stall_order::Out &o, const LoadWait &w)
     }
     if (w.g24 != 2)
         o.put("+0x24 is %u (wants 2); ", w.g24);
-    if (w.subtasks == 1)
-        o.put("a +0x200 module to answer load-ready (+0x1c is 1); ");
-    else if (w.subtasks != 2)
+    if (w.subtasks == 1) {
+        if (w.modules.read && w.modules.total)
+            o.put("+0x1c is 1 (the %zu +0x200 module(s) were not asked whether they are load-ready); ", w.modules.total);
+        else
+            o.put("+0x1c is 1; why is unknown (the +0x200 list is %s); ", w.modules.read ? "empty" : "not readable");
+    } else if (w.subtasks != 2) {
         o.put("+0x1c is %u (wants 2); ", w.subtasks);
+    }
     if (!w.spawn_made) {
         if (w.spawn.read && w.spawn.waiting)
             ids_reason(o, "vehicle thumbnails (+0x1a8)", w.spawn);
         else
-            o.put("the vehicle spawning sub-task, not created yet (+0x119 is 0); ");
+            ids_unknown(o, "the vehicle spawning sub-task, not created yet (+0x119 is 0)", "+0x1a8", w.spawn);
     }
     if (!w.thumbs_done) {
         if (w.grid.read && w.grid.waiting)
             ids_reason(o, "grid thumbnails (+0x168)", w.grid);
         else
-            o.put("+0x118 is 0 (grid thumbnails not marked done); ");
+            ids_unknown(o, "+0x118 is 0 (grid thumbnails not marked done)", "+0x168", w.grid);
     }
     if (w.assets != 2 && w.g108 != 3)
         o.put("the asset load (+0x10 is %u, wants 2); ", w.assets);
@@ -221,7 +241,19 @@ inline void load_reasons(stall_order::Out &o, const LoadWait &w)
         o.put("+0x114 is %u (wants 0); ", w.g114);
 }
 
-inline size_t load_summary(const LoadState &s, const LoadWait &w, bool proven, char *out, size_t cap)
+inline void tick_text(stall_order::Out &o, const Seen &tick, uint64_t loader, uint64_t now)
+{
+    if (!tick.hooked)
+        o.put(" [Sess_Loader_Update is not probed]");
+    else if (!tick.calls)
+        o.put(" [Sess_Loader_Update has not run]");
+    else
+        o.put(" [Sess_Loader_Update last ran %.1f s ago%s]", now > tick.ms ? double(now - tick.ms) / 1000.0 : 0.0,
+              tick.at == loader ? "" : ", on another loader");
+}
+
+inline size_t load_summary(const LoadState &s, const LoadWait &w, const Seen &tick, uint64_t now, bool proven, char *out,
+                           size_t cap)
 {
     stall_order::Out o(out, cap);
     o.put("session load: ");
@@ -239,17 +271,27 @@ inline size_t load_summary(const LoadState &s, const LoadWait &w, bool proven, c
     else if (w.state != 1)
         o.put("what it waits for is unknown (the loader's state +0x8 is %u, not 1)", w.state);
     else {
-        char why[384];
+        char why[512];
         stall_order::Out r(why, sizeof why);
         load_reasons(r, w);
         size_t n = r.size();
         if (n >= 2 && why[n - 2] == ';')
             why[n - 2] = 0;
-        if (n)
+        bool stopped = tick.hooked && (!tick.calls || tick.at != w.at || (now > tick.ms && now - tick.ms >= kTickStaleMs));
+        if (n && stopped)
+            o.put("what it waits for is unknown (the loader is not ticking); its fields show: %s", why);
+        else if (n)
             o.put("waiting for %s", why);
+        else if (w.tasks.read && w.tasks.total)
+            o.put("what it waits for is unknown (every loader field is met; the %zu +0x1d8 sub-task(s) were not asked whether "
+                  "they are load-ready)",
+                  w.tasks.total);
         else
-            o.put("every loader field is met, so it waits for a +0x1d8 sub-task to answer load-ready");
+            o.put("what it waits for is unknown (every loader field is met and the +0x1d8 sub-task list is %s)",
+                  w.tasks.read ? "empty" : "not readable");
     }
+    if (proven)
+        tick_text(o, tick, w.at, now);
     o.put("\n");
     return o.size();
 }
