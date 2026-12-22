@@ -28,6 +28,8 @@ pub struct Evidence {
     pub perf: Option<String>,
     /// The names of the files and folders in the game folder.
     pub game_files: Vec<String>,
+    /// The engine sound bundles in the game folder that are not bundles.
+    pub sound_bundles: Vec<String>,
     /// Addon names by id, for addons the rules name.
     pub names: BTreeMap<String, String>,
     /// The installed version of each addon, by id.
@@ -105,6 +107,7 @@ impl Evidence {
             report,
             perf,
             game_files,
+            sound_bundles: game.map(crate::build::sound_bundles::damaged).unwrap_or_default(),
             names,
             code,
             game_version,

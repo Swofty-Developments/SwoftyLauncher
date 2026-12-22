@@ -19,6 +19,7 @@ mod registry;
 mod run;
 mod saved;
 mod setup;
+pub mod sound_bundles;
 mod start;
 mod tracks;
 
@@ -204,13 +205,25 @@ struct Pipeline<'a, 'p> {
 /// A `checking` build gives addon build hooks a host that lists addons but
 /// cannot install, remove, turn on or move them.
 pub(crate) fn build_as(store: &Store, profile: &str, game: &Game, checking: bool) -> Result<Built> {
-    build_inner(store, profile, game, checking, false).map(|result| result.expect("full build"))
+    let built = build_inner(store, profile, game, checking, false)?.expect("full build");
+    Ok(with_sound_bundles(store, game, built))
 }
 
 /// Check the normal build inputs and reuse a valid overlay, stopping before
 /// writing a new build if those inputs changed.
 pub fn build_cached(store: &Store, profile: &str, game: &Game) -> Result<Option<Built>> {
-    build_inner(store, profile, game, false, true)
+    let built = build_inner(store, profile, game, false, true)?;
+    Ok(built.map(|built| with_sound_bundles(store, game, built)))
+}
+
+fn with_sound_bundles(store: &Store, game: &Game, mut built: Built) -> Built {
+    let warning = sound_bundles::check(
+        &game.dir,
+        [&built.plan.data, &built.plan.added, &built.plan.loader],
+        built.order.iter().map(|id| store.addon_dir(id)),
+    );
+    built.warnings.extend(warning);
+    built
 }
 
 fn build_inner(
