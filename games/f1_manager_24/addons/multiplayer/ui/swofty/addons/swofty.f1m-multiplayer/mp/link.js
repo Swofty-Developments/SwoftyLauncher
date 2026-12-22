@@ -24,6 +24,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var LOGGED = 20;
     var NAME_FITS = 11;
     var READ_MS = 6000;
+    var LATER_MS = 180000;
     var BAND_MS = 600;
     // What the band of the race weekend (module waiting) explains itself: no line about these while it does.
     var BAND_SAYS = ["host_left", "own_weekend", "no_live", "paused", "join", "behind", "day_taken"];
@@ -247,9 +248,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "lost": function (p) {
             return {
                 tone: "waiting", head: "Reconnecting", line: "Nothing is lost",
-                way: "Both close it, press Play again",
+                way: "Check internet, it keeps trying",
+                // A launcher that starts goes on with the room's open game. Nothing here may have a host close a running session.
+                later: "Restart launcher, keep playing",
                 title: "No connection to the room",
-                body: "Your game keeps trying by itself. If it doesn't come back, both close the game and press Play again; the room and the career stay."
+                body: "Your game keeps trying by itself, so check your internet connection. If it stays like this, restart the launcher; your game can keep running."
             };
         },
         "launch:create": {
@@ -769,12 +772,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var swap = Math.max(screen || 0, RULES[id].show + READ_MS);
         if (text.way && active[id] && now - since < swap)
             at(since + swap - now);
+        if (text.later && active[id] && now - since < LATER_MS)
+            at(since + LATER_MS - now);
         var open = may && !acked && (mem.open === key || (active[id] && ready && now - since >= screen));
         mem.open = open ? key : null;
         return {
             line: silent ? null : line,
             dialog: open ? { key: key, id: pr.id, tone: text.tone, title: text.title, body: text.body, without: pr.id === "paused" && pr.p.own ? pr.p.member : null, name: pr.p.name } : null,
-            long: !silent && text.way && now - since >= swap ? text.way : null,
+            long: !silent && text.way && now - since >= swap ? (text.later && now - since >= LATER_MS ? text.later : text.way) : null,
             raw: pr.known ? "" : pr.raw,
             due: due
         };

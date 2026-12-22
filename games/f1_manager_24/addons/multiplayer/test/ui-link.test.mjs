@@ -140,8 +140,8 @@ test("every text is short, plain and complete", () => {
             assert.doesNotMatch(all, /undefined|—|versus|(?<!Barthol[\w-]*)\.\.\.|!|\b(he|she|his|her)\b/i, key);
             assert.equal(!!t.title, !!t.body, key);
             assert.ok(t.way || !t.body || key === "paused:band", key + " has no way on without the dialog");
-            if (t.way)
-                assert.ok(t.way.length <= 32, key + ": " + t.way);
+            for (const way of [t.way, t.later].filter(Boolean))
+                assert.ok(way.length <= 32, key + ": " + way);
             if (t.body) {
                 assert.ok(t.title.length <= 56, key + ": " + t.title);
                 assert.ok(t.body.split(/[.?](?:\s|$)/).filter(Boolean).length <= 2, key + " says more than two sentences: " + t.body);
@@ -191,6 +191,22 @@ test("back in the room is said once the link is live, not while it is trying", (
     const back = w.at(17600, room());
     assert.equal(back.line.text, "You're in the room again");
     assert.equal(w.at(17600 + back.due, room()).line, null);
+});
+
+test("a long drop says what helps, and never to close the game", () => {
+    const w = watch();
+    w.at(0, down());
+    assert.equal(w.at(29000, down()).long, null);
+    assert.equal(w.at(30000, down()).long, "Check internet, it keeps trying");
+    const before = w.at(179000, down());
+    assert.equal(before.long, "Check internet, it keeps trying");
+    assert.equal(before.due, 1000, "it looks again when the next words are due");
+    const last = w.at(180000, down());
+    assert.equal(last.long, "Restart launcher, keep playing");
+    assert.doesNotMatch([last.line.text, last.long, w.at(181000, down()).dialog?.body].join(" "), /close|press play/i);
+    w.at(182000, room());
+    w.at(184000, room());
+    assert.equal(w.at(190000, room()).long ?? null, null);
 });
 
 test("a long drop takes the screen once, and the line stays after OK", () => {
