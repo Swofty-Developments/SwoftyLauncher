@@ -644,6 +644,62 @@
   "career.save_to_memory": {
    "match": "0x14427c8e2",
    "target": "0x14427c820"
+  },
+  "race.puppet.writes": {
+   "match": "0x1422d485a",
+   "target": "0x1422d485a"
+  },
+  "race.puppet.poses": {
+   "match": "0x1422d4780",
+   "target": "0x1422d4780"
+  },
+  "race.puppet.safety_car": {
+   "match": "0x1422d47c8",
+   "target": "0x1422d47c8"
+  },
+  "race.puppet.records_grow": {
+   "match": "0x1422cc152",
+   "target": "0x1422e6880"
+  },
+  "race.puppet.second_rows": {
+   "match": "0x1422d2b2f",
+   "target": "0x1422d2b2f"
+  },
+  "race.puppet.timeline": {
+   "match": "0x1422cf2af",
+   "target": "0x1422cf2af"
+  },
+  "race.puppet.commit": {
+   "match": "0x1422cf06b",
+   "target": "0x1422cf06b"
+  },
+  "race.puppet.published": {
+   "match": "0x1422cf018",
+   "target": "0x1422cf018"
+  },
+  "race.puppet.clock": {
+   "match": "0x1422f1a0d",
+   "target": "0x1422f1a0d"
+  },
+  "race.puppet.rewind": {
+   "match": "0x1422f1a4e",
+   "target": "0x1422f1a4e"
+  },
+  "race.puppet.tyre_rows": {
+   "match": "0x142266a30",
+   "target": "0x142266a30"
+  },
+  "race.puppet.tyre_rows_num": {
+   "match": "0x1422f75cd",
+   "target": "0x1422f75cd"
+  },
+  "race.puppet.order": {
+   "match": "0x1422cdc0c",
+   "target": "0x1422cdc0c"
+  },
+  "race.puppet.order_cars": {
+   "match": "0x1422f74d0",
+   "target": "0x1422f74d0"
   }
  },
  "unresolvable": {
@@ -669,6 +725,7 @@
   "track.entry": true,
   "track.fallback": true,
   "career.advance_lock": true,
-  "string.guard": false
+  "string.guard": false,
+  "race.puppet.writes": true
  }
 }

@@ -16,6 +16,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sites  # noqa: E402
 
 
+# What the core reports beside a capability an addon asks for, and no addon names itself.
+REPORTED = {'race.puppet.writes'}
+
+
 def rust_string(text):
     return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
@@ -28,7 +32,7 @@ def render(db):
     for b in builds:
         info = b['doc']['build']
         avail = sites.availability(b, caps, rows, loader_ids, targets)
-        names = [n for n, why in avail.items() if not why]
+        names = [n for n, why in avail.items() if not why and n not in REPORTED]
         out += ['    KnownBuild {',
                 f'        sha256: {rust_string(b["sha"])},',
                 f'        distribution: {rust_string(info["distribution"])},',

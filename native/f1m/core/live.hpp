@@ -24,6 +24,7 @@
 #include "race_rules.hpp"
 #include "platform.hpp"
 #include "race.hpp"
+#include "recording.hpp"
 #include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
@@ -54,10 +55,10 @@ public:
     // Hook callbacks, on the game thread.
     void on_engine_tick(float delta = 0);
     void on_race_tick(uintptr_t sim);
-    // Whether the game's step of the sim runs (not while puppeted).
+    // Whether the game's step of the sim runs (not while it shows a host's race: that second is written instead).
     bool on_sim_step(uintptr_t sim);
-    // Whether the game refreshes this car's FCarData from the sim (not while puppeted).
-    bool on_car_update(uintptr_t actor);
+    // The game refreshed this car's FCarData from the sim's recording.
+    void on_car_updated(uintptr_t actor);
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
@@ -137,21 +138,27 @@ public:
     Status gate_release(bool disarm, std::string_view why, Done done);
     // race.control gate_state: {armed, held, passed (proceeds that ran untouched while armed), hooked}.
     Status gate_state(Done done);
-    // race.puppet
-    Status puppet(bool on);
+    // race.puppet begin and end, from the bridge connection `conn` (0: none). A game that shows the host's race already
+    // does not go back to its own: after an end it stands still until its session is left.
+    Status puppet(bool on, uint64_t conn = 0);
+    // A bridge connection closed: a puppet it began is ended.
+    void closed(uint64_t conn);
+    // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet}, which also goes out as
+    // race.puppet_feed when state, why or quiet changes.
+    Status puppet_feed(Done done);
     // race.puppet incidents: off sets every incident response of the local race control to None (kept to put back);
     // on, or the puppet's end, puts back the rows that still read. Answers {rows} on the game thread.
     Status incidents(bool on, Done done);
     // race.read debug_read {what: "sim" | "car", car, offset, len}: bytes of the sim object or one car block, inside
     // that object only (the box-only mapping read; gated by race.read.debug in shipped builds).
     Status debug_read(std::string_view json, std::string *result);
-    // race.puppet apply: the host's frame and poses onto this game's cars (on the game thread, while puppeted); answers
-    // {cars, fields, held, reverted} once written.
-    Status apply(std::string frame, std::string poses, Done done);
+    // race.puppet apply: the host's frame, whose recorded seconds the sim's step writes in place of its own; answers
+    // {cars, seconds (new ones taken), buffered, second (the last written), attached (whether this game shows them)}.
+    Status apply(std::string frame, Done done);
     // race.puppet incidents rows: the local race control's response rows (read), and the host's written onto them.
     Status incident_rows_json(std::string *json);
     Status incident_rows_apply(std::string json, Done done);
-    bool puppeted() const { return puppet_; }
+    bool puppeted() const { return puppet_.on() || puppet_.attached(); }
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
     Status career_import(std::string bytes, int mode, Done done, ImportAs as = {});
@@ -223,7 +230,19 @@ private:
     bool race_read_ = false;
 
     std::atomic<uintptr_t> sim_{0}, handlers_{0}, save_handler_{0};
-    std::atomic<bool> puppet_{false}, career_busy_{false};
+    std::atomic<bool> career_busy_{false}, writes_ok_{false};
+    recording::Puppet puppet_;
+    recording::Recorder recorder_;
+    std::atomic<uint64_t> puppet_conn_{0};
+    // When the last new second of the host's came, and the last feed that was reported.
+    int64_t second_at_ms_ = 0;
+    std::string feed_seen_;
+    bool feed_quiet(const recording::Puppet::Feed &f) const;
+    std::string feed_json(const recording::Puppet::Feed &f) const;
+    void report_feed();
+    std::optional<int64_t> weekend_stage();
+    // The sim whose recording was checked.
+    uintptr_t checked_sim_ = 0;
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;
@@ -300,7 +319,8 @@ private:
 
     std::atomic<bool> state_on_{false};
     StateRows state_rows_;
-    std::string build_;
+    // The build, and its version without the store it is from.
+    std::string build_, version_;
     int64_t last_poll_ms_ = 0;
     uint64_t ticks_ = 0;
     GameState state_;

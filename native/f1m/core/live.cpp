@@ -26,6 +26,8 @@ constexpr int64_t TICK_FRESH_MS = 2000;
 constexpr uintptr_t VIEW_EVENT_MANAGER = 0x38, EVENT_MANAGER_DB = 0x248;
 // How often the engine tick reads game.state for its events.
 constexpr int64_t STATE_POLL_MS = 500;
+// A paused host sends nothing either, so this is reported and never acted on.
+constexpr int64_t FEED_QUIET_MS = 5000;
 constexpr int64_t PRUNE_RETRY_MS = 1000;
 // How long a save or a load may take before its call answers failed.
 // race.pose at most 30 times a second.
@@ -52,9 +54,9 @@ const std::vector<Need> &needs()
 {
     static const std::vector<Need> list = {
         {Hook::engine_tick, "ue.game_engine_tick", {}},
-        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control"}},
-        {Hook::sim_step, "race.sim_step", {"race.puppet"}},
-        {Hook::car_update, "race.read.car_actor_update", {"race.puppet"}},
+        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control", "race.puppet.writes"}},
+        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes"}},
+        {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control"}},
         {Hook::time_scale_pop, "race.time_scale_pop", {"race.control"}},
@@ -172,6 +174,9 @@ void Live::start(Platform *platform, const std::map<std::string, RowResult> &row
     team_guard_.set_log(log);
     fallback_.set_log(log);
     build_ = std::move(build);
+    auto digits = std::find_if(build_.begin(), build_.end(), [](char c) { return c >= '0' && c <= '9'; });
+    version_ = std::string(digits, std::find(digits, build_.end(), ' '));
+    puppet_.set_build(version_);
     install_hooks(true);
 }
 
@@ -230,6 +235,8 @@ void Live::install_hooks(bool first)
                 table.set_unavailable(c, "hook " + std::string(hook_name(n.hook)) + ": " + why);
     }
     race_read_ = table.status("race.read").ok();
+    writes_ok_ = p_ && table.status("race.puppet.writes").ok();
+    puppet_.set_grow(row("race.puppet.records_grow"));
     if (!gate_final_) {
         auto it = rows_.find("race.gate.stage_proceed");
         bool control = table.status("race.control").ok();
@@ -295,6 +302,8 @@ void Live::poll_state()
             day_.reset();
         s.day = day_;
     }
+    if (s.screen == Screen::main_menu || s.screen == Screen::career)
+        puppet_.left();
     std::string json = state_json(s, build_);
     if (log_)
         log_("state (engine tick " + std::to_string(ticks_) + "): " + json);
@@ -349,6 +358,7 @@ void Live::on_engine_tick(float delta)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     if (state_on_)
         poll_state();
+    report_feed();
     if (prune_pending_)
         prune_ai_list();
     poll_slot();
@@ -369,31 +379,109 @@ void Live::on_race_tick(uintptr_t sim)
 {
     sim_ = sim;
     last_tick_ms_ = now_ms();
+    if (p_)
+        puppet_.ticked(*p_, sim);
+    if (p_ && writes_ok_ && sim != checked_sim_ && recording::published(*p_, sim)) {
+        checked_sim_ = sim;
+        if (std::string why = recording::layout_problem(*p_, sim); !why.empty()) {
+            writes_ok_ = false;
+            why = why + " of the running session is not laid out as expected";
+            table_mut_->set_unavailable("race.puppet.writes", why);
+            if (log_)
+                log_("race.puppet.writes: off, " + why);
+        }
+    }
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
         last_pose_ms_ = now;
         emit_(SWOFTY_F1M_EVENT_RACE_POSE, poses_json(*p_, sim));
     }
+    bool records = writes_ok_ && !puppeted() && fields_missing().empty(), fresh = records && recorder_.see(*p_, sim);
     float second = 0;
-    if (!p_->get(sim + sim::SECOND, &second) || second == last_second_)
+    if (!p_->get(sim + sim::SECOND, &second) || (second == last_second_ && !fresh))
         return;
     last_second_ = second;
+    // The step after a finished second: that one's frame went out as it finished.
+    if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
+        return;
     std::map<uint8_t, Controller> applied;
     {
         std::lock_guard<std::mutex> lock(m_);
         applied = applied_;
     }
-    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, applied, fields_missing()));
+    std::string recorded;
+    if (fresh)
+        recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
+    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, applied, fields_missing(), recorded));
 }
 
 bool Live::on_sim_step(uintptr_t sim)
 {
     sim_ = sim;
-    return !puppet_;
+    if (!p_ || (game_thread_ && p_->thread_id() != game_thread_))
+        return true;
+    // The game's step moves the cars on, so the second that just finished is read before it.
+    if (writes_ok_ && !puppeted())
+        recorder_.see(*p_, sim);
+    bool runs = puppet_.step(*p_, sim, weekend_stage());
+    if (std::string why = puppet_.problem(); !why.empty() && log_)
+        log_("race.puppet: " + why);
+    return runs;
 }
 
-bool Live::on_car_update(uintptr_t) { return !puppet_; }
+bool Live::feed_quiet(const recording::Puppet::Feed &f) const
+{
+    return std::string_view(f.state) == "showing" && now_ms() - second_at_ms_ > FEED_QUIET_MS;
+}
+
+std::string Live::feed_json(const recording::Puppet::Feed &f) const
+{
+    using swofty::json::Value;
+    swofty::json::Object o;
+    o["state"] = std::string(f.state);
+    o["why"] = std::string(f.why);
+    o["on"] = puppet_.on();
+    o["attached"] = puppet_.attached();
+    o["second"] = static_cast<int64_t>(f.second);
+    o["host_state"] = f.host_state ? Value(*f.host_state) : Value();
+    o["ms_since_second"] = second_at_ms_ ? Value(now_ms() - second_at_ms_) : Value();
+    o["quiet"] = feed_quiet(f);
+    return swofty::json::dump(Value(std::move(o)));
+}
+
+void Live::report_feed()
+{
+    auto f = puppet_.feed();
+    std::string seen = std::string(f.state) + "|" + f.why + (feed_quiet(f) ? "|quiet" : "");
+    if (seen == feed_seen_ || (feed_seen_.empty() && !puppet_.on() && !puppet_.attached()))
+        return;
+    feed_seen_ = std::move(seen);
+    std::string json = feed_json(f);
+    if (log_)
+        log_("race.puppet: feed " + json);
+    if (emit_)
+        emit_(SWOFTY_F1M_EVENT_RACE_PUPPET_FEED, json);
+}
+
+Status Live::puppet_feed(Done done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, done = std::move(done)] { done(Status::good(), feed_json(puppet_.feed())); });
+}
+
+void Live::on_car_updated(uintptr_t actor)
+{
+    if (p_)
+        puppet_.car_updated(*p_, actor);
+}
+
+std::optional<int64_t> Live::weekend_stage()
+{
+    std::lock_guard<std::mutex> lock(m_);
+    return state_.weekend_stage;
+}
 
 uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 {
@@ -1246,7 +1334,7 @@ Status Live::rate_command(const Command &c, int32_t car, std::string_view args, 
         swofty::json::Object o;
         o["via"] = std::string("handler");
         o["rate"] = static_cast<double>(r);
-        o["puppeted"] = puppet_.load();
+        o["puppeted"] = puppeted();
         done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     });
 }
@@ -1261,12 +1349,22 @@ Status Live::no_pause_layers(std::string_view json)
     return Status::good();
 }
 
-Status Live::puppet(bool on)
+Status Live::puppet(bool on, uint64_t conn)
 {
-    puppet_ = on;
+    puppet_conn_ = on ? conn : 0;
+    puppet_.set_on(on);
     if (!on && p_)
         game_queue().post([this] { restore_incidents(); });
     return Status::good();
+}
+
+void Live::closed(uint64_t conn)
+{
+    if (!conn || !puppet_conn_.compare_exchange_strong(conn, 0))
+        return;
+    puppet_.set_on(false, recording::Puppet::End::closed);
+    if (p_)
+        game_queue().post([this] { restore_incidents(); });
 }
 
 size_t Live::restore_incidents()
@@ -2113,33 +2211,33 @@ Status Live::debug_read(std::string_view json, std::string *result)
     return Status::good();
 }
 
-Status Live::apply(std::string frame, std::string poses, Done done)
+Status Live::apply(std::string frame, Done done)
 {
     if (!p_)
         return Status::unavailable("hooks");
-    if (!puppet_)
+    if (!writes_ok_)
+        return table_ ? table_->status("race.puppet.writes") : Status::unavailable("race.puppet.writes");
+    if (!puppet_.on())
         return Status::refused("race.puppet.apply needs race.puppet begin first");
-    return game_queue().post([this, frame = std::move(frame), poses = std::move(poses), done = std::move(done)] {
-        if (!puppet_) {
+    return game_queue().post([this, frame = std::move(frame), done = std::move(done)] {
+        if (!puppet_.on()) {
             done(Status::refused("the puppet ended before the apply ran"), {});
             return;
         }
         std::string why;
-        auto r = apply_frame(*p_, sim(), frame, poses, &why);
-        if (!r) {
+        auto t = puppet_.take(*p_, sim(), frame, &why);
+        if (!t) {
             done(Status::refused(why), {});
             return;
         }
-        if (r->finished) {
-            puppet_ = false;
-            restore_incidents();
-        }
+        if (t->seconds)
+            second_at_ms_ = now_ms();
         swofty::json::Object o;
-        o["cars"] = static_cast<int64_t>(r->cars);
-        o["fields"] = static_cast<int64_t>(r->fields);
-        o["held"] = static_cast<int64_t>(r->held);
-        o["reverted"] = static_cast<int64_t>(r->reverted);
-        o["released"] = r->finished;
+        o["cars"] = static_cast<int64_t>(t->cars);
+        o["seconds"] = static_cast<int64_t>(t->seconds);
+        o["buffered"] = static_cast<int64_t>(t->buffered);
+        o["second"] = static_cast<int64_t>(t->second);
+        o["attached"] = t->attached;
         done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     });
 }
@@ -2159,7 +2257,7 @@ Status Live::incident_rows_apply(std::string json, Done done)
 {
     if (!p_)
         return Status::unavailable("hooks");
-    if (!puppet_)
+    if (!puppet_.on())
         return Status::refused("race.incidents apply needs race.puppet begin first");
     return game_queue().post([this, json = std::move(json), done = std::move(done)] {
         std::string why;

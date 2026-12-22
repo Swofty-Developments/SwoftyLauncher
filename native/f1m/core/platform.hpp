@@ -18,8 +18,8 @@ enum class Hook {
     race_tick,
     // race.sim_step: URaceSimManager::StepSecond; skipped while Live::on_sim_step says so.
     sim_step,
-    // race.read.car_actor_update: CarActor_UpdateCarData; skipped while Live::on_car_update says so (a puppet's cars
-    // keep the FCarData the host's frame wrote).
+    // race.read.car_actor_update: CarActor_UpdateCarData; Live::on_car_updated after the game's own (a puppet's
+    // cars take the host's lap times there).
     car_update,
     // race.control.controller_for: the rel32 call in SetupCars, pointed at Live::on_controller_for through a relay.
     controller_for,
