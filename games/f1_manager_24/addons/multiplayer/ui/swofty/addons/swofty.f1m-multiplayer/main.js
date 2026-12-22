@@ -656,6 +656,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         self.notices = [];
         self.shown = {};
         self.moment = null;
+        self.askBack = null;
         self.dayDate = null;
         self.teamModule = null;
         self.toastSeen = {};
@@ -1092,6 +1093,50 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return null;
     }
 
+    function dayCount(n) {
+        return n + (n === 1 ? " day" : " days");
+    }
+
+    // What the host is asked when their game opened an older day than the room's: the room's day is the first choice, and
+    // going back is asked once more.
+    function dayChoice(live, asking) {
+        var older = live.older;
+        if (older) {
+            if (asking)
+                return {
+                    text: "Go back to " + dayLabel(older.date) + "? Everyone loses " + dayCount(older.days) + ".",
+                    actions: [{ label: "KEEP " + dayLabel(older.room_date).toUpperCase(), act: "keep_day" }, { label: "GO BACK", act: "go_back", light: true }],
+                };
+            return {
+                text: "Your game opened " + dayLabel(older.date) + ". The room is on " + dayLabel(older.room_date) + ".",
+                actions: [{ label: "OPEN " + dayLabel(older.room_date).toUpperCase(), act: "keep_day" },
+                    { label: "GO BACK TO " + dayLabel(older.date).toUpperCase(), ask: true, light: true }],
+            };
+        }
+        if (live.undo_back)
+            return {
+                text: "The room went back. You can undo that until the next day passes.",
+                actions: [{ label: "RETURN TO " + dayLabel(live.undo_back).toUpperCase(), act: "undo_back", light: true }],
+            };
+        return null;
+    }
+
+    function dayChoiceBlock(h, c, live) {
+        var key = live.older ? live.older.date + " " + live.older.room_date : null;
+        var choice = dayChoice(live, key !== null && c.askBack === key);
+        if (!choice)
+            return null;
+        return h("div", { className: "f1m-mp-race" },
+            h("div", { className: "f1m-mp-status" }, choice.text),
+            h("div", { className: "f1m-mp-row" }, choice.actions.map(function (a) {
+                return button(h, a.label, function () {
+                    c.askBack = a.ask ? key : null;
+                    if (a.act)
+                        c.act(a.act, {});
+                }, { off: !!c.busy, light: a.light });
+            })));
+    }
+
     function pausedText(live) {
         return "Paused: " + (live.paused.name || nameOf(live, live.paused.member)) + "'s game lacks " +
             String(live.paused.capability || "a capability") + ". The room waits for it.";
@@ -1111,6 +1156,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             live.host_left ? h("div", { className: "f1m-mp-error" }, "The host left the room. It waits for them; their game picks up where it was when they come back.") : null,
             dayMoment(h, c, live),
             paused,
+            dayChoiceBlock(h, c, live),
             playersPanel(h, c, room, live),
             waitBanner(h, c, live),
             racePanel(h, c, live),
@@ -1192,6 +1238,8 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
         if (live.not_live)
             return { text: notLiveLine(live), kind: "host" };
+        if (live.older)
+            return { text: dayChoice(live, false).text + " Choose on the Multiplayer page.", kind: "stuck" };
         var fresh = c.fresh();
         if (fresh.length)
             return { text: fresh[0].text, kind: fresh[0].kind };
@@ -1521,6 +1569,8 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         paintStopLine: paintStopLine,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
         dayLabel: dayLabel,
+        dayChoice: dayChoice,
+        dayChoiceBlock: dayChoiceBlock,
         playerState: playerState,
         chatUpdate: chatUpdate,
         chatAgo: chatAgo,
