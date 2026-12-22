@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use ureq::middleware::MiddlewareNext;
 use ureq::typestate::WithoutBody;
-use ureq::unversioned::resolver::{DefaultResolver, Resolver};
+use ureq::unversioned::resolver::DefaultResolver;
 use ureq::unversioned::transport::{ConnectionDetails, Connector, DefaultConnector, Transport};
 use ureq::{Agent, Body, RequestBuilder, SendBody, http};
 
