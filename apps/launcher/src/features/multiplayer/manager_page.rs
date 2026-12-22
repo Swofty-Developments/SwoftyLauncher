@@ -13,6 +13,7 @@ use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
 
 use super::manager::{Access, Dialog, Join, SEATS, Work, can_get_addons, missing_line, sentence};
+use super::manager_careers::stays_line;
 use super::manager_preview;
 use super::manager_shown::{addon_count, career_place, team_colour};
 use super::room_dialog::dialog_card;
@@ -168,6 +169,7 @@ impl Shell {
                     .outline()
                     .icon(IconName::LogOut)
                     .label(tr("Leave"))
+                    .when_some(stays_line(room), |b, line| b.tooltip(line))
                     .loading(m.working == Some(Work::Leave))
                     .disabled(m.working.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.manager_leave(cx))),
@@ -258,9 +260,14 @@ impl Shell {
                 .into_any_element()
         };
         v_flex()
-            .gap(px(8.))
-            .child(self.section_head(title, p))
-            .child(list)
+            .gap(px(24.))
+            .children(self.manager_careers(blocked, p, cx))
+            .child(
+                v_flex()
+                    .gap(px(8.))
+                    .child(self.section_head(title, p))
+                    .child(list),
+            )
             .into_any_element()
     }
 

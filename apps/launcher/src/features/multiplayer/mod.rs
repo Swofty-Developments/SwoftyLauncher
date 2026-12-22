@@ -11,6 +11,7 @@ mod fix;
 mod live_room;
 mod manager;
 mod manager_born;
+mod manager_careers;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;

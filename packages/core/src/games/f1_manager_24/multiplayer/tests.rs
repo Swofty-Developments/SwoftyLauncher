@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, FILES, answer, install, set_bridge};
 use super::{
-    AddonAt, Here, Link, Listed, ListedCareer, Live, Look, MissingAddon, OpenSeat, Refusal, Room, RoomAddons,
-    RoomCareer, START_GRACE, SUMMARY_MAX, Standing, edit_summary, get_room_addons, missing_room_addons,
-    play_own, play_room_set,
+    AddonAt, Career, Here, Link, Listed, ListedCareer, Live, Look, MissingAddon, OpenSeat, Refusal, Room,
+    RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, Standing, edit_summary, get_room_addons,
+    missing_room_addons, play_own, play_room_set,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::Db;
@@ -929,4 +929,22 @@ fn the_steam_build_is_told_only_of_the_copy_steam_installed() {
         "an Epic Games copy of a version nobody knows"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_kept_career_reads_its_players_and_room_with_and_without_when_it_changed() {
+    let live: Career = serde_json::from_value(json!({
+        "career_id": "123456789012", "owner": "100", "owned": true, "version": 7, "meta": { "day": 45354 },
+        "save": { "size": 1, "sha256": "ab" }, "room": null, "edits": [],
+        "members": [{ "user_id": "100", "name": "Host", "owner": true, "save": null }],
+    }))
+    .unwrap();
+    assert!(live.owned && live.room.is_none() && live.updated_at == 0);
+    assert!(live.members.len() == 1 && live.members[0].owner && live.members[0].name == "Host");
+    let later: Career = serde_json::from_value(json!({
+        "career_id": "1", "room": "F1-ABC123", "updated_at": 1_766_000_000,
+    }))
+    .unwrap();
+    assert_eq!(later.room.as_deref(), Some("F1-ABC123"));
+    assert_eq!(later.updated_at, 1_766_000_000);
 }

@@ -687,7 +687,22 @@ pub struct Career {
     /// Whether this player owns it, which lets them host it.
     pub owned: bool,
     pub version: u64,
+    /// When it last changed, in Unix seconds; 0 from a module that doesn't say.
+    pub updated_at: i64,
     pub meta: Value,
+    /// The players in it, its host first.
+    pub members: Vec<CareerPlayer>,
+    /// The invite code of the open room that plays it.
+    pub room: Option<String>,
+}
+
+/// A player in a career the server keeps.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CareerPlayer {
+    pub user_id: String,
+    pub name: String,
+    pub owner: bool,
 }
 
 /// A refusal from the room server, or no answer at all (`status` 0).
