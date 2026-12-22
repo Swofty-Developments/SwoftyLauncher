@@ -592,7 +592,7 @@ fn a_released_junior_the_player_had_signed_is_never_hidden() {
         from: 2022,
         settings: Default::default(),
     };
-    let steps = [CTX_STEP, LISTED, release.as_str(), REHIDE, MARKER_STEP];
+    let steps = [CTX_STEP, LISTED, DUE, release.as_str(), REHIDE, MARKER_STEP];
     apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
     assert_eq!(
         d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID"),
