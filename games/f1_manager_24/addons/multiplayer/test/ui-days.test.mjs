@@ -102,7 +102,7 @@ test("a player who left is named as away, and only the host may go on without th
     const day = { waiting_for: ["b"], can_advance_without: true };
     const host = decide(room({ members }, day));
     assert.equal(host.line.tail, "is away");
-    assert.deepEqual([host.line.goText, host.line.go], ["Go on without Bea", ["b"]]);
+    assert.deepEqual([host.line.goText, host.line.go], ["Go on without them", ["b"]]);
     const guest = decide(room({ me: "b", members: seats({ connected: false }, { ready: true }) }, { ...day, waiting_for: ["a"] }));
     assert.deepEqual(guest.line.go, []);
 });
@@ -110,7 +110,7 @@ test("a player who left is named as away, and only the host may go on without th
 test("more than three missing players are counted, not listed", () => {
     const members = seats().concat(["c", "d", "e"].map((id) => ({ id, name: id, team: 3, connected: true })));
     const d = decide(room({ members }, { waiting_for: ["a", "b", "c", "d", "e"], can_advance_without: true }));
-    assert.deepEqual([d.line.people.length, d.line.more, d.line.goText], [3, 1, "Go on without Bea and 3 others"]);
+    assert.deepEqual([d.line.people.length, d.line.more, d.line.goText], [3, 1, "Go on without them"]);
 });
 
 test("an automatic continue is counted down only when the room gives its time", () => {

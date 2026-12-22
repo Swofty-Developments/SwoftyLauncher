@@ -94,10 +94,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return view.members.filter(function (m) { return m.id !== view.me && !m.spectator && ids.indexOf(m.id) >= 0; });
     }
 
-    function doing(m) {
+    function doing(m, paused) {
         if (!m.connected)
             return "is away";
-        if (m.blocked)
+        if (m.blocked || (paused && paused.member === m.id))
             return "can't play right now";
         return "is still working";
     }
@@ -128,7 +128,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (going.length)
             tail = "Going on without " + names(going) + " in " + left + " s";
         else if (people.length === 1)
-            tail = doing(people[0]);
+            tail = doing(people[0], view.paused);
         else if (people.length)
             tail = "are still working";
         if (!people.length && !go.length && !tail)
@@ -139,7 +139,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             tail: tail,
             left: left,
             go: go,
-            goText: go.length ? "Go on without " + names(go.map(function (id) { return person(view, id) || { name: (view.paused || {}).name }; })) : null
+            goText: go.length ? "Go on without " + (people.length ? "them" : names([person(view, go[0]) || { name: (view.paused || {}).name }])) : null
         };
     }
 
@@ -182,7 +182,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (v.blocked)
             return hold("Your game can't go on", sentence(v.blocked));
         if (v.notLive)
-            return hold("Waiting for the room", sentence(v.notLive));
+            return hold("Waiting for the room", me.host ? "Close the game and press Play on the room page" : sentence(v.notLive));
         if (!v.day)
             return v.racing ? hold("Race weekend", "The days go on after it") : null;
         if (!v.day.date)
