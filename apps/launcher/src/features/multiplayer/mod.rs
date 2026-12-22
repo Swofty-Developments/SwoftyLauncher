@@ -5,6 +5,7 @@ mod career_dialog;
 mod career_edits;
 mod career_set;
 mod coop;
+mod copy_check;
 mod deal_cards;
 mod fix;
 mod live_room;

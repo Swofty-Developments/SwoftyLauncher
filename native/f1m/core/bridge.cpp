@@ -7,6 +7,7 @@
 #include <swofty/json.hpp>
 
 #include "crash.hpp"
+#include "load.hpp"
 #include "log.hpp"
 #include "ws.hpp"
 
@@ -392,6 +393,7 @@ void Bridge::flush(Conn &c)
 void Bridge::run()
 {
     while (!stop_) {
+        bridge_cpu_us = thread_cpu_us();
         std::vector<net::PollItem> items(1 + conns_.size());
         items[0].h = listener_;
         for (size_t i = 0; i < conns_.size(); i++) {

@@ -398,12 +398,12 @@ capability the addon didn't list never fires for it (the log says so).
 
 `race.local_command` is every race order the player gives in this game, as `{ car, command, args, event }`: `car` is
 the sim's car index, `command` the name `race.command` takes (`pace`, `ers`, `lift_coast`, `clear_air`, `kerbs`,
-`defend`, `attack`, `ers_overtake`, `team_orders`, `strategy`, `delegation`, `pit_call_in`, `delay_pit`,
-`delay_pit_if_infront`, `pit_on_sc`, `retire`, `pit_release`, `pit_request`, `tyre_select`, `fuel_load`,
+`defend`, `attack`, `ers_overtake`, `team_orders`, `strategy`, `delegation`, `pit_call_in`,
+`pit_cancel`, `delay_pit`, `delay_pit_if_infront`, `pit_on_sc`, `retire`, `pit_release`, `pit_request`, `tyre_select`, `fuel_load`,
 `setup_update`, `setup_submit`, `quali_replace_part`, `radio`), plus `playback_rate` and `pause` with `car: null`.
 `args` is what `race.command` takes: `{ value }` for a single value, `pit_call_in` `{ value, reason }`, `pit_request`
 `{ tyre?, parts?, penalty? }` (the set to fit, and only what the pit screen asked for), `fuel_load` `{ fuel, laps? }`,
-`quali_replace_part` `{ part, replace }`, `radio` `{ accept, dilemma }`, `setup_submit` `{}`, `pause` `{ value, layer }`;
+`quali_replace_part` `{ part, replace }`, `radio` `{ accept, dilemma }`, `setup_submit` and `pit_cancel` `{}`, `pause` `{ value, layer }`;
 any other order (`setup_update`, for now) gives the game's own arguments as `{ values }`. The std lib also sends each
 one to Swofty Std native on behalf of the first addon that lists `race.control`, which passes it to its other
 connections (a launcher module, say) as the same event.
@@ -414,7 +414,8 @@ connections (a launcher module, say) as the same event.
 needs `race.control` in the manifest's `native` list (without it every member is refused and its events never fire).
 While held, the pre-session screen's Continue (the engine event `PreSessionClosed`) is kept from the game and reported
 once as `start_pressed`; further presses are dropped while one is kept. A flow that skips the pre-session screen
-isn't held.
+isn't held. While a start is kept, the game runs at no more than 60 frames a second (`race.control` `frame_limit`); the
+limit from before is back once the start goes out or is dropped.
 
 | Member | What it is |
 |---|---|

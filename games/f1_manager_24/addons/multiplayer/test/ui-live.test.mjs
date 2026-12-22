@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine } = addon();
+const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, racesAsGuest, dayChoice, dayChoiceBlock } = addon();
 
 test("only the Escape key counts as Escape in the chat field", () => {
     assert.equal(isEscape({ keyCode: 27 }), true);
@@ -95,4 +95,70 @@ test("a room that isn't live yet says who it waits for and why", () => {
     assert.match(member, /Continue waits/);
     const host = notLiveLine({ me: "h", members, not_live: "the room has no key yet" });
     assert.equal(host, "Your game isn't playing the room live yet (the room has no key yet). Close the game and press Play on the room page.");
+});
+
+const older = { date: "2024-02-18", room_date: "2024-02-28", days: 10 };
+
+test("an older day the host's game opened: the room's day comes first, and going back says what it costs", () => {
+    const first = dayChoice({ older }, false);
+    assert.equal(first.text, "Your game opened 18 Feb 2024. The room is on 28 Feb 2024.");
+    assert.deepEqual(Array.from(first.actions, (a) => a.label), ["OPEN 28 FEB 2024", "GO BACK TO 18 FEB 2024"]);
+    assert.equal(first.actions[1].act, undefined, "the first press only asks again");
+    const asked = dayChoice({ older }, true);
+    assert.equal(asked.text, "Go back to 18 Feb 2024? Everyone loses 10 days.");
+    assert.deepEqual(Array.from(asked.actions, (a) => a.act), ["keep_day", "go_back"]);
+    assert.match(dayChoice({ older: { ...older, days: 1 } }, true).text, /loses 1 day\.$/);
+    assert.equal(dayChoice({ undo_back: "2024-02-28" }, false).actions[0].act, "undo_back");
+    assert.equal(dayChoice({}, false), null);
+});
+
+test("going back takes two presses, and another older day asks from the start", () => {
+    const acts = [];
+    const c = { busy: null, askBack: null, act: (name) => acts.push(name) };
+    const h = (tag, props, ...children) => ({ tag, props: props || {}, children: children.flat() });
+    const buttons = (live) => dayChoiceBlock(h, c, live).children[1].children;
+    buttons({ older })[1].props.onClick();
+    assert.deepEqual(acts, []);
+    assert.equal(buttons({ older: { ...older, date: "2024-02-19" } })[1].children[0], "GO BACK TO 19 FEB 2024");
+    assert.equal(buttons({ older })[1].children[0], "GO BACK");
+    buttons({ older })[1].props.onClick();
+    assert.deepEqual(acts, ["go_back"]);
+    assert.equal(c.askBack, null);
+    assert.equal(dayChoiceBlock(h, c, {}), null);
+});
+
+test("only a player whose race runs in another's game has its radio answers hidden", () => {
+    const race = { race: { session: "Race" } };
+    assert.equal(racesAsGuest(race, { host: false }), true);
+    assert.equal(racesAsGuest(race, { host: true }), false);
+    assert.equal(racesAsGuest({ race: null }, { host: false }), false);
+    assert.equal(racesAsGuest(null, null), false);
+    const css = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/main.css"), "utf8");
+    assert.match(css, /\.f1m-mp-guest \.TeamCommSkin_buttons \{ display: none; \}/);
+});
+
+test("the race page has no orders of its own: those would change the guest's own game and never reach the host's", () => {
+    assert.doesNotMatch(source, /"race\.control"/);
+});
+
+test("a guest's strategy says the car makes no planned stop by itself, and the host's doesn't", () => {
+    const shown = (me, box) => {
+        const lines = [];
+        const layer = { appendChild: (el) => lines.push(el) };
+        const document = {
+            body: {},
+            getElementById: () => layer,
+            createElement: () => ({ style: {} }),
+            querySelector: (q) => (q === ".StrategyDriverContent_root" && box ? { getBoundingClientRect: () => box } : null),
+        };
+        let factory = null;
+        vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout, document });
+        factory().paintStopLine({ race: {} }, me);
+        return lines.map((l) => l.textContent);
+    };
+    const box = { left: 10, top: 90, height: 300 };
+    const line = ["Your cars don't make their planned stops by themselves. Order each stop."];
+    assert.deepEqual(shown({ host: false }, box), line);
+    assert.deepEqual(shown({ host: true }, box), []);
+    assert.deepEqual(shown({ host: false }, null), [], "nothing while no strategy is on screen");
 });

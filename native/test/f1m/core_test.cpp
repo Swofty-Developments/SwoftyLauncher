@@ -2,6 +2,7 @@
 // gate, the row resolver, the capability table and its call checks, the game-thread queue, the WebSocket codec, the
 // conflict check, a whole core start, the core methods over a real bridge (local_command, serve and emit), and the plugin
 // ABI tables over it.
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -244,6 +245,9 @@ static void build_rows()
     expect(id(on_epic111, "career.export").why.empty() &&
                id(on_epic111, "career.export").address == reinterpret_cast<uintptr_t>(code.data() + 128),
            "on Epic 1.11.0 career.export's thunk is found in .rsrc, the analysed .udata");
+    auto writes = id(on_epic111, "race.puppet.writes");
+    expect(has(writes.why, "held off") && !writes.address,
+           "on Epic 1.11.0 race.puppet.writes is off, and its log line says why, until it has been run there");
 }
 
 static void rows()
@@ -286,8 +290,11 @@ static void table()
 {
     using namespace f1m;
     const auto &defs = capability_defs();
-    expect(defs.size() == 19, "nineteen capabilities (std-native 1.0, track.ai_base, career.looks, career.guard, track.guard, "
-                              "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
+    expect(
+        defs.size() == 22,
+        "twenty-two capabilities (std-native 1.0, career.import_file, race.control.no_pause, race.puppet.writes, track.ai_base, "
+        "career.looks, career.guard, track.guard, "
+        "heap.guard, sql.guard, track.entry, track.fallback, career.advance_lock and string.guard)");
     auto *slots = capability_def("track.slots");
     expect(slots && !slots->needs_grant("list") && slots->rows.size() == 1 && slots->rows[0] == "track.slots.enum_params",
            "track.slots: no grant, its one row and none of the game's");
@@ -295,6 +302,12 @@ static void table()
     auto *live = capability_def("career.live");
     expect(live && live->needs_grant("import") && live->needs_grant("load_slot") && !live->needs_grant("export"),
            "career.live: import and load_slot need the grant, export does not");
+    auto *file = capability_def("career.import_file");
+    expect(file && file->needs_grant("import") &&
+               std::all_of(
+                   live->rows.begin(), live->rows.end(),
+                   [&](const std::string &r) { return std::find(file->rows.begin(), file->rows.end(), r) != file->rows.end(); }),
+           "career.import_file: needs the grant, and every row of career.live");
     auto *puppet = capability_def("race.puppet");
     expect(puppet && puppet->needs_grant("anything"), "race.puppet: every method needs the grant");
     auto *read = capability_def("race.read");
@@ -640,6 +653,11 @@ static void core_start()
                    hello["session"]["state"].as_string() == "fresh" &&
                    hello["session"]["capabilities"][0].as_string() == "career.live",
                "the hello: name, build, api, capability table and session");
+        expect(hello["capabilities"]["race.control.no_pause"].is_string(),
+               "the hello tells whether a list of layers that do not pause is safe to give");
+        expect(hello["import_args"].size() == 2 && hello["import_args"][0].as_string() == "career" &&
+                   hello["import_args"][1].as_string() == "own",
+               "the hello lists what the imports take besides the image");
         expect(hello["track_slots"].is_array() && hello["track_slots"].size() == 0,
                "the hello lists no track names while track.slots is not ok");
 
@@ -806,6 +824,8 @@ static void relay()
     auto a = call(page, 2, "swofty.mp", "", "local_command", "{\"car\": 1, \"command\": \"pace\", \"args\": {\"value\": 2}}");
     expect(a["status"].as_string() == "unavailable" && a["reason"].as_string() == "ue.guobjectarray",
            "local_command is a core method that answers race.control's status");
+    a = call(page, 8, "swofty.mp", "race.control", "frame_limit", "{\"on\": true}");
+    expect(a["status"].as_string() == "unavailable", "frame_limit answers race.control's status");
     a = call(module, 1, "", "", "serve", "{\"name\": \"swofty.mp\", \"nonce\": \"wrong\"}");
     expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "nonce"), "serve needs the session's nonce");
     a = call(module, 2, "", "", "serve", "{\"name\": \"race.mp\", \"nonce\": \"" + NONCE + "\"}");
