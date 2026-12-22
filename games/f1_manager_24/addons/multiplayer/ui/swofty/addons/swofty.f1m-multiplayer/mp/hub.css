@@ -1,69 +1,36 @@
 .mp-hub-none { display: none; }
 
-/* One row on top of the game's status bar. The row is wide and empty, only the line in it is drawn and clicked. */
-.mp-hub-row { position: absolute; right: 0; bottom: 3.7vh; width: 150vh; display: flex; flex-direction: row; justify-content: flex-end; pointer-events: none; }
-.mp-hub-row.mp-hub-alone { position: relative; bottom: 0; margin-bottom: 3.7vh; }
-.mp-hub-line { display: flex; flex-direction: row; align-items: center; flex: 0 1 auto; min-width: 0; height: 3.9vh; padding: 0 1.8vh 0 1.2vh; background-color: var(--background); color: var(--whiteColor); pointer-events: auto; cursor: pointer; }
-.mp-hub-people { display: flex; flex-direction: row; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.mp-hub-player { position: relative; display: flex; flex-direction: row; align-items: center; flex-shrink: 0; height: 3.9vh; margin-right: 2.4vh; padding-left: 1vh; }
-.mp-hub-edge { position: absolute; left: 0; top: 0.9vh; bottom: 0.9vh; width: 0.4vh; }
-.mp-hub-name { max-width: 16vh; font-family: F1Font; font-size: 1.7vh; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-hub-awaited .mp-hub-name { font-family: DisplayFont; }
-.mp-hub-state { margin-left: 0.8vh; font-family: ParagraphFont; font-size: 1.6vh; line-height: 1.3; color: var(--lightGrayColor); white-space: nowrap; }
-.mp-hub-under { position: absolute; left: 1vh; right: 0; bottom: 0.3vh; height: 0.25vh; transform: scaleX(0); transform-origin: left center; transition: transform 0.24s ease-out; }
-.mp-hub-under-on { transform: scaleX(1); }
+/* A second row on top of the game's status bar, drawn with that bar's own classes. The row is wide and empty, only the line in it is drawn and clicked. */
+.mp-hub-row { position: absolute; right: 0; bottom: 2.2222222222rem; width: 150vh; display: flex; flex-direction: row; justify-content: flex-end; pointer-events: none; }
+.mp-hub-row.mp-hub-alone { position: relative; bottom: 0; margin-bottom: 2.2222222222rem; }
+.mp-hub-row .mp-hub-line { flex: 0 1 auto; min-width: 0; pointer-events: auto; cursor: pointer; }
+.mp-hub-line .StatusBar_column { flex-shrink: 0; }
+.mp-hub-line .StatusBar_label { white-space: nowrap; }
+.mp-hub-line .mp-hub-logo { width: 1.3333333333rem; height: 1.1111111111rem; margin-right: 0.4444444444rem; }
+.mp-hub-line .mp-hub-name { max-width: 16vh; overflow: hidden; text-overflow: ellipsis; }
+.mp-hub-state { opacity: 0.5; }
+.mp-hub-name + .StatusBar_label { margin-left: 0.4444444444rem; }
 .mp-hub-away { opacity: 0.6; }
-.mp-hub-more { flex-shrink: 0; margin-right: 2.4vh; font-family: DisplayFont; font-size: 1.7vh; }
-.mp-hub-now { flex-shrink: 0; max-width: 48vh; font-family: DisplayFont; font-size: 1.7vh; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-hub-line:hover .mp-hub-now { opacity: 0.7; }
+.mp-hub-line .mp-hub-now { max-width: 48vh; overflow: hidden; text-overflow: ellipsis; }
 
-/* The room page. */
-.mp-hub-screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: row; justify-content: center; }
-.mp-hub-page { display: flex; flex-direction: row; justify-content: space-between; width: 170vh; max-width: 100%; height: 100%; padding: 13vh 0 9vh 0; color: var(--whiteColor); }
+/* The room page, laid out like the game's Standings: its measures, its panels, its table. */
+.mp-hub-screen { position: relative; display: flex; flex-direction: row; flex: 1; align-items: flex-start; justify-content: center; }
+.mp-hub-page { position: relative; display: flex; flex-direction: row; align-items: flex-start; width: 102.2222222222rem; height: 60rem; padding-top: 7.2222222222rem; box-sizing: border-box; color: var(--text); }
+.mp-hub-main { flex: 1 1 0; min-width: 0; }
+.mp-hub-side { position: relative; flex-shrink: 0; width: 33.3333333333rem; margin-left: 1.1111111111rem; }
+.mp-hub-top { display: flex; flex-direction: column; margin-bottom: 1.6666666667rem; }
+.mp-hub-title { font-family: DisplayFont; font-size: 1.7777777778em; line-height: 1.2; text-transform: uppercase; }
+.mp-hub-note { margin-top: 0.2222222222rem; font-size: 1.1111111111em; line-height: 1.3; opacity: 0.5; }
 
-.mp-hub-ground { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
-.mp-hub-photo, .mp-hub-shade { position: absolute; right: 0; top: 0; width: 72%; height: 100%; }
-.mp-hub-texture { width: 100%; height: 100%; background-size: cover; background-position: center; background-repeat: no-repeat; }
-.mp-hub-shade { background-image: linear-gradient(90deg, rgba(21, 21, 30, 1), rgba(21, 21, 30, 0.72) 45%, rgba(21, 21, 30, 0.45)); }
-.mp-hub-wash, .mp-hub-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.mp-hub-grid { background-size: 20vh; filter: var(--whiteColor-filter); opacity: 0.05; }
-.mp-hub-shape { position: absolute; right: -14vh; bottom: -12vh; width: 104vh; height: 104vh; background-size: contain; background-position: center; background-repeat: no-repeat; filter: var(--whiteColor-filter); opacity: 0.16; }
-.mp-hub-own { position: absolute; right: 4vh; top: 13vh; }
+.mp-hub-player { display: flex; flex-direction: row; align-items: center; flex: 1 1 0; min-width: 0; }
+.mp-hub-me { font-family: DisplayFont; }
+.mp-hub-cut { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-hub-tail { flex-shrink: 0; margin-left: 0.5555555556rem; font-family: F1Font; opacity: 0.5; }
 
-.mp-hub-main { position: relative; display: flex; flex-direction: column; flex-shrink: 0; width: 100vh; }
-.mp-hub-beside .mp-hub-main { width: 80vh; }
-.mp-hub-top { display: flex; flex-direction: column; flex-shrink: 0; width: 118vh; }
-.mp-hub-beside .mp-hub-top { width: 80vh; }
-.mp-hub-actions { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; margin-top: 2vh; }
-.mp-hub-actions .mp-button-wrap { margin-right: 2vh; }
-.mp-hub-list { display: flex; flex-direction: column; flex-shrink: 0; margin-top: 3.5vh; }
-.mp-hub-seat { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; height: 11vh; margin-bottom: 0.4vh; background-image: linear-gradient(90deg, rgba(21, 21, 30, 0.8), rgba(21, 21, 30, 0.35)); }
-.mp-hub-seat-m { height: 8.4vh; }
-.mp-hub-seat-s { height: 5vh; }
-.mp-hub-gone { opacity: 0.6; }
-.mp-hub-block { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 14vh; height: 100%; }
-.mp-hub-seat-m .mp-hub-block { width: 11vh; }
-.mp-hub-seat-s .mp-hub-block { width: 7vh; }
-.mp-hub-who { display: flex; flex-direction: column; justify-content: center; flex: 1 1 0; min-width: 0; margin-left: 2vh; }
-.mp-hub-seat-s .mp-hub-who { flex-direction: row; justify-content: flex-start; align-items: center; }
-.mp-hub-team { flex-shrink: 0; font-family: F1Font; font-size: 1.8vh; line-height: 1.35; white-space: nowrap; }
-.mp-hub-seat-s .mp-hub-team { margin-left: 1.6vh; }
-.mp-hub-cars { display: flex; flex-direction: column; flex-shrink: 0; width: 20vh; margin-left: 2vh; }
-.mp-hub-car { font-family: F1Font; font-size: 1.8vh; line-height: 1.4; color: var(--lightGrayColor); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-hub-seat-s .mp-hub-car { font-size: 1.6vh; line-height: 1.3; }
-.mp-hub-does { flex-shrink: 0; width: 17vh; padding-right: 2vh; font-family: F1Font; font-size: 2.2vh; line-height: 1.3; text-align: right; white-space: nowrap; color: var(--lightGrayColor); }
-.mp-hub-does-awaited { color: var(--whiteColor); }
-.mp-hub-seat-s .mp-hub-does { font-size: 1.8vh; }
-
-.mp-hub-side { position: relative; display: flex; flex-direction: column; justify-content: flex-end; flex-shrink: 0; width: 56vh; overflow: hidden; }
-.mp-hub-beside .mp-hub-side { width: 84vh; justify-content: flex-start; }
-.mp-hub-head { margin-bottom: 1.2vh; font-family: DisplayFont; font-size: 2.2vh; text-transform: uppercase; color: var(--whiteColor); }
-.mp-hub-events { display: flex; flex-direction: column; flex-shrink: 0; }
-.mp-hub-event { display: flex; flex-direction: row; margin-bottom: 1.2vh; color: var(--lightGrayColor); }
-.mp-hub-event-first { color: var(--whiteColor); }
-.mp-hub-when { flex-shrink: 0; width: 8vh; font-family: F1Font; font-size: 1.8vh; line-height: 1.35; }
-.mp-hub-what { flex: 1 1 0; min-width: 0; font-family: ParagraphFont; font-size: 1.8vh; line-height: 1.35; overflow-wrap: break-word; }
-.mp-hub-place { display: flex; flex-direction: column; flex-shrink: 0; pointer-events: auto; }
-.mp-hub-place-continue { margin-right: 2vh; }
-.mp-hub-place-compare { flex-shrink: 1; min-height: 0; margin-bottom: 3vh; overflow: hidden; }
-.mp-hub-place-chat { margin-top: 2vh; }
+.mp-hub-tile { position: relative; }
+.mp-hub-tile .mp-hub-own { position: absolute; left: 2rem; top: 2rem; width: 29.3333333333rem; height: 12.6666666667rem; }
+.mp-hub-text { padding: 0.2777777778rem 0.5555555556rem; line-height: 1.4; }
+.mp-hub-event { display: flex; flex-direction: row; padding: 0.2777777778rem 0.5555555556rem; }
+.mp-hub-when { flex-shrink: 0; width: 4.2rem; opacity: 0.5; line-height: 1.4; white-space: nowrap; }
+.mp-hub-what { flex: 1 1 0; min-width: 0; line-height: 1.4; overflow-wrap: break-word; }
+.mp-hub-chat { margin-top: 1.1111111111rem; }

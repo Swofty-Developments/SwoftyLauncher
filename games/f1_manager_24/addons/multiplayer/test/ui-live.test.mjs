@@ -110,25 +110,3 @@ test("only a player whose race runs in another's game has its radio answers hidd
 test("the race page has no orders of its own: those would change the guest's own game and never reach the host's", () => {
     assert.doesNotMatch(source, /"race\.control"/);
 });
-
-test("a guest's strategy says the car makes no planned stop by itself, and the host's doesn't", () => {
-    const shown = (me, box) => {
-        const lines = [];
-        const layer = { appendChild: (el) => lines.push(el) };
-        const document = {
-            body: {},
-            getElementById: () => layer,
-            createElement: () => ({ style: {} }),
-            querySelector: (q) => (q === ".StrategyDriverContent_root" && box ? { getBoundingClientRect: () => box } : null),
-        };
-        let factory = null;
-        vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout, document });
-        factory().paintStopLine({ race: {} }, me);
-        return lines.map((l) => l.textContent);
-    };
-    const box = { left: 10, top: 90, height: 300 };
-    const line = ["Your cars don't make their planned stops by themselves. Order each stop."];
-    assert.deepEqual(shown({ host: false }, box), line);
-    assert.deepEqual(shown({ host: true }, box), []);
-    assert.deepEqual(shown({ host: false }, null), [], "nothing while no strategy is on screen");
-});

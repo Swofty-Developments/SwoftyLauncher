@@ -1,46 +1,51 @@
-// Room events told the way the game tells its own: a line that passes, the game's toast, or a mail in the game's inbox
-// screen. Everything here lives in memory: the game's mail data is only read, never written.
-define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
+// Room events told by the game's own parts: its toast, or a row in its inbox that opens in its mail panel. Room mail
+// lives in memory and is only drawn there: the game's mail data, its lists and its events never see it.
+define(["./native", "./teams"], function (Native, Teams) {
     "use strict";
 
-    var LINE = "line";
     var NOTE = "note";
     var MAIL = "mail";
 
     var BURST_MS = 1200;
     var BURST_MAX_MS = 3000;
     var MAIL_BURST_MS = 60000;
-    var LINE_MS = 4500;
     var TOAST_OUT_MS = 1200;
-    var LINES_WAITING = 4;
     var NOTES_WAITING = 8;
     var MAILS_KEPT = 40;
     var NOTE_CHARS = 120;
     var OLD_MS = 600000;
+    var ROWS = 8;
 
     var INBOX = "project/modules/inbox/Inbox";
-    var MODULES = {
-        header: ["project/modules/teamManagement/TeamManagementHeader", "TeamManagementHeader"],
-        next: ["project/components/ContinueButtonContainer", "ContinueButtonContainer"],
-        focus: ["common/core/Focus", "onUnhandledInput"],
-        inputs: ["common/core/InputTypes", "InputName"]
-    };
     var SERVICE = "project/utils/NotificationsService";
-    var ICON = "common/components/InputIcon";
+    var MODULES = {
+        row: ["project/modules/inbox/InboxItem", "InboxItemSkin"],
+        panel: ["project/components/PanelWithFocusableChildren", "PanelWithFocusableChildren"],
+        pane: ["common/components/ScrollPane", "ScrollPane"],
+        icon: ["common/components/Icon", "Icon"],
+        button: ["project/modules/inbox/inboxActions/InboxActionButton", "InboxActionButton"],
+        focus: ["common/core/Focus", "set"],
+        input: ["common/core/Input", "currentInputMethodIs"],
+        inputs: ["common/core/InputTypes", "InputName"],
+        scroll: ["project/utils/VoltaInput", "VoltaInput"],
+        words: ["common/core/Localisation", "translate"],
+        dates: ["common/util/DateTimeHelper", "daysMonthsWeeksYearsAgo_0DP"]
+    };
+    var WHOLE = ["focus", "input", "inputs", "words", "dates"];
 
     // Where each kind of room notice goes. No place: another part of the room's interface already shows it.
     var KINDS = {
-        member: { place: LINE },
-        info: { place: LINE },
-        host: { place: LINE, shownBy: function (live) { return !!live.host_left; } },
-        paused: { place: LINE, shownBy: function (live) { return !!live.paused; } },
-        parts: { place: LINE, shownBy: function (live) { return !!(live.race && live.race.gate); } },
-        addons: { place: LINE },
+        member: { place: NOTE, quiet: true },
+        info: { place: NOTE, quiet: true },
+        host: { place: NOTE, quiet: true, shownBy: function (live) { return !!live.host_left; } },
+        paused: { place: NOTE, quiet: true, shownBy: function (live) { return !!live.paused; } },
+        parts: { place: NOTE, quiet: true, shownBy: function (live) { return !!(live.race && live.race.gate); } },
+        addons: { place: NOTE, quiet: true },
         signing: { place: NOTE, title: "Driver market", tone: "live", icon: "helmet" },
         deadline_near: { place: NOTE, title: "Deadline", tone: "waiting", icon: "timer" },
         deadline: { place: NOTE, title: "Deadline passed", tone: "waiting", icon: "timer" },
-        blocked: { place: NOTE, title: "Can't play live", tone: "warning", icon: "warningTriangle" },
-        order_refused: { place: NOTE, title: "Order refused", tone: "lost", icon: "cross" },
+        blocked: {},
+        order_refused: { place: NOTE, title: "Order refused", tone: "lost", icon: "cross", hubOnly: true },
         stuck: { place: NOTE, title: "The room is stuck", tone: "lost", icon: "warningTriangle" },
         host_edit: { place: MAIL, title: "Your career changed" },
         career: { place: MAIL, title: "Your career changed" },
@@ -49,10 +54,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     };
     var NOTIFY = {
         fia: { title: "FIA", tone: "lost", icon: "FIA" },
-        warn: { title: "Room", tone: "waiting", icon: "warningTriangle" },
-        offer: { title: "Offer", tone: "live", icon: "swap" }
+        warn: { title: "Room", tone: "waiting", icon: "warningTriangle" }
     };
-    var STATUS = { waiting: 0, live: 1, ready: 2, lost: 3, warning: 3 };
+    var STATUS = { waiting: 0, live: 1, ready: 2, lost: 3 };
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -69,29 +73,29 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return shown.slice(0, -1).join(", ") + " and " + shown[shown.length - 1];
     }
 
-    function teamName(state, id) {
-        var all = (state && state.room && state.room.team_names) || {};
-        return all[id] || "Team " + id;
+    function hostOf(state) {
+        var host = list(state && state.live && state.live.members).filter(function (m) { return m.host; })[0];
+        return host ? { name: host.name || "The host", team: typeof host.team === "number" ? host.team : null } : { name: "The host", team: null };
     }
 
-    function hasTeam(m) {
-        return typeof m.team === "number" && m.team > 0;
-    }
-
-    function fromNotice(n, state) {
+    function fromNotice(n, state, hub) {
         var body = text(n && n.text);
         if (!n || !body)
             return null;
         var rule = Object.prototype.hasOwnProperty.call(KINDS, n.kind) ? KINDS[n.kind] : KINDS.info;
         var live = (state && state.live) || {};
-        if (!rule.place || (rule.shownBy && rule.shownBy(live)))
+        if (!rule.place || (rule.hubOnly && !hub) || (rule.shownBy && rule.shownBy(live)))
             return null;
         var place = rule.place === NOTE && body.length > NOTE_CHARS ? MAIL : rule.place;
-        return { id: "notice-" + n.id, place: place, group: n.kind, title: rule.title || "", text: body, tone: rule.tone || "text", icon: rule.icon || "info", at: Number(n.at) * 1000 || 0 };
+        var host = hostOf(state);
+        return {
+            id: "notice-" + n.id, place: place, group: n.kind, title: rule.title || "The room", text: body, tone: rule.tone || "live", icon: rule.icon || "info",
+            quiet: !!rule.quiet, at: Number(n.at) * 1000 || 0, from: host.name, team: host.team
+        };
     }
 
     function person(m, verb, back) {
-        return { place: LINE, group: "people-" + verb, who: [m.name || "A player"], verb: verb, undoes: back || null, team: hasTeam(m) ? m.team : null, tone: "text" };
+        return { place: NOTE, group: "people-" + verb, id: m.id, who: [m.name || "A player"], verb: verb, undoes: back, tone: "live", icon: "team", quiet: true };
     }
 
     // What changed between two looks at the room's players. The player's own seat and a host who left are shown elsewhere.
@@ -115,8 +119,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 out.push(person(m, "lost the connection", "is back"));
             else if (!m.host && old.connected === false && m.connected)
                 out.push(person(m, "is back", "lost the connection"));
-            if (old && hasTeam(m) && old.team !== m.team)
-                out.push({ place: NOTE, group: "team-" + m.id, title: teamName(after, m.team), text: (m.name || "A player") + (hasTeam(old) ? " moved here from " + teamName(before, old.team) + "." : " takes over the team."), tone: "live", icon: "team", team: m.team });
         });
         was.members.forEach(function (m) {
             if (!has[m.id] && m.id !== is.me)
@@ -125,30 +127,49 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return out;
     }
 
+    // Who took, changed or left a team, in the words of teams.js.
+    function seatChanges(before, after, nameOf) {
+        return Teams.model.changes(Teams.model.seats(before), Teams.model.seats(after)).filter(function (c) { return !c.me; }).map(function (c) {
+            var say = Teams.model.wording(c, nameOf);
+            return say && { place: NOTE, group: "team-" + c.team, id: c.id, had: c.had, title: say.title, text: text(say.sub), tone: "live", icon: "team" };
+        }).filter(Boolean);
+    }
+
+    // One toast for each change: a team's says already who came or went with it. In a race weekend the race banner tells
+    // who comes and goes.
+    function happened(before, after, nameOf, hub) {
+        var seats = seatChanges(before, after, nameOf);
+        var people = !hub ? [] : changes(before, after).filter(function (e) {
+            return !seats.some(function (s) { return s.id === e.id || (e.verb === "left the room" && s.had === e.who[0]); });
+        });
+        return seats.concat(people);
+    }
+
     function fromNotify(o) {
         var opts = o || {};
+        // Offers and their results are told by deals alone.
+        if (opts.kind === "offer")
+            return null;
         var rule = NOTIFY[opts.kind];
         var body = text(opts.body);
         var title = text(opts.title);
         if (opts.actions && opts.actions.length)
-            return { place: MAIL, title: title || "Offer", text: body, actions: opts.actions, team: opts.team };
+            return { place: MAIL, title: title || "The room", text: body, actions: opts.actions, team: opts.team };
         if (!rule)
-            return { place: LINE, group: "notify", text: title && body ? title + ": " + body : title || body, tone: "text", team: opts.team };
-        return { place: NOTE, group: "notify-" + opts.kind, title: title || rule.title, text: body, tone: rule.tone, icon: rule.icon, team: opts.team };
+            return { place: NOTE, group: "notify", title: title || "The room", text: body, tone: "live", icon: "info", quiet: true };
+        return { place: NOTE, group: "notify-" + opts.kind, title: title || rule.title, text: body, tone: rule.tone, icon: rule.icon };
     }
 
-    function lineText(e) {
-        if (e.who)
-            return names(e.who) + " " + e.verb + ".";
-        return e.title ? e.title + ": " + e.text : e.text;
+    function noteTitle(e) {
+        return e.who ? names(e.who) + " " + e.verb : e.title;
     }
 
     function noteText(e) {
-        return e.text + (e.more ? " And " + e.more + " more." : "");
+        return text((e.text || "") + (e.more ? " And " + e.more + " more." : ""));
     }
 
     function noteMs(e) {
-        return Math.max(3500, Math.min(7000, 1800 + noteText(e).length * 45));
+        return Math.max(3000, Math.min(7000, 1500 + (noteTitle(e) + noteText(e)).length * 45));
     }
 
     // One event at a time. Events of one kind that arrive together become one.
@@ -171,27 +192,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             var e = Object.assign({}, event, { first: now, last: now, more: 0 });
             if (e.who && e.undoes && forget(e.who[0], "people-" + e.undoes))
                 return;
-            var same = waiting.filter(function (w) { return w.place === e.place && w.group === e.group; })[0];
+            var same = waiting.filter(function (w) { return w.group === e.group; })[0];
             if (same && e.who) {
                 same.who = same.who.concat(e.who.filter(function (n) { return same.who.indexOf(n) < 0; }));
-                same.team = same.who.length > 1 ? null : same.team;
                 same.last = now;
                 return;
             }
-            if (same && same.text === e.text) {
+            if (same && same.title === e.title && same.text === e.text) {
                 same.last = now;
                 return;
             }
-            if (same && e.place === NOTE) {
-                Object.assign(same, { title: e.title, text: e.text, team: e.team, last: now, more: same.more + 1 });
+            if (same) {
+                Object.assign(same, { title: e.title, text: e.text, last: now, more: same.more + 1 });
                 return;
             }
             waiting.push(e);
-            [[LINE, LINES_WAITING], [NOTE, NOTES_WAITING]].forEach(function (p) {
-                var of = waiting.filter(function (w) { return w.place === p[0]; });
-                if (of.length > p[1])
-                    waiting.splice(waiting.indexOf(of[0]), 1);
-            });
+            if (waiting.length > NOTES_WAITING)
+                waiting.splice(waiting.indexOf(waiting.filter(function (w) { return w.quiet; })[0] || waiting[0]), 1);
         }
 
         // The next event to show, or how long until one is ready, or null when nothing waits.
@@ -203,7 +220,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     soonest = soonest === null ? left : Math.min(soonest, left);
                 return left <= 0;
             });
-            var pick = ready.filter(function (e) { return e.place === NOTE; })[0] || ready[0];
+            var pick = ready.filter(function (e) { return !e.quiet; })[0] || ready[0];
             if (pick) {
                 waiting.splice(waiting.indexOf(pick), 1);
                 return { event: pick };
@@ -244,14 +261,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             var at = mail.at || (old ? old.at : now());
             var m = old || { id: id, read: false, answer: null, ended: null, error: null, busy: false, armed: null, lines: [], actions: [], group: null };
             m.at = at;
+            if (mail.day !== undefined)
+                m.day = mail.day;
             m.group = mail.group || m.group;
             m.subject = text(mail.subject) || m.subject || "The room";
             m.from = text(mail.from) || m.from || "Multiplayer Career";
             m.team = typeof mail.team === "number" ? mail.team : old ? m.team : null;
             if (mail.lines)
                 m.lines = list(mail.lines).map(text).filter(Boolean);
-            if (mail.Body)
-                m.Body = mail.Body;
             if (mail.actions)
                 m.actions = actionsOf(mail.actions);
             if (mail.onAction)
@@ -287,7 +304,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 changed();
                 return;
             }
-            put({ id: event.id, group: event.group, subject: event.title, team: event.team, lines: [event.text], at: at, read: now() - at > OLD_MS }).last = at;
+            put({ id: event.id, group: event.group, subject: event.title, from: event.from, team: event.team, day: event.day, lines: [event.text], at: at, read: now() - at > OLD_MS }).last = at;
         }
 
         function finish(m, answer) {
@@ -355,6 +372,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 listeners.push(fn);
                 return function () { listeners = listeners.filter(function (x) { return x !== fn; }); };
             },
+            readAll: function () {
+                mails.forEach(function (m) { m.read = true; });
+                changed();
+            },
             clear: function () {
                 mails = [];
                 changed();
@@ -375,24 +396,30 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return Object.assign({}, props, { showNotification: true, notificationLabel: String((Number(career.unreadCount) || 0) + ours.unread) });
     }
 
-    // The career's own mail always comes first: a mail the game opens, or one that holds the day.
-    function folderFor(context, blocked, asks) {
-        return !(context && context.length) && !blocked && asks > 0 ? "room" : "career";
+    // Room mail stays at the top of the list until it is read and its day is over.
+    function shown(all, day, selected, open) {
+        return all.filter(function (m) { return open(m) || !m.read || m.id === selected || m.day === undefined || m.day === day; });
     }
 
-    function ago(at, now) {
-        var min = Math.floor(Math.max(0, now - at) / 60000);
-        if (min < 1)
-            return "Now";
-        if (min < 60)
-            return min + " min ago";
-        return min < 1440 ? Math.floor(min / 60) + " h ago" : Math.floor(min / 1440) + " d ago";
+    // Our rows are the top of one list with the career's: `skip` of them are scrolled away. The game draws eight rows.
+    function rowsOf(ours, career, first, skip) {
+        var top = first > 0 ? [] : ours.slice(Math.min(skip, ours.length));
+        return { ours: top.slice(0, ROWS), career: career.slice(0, Math.max(0, ROWS - top.length)) };
+    }
+
+    // What the wheel does: true when it moves our rows, false when the game scrolls its own.
+    function wheel(delta, ours, career, first, skip) {
+        if (first > 0 || !ours)
+            return null;
+        if (delta > 0 && skip < ours && ours - skip + career > ROWS)
+            return skip + 1;
+        return delta < 0 && skip > 0 ? skip - 1 : null;
     }
 
     var mails = createMails();
     var current = null;
 
-    // Lane deals: showMail({ id, subject, from, team, lines or Body, actions, onAction }) puts one offer in the inbox.
+    // showMail({ id, subject, from, team, lines, actions, onAction }) puts one mail in the inbox. Offers are shown by deals, not here.
     // The same id again changes it; close(why) ends it when it was answered elsewhere or ran out.
     function showMail(mail) {
         var known = !!(mail && mail.id !== undefined && mails.find(String(mail.id)));
@@ -412,8 +439,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         show: function (o) {
             var e = fromNotify(o);
             var id = o && o.id !== undefined && o.id !== null && String(o.id) !== "" ? String(o.id) : "toast-" + (++toastSerial);
+            if (!e)
+                return id;
             if (e.place !== MAIL) {
-                if (current && e.text)
+                if (current && (e.text || text(o.title)))
                     current.tell(e);
                 return id;
             }
@@ -435,274 +464,268 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
     });
 
-    function buildLine(std) {
-        return class RoomLine extends std.preact.Component {
-            componentDidMount() {
-                Motion.enter(this.base, "drop", { sound: false });
-            }
-
-            componentWillUnmount() {
-                if (this.base)
-                    Motion.stop(this.base);
-            }
-
-            render(props) {
-                var e = props.event;
-                return std.h("div", { className: "f1m-inbox-line" },
-                    e.team ? std.h(Kit.TeamMark, { team: e.team, size: "s" }) : null,
-                    std.h(Kit.Text, { size: "l" }, lineText(e)));
-            }
-        };
-    }
-
-    function buildSwitch(std, parts, view) {
-        return function Folders(props) {
-            var h = std.h;
-            if (view.broken)
-                return null;
-            var n = mails.counts().unread;
-            var word = function (id, label, count) {
-                return h("div", { key: id, className: Kit.cls("f1m-inbox-folder", props.folder === id && "f1m-inbox-folder-on"), onClick: function () { props.onFolder(id); } },
-                    h("div", { className: "f1m-inbox-folder-word" }, label),
-                    count ? h("div", { className: "f1m-inbox-folder-count" }, String(count)) : null);
-            };
-            return h("div", { className: "f1m-inbox-folders" },
-                h("div", { className: "f1m-inbox-folders-in" },
-                    h("div", { className: "f1m-inbox-folders-words" }, word("career", "Career"), word("room", "Room", n)),
-                    h(Kit.Rule, { at: props.folder === "room" ? 1 : 0, of: 2 })),
-                parts.icon ? h(parts.icon, { rootClassName: "f1m-inbox-folders-key", inputName: parts.inputs.Thumb_Right_Press }) : null);
-        };
-    }
-
-    function buildRoom(std, parts, Folders, view) {
+    // Draws our rows and the opened room mail inside the game's own inbox. `view` is what is selected and scrolled.
+    function buildDrawing(std, parts, view) {
         var h = std.h;
+        var actionsKey = Symbol("f1m-inbox-actions");
 
-        class RoomInbox extends std.preact.Component {
-            constructor(props) {
-                super(props);
-                this.nextKey = Symbol("f1m-inbox-next");
-                this.pane = null;
-                this.shown = null;
-                this.setPane = function (el) { this.pane = el; }.bind(this);
-                this.select = function (id) {
-                    view.selected = id;
-                    mails.read(id);
-                    this.forceUpdate();
-                }.bind(this);
-            }
-
-            componentWillMount() {
-                var all = mails.list();
-                var first = all.filter(mails.open)[0] || all[0];
-                view.selected = first ? first.id : null;
-            }
-
-            componentDidMount() {
-                this.off = mails.onChange(this.forceUpdate.bind(this, undefined));
-                if (view.selected)
-                    mails.read(view.selected);
-                this.componentDidUpdate();
-            }
-
-            componentDidUpdate() {
-                if (!view.selected || this.shown === view.selected)
-                    return;
-                this.shown = view.selected;
-                Motion.enter(this.pane, "fade", { sound: false });
-            }
-
-            componentWillUnmount() {
-                if (this.off)
-                    this.off();
-                if (this.pane)
-                    Motion.stop(this.pane);
-            }
-
-            move(by) {
-                var all = mails.list();
-                var at = all.map(function (m) { return m.id; }).indexOf(view.selected);
-                var to = all[Math.max(0, Math.min(all.length - 1, at + by))];
-                if (to && to.id !== view.selected)
-                    this.select(to.id);
-            }
-
-            handleInput(e) {
-                if (!e.button || !e.button.isPressed())
-                    return false;
-                var next = parts.focus.getFocusable(this.nextKey);
-                if (next && next.handleInput(e))
-                    return true;
-                if (e.inputName === parts.inputs.Up || e.inputName === parts.inputs.Down) {
-                    this.move(e.inputName === parts.inputs.Up ? -1 : 1);
-                    return true;
-                }
-                return false;
-            }
-
-            mail(m) {
-                var now = Date.now();
-                var over = !mails.open(m);
-                return h("div", { className: "f1m-inbox-mail", ref: this.setPane },
-                    h(Kit.Title, { size: "l", team: m.team, over: m.from + ", " + ago(m.at, now).toLowerCase() }, m.subject),
-                    h(Kit.Rule, { team: m.team }),
-                    h("div", { className: "f1m-inbox-body" },
-                        m.Body ? h(m.Body, { std: std, mail: m }) : m.lines.map(function (l, i) { return h(Kit.Text, { key: "l" + i, size: "l", className: "f1m-inbox-text" }, l); })),
-                    m.error ? h(Kit.State, { tone: "lost", icon: true, text: m.error }) : null,
-                    m.answer ? h(Kit.State, { tone: "ready", icon: true, text: m.answer }) : null,
-                    m.ended ? h(Kit.State, { tone: "idle", text: m.ended }) : null,
-                    over ? null : h("div", { className: "f1m-inbox-actions" }, m.actions.map(function (a, i) {
-                        return h(Kit.Button, {
-                            key: m.id + a.id, focus: true, defaultFocus: i === 0, disabled: a.disabled || m.busy, why: a.why,
-                            kind: a.kind || (i === 0 ? "main" : "quiet"), label: m.armed === a.id ? a.confirm : a.label,
-                            onSelect: function () { mails.press(m.id, a.id); }
-                        });
-                    })));
-            }
-
-            render() {
-                try {
-                    return this.draw();
-                } catch (e) {
-                    view.fail(e);
-                    return h("div", null);
-                }
-            }
-
-            draw() {
-                var self = this;
-                var now = Date.now();
-                var all = mails.list();
-                var chosen = mails.find(view.selected) || all[0] || null;
-                var rows = all.map(function (m) {
-                    var ask = mails.open(m);
-                    return h(Kit.Row, {
-                        key: m.id, userData: m.id, team: m.team, title: m.subject, note: m.from, selected: m === chosen, dim: m.read && !ask,
-                        state: ask ? "waiting" : "live", stateText: ask ? "Answer" : m.read ? undefined : "New", end: ago(m.at, now), onSelect: self.select
-                    });
-                });
-                return h("div", null,
-                    h("div", { className: "Inbox_root" },
-                        h(parts.header, { modifiers: "sideBarVisible", breadcrumbs: [{ label: "Inbox", descr: "Mail from your room" }] }),
-                        h("div", { className: "Inbox_content" },
-                            h("div", { className: "Inbox_hContent" },
-                                h("div", { className: "f1m-inbox-list" }, rows.length ? rows : h(Kit.Text, { dim: true }, "No room mail yet. Offers and changes to your career arrive here.")),
-                                chosen ? this.mail(chosen) : null))),
-                    view.blocked()
-                        ? h("div", { className: "f1m-inbox-career" }, h(Kit.Button, { label: "Career mail needs you", icon: "mail", onSelect: function () { view.set("career"); } }))
-                        : h(parts.next, { manualFocusKey: this.nextKey, focusable: false }),
-                    h(Folders, { folder: "room", onFolder: view.set }));
-            }
+        // A name or text of a player is no key of the game's texts.
+        function plain(v) {
+            return text(v).replace(/[\[\]]/g, "");
         }
 
-        return RoomInbox;
+        function date(m) {
+            var days = m.day === undefined ? 0 : Number(view.day()) - Number(m.day);
+            return !(days > 0) ? "[TODAY]" : days === 1 ? "[YESTERDAY]" : parts.dates.daysMonthsWeeksYearsAgo_0DP(days);
+        }
+
+        function pad() {
+            return parts.input.currentInputMethodIs(parts.inputs.InputMethod.Gamepad);
+        }
+
+        function row(m, state, scrollBar) {
+            var on = m.id === view.selected;
+            var ask = mails.open(m);
+            var focused = on && pad() && state.mailListFocused;
+            var modifiers = [scrollBar && "useScrollBar", on && "toggled", focused && "focused", ask && "mustRespond", m.read ? "read" : "unread"].filter(Boolean).join(" ");
+            return h(parts.row, {
+                key: "f1m-" + m.id, rootClassName: "Inbox_item", modifiers: modifiers, focusable: !pad(), toggled: on, showInputIcon: focused,
+                senderStaffID: m.team || -1, label: plain(m.from), sublabel: plain(m.subject), dateLabel: date(m),
+                icon: "../../../img/icons/team.svg", stateIcon: ask ? "../../../img/icons/dilemma.svg" : undefined,
+                onSelect: function () { view.select(m.id); }
+            });
+        }
+
+        function said(label, value) {
+            return h("div", { className: "InboxBody_responseText" },
+                h("div", { className: "InboxBody_responseLabel" }, label),
+                h("div", { className: "InboxBody_responseValue" }, value));
+        }
+
+        function strip(m) {
+            var ask = mails.open(m);
+            var must = ask ? " mustRespond" : "";
+            return h("div", { className: "InboxContent_responseState" + must },
+                h("div", { className: "InboxContent_responseLabel" + must }, parts.words.translate(ask ? "[MAIL_REQUIRES_RESPONSE]" : "[MAIL_RESPONSE_SENT]")),
+                h(parts.icon, ask ? { rootClassName: "InboxContent_responseIcon mustRespond", src: "../../../img/icons/dilemma.svg" }
+                    : { rootClassName: "InboxContent_responseIcon", src: "../../../img/icons/tickCircle.svg", modifiers: "colorIcon highlight" }));
+        }
+
+        function mail(m) {
+            var ask = mails.open(m);
+            var must = ask ? " mustRespond" : "";
+            return h(parts.panel, { key: "f1m-" + m.id, rootClassName: "InboxContent_root Inbox_mailContent fadeIn" + must, focusableIfEmpty: false },
+                h("div", { className: "InboxContent_banner" + must },
+                    h("div", { className: "InboxContent_bannerInfo" + must },
+                        h("div", { className: "InboxContent_senderImageContainer" + must },
+                            h(parts.icon, { rootClassName: "InboxContent_senderIcon", src: "../../../img/icons/team.svg" })),
+                        h("div", { className: "InboxContent_bannerTextBox" },
+                            h("div", { className: "InboxContent_subjectLabel" }, plain(m.subject)),
+                            h("div", { className: "InboxContent_senderLabel" }, plain(m.from)),
+                            h("div", { className: "InboxContent_senderPositionLabel" }, "Multiplayer Career")),
+                        h("div", { className: "InboxContent_rightSideContent" },
+                            h("div", { className: "InboxContent_date" }, parts.words.translate(date(m)))),
+                        ask || m.answer ? strip(m) : null)),
+                h("div", { className: "InboxContent_bodyArea" },
+                    h(parts.pane, {
+                        focusable: false, rootClassName: "InboxBody_root", hasGlobalInput: true, modifiers: "outside",
+                        upInput: parts.scroll.Global_Scroll_Pane_Up, downInput: parts.scroll.Global_Scroll_Pane_Down, inputIconName: parts.inputs.InputName.Thumb_Right_Axis_Y
+                    },
+                    h("div", { className: "InboxBody_section" },
+                        h("div", { className: "InboxBodySectionSegment_text" }, m.lines.map(function (l, i) { return h("p", { key: "l" + i }, l); })),
+                        m.error ? said("Not sent", m.error) : null,
+                        m.answer ? said(parts.words.translate("[MAIL_YOUR_RESPONSE]"), m.answer) : null,
+                        m.ended ? said("Closed", m.ended) : null))),
+                h("div", { className: "InboxContent_footer" + (ask ? " paddingTop-16" : "") },
+                    ask ? h("div", { className: "InboxActionsRoot_root" }, h("div", { className: "InboxActionsRoot_section" }, m.actions.map(function (a, i) {
+                        return h(parts.button, {
+                            key: a.id, manualFocusKey: i === 0 ? actionsKey : undefined, disabled: a.disabled || m.busy,
+                            label: plain(m.armed === a.id ? a.confirm : a.label), onSelect: function () { mails.press(m.id, a.id); }
+                        });
+                    }))) : null));
+        }
+
+        // The career's rows as the game drew them; a click on one closes our mail first.
+        function career(v) {
+            var a = v.attributes || {};
+            return Object.assign({}, v, {
+                attributes: Object.assign({}, a, {
+                    toggled: view.selected ? false : a.toggled,
+                    onSelect: function (index) {
+                        view.select(null);
+                        return a.onSelect(index);
+                    }
+                })
+            });
+        }
+
+        function change(vnode, name, attributes, children) {
+            return Native.inside(vnode, name, function (v) {
+                return Object.assign({}, v, { attributes: Object.assign({}, v.attributes, attributes(v.attributes || {})) }, children ? { children: children(v.children || []) } : null);
+            });
+        }
+
+        function draw(stock, self) {
+            var state = self.state;
+            var ours = view.rows(self);
+            if (!ours.length)
+                return stock;
+            var first = state.currentLowestVisibleIndex;
+            var total = state.itemsSortFiltered.length;
+            var out = change(stock, "Inbox_scrollPane", function (a) {
+                return {
+                    onWheel: function (e) {
+                        var next = wheel(e.deltaY, ours.length, total, first, view.skip);
+                        if (next === null)
+                            return a.onWheel(e);
+                        view.skip = next;
+                        view.redraw();
+                    }
+                };
+            });
+            out = change(out, "Inbox_scrollPaneFDiv", function () { return {}; }, function (rows) {
+                var bar = !!rows[0] && /useScrollBar/.test(String(rows[0].attributes.modifiers));
+                var cut = rowsOf(ours, Array.prototype.slice.call(rows), first, view.skip);
+                return cut.ours.map(function (m) { return row(m, state, bar); }).concat(cut.career.map(career));
+            });
+            out = change(out, "Inbox_markAllAsReadButton", function (a) {
+                return {
+                    onSelect: function () {
+                        mails.readAll();
+                        return a.onSelect();
+                    }
+                };
+            });
+            var m = view.selected && mails.find(view.selected);
+            return !m ? out : change(out, "Inbox_hContent", function () { return {}; }, function (both) { return [both[0], mail(m)]; });
+        }
+
+        // The pad walks our rows too. While one of them is open the game must not get the keys: it would move on and mark
+        // a career mail as read that nobody saw.
+        function key(self, e) {
+            var names = parts.inputs.InputName;
+            var b = e.button;
+            var state = self.state;
+            if (!b || !(b.isPressed() || b.isDown()) || !pad() || !state.mailListFocused || state.isFilterBoxOpen)
+                return false;
+            var ours = view.rows(self);
+            var at = ours.map(function (m) { return m.id; }).indexOf(view.selected);
+            if (e.inputName === names.Up) {
+                var top = state.itemsVisible.length === 0 || (state.currentLowestVisibleIndex === 0 && state.itemsVisible[0] === state.currentSelectedItemIndex);
+                if (at < 0 && (!top || !ours.length))
+                    return false;
+                view.select(ours[at < 0 ? ours.length - 1 : Math.max(0, at - 1)].id);
+                return true;
+            }
+            if (at < 0)
+                return false;
+            if (e.inputName === names.Down) {
+                if (at + 1 < ours.length)
+                    view.select(ours[at + 1].id);
+                else if (state.itemsVisible.length) {
+                    view.select(null);
+                    self.onSelectMailItem(state.itemsVisible[0]);
+                }
+                return true;
+            }
+            if (e.inputName === names.Select && mails.open(mails.find(view.selected)))
+                parts.focus.set(actionsKey, parts.focus.ChangeReason.Dropping);
+            return e.inputName === names.Select || e.inputName === names.Thumb_Left_Press;
+        }
+
+        return { draw: draw, key: key };
     }
 
     function mount(std, store) {
         var stopped = false;
-        var release = Kit.use ? Kit.use(std) : function () { };
         var native = Native.create(std);
         var hub = !!(std.screen && std.screen.view === "TeamManagement");
         var queue = createQueue();
         var parts = null;
         var service = null;
         var timer = null;
-        var line = null;
         var cleanup = [];
-        var Line = buildLine(std);
         var seen = {};
         var last = store.get();
         var tabWrap = null;
         var boxWrap = null;
-        var innerWrap = null;
-        var atInbox = false;
+        var owner = null;
+        var words = Teams.model.words(std, function () { });
 
-        function career(prop) {
-            return hub && std.game.data ? Number(std.game.data.get(["Mail"], prop)) || 0 : 0;
+        function nameOf(team) {
+            var state = store.get();
+            return Teams.model.teamName(state && state.room && state.room.team_names, team, words);
+        }
+
+        function day() {
+            return hub ? std.game.data.get(["Calendar"], "currentDay") : undefined;
         }
 
         var view = {
-            folder: "career",
             selected: null,
-            owner: null,
+            skip: 0,
+            stock: null,
             context: null,
-            broken: false,
-            fail: function (e) {
-                if (view.broken)
-                    return;
-                view.broken = true;
-                std.log.error("room inbox: the room folder failed, back to the career's mail", e);
-                std.after(0, function () { view.set("career"); });
-            },
-            blocked: function () { return career("unrespondedCountDilemma") > 0 || career("unreadCountAttention") > 0; },
-            set: function (folder) {
-                if (stopped || !parts || view.folder === folder || (folder === "room" && view.broken))
-                    return;
-                view.folder = folder;
-                if (boxWrap)
+            day: day,
+            redraw: function () {
+                if (boxWrap && owner)
                     boxWrap.redraw();
+            },
+            // The game's filter is about career mail: with one set, the list is the game's alone.
+            rows: function (self) {
+                return self.getNumOfActiveFilters() > 0 ? [] : shown(mails.list(), day(), view.selected, mails.open);
+            },
+            select: function (id) {
+                if (view.selected === id)
+                    return;
+                view.selected = id;
+                if (id) {
+                    var at = shown(mails.list(), day(), id, mails.open).map(function (m) { return m.id; }).indexOf(id);
+                    view.skip = Math.max(Math.min(view.skip, at), at - ROWS + 1);
+                    mails.read(id);
+                }
+                view.redraw();
             }
         };
 
-        function dropLine() {
-            if (line)
-                line.remove();
-            line = null;
-        }
-
-        function later(ms, fn) {
-            timer = std.after(ms, function () {
-                timer = null;
-                fn();
-            });
-        }
-
-        function showLine(e, ms) {
-            line = std.ui.mount(hub ? "hub.top" : "raceweekend.top", Line, { event: e }, { live: false });
-            later(ms, function () {
-                var el = line && line.element && line.element.firstChild;
-                if (el)
-                    Motion.leave(el, "drop");
-                later(220, function () {
-                    dropLine();
-                    pump();
-                });
-            });
-        }
-
         function pump() {
-            if (stopped || timer)
+            if (stopped || timer || !service)
                 return;
             var step = queue.next(Date.now());
             if (!step)
                 return;
-            if (step.wait)
-                return later(step.wait + 10, pump);
-            var e = step.event;
-            if (e.place === NOTE && service) {
+            var wait = step.wait + 10;
+            if (step.event) {
+                var e = step.event;
+                var ms = noteMs(e);
+                wait = ms + TOAST_OUT_MS;
                 try {
-                    var ms = noteMs(e);
-                    service.show(e.title, STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, { description: noteText(e) }, { duration: ms });
-                    return later(ms + TOAST_OUT_MS, pump);
+                    service.show(noteTitle(e), STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, { description: noteText(e) }, { duration: ms });
                 } catch (x) {
-                    service = null;
-                    std.log.warn("room inbox: the game's toast failed, showing a line", x);
+                    std.log.warn("room inbox: the game's toast failed", x);
+                    return;
                 }
             }
-            showLine(e.place === NOTE ? Object.assign({}, e, { text: noteText(e) }) : e, e.place === NOTE ? noteMs(e) : LINE_MS);
+            timer = std.after(wait, function () {
+                timer = null;
+                pump();
+            });
         }
 
         function tell(e) {
             if (stopped || !e)
                 return;
             if (e.place === MAIL && parts)
-                return mails.tell(e);
+                return mails.tell(Object.assign({ day: day() }, e));
             queue.add(e.place === MAIL ? Object.assign({}, e, { place: NOTE, tone: "live", icon: "inbox" }) : e, Date.now());
             pump();
         }
 
         function arrived(m) {
+            if (m.day === undefined && parts)
+                m.day = day();
             if (!parts && m.actions.length)
-                tell({ place: NOTE, group: "mail", title: m.subject, text: hub ? "Open the room page to answer." : "It waits in your inbox until after the session.", tone: "live", icon: "inbox", team: m.team });
+                tell({ place: NOTE, group: "mail", title: m.subject, text: hub ? "" : "It waits in your inbox until after the session.", tone: "live", icon: "inbox" });
         }
 
         function readNotices(notices, first) {
@@ -710,7 +733,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (!n || seen[n.id])
                     return;
                 seen[n.id] = true;
-                var e = fromNotice(n, store.get());
+                var e = fromNotice(n, store.get(), hub);
                 if (e && (!first || (e.place === MAIL && hub)))
                     tell(e);
             });
@@ -719,29 +742,50 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         function redraw() {
             if (tabWrap)
                 tabWrap.redraw();
-            if (boxWrap && atInbox && view.folder === "career")
-                innerWrap.redraw();
+            view.redraw();
+        }
+
+        function release() {
+            if (owner)
+                delete owner.handleInput;
+            owner = null;
+            view.selected = null;
+            view.skip = 0;
+        }
+
+        // The game's inbox on screen: its keys go through ours first.
+        function own(self, drawing) {
+            if (owner === self)
+                return;
+            release();
+            owner = self;
+            view.stock = self.state.currentSelectedItemIndex;
+            view.context = self.props.context;
+            var stock = self.handleInput;
+            self.handleInput = function (e) {
+                try {
+                    if (!stopped && drawing.key(self, e))
+                        return true;
+                } catch (x) {
+                    std.log.error("room inbox: a key failed", x);
+                    view.select(null);
+                }
+                return stock.call(self, e);
+            };
         }
 
         function wrapInbox() {
-            var Folders = buildSwitch(std, parts, view);
-            var Room = buildRoom(std, parts, Folders, view);
+            var drawing = buildDrawing(std, parts, view);
             boxWrap = native.wrap(INBOX, "Inbox", {
-                render: function (stock, at) {
-                    var context = at.props.context;
-                    if (view.owner !== at.self) {
-                        view.owner = at.self;
-                        view.folder = view.broken ? "career" : folderFor(context, view.blocked(), mails.counts().asks);
-                    } else if (context && context !== view.context)
-                        view.folder = "career";
-                    view.context = context;
-                    return view.folder === "room" ? std.h(Room, {}) : stock;
-                }
-            });
-            innerWrap = native.wrap(INBOX, "Inbox", {
                 inner: true,
-                render: function (stock) {
-                    return Native.append(stock, std.h(Folders, { key: "f1m-inbox-folders", folder: "career", onFolder: view.set }));
+                render: function (stock, at) {
+                    own(at.self, drawing);
+                    var index = at.self.state.currentSelectedItemIndex;
+                    if (index !== view.stock || at.self.props.context !== view.context)
+                        view.selected = null;
+                    view.stock = index;
+                    view.context = at.self.props.context;
+                    return drawing.draw(stock, at.self);
                 }
             });
             tabWrap = native.wrap("project/modules/inbox/InboxNavTab", "InboxNavTab", {
@@ -749,39 +793,27 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     return Object.assign({}, stock, { attributes: badge(stock.attributes || {}, at.state, mails.counts()) });
                 }
             });
-            native.watchScreen(function (at) { atInbox = at.name === "Inbox"; });
-            var onInput = function (e) {
-                if (stopped || !atInbox || !e || e.inputName !== parts.inputs.Thumb_Right_Press || !e.button || !e.button.isPressed() || native.dialogOpen())
-                    return false;
-                view.set(view.folder === "room" ? "career" : "room");
-                return true;
-            };
-            parts.focus.onUnhandledInput.add(onInput);
-            cleanup.push(function () { parts.focus.onUnhandledInput.remove(onInput); });
-            ["unrespondedCountDilemma", "unreadCountAttention"].forEach(function (prop) {
-                var watch = std.game.data.watch(["Mail"], prop, function () {
-                    if (atInbox && view.folder === "room")
-                        boxWrap.redraw();
-                });
-                cleanup.push(function () { watch.remove(); });
+            native.watchScreen(function (at) {
+                if (at.name !== "Inbox")
+                    release();
             });
         }
 
         function load() {
             var wanted = hub ? Object.keys(MODULES) : [];
-            return Promise.all([std.game.require(SERVICE), hub ? std.game.require(ICON) : null].concat(wanted.map(function (k) { return std.game.require(MODULES[k][0]); }))).then(function (found) {
+            return Promise.all([std.game.require(SERVICE)].concat(wanted.map(function (k) { return std.game.require(MODULES[k][0]); }))).then(function (found) {
                 if (stopped)
                     return;
                 service = found[0] && typeof found[0].show === "function" ? found[0] : null;
-                var whole = hub && wanted.every(function (k, i) { return found[i + 2] && found[i + 2][MODULES[k][1]]; });
-                if (whole) {
-                    parts = {
-                        header: found[2].TeamManagementHeader, next: found[3].ContinueButtonContainer, focus: found[4],
-                        inputs: found[5].InputName, icon: found[1] && found[1].ControllerExclusiveInputIcon
-                    };
-                    wrapInbox();
-                } else if (hub)
+                if (!hub)
+                    return;
+                if (!wanted.every(function (k, i) { return found[i + 1] && found[i + 1][MODULES[k][1]]; })) {
                     std.log.warn("room inbox: the game's inbox is not the one we know, room mail shows as toasts");
+                    return;
+                }
+                parts = {};
+                wanted.forEach(function (k, i) { parts[k] = WHOLE.indexOf(k) < 0 ? found[i + 1][MODULES[k][1]] : found[i + 1]; });
+                wrapInbox();
             });
         }
 
@@ -797,7 +829,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (!members)
                     return;
                 var now = store.get();
-                changes(last, now).forEach(tell);
+                happened(last, now, nameOf, hub).forEach(tell);
                 last = now;
             }));
         });
@@ -807,15 +839,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 return;
             stopped = true;
             current = null;
-            view.folder = "career";
             cleanup.forEach(function (fn) { fn(); });
             if (timer)
                 timer.remove();
             queue.clear();
-            dropLine();
+            release();
             native.remove();
             mails.clear();
-            release();
         };
     }
 
@@ -823,8 +853,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         id: "inbox",
         covers: ["toasts"],
         model: {
-            KINDS: KINDS, fromNotice: fromNotice, fromNotify: fromNotify, changes: changes, createQueue: createQueue,
-            createMails: createMails, badge: badge, folderFor: folderFor, lineText: lineText, noteText: noteText, noteMs: noteMs, names: names, ago: ago
+            KINDS: KINDS, fromNotice: fromNotice, fromNotify: fromNotify, changes: changes, happened: happened, createQueue: createQueue,
+            createMails: createMails, badge: badge, shown: shown, rowsOf: rowsOf, wheel: wheel, noteTitle: noteTitle, noteText: noteText, noteMs: noteMs, names: names
         },
         showMail: showMail,
         notify: notify,

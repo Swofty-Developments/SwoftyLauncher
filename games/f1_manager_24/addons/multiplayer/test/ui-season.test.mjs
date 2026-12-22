@@ -45,24 +45,23 @@ const Kit = (() => {
     const show = (...keys) => (p) => h("div", { ...p }, ...keys.map((k) => p[k]), p.children);
     return {
         h, use: () => { Kit.used += 1; return () => { Kit.used -= 1; }; }, used: 0, cls: (...a) => a.filter(Boolean).join(" "),
-        teamVar: (t) => "var(--team" + t + ")", teamColour: () => ({ fill: "#111111", text: "#EEEEEE", ink: "#111111" }),
+        teamVar: (t) => "var(--team" + t + ")", model: { gameText: (t) => t }, teamColour: () => ({ fill: "#111111", text: "#EEEEEE", ink: "#111111" }),
         Title: show("over", "text", "sub"), Text: show(), Row: show("lead", "title", "note", "end"), PlayerName: show("name"), TeamMark: show(), Rule: show(), Button: show("label"), Icon: show(),
     };
 })();
-const Motion = { enter: () => null, leave: () => null, stop: () => null };
 
 function fakeNative() {
     const wraps = {};
     const api = {
         wraps, dialog: false, removed: 0,
         create: () => ({
-            wrap: (id, name, spec) => { wraps[name] = spec; return { redraw: () => { api.redraws = (api.redraws || 0) + 1; }, remove() { } }; },
+            wrap: (id, name, spec) => { wraps[name] = spec; return { ready: Promise.resolve(true), redraw: () => { api.redraws = (api.redraws || 0) + 1; }, remove() { } }; },
             dialogOpen: () => api.dialog,
             remove: () => { api.removed += 1; },
         }),
         append: (v, c) => ({ ...v, children: v.children.concat([c]) }),
         addClass: (v, c) => ({ ...v, attributes: { ...v.attributes, className: (v.attributes.className || "") + " " + c } }),
-        hasClass: (v, c) => (" " + (v.attributes.className || "") + " ").includes(" " + c + " "),
+        hasClass: (v, c) => (" " + (v.attributes.className || "") + " " + (v.attributes.rootClassName || "") + " ").includes(" " + c + " "),
         inside(v, name, fn) {
             if (!v || typeof v !== "object")
                 return v;
@@ -75,7 +74,7 @@ function fakeNative() {
 function load(native = fakeNative(), storage = {}) {
     let made = null;
     const window = { localStorage: { getItem: (k) => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } } };
-    vm.runInNewContext(source, { define: (_d, f) => { made = f(Kit, Motion, native); }, setTimeout, clearTimeout, window });
+    vm.runInNewContext(source, { define: (_d, f) => { made = f(Kit, native); }, setTimeout, clearTimeout, window });
     return made;
 }
 
@@ -132,10 +131,12 @@ const roomOf = (members, names = { 1: "Ferrari", 2: "McLaren", 3: "Red Bull Raci
 
 function stage(world, state, options = {}) {
     const native = options.native || fakeNative();
+    const went = [];
+    let screen = options.at || 1;
+    const nav = { get: () => screen, set: (id, props) => { went.push([id, plain(props)]); screen = id; } };
     const mounts = [];
     const watchers = new Set();
     const events = new Set();
-    const blockers = new Set();
     const errors = [];
     const std = {
         h, preact: { Component }, log: { info() { }, warn: (m) => errors.push(m), error: (m) => errors.push(m) },
@@ -144,7 +145,7 @@ function stage(world, state, options = {}) {
         events: { on: (name, fn) => { events.add(fn); return { remove: () => events.delete(fn) }; } },
         game: {
             data: world.data,
-            require: (id) => Promise.resolve(id === "common/core/Input" ? { onShouldBlockInput: { add: (f) => blockers.add(f), remove: (f) => blockers.delete(f) } } : id === "common/core/InputTypes" ? { InputName: { Cancel: 7, Select: 1 } } : null),
+            require: (id) => Promise.resolve(id === options.missing ? null : id.endsWith("TeamManagementNavigation") ? nav : id.endsWith("TeamScreens") ? { ScreenID: { Dashboard: 1, Standings: 73 } } : GAME),
         },
     };
     let now = state;
@@ -155,16 +156,63 @@ function stage(world, state, options = {}) {
     };
     const module = options.module || load(native, options.storage);
     const off = module.mount(std, store, options.act || {});
-    return { module, std, store, native, mounts, events, blockers, watchers, errors, off };
+    return { module, std, store, native, mounts, went, events, watchers, errors, off };
 }
 
-async function read(world, state, options) {
-    const s = stage(world, state, options);
-    const page = s.module.Page({}).nodeName;
-    const c = new page({});
-    c.componentDidMount();
-    await wait(options?.ms || 250);
-    return { ...s, page: c, season: c.state.season, words: () => draw(c.render(c.props, c.state)).join(" | ") };
+// The game's standings screen in outline, with what the tab changes in it.
+const part = (name) => ({ [name]: class extends Component { render(p) { return h("div", {}, p.label, p.value, p.children); } } })[name];
+const GAME = Object.fromEntries(["Tab", "DSCollectionTable", "DSCollectionTableCell", "DSCollectionTableCellTeam", "DSCollectionTableCellPositionDelta", "DSCollectionTableCellIntDelta",
+    "TeamManagementStandingsTeam", "InfoPanel", "InfoPanelSubTitle", "IconLabel", "TabBar", "Picker"].map((n) => [n, part(n)]));
+
+function standings(s, toggledIndex, team, formula = 1) {
+    const context = team === undefined ? undefined : ["SeasonStandings", "2024", "1", "Teams", String(team)];
+    const self = { base: {}, props: {}, state: { toggledIndex, selectedFormula: formula, context }, _currentSeason: 2024, setState(n) { Object.assign(this.state, n); } };
+    const stock = h("div", { className: "TeamManagementStandings_content" },
+        h(GAME.Picker, { currentSelectedFormula: formula, disabledF2: false, disabledF3: false }),
+        h(GAME.TabBar, { rootClassName: "TeamManagementStandings_tabBar", toggledIndex, tabs: ["Constructors", "Drivers", "Pit stops"].map((label) => h(GAME.Tab, { label })) }),
+        h("div", { className: "TeamManagementStandings_headerBottom" }, "stock heading"),
+        h(GAME.DSCollectionTable, { rootClassName: "TeamManagementStandings_table", collectionContext: ["stock"] }),
+        h("div", { className: "TeamManagementStandings_statsDisplay" }, "stock side"));
+    const spec = s.native.wraps.TeamManagementStandings;
+    return { self, stock, tree: spec.when({}, self) ? spec.render(stock, { props: {}, state: self.state, self }) : stock };
+}
+
+// Draws a tree with its components mounted, and again once the career has answered.
+async function live(tree) {
+    const made = new Map();
+    const walk = (v) => {
+        if (v === null || v === undefined || typeof v !== "object")
+            return [String(v ?? "")];
+        if (typeof v.nodeName !== "function")
+            return v.children.flatMap(walk);
+        const props = { ...v.attributes, children: v.children };
+        if (!(v.nodeName.prototype instanceof Component))
+            return walk(v.nodeName(props));
+        let c = made.get(v);
+        if (!c) {
+            c = new v.nodeName(props);
+            made.set(v, c);
+            if (c.componentDidMount)
+                c.componentDidMount();
+        }
+        return walk(c.render(c.props, c.state));
+    };
+    walk(tree);
+    await wait(250);
+    const all = () => [...made.values()];
+    return { words: () => walk(tree).join(" | "), all, close: () => all().forEach((c) => c.componentWillUnmount && c.componentWillUnmount()) };
+}
+
+const table = (tree) => pick(tree, (v) => v.nodeName === GAME.DSCollectionTable)[0].attributes;
+
+async function read(world, state, team) {
+    const s = stage(world, state);
+    await wait(20);
+    const { tree } = standings(s, 3, team);
+    const cells = table(tree).columnsData.filter((c) => c.headerLabel === "Gap").map((c) => h(c.cellConstructor, { value: team, modifiers: "" }));
+    const shown = await live(h("div", {}, tree, ...cells));
+    const reading = shown.all().find((c) => c.state && c.state.season);
+    return { ...s, tree, shown, words: shown.words, season: reading.state.season, now: () => reading.state.season };
 }
 
 const RACES = [
@@ -185,7 +233,7 @@ test("players are the members with a team, one entry a team, and names can't be 
 });
 
 test("the season comes from the career: order, gap, a line through the races and the head to head", async () => {
-    const s = await read(career(RACES, { total: 5, poles: { 1: 1, 2: 2 } }), PAIR);
+    const s = await read(career(RACES, { total: 5, poles: { 1: 1, 2: 2 } }), PAIR, 1);
     assert.deepEqual(s.errors, []);
     assert.equal(s.season.finished, 3);
     assert.equal(s.season.total, 5, "a race of another series is not counted");
@@ -195,8 +243,8 @@ test("the season comes from the career: order, gap, a line through the races and
     assert.deepEqual([second.name, second.points, second.gap, second.line], ["Robin", 80, 15, [0, 25, 47, 80]], "the sprint counts");
     assert.deepEqual([second.best, second.dnf, second.poles], [1, 2, 1]);
     assert.match(s.words(), /After race 3 of 5/);
-    assert.match(s.words(), /15 behind/);
-    assert.match(s.words(), /Ferrari, 2nd overall/);
+    assert.match(s.words(), /15 behind Ash/);
+    assert.match(s.words(), /You \/ Ash \| Points \| 80 \/ 95/);
     assert.match(s.words(), /Races ahead/);
     s.off();
 });
@@ -209,11 +257,12 @@ test("a race that already counts its sprint is not counted twice", () => {
     assert.equal(model.sprintIsApart([], {}), true);
 });
 
-test("no finished race: the players in order, no chart and nothing that needs a result", async () => {
-    const s = await read(career([], { total: 24 }), PAIR);
+test("no finished race: nothing that needs a result", async () => {
+    const s = await read(career([], { total: 24 }), PAIR, 1);
     assert.equal(s.season.finished, 0);
-    assert.match(s.words(), /No race finished yet/);
-    assert.doesNotMatch(s.words(), /behind|Races ahead|constructors/);
+    assert.match(s.words(), /Multiplayer Career/);
+    assert.equal(s.shown.all().some((c) => c instanceof GAME.TeamManagementStandingsTeam), true, "the game's own panel for the team");
+    assert.doesNotMatch(s.words(), /behind|Races ahead/);
     s.off();
 });
 
@@ -221,7 +270,7 @@ test("another season, a points system of its own and a created team", async () =
     const own = [{ race: [[321, 32, 10], [11, 1, 6.5], [12, 1, 4]] }, { race: [[11, 1, 10], [321, 32, 6], [322, 32, 4]] }];
     const world = career(own, { season: 1998, total: 2, teams: [1, 32] });
     world.put(["Teams", "TeamsList", "32"], { teamName: "Test Racing" });
-    const s = await read(world, roomOf([member("a", "Robin", 32), member("b", "Ash", 1)], {}));
+    const s = await read(world, roomOf([member("a", "Robin", 32), member("b", "Ash", 1)], {}), 32);
     assert.deepEqual(plain(s.season.players.map((p) => [p.name, p.teamName, p.points, p.line])),
         [["Ash", "Team 1", 20.5, [0, 10.5, 20.5]], ["Robin", "Test Racing", 20, [0, 10, 20]]]);
     assert.equal(s.season.season, 1998);
@@ -232,7 +281,7 @@ test("another season, a points system of its own and a created team", async () =
 
 test("a new race reads that race and the last one, and leaving takes every listener out", async () => {
     const world = career(RACES.slice(0, 2), { total: 3 });
-    const s = await read(world, PAIR);
+    const s = await read(world, PAIR, 1);
     assert.deepEqual([...new Set(world.reads.races)], ["1", "2"]);
     world.reads.races.length = 0;
     const at = ["Races", "3", "SeasonalStandings", "2024", "1"];
@@ -241,8 +290,8 @@ test("a new race reads that race and the last one, and leaving takes every liste
     world.change(["Races"], "prevRaceID", 3);
     await wait(150);
     assert.deepEqual([...new Set(world.reads.races)], ["3"]);
-    assert.equal(s.page.state.season.finished, 3);
-    s.page.componentWillUnmount();
+    assert.equal(s.now().finished, 3);
+    s.shown.close();
     assert.equal([...world.listeners].filter((l) => l.at.startsWith("SeasonStandings/")).length, 0, "nothing is read while nobody looks");
     s.off();
     s.off();
@@ -250,7 +299,6 @@ test("a new race reads that race and the last one, and leaving takes every liste
     assert.equal(s.watchers.size, 0);
     assert.equal(s.events.size, 0);
     assert.equal(s.native.removed, 1);
-    assert.equal(s.module.Page({}), null);
     assert.equal(Kit.used, 0);
 });
 
@@ -297,38 +345,6 @@ test("chart lines join up, stay inside, and names at the end never cover each ot
     assert.equal(plain(model.chart({ finished: 1, total: 1, players: [{ line: [0, 0] }] }, 84, 26)).lines[0].y, 26, "no points at all");
 });
 
-test("the page fits the room page's column with any number of players", () => {
-    const { model } = load();
-    for (let n = 1; n <= 11; n++) {
-        for (const over of [false, true]) {
-            const f = model.fit(n, over);
-            assert.ok(f.head + f.row * n + 2 + f.block <= 56.001, n + " players");
-            assert.ok(f.row >= 2.8 && f.block >= 16, n + " players: " + f.block);
-        }
-    }
-    const rounds = plain(model.chart({ finished: 9, total: 24, players: [{ line: [0, 1] }] }, 47, 26)).rounds.map((r) => r.round);
-    assert.deepEqual(rounds, [3, 6, 9, 12, 15, 18, 21, 24]);
-});
-
-test("the room remembers a closed season for a player who starts the game again", async () => {
-    const seen = [];
-    const mounted = async (season_seen) => {
-        const room = roomOf([member("a", "Robin", 1), member("b", "Ash", 2)]);
-        room.room.season_seen = season_seen;
-        const s = stage(career(RACES), room, { act: { seasonSeen: (a) => seen.push(plain(a)) } });
-        await wait(300);
-        return s;
-    };
-    const old = await mounted(2023);
-    assert.equal(old.mounts.length, 1);
-    [...old.blockers][0]({ inputName: 7 });
-    assert.deepEqual(seen, [{ season: 2024 }]);
-    old.off();
-    const again = await mounted(2024);
-    assert.equal(again.mounts.length, 0);
-    again.off();
-});
-
 test("the gap says who is ahead, and level when they are level", () => {
     const { model } = load();
     assert.equal(model.gapText([{ name: "A" }], 0), "");
@@ -337,67 +353,6 @@ test("the gap says who is ahead, and level when they are level", () => {
     assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 3 }], 1, true), "3 behind");
     assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 0 }], 0), "Level with B");
     assert.equal(model.gapText([{ name: "A" }, { name: "B", gap: 0 }], 1), "Level with A");
-});
-
-test("the closing words fit a win, a tie and a player on their own", () => {
-    const { model } = load();
-    const s = (players) => ({ season: 2024, players });
-    const p = (name, points, pos, wins) => ({ name, points, pos, wins, poles: 0, teamName: name + " Racing" });
-    const won = plain(model.closing(s([p("Ash", 101, 1, 3), p("Robin", 100, 2, 1)])));
-    assert.deepEqual(won, { over: "2024 season", title: "Ash wins", sub: "Beat Robin by 1 point. Ash Racing are constructors' champions.", awards: [{ label: "Most wins", value: "Ash", count: "3 wins" }] });
-    assert.match(model.closing(s([p("Ash", 90, 3, 0), p("Robin", 90, 4, 0)])).sub, /^Level on points with Robin, placed ahead\. Ash Racing finished 3rd/);
-    assert.equal(model.closing(s([p("Ash", 90, 11, 0)])).title, "Ash");
-    assert.match(model.closing(s([p("Ash", 90, 11, 0)])).sub, /^Ash Racing finished 11th/);
-    assert.equal(model.closing(s([])), null);
-});
-
-test("the closing screen comes once at the hub after the last race, and Cancel closes it", async () => {
-    const storage = {};
-    const s = stage(career(RACES), PAIR, { storage });
-    await wait(300);
-    assert.deepEqual(s.errors, []);
-    assert.equal(s.mounts.length, 1);
-    assert.equal(s.mounts[0].area, "hub");
-    const words = draw(h(s.mounts[0].type, s.mounts[0].props)).join(" | ");
-    assert.match(words, /2024 season/);
-    assert.match(words, /Ash wins/);
-    assert.match(words, /Beat Robin by 15 points\. McLaren are constructors' champions\./);
-    const block = [...s.blockers][0];
-    assert.equal(block({ inputName: 3 }), false, "other input is left alone");
-    assert.equal(block({ inputName: 7 }), true);
-    await wait(500);
-    assert.equal(s.mounts.length, 0);
-    assert.equal(s.blockers.size, 0, "the controller is free again");
-    [...s.events].forEach((fn) => fn({ id: "hub" }));
-    await wait(200);
-    assert.equal(s.mounts.length, 0, "only once");
-    s.off();
-    const again = stage(career(RACES), PAIR, { storage });
-    await wait(200);
-    assert.equal(again.mounts.length, 0, "only once in this room and season");
-    again.off();
-});
-
-test("no closing screen before the last race, on another screen, without a team, or over a dialog", async () => {
-    const native = fakeNative();
-    native.dialog = true;
-    const cases = [
-        stage(career(RACES, { total: 4 }), PAIR), stage(career([], { total: 4 }), PAIR), stage(career(RACES), PAIR, { screen: "other" }),
-        stage(career(RACES), PAIR, { view: "RaceWeekend" }), stage(career(RACES), roomOf([member("a", "Robin", null)])), stage(career(RACES), PAIR, { native }),
-    ];
-    await wait(300);
-    cases.forEach((s, i) => { assert.equal(s.mounts.length, 0, "case " + i); s.off(); });
-});
-
-test("leaving the room takes the closing screen and the controller hold with it", async () => {
-    const world = career(RACES);
-    const s = stage(world, PAIR);
-    await wait(300);
-    assert.equal(s.mounts.length, 1);
-    s.off();
-    assert.equal(s.mounts.length, 0);
-    assert.equal(s.blockers.size, 0);
-    assert.equal(world.listeners.size, 0);
 });
 
 test("the game's standings get the players' names, and only there", () => {
@@ -441,4 +396,78 @@ test("the game's standings get the players' names, and only there", () => {
     const got = line.render(h("div", {}, h("div", { className: "DataViewStandingsDriversRow_cell constructors" }, "McLaren")), { props: { item: { teamID: 2 } } });
     assert.deepEqual(draw(got), ["McLaren", "Ash"]);
     race.off();
+});
+
+test("the standings screen gets one more tab, and the other tabs stay as they were", async () => {
+    const s = stage(career(RACES, { total: 5 }), PAIR);
+    await wait(20);
+    const shut = standings(s, 0, 2);
+    const bar = (t) => pick(t, (v) => v.nodeName === GAME.TabBar)[0].attributes.tabs.map((x) => x.attributes.label);
+    assert.deepEqual(bar(shut.tree), ["Constructors", "Drivers", "Pit stops", "Players"]);
+    assert.deepEqual(bar(shut.stock), ["Constructors", "Drivers", "Pit stops"], "the game's own drawing is not changed");
+    assert.deepEqual(plain(table(shut.tree).collectionContext), ["stock"]);
+    assert.match(draw(shut.tree).join("|"), /stock heading\|stock side/);
+    assert.equal(standings(s, 0, 2, 2).tree.nodeName, "div");
+    assert.equal(bar(standings(s, 0, 2, 2).tree).length, 3, "F2 has no players");
+
+    const open = standings(s, 3, 2);
+    const t = table(open.tree);
+    assert.deepEqual(plain(t.collectionContext), ["SeasonStandings", "2024", "1", "Teams"]);
+    assert.deepEqual(["1", "2", "3"].filter((id) => t.filterFunction([...t.collectionContext, id])), ["1", "2"], "only the players' teams");
+    const picker = pick(open.tree, (v) => v.nodeName === GAME.Picker)[0].attributes;
+    assert.deepEqual([picker.disabledF2, picker.disabledF3], [true, true]);
+    assert.doesNotMatch(draw(open.tree).join("|"), /stock/);
+    assert.equal(draw(pick(standings(s, 3, undefined).tree, (v) => s.native.hasClass(v, "TeamManagementStandings_statsDisplay"))[0]).length, 0, "before a row is chosen");
+
+    s.store.set(roomOf([]));
+    assert.equal(open.self.state.toggledIndex, 0, "nobody stays on a tab that is gone");
+    s.off();
+});
+
+test("another game version without one of the parts gets no tab and no jump", async () => {
+    const s = stage(career(RACES), PAIR, { missing: "project/components/IconLabel" });
+    await wait(200);
+    assert.equal(s.native.wraps.TeamManagementStandings, undefined);
+    assert.deepEqual(s.went, []);
+    s.off();
+    const race = stage(career(RACES), PAIR, { view: "RaceWeekend" });
+    await wait(50);
+    assert.equal(race.native.wraps.TeamManagementStandings, undefined);
+    race.off();
+});
+
+test("the heading says where the season is", () => {
+    const { model } = load();
+    const players = [{ name: "Ash" }, { name: "Robin" }];
+    assert.equal(model.heading(null), "Multiplayer Career");
+    assert.equal(model.heading({ finished: 3, total: 5, players }), "After race 3 of 5");
+    assert.equal(model.heading({ finished: 5, total: 5, over: true, players }), "Ash wins the season");
+    assert.equal(model.heading({ finished: 5, total: 5, over: true, players: players.slice(0, 1) }), "All 5 races finished");
+});
+
+test("after the last race the tab opens once from the home screen, and the room remembers it", async () => {
+    const seen = [];
+    const run = async (season_seen, options = {}) => {
+        const room = roomOf(options.members || PAIR.live.members);
+        room.room.season_seen = season_seen;
+        const s = stage(options.world || career(RACES), room, { act: { seasonSeen: (a) => seen.push(plain(a)) }, ...options });
+        await wait(300);
+        return s;
+    };
+    const first = await run(2023);
+    assert.deepEqual(first.went, [[73, { deafultToggledIndex: 3 }]]);
+    assert.deepEqual(seen, [{ season: 2024 }]);
+    [...first.events].forEach((fn) => fn({ id: "hub" }));
+    await wait(200);
+    assert.equal(first.went.length, 1, "only once");
+    first.off();
+
+    const native = fakeNative();
+    native.dialog = true;
+    const none = [
+        await run(2024), await run(undefined, { native }), await run(undefined, { at: 7 }), await run(undefined, { world: career(RACES, { total: 4 }) }),
+        await run(undefined, { world: career([], { total: 4 }) }), await run(undefined, { screen: "other" }), await run(undefined, { members: [member("a", "Robin", 1)] }),
+    ];
+    none.forEach((s, i) => { assert.deepEqual(s.went, [], "case " + i); s.off(); });
+    assert.equal(seen.length, 1);
 });

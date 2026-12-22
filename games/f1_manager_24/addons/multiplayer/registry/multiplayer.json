@@ -33,7 +33,7 @@
       "data": {
         "type": "text",
         "label": "Multiplayer screens that are off",
-        "description": "Names of the room's screens that stay off, with spaces between them.",
+        "description": "Names of the room's screens that stay off, with spaces between them. A plus in front of a name turns it on.",
         "default": "",
         "hidden": true
       }

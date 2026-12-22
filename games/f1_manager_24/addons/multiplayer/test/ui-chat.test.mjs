@@ -107,7 +107,9 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
 
     const node = (tag) => (p) => h(tag, { className: "kit-" + tag, end: p.end, onClick: p.onSelect ? () => p.onSelect(p.userData) : undefined },
         ...[p.over, p.text, p.label, p.name, p.title, p.end, p.stateText].filter((x) => x !== undefined), p.children);
-    const Kit = { cls: (...a) => a.filter(Boolean).join(" "), PlayerName: node("name"), Title: node("title"), Button: node("button"), Row: node("row"), Rule: node("rule") };
+    const Kit = { cls: (...a) => a.filter(Boolean).join(" "), PlayerName: node("name"), Title: node("title"), Button: node("button"), Row: node("row"), Rule: node("rule"), Icon: node("icon"), TeamMark: node("mark") };
+    Kit.Panel = (p) => h("div", { className: p.className, ref: p.elRef, end: p.onClose }, p.title, p.sub, p.children);
+    Kit.IconButton = (p) => h("div", { className: p.className, ref: p.elRef, style: p.style, onClick: p.onSelect, count: p.count, icon: p.icon }, p.count || null);
     const Motion = { enter() {}, leave: () => Promise.resolve(true), stop() {}, sound: (k) => played.push(k) };
     let made = null;
     vm.runInNewContext(source, {
@@ -358,8 +360,8 @@ test("the switches are kept in this PC's options and hide what they should", asy
     const rows = p.find("screen", "kit-row");
     assert.equal(rows.length, 3);
     assert.ok(rows.every((r) => r.props.end === undefined), "kit's row takes no clicks on its end part");
+    rows[2].props.onClick();
     rows[0].props.onClick();
-    rows[1].props.onClick();
     assert.equal(p.saved.chat_live, false);
     assert.deepEqual(JSON.parse(p.saved.chat_muted), [{ id: "m2", name: "Alex" }]);
     p.chat.close();
@@ -395,11 +397,25 @@ test("hiding the game's race UI hides the chat with it", async () => {
 
 test("another lane can place the header entry, and gets the fallback back", async () => {
     const p = await started();
-    assert.match(p.text("hub"), /Chat/);
+    assert.equal(p.find("hub", "mp-chat-entry").length, 1);
+    p.find("hub", "mp-chat-entry")[0].props.onClick();
+    assert.ok(p.area("screen"), "the button opens the panel");
+    p.find("screen", "mp-chat-panel")[0].props.end();
+    await p.wait(500);
+    assert.equal(p.area("screen"), null, "its close button closes it");
     const undo = p.chat.place();
     assert.equal(p.text("hub"), "");
     undo();
-    assert.match(p.text("hub"), /Chat/);
+    assert.equal(p.find("hub", "mp-chat-entry").length, 1);
+});
+
+test("a session shows one line at a time, the newest", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    p.lines();
+    p.lines(line("Alex", "first words"), line("Alex", "second words"));
+    assert.equal(p.find("weekend.bottom", "mp-chat-radio").length, 1);
+    assert.match(p.text("weekend.bottom"), /second words/);
+    assert.equal(p.chat.unread(), 2, "the other one still counts");
 });
 
 test("a session line with a long word is cut early enough to show that it goes on", async () => {
@@ -455,10 +471,10 @@ test("the hub entry follows the game's cog when a tab is added", async () => {
     entry().el.offsetLeft = 980;
     entry().el.getBoundingClientRect = () => ({ left: left() + 100 });
     await p.wait(1000);
-    assert.equal(left() + 100, 918);
+    assert.equal(left() + 100, 914);
     cog = 962;
     await p.wait(1000);
-    assert.equal(left() + 100, 980);
+    assert.equal(left() + 100, 976);
 });
 
 test("leaving the room while typing removes everything", async () => {

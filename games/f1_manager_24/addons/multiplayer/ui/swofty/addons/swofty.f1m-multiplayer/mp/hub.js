@@ -1,4 +1,4 @@
-define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, Motion, Store, Native, Teams) {
+define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], function (Kit, Motion, Store, Native, Teams, Chat) {
     "use strict";
 
     var S = Store.model;
@@ -8,15 +8,19 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
     var HEADER = "project/modules/teamManagement/TeamManagementHeader";
     var NAV = "project/utils/TeamManagementNavigation";
     var SCREENS = "project/data/TeamManagementData";
-    var TRACKS = "project/utils/TrackUtil";
-    var TEXTURE = "project/components/Texture";
+    // The team picture of the game's Standings screen. Asking for it loads its styles.
+    var TILE = "project/modules/standings/TeamManagementStandingsTeam";
+    var COLUMNS = [
+        { id: "team", label: "Team", width: "width4", team: true },
+        { id: "player", label: "Player" },
+        { id: "drivers", label: "Drivers", width: "width6", dim: true },
+        { id: "status", label: "Status", width: "width2" }
+    ];
     var TITLE = "Multiplayer Career";
     var LINE_MAX = 4;
     var LINE_NAMES = 2;
     var PAGE_NAMES = 3;
-    var HERO_MAX = 22;
-    var EVENTS = 6;
-    var EVENTS_BESIDE = 3;
+    var EVENTS = 4;
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var WHERE = {
         home: "Home", inbox: "Inbox", calendar: "Calendar", circuits: "Circuits", factory: "Factory", drivers: "Drivers",
@@ -24,9 +28,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         standings: "Standings", preseason: "Pre-season", weekend: "Race weekend"
     };
     // The places other lanes draw in on the room page. An empty one takes no space.
-    var PLACES = ["hub.continue", "hub.compare", "hub.chat"];
-    var fills = {};
-    var fillWatchers = [];
 
     // The game's screen name (ScreenID in project/data/TeamScreens) to one of the keys of WHERE.
     function placeOf(screen) {
@@ -146,7 +147,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return {
             id: m.id, name: m.name || "Player", team: S.hasTeam(m) ? m.team : null, teamName: m.spectator ? null : S.teamName(state, m.team),
             me: m.id === live.me, host: !!m.host, away: !m.connected, awaited: has(S.waitingFor(state).map(function (w) { return w.id; }), m.id),
-            text: st.text, tone: st.tone, ready: st.ready
+            watching: !!m.spectator, text: st.text, tone: st.tone, ready: st.ready
         };
     }
 
@@ -166,20 +167,16 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return { players: f.shown, more: f.more, title: at.title, tone: at.tone, all: !!at.all };
     }
 
-    // The host's one way on while the room waits for others. A paused player is without.js's question.
-    function goOn(state) {
-        var live = S.live(state);
-        if (!live || !S.isHost(state) || live.not_live || live.host_left || live.paused)
-            return null;
-        var ids = S.goOnWithout(state);
-        var names = named(state, ids);
-        return names.length ? { label: (S.gate(state) ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
-    }
-
     // Those the room waits for stand first, those who are away last.
     function order(players) {
         var rank = function (p) { return p.away ? 2 : p.awaited ? 0 : 1; };
         return [0, 1, 2].reduce(function (all, n) { return all.concat(players.filter(function (p) { return rank(p) === n; })); }, []);
+    }
+
+    // The teams nobody has yet. Empty when the room has no career to read them from.
+    function free(state) {
+        var seats = Teams.model.seats(state);
+        return seats ? Teams.model.grid(seats).free : [];
     }
 
     function clock(at, today) {
@@ -202,8 +199,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
             now: at,
             over: ["Room " + state.room.code, day && day.date ? dayText(day.date) + " " + String(day.date).slice(0, 4) : null].filter(Boolean).join(", "),
             players: order(S.members(state).map(function (m) { return player(state, m); })),
-            goOn: goOn(state),
-            busy: !!state.busy,
+            free: free(state),
+            names: (state.room && state.room.team_names) || {},
             events: notices.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, EVENTS).map(function (n) {
                 return { id: String(n.id), text: String(n.text || ""), at: n.at };
             }).filter(function (e) { return e.text; })
@@ -236,21 +233,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return out;
     }
 
-    // Other lanes: fill(name, draw). draw(el) runs when the page opens and returns what takes it out again.
-    function fill(name, draw) {
-        if (PLACES.indexOf(name) < 0)
-            throw new Error("hub: there is no place " + name + "; places are " + PLACES.join(", "));
-        fills[name] = draw;
-        fillWatchers.slice().forEach(function (fn) { fn(); });
-        return function () {
-            if (fills[name] !== draw)
-                return;
-            delete fills[name];
-            fillWatchers.slice().forEach(function (fn) { fn(); });
-        };
-    }
-
-    function mount(std, store, act) {
+    function mount(std, store) {
         if (!std.screen || std.screen.view !== "TeamManagement")
             return function () { };
         var h = Kit.h;
@@ -262,6 +245,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         var nav = null;
         var bar = null;
         var showing = false;
+        var tile = false;
+        var pageWatchers = [];
         var native = Native.create(std);
         var release = Kit.use(std);
 
@@ -352,106 +337,22 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 var view = state.view;
                 if (!view)
                     return h("div", { className: "mp-hub-none" });
-                return h("div", { className: Kit.cls("mp-hub-row", props.alone && "mp-hub-alone") }, h("div", { className: "mp-hub-line", onClick: openPage },
-                    h("div", { className: "mp-hub-people" },
-                        view.players.map(function (p) {
-                            return h("div", { key: p.id, className: Kit.cls("mp-hub-player", p.away && "mp-hub-away", p.awaited && "mp-hub-awaited"), ref: self.keep("p" + p.id) },
-                                h("div", { className: "mp-hub-edge", style: { backgroundColor: Kit.teamVar(p.team) } }),
-                                h("div", { className: "mp-hub-name" }, p.name),
-                                h("div", { className: "mp-hub-state", ref: self.keep("s" + p.id) }, p.text),
-                                h("div", { className: Kit.cls("mp-hub-under", p.ready && "mp-hub-under-on"), style: { backgroundColor: Kit.teamVar(p.team) } }));
-                        }),
-                        view.more ? h("div", { key: "more", className: "mp-hub-more" }, "+" + view.more) : null),
-                    h("div", { className: "mp-hub-now", ref: self.keep("title") }, view.title)));
+                // The status bar's own classes: its panel, corner, type size and the tinted field behind each value.
+                return h("div", { className: Kit.cls("mp-hub-row", props.alone && "mp-hub-alone") }, h("div", { className: "StatusBar_root teamManagement relativePosition mp-hub-line", onClick: openPage },
+                    view.players.map(function (p) {
+                        return h("div", { key: p.id, className: Kit.cls("StatusBar_column", p.away && "mp-hub-away"), ref: self.keep("p" + p.id) },
+                            p.team ? h(Kit.TeamMark, { team: p.team, size: "s", className: "mp-hub-logo" }) : null,
+                            h("div", { className: "StatusBar_label mp-hub-name" }, p.name),
+                            p.text ? h("div", { className: Kit.cls("StatusBar_label", p.ready ? "mp-tone-ready" : "mp-hub-state"), ref: self.keep("s" + p.id) }, p.text) : null);
+                    }),
+                    view.more ? h("div", { key: "more", className: "StatusBar_column" }, h("div", { className: "StatusBar_label" }, "+" + view.more)) : null,
+                    h("div", { key: "now", className: "StatusBar_column tmRightMargin" }, h("div", { className: "StatusBar_label mp-hub-now", ref: self.keep("title") }, view.title))));
             }
-        }
-
-        class Place extends Component {
-            shouldComponentUpdate() {
-                return false;
-            }
-
-            componentDidMount() {
-                var self = this;
-                tidy(self.props.name, function () { self.out = self.props.draw(self.base); });
-            }
-
-            componentWillUnmount() {
-                var out = this.out;
-                this.out = null;
-                if (typeof out === "function")
-                    tidy(this.props.name, out);
-            }
-
-            render(props) {
-                return h("div", { className: "mp-hub-place mp-hub-place-" + props.name.split(".")[1] });
-            }
-        }
-
-        // Behind the page: the game's fine grid, the player's team colour and the next race's track.
-        class Ground extends Component {
-            constructor(props) {
-                super(props);
-                this.state = { track: null, tracks: null, Texture: null };
-            }
-
-            componentDidMount() {
-                var self = this;
-                self.here = true;
-                self.race = self.track = null;
-                var data = std.game && std.game.data;
-                var valid = function (id) { return typeof id === "number" && id > 0; };
-                var peek = function (id) { return std.game.require(id).then(null, function () { return null; }); };
-                if (!std.game || typeof std.game.require !== "function" || !data || typeof data.watch !== "function")
-                    return;
-                Promise.all([peek(TRACKS), peek(TEXTURE)]).then(function (m) {
-                    if (self.here)
-                        self.setState({ tracks: m[0], Texture: (m[1] && m[1].Texture) || null });
-                });
-                self.race = data.watch(["Races"], "nextRaceID", function (id) {
-                    if (self.track)
-                        self.track.remove();
-                    self.track = null;
-                    if (!self.here || !valid(id))
-                        return;
-                    self.track = data.watch(["Races", String(id)], "trackID", function (track) {
-                        if (self.here && valid(track) && track !== self.state.track)
-                            self.setState({ track: track });
-                    });
-                });
-            }
-
-            componentWillUnmount() {
-                this.here = false;
-                if (this.race)
-                    this.race.remove();
-                if (this.track)
-                    this.track.remove();
-            }
-
-            render(props, state) {
-                var T = state.tracks;
-                var on = T && state.track !== null;
-                var photo = on && state.Texture && typeof T.getTextureURLForLargeTrackImage === "function" ? T.getTextureURLForLargeTrackImage(state.track) : null;
-                var shape = on && T.TrackImage && typeof T.getTrackImage === "function" ? T.getTrackImage(state.track, T.TrackImage.Background) : null;
-                var fill = Kit.teamColour(props.team).fill;
-                return h("div", { className: "mp-hub-ground" },
-                    photo ? h("div", { key: "photo", className: "mp-hub-photo" }, h(state.Texture, { rootClassName: "mp-hub-texture", loadingScreenTrackImage: true, src: photo })) : null,
-                    photo ? h("div", { key: "shade", className: "mp-hub-shade" }) : null,
-                    props.team ? h("div", { key: "wash", className: "mp-hub-wash", style: { backgroundImage: "linear-gradient(75deg, " + fill + "73, " + fill + "00 62%)" } }) : null,
-                    h("div", { key: "grid", className: "mp-hub-grid", style: { backgroundImage: "url(img/icons/schematicPattern.svg)" } }),
-                    shape ? h("div", { key: "shape", className: "mp-hub-shape", style: { backgroundImage: "url(" + shape + ")" } }) : null);
-            }
-        }
-
-        function place(name) {
-            return fills[name] ? h(Place, { key: name, name: name, draw: fills[name] }) : null;
         }
 
         class RoomPage extends Watching {
             constructor(props) {
                 super(props, page);
-                this.state.refused = null;
                 this.els = {};
             }
 
@@ -461,8 +362,9 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 self.last = self.state.view;
                 self.redraw = function () { if (self.off) self.forceUpdate(); };
                 self.drivers = Teams.model.lineups(std, self.redraw);
+                self.words = Teams.model.words(std, self.redraw);
                 self.follow();
-                fillWatchers.push(self.redraw);
+                pageWatchers.push(self.redraw);
                 Kit.ready().then(self.redraw);
                 if (self.els.now)
                     Motion.enter(self.els.now, "left", { sound: false });
@@ -473,9 +375,9 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
             }
 
             componentWillUnmount() {
-                var i = fillWatchers.indexOf(this.redraw);
+                var i = pageWatchers.indexOf(this.redraw);
                 if (i >= 0)
-                    fillWatchers.splice(i, 1);
+                    pageWatchers.splice(i, 1);
                 super.componentWillUnmount();
                 if (this.drivers)
                     this.drivers.stop();
@@ -504,28 +406,25 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                     Motion.enter(this.els.newest, "drop", { sound: false });
             }
 
-            goOn(without) {
-                var self = this;
-                self.setState({ refused: null });
-                act.advance({ without: without }).then(function (r) {
-                    if (self.off && !(r && r.ok))
-                        self.setState({ refused: (r && r.reason) || "The room refused it." });
-                });
+            teamName(team) {
+                return Teams.model.teamName(this.state.view.names, team, this.words);
             }
 
-            seat(p, size) {
-                var cars = p.team && this.drivers ? this.drivers.of(p.team) : [];
-                var large = size !== "s";
-                return h("div", { key: p.id, className: Kit.cls("mp-hub-seat", "mp-hub-seat-" + size, p.away && "mp-hub-gone") },
-                    h("div", { className: "mp-hub-block", style: { backgroundColor: Kit.teamVar(p.team) } },
-                        p.team ? h(Kit.TeamMark, { team: p.team, size: large ? "l" : "m", onTeam: true }) : null),
-                    h("div", { className: "mp-hub-who" },
-                        h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: size === "l" ? "l" : large ? "m" : "s" }),
-                        p.teamName ? h("div", { className: "mp-hub-team", style: { color: Kit.teamColour(p.team).text } }, p.teamName) : null),
-                    h("div", { className: "mp-hub-cars" }, cars.map(function (name, i) {
-                        return name ? h("div", { key: i, className: "mp-hub-car" }, name) : null;
-                    })),
-                    h("div", { className: Kit.cls("mp-hub-does", p.awaited && "mp-hub-does-awaited", p.tone !== "idle" && "mp-tone-" + p.tone) }, p.text));
+            row(p) {
+                var words = this.words;
+                var cars = p.team && this.drivers ? this.drivers.of(p.team).filter(Boolean).map(function (name) { return words ? words.person(name) : name; }) : [];
+                var tail = p.me && p.host ? "you, host" : p.me ? "you" : p.host ? "host" : null;
+                return {
+                    id: p.id, mine: p.me, disabled: p.away, tones: { status: p.tone === "idle" ? undefined : p.tone },
+                    cells: {
+                        team: p.team || (p.watching ? "Watching" : "No team yet"),
+                        player: h("div", { className: Kit.cls("mp-hub-player", p.me && "mp-hub-me") },
+                            h("div", { className: "mp-hub-cut" }, p.name),
+                            tail ? h("div", { className: "mp-hub-tail" }, tail) : null),
+                        drivers: cars.length ? h("div", { className: "mp-hub-cut" }, cars.join(", ")) : null,
+                        status: p.text
+                    }
+                };
             }
 
             render(props, state) {
@@ -533,40 +432,37 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 var els = self.els;
                 var view = state.view;
                 if (!view)
-                    return h("div", { className: "mp-hub-page" }, h(Kit.Title, { size: "xl" }, "You are in no room"));
-                var count = view.players.length;
-                var size = count <= 4 ? "l" : count <= 6 ? "m" : "s";
-                var beside = !!fills["hub.compare"];
+                    return h("div", { className: "mp-hub-page" }, h(Kit.Panel, { className: "mp-hub-main" }, h("div", { className: "mp-hub-title" }, "You are in no room")));
                 var mine = view.players.filter(function (p) { return p.me; })[0];
-                var events = view.events.slice(0, beside || fills["hub.chat"] ? EVENTS_BESIDE : EVENTS);
-                var acts = [
-                    place("hub.continue"),
-                    view.goOn ? h(Kit.Button, { key: "goon", kind: "quiet", label: view.goOn.label, disabled: view.busy, focus: true, onSelect: function () { self.goOn(view.goOn.without); } }) : null
-                ].filter(Boolean);
-                var top = h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
-                    h(Kit.Title, { size: !beside && view.now.title.length <= HERO_MAX ? "hero" : "xl", over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
-                var side = [
-                    place("hub.compare"),
-                    events.length ? h("div", { key: "events", className: "mp-hub-events" },
-                        h("div", { className: "mp-hub-head" }, "Latest"),
-                        events.map(function (e, i) {
-                            return h("div", { key: e.id, className: Kit.cls("mp-hub-event", i === 0 && "mp-hub-event-first"), ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
-                                h("div", { className: "mp-hub-when" }, clock(e.at)),
-                                h("div", { className: "mp-hub-what" }, e.text));
-                        })) : null,
-                    place("hub.chat")
-                ].filter(Boolean);
-                return h("div", { className: Kit.cls("mp-hub-page", beside && "mp-hub-beside") },
-                    h(Ground, { key: "ground", team: mine ? mine.team : null }),
-                    mine && mine.team && !beside ? h("div", { key: "own", className: "mp-hub-own" }, h(Kit.TeamMark, { team: mine.team, size: "full" })) : null,
-                    h("div", { key: "main", className: "mp-hub-main" },
-                        top,
-                        acts.length ? h("div", { key: "acts", className: "mp-hub-actions" }, acts) : null,
-                        state.refused ? h(Kit.Text, { key: "refused", size: "s", tone: "lost" }, state.refused) : null,
-                        h("div", { key: "list", className: "mp-hub-list", ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
-                            view.players.map(function (p) { return self.seat(p, size); }))),
-                    side.length ? h("div", { key: "side", className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) }, side) : null);
+                var free = view.free.map(function (t) { return self.teamName(t); });
+                return h("div", { className: "mp-hub-page" },
+                    h(Kit.Panel, { key: "main", className: "mp-hub-main" },
+                        h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
+                            h("div", { className: Kit.cls("mp-hub-title", view.now.tone !== "text" && "mp-tone-" + view.now.tone) }, view.now.title),
+                            view.now.note ? h("div", { className: "mp-hub-note" }, view.now.note) : null),
+                        h(Kit.Table, { key: "table", columns: COLUMNS, rows: view.players.map(function (p) { return self.row(p); }), elRef: self.playersRef || (self.playersRef = function (el) { els.players = el; }) })),
+                    h("div", { key: "side", className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) },
+                        h(Kit.InfoPanel, { modifiers: "width-600" },
+                            tile && mine && mine.team ? h("div", { key: "tile", className: "TeamManagementStandingsTeam_logoTile mp-hub-tile" },
+                                h("div", { className: "TeamManagementStandingsTeam_outline" }),
+                                h(Kit.TeamMark, { team: mine.team, size: "full", className: "mp-hub-own" })) : null,
+                            h(Kit.SubTitle, { key: "roomhead", text: "Room" }),
+                            h("div", { key: "room", className: "mp-hub-text" }, view.over),
+                            free.length ? h(Kit.SubTitle, { key: "freehead", text: "Free teams" }) : null,
+                            free.length ? h("div", { key: "free", className: "mp-hub-text" }, free.join(", ")) : null,
+                            view.events.length ? h(Kit.SubTitle, { key: "newshead", text: "Latest" }) : null,
+                            view.events.map(function (e, i) {
+                                return h("div", { key: e.id, className: "mp-hub-event", ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
+                                    h("div", { className: "mp-hub-when" }, clock(e.at)),
+                                    h("div", { className: "mp-hub-what" }, e.text));
+                            }),
+                            chatIsOn() ? h("div", { key: "chat", className: "mp-hub-chat" }, h(Kit.Button, { label: "Chat", icon: "chat", wide: true, focus: true, defaultFocus: true, onSelect: function () { Chat.open(); } })) : null)));
             }
+        }
+
+        // The chat can be switched off on its own. Its button is drawn only while it is there.
+        function chatIsOn() {
+            return !!(Chat && Chat.open && Chat.Entry && Chat.Entry({}));
         }
 
         // One more row on top of the game's status bar (next race, date, money), on every hub screen that has it.
@@ -589,8 +485,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 render() {
                     try {
                         return h("div", { className: "mp-hub-screen" },
-                            h(Header, { breadcrumbs: [{ label: TITLE, descr: "" }], modifiers: "whiteText" }),
-                            h(RoomPage, {}));
+                            h(Header, { key: "header", breadcrumbs: [{ label: TITLE, descr: "" }] }),
+                            h(RoomPage, { key: "page" }));
                     } catch (e) {
                         fail("page", e);
                         return h("div", null);
@@ -598,8 +494,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 }
             }
             var entry = {
-                id: SCREEN, parent: 0, label: TITLE, descr: "", icon: "/img/icons/team.svg", isMenu: true,
-                hasUIBackground: true, useDarkUIBackground: true, uiBackgroundModifier: "teamManagement", component: RoomScreen
+                id: SCREEN, parent: 0, label: TITLE, descr: "", icon: "/img/icons/genericTeam.svg", isMenu: true,
+                hasUIBackground: true, uiBackgroundModifier: "teamManagement finances", component: RoomScreen
             };
             var heard = function (request) {
                 var was = showing;
@@ -646,8 +542,19 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 Nav.onChange.dispatch({ screenID: HOME, extraProps: {}, parentOverride: 0 });
         }
 
+        function load(id) {
+            return std.game.require(id).then(null, function () { return null; });
+        }
+
+        function loadTile() {
+            return load(TILE).then(function (m) {
+                tile = !!m;
+                pageWatchers.slice().forEach(function (fn) { fn(); });
+            });
+        }
+
         var game = std.game && typeof std.game.require === "function"
-            ? Promise.all([HEADER, NAV, SCREENS].map(function (id) { return std.game.require(id).then(null, function () { return null; }); }))
+            ? Promise.all([HEADER, NAV, SCREENS].map(load))
             : Promise.resolve([]);
         joinStatusBar();
         game.then(function (found) {
@@ -660,6 +567,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 return fail("page", "this game version has other hub screens, so the room page has no tab");
             undo.push(function () { redraw(Nav); });
             addScreen(Nav, Data, Header);
+            loadTile();
             redraw(Nav);
         }).then(null, function (e) { fail("start", e); });
 
@@ -678,10 +586,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
 
     return {
         id: "hub",
-        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, order: order, goOn: goOn, changes: changes, clock: clock },
+        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, order: order, changes: changes, clock: clock },
         SCREEN: SCREEN,
-        PLACES: PLACES,
-        fill: fill,
         mount: mount
     };
 });

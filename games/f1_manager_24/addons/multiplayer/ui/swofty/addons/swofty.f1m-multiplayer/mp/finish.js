@@ -2,14 +2,25 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var TABLE = "project/modules/raceWeekend/postRaceSummary/PostRaceTable";
+    var TABS = "project/components/TabBarWithInputIcons";
+    var PANEL = "mp-rc-panel";
     var FEED = "race.puppet_feed";
-    var HOLD_CLASS = "f1m-finish-hold";
+    // The game's own parts the room's table is made of. Loading them also loads their stylesheets.
+    var PARTS = {
+        SortButtonDecorative: "project/components/SortButton",
+        RacePositionLabel: "project/components/RacePositionLabel",
+        TeamLabel: "project/components/TeamLabel",
+        TeamColorIndicator: "project/components/TeamColorIndicator",
+        SimpleButton: "project/components/SimpleButton",
+        Tab: "common/components/Tab",
+        PostRaceResultItem: "project/modules/raceWeekend/postRaceSummary/PostRaceResultItem"
+    };
     var MOMENT_MS = 2400;
     var MOMENT_SHORT_MS = 1100;
     var QUEUE_MAX = 6;
     var COUNT_MS = 900;
-    var ROOMY = 5;
     var CARS_MAX = 40;
+    var ROWS = 10;
     // The game's own numbers: PostRaceTableType (key) and EWeekendStage (stage).
     var TABLES = {
         0: { stage: 9, kind: "race" },
@@ -25,6 +36,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         12: { stage: 16, kind: "sprint-qualifying", part: 3 }
     };
     var CHAMPIONSHIP = [1, 2];
+    var FILMS = ["RaceOutroCinematics", "RaceReactionsCinematics", "RaceHighlightsCinematics"];
     var STAGES = {
         1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "the race",
         12: "the sprint", 14: "Sprint Qualifying 1", 15: "Sprint Qualifying 2", 16: "Sprint Qualifying 3"
@@ -156,7 +168,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (racing && before && p.points && p.points === before.points)
                 level = true;
         });
-        var quickest = least(players, "lap");
+        // The whole field's, as in the game's own table: a violet lap must mean the same in both.
+        var quickest = least(field, "lap");
         var first = players[0] && players[0].cars.filter(function (c) { return c.place === players[0].best; })[0];
         players.forEach(function (p) {
             p.cars = p.cars.map(function (c) {
@@ -167,36 +180,115 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return { racing: racing, players: players, absent: absent, level: level, scored: players.some(function (p) { return p.points !== null; }) };
     }
 
-    function outText(c) {
-        if (c.out === "disqualified")
-            return "Disqualified";
-        return "Retired" + (above0(c.laps) ? ", lap " + c.laps : "");
-    }
-
-    // What the player may call final. The host's own game decides; a guest's needs the host's order, which the room's
-    // `final` or the feed of this game's own core says for one stage.
+    // What the player may call final. The host's own game decides; a guest's result is final with
+    // the host's order for that stage (live.final.order), or once this game has taken the host's career.
     function verdict(state, stage, order) {
         var own = me(state);
         if (!own || own.host)
             return "final";
-        var told = live(state).final;
-        if (told && told.stage === stage)
-            return told.state === "final" ? "final" : told.state === "none" ? "missing" : "waiting";
         var o = order || {};
-        if (stage === null || stage === undefined)
-            return "waiting";
-        if (o.final === stage)
+        var told = live(state).final;
+        if (hostOrder(state, stage) || o.career || (told && told.stage === stage && told.career === true))
             return "final";
-        if (o.missing === stage)
-            return "missing";
-        return o.quiet ? "paused" : "waiting";
+        if (live(state).host_left)
+            return "gone";
+        if (told && told.stage === stage)
+            return told.state === "none" ? "missing" : "waiting";
+        if (stage === null || stage === undefined || o.final === stage)
+            return "waiting";
+        return o.missing === stage ? "missing" : o.quiet ? "paused" : "waiting";
     }
 
     var HELD = {
-        waiting: ["Waiting for the host's result", "The final order comes from the host's game. It isn't here yet."],
-        paused: ["Waiting for the host's result", "The host's game stands still. The final order comes when it goes on."],
-        missing: ["No final order from the host", "It didn't arrive. The host's result counts and comes with the next career update."]
+        waiting: "Not final yet. Waiting for the host's result.",
+        paused: "Not final yet. The host's game stands still.",
+        missing: "Not final. The host's result didn't arrive. It counts and comes with the next career update."
     };
+    var CHECKED = {
+        differs: "The host's result counts. It differs from what your game shows.",
+        unknown: "The host's result counts. It couldn't be compared with what your game shows."
+    };
+
+    // For the banner, which has one line.
+    function shortText(state, v) {
+        if (v === "final")
+            return null;
+        if (v === "missing")
+            return "Not final. The host's result didn't arrive.";
+        if (v !== "gone")
+            return HELD[v];
+        var host = members(state).filter(function (m) { return m.host; })[0];
+        return "Not final. " + (host ? nameOf(host) : "The host") + " is gone.";
+    }
+
+    // The words about a host who is gone are the connection line's (link.js).
+    function heldText(state, v) {
+        if (v !== "gone")
+            return HELD[v];
+        return shortText(state, v) + " The career is safe up to the last finished day, and the room goes on by itself when they are back.";
+    }
+
+    // The room names the host's cars by their number and team; `cars` are this game's of the same session. One car that
+    // doesn't fit, or a driver named twice, and there is no order: a guess could name a wrong winner.
+    function withDrivers(state, cars) {
+        var told = (live(state) || {}).final;
+        if (!told || !told.order)
+            return state;
+        var used = {};
+        var rows = list(told.order).map(function (r) {
+            var c = r && num(r.car) !== null ? list(cars).filter(function (x) { return x.carId === r.car; })[0] : null;
+            if (!c || num(c.driverId) === null || num(r.team) === null || c.teamId !== r.team || used[c.driverId])
+                return null;
+            used[c.driverId] = true;
+            return Object.assign({}, r, { driver: c.driverId });
+        });
+        var order = rows.length && rows.every(Boolean) ? rows : null;
+        return Object.assign({}, state, { live: Object.assign({}, state.live, { final: Object.assign({}, told, { order: order }) }) });
+    }
+
+    function hostOrder(state, stage) {
+        var told = (live(state) || {}).final;
+        var rows = told && told.stage === stage && told.state === "final" ? list(told.order).filter(function (r) { return r && num(r.driver) !== null; }) : [];
+        return rows.length ? rows : null;
+    }
+
+    // Whether this game's table says what the host's does: every driver in the same place, and the same points and
+    // retirements where the host names them. Null without the host's order; a table that can't be read is never a match.
+    function check(state, stage, cars) {
+        var own = me(state);
+        if (own && own.host)
+            return "same";
+        var rows = hostOrder(state, stage);
+        var mine = placed(cars);
+        if (!rows)
+            return null;
+        if (!mine.length)
+            return "unknown";
+        var same = rows.length === mine.length && rows.every(function (r, i) {
+            var c = mine[i];
+            return c.driverId === r.driver && (num(r.points) === null || c.points === null || r.points === c.points) && (r.out === undefined || (r.out || null) === c.out);
+        });
+        return same ? "same" : "differs";
+    }
+
+    // Until the host's order is here a guest's room result is the places in this game and nothing else.
+    function placesOnly(cars) {
+        return cars.map(function (c) { return Object.assign({}, c, { points: null, start: null }); });
+    }
+
+    // This game's cars with the host's result. Points and laps the host doesn't name are left open, since this game's own
+    // may be wrong; who retired is this game's word until the host says otherwise.
+    function hostCars(state, stage, cars) {
+        var byId = {};
+        cars.forEach(function (c) { byId[c.driverId] = c; });
+        var rows = hostOrder(state, stage);
+        // Half the points would add up to a wrong total.
+        var scored = rows.every(function (r) { return num(r.points) !== null; });
+        return rows.map(function (r, i) {
+            var c = byId[r.driver];
+            return c ? Object.assign({}, c, { order: i, points: scored ? r.points : null, out: r.out === undefined ? c.out : r.out || null, lap: above0(r.lap) }) : null;
+        }).filter(Boolean);
+    }
 
     // One step of the core's feed: which stage has its final order, which will get none, and whether the host stands still.
     function follow(order, feed, stage) {
@@ -224,14 +316,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return null;
         if (own.host) {
             var guests = members(state).filter(function (m) { return !m.host && m.connected !== false; });
-            return session.paused && guests.length ? { tone: "waiting", text: "Your game is paused. " + names(guests.map(nameOf)) + (guests.length > 1 ? " wait" : " waits") + " for the final order." } : null;
+            return session.paused && guests.length ? "Your game is paused. " + names(guests.map(nameOf)) + (guests.length > 1 ? " wait" : " waits") + " for the final order." : null;
         }
         var v = verdict(state, stage, order);
-        if (v === "final")
-            return null;
-        if (v !== "waiting")
-            return { tone: v === "missing" ? "lost" : "waiting", text: v === "missing" ? HELD.missing[0] + ". " + HELD.missing[1] : HELD.paused[1] };
-        return { tone: "waiting", text: session.state === "finished" ? "Waiting for the host's final order." : "Not final yet. The host's game sends the order when the last car is home." };
+        return v === "waiting" && session.state !== "finished" ? "Not final yet. Waiting for the last car." : shortText(state, v);
     }
 
     // Player cars that crossed the line since the last look. `seen` is null for a session that was already over when we
@@ -343,26 +431,56 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         });
     }
 
-    function carCell(h, c, racing, roomy, sprint) {
-        var bits = [];
-        if (c.out)
-            bits.push(h("div", { className: "f1m-finish-out" }, outText(c)));
-        else {
-            bits.push(h("div", { className: "f1m-finish-place" }, !racing && c.lap === null ? "-" : "P" + c.place));
-            bits.push(h("div", { className: "f1m-finish-change" }, c.change ? [
-                h(Kit.Icon, { name: c.change > 0 ? "increase" : "decrease", tone: c.change > 0 ? "ready" : "lost" }),
-                h("div", { className: c.change > 0 ? "mp-tone-ready" : "mp-tone-lost" }, String(Math.abs(c.change)))
-            ] : null));
-        }
-        var lap = racing && c.lap === null ? "No lap time" : lapText(c.lap);
-        if (c.gap !== null)
-            lap += "  +" + c.gap.toFixed(3);
-        if (c.eliminated)
-            lap += "  out in " + (sprint ? "SQ" : "Q") + c.eliminated;
-        return h("div", { key: "car-" + c.driverId, className: "f1m-finish-car" },
-            h("div", { className: "f1m-finish-car-line" }, h("div", { className: "f1m-finish-driver" }, roomy ? c.driver : c.code), bits),
-            h("div", { className: "f1m-finish-lap" + (c.quickest ? " f1m-finish-quickest" : "") },
-                lap + (c.quickest && roomy ? "  best of the room" : "") + (racing && roomy && c.points ? "  " + c.points + (c.points === 1 ? " point" : " points") : "")));
+    // A row, a cell and a column head as the game's own results table draws them: its classes, its components.
+    function draws(h, parts, r, sprint, plain) {
+        var cell = function (name, more, body, ref) {
+            return h("div", { key: name, className: Kit.cls("PostRaceResultItem_cell", name.split("-")[0], "f1m-finish-" + name, more), ref: ref }, body);
+        };
+        var carCell = function (c, i) {
+            var name = "car-" + i;
+            if (!c)
+                return cell(name, null, "-");
+            var code = h("div", { className: "f1m-finish-code" }, c.code);
+            if (r.racing)
+                return cell(name, c.out && "retired", [code, h(parts.RacePositionLabel, { currentPosition: c.place, positionChange: c.change === null ? undefined : c.change, retired: !!c.out })]);
+            return cell(name, c.eliminated && "retired", [code,
+                h("div", { className: "f1m-finish-place" }, c.lap === null ? "-" : String(c.place)),
+                plain ? null : h("div", { className: "f1m-finish-lap" }, lapText(c.lap)),
+                c.eliminated ? h("div", { className: "f1m-finish-part" }, (sprint ? "SQ" : "Q") + c.eliminated) : null]);
+        };
+        var row = function (key, me, body) {
+            var mine = me ? "highlightedRow" : "";
+            return h("div", { key: key, className: Kit.cls("PostRaceResultItem_root noBorder indented f1m-finish-row", mine) },
+                body, h("div", { key: "border", className: Kit.cls("PostRaceResultItem_border", mine) }));
+        };
+        var who = function (name, team) {
+            return cell("driver", null, [team ? h(parts.TeamColorIndicator, { rootClassName: "PostRaceResultItem_teamColor", teamID: team }) : null,
+                h("div", { className: "PostRaceResultItem_driverName" }, name)]);
+        };
+        return {
+            head: function () {
+                var head = function (name, label) {
+                    return h(parts.SortButtonDecorative, { label: label.charAt(0) === "[" ? label : Kit.model.gameText(label), rootClassName: "PostRaceTable_sortButton f1m-finish-" + name, modifiers: name.split("-")[0] });
+                };
+                return h("div", { className: "PostRaceTable_header f1m-finish-head" }, head("pos", "[POS_SYMBOL]"), head("driver", "Player"), head("constructor", "[CONSTRUCTOR_SINGULAR]"),
+                    head("car-0", "Car 1"), head("car-1", "Car 2"), plain ? null : r.racing ? [head("best", "[POST_RACE_BEST]"), head("points", "[POINTS]")] : head("time", "[PRACTICE_GAP]"));
+            },
+            player: function (p, refs) {
+                var quickest = p.cars.some(function (c) { return c.quickest; });
+                var gap = p.cars.filter(function (c) { return c.place === p.best; }).map(function (c) { return c.gap; })[0];
+                return row(p.id, p.me, [
+                    cell("pos", "altBackground", p.rank === null ? "-" : String(p.rank)),
+                    who(p.name, p.team),
+                    cell("constructor", "altBackground", h(parts.TeamLabel, { showIcon: true, showIconBackground: true, teamID: p.team, modifiers: "header-18 opacity-50 ellipsis justifyLeft noIconBackground" })),
+                    carCell(p.cars[0], 0), carCell(p.cars[1], 1),
+                    plain ? null : r.racing ? cell("best", Kit.cls("altBackground", quickest && "bestTime"), p.lap === null ? "-" : lapText(p.lap)) : cell("time", "altBackground", gap ? "+" + gap.toFixed(3) : "-"),
+                    r.racing && !plain ? cell("points", null, p.points ? String(p.points) : "-", function (el) { refs.total = el; }) : null
+                ]);
+            },
+            absent: function (a) {
+                return row(a.id, false, [cell("pos", "altBackground", "-"), who(a.name, null), cell("reason", "altBackground retired", a.why.charAt(0).toUpperCase() + a.why.slice(1))]);
+            }
+        };
     }
 
     function mount(std, store) {
@@ -373,7 +491,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var boards = [];
         var order = { final: null, missing: null, quiet: false };
         var counted = {};
-        var showCars = {};
+        var opened = {};
+        var looked = {};
+        var parts = null;
+        var tabbed = false;
+        var cinema = false;
+        var taking = false;
         var queue = [];
         var current = null;
         var line = null;
@@ -385,7 +508,19 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var layer = null;
         var momentEl = null;
         var native = Native.create(std);
-        var retable = null;
+        var wraps = [];
+
+        // The room's race control panel stands where our banner does.
+        function raceControlOpen() {
+            return typeof document !== "undefined" && !!document.getElementsByClassName && document.getElementsByClassName(PANEL).length > 0;
+        }
+
+        function known() {
+            var state = store.get();
+            var told = (live(state) || {}).final;
+            var from = std.race.carsFrom;
+            return told && told.order ? withDrivers(state, from && from.stage === told.stage ? std.race.cars : []) : state;
+        }
 
         function stageNow() {
             var from = std.race.carsFrom;
@@ -393,8 +528,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function redraw() {
-            if (retable)
-                retable();
+            wraps.forEach(function (w) { w.redraw(); });
             boards.slice().forEach(function (b) { b.setState({ turn: (b.state.turn || 0) + 1 }); });
         }
 
@@ -413,24 +547,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         class Board extends std.preact.Component {
             componentWillMount() {
                 boards.push(this);
-                this.read(this.props);
+                this.broken = false;
             }
 
             componentWillReceiveProps(props) {
                 if (props.items !== this.props.items || props.type !== this.props.type)
-                    this.read(props);
-            }
-
-            read(props) {
-                this.cars = [];
-                this.broken = false;
-                try {
-                    if (TABLES[props.type])
-                        this.cars = readResult(std, TABLES[props.type]);
-                }
-                catch (e) {
-                    this.fail(e);
-                }
+                    this.broken = false;
             }
 
             fail(e) {
@@ -451,26 +573,21 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 boards = boards.filter(function (b) { return b !== this; }, this);
                 if (this.base)
                     Motion.stop(this.base);
-                hold();
             }
 
             settle() {
-                hold();
                 var key = this.fresh;
                 this.fresh = null;
                 if (!key || counted[key])
                     return;
                 counted[key] = true;
-                (this.rows || []).forEach(function (r, i) {
-                    if (r.el)
-                        Motion.enter(r.el, "rise", { order: i, sound: false });
+                (this.rows || []).forEach(function (r) {
                     if (r.total && r.points)
                         Motion.count(r.total, r.points, { from: 0, ms: COUNT_MS });
                 });
             }
 
             render(props) {
-                this.view = "game";
                 if (!on || this.broken)
                     return props.game;
                 try {
@@ -478,106 +595,136 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 }
                 catch (e) {
                     this.fail(e);
-                    this.view = "game";
-                    return props.game;
+                        return props.game;
                 }
             }
 
+            // The game's own table stays as it is. Its free title row says when its order isn't final, or has the button to
+            // the room's result where the screen has no tabs.
             draw(props) {
-                var self = this;
-                var state = store.get();
+                var state = known();
                 var table = TABLES[props.type];
-                var stage = table ? table.stage : stageNow();
+                // The championship follows from the race: it is as right or wrong as that.
+                var from = table || TABLES[0];
+                var stage = from.stage;
                 var v = verdict(state, stage, order);
-                var turn = function (cars) {
-                    return function () {
-                        showCars[stage] = cars;
-                        redraw();
-                    };
-                };
-                var root = Kit.cls("f1m-finish", props.rootClassName);
-                if (v !== "final") {
-                    if (showCars[stage] === true)
-                        return h("div", { className: root },
-                            h("div", { className: "f1m-finish-bar" },
-                                h(Kit.State, { tone: "waiting", icon: true, text: "This game's own order, not the final one" }),
-                                h(Kit.Button, { key: "back", kind: "quiet", label: "Back", focus: true, onSelect: turn(false) })),
-                            props.game);
-                    this.view = "held";
-                    return h("div", { className: root + " f1m-finish-held" },
-                        h(Kit.Title, { size: "l", tone: v === "missing" ? "lost" : "waiting" }, HELD[v][0]),
-                        h(Kit.Text, { size: "l" }, HELD[v][1]),
-                        h(Kit.Button, { kind: "quiet", label: "Show this game's own order", focus: true, defaultFocus: true, onSelect: turn(true) }));
+                var cars = this.read(from);
+                var checked = check(state, stage, cars);
+                var words = v !== "final" ? heldText(state, v) : CHECKED[checked];
+                var said = words ? warn(words) : null;
+                return (table && this.room(props, table, state, cars, checked, said)) || (said ? Native.append(props.game, bar(said)) : null);
+            }
+
+            // A table that can't be read must not take the words about the result with it.
+            read(from) {
+                try {
+                    return readResult(std, from);
                 }
-                if (!table || !this.cars.length)
+                catch (e) {
+                    if (!this.unread)
+                        std.log.error("room result: " + ((e && e.stack) || e));
+                    this.unread = true;
+                    return [];
+                }
+            }
+
+            room(props, table, state, cars, checked, said) {
+                var stage = table.stage;
+                if (!parts || !cars.length)
                     return null;
-                var r = result(table.kind, this.cars, state);
+                var plain = !me(state).host && !hostOrder(state, stage);
+                var r = result(table.kind, plain ? placesOnly(cars) : checked === "differs" ? hostCars(state, stage, cars) : cars, state);
                 if (!r.players.length)
                     return null;
-                if (showCars[stage] === true)
-                    return h("div", { className: root },
-                        h("div", { className: "f1m-finish-bar" }, h(Kit.Button, { key: "players", kind: "quiet", label: "Show the players", focus: true, onSelect: turn(false) })),
-                        props.game);
-                this.view = "players";
-                this.fresh = String(props.type);
-                var roomy = r.players.length <= ROOMY;
-                this.rows = [];
-                var rows = r.players.map(function (p) {
-                    var refs = { el: null, total: null, points: p.points };
-                    self.rows.push(refs);
-                    return h("div", { key: p.id, className: Kit.cls("f1m-finish-row", roomy ? "f1m-finish-roomy" : "f1m-finish-tight", p.me && "f1m-finish-me"), ref: function (el) { refs.el = el; } },
-                        h("div", { className: "f1m-finish-edge", style: { backgroundColor: Kit.teamVar(p.team) } }),
-                        h("div", { className: "f1m-finish-rank" }, p.rank === null ? "-" : String(p.rank)),
-                        h("div", { className: "f1m-finish-who" }, h(Kit.PlayerName, { name: p.name, me: p.me, away: p.away, team: p.team, mark: true, size: roomy ? "m" : "s" })),
-                        p.cars.slice(0, 2).map(function (c) { return carCell(h, c, r.racing, roomy, table.kind === "sprint-qualifying"); }),
-                        p.cars.length < 2 ? h("div", { key: "none", className: "f1m-finish-car" }) : null,
-                        r.scored ? h("div", { className: "f1m-finish-points" },
-                            h("div", { className: "f1m-finish-total", ref: function (el) { refs.total = el; } }, p.points === null ? "-" : String(p.points)),
-                            h("div", { className: "f1m-finish-unit" }, p.points === 1 ? "point" : "points")) : null);
+                var button = tabbed && props.type === 0 ? null : h(parts.SimpleButton, {
+                    rootClassName: "f1m-finish-button", label: Kit.model.gameText(opened[stage] ? "All cars" : plain ? "Room" : "Room result"), onSelect: function () { open(stage, !opened[stage]); }
                 });
-                var under = [];
-                if (r.level)
-                    under.push("Level on points: the better finish goes first.");
-                r.absent.forEach(function (a) { under.push(a.name + ": " + a.why + "."); });
-                var looking = lookingLine(state);
-                return h("div", { className: root },
-                    h("div", { className: "f1m-finish-bar" },
-                        h(Kit.Title, { size: "m", over: stageText(stage) }, r.racing ? "Result of the room" : "The players compared"),
-                        h(Kit.Button, { kind: "quiet", label: "Show all cars", focus: true, defaultFocus: true, onSelect: turn(true) })),
-                    h("div", { className: "f1m-finish-rows" }, rows),
-                    under.length ? h(Kit.Text, { size: "s", dim: true, className: "f1m-finish-under" }, under.join("  ")) : null,
-                    h("div", { className: "f1m-finish-next" },
-                        h(Kit.Text, { size: "m" }, nextText(stage)),
-                        looking ? h(Kit.Text, { size: "m", dim: true, className: "f1m-finish-looking" }, looking) : null));
+                if (!opened[stage])
+                    return button || said ? Native.append(props.game, bar(said, button)) : null;
+                var is = draws(h, parts, r, table.kind === "sprint-qualifying", plain);
+                var rows = [];
+                this.rows = rows;
+                this.fresh = plain ? null : String(props.type);
+                return h("div", { className: Kit.cls("PostRaceTable_root", props.rootClassName, props.modifiers) },
+                    Native.find(props.game, "PostRaceTable_titleRace"),
+                    h("div", { className: "PostRaceTable_titleMain" }, plain ? "Order in your game" : "Room result"),
+                    Native.find(props.game, "PostRaceTable_headerRound"),
+                    is.head(),
+                    h("div", { className: "PostRaceTable_table f1m-finish-rows" },
+                        r.players.map(function (p) {
+                            var refs = { total: null, points: p.points };
+                            rows.push(refs);
+                            return is.player(p, refs);
+                        }),
+                        r.absent.map(is.absent),
+                        r.level && r.players.length + r.absent.length < ROWS ? h("div", { key: "level", className: "f1m-finish-text f1m-finish-note" }, "Level on points: the better finish goes first.") : null),
+                    bar(said || h("div", { className: "f1m-finish-text" }, [nextText(stage), lookingLine(state)].filter(Boolean).join("  ")), button));
             }
         }
 
-        // The winner's portrait and the fastest lap beside the table give the result away as well.
-        function hold() {
-            var body = typeof document !== "undefined" ? document.body : null;
-            var yes = on && boards.some(function (b) { return b.view === "held"; });
-            if (body && body.classList)
-                body.classList[yes ? "add" : "remove"](HOLD_CLASS);
+        function warn(words) {
+            return h("div", { className: "f1m-finish-text f1m-finish-warn" }, words);
+        }
+
+        function raceDiffers() {
+            var stage = TABLES[0].stage;
+            return !!hostOrder(known(), stage) && check(known(), stage, readResult(std, TABLES[0])) === "differs";
+        }
+
+        function bar(a, b) {
+            return h("div", { key: "f1m-finish-bar", className: "f1m-finish-bar" }, a, b);
+        }
+
+        function open(stage, yes) {
+            opened[stage] = yes;
+            redraw();
+        }
+
+        // The race's results have the game's tabs: the room's result is one more. Its table belongs to the first tab, so the
+        // driver and the fastest lap beside it stay the race's.
+        function takesTabs(props) {
+            var mine = on && /PostRaceSummaryView_tabBar/.test(String(props.rootClassName || "")) && Array.isArray(props.tabs);
+            if (mine)
+                tabbed = true;
+            return !!mine && !!parts && !!me(known());
+        }
+
+        function addTab(props) {
+            var stage = TABLES[0].stage;
+            var last = props.tabs.length;
+            var change = props.onChange;
+            return Object.assign({}, props, {
+                tabs: props.tabs.concat([h(parts.Tab, { rootClassName: "PostRaceSummaryView_tab", label: Kit.model.gameText("Room"), focusOnHover: false, modifiers: "right", notificationIcon: !looked[stage] && raceDiffers() })]),
+                toggledIndex: opened[stage] && props.toggledIndex === 0 ? last : props.toggledIndex,
+                onChange: function (i) {
+                    opened[stage] = i === last;
+                    looked[stage] = looked[stage] || i === last;
+                    change(i === last ? 0 : i);
+                    redraw();
+                }
+            });
         }
 
         // The table of the game's own practice, qualifying and race results. The overview before a session uses it too
         // (qualifyTitle): that one stays the game's.
         function takesTable(props) {
-            if (!on || !me(store.get()) || /qualifyTitle/.test(String(props.modifiers || "")))
+            if (!on || !me(known()) || /qualifyTitle/.test(String(props.modifiers || "")))
                 return false;
             var type = props.tableType;
-            return !!TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final");
+            return !!TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && !me(known()).host);
         }
 
         function drawTable(vnode, c) {
-            return h(Board, { type: c.props.tableType, items: c.props.tableItems, rootClassName: c.props.rootClassName, game: vnode });
+            return h(Board, { type: c.props.tableType, items: c.props.tableItems, rootClassName: c.props.rootClassName, modifiers: c.props.modifiers, game: vnode });
         }
 
         class Moment extends std.preact.Component {
             componentDidMount() {
                 momentEl = this.base;
                 var m = this.props.moment;
-                Motion.enter(this.base, "finish", { colour: Kit.teamColour(m.team).fill, sound: m.me });
+                Motion.enter(this.base, "fade", { sound: false });
+                if (m.me && Motion.sound)
+                    Motion.sound("finish");
             }
 
             componentWillUnmount() {
@@ -588,20 +735,33 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             render(props) {
                 var m = props.moment;
                 var c = Kit.teamColour(m.team);
-                return h("div", { className: Kit.cls("f1m-finish-moment", m.me && "f1m-finish-moment-me") },
-                    h("div", { className: "f1m-finish-moment-place", style: { backgroundColor: c.fill, color: c.ink } }, m.place === null ? "" : "P" + m.place),
-                    h("div", { className: "f1m-finish-moment-words" },
-                        h("div", { className: "f1m-finish-moment-over" }, "Across the line"),
-                        h("div", { className: "f1m-finish-moment-name", style: { color: c.text } }, m.name),
-                        h("div", { className: "f1m-finish-moment-sub" }, [m.driver, changeText(m.change)].filter(Boolean).join(", ")),
-                        h("div", { className: "f1m-finish-moment-road" }, "Order on the road, not the final result")));
+                return h(Banner, { fill: c.fill, ink: c.ink, title: [m.name, m.place === null ? null : "P" + m.place].filter(Boolean).join("  "), text: ["Finished", m.driver, changeText(m.change)].filter(Boolean).join(", ") });
             }
         }
 
+        // The game's race control banner, in a team's colour for a player and under the place where the game shows its own.
+        function Banner(props) {
+            var part = function (name) { return "RaceControlNotification_" + name + " accent show unroll"; };
+            var fill = props.fill ? { backgroundColor: props.fill } : undefined;
+            return h("div", { className: "f1m-finish-banner" },
+                h("div", { className: part("root") },
+                    h("div", { className: part("glassBorder") }),
+                    h("div", { className: part("container") },
+                        h("div", { className: part("right") },
+                            h("div", { className: part("rightBackgroundColor") }),
+                            h("div", { className: part("rightBackground") }),
+                            h("div", { className: part("label") }, props.text)),
+                        h("div", { className: part("left"), style: fill },
+                            h("div", { className: part("leftBackground"), style: fill }),
+                            h("div", { className: "RaceControlNotification_titleContainer f1m-finish-banner-title" },
+                                h("div", { className: part("title"), style: props.ink ? { color: props.ink } : undefined }, props.title))))));
+        }
+
+        // One banner at a time: a car that crosses the line goes before the line about the final order.
         function Track(props) {
             return h("div", { className: "f1m-finish-track" },
-                props.moment ? h(Moment, { key: props.moment.key, moment: props.moment }) : null,
-                props.line ? h("div", { key: "line", className: "f1m-finish-line" }, h(Kit.State, { tone: props.line.tone, icon: true, text: props.line.text })) : null);
+                props.moment ? h(Moment, { key: props.moment.key, moment: props.moment })
+                    : props.line ? h(Banner, { key: "line-" + props.line, title: "Result", text: props.line }) : null);
         }
 
         function show() {
@@ -637,7 +797,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             clearTimeout(holdTimer);
             holdTimer = null;
             var had = !!current;
-            if (queue.length && native.dialogOpen())
+            if (queue.length && (native.dialogOpen() || raceControlOpen()))
                 queue = [];
             current = queue.shift() || null;
             if (current) {
@@ -658,7 +818,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         // A new session: what is known of the last one, or of the same stage a weekend ago, no longer counts.
         function forget() {
             counted = {};
-            showCars = {};
+            opened = {};
+            looked = {};
             order = { final: null, missing: null, quiet: order.quiet };
         }
 
@@ -670,6 +831,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 seen = null;
                 clear();
                 if (stage !== null) {
+                    taking = false;
+                    order.career = false;
                     if (played)
                         forget();
                     played = true;
@@ -679,7 +842,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (stage !== null && RACES.indexOf(session.kind) >= 0 && (over || !seen)) {
                 var cars = std.race.cars;
                 if (cars.length) {
-                    var c = crossings(seen, cars, store.get(), over);
+                    var c = crossings(seen, cars, known(), over);
                     seen = c.seen;
                     if (c.fresh.length) {
                         queue = enqueue(queue, c.fresh);
@@ -688,11 +851,40 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     }
                 }
             }
-            var next = over ? trackLine(store.get(), session, stage, order) : null;
-            if ((next && next.text) !== (line && line.text)) {
+            career();
+            var next = raceControlOpen() ? null : cinema ? cinemaLine() : over ? trackLine(known(), session, stage, order) : null;
+            if (next !== line) {
                 line = next;
                 show();
             }
+        }
+
+        // After a session this game takes the host's career. Once that is through, what the host has is what this game has.
+        // The room says "importing" meanwhile (older ones only in words); anything but a clean end leaves the mark.
+        function career() {
+            var l = live(store.get());
+            if (!l)
+                return;
+            if (l.not_live_kind === "importing" || /taking the host's career/.test(String(l.not_live || "")))
+                taking = !std.race.session.inSession;
+            else if (taking) {
+                taking = false;
+                if (!l.not_live && !l.host_left && !l.blocked && !l.paused) {
+                    order = Object.assign({}, order, { career: true });
+                    redraw();
+                }
+            }
+        }
+
+        // The game's films after the race show its winner: the guest is told there too.
+        function cinemaLine() {
+            var state = known();
+            var own = me(state);
+            if (!own || own.host)
+                return null;
+            var now = stageNow();
+            var v = verdict(state, now === null ? TABLES[0].stage : now, order);
+            return v !== "final" ? shortText(state, v) : raceDiffers() ? CHECKED.differs : null;
         }
 
         function feed(data) {
@@ -705,13 +897,27 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         if (std.screen.view === "RaceWeekend") {
             var table = native.wrap(TABLE, "PostRaceTable", { when: takesTable, render: drawTable });
-            retable = table.redraw;
+            wraps = [table, native.wrap(TABS, "TabBarWithInputIcons", { inner: true, when: takesTabs, props: addTab })];
+            Promise.all(Object.keys(PARTS).map(function (name) {
+                return std.game.require(PARTS[name]).then(function (m) { return [name, m && m[name]]; });
+            })).then(function (all) {
+                var found = {};
+                all.forEach(function (x) { found[x[0]] = x[1]; });
+                if (!on)
+                    return;
+                if (all.some(function (x) { return typeof x[1] !== "function"; }))
+                    throw new Error("a part of the game's results table is missing");
+                parts = found;
+                redraw();
+            }).then(null, function (e) { std.log.error("room result: " + ((e && e.stack) || e)); });
+            if (native.watchScreen)
+                native.watchScreen(function (now) { cinema = FILMS.indexOf(now.name) >= 0; });
             var poll = std.events.on("poll", look);
             undo.push(function () { poll.remove(); });
             undo.push(store.watch(function (s) {
                 var l = live(s) || {};
-                return { members: l.members, gate: l.race && l.race.gate, looking: l.looking, final: l.final };
-            }, redraw));
+                return { members: l.members, gate: l.race && l.race.gate, looking: l.looking, final: l.final, left: l.host_left, says: l.not_live, kind: l.not_live_kind, blocked: l.blocked, paused: l.paused };
+            }, function () { career(); redraw(); }));
             if (std.native && std.native.on) {
                 var heard = std.native.on(FEED, feed);
                 undo.push(function () { heard.remove(); });
@@ -725,7 +931,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         return function () {
             on = false;
-            retable = null;
+            wraps = [];
             undo.forEach(function (f) { f(); });
             native.remove();
             clear();
@@ -734,7 +940,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             show();
             redraw();
             boards = [];
-            hold();
             release();
         };
     }
@@ -742,7 +947,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "finish",
         model: {
-            lapText: lapText, placed: placed, result: result, outText: outText, verdict: verdict, follow: follow, trackLine: trackLine,
+            lapText: lapText, placed: placed, result: result, verdict: verdict, follow: follow, withDrivers: withDrivers, check: check, heldText: heldText, trackLine: trackLine,
             crossings: crossings, enqueue: enqueue, changeText: changeText, nextStage: nextStage, lookingLine: lookingLine, readResult: readResult
         },
         mount: mount

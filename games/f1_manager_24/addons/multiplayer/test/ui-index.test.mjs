@@ -278,7 +278,7 @@ function wholeAddon(module, covers) {
 
 const roomDoc = () => ({ room: { code: "ABCD" }, live: { phase: 2, me: "a", host_left: true, members: [{ id: "a", name: "Robin", host: false, connected: true }], notices: [] } });
 
-test("the addon: the old strip shows until its replacement is in, and again when that breaks or the room ends", () => {
+test("the addon: the plain line shows until the link line is in, and again when that breaks or the room ends", () => {
     let draw = () => "new";
     const app = wholeAddon({ mount(std) { std.ui.mount("hub.top", () => draw(), { mine: true }); return () => {}; } }, ["strip.link"]);
     const mine = () => app.mounts.find((m) => m.props.mine);
@@ -288,19 +288,17 @@ test("the addon: the old strip shows until its replacement is in, and again when
     assert.equal(mine().C(), "new");
     assert.equal(app.strip("hub.top"), null);
     assert.equal(app.strip("raceweekend.top"), null);
-    const asked = roomDoc();
-    asked.live.host_left = false;
-    asked.live.members[0].host = true;
-    asked.live.race = { session: "Race", asks: [{ member: "a", rate: 4 }] };
-    app.push(asked);
-    assert.ok(app.strip("raceweekend.top"), "a part nobody took stays in the old strip");
+    const fine = roomDoc();
+    fine.live.host_left = false;
+    app.push(fine);
+    assert.equal(app.strip("raceweekend.top"), null, "a room without trouble has no line");
     app.push({ room: null });
     assert.equal(app.mounts.length, before);
     app.push(roomDoc());
     draw = () => { throw new Error("boom"); };
     assert.equal(mine().C(), null);
     assert.equal(mine(), undefined);
-    assert.ok(app.strip("hub.top"), "the old strip is back");
+    assert.ok(app.strip("hub.top"), "the plain line is back");
     assert.equal(app.logs.length, 1);
 });
 
@@ -312,7 +310,7 @@ test("no sheet of the addon animates forever", () => {
 
 test("every module of the table has its files, and every file in mp/ is known", () => {
     const files = fs.readdirSync(path.join(root, "mp"));
-    const shared = ["index", "kit", "motion", "native", "store"];
+    const shared = ["index", "kit", "motion", "native", "store", "teams"];
     for (const m of Frame.MODULES) {
         assert.ok(files.includes(m.id + ".js"), m.id);
         if (m.css !== false) assert.ok(files.includes(m.id + ".css"), m.id + ".css");

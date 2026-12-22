@@ -127,22 +127,23 @@ test("an unknown reason gets the general text and never the raw one", () => {
 });
 
 test("every text is short, plain and complete", () => {
-    const people = [{ own: true, host: "", name: "Bea", can: "read the race", missing: 1, names: "One, Two" },
-        { own: false, host: "Ari", name: "Bea", can: "read the race", missing: 0, names: "One" }, { name: "Bea", can: "read the race", names: "One" }];
+    const people = [{ own: true, host: "", name: "Bartholomew-Maximilian von Testen", can: "read the race", missing: 1, names: "One, Two" },
+        { own: false, host: "Alexandria Featherstonehaugh", name: "Eleven char", can: "read the race", missing: 0, names: "One" }, { name: "Bea", can: "read the race", names: "One" }];
     for (const [key, text] of Object.entries(m.TEXTS))
         for (const p of people) {
             const t = typeof text === "function" ? text(p) : text;
             const [id] = key.split(":");
             assert.ok(m.RULES[id], key + " has no rule");
-            assert.ok(t.line && t.line.length <= 80, key + ": " + t.line);
-            const all = [t.line, t.title, t.body].filter(Boolean).join(" ");
-            assert.doesNotMatch(all, /undefined|—|versus|\.\.\.|!|\b(he|she|his|her)\b/i, key);
+            assert.ok(t.line && t.line.length <= 32, key + ": " + t.line);
+            assert.ok(t.head && t.head.length <= 14, key + ": " + t.head);
+            const all = [t.head, t.line, t.way, t.title, t.body].filter(Boolean).join(" ");
+            assert.doesNotMatch(all, /undefined|—|versus|(?<!Barthol[\w-]*)\.\.\.|!|\b(he|she|his|her)\b/i, key);
             assert.equal(!!t.title, !!t.body, key);
-            assert.equal(!!t.way, !!t.body && key !== "paused:band", key + " has no way on without the dialog");
+            assert.ok(t.way || !t.body || key === "paused:band", key + " has no way on without the dialog");
             if (t.way)
-                assert.ok((t.line + " " + t.way).length <= 125, key + ": " + t.line + " " + t.way);
+                assert.ok(t.way.length <= 32, key + ": " + t.way);
             if (t.body) {
-                assert.ok(t.title.length <= 48, key + ": " + t.title);
+                assert.ok(t.title.length <= 56, key + ": " + t.title);
                 assert.ok(t.body.split(/[.?](?:\s|$)/).filter(Boolean).length <= 2, key + " says more than two sentences: " + t.body);
                 assert.ok(t.body.length <= 190, key + " is " + t.body.length + " long");
             }
@@ -188,7 +189,7 @@ test("back in the room is said once the link is live, not while it is trying", (
     assert.equal(w.at(15000, room({}, { link: { state: "connecting" } })).line.key, "lost:");
     w.at(16000, room());
     const back = w.at(17600, room());
-    assert.equal(back.line.text, "Back in the room.");
+    assert.equal(back.line.text, "You're in the room again");
     assert.equal(w.at(17600 + back.due, room()).line, null);
 });
 
@@ -236,19 +237,19 @@ test("the host gone: line, then the screen, then what happens to the career", ()
     const w = watch();
     const gone = (n) => room({ host_left: true }, { notices: n || [] });
     w.at(0, gone());
-    assert.equal(w.at(4000, gone()).line.text, "Ari is gone. You can keep working.");
+    assert.equal(w.at(4000, gone()).line.text, "You can keep working");
     const d = w.at(25000, gone()).dialog;
     assert.match(d.body, /career is safe.*by itself.*come back later/);
     const idle = watch();
     const racing = room({ host_left: true, race: { session: "race" } });
     idle.at(0, racing);
-    assert.equal(idle.at(4000, racing).line.text, "Ari is gone. The room waits for them.");
+    assert.equal(idle.at(4000, racing).line.text, "The room waits for them");
     w.ok(26000, d.key);
     const alone = w.at(300000, gone([{ id: "9", kind: "host", text: "The host has been gone for 5 minutes, so Continue works in your game again.", at: 1 }]));
     assert.equal(alone.dialog, null);
-    assert.match(alone.line.text, /play on; their career replaces/);
+    assert.match(alone.line.text, /these days are lost/);
     w.at(310000, room());
-    assert.equal(w.at(311500, room()).line.text, "The host is back.");
+    assert.equal(w.at(311500, room()).line.text, "The host is here again");
 });
 
 test("a room that is over says why at once and offers the way on", () => {
@@ -289,18 +290,18 @@ test("joining shows its real steps, a bar only for real bytes, and never a perce
     assert.deepEqual([l.text, l.step], ["Waiting for Ari's game", 1]);
     const taking = room({ not_live: "this game is taking the host's career" });
     l = step(4000, taking);
-    assert.deepEqual([l.text, l.step, l.value], ["Opening Ari's career", 2, null]);
+    assert.deepEqual([l.text, l.step, l.value], ["Opening the host's career", 2, null]);
     l = step(6000, Object.assign({}, taking, { transfer: { got: 1, total: 4 } }));
     assert.equal(l.value, 0.25);
     assert.doesNotMatch(JSON.stringify(plain(m.TEXTS)), /%|percent/);
     w.at(8000, taking);
-    assert.match(w.at(4000 + 91000, taking).line.text, /Still opening/);
+    assert.match(w.at(4000 + 91000, taking).line.text, /Keep the game open/);
     const stuck = w.at(4000 + 241000, taking);
-    assert.match(stuck.line.text, /too long/);
+    assert.match(stuck.line.text, /too long|press Play/);
     assert.equal(stuck.dialog, null);
     assert.match(w.at(4000 + 262000, taking).dialog.body, /press Play/);
     w.at(270000, room());
-    assert.equal(w.at(271200, room()).line.text, "You're in.");
+    assert.equal(w.at(271200, room()).line.text, "You're in");
 });
 
 test("a session that has not started never tells the player to quit at once", () => {
@@ -312,7 +313,7 @@ test("a session that has not started never tells the player to quit at once", ()
     const host = watch();
     const mine = asHost({ not_live: "the live session has not started" });
     host.at(0, mine);
-    assert.equal(host.at(1000, mine).line.text, "Starting the room");
+    assert.equal(host.at(1000, mine).line.text, "The room opens in a moment");
     assert.equal(host.at(91000, mine).dialog, null);
     assert.equal(host.at(111000, mine).dialog.title, "Your game isn't in the room yet");
 });
@@ -322,16 +323,16 @@ test("a game that can't do live weekends", () => {
     const lacking = (me) => ({ members: [member("a", "Ari", { host: true, live: { missing: me === "a" ? ["race.puppet"] : [] } }), member("b", "Bea", { live: { missing: me === "b" ? ["race.control", "race.puppet"] : [] } })] });
     assert.match(show(room(lacking("b"))).dialog.body, /days between work as usual/);
     assert.match(show(asHost(lacking("a"))).dialog.body, /You race the weekends/);
-    assert.equal(show(room(lacking("a"))).line.text, "Ari's game can't show live weekends. You get the host's results.");
+    assert.equal(show(room(lacking("a"))).line.text, "Ari's game can't show it");
     const w = watch();
     const other = asHost(lacking("b"));
     w.at(0, other);
-    assert.equal(w.at(2000, other).line.text, "Bea's game can't show live weekends. The others get your results.");
+    assert.equal(w.at(2000, other).line.text, "Bea's game can't show it");
     assert.equal(w.at(2000, other).dialog, null);
     assert.deepEqual(w.at(17000, other), { line: null, dialog: null, due: null }, "said once, not all season");
     const behind = (why) => show(room({ not_live: why })).line.text;
-    assert.equal(behind("the host is in Qualifying, and your game is still at Practice 1. Simulate it in your game and go on"), "The host is ahead. Simulate Practice 1 to catch up; their results count.");
-    assert.equal(behind("the host is through with the sprint. Simulate it in your game to go on"), "The host is ahead. Simulate the sprint to catch up; their results count.");
+    assert.equal(behind("the host is in Qualifying, and your game is still at Practice 1. Simulate it in your game and go on"), "Simulate Practice 1");
+    assert.equal(behind("the host is through with the sprint. Simulate it in your game to go on"), "Simulate the sprint");
     assert.match(behind("the host is through with <b>x</b>. Simulate it in your game to go on"), /Simulate this session/);
     const none = room({ members: [member("a", "Ari", { host: true }), member("b", "Bea", { live: { missing: ["career.live", "race.puppet"] } })] });
     assert.equal(show(none).dialog.key, "blocked:version");
@@ -346,12 +347,24 @@ test("the room waits for a player: the host can go on without them, a guest just
     w.at(0, asHost(paused));
     const v = w.at(25000, asHost(paused));
     assert.equal(v.dialog.without, "b");
-    assert.equal(v.line.text, "The room waits for Bea.");
+    assert.equal(v.line.text, "Waiting for Bea");
     assert.match(v.dialog.body, /can't read the race yet/);
     const g = watch();
     const other = { paused: { member: "c", name: "Cy", capability: "new.thing" } };
     g.at(0, room(other));
     assert.equal(g.at(25000, room(other)).dialog.without, null);
+});
+
+test("a long player name is cut, never replaced", () => {
+    const name = "Bartholomew-Maximilian von Testenburg";
+    const w = watch();
+    const s = room({ paused: { member: "c", name, capability: "race.read" } });
+    w.at(0, s);
+    assert.equal(w.at(4000, s).line.text, "Waiting for Bartholomew-M...");
+    const o = watch();
+    const other = room({ members: [member("a", "Ari", { host: true }), member("b", "Bea"), member("c", name, { live: { missing: ["race.puppet"] } })] });
+    o.at(0, other);
+    assert.equal(o.at(2000, other).line.text, "Bartholo...'s game can't show it");
 });
 
 test("an addon difference names the addons", () => {
@@ -506,10 +519,10 @@ test("the dialog is off as shipped", () => assert.equal(shipped, false));
 test("mounted without the dialog: nothing takes input, the line says what to do and stays", async () => {
     const cases = [
         [room({}, { link: { state: "closed", why: "the room closed" } }), /Ask the host for the new code/],
-        [room({ host_left: true }), /You can keep working\. You can also come back later/],
-        [room({ blocked: "xyzzy" }), /Close the game and press Play again/],
-        [room({ not_live: "something new" }), /close it and press Play again/],
-        [asHost({ paused: { member: "b", name: "Bea", capability: "race.read" } }), /waits for Bea\. It goes on when their game is back/],
+        [room({ host_left: true }), /^You can keep working$/],
+        [room({ blocked: "xyzzy" }), /^Close the game, press Play again$/],
+        [room({ not_live: "something new" }), /press Play again$/],
+        [asHost({ paused: { member: "b", name: "Bea", capability: "race.read" } }), /^It goes on when they are back$/],
     ];
     for (const [state, words] of cases) {
         const s = stage(state, false);
@@ -531,7 +544,9 @@ test("mounted: when the dialog can't be loaded the line says what to do", () => 
     const s = stage(room({}, { link: { state: "closed", why: "the room closed" } }));
     s.run(500);
     assert.equal(s.dialog(), null);
-    assert.match(s.mounts["screen.top"].props.long, /The room is closed\. Your save stays here\. Ask the host/);
+    assert.deepEqual([s.line().head, s.line().text, s.mounts["screen.top"].props.long], ["Room closed", "Your save stays here", null], "what happened can be read first");
+    s.run(6000);
+    assert.equal(s.mounts["screen.top"].props.long, "Ask the host for the new code");
     s.undo();
 });
 
@@ -608,4 +623,32 @@ test("the band does not silence what it can't explain, and the host still gets t
     assert.equal(s.dialog(), null, "answered once is answered");
     s.undo();
     link.hear(null);
+});
+
+test("on the race screen the line stands under the place of the game's banner", () => {
+    const s = stage(room({ host_left: true }), false);
+    s.run(5000);
+    assert.equal(s.mounts["screen.top"].props.low, false);
+    s.std.screen.current = "weekend";
+    s.listeners.screen({ id: "weekend" });
+    assert.equal(s.mounts["screen.top"].props.low, true);
+    s.undo();
+});
+
+test("the line is the kit's banner, and still speaks when the game's banner style is missing", () => {
+    const s = stage(room({ not_live: "the host's game has not started the live session" }), false);
+    s.run(2000);
+    const draw = () => { const e = s.mounts["screen.top"]; return plain(e.C(e.props)); };
+    assert.match(JSON.stringify(draw()), /f1m-link-own.*Joining.*Waiting for Ari's game/, "a kit without the banner");
+    let got = null;
+    kit.Banner = (props) => { got = props; return { type: "Banner", props, kids: [] }; };
+    try {
+        assert.doesNotMatch(JSON.stringify(draw()), /f1m-link-own/);
+        assert.deepEqual([got.title, got.text, got.tone, got.at, got.of], ["Joining", "Waiting for Ari's game", "live", 1, 3]);
+        kit.Banner = () => null;
+        assert.match(JSON.stringify(draw()), /f1m-link-own.*Joining/);
+    } finally {
+        delete kit.Banner;
+        s.undo();
+    }
 });

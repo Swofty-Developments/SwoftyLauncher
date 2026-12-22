@@ -5,42 +5,34 @@ define([], function () {
     var ALWAYS = "always";
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
-        { id: "teams", on: false },
-        { id: "menu" },
-        { id: "hub" },
+        { id: "menu", on: false },
+        { id: "hub", on: false },
         { id: "days", on: false },
-        { id: "deals" },
-        { id: "inbox", on: false },
-        { id: "waiting" },
+        { id: "deals", on: false },
+        { id: "inbox", on: false, css: false },
+        // Only its words in the game's own start button: its band and lights are not drawn.
+        { id: "waiting", inside: true },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
-        { id: "link", deny: ["project/modules/dialogsModule/components/HorizontalDialogBox"] },
-        { id: "without" },
+        { id: "link", deny: ["dialogsModule", "DialogsModule"].map(function (m) { return "project/modules/" + m + "/components/HorizontalDialogBox"; }) },
+        { id: "without", on: false },
         { id: "chat", on: false },
         { id: "live", on: false },
         { id: "finish", on: false },
         { id: "race", on: false },
         { id: "season", on: false },
-        { id: "orders" },
+        { id: "orders", on: false },
+        { id: "tell", css: false },
+        { id: "keepteam", css: false },
         { id: "here", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {
         "strip.link": ["link"],
-        "strip.notice": ["inbox"],
-        "strip.day": ["hub", "days"],
-        "strip.asks": ["race"],
-        gate: ["waiting"],
-        "toasts.notice": ["inbox"],
-        "toasts.fia": ["race"],
-        "toasts.offer": ["deals"],
-        recap: ["finish"],
-        offers: ["deals"],
-        tags: ["live"],
-        "page.players": ["teams"],
+        notices: ["inbox"],
         "page.chat": ["chat"]
     };
     // What one screen draws inside another, while both are in.
-    var JOINS = [{ from: "season", to: "hub", place: "hub.compare", what: "Page" }];
+    var JOINS = [];
     // The bottom centre of the race belongs to these, the first one on top. Only two are on screen at once.
     var STACK = { area: "weekend.bottom", order: ["chat", "orders", "live"], most: 2 };
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
@@ -134,7 +126,7 @@ define([], function () {
 
     // What a module takes from std: every handle is kept so leaving the room removes it, and an error in a render,
     // a timer or a listener reaches fail().
-    function scope(std, fail, sheet, mounted, deny) {
+    function scope(std, fail, sheet, mounted, deny, inside) {
         var handles = [];
         var types = typeof WeakMap === "function" ? new WeakMap() : null;
         var closed = false;
@@ -250,7 +242,7 @@ define([], function () {
             };
         }
 
-        var changes = {};
+        var changes = { inside: !!inside };
         if (typeof std.h === "function") {
             var h = std.h;
             changes.h = function (type) {
@@ -262,6 +254,8 @@ define([], function () {
         if (std.ui && std.ui.mount)
             changes.ui = over(std.ui, {
                 mount: function (area, Component, props, opts) {
+                    if (inside)
+                        return { update: function () {}, remove: function () {}, element: null };
                     var handle = std.ui.mount(area, guardType(Component), props, opts);
                     return keep(mounted ? mounted(area, handle) : handle);
                 },
@@ -363,7 +357,7 @@ define([], function () {
             timers.push(timer);
         };
         var list = (deps.modules || MODULES).map(function (m) {
-            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM, deny: m.deny || null,
+            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM, deny: m.deny || null, inside: !!m.inside,
                 state: "out", scope: null, undo: null, module: null, turn: 0 };
         });
         var stack = stacker(std);
@@ -434,7 +428,8 @@ define([], function () {
         }
 
         function switchedOn(m) {
-            return m.on && offList(deps.off && deps.off()).indexOf(m.id) < 0;
+            var list = offList(deps.off && deps.off());
+            return list.indexOf(m.id) < 0 && (m.on || list.indexOf("+" + m.id) >= 0);
         }
 
         function wanted(m) {
@@ -469,7 +464,7 @@ define([], function () {
         function start(m) {
             var turn = m.turn;
             m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null,
-                function (area, handle) { return stack.add(m.id, area, handle); }, m.deny);
+                function (area, handle) { return stack.add(m.id, area, handle); }, m.deny, m.inside);
             try {
                 if (m.css)
                     m.scope.std.css("mp/" + m.id + ".css", true);
@@ -512,6 +507,9 @@ define([], function () {
             var waiting = part("waiting");
             if (link && link.hear)
                 link.hear((waiting && waiting.band) || null);
+            var tell = part("tell");
+            if (waiting && waiting.tellWith)
+                waiting.tellWith((tell && tell.say) || null);
             joins.forEach(function (j) {
                 var from = part(j.from);
                 var to = part(j.to);

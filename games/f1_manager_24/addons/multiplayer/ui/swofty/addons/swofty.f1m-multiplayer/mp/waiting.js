@@ -1,35 +1,41 @@
 // The race weekend up to the start of each session: who is ready, who is not, what happens next, and a shared start.
-// One band on the game's overview and set-up screens, the texts of the game's own start button, and five start lights.
-// Nothing here moves while a player waits: the band is drawn once for each change of the room.
+// The game's own Continue button says it. What it has no room for stands in the game's own right column: under the session's
+// details on the overview, as the last panel on the set-up screen. Nothing here moves while a player waits.
 define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var LONG_MS = 60000;
+    var AGAIN_MS = 60000;
+    var TOAST_MS = 6000;
     var SILENT_MS = 6000;
     var LIGHTS_MS = 1500;
     var LIGHTS_REDUCED_MS = 900;
     var PARTS_MIN = 3;
-    var SHOWN = 6;
+    var ROWS = { overview: 4, setup: 3 };
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
     var SCREENS = "project/data/RaceWeekendScreens";
     var CONTINUE = "project/components/ContinueButton";
+    var TOASTS = "project/utils/NotificationsService";
+    var TOAST_BOX = "project/modules/teamManagement/NotificationsContainer";
+    var SETUP_VIEW = "project/modules/raceWeekend/PresessionView";
+    var OVERVIEW_VIEW = "project/modules/raceWeekend/SessionOverview/SessionOverviewContent";
     var WEEKEND_VIEW = "RaceWeekend";
-    // The room link explains these too: the band says them only when it is already up, and never opens for them.
-    var LINKS = ["hostleft", "notlive", "skipped", "results", "paused", "before"];
-    // While the band says one of these, the room link's line stays quiet.
-    var EXPLAINS = LINKS.concat(["behind", "goingin"]);
+    // While one of these is on screen, the room link's line stays quiet.
+    var EXPLAINS = ["behind", "goingin", "running"];
     var RACE_NEEDS = ["race.read", "race.control", "race.puppet"];
     var OVERVIEW = ["SessionOverview", "SessionOverviewPostPractice", "SessionOverviewDriverGoals", "SessionOverviewPreRace"];
     var SETUP = ["PreSession"];
-    var INSIDE = ["CarSetup", "PreSessionDriverSetup", "PreSessionCarStrategy", "StrategyViewSelection", "StrategyViewEditor",
-        "Warehouse", "WarehouseAerodynamicPart", "WarehousePowerTrainPart", "WarehouseManufacture", "WarehouseNewDesign"];
     var CHOICE = ["SessionOptions"];
+    // Pages of the set-up where the game's Continue isn't there to say it.
+    var INSIDE = ["CarSetup", "PreSessionDriverSetup", "PreSessionCarStrategy", "StrategyViewSelection", "StrategyViewEditor", "Warehouse",
+        "WarehouseAerodynamicPart", "WarehousePowerTrainPart", "WarehouseManufacture", "WarehouseNewDesign", "SessionOverviewCircuitInfo"];
     var STAGES = {
         1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "the race",
         12: "the sprint", 14: "Sprint Qualifying 1", 15: "Sprint Qualifying 2", 16: "Sprint Qualifying 3"
     };
     var CODES = { P1: 1, P2: 2, P3: 4, Q1: 5, Q2: 6, Q3: 7, RACE: 9, SPRINT: 12, SQ1: 14, SQ2: 15, SQ3: 16 };
     var NEVER = /can't|are off in your game/;
+    var TIGHT = [5, 6, 7, 14, 15, 16];
     var ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
     function list(v) {
@@ -51,14 +57,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function names(people) {
-        var n = people.map(function (m) { return m.name || "A player"; });
-        if (n.length > 3)
-            return n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " more";
-        return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
-    }
-
-    function verb(people, one, many) {
-        return people.length === 1 ? one : many;
+        return Kit.names(people.map(function (m) { return m.name || "A player"; }));
     }
 
     function stageOf(v) {
@@ -109,8 +108,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     function screenKind(ctx) {
         if (ctx.view !== WEEKEND_VIEW || ctx.raceView)
             return null;
-        return has(OVERVIEW, ctx.screen) ? "overview" : has(SETUP, ctx.screen) ? "setup" : has(INSIDE, ctx.screen) ? "inside"
-            : has(CHOICE, ctx.screen) ? "choice" : null;
+        return has(OVERVIEW, ctx.screen) ? "overview" : has(SETUP, ctx.screen) ? "setup" : has(CHOICE, ctx.screen) ? "choice" : null;
     }
 
     function read(state, ctx) {
@@ -198,14 +196,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return whose + " set-up still needs: " + said.join(", ") + more + ".";
     }
 
-    function toStart(r) {
-        return r.kind === "overview" ? "Press the button at the top right to open your set-up. Start from there when your cars are set."
-            : "Set your cars, then press the start button at the top right.";
-    }
-
-    function say(kind, tone, title, reason, next, extra) {
-        return Object.assign({ kind: kind, tone: tone, title: title, reason: reason || "", next: next || "", help: "", actions: [], countdown: null,
-            slim: false, people: true }, extra || {});
+    // title is drawn only while the game's button doesn't say it. later: shown only once the wait is long.
+    function say(kind, tone, title, text, extra) {
+        return Object.assign({ kind: kind, tone: tone, title: title, text: text || "", help: "", actions: [], countdown: null, people: true, later: false }, extra || {});
     }
 
     // The room link says these alone, and what the band knows is no longer true then.
@@ -213,180 +206,158 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return ctx.silent || !!(state.link && state.link.state === "closed") || !!(state.live && typeof (list(state.live.members).filter(function (m) { return m.id === state.live.me; })[0] || {}).blocked === "string");
     }
 
-    function notLive(r) {
-        var words = String(r.live.not_live);
-        var never = NEVER.test(words);
-        if (never && r.race)
-            return say("results", "warning", "This weekend isn't live for you", sentence(words), "You don't need to wait at the PC. The results open by themselves.",
-                { help: "Ask " + r.hostName + " how far the weekend is. Everyone needs the Steam version 1.11.0 of the game to race the next one live." });
-        if (/\bsimulate\b/i.test(words))
-            return say("skipped", "live", r.hostName + " is further on", sentence(words), "");
-        return say("notlive", "waiting", r.isHost ? "Your game isn't live yet" : "Waiting for " + r.hostName + "'s game", sentence(words),
-            r.isHost ? "Close the game and press Play on the room page." : "You don't need to do anything. It goes on when " + r.hostName + "'s game is ready.",
-            { help: r.isHost ? "" : "This takes long. Ask " + r.hostName + " to press Play on the room page." });
-    }
-
-    function paused(r) {
-        var p = r.live.paused;
-        var mine = p.member === r.me.id;
-        var who = p.name || "A player";
-        return say("paused", "warning", mine ? "Waiting for your game" : "Waiting for " + who,
-            (mine ? "Your" : who + "'s") + " game can't do something this room needs.",
-            mine ? "Close the game and press Play on the room page." : r.isHost ? "Go on without " + who + ", or wait until they are back."
-                : "You don't need to do anything. " + (r.members.some(function (m) { return m.host && m.id === p.member; })
-                    ? "It goes on when they are back." : r.hostName + " can go on without " + who + "."),
-            { actions: [] });
-    }
-
-    function cannotLive(r, who) {
-        var mine = who.some(function (m) { return m.id === r.me.id; });
-        var them = who.filter(function (m) { return m.id !== r.me.id; });
-        var reason = (mine ? "Your game" + (them.length ? " and " + names(them) + "'s" : "") : names(them) + "'s game") + " can't show live sessions.";
-        return say("before", "warning", "The race weekend won't be live", reason,
-            (r.isHost ? "Your" : r.hostName + "'s") + " game runs the weekend. Everyone else gets the results when it's over.",
-            { help: "To race live, everyone needs the newest launcher and the Steam version 1.11.0 of the game.", helpNow: true });
+    function pauseReason(r) {
+        return (r.live.paused.name || "A player") + "'s game can't do something this room needs.";
     }
 
     function atGate(r) {
         var g = r.gate;
-        var name = stageName(r.stage);
         var others = r.waited.filter(function (m) { return m.id !== r.me.id; });
         var mine = partsOf(r, r.me.id);
-        if (r.me.spectator && r.waited.length)
-            return say("watching", "waiting", "Waiting for " + (names(others) || r.hostName), cap(name) + " starts when everyone is ready.", "You're watching. You don't need to do anything.");
+        if (!r.waited.length)
+            return null;
+        if (r.me.spectator)
+            return say("watching", "waiting", "Waiting for " + (names(others) || r.hostName), "You're watching. You don't need to do anything.");
         if (!r.isHost && !iAmReady(r)) {
             if (r.kept && !mine.length)
-                return say("unready", "waiting", "You're not ready", r.hostName + " is ready and waits for you.", "Tell the room when your cars are set.",
-                    { actions: [{ id: "ready", label: "I'm ready" }] });
-            return say("yourturn", "waiting", "Your turn", r.hostName + " is ready to start " + name + (others.length ? ". " + names(others) + " " + verb(others, "is", "are") + " still setting up." : " and waits for you."),
-                mine.length ? partsLine(mine, "Your") + " Fit them, then press the start button at the top right." : toStart(r),
+                return say("unready", "waiting", "You're not ready", "Tell the room when your cars are set.", { actions: [{ id: "ready", label: "I'm ready" }] });
+            return say("yourturn", "waiting", r.hostName + " waits for you", mine.length ? partsLine(mine, "Your") : "",
                 { help: "You can also start with the set-up as it is." });
         }
-        if (!r.waited.length)
-            return say("starts", "ready", cap(name), "The session starts.", "");
         var asking = others.filter(function (m) { return partsOf(r, m.id).length; });
         var timed = others.filter(function (m) { return !partsOf(r, m.id).length; });
-        var reason = [];
-        asking.slice(0, 2).forEach(function (m) { reason.push(partsLine(partsOf(r, m.id), (m.name || "A player") + "'s")); });
+        var text = asking.slice(0, 1).map(function (m) { return partsLine(partsOf(r, m.id), (m.name || "A player") + "'s"); });
         if (r.isHost && mine.length)
-            reason.push(partsLine(mine, "Your"));
+            text.unshift(partsLine(mine, "Your"));
         if (!others.length)
-            return say("ownparts", "warning", "Your car isn't ready", reason.join(" "), "Fit the parts. The session starts by itself after that.");
+            return say("ownparts", "warning", "Your car isn't ready", text.concat("Fit the parts. The session starts by itself after that.").join(" "));
         var may = others.filter(function (m) { return has(g.can_start_without, m.id); });
-        var held = asking.filter(function (m) { return !has(may.map(function (x) { return x.id; }), m.id); });
-        var next = "You're ready. The session starts by itself when everyone is.";
+        var held = asking.filter(function (m) { return !has(g.can_start_without, m.id); });
         if (r.isHost && held.length)
-            next += " You can start without " + names(held) + " " + PARTS_MIN + " minutes after their game asked for parts.";
-        return say("gate", "waiting", "Waiting for " + (others.length > 2 ? others.length + " players" : names(others)), reason.join(" "), next, {
+            text.push("You can start without " + names(held) + " " + PARTS_MIN + " minutes after their game asked for parts.");
+        return say("gate", "waiting", "Waiting for " + names(others), text.join(" "), {
             countdown: !r.isHost || !timed.length ? null : asking.length ? names(timed) : "them",
             help: r.isHost ? "Ask " + names(others) + " what they need" + (may.length ? ", or start without them." : ".")
                 : "Ask " + names(others) + " what they need. " + r.hostName + " can also start without them.",
-            actions: r.isHost ? (may.length ? [{ id: "without", ids: may.map(function (m) { return m.id; }), label: "Start without " + names(may) }] : [])
-                : [{ id: "unready", label: "I'm not ready yet", quiet: true }]
+            actions: r.isHost ? [] : [{ id: "unready", label: "I'm not ready yet" }]
         });
     }
 
     function hostRuns(r) {
         var name = stageName(r.hostStage);
         if (r.me.spectator)
-            return say("watching", "live", cap(name) + " is running", "It runs in " + r.hostName + "'s game.", "You're watching. You don't need to do anything.");
+            return say("watching", "live", cap(name) + " is running", "You're watching. You don't need to do anything.", { people: false });
         if (r.ahead > 0) {
             var missed = between(r.ctx.order, r.stage, r.hostStage);
-            return say("behind", "live", r.hostName + " is in " + name, "Your game is still at " + stageName(r.stage) + ". " +
-                (missed.length ? r.hostName + " is past " + missed.map(stageName).join(", ") + ", played or skipped." : ""),
-                "Simulate " + (missed.length > 1 ? "them" : stageName(r.stage)) + " in your game to catch up. You join " + r.hostName + " in " + name + ".",
-                { help: "The results that count come from " + r.hostName + "'s game, so simulating costs you nothing." });
+            return say("behind", "live", r.hostName + " is in " + name,
+                "Simulate " + (missed.length > 1 ? missed.map(stageName).join(", ") : stageName(r.stage)) + " to catch up. You join " + r.hostName + " in " + name + ".",
+                { people: false, help: "The results that count come from " + r.hostName + "'s game, so simulating costs you nothing." });
         }
         if (r.kept)
-            return say("goingin", "live", "You're going into " + name, "The session already runs in " + r.hostName + "'s game.", "You don't need to do anything. You join where the session is now.",
-                { help: "Still here? You can join the next session. Tell " + r.hostName + " you're stuck, so they start it together with you." });
-        return say("running", "live", cap(name) + " is running", r.hostName + " started it without you.",
-            r.kind === "overview" ? "Press the button at the top right, then start. You join where the session is now." : "Press the start button at the top right to join it now.");
+            return say("goingin", "live", "Joining " + name, "", { people: false, later: true,
+                help: "Still here? You can join the next session. Tell " + r.hostName + " you're stuck, so they start it together with you." });
+        return say("running", "live", cap(name) + " is running", "", { people: false, silent: true });
     }
 
     function beforeStart(r) {
-        var name = stageName(r.stage);
-        if (r.me.spectator)
-            return say("watching", "waiting", "Waiting for " + r.hostName, cap(name) + " hasn't started.", "You're watching. You don't need to do anything.");
-        if (r.isHost)
-            return say("open", "text", "You start " + name, "The session waits until " + names(r.others) + " " + verb(r.others, "is", "are") + " ready too.", toStart(r),
-                { help: r.race && r.race.setup ? "" : "You see who is ready as soon as you press start." });
-        if (r.kept)
-            return say("forhost", "waiting", "Waiting for " + r.hostName, "You're ready. " + r.hostName + " hasn't started " + name + " yet.",
-                "You don't need to do anything. The session starts by itself when everyone is ready.",
-                { help: "This takes long. Ask " + r.hostName + " how far they are: only they can start the session." });
-        return say("prepare", "text", "Set up for " + name, r.hostName + " hasn't started it yet.", toStart(r));
-    }
-
-    function slim(v) {
-        v.slim = true;
-        v.people = false;
-        return v;
-    }
-
-    function choice(r) {
-        if (r.isHost)
-            return slim(say("choice", "text", "Manage or simulate?", "", "Manage it and everyone races it with you. Simulate it and it is skipped for everyone."));
-        if (r.me.spectator)
+        if (r.isHost || r.me.spectator || !r.kept)
             return null;
-        return slim(say("choice", "text", "Choose to manage it", "", r.hostName + "'s game runs the session. If you simulate it, you miss it."));
+        return say("forhost", "waiting", "Waiting for " + r.hostName, "", { later: true,
+            help: "This takes long. Ask " + r.hostName + " how far they are: only they can start the session." });
     }
 
     function pick(r) {
-        var never = r.members.filter(function (m) { return !m.spectator && (m.connected || m.id === r.me.id) && cannotRace(m); });
-        if (r.kind === "inside") {
-            if (!r.gate || r.isHost || iAmReady(r) || r.me.spectator || r.live.host_left || r.live.paused)
-                return null;
-            return slim(say("inside", "waiting", r.hostName + " waits for you", "", "Finish here, go back, then press the start button."));
-        }
         if (r.live.host_left)
-            return say("hostleft", "lost", r.hostName + " left", "Their game runs the weekend, so the room waits for them.", "You don't need to do anything. It goes on when they are back.",
-                { help: "Ask " + r.hostName + " to press Play on the room page." });
+            return null;
         if (r.live.not_live && !(r.race && (r.gate || r.ahead > 0) && !NEVER.test(r.live.not_live)))
-            return notLive(r);
-        if (r.live.paused)
-            return paused(r);
+            return null;
+        // A session start doesn't wait for the pause, so while one is open it is shown and the pause is only named.
+        if (r.live.paused && (!r.gate || r.live.paused.member === r.me.id))
+            return null;
         if (!r.gate && !r.others.length)
             return null;
-        if (r.kind === "choice")
-            return never.length ? null : choice(r);
-        if (r.gate)
-            return atGate(r);
-        if (never.length)
-            return cannotLive(r, never);
+        if (r.gate) {
+            var start = atGate(r);
+            if (start && r.live.paused) {
+                start.text = (start.text + " " + pauseReason(r)).trim();
+                start.explains = true;
+            }
+            return start;
+        }
+        if (r.members.some(function (m) { return !m.spectator && (m.connected || m.id === r.me.id) && cannotRace(m); }))
+            return null;
         if (!r.isHost && r.ahead !== null && r.ahead >= 0)
             return hostRuns(r);
         return beforeStart(r);
     }
 
-    // What the band shows, or null. ctx: view, screen (the game's weekend screen), stage, order, kept (this game's start
-    // press is held), silent (the launcher has not answered for a while), up (the band is on screen now).
+    // The one line under the game's "Manage session" and "Simulate session", or null.
+    function choice(state, ctx) {
+        if (!state || !state.room || screenKind(ctx) !== "choice" || linkOnly(state, ctx))
+            return null;
+        var r = read(state, ctx);
+        if (!r || !r.others.length || r.me.spectator || r.live.host_left || r.live.paused || r.live.not_live || r.members.some(cannotRace))
+            return null;
+        return r.isHost ? "Manage it and everyone races with you. Simulate it and it's skipped for everyone."
+            : r.hostName + "'s game runs the session. Manage it to take part.";
+    }
+
+    // Whether an open session start waits for this player. null: the room doesn't say right now.
+    function myTurn(state, ctx) {
+        if (state && state.room && !state.live)
+            return null;
+        var r = read(state, ctx);
+        return !!r && !!r.gate && !r.isHost && !r.me.spectator && !iAmReady(r);
+    }
+
+    // What the toast says to a player the room waits for on a page without Continue, or null.
+    function reminder(state, ctx) {
+        var choosing = has(CHOICE, ctx.screen);
+        if (ctx.view !== WEEKEND_VIEW || ctx.raceView || !(choosing || has(INSIDE, ctx.screen)) || !state || !state.room || linkOnly(state, ctx) || !myTurn(state, ctx))
+            return null;
+        var r = read(state, ctx);
+        var v = pick(r);
+        if (!v)
+            return null;
+        var mine = partsOf(r, r.me.id);
+        return { title: "The room is waiting for you", text: mine.length ? partsLine(mine, "Your") : v.kind === "unready" ? "Go back and press I'm ready."
+            : choosing ? "Choose Manage session, then press the start button." : "Finish here, go back and press the start button." };
+    }
+
+    // What stands in the game's right column, or null. ctx: view, screen (the game's weekend screen), stage, order, kept (this
+    // game's start press is held), silent (the launcher has not answered for a while), long (this wait takes long).
     function view(state, ctx) {
-        if (!state || !state.room || !screenKind(ctx) || linkOnly(state, ctx))
+        var kind = screenKind(ctx);
+        if (!state || !state.room || !kind || kind === "choice" || linkOnly(state, ctx))
             return null;
         var r = read(state, ctx);
         var v = r && pick(r);
-        if (!v || (!ctx.up && has(LINKS, v.kind)))
+        if (!v)
             return null;
-        v.key = v.kind + ":" + (r && r.stage !== null ? r.stage : "");
-        v.over = r && r.stage !== null ? cap(stageName(r.stage)) : "Multiplayer Career";
-        v.players = r && v.people ? players(r) : [];
-        var going = v.players.filter(function (p) { return p.tone === "ready" || p.tone === "waiting" || p.tone === "warning"; });
-        v.ready = going.filter(function (p) { return p.tone === "ready"; }).length;
-        v.fill = r && r.gate && going.length ? v.ready / going.length : null;
+        v.key = v.kind + ":" + (r.stage !== null ? r.stage : "");
+        v.place = kind;
+        v.said = !!button(state, ctx);
+        var all = v.people ? players(r) : [];
+        var room = kind === "overview" && has(TIGHT, r.stage) ? 2 : ROWS[kind];
+        var rest = all.slice(all.length > room ? room - 1 : room);
+        v.players = all.slice(0, all.length - rest.length);
+        v.rest = rest.length ? { count: rest.length, ready: rest.filter(function (p) { return p.tone === "ready"; }).length } : null;
         return v;
     }
 
     // The words of the game's own start button, or null to leave them alone.
     function button(state, ctx) {
         var r = read(state, ctx);
-        if (!r || r.kind !== "setup" || (r.live.not_live && !r.gate) || r.live.host_left || r.me.spectator || ctx.silent)
+        if (!r || (r.kind !== "setup" && r.kind !== "overview") || (r.live.not_live && !r.gate) || r.live.host_left || r.me.spectator || ctx.silent)
             return null;
         if (!r.gate && (!r.others.length || r.members.some(cannotRace)))
             return null;
         var others = r.waited.filter(function (m) { return m.id !== r.me.id; });
         if (r.gate && !r.waited.length)
             return null;
+        if (r.kind === "overview")
+            return r.gate ? { subLabel: iAmReady(r) ? "Waiting for " + names(others) : r.hostName + " waits for you" }
+                : !r.isHost && r.ahead === 0 ? { subLabel: cap(stageName(r.hostStage)) + " is running, join it now" } : null;
         if (iAmReady(r) && r.gate)
             return others.length ? { label: "Ready", subLabel: "Waiting for " + names(others) } : null;
         if (!r.isHost && r.ahead !== null && r.ahead > 0)
@@ -397,7 +368,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return r.isHost ? null : { label: "Ready", subLabel: "Waiting for " + r.hostName };
         if (r.gate)
             return { subLabel: r.hostName + " waits for you" };
-        return { subLabel: "Then waits for " + (r.isHost ? names(r.others) : r.hostName) };
+        var open = r.isHost ? r.others.filter(function (m) { return setupOf(r, m.id) !== "ready"; }) : [];
+        return { subLabel: r.isHost && !open.length ? "Everyone else is ready" : "Then waits for " + (r.isHost ? names(open) : r.hostName) };
     }
 
     // What the start lights compare from one change to the next.
@@ -448,6 +420,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
     };
 
+    // The room's own queue of toasts, while mp/tell.js is in: say(args, still) is false when it can't take one.
+    var sayFirst = null;
+
+    function tellWith(say) {
+        sayFirst = say || null;
+    }
+
     function explains(on) {
         if (bandFlag.up === on)
             return;
@@ -460,107 +439,76 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         });
     }
 
-    function buildBand(std, api) {
+    function buildColumn(std, api) {
         var h = Kit.h;
 
-        class WaitingBand extends std.preact.Component {
+        // Sits inside the game's own column and hears of changes itself, so the game's screen isn't drawn again for them.
+        return class WaitingColumn extends std.preact.Component {
             constructor(props) {
                 super(props);
-                var self = this;
-                this.wasReady = {};
-                this.head = null;
-                this.rows = {};
-                this.setHead = function (el) { self.head = el; };
-                this.setRow = {};
-            }
-
-            rowRef(id) {
-                var self = this;
-                if (!this.setRow[id])
-                    this.setRow[id] = function (el) { self.rows[id] = el; };
-                return this.setRow[id];
-            }
-
-            remember() {
-                var was = this.wasReady = {};
-                this.props.view.players.forEach(function (p) { was[p.id] = p.tone === "ready"; });
+                this.state = { n: 0, tight: null };
             }
 
             componentDidMount() {
-                Motion.enter(this.base, "rise");
-                this.remember();
-                explains(has(EXPLAINS, this.props.view.kind));
+                api.join(this);
+                this.fit();
             }
 
-            shouldComponentUpdate(next) {
-                return next.view !== this.props.view || next.long !== this.props.long || next.busy !== this.props.busy || next.error !== this.props.error;
-            }
-
-            componentDidUpdate(before) {
-                if (before.view.key !== this.props.view.key && this.head)
-                    Motion.enter(this.head, "fade");
-                var self = this;
-                this.props.view.players.forEach(function (p) {
-                    if (p.tone === "ready" && self.wasReady[p.id] === false && self.rows[p.id])
-                        Motion.enter(self.rows[p.id], "ready");
-                });
-                this.remember();
-                explains(has(EXPLAINS, this.props.view.kind));
+            componentDidUpdate() {
+                this.fit();
             }
 
             componentWillUnmount() {
-                var rows = this.rows;
-                Object.keys(rows).forEach(function (id) { if (rows[id]) Motion.stop(rows[id]); });
-                if (this.head)
-                    Motion.stop(this.head);
-                Motion.stop(this.base);
-                api.clock(null);
-                explains(false);
+                api.leave(this);
             }
 
+            // The column is as tall as what the game shows above. Without room for the players, the button stays.
+            fit() {
+                var now = api.now();
+                if (!now || !this.base || !this.base.getBoundingClientRect || this.state.tight === now.view.key)
+                    return;
+                if (this.base.getBoundingClientRect().bottom > window.innerHeight * 0.965)
+                    this.setState({ tight: now.view.key });
+            }
+
+            render(props, state) {
+                var now = api.now();
+                return now && now.view.place === props.place ? this.draw(now, !!state && state.tight === now.view.key) : null;
+            }
+
+            draw(now, tight) {
+                var v = now.view;
+                var title = v.said ? (v.players.length ? "Players" : "Session start") : v.title;
+                var help = now.long ? v.help : "";
+                var text = now.error || help || v.text;
+                var body = [];
+                if (v.place === "overview" && text)
+                    body.push(h(Kit.Text, { key: "text", className: "f1m-wait-text", tone: now.error ? "lost" : undefined }, text));
+                if (!tight)
+                    v.players.forEach(function (p) {
+                        body.push(h(Kit.Value, { key: p.id, team: p.team, label: p.name + (p.me ? " (you)" : ""), value: p.text || "-", tone: p.tone === "idle" ? undefined : p.tone }));
+                    });
+                if (!tight && v.rest)
+                    body.push(h(Kit.Value, { key: "rest", label: v.rest.count + " more", value: v.rest.ready + " ready", tone: v.rest.ready === v.rest.count ? "ready" : undefined }));
+                if (v.countdown)
+                    body.push(h("div", { key: "clock", className: "f1m-wait-clock", ref: api.clock }));
+                v.actions.forEach(function (a) {
+                    body.push(h("div", { key: a.id, className: "f1m-wait-do" },
+                        h(Kit.Button, { label: a.label, wide: true, focus: true, disabled: now.busy, onSelect: function () { api.press(a); } })));
+                });
+                return v.place === "overview"
+                    ? h("div", { className: "f1m-wait" }, h(Kit.SubTitle, { text: title }), body)
+                    : h("div", { className: "f1m-wait f1m-wait-panel" }, h(Kit.InfoPanel, { title: title, text: text || undefined, width: "100%" }, body));
+            }
+        };
+    }
+
+    function buildLine(std) {
+        return class ChoiceLine extends std.preact.Component {
             render(props) {
-                try {
-                    return this.draw(props);
-                }
-                catch (e) {
-                    explains(false);
-                    return null;
-                }
+                return Kit.h("div", { className: "f1m-wait-line" }, Kit.h(Kit.Text, null, props.text));
             }
-
-            draw(props) {
-                var self = this;
-                var v = props.view;
-                var shown = v.players.slice(0, v.players.length > SHOWN ? SHOWN - 1 : SHOWN);
-                var rest = v.players.length - shown.length;
-                var help = v.help && (v.helpNow || props.long) ? v.help : "";
-                return h("div", { className: Kit.cls("f1m-wait", v.slim && "f1m-wait-slim") },
-                    h(Kit.Rule, v.fill === null ? { strong: true, tone: v.tone } : { strong: true, tone: "ready", value: v.fill }),
-                    h("div", { className: "f1m-wait-content" },
-                        h("div", { className: "f1m-wait-say", ref: this.setHead },
-                            h(Kit.Title, { size: v.slim ? "m" : "l", over: v.slim ? null : v.over, tone: v.tone === "text" ? undefined : v.tone }, v.title),
-                            h("div", { className: "f1m-wait-lines" },
-                                v.reason ? h(Kit.Text, { size: "s", className: "f1m-wait-reason" }, v.reason) : null,
-                                v.next ? h(Kit.Text, { size: v.slim ? "s" : "m" }, v.next) : null,
-                                help ? h(Kit.Text, { size: "s", tone: "waiting" }, help) : null,
-                                props.error ? h(Kit.Text, { size: "s", tone: "lost" }, props.error) : null)),
-                        shown.length ? h("div", { className: "f1m-wait-people" }, shown.map(function (p) {
-                            return h("div", { key: p.id, className: "f1m-wait-person", ref: self.rowRef(p.id) },
-                                h(Kit.Row, { size: "s", team: p.team, dim: p.away, title: h("div", { className: "f1m-wait-name" },
-                                    h(Kit.PlayerName, { name: p.name, size: "s", className: p.me ? "mp-name-me" : "" }),
-                                    p.me || p.host ? h("div", { className: "f1m-wait-tail" }, p.me && p.host ? "(you, host)" : p.me ? "(you)" : "(host)") : null),
-                                    state: p.tone, stateText: p.text || undefined }));
-                        }),
-                            rest > 0 ? h("div", { key: "rest", className: "f1m-wait-person f1m-wait-rest" }, h(Kit.Text, { size: "s", dim: true }, "and " + rest + " more")) : null) : null,
-                        v.actions.length || v.countdown ? h("div", { className: "f1m-wait-do" },
-                            v.countdown ? h("div", { className: "f1m-wait-clock", ref: api.clock }) : null,
-                            v.actions.map(function (a) {
-                                return h(Kit.Button, { key: a.id, label: a.label, kind: a.quiet ? "quiet" : "main", disabled: props.busy, onSelect: function () { api.press(a); } });
-                            })) : null));
-            }
-        }
-
-        return WaitingBand;
+        };
     }
 
     function buildLights(std) {
@@ -579,10 +527,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
             render(props) {
                 return h("div", { className: Kit.cls("f1m-lights", props.still && "f1m-lights-still") },
-                    h("div", { className: "f1m-lights-row" }, [1, 2, 3, 4, 5].map(function (n) {
+                    h(Kit.Panel, { title: cap(stageName(props.stage)) }, h("div", { className: "f1m-lights-row" }, [1, 2, 3, 4, 5].map(function (n) {
                         return h("div", { key: n, className: "f1m-lights-one" }, h("div", { className: "f1m-lights-lit f1m-lights-" + n }));
-                    })),
-                    h("div", { className: "f1m-lights-words" }, h(Kit.Title, { size: "hero", align: "center" }, cap(stageName(props.stage)))));
+                    }))));
             }
         };
     }
@@ -590,8 +537,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     function mount(std, store, act) {
         var gone = false;
         var handles = [];
-        var band = null;
         var shown = "";
+        var feed = null;
+        var columns = [];
+        var line = null;
+        var lineText = null;
         var lights = null;
         var lightsTimer = null;
         var waitKey = null;
@@ -606,11 +556,16 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var error = null;
         var native = Native.create(std);
         var patch = null;
+        var places = {};
         var words = null;
         var picked = null;
         var mark = null;
         var nav = null;
         var navScreen = null;
+        var toasts = null;
+        var toastBox = null;
+        var toast = null;
+        var turn = null;
         var weekend = std.screen.view === WEEKEND_VIEW;
         if (!weekend)
             return function () { };
@@ -618,11 +573,16 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var data = weekend && std.game && std.game.data ? std.game.data : null;
         var stage = data ? data.get(["Weekend"], "currentStage", null) : null;
         var order = data ? data.get(["Weekend"], "weekendStageOrder", null) : null;
-        var Band = buildBand(std, { clock: setClock, press: press });
+        var Column = buildColumn(std, {
+            clock: setClock, press: press, now: function () { return feed; },
+            join: function (c) { columns.push(c); },
+            leave: function (c) { columns = columns.filter(function (x) { return x !== c; }); }
+        });
+        var Line = buildLine(std);
         var Lights = buildLights(std);
 
         function context() {
-            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent, up: !!band };
+            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent };
         }
 
         function tick() {
@@ -651,36 +611,112 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 patch.redraw();
         }
 
+        // The game shows one toast after another and has no way to take one back: ours is skipped the moment it is on screen
+        // and no longer true. Anyone else's is left alone.
+        function clearToast() {
+            if (!toast || toast.wanted || !toastBox)
+                return;
+            var all = (toastBox.state && toastBox.state.notifications) || [];
+            if (!all.length || all[all.length - 1].description !== toast.description)
+                return;
+            toast = null;
+            try {
+                toastBox.showNextNotification();
+            }
+            catch (e) {
+                std.log.warn("waiting: the game's toast stays until its time is over", e);
+            }
+        }
+
+        function dropToast() {
+            if (toast)
+                toast.wanted = false;
+            clearToast();
+        }
+
+        function nudge() {
+            if (gone || !turn)
+                return;
+            if (!toasts) {
+                turn.late = true;
+                return;
+            }
+            var says = reminder(picked, context());
+            if (!says)
+                return;
+            dropToast();
+            var mine = toast = { wanted: true, description: { description: says.text } };
+            var args = [says.title, 0, "img/icons/timer.svg", undefined, mine.description, { duration: TOAST_MS }];
+            try {
+                if (!sayFirst || !sayFirst(args, function () { return mine.wanted; }))
+                    toasts.show.apply(toasts, args);
+            }
+            catch (e) {
+                toast = null;
+                std.log.warn("waiting: the game's toast failed", e);
+            }
+        }
+
+        // One toast when the room starts to wait for this player, one more after a minute, then none until the next start.
+        function watchTurn(at) {
+            var mine = myTurn(picked, at);
+            if (mine === false && turn) {
+                clearTimeout(turn.timer);
+                turn = null;
+            }
+            else if (mine && !turn) {
+                turn = { late: false, timer: setTimeout(nudge, AGAIN_MS) };
+                nudge();
+            }
+            if (toast && !(turn && reminder(picked, at)))
+                dropToast();
+        }
+
+        function showLine(text) {
+            if (text === lineText)
+                return;
+            lineText = text;
+            if (line && text)
+                line.update({ text: text });
+            else if (text)
+                line = std.ui.mount("raceweekend", Line, { text: text }, { live: false });
+            else {
+                line.remove();
+                line = null;
+            }
+        }
+
         function draw() {
             if (gone)
                 return;
-            var v = lights ? null : view(picked, context());
+            var at = context();
+            watchTurn(at);
+            var v = lights ? null : view(picked, at);
             var key = v ? v.key : null;
             if (key !== waitKey) {
                 waitKey = key;
                 long = false;
                 error = null;
                 clearTimeout(longTimer);
-                longTimer = v && v.help && !v.helpNow ? setTimeout(function () { long = true; draw(); }, LONG_MS) : null;
+                longTimer = v && v.help ? setTimeout(function () { long = true; draw(); }, LONG_MS) : null;
             }
             redrawButton();
+            showLine(lights ? null : choice(picked, at));
+            // Said by the button or here: either way the room link has nothing to add.
+            explains(!!v && !std.inside && (has(EXPLAINS, v.kind) || !!v.explains));
+            if (v && (v.silent || (v.later && !long)))
+                v = null;
             var text = v ? JSON.stringify([v, long, busy, error]) : "";
             if (text === shown)
                 return;
             shown = text;
+            var before = feed && feed.view.place;
+            var after = v && v.place;
+            feed = v ? { view: v, long: long, busy: busy, error: error } : null;
             countdown = v ? v.countdown : null;
-            if (!v) {
-                if (band)
-                    band.remove();
-                band = null;
-                explains(false);
-                return;
-            }
-            var props = { view: v, long: long, busy: busy, error: error };
-            if (band)
-                band.update(props);
-            else
-                band = std.ui.mount("raceweekend", Band, props, { live: false });
+            if (before !== after)
+                [before, after].forEach(function (p) { if (p && places[p]) places[p].redraw(); });
+            columns.slice().forEach(function (c) { c.setState({ n: c.state.n + 1 }); });
             tick();
         }
 
@@ -690,8 +726,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             busy = true;
             error = null;
             draw();
-            var sent = a.id === "without" ? act.advance({ without: a.ids }) : act.ready({ ready: a.id === "ready" });
-            Promise.resolve(sent).then(function (r) {
+            Promise.resolve(act.ready({ ready: a.id === "ready" })).then(function (r) {
                 busy = false;
                 error = r && r.ok === false ? sentence(r.reason || "The room didn't take it") : null;
                 draw();
@@ -767,9 +802,43 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }));
         if (weekend && std.game && std.game.require)
             patch = native.wrap(CONTINUE, "_ContinueButton", {
-                when: function () { return !!words && (navScreen || std.screen.weekend) === "PreSession"; },
+                when: function () { return !!words && !!screenKind(context()); },
                 props: function (props) { return Object.assign(props, words); }
             });
+        function addTo(place, id, name, inner, box) {
+            places[place] = native.wrap(id, name, {
+                inner: inner,
+                when: function () { return !!feed && feed.view.place === place; },
+                render: function (tree) {
+                    return Native.inside(tree, box, function (v) { return Native.append(v, std.h(Column, { key: "f1m-wait", place: place })); });
+                }
+            });
+        }
+
+        // `inside`: only the words in the game's own button, nothing added to its panels.
+        if (weekend && !std.inside && std.game && std.game.require) {
+            addTo("setup", SETUP_VIEW, "PreSessionView", true, "PreSessionView_infoPanel");
+            addTo("overview", OVERVIEW_VIEW, "SessionOverviewContent", false, "SessionOverviewContent_right");
+        }
+        if (weekend && std.game && std.game.require) {
+            native.wrap(TOAST_BOX, "NotificationContainer", {
+                when: function (props, self) {
+                    toastBox = self;
+                    if (toast && !toast.wanted)
+                        Promise.resolve().then(clearToast);
+                    return false;
+                }
+            });
+            std.game.require(TOASTS).then(function (m) {
+                if (gone || !m || typeof m.show !== "function")
+                    return;
+                toasts = m;
+                if (turn && turn.late) {
+                    turn.late = false;
+                    nudge();
+                }
+            }, function () { return null; });
+        }
         if (weekend && std.game && std.game.require)
             Promise.all([std.game.require(NAVIGATION), std.game.require(SCREENS)]).then(function (m) {
                 var change = m[0] && m[0].onChange;
@@ -789,15 +858,19 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             clearTimeout(longTimer);
             clearTimeout(silentTimer);
             clearTimeout(clockTimer);
+            if (turn)
+                clearTimeout(turn.timer);
+            turn = null;
+            dropToast();
             lightsOut();
             handles.forEach(function (x) { if (x && x.remove) x.remove(); });
             native.remove();
             if (nav)
                 nav.change.remove(onNavigate);
-            if (band)
-                band.remove();
+            if (line)
+                line.remove();
+            line = null;
             explains(false);
-            band = null;
             if (releaseKit)
                 releaseKit();
         };
@@ -811,10 +884,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "waiting",
         model: {
-            view: view, button: button, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
+            view: view, button: button, choice: choice, reminder: reminder, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
             cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor
         },
         band: bandFlag,
+        tellWith: tellWith,
         mount: mount
     };
 });

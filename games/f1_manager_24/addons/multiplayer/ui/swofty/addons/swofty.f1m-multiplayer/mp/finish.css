@@ -1,55 +1,26 @@
-.f1m-finish { display: flex; flex-direction: column; flex: 1; position: relative; color: var(--whiteColor); font-family: F1Font; }
-.f1m-finish-bar { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-end; margin-bottom: 1.6vh; }
-.f1m-finish-held { justify-content: center; align-items: flex-start; }
-.f1m-finish-held > * { margin-bottom: 2vh; }
-.f1m-finish-rows { display: flex; flex-direction: column; }
+.f1m-finish-bar { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; position: absolute; right: 0; top: 3.2222222222rem; height: 2.1111111111rem; }
+.f1m-finish-text { font-family: F1Font; font-size: var(--fontSize16); color: rgba(var(--whiteColor-triplet), 0.5); white-space: nowrap; }
+.f1m-finish-warn { max-width: 34rem; line-height: 1.2; text-align: right; white-space: normal; color: var(--caution); }
+.f1m-finish-note { margin-top: 0.8888888889rem; margin-left: 0.7777777778rem; }
+.f1m-finish-button { margin-left: 1.1111111111rem; }
 
-.f1m-finish-row { display: flex; flex-direction: row; align-items: center; position: relative; width: 100%; padding-left: 1.6vh; border-bottom-width: 1px; border-bottom-style: solid; border-bottom-color: var(--mp-line); }
-.f1m-finish-roomy { height: 8.4vh; }
-.f1m-finish-tight { height: 4.3vh; }
-.f1m-finish-me { background-color: rgba(var(--whiteColor-triplet), 0.07); }
-.f1m-finish-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 0.5vh; }
-.f1m-finish-rank { width: 5%; font-family: DisplayFont; font-size: 3.4vh; }
-.f1m-finish-tight .f1m-finish-rank { font-size: 2.2vh; }
-.f1m-finish-who { width: 27%; overflow: hidden; }
-
-.f1m-finish-car { display: flex; flex-direction: column; justify-content: center; width: 28%; overflow: hidden; }
-.f1m-finish-tight .f1m-finish-car { flex-direction: row; align-items: center; justify-content: flex-start; }
-.f1m-finish-car-line { display: flex; flex-direction: row; align-items: center; white-space: nowrap; }
-.f1m-finish-driver { width: 15vh; font-size: 2vh; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.f1m-finish-tight .f1m-finish-driver { width: 5.4vh; font-size: 1.8vh; }
-.f1m-finish-place { width: 6.4vh; font-family: DisplayFont; font-size: 2.8vh; }
-.f1m-finish-tight .f1m-finish-place { width: 5vh; font-size: 2vh; }
-.f1m-finish-change { display: flex; flex-direction: row; align-items: center; width: 6vh; font-size: 1.8vh; }
-.f1m-finish-tight .f1m-finish-change { width: 5vh; }
-.f1m-finish-out { font-size: 1.8vh; opacity: 0.6; }
-.f1m-finish-lap { font-size: 1.7vh; opacity: 0.6; white-space: pre; }
-.f1m-finish-quickest { color: var(--mp-live); opacity: 1; }
-
-.f1m-finish-points { display: flex; flex-direction: row; align-items: baseline; justify-content: flex-end; width: 12%; padding-right: 1.6vh; }
-.f1m-finish-total { font-family: DisplayFont; font-size: 4vh; }
-.f1m-finish-tight .f1m-finish-total { font-size: 2.4vh; }
-.f1m-finish-unit { margin-left: 0.8vh; font-size: 1.6vh; opacity: 0.6; }
-
-.f1m-finish-under { margin-top: 1.4vh; }
-.f1m-finish-next { display: flex; flex-direction: row; margin-top: 1.8vh; }
-.f1m-finish-looking { margin-left: 3.2vh; }
-
-.f1m-finish-hold .PostRaceSummaryView_leftSide,
-.f1m-finish-hold .PostRaceSummaryView_info,
-.f1m-finish-hold .PostRaceSummaryView_focusedDriverSummaryRow,
-.f1m-finish-hold .PostQualifyingSummaryView_leftSide,
-.f1m-finish-hold .PostPracticeSummaryView_leftSide { visibility: hidden; }
+.f1m-finish-rows { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-pos, .f1m-finish-head .PostRaceTable_sortButton.f1m-finish-pos { width: 3.3333333333rem; padding-right: 0; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-driver { flex: 1 1 0; width: 0; overflow: hidden; }
+.f1m-finish-head .PostRaceTable_sortButton.f1m-finish-driver { flex: 1 1 0; width: 0; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-constructor, .f1m-finish-head .PostRaceTable_sortButton.f1m-finish-constructor { width: 12.7777777778rem; overflow: hidden; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-car-0, .f1m-finish-row .PostRaceResultItem_cell.f1m-finish-car-1,
+.f1m-finish-head .PostRaceTable_sortButton.f1m-finish-car-0, .f1m-finish-head .PostRaceTable_sortButton.f1m-finish-car-1 { width: 13.3333333333rem; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-car-0, .f1m-finish-row .PostRaceResultItem_cell.f1m-finish-car-1 { padding-right: 1.1111111111rem; white-space: nowrap; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-best, .f1m-finish-head .PostRaceTable_sortButton.f1m-finish-best { width: 8.8888888889rem; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-time, .f1m-finish-head .PostRaceTable_sortButton.f1m-finish-time { width: 7.7777777778rem; }
+.f1m-finish-row .PostRaceResultItem_cell.f1m-finish-points, .f1m-finish-head .PostRaceTable_sortButton.f1m-finish-points { width: 6.6666666667rem; }
+.f1m-finish-reason { flex: 2 1 0; }
+.f1m-finish-code { width: 3.6666666667rem; }
+.f1m-finish-place { width: 2rem; }
+.f1m-finish-lap { color: rgba(var(--whiteColor-triplet), 0.5); }
+.f1m-finish-part { margin-left: 0.6666666667rem; font-size: var(--fontSize16); }
 
 .f1m-finish-track { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.f1m-finish-moment { display: flex; flex-direction: row; align-items: stretch; position: absolute; left: 36vh; right: 42vh; top: 52vh; height: 13vh; overflow: hidden; background-color: rgba(var(--blackColor-triplet), 0.86); }
-.f1m-finish-moment-me { top: 48vh; height: 17vh; }
-.f1m-finish-moment-place { display: flex; align-items: center; justify-content: center; min-width: 16vh; padding-left: 2vh; padding-right: 2vh; font-family: DisplayFont; font-size: 7vh; }
-.f1m-finish-moment-me .f1m-finish-moment-place { min-width: 22vh; font-size: 10vh; }
-.f1m-finish-moment-words { display: flex; flex-direction: column; justify-content: center; flex: 1; padding-left: 2.4vh; overflow: hidden; white-space: nowrap; }
-.f1m-finish-moment-over { font-family: F1Font; font-size: 1.8vh; text-transform: uppercase; }
-.f1m-finish-moment-name { font-family: DisplayFont; font-size: 4vh; text-transform: uppercase; }
-.f1m-finish-moment-me .f1m-finish-moment-name { font-size: 6vh; }
-.f1m-finish-moment-sub { font-family: F1Font; font-size: 2vh; }
-.f1m-finish-moment-road { font-family: ParagraphFont; font-size: 1.6vh; opacity: 0.6; }
-.f1m-finish-line { display: flex; flex-direction: row; justify-content: center; position: absolute; left: 36vh; right: 42vh; bottom: 28vh; text-shadow: 0 0 0.6vh var(--blackColor); }
+.f1m-finish-banner { display: flex; flex-direction: row; justify-content: center; position: absolute; left: 0; right: 0; top: 12.6rem; }
+.f1m-finish-banner-title { padding-left: 1.1111111111rem; }

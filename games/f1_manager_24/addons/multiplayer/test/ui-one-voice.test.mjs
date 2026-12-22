@@ -69,9 +69,18 @@ async function page(name, { off = "", setup = false, ms = 8000 } = {}) {
         return out.join(" ").trim();
     };
     const said = { link: words("f1m-link|mp-link"), waiting: words("f1m-wait"), strip: strip.words() };
+    const ours = [];
+    const look = (n) => {
+        if (n.nodeType === 1 && /(^|\s)(f1m-|mp-)/.test(String(n.className || "")))
+            return ours.push(n.className);
+        (n.childNodes || []).forEach(look);
+    };
+    look(stage.document.body);
+    const states = frame.states();
+    const listeners = stage.left().listeners;
     const box = words("[A-Za-z]*DialogBox");
     frame.stop();
-    return { said, box, errors, speakers: Object.keys(said).filter((k) => said[k]) };
+    return { said, box, ours, states, listeners, errors, speakers: Object.keys(said).filter((k) => said[k]) };
 }
 
 function switches() {
@@ -91,7 +100,7 @@ for (const name of ROOMS) {
         assert.deepEqual(p.errors, []);
         assert.equal(p.speakers.length, 1, JSON.stringify(p.said));
     });
-    test(name + " with the waiting band off: the link line says it on the set-up screen too", async () => {
+    test(name + " with waiting off: the link line says it on the set-up screen too", async () => {
         assert.deepEqual((await page(name, { off: "waiting", setup: true })).speakers, ["link"]);
     });
     for (const setup of [false, true])
@@ -100,7 +109,7 @@ for (const name of ROOMS) {
             assert.equal(p.speakers.length, 1, JSON.stringify(p.said));
             assert.ok(!p.speakers.includes("link"));
         });
-    test(name + " with every screen off: the old strip says it", async () => {
+    test(name + " with every screen off: the plain line says it", async () => {
         assert.deepEqual((await page(name, { off: Object.keys(switches()).join() })).speakers, ["strip"]);
     });
     test(name + ": no dialog opens over the game", async () => {
@@ -109,6 +118,49 @@ for (const name of ROOMS) {
 }
 
 for (const name of ["session-start-host", "session-start-guest", "session-start-parts"])
-    test(name + ": the waiting band says it alone", async () => {
-        assert.deepEqual((await page(name, { setup: true })).speakers, ["waiting"]);
+    test(name + ": only the game's own start button speaks", async () => {
+        const p = await page(name, { setup: true });
+        assert.deepEqual([p.speakers, p.states.waiting], [[], "in"]);
     });
+
+// What ships while the screens are rebuilt: the game's own picture, and at most the one line at the top.
+for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
+    test("as released, " + f.replace(".json", "") + ": nothing but one line lies over the game, and nothing takes its keys", async () => {
+        for (const setup of [false, true]) {
+            const p = await page(f.replace(".json", ""), { setup });
+            assert.deepEqual(p.errors, []);
+            assert.ok(p.ours.length <= 1 && p.ours.every((c) => /^f1m-link/.test(c)), p.ours.join(" | "));
+            assert.equal(p.listeners, 0);
+            assert.ok(p.speakers.length <= 1);
+        }
+    });
+
+test("the career's Continue belongs to days and the race weekend's to waiting", async () => {
+    const wraps = async (id, view) => {
+        const seen = [];
+        const stage = createStage({ room: JSON.parse(fs.readFileSync(path.join(here, "rooms", "session-start-guest.json"), "utf8")), screen: "other" });
+        const made = {};
+        const load = (n) => {
+            if (n in made)
+                return made[n];
+            let out = null;
+            stage.context.define = (deps, f) => { out = f(...deps.map((d) => load(d.replace("./", "")))); };
+            vm.runInContext(fs.readFileSync(path.join(root, "mp", n + ".js"), "utf8"), stage.context, { filename: n });
+            if (n === "native") {
+                const create = out.create;
+                out = Object.assign({}, out, { create: (std) => { const n = create(std); return Object.assign({}, n, { wrap: (...a) => { seen.push(a[1]); return n.wrap(...a); } }); } });
+            }
+            return (made[n] = out);
+        };
+        stage.useStore(load("store"));
+        const screen = { current: "other", view, weekend: "PreSession", covered: false, is: () => false };
+        const undo = load(id).mount(Object.create(stage.std, { screen: { value: screen } }), stage.store, stage.act);
+        await stage.run(500);
+        undo();
+        return seen.filter((n) => /Continue/.test(n));
+    };
+    assert.deepEqual(await wraps("days", "RaceWeekend"), []);
+    assert.deepEqual(await wraps("waiting", "RaceWeekend"), ["_ContinueButton"]);
+    assert.deepEqual(await wraps("days", "Career"), ["ContinueButtonContainer"]);
+    assert.deepEqual(await wraps("waiting", "Career"), []);
+});

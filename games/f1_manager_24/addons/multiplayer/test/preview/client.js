@@ -58,7 +58,11 @@
         var plug = socket(room, sent);
         var Client = clientOf(source, bridge(room, sent));
         std.options = { bridge: room.bridge === false ? "" : "room:", chat_send: true };
-        std.native = { available: true, state: "ready", plugin: function () { return plug; } };
+        std.native = {
+            available: true, state: "ready", plugin: function () { return plug; },
+            on: function () { return { remove: function () { } }; }, off: function () { },
+            call: function () { return Promise.resolve({ status: "unavailable", reason: "no game" }); }
+        };
         var client = new Client(std);
         client.topicIds = {};
         if (room.doc)
