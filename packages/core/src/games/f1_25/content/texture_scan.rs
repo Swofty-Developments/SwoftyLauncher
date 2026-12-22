@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 use swofty_formats::erp::ErpFile;
 
 use super::texture_check::shortfall;
-use crate::games::ShortTexture;
-use crate::platform::background::Background;
+use crate::games::{ShortTexture, TextureFault};
+use crate::platform::background::{self, Background};
 use crate::store::Store;
 
 const CACHE: &str = "texture-sizes.json";
-const RULE: u32 = 1;
+const RULE: u32 = 2;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Cache {
@@ -23,10 +23,10 @@ struct Cache {
 struct Seen {
     len: u64,
     modified: u128,
-    short: Vec<(String, u64, u64)>,
+    short: Vec<(String, u64, u64, TextureFault)>,
 }
 
-/// The textures in the archives `addons` supply that hold fewer bytes than their headers need. Of an archive
+/// The textures in the archives `addons` supply whose data does not match their headers. Of an archive
 /// only its index and each surface's header and stream descriptor are read, and it is read again only once its
 /// size or time changes. On a hard drive the first pass can take minutes, so nothing may wait for it. A file that
 /// cannot be read is skipped: the build reports it.
@@ -41,6 +41,8 @@ pub fn known_short_textures(store: &Store, addons: &[String]) -> Vec<ShortTextur
 }
 
 fn scan(store: &Store, addons: &[String], reading: bool) -> Vec<ShortTexture> {
+    let addons_dir = store.root.join("addons");
+    let interrupts = background::interrupts(&addons_dir);
     let at = store.root.join("cache").join(CACHE);
     let mut cache: Cache = std::fs::read(&at)
         .ok()
@@ -66,11 +68,15 @@ fn scan(store: &Store, addons: &[String], reading: bool) -> Vec<ShortTexture> {
                 let seen = match cache.files.get(&key) {
                     Some(seen) if seen.len == len && seen.modified == modified => seen.clone(),
                     _ if reading => {
-                        let seen = Seen {
-                            len,
-                            modified,
-                            short: read(&path, root),
+                        let Some(short) =
+                            read(&path, root, &|| background::interrupts(&addons_dir) != interrupts)
+                        else {
+                            if changed {
+                                save(&at, &cache);
+                            }
+                            return out;
                         };
+                        let seen = Seen { len, modified, short };
                         changed = true;
                         cache.files.insert(key, seen.clone());
                         seen
@@ -79,13 +85,18 @@ fn scan(store: &Store, addons: &[String], reading: bool) -> Vec<ShortTexture> {
                 };
                 let file = path.strip_prefix(root).unwrap_or(&path);
                 let file = file.to_string_lossy().replace('\\', "/");
-                out.extend(seen.short.into_iter().map(|(texture, have, need)| ShortTexture {
-                    addon: id.clone(),
-                    file: file.clone(),
-                    texture,
-                    have,
-                    need,
-                }));
+                out.extend(
+                    seen.short
+                        .into_iter()
+                        .map(|(texture, have, need, fault)| ShortTexture {
+                            addon: id.clone(),
+                            file: file.clone(),
+                            texture,
+                            have,
+                            need,
+                            fault,
+                        }),
+                );
             }
         }
         if changed {
@@ -132,12 +143,17 @@ fn find(dir: &Path, out: &mut Vec<(PathBuf, u64, u128)>) {
     }
 }
 
-fn read(path: &Path, root: &Path) -> Vec<(String, u64, u64)> {
+/// `None` once an addon is about to be moved or removed: the pass ends so no file of it stays open.
+fn read(
+    path: &Path,
+    root: &Path,
+    interrupted: &dyn Fn() -> bool,
+) -> Option<Vec<(String, u64, u64, TextureFault)>> {
     let Ok(file) = ErpFile::open(path) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let Ok(mut data) = std::fs::File::open(path) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let len = data.metadata().map_or(0, |m| m.len());
     let beside = path.parent().unwrap_or(root);
@@ -148,21 +164,24 @@ fn read(path: &Path, root: &Path) -> Vec<(String, u64, u64)> {
     };
     let mut out = Vec::new();
     for res in file.erp.resources.iter().filter(|r| r.kind() == "GfxSurfaceRes") {
+        if interrupted() {
+            return None;
+        }
         let (Ok(head), Some(pixels)) = (file.fragment_data(&mut data, res, 0), res.fragments.get(1)) else {
             continue;
         };
         let stored = pixels.packed().unwrap_or(0);
         let left = len.saturating_sub(file.data_off.saturating_add(pixels.offset));
         if left < stored {
-            out.push((res.name.clone(), left, stored));
+            out.push((res.name.clone(), left, stored, TextureFault::Short));
             continue;
         }
         let descriptor = file.fragment_data(&mut data, res, 2).ok();
-        if let Some((have, need)) = shortfall(&head, pixels.size, descriptor.as_deref(), &side_len) {
-            out.push((res.name.clone(), have, need));
+        if let Some((have, need, fault)) = shortfall(&head, pixels.size, descriptor.as_deref(), &side_len) {
+            out.push((res.name.clone(), have, need, fault));
         }
     }
-    out
+    Some(out)
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ use swofty_addon::manifest::Kind;
 pub use core_options::{CoreOption, State as CoreOptionState};
 pub use detect::{Detect, Found, Probe};
 
-/// A texture an addon's file holds fewer bytes of than its header needs.
+/// A texture of an addon's file whose data does not match its header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShortTexture {
     pub addon: String,
@@ -32,6 +32,16 @@ pub struct ShortTexture {
     pub texture: String,
     pub have: u64,
     pub need: u64,
+    pub fault: TextureFault,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TextureFault {
+    /// The archive holds fewer bytes than the header needs, so the game cannot create the texture.
+    Short,
+    /// The texture is whole, but its stream descriptor or mip file describes less than the header asks for, as
+    /// injecting tools leave it. The game may well draw it.
+    StaleStream,
 }
 
 impl ShortTexture {
@@ -61,7 +71,7 @@ pub trait Build: Sync {
         ))
     }
 
-    /// The textures the files of `addons` hold fewer bytes of than their headers need. Reads the files not
+    /// The textures of the files of `addons` whose data does not match their headers. Reads the files not
     /// read before, which can take minutes: nothing may wait for it.
     fn short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
         Vec::new()

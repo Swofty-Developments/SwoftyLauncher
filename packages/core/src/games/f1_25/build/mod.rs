@@ -36,6 +36,7 @@ use self::start::{AsBuilt, Start};
 use crate::addons::settings::{OnAddons, SessionSettings};
 use crate::asset::Op;
 use crate::content::runtime_assets::Runtime;
+use crate::games::TextureFault;
 use crate::install::{Game, Plan};
 use crate::planner::{Conflict, Planner};
 use crate::profile::conflicts::Report;
@@ -269,13 +270,17 @@ fn build_inner(
     };
     built.warnings.extend(start::career_warnings(run, &shipped));
     for short in crate::content::texture_scan::known_short_textures(run.store, &built.order) {
-        built.warnings.push(format!(
-            "incomplete texture: {}: {}: {} byte(s) where its header needs {}",
-            run.origin_name(&short.addon),
-            short.place(),
-            short.have,
-            short.need
-        ));
+        let name = run.origin_name(&short.addon);
+        let place = short.place();
+        match short.fault {
+            TextureFault::Short => built.warnings.push(format!(
+                "incomplete texture: {name}: {place}: {} byte(s) where its header needs {}",
+                short.have, short.need
+            )),
+            TextureFault::StaleStream => built
+                .lines
+                .push(format!("texture: {name}: {place}: old stream descriptor")),
+        }
     }
     drop(shipped);
     built.report = start::report(run);

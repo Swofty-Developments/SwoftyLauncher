@@ -468,6 +468,7 @@ fn short_helmet() -> crate::games::ShortTexture {
         texture: "eaid://a/b/helmet_d.tif.image".into(),
         have: 4_194_304,
         need: 5_592_424,
+        fault: crate::games::TextureFault::Short,
     }
 }
 
@@ -502,5 +503,26 @@ fn a_texture_upload_crash_names_the_short_texture_when_one_is_known() {
     let mut e = overlay_addons(&log);
     assert_eq!(diagnose(&e), None);
     e.short_textures = vec![short_helmet()];
-    assert_eq!(diagnose(&e).unwrap().id, "short_texture");
+    let d = diagnose(&e).unwrap();
+    assert_eq!(d.id, "short_texture");
+    assert!(d.what.contains("very likely the cause"), "{}", d.what);
+}
+
+#[test]
+fn an_old_stream_descriptor_is_only_a_possible_cause() {
+    let log = GPU_LONG_AFTER_OVERLAY.replace("887a0006", "887a0001");
+    let mut e = overlay_addons(&log);
+    let stale = crate::games::ShortTexture {
+        file: "cars/car.erp".into(),
+        fault: crate::games::TextureFault::StaleStream,
+        ..short_helmet()
+    };
+    e.short_textures = vec![stale.clone()];
+    let d = diagnose(&e).unwrap();
+    assert!(d.what.contains("a possible cause"), "{}", d.what);
+    assert!(!d.what.contains("very likely"), "{}", d.what);
+    e.short_textures = vec![stale, short_helmet()];
+    let d = diagnose(&e).unwrap();
+    assert!(d.what.contains("very likely the cause"), "{}", d.what);
+    assert!(d.what.contains("helmets/helmet.erp"), "{}", d.what);
 }

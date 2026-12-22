@@ -1,5 +1,7 @@
 use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
 
+use crate::games::TextureFault;
+
 use super::crash_record::{crash_holds, crash_line, stamp, thread};
 use super::evidence::Evidence;
 use super::memory::{KEEP_YEARS, needs_all_years};
@@ -234,23 +236,38 @@ fn invalid_call(e: &Evidence) -> bool {
 /// The game's texture upload, which copies every mip level a header declares.
 const TEXTURE_UPLOAD: &[&str] = &["fn base+0x39bd2c0+", "fn base+0x39bc600+"];
 
+/// The diagnosis naming a texture of the addons that does not match its header: one the game cannot create
+/// first, as only that one is very likely what failed.
 fn short_texture(e: &Evidence, id: &'static str, title: &str, happened: &str) -> Option<Diagnosis> {
-    let first = e.short_textures.first()?;
+    let first = e
+        .short_textures
+        .iter()
+        .find(|t| t.fault == TextureFault::Short)
+        .or_else(|| e.short_textures.first())?;
     let who = name(e, &first.addon);
-    let more = match e.short_textures.len() - 1 {
+    let others = e.short_textures.iter().filter(|t| t.fault == first.fault).count() - 1;
+    let more = match others {
         0 => String::new(),
-        n => format!(" {n} more texture(s) in your addons are short in the same way."),
+        n => format!(" {n} more texture(s) in your addons are like it."),
     };
-    Some(Diagnosis {
-        id,
-        title: title.to_owned(),
-        what: format!(
-            "{happened} The addon {who} has an incomplete texture, {}: it holds {} bytes where its header needs \
-             {}.{more} This is very likely the cause, and not a fault of your graphics card.",
+    let found = match first.fault {
+        TextureFault::Short => format!(
+            "The addon {who} has an incomplete texture, {}: it holds {} bytes where its header needs {}.{more} \
+             This is very likely the cause, and not a fault of your graphics card.",
             first.place(),
             first.have,
             first.need
         ),
+        TextureFault::StaleStream => format!(
+            "The addon {who} has a texture, {}, whose stream information does not match its header.{more} It is \
+             a possible cause.",
+            first.place()
+        ),
+    };
+    Some(Diagnosis {
+        id,
+        title: title.to_owned(),
+        what: format!("{happened} {found}"),
         steps: vec![
             format!("Turn off {who} in your profile, or update it, then play again."),
             format!("Tell the author of {who} about the texture above."),
@@ -265,7 +282,7 @@ pub(super) fn texture_upload_crash(c: &Crash) -> Option<Diagnosis> {
     short_texture(
         c.evidence,
         "short_texture",
-        "F1 25 crashed loading an incomplete addon texture",
+        "F1 25 crashed loading a texture",
         "F1 25 crashed while it copied a texture to the graphics card.",
     )
 }
@@ -280,7 +297,7 @@ pub(super) fn device_removed(c: &Crash) -> Option<Diagnosis> {
         && let Some(found) = short_texture(
             e,
             "gpu_invalid_call",
-            "An addon texture made F1 25's graphics fail",
+            "F1 25 made a graphics call Windows rejected",
             "Windows stopped F1 25's graphics after an invalid call (DXGI_ERROR_INVALID_CALL).",
         )
     {

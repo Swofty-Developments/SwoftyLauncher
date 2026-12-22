@@ -1,6 +1,8 @@
 use swofty_formats::erp::Resource;
 use swofty_formats::texture::SideFile;
 
+use crate::games::TextureFault;
+
 const SURFACE: &str = "GfxSurfaceRes";
 const HEAD_LEN: usize = 40;
 const FORMAT: usize = 8;
@@ -154,15 +156,15 @@ pub fn check_surface(res: &Resource, view: Option<&Resource>) -> Vec<Finding> {
     out
 }
 
-/// The bytes a surface has and the bytes its header needs, when it has fewer: in the archive (`pixels`), in
-/// a mip level its stream descriptor names, or in the side file itself (`side_len`, `None` when the file is
+/// The bytes a surface has and the bytes its header needs, when it has fewer: in the archive (`pixels`), which
+/// the game cannot create it from, else in a mip level its stream descriptor names, or in the side file itself (`side_len`, `None` when the file is
 /// not at hand). More bytes than needed is harmless, and a format of unknown block size is not judged.
 pub fn shortfall(
     head: &[u8],
     pixels: u64,
     descriptor: Option<&[u8]>,
     side_len: &dyn Fn(&str) -> Option<u64>,
-) -> Option<(u64, u64)> {
+) -> Option<(u64, u64, TextureFault)> {
     if head.len() < HEAD_LEN {
         return None;
     }
@@ -180,7 +182,7 @@ pub fn shortfall(
     };
     let need = size(width, height, mips.min(16));
     if pixels < need {
-        return Some((pixels, need));
+        return Some((pixels, need, TextureFault::Short));
     }
     let side = SideFile::parse(descriptor?).ok()?;
     let count = u32::try_from(side.levels.len()).ok().filter(|n| *n <= 12)?;
@@ -188,11 +190,11 @@ pub fn shortfall(
     for (k, level) in (0..count).zip(&side.levels) {
         let need = size(width << (count - k), height << (count - k), 1);
         if level.size < need {
-            return Some((level.size, need));
+            return Some((level.size, need, TextureFault::StaleStream));
         }
         let end = level.offset.saturating_add(level.packed);
         if let Some(len) = file.filter(|len| *len < end) {
-            return Some((len, end));
+            return Some((len, end, TextureFault::StaleStream));
         }
     }
     None
@@ -337,11 +339,11 @@ mod tests {
         assert_eq!(shortfall(&h, 5_592_432, None, &none), None);
         assert_eq!(
             shortfall(&h, 5_592_423, None, &none),
-            Some((5_592_423, 5_592_424))
+            Some((5_592_423, 5_592_424, TextureFault::Short))
         );
         assert_eq!(
             shortfall(&h, 4_194_304, None, &none),
-            Some((4_194_304, 5_592_424))
+            Some((4_194_304, 5_592_424, TextureFault::Short))
         );
     }
 
@@ -350,15 +352,35 @@ mod tests {
         let h = head([52, 64, 64, 1, 1]);
         let good = descriptor(&[[0, 100, 32768], [100, 50, 8192]]);
         let none = |_: &str| None;
-        assert_eq!(shortfall(&h, 512, Some(&good), &none), Some((512, 2048)));
+        assert_eq!(
+            shortfall(&h, 512, Some(&good), &none),
+            Some((512, 2048, TextureFault::Short))
+        );
         assert_eq!(shortfall(&h, 2048, Some(&good), &none), None);
         assert_eq!(
             shortfall(&h, 2048, Some(&good), &|p| (p == "a/b.mipmaps").then_some(150)),
             None
         );
-        assert_eq!(shortfall(&h, 2048, Some(&good), &|_| Some(149)), Some((149, 150)));
+        assert_eq!(
+            shortfall(&h, 2048, Some(&good), &|_| Some(149)),
+            Some((149, 150, TextureFault::StaleStream))
+        );
         let short = descriptor(&[[0, 100, 32767], [100, 50, 8192]]);
-        assert_eq!(shortfall(&h, 2048, Some(&short), &none), Some((32767, 32768)));
+        assert_eq!(
+            shortfall(&h, 2048, Some(&short), &none),
+            Some((32767, 32768, TextureFault::StaleStream))
+        );
+    }
+
+    #[test]
+    fn a_full_chain_under_an_old_descriptor_is_stale_and_not_short() {
+        let h = head([54, 4096, 4096, 13, 1]);
+        let old = descriptor(&[[0, 100, 131_072], [100, 50, 32_768]]);
+        let none = |_: &str| None;
+        let found = shortfall(&h, 11_184_824, Some(&old), &none);
+        assert_eq!(found.map(|f| f.2), Some(TextureFault::StaleStream));
+        let found = shortfall(&h, 4_194_304, Some(&old), &none);
+        assert_eq!(found.map(|f| f.2), Some(TextureFault::Short));
     }
 
     #[test]

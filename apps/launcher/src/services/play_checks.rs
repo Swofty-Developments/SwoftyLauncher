@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use swofty_core::addons::files::Damaged;
 use swofty_core::data::space::Room;
+use swofty_core::games::TextureFault;
 use swofty_core::store::Store;
 use swofty_i18n::{fill, tr, trf, trn};
 
@@ -478,21 +479,23 @@ fn short_textures(
         .build
         .map(|build| find(build, &enabled))
         .unwrap_or_default();
-    let places: Vec<String> = short
-        .iter()
-        .map(|s| {
-            let name = installed.get(&s.addon).map_or(&s.addon, |m| &m.name);
-            format!("{name}: {}", s.place())
-        })
-        .collect();
-    let lines = places
-        .iter()
-        .map(|place| {
-            let mut line = String::new();
-            let _ = write!(line, "[play] incomplete texture: {place}");
-            line
-        })
-        .collect();
+    let mut places = Vec::new();
+    let mut lines = Vec::new();
+    for s in &short {
+        let name = installed.get(&s.addon).map_or(&s.addon, |m| &m.name);
+        let place = format!("{name}: {}", s.place());
+        let mut line = String::new();
+        match s.fault {
+            TextureFault::Short => {
+                let _ = write!(line, "[play] incomplete texture: {place}");
+                places.push(place);
+            }
+            TextureFault::StaleStream => {
+                let _ = write!(line, "[play] texture with an old stream descriptor: {place}");
+            }
+        }
+        lines.push(line);
+    }
     ((!places.is_empty()).then(|| short_texture_note(&places)), lines)
 }
 
@@ -509,13 +512,16 @@ pub(crate) fn late_textures(store: &Store, profile: &str) -> (Option<Note>, Vec<
     if p.is_vanilla() {
         return Default::default();
     }
-    let mut known = Vec::new();
+    let mut warn = false;
     let (note, lines) = short_textures(&p, &installed, |build, enabled| {
-        known = build.known_short_textures(store, enabled);
+        let known = build.known_short_textures(store, enabled);
         let all = build.short_textures(store, enabled);
+        warn = all
+            .iter()
+            .any(|s| s.fault == TextureFault::Short && !known.contains(s));
         if all == known { Vec::new() } else { all }
     });
-    (note, lines)
+    (note.filter(|_| warn), lines)
 }
 
 fn short_texture_note(places: &[String]) -> Note {
@@ -1093,13 +1099,17 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
-    /// An archive of one 64x64 BC1 surface that is one byte short.
-    fn short_archive() -> Vec<u8> {
+    /// An archive of one 64x64 BC1 surface with `pixels` bytes of the 2048 it needs, and its stream descriptor.
+    fn archive(pixels: usize, descriptor: &[u8]) -> Vec<u8> {
         let mut head = [0u8; 40];
         for (at, v) in [(0, 2u32), (8, 52), (12, 64), (16, 64), (20, 1), (24, 1), (28, 1)] {
             head[at..at + 4].copy_from_slice(&v.to_le_bytes());
         }
-        let data = [head.as_slice(), &[0; 2047]];
+        let body = vec![0; pixels];
+        let mut data = vec![head.as_slice(), body.as_slice()];
+        if !descriptor.is_empty() {
+            data.push(descriptor);
+        }
         let name = b"a.tif.image\0";
         let mut entry = (name.len() as u16).to_le_bytes().to_vec();
         entry.extend_from_slice(name);
@@ -1107,7 +1117,7 @@ mod tests {
         entry.extend_from_slice(&[0; 6]);
         entry.push(data.len() as u8);
         let mut offset = 0u64;
-        for fragment in data {
+        for fragment in &data {
             let len = fragment.len() as u64;
             entry.extend_from_slice(b"temp");
             entry.extend_from_slice(&offset.to_le_bytes());
@@ -1127,10 +1137,60 @@ mod tests {
             out.extend_from_slice(&v.to_le_bytes());
         }
         out.extend(entry);
-        for fragment in data {
+        for fragment in &data {
             out.extend_from_slice(fragment);
         }
         out
+    }
+
+    #[test]
+    fn a_texture_with_an_old_stream_descriptor_is_logged_and_not_warned_of() {
+        let root = std::env::temp_dir().join(format!("swofty-play-stale-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(
+            src.join("swofty.json"),
+            r#"{"schema_version":1,"id":"a.kit","name":"Kit","version":"1.0.0","author":"a"}"#,
+        )
+        .unwrap();
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        store.install_addon(&src).unwrap();
+        store
+            .update_profile("p", |p| p.set_enabled("a.kit", true))
+            .unwrap();
+        // One side level of 512 bytes, where the level above a 64x64 head needs 8192.
+        let mut descriptor = b"\x09a.mipmaps\0".to_vec();
+        descriptor.extend_from_slice(&1u32.to_le_bytes());
+        descriptor.extend_from_slice(&[0, 3]);
+        for v in [0u64, 100, 512] {
+            descriptor.extend_from_slice(&v.to_le_bytes());
+        }
+        std::fs::write(
+            store.addon_dir("a.kit").join("car.erp"),
+            archive(2048, &descriptor),
+        )
+        .unwrap();
+        let (note, lines) = late_textures(&store, "p");
+        assert_eq!(note, None);
+        assert_eq!(
+            lines,
+            ["[play] texture with an old stream descriptor: Kit: a.tif.image in car.erp"]
+        );
+        let checked = run(Inputs {
+            store,
+            profile: "p".into(),
+            game: root.join("game"),
+            build_id: None,
+        });
+        assert!(
+            !checked.notes.iter().any(|n| n.body.contains("car.erp")),
+            "{:?}",
+            checked.notes
+        );
+        assert!(checked.lines.contains(&lines[0]), "{:?}", checked.lines);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
@@ -1150,7 +1210,7 @@ mod tests {
         store
             .update_profile("p", |p| p.set_enabled("a.kit", true))
             .unwrap();
-        std::fs::write(store.addon_dir("a.kit").join("helmet.erp"), short_archive()).unwrap();
+        std::fs::write(store.addon_dir("a.kit").join("helmet.erp"), archive(2047, &[])).unwrap();
         let bundles = root.join("game/audio/2025/bundles");
         std::fs::create_dir_all(&bundles).unwrap();
         std::fs::write(bundles.join("ferrari_2025.bdl"), b"RIFF").unwrap();
