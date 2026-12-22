@@ -493,7 +493,7 @@ void Core::core_method(const Call &call, Reply reply)
             reply(Status::refused("screen takes {\"id\": \"<the screen the page shows>\"}"), {});
             return;
         }
-        live().page_screen(args["id"].as_string());
+        live().page_screen(args["id"].as_string(), call.conn);
         reply(Status::good(), {});
         return;
     }
@@ -555,6 +555,7 @@ void Core::core_method(const Call &call, Reply reply)
 
 void Core::closed(uint64_t conn)
 {
+    live().closed(conn);
     std::lock_guard<std::mutex> lock(serve_m_);
     for (auto it = relayed_.begin(); it != relayed_.end();) {
         if (it->second == conn) {
@@ -705,7 +706,7 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued)
-                             : live().load_slot(args["name"].as_string(), queued);
+                             : live().load_slot(args["name"].as_string(), queued, call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "import") {
@@ -719,7 +720,7 @@ void Core::run(const Call &call, Reply reply)
                                  mode == "reload" ? SWOFTY_F1M_IMPORT_RELOAD
                                  : mode == "live" ? SWOFTY_F1M_IMPORT_LIVE
                                                   : -1,
-                                 queued);
+                                 queued, call.conn);
         if (s.ok())
             return;
     }
