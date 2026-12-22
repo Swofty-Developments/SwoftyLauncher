@@ -259,20 +259,53 @@ void refuses_quietly()
     deaf.f.ask(3, 1000);
     deaf.tick(1000);
     deaf.tick(1016);
+    expect(deaf.g.sets == 1 && deaf.lines == 1 && !deaf.f.set() && has(deaf.log, "did not take the frame limit"),
+           "a game that does not take the limit is not asked again on the next tick");
+    deaf.tick(1250);
+    expect(deaf.g.sets == 2 && deaf.lines == 1, "it is asked again after a moment, and the log says it once");
     deaf.f.drop();
     deaf.tick(2000);
-    expect(deaf.g.sets == 1 && deaf.lines == 1 && !deaf.f.set() && has(deaf.log, "did not take the frame limit"),
-           "a game that does not take the limit is tried once a wait");
+    expect(deaf.g.sets == 2 && deaf.lines == 1 && !deaf.f.due(3000), "with the wait over there is nothing to put back");
+    deaf.f.ask(3, 4000);
+    deaf.tick(4000);
+    deaf.g.takes = true;
+    deaf.tick(4250);
+    expect(deaf.g.limit == 60 && deaf.f.set(), "one that takes it later in the wait gets it");
+    deaf.f.drop();
+    deaf.tick(5000);
+    expect(deaf.g.limit == 0, "and gives it back");
 
-    Run stuck(0);
-    stuck.f.ask(3, 1000);
-    stuck.tick(1000);
-    stuck.g.takes = false;
-    stuck.f.drop();
-    for (int64_t t = 2000; t < 2010; t++)
-        stuck.tick(t);
-    expect(stuck.g.sets == 6 && stuck.lines == 2 && has(stuck.log, "did not take no limit back"),
-           "putting it back is tried a few times, then said");
+    Run late(144);
+    late.g.takes = false;
+    late.f.ask(3, 1000);
+    late.tick(1000);
+    late.g.limit = 60;
+    late.g.takes = true;
+    late.f.drop();
+    late.tick(2000);
+    expect(late.g.limit == 144, "a 60 the engine took only after it was read back is ours as well");
+}
+
+void keeps_trying_to_put_back()
+{
+    Run r(144);
+    r.f.ask(3, 1000);
+    r.tick(1000);
+    r.g.takes = false;
+    r.f.drop();
+    for (int64_t t = 2000; t < 7000; t += 16)
+        r.tick(t);
+    expect(r.g.limit == 60 && r.g.sets > 10 && r.g.sets < 25 && r.lines == 2 && has(r.log, "did not take 144 back yet"),
+           "a refused old limit is tried on for as long as it takes, a few times a second, and said once");
+    r.f.ask(3, 7000);
+    r.tick(7300);
+    r.f.drop();
+    r.tick(7600);
+    expect(r.g.limit == 60 && r.f.due(7900), "a wait in between does not take 60 for the player's own");
+    r.g.takes = true;
+    r.tick(7900);
+    expect(r.g.limit == 144 && r.lines == 3 && has(r.log, "back to 144") && !r.f.due(9000),
+           "it is back once the engine takes it");
 }
 
 void load_line()
@@ -311,6 +344,7 @@ int main()
     ends_by_itself();
     leaves_theirs();
     refuses_quietly();
+    keeps_trying_to_put_back();
     load_line();
     return check::done("f1m frame limit");
 }

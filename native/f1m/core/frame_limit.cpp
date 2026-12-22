@@ -11,7 +11,6 @@ namespace {
 
 constexpr const char *LIBRARY = "KismetSystemLibrary", *VARIABLE = "t.MaxFPS";
 constexpr uint32_t STRING_SIZE = 16, MAX_PARAMS = 256;
-constexpr int MAX_TRIES = 5;
 
 // Every digit of a float, so that what is put back reads as the same number.
 std::string number(float v, int digits = 9)
@@ -107,45 +106,62 @@ bool FrameLimit::write(Platform &p, const Reflection &r, uintptr_t process_event
 // "" once the limit is in or the player's own is as low, else why not.
 std::string FrameLimit::start(Platform &p, const Reflection &r, uintptr_t process_event, uintptr_t world)
 {
-    if (!find(r))
+    if (!find(r)) {
+        missing_ = true;
         return "the engine's console functions are not in the object array";
-    if (!read(p, r, process_event, &before_))
-        return "the engine's frame limit does not read";
-    if (before_ > 0 && before_ <= LIMIT)
-        return {};
-    changed_ = write(p, r, process_event, world, LIMIT);
-    return changed_ ? std::string() : "the engine did not take the frame limit";
+    }
+    // Once a command went out, what reads now may be ours.
+    if (!sent_) {
+        if (!read(p, r, process_event, &before_))
+            return "the engine's frame limit does not read";
+        if (before_ > 0 && before_ <= LIMIT)
+            return {};
+    }
+    sent_ = true;
+    return write(p, r, process_event, world, LIMIT) ? std::string() : "the engine did not take the frame limit";
 }
 
 void FrameLimit::tick(Platform &p, const Reflection &r, uintptr_t process_event, uintptr_t world, int64_t now, const Log &log)
 {
     if (!due(now) || !world)
         return;
+    auto say = [&](const std::string &line) {
+        if (log)
+            log("frame limit: " + line);
+    };
+    next_ms_ = now + RETRY_MS;
     if (wanted(now)) {
         std::string why = start(p, r, process_event, world);
         on_ = why.empty();
-        refused_ = !on_;
-        tries_ = 0;
-        if (log)
-            log(refused_   ? "frame limit: not set while the room waits: " + why
-                : changed_ ? "frame limit: " + shown(LIMIT) + " while the room waits, " + shown(before_) + " before"
-                           : "frame limit: the player's own is " + shown(before_) + ", left as it is while the room waits");
+        if (on_)
+            next_ms_ = 0;
+        if (!on_) {
+            if (!refused_)
+                say("not set while the room waits: " + why);
+            refused_ = true;
+        } else if (sent_) {
+            say(shown(LIMIT) + " while the room waits, " + shown(before_) + " before");
+        } else {
+            say("the player's own is " + shown(before_) + ", left as it is while the room waits");
+        }
         return;
     }
-    refused_ = false;
-    if (!changed_) {
-        on_ = false;
-        return;
+    if (sent_) {
+        float value = 0;
+        if (read(p, r, process_event, &value) && value != LIMIT) {
+            if (value != before_)
+                say("the wait is over; something else set " + shown(value) + ", which stays");
+        } else if (write(p, r, process_event, world, before_)) {
+            say("the wait is over, back to " + shown(before_));
+        } else {
+            if (!stuck_)
+                say("the wait is over, and the engine did not take " + shown(before_) + " back yet; trying on");
+            stuck_ = true;
+            return;
+        }
     }
-    float value = 0;
-    bool reads = read(p, r, process_event, &value), theirs = reads && value != LIMIT;
-    if (!theirs && !write(p, r, process_event, world, before_) && ++tries_ < MAX_TRIES)
-        return;
-    if (log)
-        log(theirs                ? "frame limit: the wait is over; something else set " + shown(value) + ", which stays"
-            : tries_ >= MAX_TRIES ? "frame limit: the wait is over, and the engine did not take " + shown(before_) + " back"
-                                  : "frame limit: the wait is over, back to " + shown(before_));
-    on_ = changed_ = false;
+    on_ = refused_ = missing_ = sent_ = stuck_ = false;
+    next_ms_ = 0;
 }
 
 } // namespace f1m
