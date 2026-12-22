@@ -111,7 +111,7 @@ int entrant_vector_entry(void *vector, void *bag)
     if (result != 0 || !vector || !aliases.any())
         return result;
     // A room's replay holds the host's ids: an earlier id of this install's can be one of them.
-    if (runtime::option_condition::replay.reading.load() > 0 && replay_guard.room.any())
+    if (runtime::option_condition::replay.reading.load() > 0 && replay_guard.room)
         return result;
     uintptr_t at = reinterpret_cast<uintptr_t>(vector), begin = 0, end = 0;
     if (!mem::read(at + VECTOR_BEGIN, begin) || !mem::read(at + VECTOR_END, end) || logic::entrant_count(begin, end) <= 0)
@@ -292,20 +292,20 @@ logic::ReplayIds replay_ids(uintptr_t begin, uintptr_t end)
 }
 
 // The ids of the room the replay at `path` was recorded in (replay_rooms.hpp), by the time the file was written.
-logic::RoomMap replay_room(const void *path)
+std::optional<logic::RoomMap> replay_room(const void *path)
 {
     namespace moments = swofty_core::apply::moments;
     WIN32_FILE_ATTRIBUTE_DATA file{};
     if (!path || !mem::readable(path, sizeof(wchar_t)) ||
         !GetFileAttributesExW(static_cast<const wchar_t *>(path), GetFileExInfoStandard, &file))
-        return {};
+        return std::nullopt;
     ULARGE_INTEGER t{};
     t.LowPart = file.ftLastWriteTime.dwLowDateTime;
     t.HighPart = file.ftLastWriteTime.dwHighDateTime;
     const std::string rooms = moments::registry_file("room-ids.json");
     const logic::RoomIds host = logic::room_at(rooms, logic::unix_seconds(t.QuadPart));
     if (!host.any())
-        return {};
+        return std::nullopt;
     std::map<std::string, int64_t> rows = logic::kept_rows(moments::registry_file("row-ids.json"));
     // In a room this start's rows have its host's ids, as the registry's records do.
     if (moments::room_boot())
@@ -379,8 +379,8 @@ bool read_replay(uintptr_t ctx, ReplayLoad &r, bool left_out = false)
             {r.cars[i].name, list_ids(reinterpret_cast<uintptr_t>(r.ptrs[i])), time_trial_lists.count(r.cars[i].name) != 0});
     r.selected = list_ids(r.list);
     const logic::ReplayIds *current = r.list ? &r.selected : nullptr;
-    if (replay_guard.room.any()) {
-        logic::RoomPick room = logic::room_replay_list(lists, r.replay, r.setup_mode, replay_guard.room, current);
+    if (replay_guard.room) {
+        logic::RoomPick room = logic::room_replay_list(lists, r.replay, r.setup_mode, *replay_guard.room, current);
         r.pick = room.pick;
         r.translate = room.translate;
         r.room_refused = room.refuse;
@@ -421,7 +421,7 @@ void replay_load(uintptr_t ctx)
             }))
         return;
     if (r.translate) {
-        uint32_t n = remap_entrants(r.begin, r.end, replay_guard.room.ids);
+        uint32_t n = remap_entrants(r.begin, r.end, replay_guard.room->ids);
         swofty::log("[era] replay load: %u entrant id(s) of the room's host mapped to this install's", n);
     }
     if (r.aliased) {

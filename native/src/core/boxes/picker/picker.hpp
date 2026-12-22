@@ -14,6 +14,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -233,8 +234,8 @@ struct ReplayGuard {
     bool refused = false;
     // The session entrants of the last load that was refused.
     logic::ReplayIds last_refused;
-    // The ids of the room the replay was recorded in; empty for any other replay.
-    logic::RoomMap room;
+    // The ids of the room the replay was recorded in; none for any other replay.
+    std::optional<logic::RoomMap> room;
 };
 
 extern ReplayGuard replay_guard;
