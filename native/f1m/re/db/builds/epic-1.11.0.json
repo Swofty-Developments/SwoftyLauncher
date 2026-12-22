@@ -645,10 +645,6 @@
    "match": "0x14427c8e2",
    "target": "0x14427c820"
   },
-  "race.puppet.writes": {
-   "match": "0x1422d485a",
-   "target": "0x1422d485a"
-  },
   "race.puppet.poses": {
    "match": "0x1422d4780",
    "target": "0x1422d4780"
@@ -723,7 +719,8 @@
   }
  },
  "unresolvable": {
-  "string.guard.variant_fstring": "not ported to this Epic build: the Steam exe's string variant constructor only"
+  "string.guard.variant_fstring": "not ported to this Epic build: the Steam exe's string variant constructor only",
+  "race.puppet.writes": "held off though its signature matches: the sim's playback rate is not where the core reads it, and the other offsets are not all proven"
  },
  "capabilities": {
   "game": true,
@@ -746,6 +743,6 @@
   "track.fallback": true,
   "career.advance_lock": true,
   "string.guard": false,
-  "race.puppet.writes": true
+  "race.puppet.writes": false
  }
 }
