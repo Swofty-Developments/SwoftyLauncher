@@ -118,7 +118,7 @@ pub fn look(conn: &Connection) -> Result<Look> {
 }
 
 const CTX: &str = include_str!("advance_00_ctx.sql");
-const IDENTITY: &str = include_str!("advance_10_identity.sql");
+pub(super) const IDENTITY: &str = include_str!("advance_10_identity.sql");
 const ALIGN: &str = include_str!("advance_05_align.sql");
 const STAFF: &str = include_str!("advance_20_staff.sql");
 pub(super) const MARKET: &str = include_str!("advance_30_market.sql");

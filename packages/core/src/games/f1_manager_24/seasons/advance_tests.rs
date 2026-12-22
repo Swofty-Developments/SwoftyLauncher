@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::advance::{
-    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STALE, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look,
+    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STALE, FEEDER_STANDINGS, FEEDER_WEEKENDS, IDENTITY, LISTED, Look,
     MARKER_STEP, MARKET, REHIDE, ROW, SEASON_STAFF, STAFF_STEP, VISIBLE, align, apply, look, policy,
     snapshot,
 };
@@ -687,6 +687,41 @@ fn a_seasons_flagged_people_are_exempt_from_the_saves_age_trigger() {
         d.numbers("SELECT StaffID FROM Custom_SW_SeasonStaff ORDER BY 1"),
         [102, 201]
     );
+}
+
+#[test]
+fn a_birth_date_moves_only_forward_from_what_the_last_season_held() {
+    let d = Season::new("born");
+    let v = Connection::open(&d.v).unwrap();
+    let born = |c: &Connection, id: i64, day: i64| {
+        c.execute_batch(&format!(
+            "UPDATE Staff_BasicData SET DOB = {day}, DOB_ISO = {day} WHERE StaffID = {id}"
+        ))
+        .unwrap();
+    };
+    for (id, held, last, season) in [
+        (401, 100, 100, 465),
+        (402, 100, 100, 50),
+        (403, 100, 300, 665),
+        (404, 100, 300, 200),
+    ] {
+        for (c, day) in [(&d.c, held), (&v, last), (&d.pack(), season)] {
+            driver(c, id);
+            born(c, id, day);
+        }
+    }
+    let line = IDENTITY
+        .lines()
+        .find(|l| l.starts_with("UPDATE main.Staff_BasicData AS m SET DOB"))
+        .unwrap();
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: Default::default(),
+    };
+    apply(&d.c, &due, &d.s, &d.v, Some(&[CTX_STEP, line, MARKER_STEP])).unwrap();
+    let dates = "SELECT DOB FROM Staff_BasicData WHERE StaffID BETWEEN 401 AND 404 AND DOB = CAST(DOB_ISO AS INTEGER) ORDER BY StaffID";
+    assert_eq!(d.numbers(dates), [465, 100, 100, 100]);
 }
 
 #[test]
