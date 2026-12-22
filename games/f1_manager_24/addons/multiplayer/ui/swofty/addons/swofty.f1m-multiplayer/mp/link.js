@@ -81,7 +81,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         ["no_career", /no career is loaded|career did not open|no team or manager|needs the stock TeamID|no AI teams manager|did not switch to the career|no world to load into|runs at a career screen|runs from the main menu/i],
         ["season", /season career|\bseason\b.*(not|fail)|not the .* season|unknown career type|saved stage/i],
         ["save_failed", /autosave|save file|save was not written|save did not finish|SaveSlot|step before a save|did not start the save|file did not|career id does not take|save of the received/i],
-        ["career_failed", /LoadImage|not an SQLite|image is larger|export (faulted|gave no)|\bimport\b|RebuildCache|ReleaseCache|did not load again|InitLoad|StartGame/i],
+        ["career_failed", /LoadImage|not an SQLite|image is larger|export (faulted|gave no)|\bimport\b(?!'s)|RebuildCache|ReleaseCache|did not load again|InitLoad|StartGame/i],
         ["day_failed", /AdvanceDays|run stopped at day|is not ahead|has not run a day/i],
         ["session_not_running", /no (race )?session|session is not running|game has no race sim|race weekend does not read|command handlers are not captured|session had already started|no race control incident|session start is held|begin first|weekend's set-ups are not there|left the race weekend|another session/i],
         ["retiring", /car is retiring/i],
@@ -483,9 +483,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             add("closed", cause(f.why), f.why);
         if (f.error && cause(f.error) === "launcher_gone")
             add("launcher", null, f.error);
-        if (f.link === "down")
+        if (f.link === "down" || (f.link === "connecting" && side.dropped))
             add("lost", null, f.why);
-        if (f.link === "connecting")
+        else if (f.link === "connecting")
             add("join", "connect");
         if (f.launch)
             add("launch", launchCode(f), f.launch.why);
@@ -513,12 +513,18 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         else if (feed && !f.own && f.session && feed.quiet)
             add("quiet");
         else if (feed && !f.own && feed.state === "failed")
-            add("behind", "ended", feed.why);
+            add(cause(feed.why) === "live_off" ? "no_live" : "behind", cause(feed.why) === "live_off" ? "live_off" : "ended", feed.why);
         return found;
     }
 
     function remember() {
-        return { seen: {}, drops: [], link: "", weakSince: 0, pingWeak: false, acked: {}, open: null, back: null, join: 0 };
+        return { seen: {}, drops: [], link: "", dropped: false, weakSince: 0, pingWeak: false, acked: {}, open: null, back: null, join: 0 };
+    }
+
+    function isBack(what, f) {
+        if (what === "launcher")
+            return !f.error;
+        return f.link === "live" && (what === "room" || (f.live && !f.hostLeft && !f.notLive));
     }
 
     function weak(mem, f, now) {
@@ -541,7 +547,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function follow(mem, f, side, now, ready) {
         var due = null;
         var at = function (ms) { if (ms > 0 && (due === null || ms < due)) due = ms; };
-        var problems = find(f, side);
+        if (f.link === "down")
+            mem.dropped = true;
+        else if (f.link !== "connecting")
+            mem.dropped = false;
+        var problems = find(f, Object.assign({}, side, { dropped: mem.dropped }));
         if (weak(mem, f, now)) {
             problems.push({ id: "weak", code: null, p: {}, raw: "", known: true });
             if (!mem.pingWeak)
@@ -571,7 +581,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 if (s.off === null)
                     s.off = now;
                 if (now - s.off >= rule.hide) {
-                    if (s.shown && rule.back)
+                    if (s.shown && rule.back && isBack(rule.back, f))
                         mem.back = { text: BACK[rule.back], until: now + BACK_MS };
                     delete mem.seen[id];
                     return;
@@ -699,13 +709,26 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var line = null;
         var dialog = null;
         var el = null;
+        var entering = null;
         var logged = {};
         var count = 0;
         var gone = [];
 
-        var setLine = function (node) { el = node; };
+        // The game's Preact draws an update later, so a new line is animated when its element arrives.
+        var setLine = function (node) {
+            el = node;
+            enterLine();
+        };
         var lineUi = std.ui.mount("screen.top", Line, { line: null, long: null, lineRef: setLine }, { live: false });
         var dialogUi = std.ui.mount("screen", Dialog, { dialog: null, game: null, closing: false }, { live: false });
+
+        function enterLine() {
+            if (!el || !entering)
+                return;
+            var kind = entering;
+            entering = null;
+            Motion.enter(el, kind.name, kind.sound ? undefined : { sound: false });
+        }
 
         function drop(handle) {
             if (handle && typeof handle.remove === "function")
@@ -728,6 +751,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function drawLine(next, long, quiet) {
             var was = line;
             if (!next) {
+                entering = null;
                 if (!was || leaving)
                     return;
                 Motion.leave(el, "fade");
@@ -748,9 +772,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             line = Object.assign({ long: long }, next);
             if (same && !wasLeaving)
                 return;
-            lineUi.update({ line: next, long: long });
             if (!was || was.id !== next.id || wasLeaving)
-                Motion.enter(el, quiet ? "drop" : enterKind(next), quiet ? { sound: false } : undefined);
+                entering = { name: quiet ? "drop" : enterKind(next), sound: !quiet };
+            lineUi.update({ line: next, long: long });
+            enterLine();
         }
 
         function endDialog() {
