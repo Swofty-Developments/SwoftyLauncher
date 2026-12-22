@@ -508,11 +508,9 @@ void Core::core_method(const Call &call, Reply reply)
             };
         };
         auto n = static_cast<int32_t>(car->as_int());
-        bool plan = name.starts_with("strategy"), handed = name == "delegation" || name == "auto_stop";
-        s = plan || changes_setup(name) ? live().setup_changed(n, name == "setup_submit", order("car_setup"))
-                                        : emit("race.local_command", call.args, call.conn);
-        if (s.ok() && (plan || handed))
-            s = live().plan_changed(n, order("plan"));
+        s = name.starts_with("strategy") || changes_setup(name)
+                ? live().setup_changed(n, name == "setup_submit", order("car_setup"))
+                : emit("race.local_command", call.args, call.conn);
         reply(s, {});
         return;
     }
