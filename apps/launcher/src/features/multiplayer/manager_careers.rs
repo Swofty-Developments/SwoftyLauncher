@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::names;
@@ -234,7 +234,7 @@ impl Shell {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::*;
+    use super::{Career, Room, Way, detail, stays_line, title, way};
 
     fn career(owned: bool, room: Value) -> Career {
         serde_json::from_value(json!({
