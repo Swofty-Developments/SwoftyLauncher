@@ -115,8 +115,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 out.push(person(m, "lost the connection", "is back"));
             else if (!m.host && old.connected === false && m.connected)
                 out.push(person(m, "is back", "lost the connection"));
-            if (hasTeam(m) && (old ? old.team !== m.team : true))
-                out.push({ place: NOTE, group: "team-" + m.id, title: teamName(after, m.team), text: (m.name || "A player") + (old && hasTeam(old) ? " moved here from " + teamName(before, old.team) + "." : " takes over the team."), tone: "live", icon: "team", team: m.team });
+            if (old && hasTeam(m) && old.team !== m.team)
+                out.push({ place: NOTE, group: "team-" + m.id, title: teamName(after, m.team), text: (m.name || "A player") + (hasTeam(old) ? " moved here from " + teamName(before, old.team) + "." : " takes over the team."), tone: "live", icon: "team", team: m.team });
         });
         was.members.forEach(function (m) {
             if (!has[m.id] && m.id !== is.me)
@@ -442,7 +442,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             componentWillUnmount() {
-                Motion.stop(this.base);
+                if (this.base)
+                    Motion.stop(this.base);
             }
 
             render(props) {
@@ -454,9 +455,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         };
     }
 
-    function buildSwitch(std, parts) {
+    function buildSwitch(std, parts, view) {
         return function Folders(props) {
             var h = std.h;
+            if (view.broken)
+                return null;
             var n = mails.counts().unread;
             var word = function (id, label, count) {
                 return h("div", { key: id, className: Kit.cls("f1m-inbox-folder", props.folder === id && "f1m-inbox-folder-on"), onClick: function () { props.onFolder(id); } },
@@ -511,7 +514,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             componentWillUnmount() {
                 if (this.off)
                     this.off();
-                Motion.stop(this.pane);
+                if (this.pane)
+                    Motion.stop(this.pane);
             }
 
             move(by) {
@@ -556,6 +560,15 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             render() {
+                try {
+                    return this.draw();
+                } catch (e) {
+                    view.fail(e);
+                    return h("div", null);
+                }
+            }
+
+            draw() {
                 var self = this;
                 var now = Date.now();
                 var all = mails.list();
@@ -612,9 +625,17 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             selected: null,
             owner: null,
             context: null,
+            broken: false,
+            fail: function (e) {
+                if (view.broken)
+                    return;
+                view.broken = true;
+                std.log.error("room inbox: the room folder failed, back to the career's mail", e);
+                std.after(0, function () { view.set("career"); });
+            },
             blocked: function () { return career("unrespondedCountDilemma") > 0 || career("unreadCountAttention") > 0; },
             set: function (folder) {
-                if (stopped || !parts || view.folder === folder)
+                if (stopped || !parts || view.folder === folder || (folder === "room" && view.broken))
                     return;
                 view.folder = folder;
                 if (boxWrap)
@@ -703,14 +724,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function wrapInbox() {
-            var Folders = buildSwitch(std, parts);
+            var Folders = buildSwitch(std, parts, view);
             var Room = buildRoom(std, parts, Folders, view);
             boxWrap = native.wrap(INBOX, "Inbox", {
                 render: function (stock, at) {
                     var context = at.props.context;
                     if (view.owner !== at.self) {
                         view.owner = at.self;
-                        view.folder = folderFor(context, view.blocked(), mails.counts().asks);
+                        view.folder = view.broken ? "career" : folderFor(context, view.blocked(), mails.counts().asks);
                     } else if (context && context !== view.context)
                         view.folder = "career";
                     view.context = context;
