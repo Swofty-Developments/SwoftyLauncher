@@ -28,6 +28,8 @@ constexpr int64_t REPLAY_LOAD_WINDOW_MS = 60000;
 
 struct ReplayIds {
     std::vector<uint16_t> teams, vehicles, drivers;
+
+    bool operator==(const ReplayIds &) const = default;
 };
 
 struct ReplayList {
@@ -99,6 +101,22 @@ inline ReplayPick replay_list(const std::vector<ReplayList> &lists, const Replay
     return p;
 }
 
+// Reads the replay against the lists of its setup mode. With some left out (a box press leaves one), the one that is
+// left can hold the replay's teams and still be another season's, so the lists left out are compared too: read(load,
+// true) puts them behind the others, where a list is picked only when it fits better than all of those. Then restore()
+// puts them back and the replay is read again. False when it can't be read.
+template <class Load, class Read, class Restore> bool read_replay_whole(Load &r, bool narrowed, Read read, Restore restore)
+{
+    if (!read(r, false))
+        return false;
+    Load whole;
+    if (!narrowed || !read(whole, true) || whole.pick.index < int64_t(r.ptrs.size()))
+        return true;
+    restore();
+    r = {};
+    return read(r, false);
+}
+
 inline bool replay_crashes_without_list(uint8_t list_kind) { return list_kind == 0 || list_kind == 3; }
 
 inline std::string replay_cause()
@@ -132,6 +150,13 @@ struct ReplayRestored {
     uint8_t list_kind = 0xff;
     std::string setup_mode;
 };
+
+// Whether the session entrants after a read are the replay's. The game puts the ones from before back when a load is
+// refused; should it not, the same replay opened again finds its own entrants there, so those count as the replay's too.
+inline bool replay_entrants(const ReplayIds &now, const ReplayIds &before, const ReplayIds &refused)
+{
+    return now != before || (!now.teams.empty() && now == refused);
+}
 
 // Only a load that is certain to crash is refused. Anything unsure goes on to the check at StateLoadSession.
 inline bool replay_refused(const ReplayRestored &r)
