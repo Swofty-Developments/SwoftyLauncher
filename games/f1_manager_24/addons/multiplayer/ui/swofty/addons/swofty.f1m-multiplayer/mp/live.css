@@ -3,10 +3,11 @@
 .mp-live-edge-now { animation-name: mp-live-edge; animation-duration: 0.45s; animation-timing-function: ease-out; }
 .mp-live-who { position: absolute; left: 8.4444444444rem; top: 0; bottom: 0; width: 6.7777777778rem; display: flex; flex-direction: row; align-items: center; justify-content: flex-end; padding-left: 0.3333333333rem; padding-right: 0.5555555556rem; background-color: var(--panel); color: var(--whiteColor); pointer-events: none; }
 .mp-live-who-camera { background-color: var(--whiteColor); color: var(--interactive); }
-.mp-live-who-on { animation-name: mp-live-in; animation-duration: 0.16s; animation-timing-function: ease-out; animation-fill-mode: both; }
-.mp-live-who-brief { animation-name: mp-live-brief; animation-duration: 2.6s; animation-timing-function: linear; animation-fill-mode: both; }
+.mp-live-who-on .mp-live-who-name { animation-name: mp-live-in; animation-duration: 0.16s; animation-timing-function: ease-out; animation-fill-mode: both; }
+.mp-live-who-brief { animation-name: mp-live-cover; animation-duration: 2.6s; animation-timing-function: linear; animation-fill-mode: both; }
+.mp-live-who-brief .mp-live-who-name { animation-name: mp-live-brief; animation-duration: 2.6s; animation-timing-function: linear; animation-fill-mode: both; }
 .mp-live-who-name { min-width: 0; font-family: F1Font; font-size: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-live-who-away .mp-live-who-name { opacity: 0.5; }
+.mp-live-who-away .mp-live-who-name { color: var(--lightGrayColor); }
 
 /* Above the game's speed and camera controls, between the two driver panels. */
 .mp-live-line { display: flex; flex-direction: column; align-items: center; width: 33rem; margin-bottom: 4.1rem; transition: transform 0.18s ease-out; }
@@ -24,4 +25,5 @@
 
 @keyframes mp-live-edge { 0% { transform: scaleX(1); } 35% { transform: scaleX(3); } 100% { transform: scaleX(1); } }
 @keyframes mp-live-in { 0% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes mp-live-brief { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes mp-live-cover { 0% { opacity: 1; } 99% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes mp-live-brief { 0% { opacity: 0; } 6% { opacity: 1; } 90% { opacity: 1; } 98% { opacity: 0; } 100% { opacity: 0; } }
