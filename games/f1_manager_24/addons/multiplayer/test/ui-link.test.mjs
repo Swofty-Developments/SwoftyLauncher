@@ -318,7 +318,17 @@ test("a game that can't do live weekends", () => {
     const lacking = (me) => ({ members: [member("a", "Ari", { host: true, live: { missing: me === "a" ? ["race.puppet"] : [] } }), member("b", "Bea", { live: { missing: me === "b" ? ["race.control", "race.puppet"] : [] } })] });
     assert.match(show(room(lacking("b"))).dialog.body, /days between work as usual/);
     assert.match(show(asHost(lacking("a"))).dialog.body, /You race the weekends/);
-    assert.equal(show(room(lacking("a"))).line, null, "another player's game is not this player's problem");
+    assert.equal(show(room(lacking("a"))).line.text, "Ari's game can't show live weekends. You get the host's results.");
+    const w = watch();
+    const other = asHost(lacking("b"));
+    w.at(0, other);
+    assert.equal(w.at(2000, other).line.text, "Bea's game can't show live weekends. The others get your results.");
+    assert.equal(w.at(2000, other).dialog, null);
+    assert.deepEqual(w.at(17000, other), { line: null, dialog: null, due: null }, "said once, not all season");
+    const behind = (why) => show(room({ not_live: why })).line.text;
+    assert.equal(behind("the host is in Qualifying, and your game is still at Practice 1. Simulate it in your game and go on"), "The host is ahead. Simulate Practice 1 to catch up; their results count.");
+    assert.equal(behind("the host is through with the sprint. Simulate it in your game to go on"), "The host is ahead. Simulate the sprint to catch up; their results count.");
+    assert.match(behind("the host is through with <b>x</b>. Simulate it in your game to go on"), /Simulate this session/);
     const none = room({ members: [member("a", "Ari", { host: true }), member("b", "Bea", { live: { missing: ["career.live", "race.puppet"] } })] });
     assert.equal(show(none).dialog.key, "blocked:version");
     assert.equal(show(room({ not_live: "your version of F1 Manager 2024 can't show live sessions yet. The host is racing the weekend now" })).dialog.key, "no_live:version");
