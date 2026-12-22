@@ -88,6 +88,8 @@ bool changes_setup(std::string_view command)
 // On an exe that is not a known file a row also needs this many bytes after its site inside the section.
 constexpr uintptr_t TWIN_WINDOW = 32;
 constexpr const char *TICK_ROW = "ue.game_engine_tick";
+// Reported in the hello beside the capability table, and the event that says it changed.
+constexpr const char *MISSED_DIALOGS = "race.control.missed_dialogs";
 
 int Core::start(const Env &env)
 {
@@ -444,7 +446,13 @@ std::string Core::hello_json() const
     o["build"] = build_.empty() ? std::string("unknown") : build_;
     o["available"] = true;
     swofty::json::Error err;
-    o["capabilities"] = swofty::json::parse(table_.json(), &err);
+    swofty::json::Value capabilities = swofty::json::parse(table_.json(), &err);
+    if (auto *all = capabilities.if_object()) {
+        std::lock_guard<std::mutex> lock(serve_m_);
+        (*all)[MISSED_DIALOGS] = std::string(
+            missed_dialogs_.empty() ? "unavailable: no race weekend is open whose UI shows a missed dialog again" : "ok");
+    }
+    o["capabilities"] = std::move(capabilities);
     o["track_slots"] = swofty::json::parse(track_slots_json(), &err);
     swofty::json::Object g;
     g["state"] = std::string(grant_state_name(grant_.state));
@@ -538,6 +546,19 @@ void Core::core_method(const Call &call, Reply reply)
         reply(s, {});
         return;
     }
+    if (m == "missed_dialogs") {
+        Status s = Status::good();
+        if (!call.conn)
+            s = Status::refused("missed_dialogs is for a bridge connection");
+        else if (!arm_.allows(call.addon, SWOFTY_F1M_CAP_RACE_CONTROL))
+            s = Status::refused(call.addon + " did not list race.control in its native permissions");
+        else if (!args["on"].is_bool())
+            s = Status::refused("missed_dialogs takes {\"on\": true | false}");
+        if (s.ok())
+            set_missed_dialogs(call.conn, args["on"].as_bool());
+        reply(s, {});
+        return;
+    }
     if (m == "serve") {
         std::string name(args["name"].as_string());
         Status s = Status::good();
@@ -594,9 +615,28 @@ void Core::core_method(const Call &call, Reply reply)
     reply(Status::refused("unknown core method " + m), {});
 }
 
+void Core::set_missed_dialogs(uint64_t conn, bool on)
+{
+    bool was, is;
+    {
+        std::lock_guard<std::mutex> lock(serve_m_);
+        was = !missed_dialogs_.empty();
+        if (on)
+            missed_dialogs_.insert(conn);
+        else
+            missed_dialogs_.erase(conn);
+        is = !missed_dialogs_.empty();
+    }
+    if (was == is)
+        return;
+    log().line("%s: %s", MISSED_DIALOGS, is ? "ok, the race weekend's UI shows a missed dialog again" : "off");
+    emit(MISSED_DIALOGS, is ? "{\"on\":true}" : "{\"on\":false}", conn);
+}
+
 void Core::closed(uint64_t conn)
 {
     live().closed(conn);
+    set_missed_dialogs(conn, false);
     std::lock_guard<std::mutex> lock(serve_m_);
     for (auto it = relayed_.begin(); it != relayed_.end();) {
         if (it->second == conn) {

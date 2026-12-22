@@ -836,6 +836,36 @@ static void relay()
     int user = 1;
     expect(c.serve("swofty.mp", serve_echo, &user).code == Code::refused, "a plugin can't take a name a connection serves");
 
+    const std::string missed = "race.control.missed_dialogs";
+    auto missed_status = [&](int id) {
+        auto hello = call(module, id, "", "", "capabilities", "null");
+        return std::string(hello["result"]["capabilities"][missed].as_string());
+    };
+    expect(has(missed_status(10), "unavailable: no race weekend is open"),
+           "missed dialogs are not shown again until a race weekend's UI says so");
+    a = call(page, 10, "swofty.hud", "", "missed_dialogs", "{\"on\": true}");
+    expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "race.control"),
+           "only an addon with race.control reports it");
+    a = call(page, 11, "swofty.mp", "", "missed_dialogs", "{\"on\": 1}");
+    expect(a["status"].as_string() == "refused", "it is on or off");
+    {
+        ws_client::Client weekend;
+        expect(weekend.open(first), "a race weekend's page connects");
+        a = call(weekend, 1, "swofty.mp", "", "missed_dialogs", "{\"on\": true}");
+        expect(a["status"].as_string() == "ok", "it reports that it shows a missed dialog again");
+        a = json(module.message());
+        expect(a["event"].as_string() == missed && a["data"]["on"].as_bool(), "the module is told");
+        expect(json(page.message())["event"].as_string() == missed, "and so are the other pages");
+        expect(missed_status(11) == "ok", "the hello says so too");
+        net::close(weekend.h);
+        weekend.h = net::INVALID;
+        a = json(module.message());
+        expect(a["event"].as_string() == missed && a["data"]["on"].is_bool() && !a["data"]["on"].as_bool(),
+               "the module is told when that page is gone");
+        expect(json(page.message())["event"].as_string() == missed, "and so are the other pages then");
+        expect(has(missed_status(12), "unavailable"), "and the hello says it is off again");
+    }
+
     page.text("{\"id\": 4, \"addon\": \"swofty.hud\", \"capability\": \"plugin:swofty.mp\", \"method\": \"ready\", \"args\": "
               "{\"ready\": true}}");
     auto fwd = json(module.message());

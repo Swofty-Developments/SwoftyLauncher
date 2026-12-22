@@ -109,9 +109,10 @@ public:
 private:
     // A capability method that passed its checks, on Live.
     void run(const Call &call, Reply reply);
-    // The core methods (capability ""): hello, capabilities, local_command, serve, emit.
+    // The core methods (capability ""): hello, capabilities, local_command, missed_dialogs, serve, emit.
     void core_method(const Call &call, Reply reply);
     void closed(uint64_t conn);
+    void set_missed_dialogs(uint64_t conn, bool on);
     std::vector<RowResult> scan_rows(const std::set<std::string> *only);
     std::string twin_why(const RowResult &r) const;
     void retry_rows();
@@ -135,10 +136,12 @@ private:
     std::map<std::string, RowResult> rows_;
     CapabilityTable table_;
     std::unique_ptr<Bridge> bridge_;
-    std::mutex serve_m_;
+    mutable std::mutex serve_m_;
     std::map<std::string, std::pair<SwoftyF1mServeFn, void *>> served_;
     // Names bridge connections serve, and the connection.
     std::map<std::string, uint64_t> relayed_;
+    // Connections of UI cores that show a dialog the player missed behind another screen once more.
+    std::set<uint64_t> missed_dialogs_;
     struct Subscriber {
         std::string event;
         SwoftyF1mEventFn fn;
