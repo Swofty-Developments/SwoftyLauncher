@@ -21,6 +21,9 @@ function load() {
         ready: () => Promise.resolve(true),
         Title: words(["over", "text", "sub"]), Text: words([]), PlayerName: words(["name"]), TeamMark: words([]), Rule: words([]),
         Row: (p) => h("div", { ref: p.elRef, onClick: p.disabled ? undefined : p.onSelect }, p.title, p.note, p.stateText),
+        Panel: words(["title", "sub"]), InfoPanel: words(["title"]), SubTitle: words(["text"]), Value: words(["label", "value"]), Driver: words(["name", "note"]),
+        Table: (p) => h("div", {}, p.rows.map((r) => h("div", { onClick: r.disabled ? undefined : r.onSelect }, p.columns.map((c) => r.cells[c.id])))),
+        toasts: [], toast(title, o) { kit.toasts.push([title, o.text]); return true; },
         Button: (p) => h("button", { onClick: p.disabled ? undefined : p.onSelect, label: p.label }, p.label)
     };
     const motion = { played: [], enter(el, kind) { motion.played.push(kind); }, stop() { } };
@@ -197,7 +200,7 @@ function maker(extra) {
     return state;
 }
 
-function stage(state, data) {
+function stage(state, data, extra) {
     const env = load();
     const mounts = [];
     const timers = [];
@@ -216,6 +219,8 @@ function stage(state, data) {
         } },
         game: { require: () => Promise.reject(new Error("not here")), data: data ? shelf(data, watches) : { get: (_c, _p, d) => d } }
     };
+    Object.assign(std.game, extra && extra.game);
+    if (extra) std.preact = extra.preact;
     const store = { get: () => state, watch(sel, fn) { watcher = () => fn(sel(state)); return () => { watcher = null; }; },
         on(_name, fn) { hear = fn; return () => { hear = null; }; } };
     const act = { topic(a) { sent.push(plain(a)); return reply(a); } };
@@ -326,13 +331,13 @@ test("the list has open and past deals, and a result shows on the hub once", () 
     const s = stage(room([deal({ by: "b" }), deal({ id: 2, status: "expired" })]));
     s.env.mod.open();
     const text = s.draw("hub").text;
-    assert.match(text, /Open \| 1/);
-    assert.match(text, /Past \| 1/);
+    assert.match(text, /1 open, 1 past/);
     s.draw("hub").buttons.Close();
     assert.match(s.draw("hub.bottom-right").text, /1 open/);
     s.set(room([deal({ by: "b", status: "applied" }), deal({ id: 2, status: "expired" })]));
     assert.match(s.draw("hub.bottom-right").text, /Deal done/);
     s.draw("hub.bottom-right").clicks[0]();
+    s.draw("hub").buttons["All deals"]();
     s.draw("hub").buttons.Close();
     assert.match(s.draw("hub.bottom-right").text, /Make an offer/);
     s.undo();
@@ -345,6 +350,7 @@ test("without the room's book the topics alone bring an offer and its yes", asyn
     s.draw("hub").buttons.Accept();
     s.draw("hub").buttons.Confirm();
     await settle();
+    s.draw("hub").buttons["All deals"]();
     s.draw("hub").buttons.Close();
     assert.doesNotMatch(s.draw("hub.bottom-right").text, /has an offer/, "an answer on its way is not asked for again");
     s.set(room(undefined, [offer, { id: 2, topic: "deals.agreed", at: 6, body: deal({ status: "ready" }) }]));
@@ -573,5 +579,50 @@ test("a refused yes says why at once", async () => {
     s.tell({ kind: "order_refused", text: "The host's game refused your deals.accept order: the deal is expired" });
     assert.match(s.draw("hub").text, /The deal is expired/);
     assert.ok(s.draw("hub").buttons.Accept);
+    s.undo();
+});
+
+function hubScreens() {
+    const went = [];
+    const heard = [];
+    const Data = { screens: [], screensLUT: {} };
+    const Nav = { onChange: { add(f) { heard.push(f); }, remove(f) { heard.splice(heard.indexOf(f), 1); }, dispatch(r) { went.push(r.screenID); heard.slice().forEach((f) => f(r)); } },
+        get: () => 1, set(id) { if (id !== 1) Nav.onChange.dispatch({ screenID: id }); } };
+    const known = { "project/utils/TeamManagementNavigation": Nav, "project/data/TeamManagementData": Data };
+    return { went, heard, Data, Nav, extra: { game: { peek: (id) => known[id] || null }, preact: { Component: class { forceUpdate() { } } } } };
+}
+
+test("deals are a screen of the hub without a tab, and leaving gives everything back", () => {
+    const g = hubScreens();
+    const set = g.Nav.set;
+    const s = stage(room([deal()]), null, g.extra);
+    const entry = g.Data.screensLUT[9002];
+    assert.equal(entry.isMenu, false);
+    assert.equal(entry.parent, 0, "the game keeps Continue and the tabs on such a screen");
+    s.env.mod.open(1);
+    assert.equal(s.mounts.length, 0, "nothing lies over the hub");
+    assert.deepEqual(g.went, [9002]);
+    g.Nav.set(1);
+    assert.deepEqual(g.went, [9002, 1], "the way back to the screen before works");
+    s.env.mod.open(1);
+    s.undo();
+    assert.deepEqual(g.went, [9002, 1, 9002, 1]);
+    assert.equal(g.Nav.set, set);
+    assert.equal(g.heard.length, 0);
+    assert.equal(g.Data.screens.length, 0);
+    assert.equal(g.Data.screensLUT[9002], undefined);
+});
+
+test("an offer and its result are each told once with the game's toast", () => {
+    const g = hubScreens();
+    const s = stage(room([deal()]), null, g.extra);
+    s.set(room([deal()]));
+    assert.equal(s.env.kit.toasts.length, 1);
+    assert.match(s.env.kit.toasts[0].join(" "), /Alex has an offer.*Driver loan/);
+    s.set(room([deal({ status: "expired" })]));
+    s.set(room([deal({ status: "expired" })]));
+    assert.equal(s.env.kit.toasts.length, 2);
+    assert.match(s.env.kit.toasts[1].join(" "), /Expired/);
+    assert.equal(s.mounts.length, 0);
     s.undo();
 });
