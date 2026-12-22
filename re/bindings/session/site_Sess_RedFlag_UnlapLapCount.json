@@ -42,10 +42,40 @@
   "made_on_target": "0x142f68989",
   "twin": "made on steam-26566308; the target 0x142f68989 is KB 0x142f663f9: Sess_RedFlag_SimulateUnlapLaps (0x2f68280) and Sess_VirtualSession_SimulateEntrantStep (0x2f69280) on either side both sit 0x2590 above their KB addresses"
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-23",
+   "verifier": "agent-abede4d6ab7162dd4",
+   "kind": "global",
+   "item": "site_Sess_RedFlag_UnlapLapCount",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x142f68280-0x142f69280;xref:0x142f683e0,0x142f68890,0x142f68892,0x142f688a3,0x142f68914,0x142f68929,0x142f68953,0x142f68984,0x142f68991,0x142f68c5a",
+   "notes": "Blind: chose 0x142f68989 in the 26566308 exe and wrote it down before opening the record. ebp is set by one straight line (0x142f683e0, sub 0x142f68890, add 0x142f68892) and not written again before the loop. Four jumps and the fallthrough from the log call land on this instruction; no direct jump or switch target lands inside it. Paths that skip it skip the loop too. The test at 0x142f68991 follows it. Must be limited as a signed number."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
+   "date": "2026-12-23",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x142f68989",
+    "target": "0x142f68989"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "06ba9b0d065a7d0fb09c858c93d1b5bd21da23d1fd3265b91bc1cce77eb748ca"
+  },
+  {
+   "by": "agent-abede4d6ab7162dd4",
    "date": "2026-12-23",
    "tool": "binding.py verify",
    "exe": {

@@ -51,7 +51,7 @@
    "claimed": "L2",
    "verdict": "agree",
    "evidence": "decomp:own disasm 0x142f6d700-0x142f6ee61;xref:0x142f6885b,0x142f68bdb,0x142f68c2f,0x142f68c50",
-   "notes": "gh:a765625f80bfb1721 Blind derivation on steam-26566308 before reading the record: 0x142f6d700 (push r15, first instruction) is the one-lap estimate the unlap loop calls with r8d = movsx word [entrant+0xb78], the loop's lap index; at entry r8d goes to edi and is sign tested; six direct callers."
+   "notes": "Blind derivation on steam-26566308 before reading the record: 0x142f6d700 (push r15, first instruction) is the one-lap estimate the unlap loop calls with r8d = movsx word [entrant+0xb78], the loop's lap index; at entry r8d goes to edi and is sign tested; six direct callers."
   }
  ],
  "proofs": [
