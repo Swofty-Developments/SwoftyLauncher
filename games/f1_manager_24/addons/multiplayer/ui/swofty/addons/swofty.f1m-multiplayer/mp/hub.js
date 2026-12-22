@@ -351,17 +351,16 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 var view = state.view;
                 if (!view)
                     return h("div", { className: "mp-hub-none" });
-                return h("div", { className: Kit.cls("mp-hub-row", props.alone && "mp-hub-alone") }, h("div", { className: "mp-hub-line", onClick: openPage },
-                    h("div", { className: "mp-hub-people" },
-                        view.players.map(function (p) {
-                            return h("div", { key: p.id, className: Kit.cls("mp-hub-player", p.away && "mp-hub-away", p.awaited && "mp-hub-awaited"), ref: self.keep("p" + p.id) },
-                                h("div", { className: "mp-hub-edge", style: { backgroundColor: Kit.teamVar(p.team) } }),
-                                h("div", { className: "mp-hub-name" }, p.name),
-                                h("div", { className: "mp-hub-state", ref: self.keep("s" + p.id) }, p.text),
-                                h("div", { className: Kit.cls("mp-hub-under", p.ready && "mp-hub-under-on"), style: { backgroundColor: Kit.teamVar(p.team) } }));
-                        }),
-                        view.more ? h("div", { key: "more", className: "mp-hub-more" }, "+" + view.more) : null),
-                    h("div", { className: "mp-hub-now", ref: self.keep("title") }, view.title)));
+                // The status bar's own classes: its panel, corner, type size and the tinted field behind each value.
+                return h("div", { className: Kit.cls("mp-hub-row", props.alone && "mp-hub-alone") }, h("div", { className: "StatusBar_root teamManagement relativePosition mp-hub-line", onClick: openPage },
+                    view.players.map(function (p) {
+                        return h("div", { key: p.id, className: Kit.cls("StatusBar_column", p.away && "mp-hub-away"), ref: self.keep("p" + p.id) },
+                            p.team ? h(Kit.TeamMark, { team: p.team, size: "s", className: "mp-hub-logo" }) : null,
+                            h("div", { className: "StatusBar_label mp-hub-name" }, p.name),
+                            p.text ? h("div", { className: Kit.cls("StatusBar_label", p.ready ? "mp-tone-ready" : "mp-hub-state"), ref: self.keep("s" + p.id) }, p.text) : null);
+                    }),
+                    view.more ? h("div", { key: "more", className: "StatusBar_column" }, h("div", { className: "StatusBar_label" }, "+" + view.more)) : null,
+                    h("div", { key: "now", className: "StatusBar_column tmRightMargin" }, h("div", { className: "StatusBar_label mp-hub-now", ref: self.keep("title") }, view.title))));
             }
         }
 

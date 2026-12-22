@@ -1,21 +1,17 @@
 .mp-hub-none { display: none; }
 
-/* One row on top of the game's status bar. The row is wide and empty, only the line in it is drawn and clicked. */
-.mp-hub-row { position: absolute; right: 0; bottom: 3.7vh; width: 150vh; display: flex; flex-direction: row; justify-content: flex-end; pointer-events: none; }
-.mp-hub-row.mp-hub-alone { position: relative; bottom: 0; margin-bottom: 3.7vh; }
-.mp-hub-line { display: flex; flex-direction: row; align-items: center; flex: 0 1 auto; min-width: 0; height: 3.9vh; padding: 0 1.8vh 0 1.2vh; background-color: var(--background); color: var(--whiteColor); pointer-events: auto; cursor: pointer; }
-.mp-hub-people { display: flex; flex-direction: row; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
-.mp-hub-player { position: relative; display: flex; flex-direction: row; align-items: center; flex-shrink: 0; height: 3.9vh; margin-right: 2.4vh; padding-left: 1vh; }
-.mp-hub-edge { position: absolute; left: 0; top: 0.9vh; bottom: 0.9vh; width: 0.4vh; }
-.mp-hub-name { max-width: 16vh; font-family: F1Font; font-size: 1.7vh; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-hub-awaited .mp-hub-name { font-family: DisplayFont; }
-.mp-hub-state { margin-left: 0.8vh; font-family: ParagraphFont; font-size: 1.6vh; line-height: 1.3; color: var(--lightGrayColor); white-space: nowrap; }
-.mp-hub-under { position: absolute; left: 1vh; right: 0; bottom: 0.3vh; height: 0.25vh; transform: scaleX(0); transform-origin: left center; transition: transform 0.24s ease-out; }
-.mp-hub-under-on { transform: scaleX(1); }
+/* A second row on top of the game's status bar, drawn with that bar's own classes. The row is wide and empty, only the line in it is drawn and clicked. */
+.mp-hub-row { position: absolute; right: 0; bottom: 2.2222222222rem; width: 150vh; display: flex; flex-direction: row; justify-content: flex-end; pointer-events: none; }
+.mp-hub-row.mp-hub-alone { position: relative; bottom: 0; margin-bottom: 2.2222222222rem; }
+.mp-hub-row .mp-hub-line { flex: 0 1 auto; min-width: 0; border-bottom-left-radius: 0.4444444444rem; pointer-events: auto; cursor: pointer; }
+.mp-hub-line .StatusBar_column { flex-shrink: 0; }
+.mp-hub-line .StatusBar_label { white-space: nowrap; }
+.mp-hub-line .mp-hub-logo { width: 1.3333333333rem; height: 1.1111111111rem; margin-right: 0.4444444444rem; }
+.mp-hub-line .mp-hub-name { max-width: 16vh; overflow: hidden; text-overflow: ellipsis; }
+.mp-hub-state { opacity: 0.5; }
+.mp-hub-name + .StatusBar_label { margin-left: 0.4444444444rem; }
 .mp-hub-away { opacity: 0.6; }
-.mp-hub-more { flex-shrink: 0; margin-right: 2.4vh; font-family: DisplayFont; font-size: 1.7vh; }
-.mp-hub-now { flex-shrink: 0; max-width: 48vh; font-family: DisplayFont; font-size: 1.7vh; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mp-hub-line:hover .mp-hub-now { opacity: 0.7; }
+.mp-hub-line .mp-hub-now { max-width: 48vh; overflow: hidden; text-overflow: ellipsis; }
 
 /* The room page. */
 .mp-hub-screen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: row; justify-content: center; }
