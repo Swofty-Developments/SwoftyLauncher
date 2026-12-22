@@ -71,6 +71,7 @@ src/core/frontend/main_menu/tiles.cpp
 src/core/hud/toast.cpp
 src/core/frontend/player_name.cpp
 src/core/frontend/player_name/copies.cpp
+src/core/guards/engine/ui_root_children_guard.cpp
 src/core/guards/session/option_condition_guard.cpp
 src/core/guards/engine/blank_element_guard.cpp
 src/core/guards/engine/reflect_delay_guard.cpp
@@ -100,9 +101,11 @@ src/core/render/d3d12/swapchain_hooks.cpp
 src/core/render/d3d12/device_hooks.cpp
 src/core/render/d3d12/list_state.cpp
 src/core/render/d3d12/depth_writer_probe.cpp
+src/core/render/d3d12/scene_lighting_probe.cpp
 src/core/render/d3d12/stock_lens.cpp
 src/core/render/d3d12/srv_clamp.cpp
 src/core/render/d3d12/rtas_guard.cpp
+src/core/render/d3d12/removal_trace.cpp
 src/core/render/d3d12/hooking.cpp
 src/core/render/d3d12/swapchains.cpp
 src/core/render/d3d12/arm_gate.cpp

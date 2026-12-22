@@ -7,6 +7,8 @@
   "{count} minute ago": ["hace {count} minuto", "hace {count} minutos"],
   "{count} hour ago": ["hace {count} hora", "hace {count} horas"],
   "{count} day ago": ["hace {count} día", "hace {count} días"],
+  "Waiting for F1 Manager's files to finish…": "Esperando a que terminen los archivos de F1 Manager…",
+  "Waiting…": "Esperando…",
   "just now": "justo ahora",
   "{count} s": "{count} s",
   "{count} min": "{count} min",

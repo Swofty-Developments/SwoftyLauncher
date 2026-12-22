@@ -1,10 +1,6 @@
 # One line per function, global or site name that native/src/core asks for while the bindings do not export it: the
 # code that needs it stays off. Format: name, tab, reason; name@build,build for a name only those builds lack.
 # core_names_exported.py fails on a line that is no longer needed, so the list only shrinks.
-site_Game_ChampionshipMode_ParticipantOrder	L2 record without an agree row from a different verifier yet (binding.py agree); until then the humans first guard stays off
-site_Game_TrackInformationSystem_CarCountStore	L2 record without an agree row from a different verifier yet (binding.py agree); until then the track info car count guard stays off
-site_Game_ParameterStudioSystem_VehicleSlotIndex	L2 record without an agree row from a different verifier yet (binding.py agree); until then the parameter studio slot guard stays off
-site_Game_ParameterStudioSystem_VehicleLoopNext	L2 record without an agree row from a different verifier yet (binding.py agree); until then the parameter studio slot guard stays off
 Car_Parse_SurfaceMaterial	not resolved: named only in physics_ops.cpp's row table, which no hook or call goes through; L2 with no signature
 Game_ConstraintPT_Parse	not resolved: named only in physics_ops.cpp's row table, which no hook or call goes through; the record was renamed
 Ne_RigidBodyPT_ReadProperties	not resolved: named only in physics_ops.cpp's row table, which no hook or call goes through; L2 with no signature
