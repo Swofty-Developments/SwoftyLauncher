@@ -291,7 +291,6 @@ impl Side {
             let exit_code = status.session_end(self.def.info.name, run.stopping).exit_code;
             let gave_up = copy
                 .as_deref()
-                .filter(|_| !run.stopping)
                 .and_then(swofty_core::games::f1_manager_24::saved_dir)
                 .and_then(|saved| {
                     swofty_core::games::f1_manager_24::stand_in::after_session(
@@ -299,6 +298,7 @@ impl Side {
                         &saved,
                         ran,
                         exit_code,
+                        run.stopping,
                     )
                 });
             if let Some(why) = gave_up {

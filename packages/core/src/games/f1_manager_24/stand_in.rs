@@ -53,11 +53,12 @@ struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     placed: Option<String>,
     /// The retired stand-in: removed from the game folder after it was placed, as an antivirus does, or never loaded
-    /// by a game that started. It isn't placed again by the launcher version in `refused_by`.
+    /// by a game that started. It isn't placed again by the launcher version in `noted_by`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refused: Option<String>,
+    /// The launcher version that last retired the stand-in or counted a failure; another version forgets both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    refused_by: Option<String>,
+    noted_by: Option<String>,
     /// How many games in a row started with the stand-in and died without the loader.
     #[serde(default)]
     failed: u8,
@@ -75,13 +76,13 @@ impl Record {
 
     fn retire(&mut self) {
         self.refused = self.placed.take();
-        self.refused_by = Some(this_version());
+        self.noted_by = Some(this_version());
     }
 
     /// Forgets that a stand-in was retired or failed, so it is tried again.
     fn pardon(&mut self) {
         self.refused = None;
-        self.refused_by = None;
+        self.noted_by = None;
         self.failed = 0;
     }
 
@@ -89,7 +90,7 @@ impl Record {
     fn refused_now(&self) -> Option<&str> {
         self.refused
             .as_deref()
-            .filter(|_| self.refused_by.as_deref() == Some(this_version().as_str()))
+            .filter(|_| self.noted_by.as_deref() == Some(this_version().as_str()))
     }
 }
 
@@ -465,7 +466,7 @@ fn select_with(
             ..Record::default()
         };
     }
-    if record.refused.is_some() && record.refused_now().is_none() {
+    if (record.refused.is_some() || record.failed > 0) && record.noted_by != Some(this_version()) {
         record.pardon();
         lines.push("native: this launcher version tries the stand-in again".to_owned());
     }
@@ -655,12 +656,19 @@ fn noted(path: &Path, record: &Record, told: String) -> String {
     }
 }
 
-/// After the game of a session was seen to start, ran `ran` seconds and ended with `exit_code`: when it used the
-/// stand-in, ended quickly and no loader wrote its log, puts the game's own DLL back and gives what the player is
-/// told. The stand-in is retired when that happens [`STRIKES`] times in a row, or at once on one of [`LOAD_ERRORS`].
-pub fn after_session(session: &Path, saved: &Path, ran: i64, exit_code: Option<i32>) -> Option<String> {
+/// After the game of a session was seen to start, ran `ran` seconds and ended with `exit_code`, `stopped` when the
+/// player stopped it: when it used the stand-in, ended quickly on its own and no loader wrote its log, puts the game's
+/// own DLL back and gives what the player is told. The stand-in is retired when that happens [`STRIKES`] times in a
+/// row, or at once on one of [`LOAD_ERRORS`]. Any run a loader wrote its log in ends the row.
+pub fn after_session(
+    session: &Path,
+    saved: &Path,
+    ran: i64,
+    exit_code: Option<i32>,
+    stopped: bool,
+) -> Option<String> {
     let running = !super::play::running().is_empty();
-    after_session_with(session, saved, ran, exit_code, running, KNOWN)
+    after_session_with(session, saved, ran, exit_code, stopped, running, KNOWN)
 }
 
 fn after_session_with(
@@ -668,14 +676,12 @@ fn after_session_with(
     saved: &Path,
     ran: i64,
     exit_code: Option<i32>,
+    stopped: bool,
     running: bool,
     known: &[&str],
 ) -> Option<String> {
     let (path, mut record) = placed_record(session)?;
-    if running || !in_place_with(&record.game_dir, &record.known(known)) {
-        return None;
-    }
-    if ran >= GAVE_UP_WITHIN || loader_ran(session, saved, ran) {
+    if loader_ran(session, saved, ran) || (!stopped && ran >= GAVE_UP_WITHIN) {
         if record.failed == 0 {
             return None;
         }
@@ -684,11 +690,15 @@ fn after_session_with(
             .err()
             .map(|e| format!("The {GAME_DLL} stand-in worked, and that could not be noted: {e}"));
     }
+    if stopped || running || !in_place_with(&record.game_dir, &record.known(known)) {
+        return None;
+    }
     let lines = restore_with(&record.game_dir, running, &record.known(known));
     if in_place_with(&record.game_dir, &record.known(known)) {
         return Some(lines.join(" "));
     }
     record.failed = record.failed.saturating_add(1);
+    record.noted_by = Some(this_version());
     let load_error = exit_code.map(|c| c as u32).filter(|c| LOAD_ERRORS.contains(c));
     let back = format!("the launcher put the game's own {GAME_DLL} back");
     let told = if let Some(code) = load_error {
@@ -738,8 +748,9 @@ fn never_started_with(
     }
     record.placed = None;
     let told = format!(
-        "The launcher never saw the game start, so it put the game's own {GAME_DLL} back for this start. The next \
-         Play uses the stand-in again."
+        "The launcher never saw the game start, so it put the game's own {GAME_DLL} back for this start. If the game \
+         starts now, add-ons that need the mod loader won't work in that session: close the game and press Play again, \
+         which uses the stand-in."
     );
     Some(noted(&path, &record, told))
 }
@@ -1166,7 +1177,37 @@ mod tests {
     }
 
     fn ended(c: &Install, session: &Path, ran: i64, code: Option<i32>) -> Option<String> {
-        after_session_with(session, &c.dir.join("saved"), ran, code, false, &c.known())
+        after_session_with(session, &c.dir.join("saved"), ran, code, false, false, &c.known())
+    }
+
+    fn stopped(c: &Install, session: &Path, ran: i64) -> Option<String> {
+        after_session_with(session, &c.dir.join("saved"), ran, None, true, false, &c.known())
+    }
+
+    #[test]
+    fn a_stopped_run_never_counts_and_one_with_the_loader_ends_the_row() {
+        let (c, store, session) = stood_in("stopped");
+        assert!(ended(&c, &session, 5, None).is_some());
+        assert!(placed_again(&c, &store));
+        assert!(stopped(&c, &session, 5).is_none());
+        assert!(stopped(&c, &session, GAVE_UP_WITHIN).is_none());
+        assert_eq!(read(&store).failed, 1);
+        c.holds(OURS, Some(OLD));
+        std::fs::write(session.join(native::NATIVE_LOG), "core").unwrap();
+        assert!(stopped(&c, &session, 5).is_none());
+        assert_eq!(read(&store).failed, 0);
+    }
+
+    #[test]
+    fn a_strike_expires_with_a_launcher_update() {
+        let (c, store, session) = stood_in("old-strike");
+        assert!(ended(&c, &session, 5, None).is_some());
+        let mut record = read(&store);
+        record.noted_by = Some("0.0.1".to_owned());
+        write(&store, &record, &mut Vec::new());
+        assert!(placed_again(&c, &store));
+        assert_eq!(read(&store).failed, 0);
+        assert!(ended(&c, &session, 5, None).unwrap().contains("once more"));
     }
 
     #[test]
@@ -1204,7 +1245,7 @@ mod tests {
         assert!(placed_again(&c, &store));
         assert!(ended(&c, &session, 5, Some(0xC000_0135_u32 as i32)).is_some());
         let mut record = read(&store);
-        record.refused_by = Some("0.0.1".to_owned());
+        record.noted_by = Some("0.0.1".to_owned());
         write(&store, &record, &mut Vec::new());
         assert!(placed_again(&c, &store));
     }
