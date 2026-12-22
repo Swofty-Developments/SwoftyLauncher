@@ -2,48 +2,17 @@
 .mp-rc-place { position: absolute; left: 0; top: 0; width: 100%; display: flex; flex-direction: row; justify-content: center; padding-top: 2.2222222222rem; pointer-events: none; }
 .mp-rc-place .mp-mark { margin-top: 0.3333333333rem; }
 
-/* Right under the chat's own entry and dressed like it, below the widest banner of the game. */
-.mp-rc-entry { position: absolute; right: 22rem; top: 5.8rem; height: 3rem; padding: 0 1rem 0 1rem; display: flex; flex-direction: row; align-items: center; background-color: var(--background); font-family: F1Font; font-size: 2vh; cursor: pointer; pointer-events: auto; }
-.mp-rc-entry-line { position: absolute; left: 1rem; right: 1rem; bottom: 0.4rem; height: 0.2vh; background-color: var(--whiteColor); transform: scaleX(0); transition: transform 0.18s ease-out; }
-.mp-rc-entry:hover .mp-rc-entry-line { transform: scaleX(1); }
+/* Under the chat's button, left of the game's view buttons and the weather. */
+.mp-rc-entry { position: absolute; right: 22rem; top: 5.8rem; display: flex; pointer-events: auto; }
 
-.mp-rc-page { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; background-color: rgba(var(--blackColor-triplet), 0.98); pointer-events: auto; }
-.mp-rc-head { display: flex; flex-direction: row; align-items: center; flex-shrink: 0; height: 9vh; padding: 0 6vh; background-color: var(--raceControl); }
-.mp-rc-head-mark { width: 6vh; height: 6vh; margin-left: 2vh; }
-.mp-rc-head-logo { width: 100%; height: 100%; background-repeat: no-repeat; background-size: contain; background-position: center; }
-.mp-rc-head-text { font-family: DisplayFont; font-size: 4vh; text-transform: uppercase; color: var(--whiteColor); }
-.mp-rc-head-close { margin-left: auto; }
-.mp-rc-body { display: flex; flex-direction: row; flex: 1 1 0; min-height: 0; padding: 3vh 6vh; }
-.mp-rc-side { display: flex; flex-direction: column; width: 66vh; flex-shrink: 0; margin-right: 8vh; }
-.mp-rc-pause { display: flex; margin-top: 2.4vh; }
-.mp-rc-rates { display: flex; flex-direction: row; margin-top: 2.4vh; }
-.mp-rc-rate { position: relative; display: flex; flex: 1 1 0; justify-content: center; padding: 1vh 0 1.4vh 0; cursor: pointer; }
-.mp-rc-rate-text { font-family: F1Font; font-size: 4vh; color: var(--grayColor); transition: color 0.15s ease-out; }
-.mp-rc-rate-line { position: absolute; left: 0; right: 0; bottom: 0; height: 0.4vh; background-color: var(--mp-line); }
-.mp-rc-rate:hover .mp-rc-rate-text { color: var(--whiteColor); }
-.mp-rc-rate-on { cursor: default; }
-.mp-rc-rate-on .mp-rc-rate-text { font-family: DisplayFont; color: var(--whiteColor); }
-.mp-rc-rate-on .mp-rc-rate-line { background-color: var(--whiteColor); }
-.mp-rc-players { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; margin-top: 4vh; overflow-y: auto; }
-.mp-rc-players .mp-row { flex-shrink: 0; }
-.mp-rc-without { display: flex; margin-top: 2vh; }
-.mp-rc-stewards { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
-/* The reports give way and scroll, so the ruling and its button are always on the screen. */
-.mp-rc-cases { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 10vh; overflow-y: auto; }
-.mp-rc-cases .mp-row { flex-shrink: 0; }
-.mp-rc-stewards > .mp-title { margin-bottom: 1.2vh; }
-.mp-rc-label { flex-shrink: 0; margin-top: 2vh; font-family: F1Font; font-size: 2vh; color: var(--lightGrayColor); }
-.mp-rc-cars { display: flex; flex-direction: row; flex-wrap: wrap; flex-shrink: 0; margin: 1vh 0 2vh 0; }
-.mp-rc-car { position: relative; width: 12vh; height: 5.2vh; display: flex; flex-direction: row; align-items: center; padding-left: 1.6vh; cursor: pointer; }
-.mp-rc-car-edge { position: absolute; left: 0; top: 0.4vh; bottom: 0.4vh; width: 0.4vh; transform: scaleY(0.62); transition: transform 0.15s ease-out; }
-.mp-rc-car-code { font-family: F1Font; font-size: 2.6vh; color: var(--lightGrayColor); }
-.mp-rc-car:hover .mp-rc-car-code { color: var(--whiteColor); }
-.mp-rc-car-on .mp-rc-car-edge { transform: scaleY(1); }
-.mp-rc-car-on .mp-rc-car-code { font-family: DisplayFont; color: var(--whiteColor); }
-.mp-rc-ruling { display: flex; flex-direction: column; align-items: flex-start; flex-shrink: 0; }
-.mp-rc-ruling .mp-button-wrap, .mp-rc-ruling .mp-text { margin-top: 1.6vh; }
-.mp-rc-choices { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 1.6vh; }
-.mp-rc-choice { margin: 0 3vh 1.2vh 0; padding: 0.6vh 0; border-bottom: 0.3vh solid var(--mp-line); font-family: F1Font; font-size: 2.4vh; color: var(--lightGrayColor); cursor: pointer; }
-.mp-rc-choice:hover { color: var(--whiteColor); }
-.mp-rc-choice-on { font-family: DisplayFont; color: var(--whiteColor); border-bottom-color: var(--whiteColor); }
-.mp-rc-said { flex-shrink: 0; padding: 0 6vh 3vh 6vh; }
+/* Between the timing tower and the track map, under the banner, above the speed control and both driver panels. */
+.mp-rc-panel { position: absolute; left: 20rem; top: 6.4rem; width: 38rem; display: flex; flex-direction: column; pointer-events: auto; }
+.mp-rc-step { display: flex; flex-direction: column; }
+.mp-rc-list { display: flex; flex-direction: column; max-height: 22rem; overflow-y: auto; }
+.mp-rc-list .mp-row { flex-shrink: 0; }
+.mp-rc-tiles { display: flex; flex-direction: row; flex-wrap: wrap; }
+.mp-rc-tile-car { width: 20%; padding: 0.2rem; }
+.mp-rc-tile-ruling { width: 50%; padding: 0.2rem; }
+.mp-rc-foot { display: flex; flex-direction: row; justify-content: flex-end; margin-top: 1rem; }
+.mp-rc-foot .mp-button-wrap { margin-left: 0.6rem; }
+.mp-rc-said { margin-top: 1rem; }
