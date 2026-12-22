@@ -4,7 +4,7 @@
 use swofty_core::online::multiplayer::types::{Phase, Problem, SessionState, StepState};
 use swofty_i18n::{tr, trf};
 
-use super::career::{career_doing, career_wait_lines, is_career};
+use super::career::{career_doing, career_wait_lines, is_career, partner_wait};
 use super::model::{StepCard, StepRow, repeats};
 
 /// What the launcher itself knows about the room's game, beside the session's state.
@@ -260,13 +260,15 @@ fn focus(
             title
         }
         Mark::Active | Mark::Done | Mark::Pending => {
-            let title = doing(row, state, here);
+            let waits = partner_wait(&row.id, row.detail.as_deref(), state).filter(|_| mark == Mark::Active);
+            let (title, after) = waits.unwrap_or_else(|| (doing(row, state, here), Vec::new()));
             push_new(&mut lines, launcher_line(row, state, here), &[title.as_str()]);
             push_new(
                 &mut lines,
-                row.detail.clone().filter(|d| !restated(d)),
+                row.detail.clone().filter(|d| after.is_empty() && !restated(d)),
                 &[title.as_str(), subtitle],
             );
+            lines.extend(after.into_iter().map(str::to_owned));
             if is_career(state) {
                 let wait = row.detail.as_deref().filter(|d| !restated(d));
                 let more = career_wait_lines(&row.id, wait, state, here.entered);
