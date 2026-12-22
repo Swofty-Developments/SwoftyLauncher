@@ -29,6 +29,17 @@
     },
     {
       "registry": "option",
+      "key": "ui_off",
+      "data": {
+        "type": "text",
+        "label": "Multiplayer screens that are off",
+        "description": "Names of the room's screens that stay off, with spaces between them.",
+        "default": "",
+        "hidden": true
+      }
+    },
+    {
+      "registry": "option",
       "key": "chat_send",
       "data": {
         "type": "toggle",

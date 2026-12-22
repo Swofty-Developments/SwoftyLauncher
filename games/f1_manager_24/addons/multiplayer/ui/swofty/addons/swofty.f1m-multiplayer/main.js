@@ -1,4 +1,4 @@
-define(["./deals", "./racecontrol"], function (Deals, RC) {
+define(["./deals", "./racecontrol", "require", "./mp/frame"], function (Deals, RC, load, Frame) {
     "use strict";
 
     var POLL_MS = 2000;
@@ -9,6 +9,34 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     var PARTS_WAIT_S = 180;
     var client = null;
     var Page = null;
+    var UI = null;
+
+    function covered(place) {
+        return !!UI && UI.covers(place);
+    }
+
+    function startUi(std) {
+        if (typeof load !== "function" || !Frame)
+            return;
+        var warn = function (line) { std.log.error(line); };
+        load(["./mp/store"], function (Store) {
+            try {
+                var store = Store.create(client, { log: warn });
+                UI = Frame.create({
+                    std: std,
+                    store: store,
+                    act: store.act,
+                    log: warn,
+                    load: function (id, ok, failed) { load([id], ok, failed); },
+                    off: function () { return std.option ? std.option("ui_off", "") : ""; },
+                });
+                store.watch(function (s) { return !!(s && s.room); }, function (room) { UI.sync(room); }, { now: true });
+                std.events.on("option", function () { UI.sync(); });
+            } catch (e) {
+                warn("the room's screens are off: " + ((e && e.stack) || e));
+            }
+        }, function (e) { warn("the room's screens are off, mp/store did not load: " + ((e && e.message) || e)); });
+    }
 
     function ago(at) {
         if (!at)
@@ -1242,7 +1270,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var layer = tagLayer();
         layer.textContent = "";
         var live = c.live();
-        if (!live)
+        if (!live || covered("tags"))
             return;
         var byTeam = {};
         (live.members || []).forEach(function (m) {
@@ -1303,7 +1331,8 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         }
         if (document.body) {
             paintTags(this);
-            paintStopLine(live, this.me());
+            if (!covered("stopline"))
+                paintStopLine(live, this.me());
         }
     };
 
@@ -1341,8 +1370,12 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var h = std.h;
         var c = client;
         var live0 = c ? c.live() : null;
+        if (live0 && live0.race && live0.race.gate && covered("gate"))
+            return null;
         if (live0 && live0.race && live0.race.gate)
             return h("div", { className: "f1m-mp-gatecard" }, gateBlock(h, c, live0));
+        if (covered(props.place))
+            return null;
         var s = c ? stripText(c) : null;
         var live = c ? c.live() : null;
         if (!s && live && live.phase === 2 && live.paused)
@@ -1446,6 +1479,10 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         var live = client ? client.live() : null;
         if (!OFFERS || !live)
             return null;
+        if (covered("offers")) {
+            OFFERS.sync([]);
+            return null;
+        }
         var items = Deals.incoming((client.dealTopics || []).concat(live.topics || []), live.me);
         OFFERS.sync(items);
         var topics = (client.dealTopics || []).concat(live.topics || []);
@@ -1459,8 +1496,8 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
     function Toasts(props) {
         var h = props.std.h;
         var c = client;
-        var list = TOASTS.list();
-        var recaps = c ? recapCards(h, c) : null;
+        var list = covered("toasts") ? [] : TOASTS.list();
+        var recaps = c && !covered("recap") ? recapCards(h, c) : null;
         if (!list.length && !(recaps && recaps.length))
             return null;
         return h("div", { className: "f1m-mp-toasts" }, (recaps || []).concat(list.map(function (t) {
@@ -1505,13 +1542,14 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
                     if (client && m && m.TeamLogoSmall)
                         client.teamModule = m;
                 }, function () { return null; });
-            std.ui.mount("hub.top", Strip, {}, { every: 500 });
-            std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
+            std.ui.mount("hub.top", Strip, { place: "strip.hub" }, { every: 500 });
+            std.ui.mount("raceweekend.top", Strip, { place: "strip.race" }, { every: 500 });
             std.every(REDRAW_MS, function () { if (client) client.tick(); });
             std.ui.mount("hub.top", Toasts, {}, { every: 500 });
             std.ui.mount("hub.top", Offers, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Offers, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Toasts, {}, { every: 500 });
+            startUi(std);
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
                 (std.native ? "; std.native " + std.native.state : ""));
         },

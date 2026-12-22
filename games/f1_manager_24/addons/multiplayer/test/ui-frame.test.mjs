@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer");
+
+function frameModule() {
+    let out = null;
+    vm.runInNewContext(fs.readFileSync(path.join(root, "mp/frame.js"), "utf8"), { define: (_d, f) => { out = f(); }, setTimeout, WeakMap });
+    return out;
+}
+
+const Frame = frameModule();
+
+function fakeStd() {
+    const live = new Set();
+    const handle = (kind, extra) => {
+        const h = Object.assign({ kind, remove() { live.delete(h); } }, extra);
+        live.add(h);
+        return h;
+    };
+    const std = Object.freeze({
+        live,
+        h: (type, props, ...kids) => ({ type, props, kids }),
+        css: (p) => handle("css " + p),
+        every: (ms, fn) => handle("every", { fn }),
+        after: (ms, fn) => handle("after", { fn }),
+        events: Object.freeze({ on: (n, fn) => handle("on " + n, { fn }), once: (n, fn) => handle("once " + n, { fn }) }),
+        ui: Object.freeze({ mount: (area, C) => handle("mount " + area, { C }) }),
+        flow: Object.freeze({ onContinue: (fn) => handle("continue", { fn }) }),
+        game: Object.freeze({
+            require: () => Promise.resolve({}),
+            hide: (s) => handle("hide " + s),
+            cssText: () => handle("cssText"),
+            engine: Object.freeze({ on: (n, fn) => handle("engine " + n, { fn }), send() {} }),
+            data: Object.freeze({ get: () => 7, watch: (c, p, fn) => handle("watch", { fn }), watchChildren: (c, fn) => handle("children", { fn }) }),
+        }),
+    });
+    return std;
+}
+
+function rig(mods, table) {
+    const std = fakeStd();
+    const logs = [];
+    const later = [];
+    let off = "";
+    const frame = Frame.create({
+        std, store: { s: 1 }, act: { a: 1 },
+        modules: table || Object.keys(mods).map((id) => ({ id, covers: ["place-" + id] })),
+        load: (id, ok, bad) => { const m = mods[id.slice(5)]; if (m instanceof Error) bad(m); else ok(m); },
+        log: (l) => logs.push(l), defer: (fn) => later.push(fn), off: () => off,
+    });
+    return { std, logs, frame, flush: () => later.splice(0).forEach((f) => f()), off: (t) => { off = t; frame.sync(); } };
+}
+
+const kinds = (std) => [...std.live].map((h) => h.kind).sort();
+
+test("a module comes with the room, gets its css and store, and leaves nothing behind", () => {
+    let got = null;
+    let undone = 0;
+    const r = rig({ day: { mount(std, store, act) {
+        got = [store.s, act.a];
+        std.ui.mount("hub.top", () => null);
+        std.every(500, () => {});
+        std.after(10, () => {});
+        std.events.on("screen", () => {});
+        std.flow.onContinue(() => {});
+        std.game.hide(".x");
+        std.game.cssText("y");
+        std.game.engine.on("Z", () => {});
+        std.game.data.watch("c", "p", () => {});
+        assert.equal(std.game.data.get(), 7);
+        return () => { undone += 1; };
+    } } });
+    r.frame.sync(false);
+    assert.deepEqual(kinds(r.std), []);
+    assert.equal(r.frame.covers("place-day"), false);
+    r.frame.sync(true);
+    assert.deepEqual(got, [1, 1]);
+    assert.equal(r.std.live.size, 10);
+    assert.ok(kinds(r.std).includes("css mp/day.css"));
+    assert.equal(r.frame.covers("place-day"), true);
+    r.frame.sync(true);
+    assert.equal(r.std.live.size, 10, "a second look at the same room mounts nothing twice");
+    r.frame.sync(false);
+    assert.equal(undone, 1);
+    assert.deepEqual(kinds(r.std), []);
+    assert.equal(r.frame.covers("place-day"), false);
+    r.frame.sync(true);
+    assert.equal(r.std.live.size, 10, "the next room brings it back");
+});
+
+test("an error in one module is logged once, switches only that one off and gives its place back", () => {
+    const bad = { mount(std) { std.ui.mount("hub.top", function Broken() { throw new Error("boom"); }); return () => {}; } };
+    const good = { mount(std) { std.ui.mount("hub.top", () => "ok"); return () => {}; } };
+    const r = rig({ bad, good });
+    r.frame.sync(true);
+    const broken = [...r.std.live].find((h) => h.C && h.C.name !== undefined && (() => { try { return h.C() === null; } catch { return false; } })());
+    assert.equal(broken.C(), null);
+    assert.equal(r.frame.covers("place-bad"), false);
+    assert.equal(r.frame.covers("place-good"), true);
+    r.flush();
+    assert.equal(r.logs.length, 1);
+    assert.match(r.logs[0], /^mp\/bad is off, Broken failed: .*boom/);
+    assert.deepEqual(kinds(r.std), ["css mp/good.css", "mount hub.top"]);
+    r.frame.sync(true);
+    assert.equal(r.frame.states().bad, "failed");
+});
+
+test("a mount, a load, a listener, a timer and a component's lifecycle that throw are caught the same way", () => {
+    class Late { render() { return null; } componentDidMount() { throw new Error("late"); } }
+    const cases = {
+        mount: { mount(std) { std.every(1, () => {}); throw new Error("no"); } },
+        load: new Error("not found"),
+        shape: {},
+        undo: { mount() {} },
+        listener: { mount(std) { std.events.on("e", () => { throw new Error("x"); }); return () => {}; } },
+        timer: { mount(std) { std.every(9, () => { throw new Error("x"); }); return () => {}; } },
+        life: { mount(std) { std.ui.mount("hub", Late); return () => {}; } },
+    };
+    for (const [id, mod] of Object.entries(cases)) {
+        const r = rig({ [id]: mod });
+        r.frame.sync(true);
+        [...r.std.live].forEach((h) => { if (h.fn) { h.fn(); h.fn(); } if (h.C) new h.C().componentDidMount(); });
+        r.flush();
+        assert.equal(r.frame.states()[id], "failed", id);
+        assert.equal(r.logs.length, 1, id);
+        assert.deepEqual(kinds(r.std), [], id);
+    }
+});
+
+test("a store watcher that throws switches its module off, and none stays behind", () => {
+    const watchers = new Set();
+    const store = { get: () => ({}), watch: (sel, fn) => { const w = { sel, fn }; watchers.add(w); return () => watchers.delete(w); } };
+    const logs = [];
+    const frame = Frame.create({
+        std: fakeStd(), store, modules: [{ id: "a", css: false }, { id: "b", css: false }], defer: (f) => f(), log: (l) => logs.push(l),
+        load: (id, ok) => ok({ mount(_std, s) {
+            s.watch("race", () => { if (id === "./mp/a") throw new Error("x"); });
+            s.watch("day", () => {})();
+            return () => {};
+        } }),
+    });
+    frame.sync(true);
+    assert.equal(watchers.size, 2);
+    [...watchers].forEach((w) => w.fn());
+    assert.deepEqual({ ...frame.states() }, { a: "failed", b: "in" });
+    assert.equal(watchers.size, 1);
+    frame.sync(false);
+    assert.equal(watchers.size, 0);
+    assert.equal(logs.length, 1);
+});
+
+test("a module that can't remove itself still loses everything it took from std", () => {
+    const r = rig({ x: { mount(std) { std.every(1, () => {}); return () => { throw new Error("stuck"); }; } } });
+    r.frame.sync(true);
+    r.frame.sync(false);
+    assert.deepEqual(kinds(r.std), []);
+    assert.match(r.logs[0], /did not remove itself cleanly/);
+});
+
+test("the switches: off in the table, off in the option, and back on", () => {
+    const m = { mount(std) { std.every(1, () => {}); return () => {}; } };
+    const r = rig({ a: m, b: m }, [{ id: "a", on: false, css: false }, { id: "b", css: false }]);
+    r.frame.sync(true);
+    assert.deepEqual({ ...r.frame.states() }, { a: "off", b: "in" });
+    r.off("b, c");
+    assert.deepEqual({ ...r.frame.states() }, { a: "off", b: "off" });
+    assert.deepEqual(kinds(r.std), []);
+    r.off("");
+    assert.equal(r.frame.states().b, "in");
+    r.frame.stop();
+    assert.deepEqual(kinds(r.std), []);
+});
+
+test("a module that loads after the room is gone is not mounted", () => {
+    let ok = null;
+    let mounted = 0;
+    const std = fakeStd();
+    const frame = Frame.create({ std, modules: [{ id: "slow" }], load: (_id, f) => { ok = f; } });
+    frame.sync(true);
+    frame.sync(false);
+    ok({ mount() { mounted += 1; return () => {}; } });
+    assert.equal(mounted, 0);
+});
+
+test("every module of the table has its files, and every file in mp/ is known", () => {
+    const files = fs.readdirSync(path.join(root, "mp"));
+    const shared = ["frame", "kit", "motion", "store"];
+    for (const m of Frame.MODULES) {
+        assert.ok(files.includes(m.id + ".js"), m.id);
+        if (m.css !== false) assert.ok(files.includes(m.id + ".css"), m.id + ".css");
+    }
+    for (const f of files.filter((n) => n.endsWith(".js")))
+        assert.ok(shared.includes(f.slice(0, -3)) || Frame.MODULES.some((m) => m.id === f.slice(0, -3)), f);
+    const rust = fs.readFileSync(path.join(here, "../../../../../packages/core/src/games/f1_manager_24/multiplayer/host.rs"), "utf8");
+    for (const f of files)
+        assert.ok(rust.includes(`"ui/swofty/addons/swofty.f1m-multiplayer/mp/${f}"`), f + " is not in host.rs FILES, so the game would never get it");
+});
