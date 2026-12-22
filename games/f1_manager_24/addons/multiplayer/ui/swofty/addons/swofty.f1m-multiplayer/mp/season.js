@@ -1,24 +1,18 @@
-// The season as a contest between the room's players: names in the game's own standings, the season view on the room
-// page, and one closing screen when the last race is done. Every figure comes from the career on this PC.
-define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
+// The season as a contest between the room's players: names in the game's own standings and one more tab in its standings
+// screen, which opens by itself once after the last race. Every figure comes from the career on this PC.
+define(["./kit", "./native"], function (Kit, Native) {
     "use strict";
 
     var F1 = "1";
     var STANDING = ["pos", "points", "thisSeasonWins", "thisSeasonPolePositions"];
     var RESULT = ["teamID", "finishPos", "pointsGained", "DNF"];
     var SETTLE_MS = 60;
-    var RELEASE_MS = 400;
-    var FADE_MS = 180;
     var DIALOG_MS = 3000;
     var DIALOG_TRIES = 40;
-    var CHART_W = 84;
-    // The room page gives the season this much height, next to its latest events, and cuts off the rest.
-    var PAGE_H = 56;
-    var SPLIT = 0.56;
-    var DUEL_ROWS = 7;
+    // The game's picture area in the side panel is 55.5 x 27.8 vh.
+    var CHART_W = 50;
+    var CHART_H = 18;
     var ALL_NAMES = 7;
-    var FINAL_TALL = 6;
-    var FINAL_ROW = 4.4;
     var CHART_NAMES = 20;
     var CHART_NAMES_SMALL = 13;
     var CHART_SMALL = 60;
@@ -27,11 +21,31 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var CELLS = "project/components/dataTable/";
     var RACE_ROWS = "project/modules/raceWeekend/dataView/standings/";
     var DASHBOARD = "project/components/Standings";
-    var BACKGROUND = "common/components/CircuitBackground";
-    var INPUT = "common/core/Input";
-    var INPUT_TYPES = "common/core/InputTypes";
-
-    var shown = null;
+    var STANDINGS = "project/modules/standings/TeamManagementStandings";
+    var NAVIGATION = "project/utils/TeamManagementNavigation";
+    var SCREENS = "project/data/TeamScreens";
+    // The game's own parts the tab is made of. One missing in another game version: no tab.
+    var PARTS = {
+        Tab: "common/components/Tab",
+        DSCollectionTable: "project/components/dataTable/DSCollectionTable",
+        DSCollectionTableCell: "project/components/dataTable/DSCollectionTableCell",
+        DSCollectionTableCellTeam: "project/components/dataTable/DSCollectionTableCellTeam",
+        DSCollectionTableCellPositionDelta: "project/components/dataTable/DSCollectionTableCellPositionDelta",
+        DSCollectionTableCellIntDelta: "project/components/dataTable/DSCollectionTableCellIntDelta",
+        TeamManagementStandingsTeam: "project/modules/standings/TeamManagementStandingsTeam",
+        InfoPanel: "project/components/InfoPanel",
+        InfoPanelSubTitle: "project/components/InfoPanelSubTitle",
+        IconLabel: "project/components/IconLabel"
+    };
+    var TAB = 3;
+    var ROWS = {
+        Points: { icon: "pointsScheme" },
+        "Races ahead": { icon: "doubleFlags" },
+        "Best result": { icon: "podium" },
+        Wins: { icon: "trophy", label: "[WINS]" },
+        Poles: { icon: "polePosition", label: "[POLE_POSITIONS]" },
+        Retirements: { icon: "warningDiamondSimple" }
+    };
 
     function number(v) {
         return typeof v === "number" && isFinite(v) ? v : null;
@@ -270,34 +284,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return { width: width, height: height, plot: plot, levels: levels, rounds: rounds, lines: lines };
     }
 
-    // Everything fits the page's height for any number of players: rows get lower first, then the chart and the comparison.
-    function fit(count, over) {
-        var head = over ? 5.6 : 4.4;
-        var row = Math.max(2.8, Math.min(4.8, 28 / Math.max(1, count)));
-        return { head: head, row: row, block: Math.min(29, PAGE_H - head - 2 - row * count) };
-    }
-
-    function closing(s) {
-        var first = s.players[0];
-        if (!first)
-            return null;
-        var second = s.players[1];
-        var place = first.pos === null ? "" : first.pos === 1 ? first.teamName + " are constructors' champions."
-            : first.teamName + " finished " + ordinal(first.pos) + " in the constructors' championship.";
-        var won = !second ? "" : first.points > second.points ? "Beat " + second.name + " by " + points(first.points - second.points) + (first.points - second.points === 1 ? " point." : " points.")
-            : "Level on points with " + second.name + ", placed ahead.";
-        var most = function (key, one, many) {
-            var top = Math.max.apply(null, s.players.map(function (p) { return p[key] || 0; }));
-            if (!top || !second)
-                return null;
-            return { label: "Most " + many, value: join(s.players.filter(function (p) { return p[key] === top; }).map(function (p) { return p.name; })), count: top + " " + (top === 1 ? one : many) };
-        };
-        return {
-            over: s.season + " season",
-            title: second ? first.name + " wins" : first.name,
-            sub: [won, place].filter(Boolean).join(" "),
-            awards: [most("wins", "win", "wins"), most("poles", "pole", "poles")].filter(Boolean)
-        };
+    // The grey second line of the panel's heading.
+    function heading(s) {
+        if (!s || !s.finished || !s.players.length)
+            return "Multiplayer Career";
+        return s.over && s.players.length > 1 ? s.players[0].name + " wins the season" : progressText(s);
     }
 
     function isF1Standings(context) {
@@ -569,7 +560,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         });
 
         return {
-            dialogOpen: native.dialogOpen,
+            native: native,
             remove: function () {
                 unwatch();
                 native.remove();
@@ -597,65 +588,44 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     h("div", { className: Kit.cls("mp-season-line", bright && bright.indexOf(l.team) < 0 && "mp-season-back") }, l.pieces.map(function (p, i) {
                         return h("div", { key: i, className: "mp-season-piece", style: { left: p.x + "vh", top: p.y - thick / 2 + "vh", width: p.length + thick / 2 + "vh", height: thick + "vh", backgroundColor: fill, transform: "rotate(" + p.angle.toFixed(3) + "deg)" } });
                     }), h("div", { className: "mp-season-end", style: { left: l.x - 0.45 + "vh", top: l.y - 0.45 + "vh", backgroundColor: fill } })),
-                    l.nameY === undefined ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.name));
+                    l.nameY === undefined ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.me ? "You" : l.name));
             }));
     }
 
-    function Duel(props) {
-        var h = Kit.h;
-        var a = props.pair[0];
-        var b = props.pair[1];
-        var row = { height: props.height / DUEL_ROWS + "vh" };
-        return h("div", { className: "mp-season-duel" },
-            h("div", { className: "mp-season-heads", style: row },
-                h("div", { className: "mp-season-left", style: { color: Kit.teamColour(a.team).text } }, a.name),
-                h("div", { className: "mp-season-right", style: { color: Kit.teamColour(b.team).text } }, b.name)),
-            compare(a, b).map(function (f) {
-                return h("div", { key: f.label, className: "mp-season-duel-row", style: row },
-                    h("div", { className: Kit.cls("mp-season-left", f.better === "b" && "mp-season-less") }, f.a),
-                    h("div", { className: "mp-season-figure" }, f.label),
-                    h("div", { className: Kit.cls("mp-season-right", f.better === "a" && "mp-season-less") }, f.b));
-            }));
-    }
-
-    // One line a player on the room page; two on the closing screen, which has the room for it.
-    function order(s, chosen, choose, height) {
-        var h = Kit.h;
-        return s.players.map(function (p, i) {
-            var gap = s.finished && s.players.length > 1 ? gapText(s.players, i, !!height) : "";
-            var place = p.pos !== null && s.finished ? ordinal(p.pos) : "";
-            var name = h(Kit.PlayerName, { name: p.name, team: p.team, mark: true, me: p.me, away: p.away, size: height ? "s" : "m" });
-            return h(Kit.Row, {
-                key: p.team, team: p.team, size: height ? "s" : "m", style: height ? { height: height + "vh" } : undefined, className: height ? "mp-season-row" : undefined,
-                lead: h("div", { className: "mp-season-pos" }, String(i + 1)), title: name,
-                note: height ? undefined : p.teamName + (place ? ", " + place + " in the constructors' championship" : ""),
-                end: height ? h("div", { className: "mp-season-cells" },
-                    h("div", { className: "mp-season-team" }, p.teamName + (place ? ", " + place + " overall" : "")),
-                    h("div", { className: "mp-season-behind" }, gap),
-                    h("div", { className: "mp-season-points" }, points(p.points)))
-                    : h("div", { className: "mp-season-score" },
-                        h("div", { className: "mp-season-points" }, points(p.points)),
-                        gap ? h("div", { className: "mp-season-gap" }, gap) : null),
-                selected: chosen === p.team, userData: p.team, onSelect: choose && !p.me ? choose : undefined
-            });
+    // The tree with fn applied to every element the test picks. The game keeps vnodes, so they are copied, never changed.
+    function change(vnode, test, fn) {
+        if (!vnode || typeof vnode !== "object" || vnode.nodeName === undefined)
+            return vnode;
+        var out = test(vnode) ? fn(vnode) : vnode;
+        if (out !== vnode)
+            return out;
+        var list = Array.prototype.slice.call(vnode.children || []);
+        var other = false;
+        list.forEach(function (c, i) {
+            list[i] = change(c, test, fn);
+            other = other || list[i] !== c;
         });
+        return other ? Object.assign({}, vnode, { children: list }) : vnode;
     }
 
-    function buildPage(std, reader, finale) {
-        var h = Kit.h;
+    function withProps(vnode, props) {
+        return Object.assign({}, vnode, { attributes: Object.assign({}, vnode.attributes, props) });
+    }
 
-        return class SeasonPage extends std.preact.Component {
+    // One more tab in the game's standings screen: its own table with only the players' teams, and its side panel with
+    // the season's lines and two players side by side.
+    function createTab(std, store, reader, native) {
+        var h = Kit.h;
+        var game = null;
+        var wrapped = null;
+        var opened = [];
+        var stopped = false;
+        var list = players(store.get());
+
+        class Reading extends std.preact.Component {
             constructor(props) {
                 super(props);
-                var self = this;
-                self.state = { season: null, chosen: null };
-                self.compareEl = null;
-                self.keepCompare = function (el) { self.compareEl = el; };
-                self.choose = function (team) {
-                    self.setState({ chosen: team });
-                    if (self.compareEl)
-                        Motion.enter(self.compareEl, "fade", { sound: false });
-                };
+                this.state = { season: null };
             }
 
             componentDidMount() {
@@ -663,59 +633,141 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 self.close = reader.open(function (season) { self.setState({ season: season }); });
             }
 
-            componentDidUpdate(_props, before) {
-                var was = before && before.season;
-                var is = this.state.season;
-                if (is && this.base && (!was || was.finished < is.finished))
-                    Motion.enter(this.base, "rise", { sound: false });
-            }
-
             componentWillUnmount() {
                 if (this.close)
                     this.close();
-                if (this.base)
-                    Motion.stop(this.base);
             }
+        }
 
+        class Heading extends Reading {
+            render(_props, state) {
+                return h("div", null, heading(state.season));
+            }
+        }
+
+        class GapCell extends Reading {
             render(props, state) {
                 var s = state.season;
-                if (!s)
-                    return h("div", { className: "mp-season" }, h(Kit.Title, { size: "m" }, "Season"), h(Kit.Text, { dim: true }, "The standings show here once your career is open."));
-                var many = s.players.length > 2;
-                var two = pair(s.players, state.chosen);
-                var room = fit(s.players.length, s.over);
-                var width = props.width || CHART_W;
-                var charted = two ? width * SPLIT : width;
-                return h("div", { className: "mp-season", style: { width: width + "vh" } },
-                    h("div", { className: "mp-season-top", style: { height: room.head + "vh" } },
-                        h(Kit.Title, { size: "m" }, s.season + " season"),
-                        s.over && s.players.length ? h(Kit.Button, { kind: "quiet", label: "See the final result", onSelect: function () { finale.show(s); } })
-                            : h("div", { className: "mp-season-progress" }, progressText(s))),
-                    s.players.length ? order(s, two && many ? two[1].team : null, many ? this.choose : null, room.row)
-                        : h(Kit.Text, { dim: true }, "No player has a team yet."),
-                    s.finished && s.players.length ? h("div", { className: "mp-season-block", style: { height: room.block + "vh" } },
-                        h(Chart, { season: s, pair: many ? two : null, width: charted, height: room.block - 5 }),
-                        two ? h("div", { className: "mp-season-side", ref: this.keepCompare }, h(Duel, { pair: two, height: room.block })) : null) : null);
+                var i = s ? s.players.map(function (p) { return p.team; }).indexOf(props.value) : -1;
+                return h("div", { className: Kit.cls("DSCollectionTable_cell", props.modifiers) }, i >= 0 && s.finished ? gapText(s.players, i) || "-" : "-");
+            }
+        }
+
+        class Side extends Reading {
+            render(props, state) {
+                var s = state.season;
+                var two = s && s.finished ? pair(s.players, props.team) : null;
+                if (!two)
+                    return h(game.TeamManagementStandingsTeam, { context: props.context });
+                return h(game.InfoPanel, { rootClassName: "TeamManagementStandingsTeam_root width-600" },
+                    h("div", { className: "TeamManagementStandingsTeam_logoTile" },
+                        h("div", { className: "TeamManagementStandingsTeam_outline" }),
+                        h("div", { className: "mp-season-lines" }, h(Chart, { season: s, pair: s.players.length > 2 ? two : null, width: CHART_W, height: CHART_H }))),
+                    h("div", { className: "TeamManagementStandingsTeam_iconLabels" },
+                        h(game.InfoPanelSubTitle, { label: Kit.model.gameText(two.map(function (p) { return p.me ? "You" : p.name; }).join(" / ")), modifiers: "unfocusablePanel noTopMargin" }),
+                        compare(two[0], two[1]).map(function (f) {
+                            return h(game.IconLabel, {
+                                key: f.label, rootClassName: "TeamManagementStandingsTeam_iconLabel", modifiers: "iconWhite titleFontValue smallIcon24",
+                                label: ROWS[f.label].label || Kit.model.gameText(f.label), icon: "img/icons/" + ROWS[f.label].icon + ".svg",
+                                value: Kit.model.gameText(f.a + " / " + f.b)
+                            });
+                        })));
+            }
+        }
+
+        function table(self) {
+            var teams = list.map(function (p) { return p.team; });
+            return h(game.DSCollectionTable, {
+                key: "mp-season-" + teams.join("-"), rootClassName: "TeamManagementStandings_table", modifiers: Kit.cls(self.props.modifiers, "indentedRows"),
+                collectionContext: ["SeasonStandings", String(self._currentSeason), F1, "Teams"],
+                filterFunction: function (context) { return teams.indexOf(Number(context[context.length - 1])) >= 0; },
+                rowModifierFunction: self.playerTeamRowModifier, headerModifier: "noScrollBar", rowType: 1, onFocusRow: self.onFocusRow,
+                scrollPaneProps: { focusable: true, rootClassName: "TeamManagementStandings_scrollPane" },
+                sortPropName: "pos", sortFunction: self.sortByPos, onRowsUpdated: self.onTableRowsUpdated,
+                columnsData: [
+                    { headerLabel: "[POS]", propName: "pos", modifiers: "constructorStandings pos", extraProp: "posChangeLastRace", formatter: self.intFormatter, cellConstructor: game.DSCollectionTableCellPositionDelta },
+                    { headerLabel: "[CONSTRUCTOR_SINGULAR]", propName: "teamID", modifiers: "lighterBackground constructorStandings constructor", cellConstructor: game.DSCollectionTableCellTeam },
+                    { headerLabel: "[WINS]", propName: "thisSeasonWins", modifiers: "width1", formatter: self.intFormatter, cellConstructor: game.DSCollectionTableCell },
+                    { headerLabel: Kit.model.gameText("Gap"), propName: "teamID", modifiers: "lighterBackground width4", cellConstructor: GapCell },
+                    { headerLabel: "[POINTS]", headerModifier: "endRow", propName: "points", modifiers: "constructorStandings points", extraProp: "pointsChangeLastRace", formatter: self.intFormatter, cellConstructor: game.DSCollectionTableCellIntDelta }
+                ]
+            });
+        }
+
+        function draw(vnode, at) {
+            var self = at.self;
+            if (opened.indexOf(self) < 0)
+                opened = opened.filter(function (c) { return c.base; }).concat([self]);
+            var out = change(vnode, function (v) { return Native.hasClass(v, "TeamManagementStandings_tabBar"); }, function (v) {
+                return withProps(v, { tabs: v.attributes.tabs.slice(0, TAB).concat([h(game.Tab, { label: Kit.model.gameText("Players") })]) });
+            });
+            if (at.state.toggledIndex !== TAB)
+                return out;
+            var context = at.state.context;
+            // F2 and F3 have no players: closed here, as the game does it for its pit stop tab.
+            out = change(out, function (v) { return !!v.attributes && v.attributes.currentSelectedFormula !== undefined; }, function (v) {
+                return withProps(v, { disabledF2: true, disabledF3: true });
+            });
+            out = Native.inside(out, "TeamManagementStandings_headerBottom", function (v) { return Object.assign({}, v, { children: [h(Heading, { key: "mp-season-heading" })] }); });
+            out = Native.inside(out, "TeamManagementStandings_table", function () { return table(self); });
+            return Native.inside(out, "TeamManagementStandings_statsDisplay", function (v) {
+                return Object.assign({}, v, { children: context ? [h(Side, { key: "mp-season-side", team: Number(context[context.length - 1]), context: context })] : [] });
+            });
+        }
+
+        // Nobody stays on a tab that is no longer there.
+        function back() {
+            opened.forEach(function (c) {
+                if (c.base && c.state && c.state.toggledIndex === TAB)
+                    c.setState({ toggledIndex: 0, context: undefined });
+            });
+            opened = [];
+        }
+
+        var names = Object.keys(PARTS);
+        var ready = std.screen.view !== "TeamManagement" ? Promise.resolve(false)
+            : Promise.all(names.map(function (n) { return std.game.require(PARTS[n]); })).then(function (found) {
+                if (stopped || !found.every(function (m, i) { return m && m[names[i]]; }))
+                    return false;
+                game = {};
+                names.forEach(function (n, i) { game[n] = found[i][n]; });
+                wrapped = native.wrap(STANDINGS, "TeamManagementStandings", {
+                    inner: true,
+                    when: function (_props, self) { return list.length > 0 && !!self.state && self.state.selectedFormula === 1; },
+                    render: draw
+                });
+                return wrapped.ready;
+            }).then(function (there) { return !!there && !stopped; }, function () { return false; });
+
+        var unwatch = store.watch(players, function (next) {
+            var had = list.length;
+            list = next;
+            if (had && !list.length)
+                back();
+            if (wrapped)
+                wrapped.redraw();
+        });
+
+        return {
+            ready: ready,
+            stop: function () {
+                stopped = true;
+                unwatch();
+                back();
             }
         };
     }
 
-    // The closing screen. It covers the hub until the player closes it, and never holds the room.
-    function createFinale(std, store, reader, dialogOpen, act) {
+    // After the last race the tab opens once by itself, from the hub's home screen and after the game's own messages.
+    function createEnd(std, store, reader, native, tab, act) {
         var data = std.game.data;
-        var open = null;
+        var nav = null;
+        var screens = null;
         var closeReader = null;
-        var circuit = null;
-        var input = null;
-        var names = null;
-        var block = null;
-        var release = null;
-        var leaving = null;
-        var fading = null;
-        var stopped = false;
-        var offs = [];
         var retry = null;
         var tries = 0;
+        var stopped = false;
+        var offs = [];
 
         function seenKey(season) {
             var room = store.get() && store.get().room;
@@ -738,103 +790,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
         }
 
-        function unblock() {
-            clearTimeout(release);
-            release = null;
-            if (input && block)
-                input.onShouldBlockInput.remove(block);
-            block = null;
-        }
-
-        // Cancel or Select closes it from a controller or the keyboard. Both stay held for a moment, so the same press
-        // doesn't also reach the hub underneath.
-        function listen() {
-            if (block || !input || !names)
-                return;
-            block = function (e) {
-                if (!e || (e.inputName !== names.Cancel && e.inputName !== names.Select))
-                    return false;
-                if (open)
-                    hide();
-                return true;
-            };
-            input.onShouldBlockInput.add(block);
-        }
-
-        function takeOut() {
-            clearTimeout(fading);
-            fading = null;
-            if (leaving)
-                leaving.remove();
-            leaving = null;
-        }
-
-        // The press that closes it is still being handled by its own button, so it fades first and goes after that.
-        function hide() {
-            if (!open)
-                return;
-            leaving = open;
-            open = null;
-            Motion.leave(leaving.element, "fade");
-            fading = setTimeout(takeOut, FADE_MS);
-            clearTimeout(release);
-            release = setTimeout(unblock, RELEASE_MS);
-        }
-
-        class Finale extends std.preact.Component {
-            constructor(props) {
-                super(props);
-                var self = this;
-                self.els = {};
-                self.keep = {};
-                ["title", "body"].forEach(function (k) { self.keep[k] = function (el) { self.els[k] = el; }; });
-            }
-
-            componentDidMount() {
-                Motion.enter(this.els.title, "finish", { colour: Kit.teamVar(this.props.season.players[0].team) });
-                Motion.enter(this.els.body, "rise", { order: 6, sound: false });
-            }
-
-            componentWillUnmount() {
-                if (this.base)
-                    Motion.stop(this.base);
-            }
-
-            render(props) {
-                var h = Kit.h;
-                var s = props.season;
-                var c = closing(s);
-                var first = s.players[0];
-                return h("div", { className: "mp-season-final" },
-                    circuit && s.track !== null ? h("div", { className: "mp-season-final-image" }, h(circuit, { trackID: s.track, modifiers: "teamManagement standingsGrandPrix" })) : null,
-                    h("div", { className: "mp-season-final-shade" }),
-                    h("div", { className: "mp-season-final-edge", style: { backgroundColor: Kit.teamVar(first.team) } }),
-                    h("div", { className: "mp-season-final-content" },
-                        h("div", { ref: this.keep.title, className: "mp-season-final-title" },
-                            h(Kit.TeamMark, { team: first.team, size: "xl" }),
-                            h(Kit.Title, { size: "hero", team: first.team, over: c.over, sub: c.sub }, c.title)),
-                        h("div", { ref: this.keep.body, className: "mp-season-final-body" },
-                            h("div", { className: "mp-season-final-order" }, order(s, null, null, s.players.length > FINAL_TALL ? FINAL_ROW : 0)),
-                            h("div", { className: "mp-season-final-side" },
-                                h(Chart, { season: s, width: 66, height: 22 }),
-                                h("div", { className: "mp-season-awards" }, c.awards.map(function (a) {
-                                    return h(Kit.Row, { key: a.label, size: "s", title: a.label, end: a.value + ", " + a.count });
-                                })))),
-                        h(Kit.Button, { label: "Continue", size: "l", onSelect: hide })));
-            }
-        }
-
-        function show(season) {
-            if (stopped || open || !season.players.length || !std.screen.is("hub"))
-                return;
-            seen(season.season, true);
-            done();
-            takeOut();
-            unblock();
-            listen();
-            open = std.ui.mount("hub", Finale, { season: season }, { live: false });
-        }
-
         function done() {
             if (closeReader)
                 closeReader();
@@ -850,68 +805,59 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }, DIALOG_MS);
         }
 
-        function check() {
-            if (stopped || open || closeReader || !std.screen.is("hub") || !players(store.get()).length)
-                return;
+        function over(season) {
             var next = data.get(["Races"], "nextRaceID", null);
-            var season = data.get(["SeasonStandings"], "currentSeasonID", null);
-            if (season === null || next === null || (next !== -1 && data.get(["Races", String(next)], "isF1Race", null) !== false) || seen(season))
+            return season !== null && next !== null && (next === -1 || data.get(["Races", String(next)], "isF1Race", null) === false);
+        }
+
+        function check() {
+            if (stopped || !nav || closeReader || !std.screen.is("hub") || players(store.get()).length < 2)
                 return;
-            // The game's own end-of-season screens come first.
-            if (dialogOpen())
+            var season = data.get(["SeasonStandings"], "currentSeasonID", null);
+            if (!over(season) || seen(season))
+                return;
+            if (native.dialogOpen() || nav.get() !== screens.Dashboard)
                 return again();
+            var shown = false;
             closeReader = reader.open(function (s) {
-                if (!s.over || !s.finished || !s.players.length || seen(s.season))
+                if (shown || !s.over || !s.finished || seen(s.season))
                     return;
-                show(s);
+                shown = true;
+                seen(s.season, true);
+                nav.set(screens.Standings, { deafultToggledIndex: TAB });
+                done();
             });
-            if (open)
+            if (shown)
                 done();
         }
 
         if (std.screen.view === "TeamManagement") {
-            offs.push(data.watch(["Races"], "nextRaceID", check));
-            offs.push(std.events.on("screen", function (e) {
-                tries = 0;
-                if (e && e.id === "hub")
-                    return check();
-                if (open) {
-                    open.remove();
-                    open = null;
-                    unblock();
-                }
-                takeOut();
-                done();
-            }));
-            offs.push(store.watch(players, check));
-            std.game.require(BACKGROUND).then(function (m) { circuit = (m && m.CircuitBackground) || null; }, function () { return null; });
-            Promise.all([std.game.require(INPUT), std.game.require(INPUT_TYPES)]).then(function (m) {
-                if (stopped || !m[0] || !m[0].onShouldBlockInput || !m[1] || !m[1].InputName)
+            Promise.all([tab.ready, std.game.require(NAVIGATION), std.game.require(SCREENS)]).then(function (m) {
+                if (stopped || !m[0] || !m[1] || !m[1].set || !m[1].get || !m[2] || !m[2].ScreenID)
                     return;
-                input = m[0];
-                names = m[1].InputName;
-                if (open)
-                    listen();
+                nav = m[1];
+                screens = m[2].ScreenID;
+                offs.push(data.watch(["Races"], "nextRaceID", check));
+                offs.push(std.events.on("screen", function () {
+                    tries = 0;
+                    done();
+                    check();
+                }));
+                offs.push(store.watch(players, check));
             }, function () { return null; });
         }
 
         return {
-            show: show,
             stop: function () {
                 stopped = true;
                 clearTimeout(retry);
-                takeOut();
                 done();
-                unblock();
                 offs.forEach(function (o) {
                     if (typeof o === "function")
                         o();
                     else if (o && o.remove)
                         o.remove();
                 });
-                if (open)
-                    open.remove();
-                open = null;
             }
         };
     }
@@ -919,27 +865,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "season",
         model: {
-            players: players, raceTeams: raceTeams, sprintIsApart: sprintIsApart, summary: summary, gapText: gapText, fit: fit,
-            progressText: progressText, compare: compare, pair: pair, spread: spread, chart: chart, closing: closing,
+            players: players, raceTeams: raceTeams, sprintIsApart: sprintIsApart, summary: summary, gapText: gapText,
+            progressText: progressText, compare: compare, pair: pair, spread: spread, chart: chart, heading: heading,
             isF1Standings: isF1Standings, points: points, ordinal: ordinal
-        },
-        // For the room page: Kit.h(Season.Page, { width: 84 }), width in vh. Draws nothing without a room.
-        Page: function (props) {
-            return shown ? Kit.h(shown, { width: props && props.width }) : null;
         },
         mount: function (std, store, act) {
             var on = true;
             var release = Kit.use(std);
             var reader = createReader(std, store);
             var marks = createMarks(std, store);
-            var finale = createFinale(std, store, reader, marks.dialogOpen, act);
-            shown = buildPage(std, reader, finale);
+            var tab = createTab(std, store, reader, marks.native);
+            var end = createEnd(std, store, reader, marks.native, tab, act);
             return function () {
                 if (!on)
                     return;
                 on = false;
-                shown = null;
-                finale.stop();
+                end.stop();
+                tab.stop();
                 reader.stop();
                 marks.remove();
                 release();
