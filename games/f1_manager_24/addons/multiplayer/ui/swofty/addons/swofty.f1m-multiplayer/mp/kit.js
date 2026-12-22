@@ -64,13 +64,25 @@ define([], function () {
     var TEXT_SIZES = ["l", "m", "s", "xs"];
     var MARK_SIZES = ["s", "m", "l", "xl", "full"];
 
+    // The game loads letters for its own language only. These are its other files, loaded when a text needs them; the
+    // stylesheets name them after the game's font. Cyrillic first, because the Japanese files have those letters too.
+    var SCRIPTS = [
+        { letters: /[\u0370-\u052F]/, end: "Ru", files: ["RU/Formula1_CyrGrk-Display-Regular.otf", "RU/Formula1_CyrGrk-Display-Bold_web.otf", "RU/NotoSans-Regular.ttf"] },
+        { letters: /[\u3000-\u30FF\u31F0-\u31FF\u3400-\u9FFF\uFF00-\uFFEF]/, end: "Jp", files: ["JP/NotoSansJP-Bold.otf", "JP/NotoSansJP-Black.otf", "JP/NotoSansJP-Regular.otf"] }
+    ];
+    var FACES = ["MpF1", "MpDisplay", "MpParagraph"];
+    var FOREIGN = /[\u0370-\u052F\u3000-\u9FFF\uFF00-\uFFEF]/;
+
     var current = null;
+    var faces = {};
     var uses = 0;
     var sheet = null;
     var game = {};
     var loading = null;
     var turn = 0;
     var elements = [];
+    var early = [];
+    var Host = null;
     var colours = {};
     var styles = {};
     var styleCount = 0;
@@ -219,14 +231,76 @@ define([], function () {
         }
     }
 
+    function read(text) {
+        if (typeof text !== "string" || !FOREIGN.test(text) || !current || !current.game || typeof current.game.cssText !== "function")
+            return;
+        SCRIPTS.forEach(function (script) {
+            if (faces[script.end] || !script.letters.test(text))
+                return;
+            try {
+                faces[script.end] = current.game.cssText(script.files.map(function (file, i) {
+                    return "@font-face { font-family: " + FACES[i] + script.end + "; src: url(\"fonts/" + file + "\"); }";
+                }).join("\n")) || {};
+            }
+            catch (e) {
+                faces[script.end] = {};
+            }
+        });
+    }
+
+    function readAll(list) {
+        for (var i = 0; i < list.length; i++)
+            if (Array.isArray(list[i]))
+                readAll(list[i]);
+            else
+                read(list[i]);
+    }
+
     // The game's Preact doesn't draw a component again whose props are equal, so a part drawn before the game's
     // components were there gets one changed prop when they are.
     function h(type, attributes) {
         var args = Array.prototype.slice.call(arguments);
+        readAll(args.slice(2));
         if (elements.indexOf(type) >= 0)
             args[1] = Object.assign({}, attributes, { kitTurn: turn });
         var preact = current && current.h ? current : peek(PREACT);
         return preact ? preact.h.apply(null, args) : null;
+    }
+
+    // A part drawn before the game's components were there draws itself again when they are, whatever its screen does.
+    function host(Component) {
+        if (Host && Host.of === Component)
+            return Host;
+        Host = class MultiplayerPart extends Component {
+            componentDidMount() {
+                if (this.drawn !== turn)
+                    this.forceUpdate();
+                early.push(this);
+            }
+            componentWillUnmount() {
+                early = early.filter(function (one) { return one !== this; }, this);
+            }
+            render(props) {
+                this.drawn = turn;
+                return props.draw(Object.assign({}, props.given));
+            }
+        };
+        Host.of = Component;
+        return Host;
+    }
+
+    function live(draw) {
+        return function (props) {
+            var preact = current && current.preact;
+            return preact && preact.Component ? h(host(preact.Component), { draw: draw, given: props }) : draw(props);
+        };
+    }
+
+    function redraw() {
+        early.slice().forEach(function (one) {
+            if (one.drawn !== turn && early.indexOf(one) >= 0)
+                one.forceUpdate();
+        });
     }
 
     function pickRow() {
@@ -272,6 +346,7 @@ define([], function () {
             var whole = !!(game.SimpleButton && game.logos && game.PickRow);
             if (!whole)
                 loading = null;
+            redraw();
             return whole;
         });
         return loading;
@@ -297,6 +372,11 @@ define([], function () {
             if (sheet && typeof sheet.remove === "function")
                 sheet.remove();
             sheet = null;
+            Object.keys(faces).forEach(function (end) {
+                if (faces[end] && typeof faces[end].remove === "function")
+                    faces[end].remove();
+            });
+            faces = {};
         };
     }
 
@@ -486,12 +566,13 @@ define([], function () {
     }
 
     function MessageBox(props) {
+        read(props.text);
         var buttons = (props.buttons || []).map(function (b) {
-            return { label: gameText(b.label), icon: iconPath(b.icon), onSelect: b.onSelect };
+            return { label: gameText(b.label), icon: iconPath(b.icon), onSelect: b.onSelect, modifiers: "mp-names" };
         });
         return h("div", { className: "mp-box" }, part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
             showDialog: props.show !== false, title: props.title ? richText(props.title) : undefined, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
-            modifiers: cls("whiteText", props.modifiers), onCloseAnimationFinished: props.onClosed
+            modifiers: cls("whiteText mp-names", props.modifiers), onCloseAnimationFinished: props.onClosed
         }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, Object.assign({}, b)); })), props.children));
     }
 
@@ -499,6 +580,8 @@ define([], function () {
         var o = options || {};
         if (!game.show)
             return false;
+        read(String(title));
+        read(o.text);
         try {
             game.show(String(title), TOASTS[toneOf(o.tone) || "text"], iconPath(o.icon), undefined, o.text ? { description: String(o.text) } : undefined);
             return true;
@@ -687,10 +770,12 @@ define([], function () {
 
     function gameText(label) {
         var text = String(label === undefined || label === null ? "" : label);
+        read(text);
         return !text || /^\[[A-Z0-9_]+(:.*)?\]$/.test(text) ? text : "[STRING_LITERAL:Value=|" + text.replace(/\|/g, "/") + "|]";
     }
 
     function richText(text) {
+        read(text);
         return String(text === undefined || text === null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/^\[/, "&#91;");
     }
 
@@ -727,28 +812,28 @@ define([], function () {
         Title: Title,
         Text: Text,
         State: State,
-        Row: Row,
-        PlayerName: PlayerName,
-        TeamMark: TeamMark,
+        Row: live(Row),
+        PlayerName: live(PlayerName),
+        TeamMark: live(TeamMark),
         Rule: Rule,
-        Button: Button,
+        Button: live(Button),
         Icon: Icon,
-        Header: Header,
-        Panel: Panel,
-        InfoPanel: InfoPanel,
-        SubTitle: SubTitle,
-        Value: Value,
-        Divider: Divider,
-        Table: Table,
-        Tabs: Tabs,
-        Tile: Tile,
-        IconButton: IconButton,
-        Count: Count,
-        MessageBox: MessageBox,
+        Header: live(Header),
+        Panel: live(Panel),
+        InfoPanel: live(InfoPanel),
+        SubTitle: live(SubTitle),
+        Value: live(Value),
+        Divider: live(Divider),
+        Table: live(Table),
+        Tabs: live(Tabs),
+        Tile: live(Tile),
+        IconButton: live(IconButton),
+        Count: live(Count),
+        MessageBox: live(MessageBox),
         toast: toast,
         Banner: Banner,
-        TeamLabel: TeamLabel,
-        Driver: Driver,
+        TeamLabel: live(TeamLabel),
+        Driver: live(Driver),
         TONES: TONES,
         ICONS: ICONS,
         teamColour: teamColour,
