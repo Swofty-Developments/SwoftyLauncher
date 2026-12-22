@@ -174,6 +174,7 @@ void mfd_tick();
 void mfd_rows_setup();
 void mfd_pip_guard_setup();
 void ui_slots_guard_setup();
+void ui_slots_menu_opened();
 void osd_editor_setup();
 void osd_editor_start();
 void mfd_rows_tick();
