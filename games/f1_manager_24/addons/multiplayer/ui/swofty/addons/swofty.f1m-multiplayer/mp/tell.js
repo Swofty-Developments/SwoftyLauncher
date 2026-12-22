@@ -13,6 +13,12 @@ define([], function () {
     var NO_STOP_ORDERED = 0;
     // Tyre wear, in percent, that no drive through the pit lane explains: another set is on the car.
     var OTHER_SET = 2;
+    // An order that goes away without a stop was withdrawn. The car may still show up in the pit lane a moment later, and
+    // after a longer gap nobody knows.
+    var GONE_MS = 3000;
+    // The game shows a refused order for some seconds more.
+    var REFUSED_MS = 15000;
+    var STOP_REFUSED = /^The host's game refused your pit_request order: ([\s\S]*)$/;
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -146,7 +152,7 @@ define([], function () {
             return function () { };
         var data = std.game.data;
         var service = null;
-        var gone = false;
+        var ended = false;
         var queue = [];
         var freeAt = 0;
         var session = null;
@@ -154,8 +160,14 @@ define([], function () {
         var cars = [];
         var told = {};
         var made = createStops();
-        // Cars whose order has been taken for a planned stop. It can outlast that stop and is not one for the next.
+        // By car, the planned stop its order was taken for: { lap, on, pit }, when the order was last there and whether the
+        // car has been in the pit lane since. An order can outlast its stop and is not one for the next.
         var called = {};
+        // By car, when the host's game last refused to call it in.
+        var refused = {};
+        // By car, the lap on which its order was withdrawn: no word before the next one.
+        var held = {};
+        var known = {};
         var undo = [];
 
         function quiet(now) {
@@ -166,6 +178,8 @@ define([], function () {
                 told = {};
                 made = createStops();
                 called = {};
+                refused = {};
+                held = {};
                 quietUntil = id === null ? 0 : now + QUIET_MS;
             }
             if (!s)
@@ -178,7 +192,7 @@ define([], function () {
 
         function pump() {
             var now = Date.now();
-            if (gone || !service || quiet(now) || now < freeAt)
+            if (ended || !service || quiet(now) || now < freeAt)
                 return;
             while (queue.length) {
                 var next = queue.shift();
@@ -198,7 +212,7 @@ define([], function () {
         }
 
         function add(args, still) {
-            if (gone || !service)
+            if (ended || !service)
                 return false;
             queue = queue.concat([{ args: args, still: still || null }]).slice(-KEPT);
             pump();
@@ -216,22 +230,75 @@ define([], function () {
             return true;
         }
 
-        // A planned stop that was ordered once is never told again, also when the stop itself goes unseen.
+        // The host's refusals since the last look, from the room's notices or from its list of orders.
+        function refusals(own, first) {
+            var state = store.get() || {};
+            var cars = [];
+            function take(key, car) {
+                if (known[key])
+                    return;
+                known[key] = true;
+                if (!first)
+                    cars = cars.concat(own.filter(function (c) { return car === null || c.car === car; }));
+            }
+            list(state.notices).forEach(function (n) {
+                var m = n && n.kind === "order_refused" ? STOP_REFUSED.exec(String(n.text || "")) : null;
+                var car = m && /\bcar (\d+)\b/.exec(m[1]);
+                if (m)
+                    take("n" + n.id, car ? Number(car[1]) : null);
+            });
+            list(state.live && state.live.race && state.live.race.orders).forEach(function (o) {
+                if (o && o.command === "pit_request" && o.state === "refused")
+                    take("o" + o.car + "-" + o.pressed_at, o.car);
+            });
+            cars.forEach(function (c) { refused[c.car] = Date.now(); });
+        }
+
+        // A planned stop that was ordered is not told again, also when the stop itself goes unseen. Only an order that came to
+        // nothing brings it back: at once when it was refused, on the planned lap or the next one when it was withdrawn.
         function orders(own) {
             if (!data || typeof data.get !== "function")
                 return;
+            var now = Date.now();
             own.forEach(function (c) {
                 var state = orderState(data, c.car);
-                if (state === NO_STOP_ORDERED)
-                    called[c.car] = false;
-                if (state === null || state === NO_STOP_ORDERED || called[c.car])
+                var was = called[c.car];
+                if (was && c.inPit)
+                    was.pit = true;
+                if (state === null)
                     return;
+                if (state === NO_STOP_ORDERED) {
+                    if (was)
+                        gone(c, was, now);
+                    return;
+                }
+                delete held[c.car];
+                if (was)
+                    return void (was.on = now);
                 var lap = plannedStop(data, c.car, made.of(c.car));
                 if (lap === null)
                     return;
-                called[c.car] = true;
+                called[c.car] = { lap: lap, on: now, pit: c.inPit };
                 told[reminder(c.car, lap, true)] = told[reminder(c.car, lap, false)] = true;
             });
+        }
+
+        function gone(c, was, now) {
+            var no = refused[c.car] !== undefined && now - refused[c.car] <= REFUSED_MS;
+            var since = now - was.on;
+            if (was.pit || since > 2 * GONE_MS)
+                delete called[c.car];
+            else if (no) {
+                delete called[c.car];
+                delete refused[c.car];
+                told[reminder(c.car, was.lap, true)] = told[reminder(c.car, was.lap, false)] = false;
+            }
+            else if (since >= GONE_MS) {
+                delete called[c.car];
+                told[reminder(c.car, was.lap, false)] = false;
+                if (c.lap !== null && c.lap >= was.lap)
+                    held[c.car] = c.lap;
+            }
         }
 
         function reminder(car, lap, early) {
@@ -248,7 +315,7 @@ define([], function () {
                 return;
             cars.forEach(function (c) {
                 var lap = c.done || c.lap === null ? null : plannedStop(data, c.car, made.of(c.car));
-                if (lap === null || c.lap < 1 || c.lap < lap - 1 || stopOrdered(data, c.car))
+                if (lap === null || c.lap < 1 || c.lap < lap - 1 || held[c.car] === c.lap || stopOrdered(data, c.car))
                     return;
                 var early = c.lap < lap;
                 if (!once(reminder(c.car, lap, early)))
@@ -266,6 +333,7 @@ define([], function () {
                 cars = own;
             pump();
             if (own.length && sessionOf(std.race)) {
+                refusals(own);
                 orders(own);
                 made.look(own);
             }
@@ -274,11 +342,12 @@ define([], function () {
         }
 
         std.game.require(SERVICE).then(function (m) {
-            if (gone || !m || typeof m.show !== "function")
+            if (ended || !m || typeof m.show !== "function")
                 return;
             service = m;
             look();
         }, function () { return null; });
+        refusals([], true);
         var polled = std.events.on("poll", look);
         undo.push(function () { polled.remove(); });
         if (store.on)
@@ -293,7 +362,7 @@ define([], function () {
         current = add;
 
         return function () {
-            gone = true;
+            ended = true;
             queue = [];
             if (current === add)
                 current = null;
