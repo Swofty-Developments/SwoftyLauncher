@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use swofty_formats::gvdb::Gvdb;
 use swofty_formats::hash::fnv1a64;
 
-use super::{ACTIVITIES, CONTENT_SETS, SEASON_SETS, TRACKS};
+use super::{ACTIVITIES, CONTENT_SETS, TRACKS};
 
 pub(super) const TRACK_DATA: &str = "track_data.game_setup.TrackDataSet";
 pub(super) const GAME_MODES: &str = "game_setup.game_setup_modes.game_setup_mode";
@@ -96,25 +96,20 @@ impl UntrackedWeekend {
     }
 }
 
-/// The race weekends moved off their shipped track to one that no season's content set lists, so the
-/// game reads no track data for it. `own` are the tracks the addons add, and are left alone.
+/// The race weekends moved off their shipped track to one that no track data set has a row for. `own` are
+/// the tracks the addons add, and are left alone.
 pub(crate) fn untracked_weekends(db: &Gvdb, shipped: &Gvdb, own: &[&str]) -> Vec<UntrackedWeekend> {
     let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
     let tracks: Vec<String> = (0..count(db, TRACKS))
         .filter_map(|i| text(db, &format!("{TRACKS}_{i}._metadata_")))
         .collect();
-    let mut listed: Vec<String> = Vec::new();
-    for s in 0..count(db, CONTENT_SETS) {
-        if !SEASON_SETS.contains(&label(db, CONTENT_SETS, s).as_str()) {
-            continue;
-        }
-        let rows = format!("{CONTENT_SETS}_{s}.available_tracks");
-        for i in 0..count(db, &rows) {
-            let list = text(db, &format!("{rows}_{i}.tracks")).unwrap_or_default();
-            listed.extend(list.split(',').map(|c| c.trim().to_owned()));
-        }
-    }
-    if listed.is_empty() {
+    let with_data: Vec<String> = (0..count(db, TRACK_DATA))
+        .flat_map(|s| {
+            let rows = format!("{TRACK_DATA}_{s}.TrackData");
+            (0..count(db, &rows)).filter_map(move |i| text(db, &format!("{rows}_{i}.track")))
+        })
+        .collect();
+    if with_data.is_empty() {
         return Vec::new();
     }
     (0..count(db, ACTIVITIES))
@@ -123,7 +118,7 @@ pub(crate) fn untracked_weekends(db: &Gvdb, shipped: &Gvdb, own: &[&str]) -> Vec
             let track = text(db, &path)?;
             let moved = text(shipped, &path).is_none_or(|was| !same(&was, &track));
             let untracked = tracks.iter().any(|t| same(t, &track))
-                && !listed.iter().any(|t| same(t, &track))
+                && !with_data.iter().any(|t| same(t, &track))
                 && !own.iter().any(|t| same(t, &track));
             (moved && untracked).then(|| UntrackedWeekend {
                 key: fnv1a64(&path),
