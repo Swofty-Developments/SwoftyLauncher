@@ -50,7 +50,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function names(people) {
         var n = people.map(function (m) { return m.name || "A player"; });
         if (n.length > 3)
-            return n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " others";
+            return n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " more";
         return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
     }
 
@@ -163,7 +163,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (m.blocked)
             return { tone: "lost", text: "Can't play" };
         if (cannotRace(m))
-            return { tone: "warning", text: "Not live" };
+            return { tone: "warning", text: "Can't play live" };
         if (r.gate) {
             if (partsOf(r, m.id).length)
                 return { tone: "warning", text: "Needs parts" };
@@ -210,13 +210,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function connection(state, ctx) {
         if (ctx.silent)
             return say("launcher", "lost", "The launcher doesn't answer", "The launcher runs the room, so no start can go out or come in.",
-                "Open SwoftyLauncher and keep it open. This message goes away when it answers.",
+                "Open the launcher and keep it open. This message goes away when it answers.",
                 { people: false, help: "Still nothing? Your game stays as it is. Tell the others in your voice chat that you're reconnecting." });
         var link = state.link;
         if (link && link.state === "closed")
             return say("closed", "lost", "The room is closed", sentence(link.why), "Open it or join it again in the launcher.", { people: false });
         if (link && (link.state === "down" || link.state === "connecting"))
-            return say("link", "warning", "Connecting to the room again", link.why ? sentence(link.why) : "", "You don't need to do anything. Your set-up stays as it is.",
+            return say("link", "warning", "Reconnecting to the room", link.why ? sentence(link.why) : "", "You don't need to do anything. Your set-up stays as it is.",
                 { people: false, help: "This takes long. Check your internet connection." });
         return null;
     }
@@ -230,17 +230,17 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (/\bsimulate\b/i.test(words))
             return say("skipped", "live", r.hostName + " is further on", sentence(words), "");
         return say("notlive", "waiting", r.isHost ? "Your game isn't live yet" : "Waiting for " + r.hostName + "'s game", sentence(words),
-            r.isHost ? "Close the game and press Play on the room page in the launcher." : "You don't need to do anything. It goes on when " + r.hostName + "'s game is ready.",
-            { help: r.isHost ? "" : "This takes long. Ask " + r.hostName + " to press Play on the room page in the launcher." });
+            r.isHost ? "Close the game and press Play on the room page." : "You don't need to do anything. It goes on when " + r.hostName + "'s game is ready.",
+            { help: r.isHost ? "" : "This takes long. Ask " + r.hostName + " to press Play on the room page." });
     }
 
     function paused(r) {
         var p = r.live.paused;
         var mine = p.member === r.me.id;
         var who = p.name || "A player";
-        return say("paused", "warning", mine ? "The room waits for your game" : "The room waits for " + who,
+        return say("paused", "warning", mine ? "Waiting for your game" : "Waiting for " + who,
             (mine ? "Your" : who + "'s") + " game can't do something this room needs.",
-            mine ? "Close the game and press Play on the room page in the launcher." : r.isHost ? "Go on without " + who + ", or wait until they are back."
+            mine ? "Close the game and press Play on the room page." : r.isHost ? "Go on without " + who + ", or wait until they are back."
                 : "You don't need to do anything. " + r.hostName + " can go on without " + who + ".",
             { actions: r.isHost && !mine ? [{ id: "without", ids: [p.member], label: "Go on without " + who }] : [] });
     }
@@ -248,7 +248,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function cannotLive(r, who) {
         var mine = who.some(function (m) { return m.id === r.me.id; });
         var them = who.filter(function (m) { return m.id !== r.me.id; });
-        var reason = (mine ? "Your game" + (them.length ? " and the game of " + names(them) : "") : "The game of " + names(them)) + " can't show live sessions.";
+        var reason = (mine ? "Your game" + (them.length ? " and " + names(them) + "'s" : "") : names(them) + "'s game") + " can't show live sessions.";
         return say("before", "warning", "The race weekend won't be live", reason,
             (r.isHost ? "Your" : r.hostName + "'s") + " game runs the weekend. Everyone else gets the results when it's over.",
             { help: "To race live, everyone needs the newest launcher and the Steam version 1.11.0 of the game.", helpNow: true });
@@ -274,8 +274,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var asking = others.filter(function (m) { return partsOf(r, m.id).length; });
         var timed = others.filter(function (m) { return !partsOf(r, m.id).length; });
         var reason = [];
-        if (timed.length)
-            reason.push(names(timed) + " " + verb(timed, "is", "are") + " still setting up.");
         asking.slice(0, 2).forEach(function (m) { reason.push(partsLine(partsOf(r, m.id), (m.name || "A player") + "'s")); });
         if (r.isHost && mine.length)
             reason.push(partsLine(mine, "Your"));
@@ -287,7 +285,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (r.isHost && held.length)
             next += " You can start without " + names(held) + " " + PARTS_MIN + " minutes after their game asked for parts.";
         return say("gate", "waiting", "Waiting for " + names(others), reason.join(" "), next, {
-            countdown: r.isHost && timed.length ? names(timed) : null,
+            countdown: !r.isHost || !timed.length ? null : asking.length ? names(timed) : "them",
             help: r.isHost ? "Ask " + names(others) + " what they need" + (may.length ? ", or start without them." : ".")
                 : "Ask " + names(others) + " what they need. " + r.hostName + " can also start without them.",
             actions: r.isHost ? (may.length ? [{ id: "without", ids: may.map(function (m) { return m.id; }), label: "Start without " + names(may) }] : [])
@@ -348,9 +346,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
         if (r.live.host_left)
             return r.kind === "hub" ? null : say("hostleft", "lost", r.hostName + " left", "Their game runs the weekend, so the room waits for them.", "You don't need to do anything. It goes on when they are back.",
-                { help: "Ask " + r.hostName + " to press Play on the room page in the launcher." });
+                { help: "Ask " + r.hostName + " to press Play on the room page." });
         if (r.kind !== "hub" && typeof r.me.blocked === "string")
-            return say("blocked", "lost", "Your game can't join in", sentence(r.me.blocked), "Close the game and press Play on the room page in the launcher.");
+            return say("blocked", "lost", "Your game can't join in", sentence(r.me.blocked), "Close the game and press Play on the room page.");
         if (r.kind === "hub") {
             if (r.live.not_live)
                 return r.race ? notLive(r) : null;
@@ -563,7 +561,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 var shown = v.players.slice(0, v.players.length > SHOWN ? SHOWN - 1 : SHOWN);
                 var rest = v.players.length - shown.length;
                 var help = v.help && (v.helpNow || props.long) ? v.help : "";
-                return h("div", { className: Kit.cls("f1m-wait", v.slim && "f1m-wait-slim", v.slim && "f1m-wait-" + v.kind) },
+                return h("div", { className: Kit.cls("f1m-wait", v.slim && "f1m-wait-slim", std.screen.view === HUB_VIEW && "f1m-wait-hub") },
                     h(Kit.Rule, v.fill === null ? { strong: true, tone: v.tone } : { strong: true, tone: "ready", value: v.fill }),
                     h("div", { className: "f1m-wait-content" },
                         h("div", { className: "f1m-wait-say", ref: this.setHead },

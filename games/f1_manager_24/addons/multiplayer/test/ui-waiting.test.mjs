@@ -110,8 +110,8 @@ test("a player whose readiness the room doesn't say has no state, and the room's
 test("the host waits at the start: who, why, the countdown and going on without them", () => {
     const v = see(state("h", gate(["a"], { can_start_without: ["a"] })));
     assert.equal(v.title, "Waiting for Ari");
-    assert.equal(v.reason, "Ari is still setting up.");
-    assert.equal(v.countdown, "Ari");
+    assert.equal(v.reason, "", "the title and the row already say it");
+    assert.equal(v.countdown, "them");
     assert.deepEqual(v.actions, [{ id: "without", ids: ["a"], label: "Start without Ari" }]);
     assert.equal(row(v, "a"), "Setting up");
     assert.equal(row(v, "b"), "Ready");
@@ -189,7 +189,7 @@ test("a game that can't show live sessions is named in the hub, before anyone wa
     const hub = { view: "TeamManagement", screen: null, stage: null };
     const v = see(s, hub);
     assert.equal(v.title, "The race weekend won't be live");
-    assert.match(words(v), /The game of Ari can't show live sessions.*Your game runs the weekend.*Steam version 1\.11\.0/);
+    assert.match(words(v), /Ari's game can't show live sessions.*Your game runs the weekend.*Steam version 1\.11\.0/);
     assert.equal(v.helpNow, true);
     assert.equal(see(s, { ...hub, dismissed: [v.dismiss] }), null);
     assert.match(see(state("a", { race: null, members: [JO, old, BO] }), hub).reason, /^Your game can't/);
@@ -207,7 +207,7 @@ test("a guest whose game can't show the weekend is told where the results come f
 });
 
 test("a silent launcher, a lost link, a closed room, a host who left and a paused room each name the next step", () => {
-    assert.match(words(see(state("a", {}), { silent: true })), /launcher doesn't answer.*Open SwoftyLauncher/);
+    assert.match(words(see(state("a", {}), { silent: true })), /launcher doesn't answer.*Open the launcher/);
     assert.match(words(see(state("a", {}, { link: { state: "down", why: "no answer" } }))), /No answer\..*don't need to do anything/);
     assert.match(words(see(state("a", {}, { link: { state: "closed", why: "the host closed it" } }))), /join it again in the launcher/);
     assert.match(words(see(state("a", { host_left: true }))), /Jo left.*goes on when they are back/);
@@ -222,7 +222,7 @@ test("every wait says why, says what to do, and says what helps when it takes lo
         see(state("a", { not_live: "the host's game hasn't started" })), see(state("a", {}), { silent: true }), see(state("a", gate(["a"], { ready: false }))),
     ];
     for (const v of waits) {
-        assert.ok(v.reason, v.kind + " has a reason");
+        assert.ok(v.reason || /^Waiting for /.test(v.title), v.kind + " has a reason");
         assert.ok(v.next, v.kind + " has a next step");
         assert.ok(v.help, v.kind + " has help");
         assert.doesNotMatch(words(v), /undefined|null|versus|\.\./);
@@ -463,6 +463,6 @@ test("a full room keeps the band short: the waited for are listed, the rest is a
     assert.equal(rows.length, 5);
     assert.deepEqual(rows.slice(0, 2).map((r) => r.props.title.kids[0].props.name), ["Player 8", "Player 9"]);
     assert.ok(find(tree, (n) => n.kids[0] === "and 5 more").length);
-    assert.equal(model.names(many.slice(0, 5)), "Player 0, Player 1 and 3 others");
+    assert.equal(model.names(many.slice(0, 5)), "Player 0, Player 1 and 3 more");
     w.stop();
 });
