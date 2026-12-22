@@ -14,6 +14,8 @@ inline bool is_exit(const void *bytes) { return std::memcmp(bytes, EXIT_BYTES, s
 
 inline bool has_no_factory(uint64_t factory) { return factory == 0; }
 
+inline bool has_no_element(uint64_t element) { return element == 0; }
+
 struct Tally {
     std::atomic<uint64_t> skipped{0};
 
