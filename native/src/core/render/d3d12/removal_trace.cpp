@@ -23,7 +23,7 @@ namespace {
 
 namespace rt = removal_trace;
 
-constexpr size_t TILES_SLOT = 8, EXEC_SLOT = 10, SIGNAL_SLOT = 14, WAIT_SLOT = 15;
+constexpr size_t TILES_SLOT = 8, SIGNAL_SLOT = 14, WAIT_SLOT = 15;
 constexpr size_t CLOSE_SLOT = 9;
 constexpr size_t GRAPHICS_PSO_SLOT = 10, COMPUTE_PSO_SLOT = 11, COMMITTED_SLOT = 27, HEAP_SLOT = 28, PLACED_SLOT = 29,
                  STREAM_PSO_SLOT = 47;
