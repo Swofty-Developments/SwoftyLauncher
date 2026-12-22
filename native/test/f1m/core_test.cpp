@@ -2,6 +2,7 @@
 // gate, the row resolver, the capability table and its call checks, the game-thread queue, the WebSocket codec, the
 // conflict check, a whole core start, the core methods over a real bridge (local_command, serve and emit), and the plugin
 // ABI tables over it.
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
