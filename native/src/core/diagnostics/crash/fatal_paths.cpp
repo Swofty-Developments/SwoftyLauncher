@@ -75,6 +75,9 @@ static void log_small_block_pool(uintptr_t pool)
     sp::line(r, "the first exhaustion", text, sizeof text);
     cl("[crash] %s; pool at exe+0x%llx, base 0x%llx (fields read with the Steam 1.0.145 layout, unchecked elsewhere)", text,
        (unsigned long long)(pool - process.exe_base), (unsigned long long)r.base);
+    char pages[320];
+    sp::census_line(sp::census(read_pool, r), "the first exhaustion", pages, sizeof pages);
+    cl("[crash] %s", pages);
 }
 
 // Paired room logs show this warning seconds before an exit with no fatal stack.

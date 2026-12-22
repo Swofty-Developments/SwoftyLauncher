@@ -69,11 +69,14 @@ bool read_game(uint64_t at, void *out, size_t n)
 void report(const char *when)
 {
     pp::Reading r = pp::capture(read_game, allocator.load(std::memory_order_relaxed));
-    char text[256];
+    char text[320];
     pp::line(r, when, text, sizeof text);
     swofty::log("%s", text);
     if (uint64_t pool = small_allocs.load(std::memory_order_relaxed)) {
-        sp::line(sp::capture(read_game, pool), when, text, sizeof text);
+        sp::Reading blocks = sp::capture(read_game, pool);
+        sp::line(blocks, when, text, sizeof text);
+        swofty::log("[heap] %s", text);
+        sp::census_line(sp::census(read_game, blocks), when, text, sizeof text);
         swofty::log("[heap] %s", text);
     }
 }

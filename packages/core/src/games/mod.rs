@@ -860,7 +860,8 @@ pub trait Addons: Sync {
     fn save_folders(&self, root: &Path, folders: &crate::profile::folders::Folders) -> crate::Result<()>;
     /// The Addon Browser's catalog for the game.
     fn feed(&self, root: &Path) -> crate::catalog::Feed;
-    /// Downloads `v` of `addon` from the catalog, checks it and installs it.
+    /// Downloads `v` of `addon` from the catalog, checks it and installs it. A new addon comes on; an update
+    /// leaves it on or off, and where it is in the load order, as it was.
     fn install_listed(
         &self,
         root: &Path,
