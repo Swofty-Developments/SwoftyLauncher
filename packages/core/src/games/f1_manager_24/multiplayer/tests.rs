@@ -861,3 +861,43 @@ fn a_game_whose_launcher_still_runs_is_left_to_it() {
     let found = find_with(&game, &game, &room, now, &open, None);
     assert!(matches!(found, Left::OtherCore), "{found:?}");
 }
+
+#[test]
+fn the_log_says_which_room_module_was_asked_for_and_what_came_back() {
+    use super::{Lines, asked_line};
+    let none = Unavailable {
+        why: "none published".into(),
+        kind: Kind::Refused,
+        status: 0,
+    };
+    let busy = Unavailable {
+        why: "too many requests".into(),
+        kind: Kind::Unreachable,
+        status: 429,
+    };
+    let asked = "asked the server for room module mp-f1m-launcher number 7";
+    assert_eq!(
+        asked_line(7, Some("1.2.3"), None),
+        format!("{asked}: version 1.2.3")
+    );
+    assert_eq!(
+        asked_line(7, None, Some(&none)),
+        format!("{asked}: none: none published")
+    );
+    assert_eq!(
+        asked_line(7, None, Some(&busy)),
+        format!("{asked}: none: too many requests (HTTP 429)")
+    );
+    assert_eq!(
+        asked_line(7, Some("1.2.3"), Some(&none)),
+        format!("{asked}: version 1.2.3, which did not load: none published")
+    );
+    let mut lines = Lines {
+        waiting: Vec::new(),
+        last: None,
+    };
+    for line in ["none", "none", "found", "none"] {
+        lines.add(line.into());
+    }
+    assert_eq!(lines.waiting, ["none", "found", "none"]);
+}

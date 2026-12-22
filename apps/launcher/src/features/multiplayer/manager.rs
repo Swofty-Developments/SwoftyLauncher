@@ -440,6 +440,9 @@ impl Shell {
         {
             mp::load_in_background(&self.store.root, t);
         }
+        for line in mp::take_lines() {
+            note(&format!("multiplayer: F1 Manager 2024: {line}"));
+        }
         let client = mp::loaded();
         let room = client.as_ref().and_then(|c| c.room());
         let want = room.as_ref().and(token);
