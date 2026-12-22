@@ -28,6 +28,7 @@ jobs:
       swofty-ui: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.swofty-ui == 'true' }}
       docs: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.docs == 'true' }}
       std: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.std == 'true' }}
+      contribution: ${{ steps.contribution.outputs.only }}
       compat: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.compat == 'true' }}
       overcooked-2: ${{ steps.scope.outputs.all == 'true' || steps.filter.outputs.overcooked-2 == 'true' }}
     steps:
@@ -43,6 +44,16 @@ jobs:
             echo "all=true" >> "$GITHUB_OUTPUT"
             echo "every job runs ($GITHUB_EVENT_NAME, ${FILES:-0} changed files)"
           fi
+
+      - name: See whether only binding records change
+        id: contribution
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty')
+          if [ -n "$files" ] && ! grep -qv '^re/bindings/' <<< "$files"; then echo "only=true" >> "$GITHUB_OUTPUT"; fi
 
       - id: filter
         if: steps.scope.outputs.all != 'true'
@@ -667,6 +678,7 @@ jobs:
         id: native-tests
         env:
           PART: ${{ matrix.part }}
+          CORE_NAMES_CONTRIBUTION: ${{ needs.changes.outputs.contribution }}
           NATIVE_WINE_JOBS: ${{ matrix.part == 'wine' && '4' || '' }}
         run: |
           df -h / "$RUNNER_TEMP"
