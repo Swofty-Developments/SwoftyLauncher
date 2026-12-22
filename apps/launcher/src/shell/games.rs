@@ -104,6 +104,9 @@ pub(crate) struct Side {
     pub(crate) core_problems: Vec<String>,
     /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
     pub(crate) careers: swofty_core::games::Careers,
+    pub(crate) careers_open: bool,
+    /// The season addon whose saves the career notice shows in full.
+    pub(crate) careers_saves: Option<String>,
     /// Each installed addon's options by its id, which the addon's panel in the Library lists; an addon without
     /// options has none here.
     pub(crate) addon_options: HashMap<String, Vec<swofty_core::games::CoreOption>>,
@@ -151,6 +154,8 @@ impl Side {
             core_options: Vec::new(),
             core_problems: Vec::new(),
             careers: swofty_core::games::Careers::default(),
+            careers_open: false,
+            careers_saves: None,
             addon_options: HashMap::new(),
             needs_steam: Vec::new(),
             mod_conflict: None,
@@ -673,6 +678,7 @@ impl Shell {
             moved = true;
         }
         if moved {
+            self.settle_career_notice();
             if let Some(side) = self.games.side() {
                 self.browser.sync_updates(&side.library);
             }
@@ -797,6 +803,7 @@ impl Shell {
         if let Some(side) = self.games.side_mut() {
             side.reload(&root);
         }
+        self.settle_career_notice();
         self.browser.sync_updates(match self.games.side() {
             Some(side) => &side.library,
             None => &self.library,
@@ -1000,6 +1007,7 @@ impl Shell {
                         cx.notify();
                     }
                 }
+                this.settle_career_notice();
             })
             .ok();
         })
@@ -1471,6 +1479,7 @@ impl Shell {
         if let Some(side) = self.games.side_mut() {
             side.reload(&root);
         }
+        self.settle_career_notice();
         if let Some(side) = self.games.side() {
             self.browser.sync_updates(&side.library);
         }

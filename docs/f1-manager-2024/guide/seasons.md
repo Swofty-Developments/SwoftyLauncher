@@ -24,7 +24,7 @@ With no season addon on, **New Career** is the game's own.
 A career remembers its type. **Load Career** and **Continue** open it with its season's database, whether or not you press **Play** with other addons on.
 
 - The [DB Editor](/f1-manager-2024/guide/db-editor) shows each save's type under its date, such as `2021 Season · SWOFTY 2021`; a stock career says `F1 Manager 2024`. `swofty --game f1_manager_24 career list` prints it too, as the type's name and its addon id.
-- The **Library** warns when a save needs a season addon that is off or not installed: `Your 2021 Season career in save3 needs SWOFTY 2021.` **Turn it on** switches an installed one on.
+- The **Library** warns when a save needs a season addon that is off or not installed: `Your 2021 Season career in save3 needs SWOFTY 2021.` **Turn it on** switches an installed one on. With several seasons affected it is one line, `3 seasons have careers but are turned off`, and **Show list** opens each one. In the vanilla profile it only says `Your careers from 3 seasons need another profile.`, or that a season isn't installed. **Dismiss** hides it until a save needs another season, or a season you dismissed is uninstalled, or is turned on and then affected again.
 - A season addon's page in the **Library** lists its career types and how many saves each has.
 - A season can have its own team colours and car looks, which apply only while a career of that type is active.
 
