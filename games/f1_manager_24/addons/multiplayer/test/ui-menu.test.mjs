@@ -195,6 +195,12 @@ test("a player the room waits for never just reads as in the room", () => {
     assert.deepEqual(words({ members: [member({ connected: false })] }).includes("Working"), false);
 });
 
+test("the players the room waits for come first", () => {
+    const members = ["a", "b", "c"].map((id) => member({ id, ready: id !== "c" }));
+    const list = plain(model.people(state({ live: live({ members, day: { waiting_for: ["c"] } }) })));
+    assert.deepEqual(list.map((p) => p.id + " " + p.text), ["c Working", "a Ready", "b Ready"]);
+});
+
 test("with a room the entry comes first in the game's own list, over the room's picture, and leaving puts everything back", async () => {
     const r = rig(state(), { openCareer: () => Promise.resolve({ ok: true }) });
     const stop = r.off();

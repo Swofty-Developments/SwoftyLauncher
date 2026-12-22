@@ -65,7 +65,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var gate = live && live.race && live.race.gate;
         var ids = list(gate ? gate.waiting_for : live && live.day && live.day.waiting_for);
         if (live && list(live.members).length)
-            return live.members.map(function (m) {
+            return live.members.filter(function (m) { return ids.indexOf(m.id) >= 0; })
+                .concat(live.members.filter(function (m) { return ids.indexOf(m.id) < 0; })).map(function (m) {
                 var c = condition(m);
                 if (c.text === "In the room" && ids.indexOf(m.id) >= 0)
                     c = { tone: "text", text: gate ? "Setting up" : "Working" };
@@ -298,8 +299,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                         lead: h(Kit.TeamMark, { team: p.team, size: "s" }),
                         title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" }),
                         note: roomy ? p.teamName : "",
-                        end: roomy || p.away || p.tone === "lost" ? null : h(Kit.Text, { size: "s", dim: true }, p.teamName),
-                        state: p.tone, stateText: roomy || p.away || p.tone === "lost" ? p.text : ""
+                        end: roomy || p.text ? null : h(Kit.Text, { size: "s", dim: true }, p.teamName),
+                        state: p.tone, stateText: p.text
                     }); })));
             }
         }
