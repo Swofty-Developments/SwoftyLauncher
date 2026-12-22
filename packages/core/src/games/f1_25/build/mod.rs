@@ -254,6 +254,15 @@ fn build_inner(
         Err(_) => Hooks::default(),
     };
     built.warnings.extend(start::career_warnings(run, &shipped));
+    for short in crate::content::texture_scan::short_textures(run.store, &built.order) {
+        built.warnings.push(format!(
+            "incomplete texture: {}: {}: {} byte(s) where its header needs {}",
+            run.origin_name(&short.addon),
+            short.place(),
+            short.have,
+            short.need
+        ));
+    }
     drop(shipped);
     built.report = start::report(run);
     check_originals(&store.root, game)?;

@@ -1723,5 +1723,7 @@
   "Your game was still open, so the room goes on with it.": "Ваша игра была ещё открыта, поэтому комната продолжается с ней.",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 уже открыт. Закройте его и нажмите «Играть».",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team}, {date} или позже ({save}). Загружать её в игре не нужно.",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team} ({save}). Загружать её в игре не нужно."
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Кнопка «Играть» сама откроет карьеру комнаты: {team} ({save}). Загружать её в игре не нужно.",
+  "An add-on texture is incomplete": "Текстура дополнения неполная",
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 может вылететь или дать сбой графики при загрузке неполной текстуры. Обновите дополнение или отключите его и сообщите автору."
 }

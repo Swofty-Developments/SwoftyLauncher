@@ -269,6 +269,7 @@ const RULES: &[Rule] = &[
     |c| third_car_line_crash(c.evidence, &c.fatal).then(|| third_car_line(c.evidence)),
     |c| season_data::season_data(c.evidence, &c.fatal),
     |c| null_vehicle_crash(&c.fatal).then(|| career_over_grid(c.evidence, &c.fatal)),
+    graphics::texture_upload_crash,
     render_slots::render_slots,
     session_exit::session_exit,
     graphics::device_removed,

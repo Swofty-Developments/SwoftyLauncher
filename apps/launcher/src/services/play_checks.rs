@@ -142,6 +142,28 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     notes.extend(lonely(&store, &p, &installed, &catalog))
                 });
                 if !p.is_vanilla() {
+                    let short = timings.time("textures", || {
+                        let enabled: Vec<String> = p.enabled().map(str::to_owned).collect();
+                        swofty_core::games::def(swofty_core::game::GameId::F1_25)
+                            .build
+                            .map(|build| build.short_textures(&store, &enabled))
+                            .unwrap_or_default()
+                    });
+                    if !short.is_empty() {
+                        let places: Vec<String> = short
+                            .iter()
+                            .map(|s| {
+                                let name = installed.get(&s.addon).map_or(&s.addon, |m| &m.name);
+                                format!("{name}: {}", s.place())
+                            })
+                            .collect();
+                        for place in &places {
+                            let mut line = String::new();
+                            let _ = write!(line, "[play] incomplete texture: {place}");
+                            lines.push(line);
+                        }
+                        notes.push(short_texture_note(&places));
+                    }
                     let found = timings.time("withdrawn", || {
                         swofty_core::catalog::withdrawn::enabled(&store, p.enabled())
                     });
@@ -442,6 +464,21 @@ fn withdrawn_note(labels: &[String]) -> Note {
             ),
         ),
     }
+}
+
+fn short_texture_note(places: &[String]) -> Note {
+    let shown = places.iter().take(3).cloned().collect::<Vec<_>>().join("; ");
+    let shown = match places.len().saturating_sub(3) {
+        0 => shown,
+        more => format!("{shown}; +{more}"),
+    };
+    Note::warning(
+        tr("An add-on texture is incomplete"),
+        trf!(
+            "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.",
+            textures = shown
+        ),
+    )
 }
 
 fn lonely_note(base: &str, family: &[String]) -> Note {

@@ -106,6 +106,14 @@ impl Build for Pipeline {
         stdlib::screens::lower(dir, m)?;
         stdlib::routes::lower(dir, m)
     }
+
+    fn short_textures(
+        &self,
+        store: &crate::store::Store,
+        addons: &[String],
+    ) -> Vec<crate::games::ShortTexture> {
+        content::texture_scan::short_textures(store, addons)
+    }
 }
 
 pub struct VersionProxy;

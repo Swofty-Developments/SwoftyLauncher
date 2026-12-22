@@ -1723,5 +1723,7 @@
   "Your game was still open, so the room goes on with it.": "你的游戏仍处于打开状态，因此房间会继续使用它。",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 已经打开。请先关闭它，然后点击“开始游戏”。",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}，{date} 或之后（{save}）。无需在游戏中手动加载。",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}（{save}）。无需在游戏中手动加载。"
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "点击“开始游戏”会自动打开房间的生涯：{team}（{save}）。无需在游戏中手动加载。",
+  "An add-on texture is incomplete": "某个模组的纹理不完整",
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}。F1 25 在加载不完整的纹理时可能崩溃或出现图形错误。请更新或关闭该模组，并告知其作者。"
 }

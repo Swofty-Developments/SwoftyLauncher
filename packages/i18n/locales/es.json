@@ -1723,5 +1723,7 @@
   "Your game was still open, so the room goes on with it.": "Tu juego seguía abierto, así que la sala continúa con él.",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024 ya está abierto. Ciérralo y pulsa Jugar.",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "Jugar abre la trayectoria de la sala automáticamente: {team}, {date} o posterior ({save}). No hace falta que la cargues en el juego.",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Jugar abre la trayectoria de la sala automáticamente: {team} ({save}). No hace falta que la cargues en el juego."
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Jugar abre la trayectoria de la sala automáticamente: {team} ({save}). No hace falta que la cargues en el juego.",
+  "An add-on texture is incomplete": "La textura de un complemento está incompleta",
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25 puede cerrarse, o sus gráficos pueden fallar, al cargar una textura incompleta. Actualiza el complemento o desactívalo, y avisa a su autor."
 }

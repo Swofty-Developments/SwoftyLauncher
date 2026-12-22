@@ -1797,5 +1797,7 @@
   "Your game was still open, so the room goes on with it.": "게임이 아직 열려 있어서 방이 그 게임으로 계속됩니다.",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024가 이미 열려 있습니다. 게임을 닫은 다음 플레이를 누르세요.",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "플레이를 누르면 방의 커리어가 자동으로 열립니다: {team}, {date} 또는 그 이후 ({save}). 게임에서 직접 불러올 필요가 없습니다.",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "플레이를 누르면 방의 커리어가 자동으로 열립니다: {team} ({save}). 게임에서 직접 불러올 필요가 없습니다."
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "플레이를 누르면 방의 커리어가 자동으로 열립니다: {team} ({save}). 게임에서 직접 불러올 필요가 없습니다.",
+  "An add-on texture is incomplete": "애드온 텍스처가 불완전합니다",
+  "{textures}. F1 25 can crash, or its graphics can fail, when it loads an incomplete texture. Update the add-on or turn it off, and tell its author.": "{textures}. F1 25는 불완전한 텍스처를 불러올 때 충돌하거나 그래픽 오류가 날 수 있습니다. 애드온을 업데이트하거나 끄고 제작자에게 알려 주세요."
 }

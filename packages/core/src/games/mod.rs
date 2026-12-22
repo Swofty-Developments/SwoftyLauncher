@@ -23,6 +23,25 @@ use swofty_addon::manifest::Kind;
 pub use core_options::{CoreOption, State as CoreOptionState};
 pub use detect::{Detect, Found, Probe};
 
+/// A texture an addon's file holds fewer bytes of than its header needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShortTexture {
+    pub addon: String,
+    /// The file that holds it, inside one of the addon's folders.
+    pub file: String,
+    pub texture: String,
+    pub have: u64,
+    pub need: u64,
+}
+
+impl ShortTexture {
+    /// The file and the texture, without the folders of the texture's path.
+    pub fn place(&self) -> String {
+        let texture = self.texture.rsplit('/').next().unwrap_or(&self.texture);
+        format!("{texture} in {}", self.file)
+    }
+}
+
 /// Builds a profile for the game. Methods arrive when the build pipeline is split by game.
 pub trait Build: Sync {
     /// Turns the game's registry sugar in an addon folder into manifest operations, right after the manifest loads.
@@ -40,6 +59,11 @@ pub trait Build: Sync {
         Err(crate::Error::Other(
             "this game builds through its profiles".into(),
         ))
+    }
+
+    /// The textures the files of `addons` hold fewer bytes of than their headers need.
+    fn short_textures(&self, _store: &crate::store::Store, _addons: &[String]) -> Vec<ShortTexture> {
+        Vec::new()
     }
 }
 
