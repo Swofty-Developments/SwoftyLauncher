@@ -21,7 +21,7 @@ const room = (members, extra) => ({ room: { team_names: { 2: "McLaren", 4: "Merc
 const jo = (extra) => Object.assign({ id: "jo", name: "Jo", team: null, connected: true }, extra);
 
 test("each kind of notice has one place, and what the room's screens already show has none", () => {
-    const at = (kind, live) => m.fromNotice({ id: 1, kind, text: "Something happened.", at: 5 }, { live })?.place ?? null;
+    const at = (kind, live, hub = true) => m.fromNotice({ id: 1, kind, text: "Something happened.", at: 5 }, { live }, hub)?.place ?? null;
     assert.equal(at("member"), "line");
     assert.equal(at("something_new"), "line");
     assert.equal(at("deadline"), "note");
@@ -30,6 +30,8 @@ test("each kind of notice has one place, and what the room's screens already sho
     assert.equal(at("host_edit"), "mail");
     assert.equal(at("deal"), null, "the offer's own mail says it");
     assert.equal(at("race_control"), null);
+    assert.equal(at("blocked"), null, "the link line says it");
+    assert.equal(at("order_refused", {}, false), null, "the orders line says it");
     assert.equal(at("host", { host_left: true }), null);
     assert.equal(at("host", { host_left: false }), "line");
     assert.equal(at("paused", { paused: { member: "jo" } }), null);
@@ -52,6 +54,12 @@ test("joins, leaves, connection and team changes come from the players, never ab
     assert.equal(m.changes(room([]), room([{ id: "me", name: "Me", team: 2 }])).length, 0);
     assert.equal(m.changes(room([jo()]), { room: {}, live: null }).length, 0, "a lost room is not everyone leaving");
     assert.equal(m.changes(room([jo({ host: true })]), room([jo({ host: true, connected: false })])).length, 0);
+});
+
+test("the race banner tells people in a weekend, the teams screen tells teams in the hub", () => {
+    const [joined] = m.changes(room([]), room([jo()]));
+    const [took] = m.changes(room([jo()]), room([jo({ team: 2 })]));
+    assert.deepEqual([m.told(joined, true), m.told(joined, false), m.told(took, true), m.told(took, false)], [true, false, false, true]);
 });
 
 test("a burst becomes one line, and someone who drops and is back says nothing", () => {

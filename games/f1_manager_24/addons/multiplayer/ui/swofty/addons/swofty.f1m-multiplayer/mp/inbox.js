@@ -39,8 +39,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         signing: { place: NOTE, title: "Driver market", tone: "live", icon: "helmet" },
         deadline_near: { place: NOTE, title: "Deadline", tone: "waiting", icon: "timer" },
         deadline: { place: NOTE, title: "Deadline passed", tone: "waiting", icon: "timer" },
-        blocked: { place: NOTE, title: "Can't play live", tone: "warning", icon: "warningTriangle" },
-        order_refused: { place: NOTE, title: "Order refused", tone: "lost", icon: "cross" },
+        blocked: {},
+        order_refused: { place: NOTE, title: "Order refused", tone: "lost", icon: "cross", hubOnly: true },
         stuck: { place: NOTE, title: "The room is stuck", tone: "lost", icon: "warningTriangle" },
         host_edit: { place: MAIL, title: "Your career changed" },
         career: { place: MAIL, title: "Your career changed" },
@@ -78,13 +78,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return typeof m.team === "number" && m.team > 0;
     }
 
-    function fromNotice(n, state) {
+    function fromNotice(n, state, hub) {
         var body = text(n && n.text);
         if (!n || !body)
             return null;
         var rule = Object.prototype.hasOwnProperty.call(KINDS, n.kind) ? KINDS[n.kind] : KINDS.info;
         var live = (state && state.live) || {};
-        if (!rule.place || (rule.shownBy && rule.shownBy(live)))
+        if (!rule.place || (rule.hubOnly && !hub) || (rule.shownBy && rule.shownBy(live)))
             return null;
         var place = rule.place === NOTE && body.length > NOTE_CHARS ? MAIL : rule.place;
         return { id: "notice-" + n.id, place: place, group: n.kind, title: rule.title || "", text: body, tone: rule.tone || "text", icon: rule.icon || "info", at: Number(n.at) * 1000 || 0 };
@@ -123,6 +123,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 out.push(person(m, "left the room", "joined the room"));
         });
         return out;
+    }
+
+    // In a race weekend the race banner tells who comes and goes; in the hub the teams screen tells who took a team.
+    function told(event, hub) {
+        return event.who ? hub : !hub;
     }
 
     function fromNotify(o) {
@@ -392,7 +397,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var mails = createMails();
     var current = null;
 
-    // Lane deals: showMail({ id, subject, from, team, lines or Body, actions, onAction }) puts one offer in the inbox.
+    // showMail({ id, subject, from, team, lines or Body, actions, onAction }) puts one mail in the inbox. Offers are shown by deals, not here.
     // The same id again changes it; close(why) ends it when it was answered elsewhere or ran out.
     function showMail(mail) {
         var known = !!(mail && mail.id !== undefined && mails.find(String(mail.id)));
@@ -710,7 +715,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (!n || seen[n.id])
                     return;
                 seen[n.id] = true;
-                var e = fromNotice(n, store.get());
+                var e = fromNotice(n, store.get(), hub);
                 if (e && (!first || (e.place === MAIL && hub)))
                     tell(e);
             });
@@ -797,7 +802,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (!members)
                     return;
                 var now = store.get();
-                changes(last, now).forEach(tell);
+                changes(last, now).filter(function (e) { return told(e, hub); }).forEach(tell);
                 last = now;
             }));
         });
@@ -823,7 +828,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         id: "inbox",
         covers: ["toasts"],
         model: {
-            KINDS: KINDS, fromNotice: fromNotice, fromNotify: fromNotify, changes: changes, createQueue: createQueue,
+            KINDS: KINDS, fromNotice: fromNotice, fromNotify: fromNotify, changes: changes, told: told, createQueue: createQueue,
             createMails: createMails, badge: badge, folderFor: folderFor, lineText: lineText, noteText: noteText, noteMs: noteMs, names: names, ago: ago
         },
         showMail: showMail,
