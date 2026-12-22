@@ -2933,6 +2933,8 @@ struct SimImage {
     // 100 on the main lap, then the pit lane.
     static constexpr int32_t SEGMENTS = 120, LAP_SEGMENTS = 100;
     unsigned cars;
+    // How hard it rains in the seconds commit() makes.
+    float rain = 0;
     std::vector<uint8_t> sim, session, task, poses, safety, track, segments;
     f1m::recording::Recorder recorder;
     std::vector<std::vector<uint8_t>> actors, records;
@@ -3061,9 +3063,11 @@ struct SimImage {
         sim[TIMELINE + n * TIMELINE_STRIDE] = mark;
         put(ROW_NUM, int32_t(n + 1));
         put(TIMELINE_NUM, int32_t(n + 1));
+        put(WEATHER + n * WEATHER_STRIDE, rain);
         put(WEATHER + n * WEATHER_STRIDE + 0x10, 23.5f);
         put(WEATHER + n * WEATHER_STRIDE + 0x18, float(n));
-        put(WEATHER + n * WEATHER_STRIDE + WEATHER_STATE, uint8_t(4));
+        put(WEATHER + n * WEATHER_STRIDE + WEATHER_STATE, uint8_t(rain > 0 ? 0x10 : 1));
+        put(WEATHER + n * WEATHER_STRIDE + 0x24, rain * 2);
         put(WEATHER_NUM, int32_t(n + 1));
         put(PUBLISHED, float(n));
         put(NEXT, float(n));
@@ -4108,6 +4112,7 @@ static void puppet_apply()
     host.commit(41, 0, 0x41, 200);
     expect(r.apply(recorded_frame(host)).ok() && r.l.on_sim_step(guest.at()),
            "in a race the guest's own start runs until a host car is 300 m into a lap");
+    host.rain = 0.75f;
     host.commit(42, 0, 0x42);
     frame = recorded_frame(host);
     expect(r.apply(frame, &result).ok() && has(result, "\"seconds\":1") && has(result, "\"attached\":false"),
@@ -4143,12 +4148,12 @@ static void puppet_apply()
                !std::memcmp(&guest.sim[ROWS + 39 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
                guest.get<int32_t>(ROWS + 42 * ROW_SECOND + 0x528) == 22 && guest.sim[TIMELINE + 42 * TIMELINE_STRIDE] == 0x42,
            "the per-second rows are the host's, and the clock's own second has rows to read");
-    bool weather = guest.get<int32_t>(WEATHER_NUM) == 43;
+    bool rains = guest.get<int32_t>(WEATHER_NUM) == 43;
     for (unsigned n : {41, 42})
-        weather = weather && guest.get<float>(WEATHER + n * WEATHER_STRIDE + 0x10) == 23.5f &&
-                  guest.get<float>(WEATHER + n * WEATHER_STRIDE + 0x18) == 42 &&
-                  guest.sim[WEATHER + n * WEATHER_STRIDE + WEATHER_STATE] == 4;
-    expect(weather, "so is the weather, which the game shows as 0 degrees when it has no second of it");
+        rains = rains && guest.get<float>(WEATHER + n * WEATHER_STRIDE) == 0.75f &&
+                !std::memcmp(&guest.sim[WEATHER + n * WEATHER_STRIDE], &host.sim[WEATHER + 42 * WEATHER_STRIDE], WEATHER_STRIDE);
+    expect(rains && guest.get<float>(WEATHER + 2 * WEATHER_STRIDE) == 0,
+           "it rains on a guest whose own session was dry, with the host's temperatures and wet track");
     expect(guest.car<uint8_t>(19, CAR_PLACE) == 0 && guest.car<uint8_t>(0, CAR_PLACE) == 19 &&
                guest.car<int32_t>(0, CAR_LAP) == 7 && guest.sim[ORDER] == 19 &&
                guest.get<uintptr_t>(ORDER_CARS) == car_block(guest.at(), 19) && guest.sim[TYRE_ROWS] == 0x42,
