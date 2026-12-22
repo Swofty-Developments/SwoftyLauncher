@@ -829,6 +829,12 @@ pub fn start_with(
         note(ClientNote::Log(line));
     }
     drop(held);
+    if !Store::new(root).vanilla_active() {
+        let built = build::saved(&build::build_dir(root)).unwrap_or_default();
+        for line in built.left_out {
+            note(ClientNote::Warn(line));
+        }
+    }
     let ours = applied::Applied::read(&Store::new(root));
     let players = applied::players_paks(game_dir, ours.as_ref());
     if !players.is_empty() {

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates};
+use super::{custom_team, dates, juniors};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -1059,7 +1059,7 @@ pub(super) fn custom_objects(conn: &Connection) -> Result<()> {
     for t in triggers {
         conn.execute_batch(&format!("DROP TRIGGER IF EXISTS main.{}", quote(&t)))
             .map_err(sql)?;
-        conn.execute_batch(&definition(conn, "trigger", &t)?)
+        conn.execute_batch(&juniors::readable(definition(conn, "trigger", &t)?))
             .map_err(sql)?;
     }
     Ok(())

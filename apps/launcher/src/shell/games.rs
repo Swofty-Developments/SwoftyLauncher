@@ -1339,11 +1339,16 @@ impl Shell {
         let asked = opening.clone();
         let pressed = SystemTime::now();
         cx.spawn_in(window, async move |this, cx| {
-            let (started, report, room, fixed, asks) = cx
+            let (started, report, room, fixed, warned, asks) = cx
                 .background_executor()
                 .spawn(async move {
+                    let mut warned: Vec<String> = Vec::new();
                     let mut note = |n: ClientNote| match n {
                         ClientNote::Log(line) => crate::app::app_log::note(&format!("play: {name}: {line}")),
+                        ClientNote::Warn(line) => {
+                            crate::app::app_log::note(&format!("play: {name}: warning: {line}"));
+                            warned.push(line);
+                        }
                         ClientNote::Stage(text) => {
                             if let Ok(mut s) = stage.lock() {
                                 *s = Some(text);
@@ -1402,7 +1407,7 @@ impl Shell {
                     if let Ok(mut s) = stage.lock() {
                         *s = None;
                     }
-                    (started, report, room, fixed, asks)
+                    (started, report, room, fixed, warned, asks)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -1412,6 +1417,12 @@ impl Shell {
                 side.starting = false;
                 for (title, line) in fixed {
                     window.notify(Notification::info(line).title(title), cx);
+                }
+                for line in warned {
+                    let note = Notification::warning(line)
+                        .title(tr("An addon needs an update"))
+                        .autohide(false);
+                    window.notify(note, cx);
                 }
                 if let Some(still) = asks.settled_stranded() {
                     this.remember_stranded(asks.key.clone(), still);
