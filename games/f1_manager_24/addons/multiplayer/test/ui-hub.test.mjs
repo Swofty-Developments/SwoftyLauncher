@@ -68,11 +68,11 @@ function text(node) {
 
 const realNames = amd("kit.js", []).names;
 const lineups = { followed: [], stopped: 0 };
-const teams = { model: { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) } };
+const teams = { model: Object.assign({}, amd("teams.js", [{}, {}, {}]).model, { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) }) };
 const kit = () => {
     const calls = { used: 0, released: 0 };
     const named = (n) => Object.defineProperty(() => null, "name", { value: n });
-    return { calls, h, use: () => { calls.used++; return () => { calls.released++; }; }, ready: () => Promise.resolve(true), cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")", teamColour: () => ({ fill: "#112233", text: "#FFFFFF" }), names: realNames, TeamMark: named("TeamMark"), Title: named("Title"), Text: named("Text"), Row: named("Row"), PlayerName: named("PlayerName"), Button: named("Button") };
+    return { calls, h, use: () => { calls.used++; return () => { calls.released++; }; }, ready: () => Promise.resolve(true), cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")", teamColour: () => ({ fill: "#112233", text: "#FFFFFF" }), names: realNames, TeamMark: named("TeamMark"), Title: named("Title"), Text: named("Text"), Row: named("Row"), PlayerName: named("PlayerName"), model: { gameText: (t) => t }, Button: named("Button") };
 };
 const motion = () => {
     const seen = [];
@@ -170,15 +170,6 @@ test("only what changed moves", () => {
     assert.equal(model.changes(at([ready(ari), jo], ["b"]), at([ready(ari), ready(jo)], [])).all, true);
 });
 
-test("only the host can go on, with the ids the room allows", () => {
-    const waiting = { members: [ready(ari), jo, kim], day: { waiting_for: ["b", "c"], can_advance_without: true } };
-    same(model.goOn(room(waiting)), { label: "Go on without Jo and Kim", without: ["b", "c"] });
-    assert.equal(model.goOn(room(Object.assign({}, waiting, { me: "b" }))), null);
-    assert.equal(model.goOn(room({ members: [ready(ari), jo], day: { waiting_for: ["b"], can_advance_without: false } })), null);
-    same(model.goOn(room({ race: { gate: { waiting_for: ["b"], can_start_without: ["b"] } } })), { label: "Start without Jo", without: ["b"] });
-    assert.equal(model.goOn(room({ paused: { member: "b", name: "Jo" } })), null, "without.js asks that");
-});
-
 test("events are newest first and show a time, or a date for another day", () => {
     const v = model.page(room({}, { notices: [{ id: 1, text: "old", at: 10 }, { id: 2, text: "new", at: 20 }, { id: 3, text: "", at: 30 }] }));
     same(v.events.map((e) => e.text), ["new", "old"]);
@@ -219,11 +210,9 @@ function start(g, options) {
         ui: { mount: (area) => { mounts.push(area); return { remove: () => mounts.splice(mounts.indexOf(area), 1) }; } },
         game: { data: o.data, require: (id) => (o.modules && o.modules[id] ? Promise.resolve(o.modules[id]) : id.endsWith("Header") ? (o.noHeader ? Promise.reject(new Error("gone")) : Promise.resolve(g)) : Promise.resolve(id.endsWith("Navigation") ? g.nav : g.data)) },
     };
-    const sent = [];
-    const act = { advance: (a) => { sent.push(a); return Promise.resolve(o.answer || { ok: true }); } };
-    const stop = hub.mount(std, store, act);
+    const stop = hub.mount(std, store);
     const push = (s) => { state.value = s; watchers.slice().forEach((w) => w.fn(w.select(s))); };
-    return { hub, stop, watchers, errors, mounts, sent, push, Kit, Motion, Native };
+    return { hub, stop, watchers, errors, mounts, push, Kit, Motion, Native };
 }
 const settle = () => new Promise((r) => setImmediate(r));
 const statusBar = (s, props) => s.Native.calls.draw(props || {}, h("div", null, h("i"))).children;
@@ -335,20 +324,17 @@ test("the line redraws only on a change and animates only the player who changed
     assert.equal(s.watchers.length, 0);
 });
 
-test("the page draws now, players and events, and says why the room refused", async () => {
+test("the page draws now, players and events", async () => {
     const g = game();
-    const s = start(g, { answer: { ok: false, reason: "Too early." } });
+    const s = start(g);
     await settle();
     const Screen = g.data.screensLUT[s.hub.SCREEN].component;
     const screen = new Screen({}).render();
-    assert.equal(screen.children[1].nodeName, g.TeamManagementHeader, "the ground lies under the header");
+    assert.equal(screen.children[0].nodeName, g.TeamManagementHeader);
     s.push(room({ members: [ready(ari), jo], day: { date: "2026-02-23", waiting_for: ["b"], can_advance_without: true } }, { notices: [{ id: 1, text: "Jo joined.", at: 10 }] }));
-    const p = draw(screen.children[2]);
-    assert.match(text(p.update()), /Room TEST01, 23 Feb 2026.*Waiting for Jo.*Go on without Jo.*Red Bull.*Ferrari.*Berg.*Larsen.*Latest.*Jo joined\./);
-    p.c.goOn(["b"]);
-    await settle();
-    same(s.sent, [{ without: ["b"] }]);
-    assert.match(text(p.update()), /Too early\./);
+    const p = draw(screen.children[1]);
+    assert.match(text(p.update()), /Waiting for Jo.*Red Bull.*Jo.*Working.*Ferrari.*Ari.*Berg, Larsen.*Ready.*Room TEST01, 23 Feb 2026.*Free teams.*Latest.*Jo joined\./);
+    assert.doesNotMatch(text(p.tree), /without Jo/, "going on without someone is offered in one other place");
     same(lineups.followed, [3, 1]);
     s.push(room({}));
     const plain = text(p.update());
@@ -358,34 +344,37 @@ test("the page draws now, players and events, and says why the room refused", as
     assert.equal(lineups.stopped > 0, true);
 });
 
-test("the ground follows the next race's track and lets go of it", async () => {
+test("the page is drawn with the parts of the game's Standings once they are there", async () => {
     const g = game();
-    const live = new Set();
-    const watch = (context, prop, fn) => { const w = { prop, fn }; live.add(w); return { remove: () => live.delete(w) }; };
-    const track = { getTextureURLForLargeTrackImage: (t) => "Tracks/" + t, getTrackImage: (t) => "map" + t, TrackImage: { Background: 8 } };
-    const s = start(g, { data: { watch }, modules: { "project/utils/TrackUtil": track, "project/components/Texture": { Texture: "texture" } } });
+    const part = (name) => ({ [name]: name });
+    const s = start(g, { modules: {
+        "project/components/PanelWithFocusableChildren": part("PanelWithFocusAppearance"), "project/components/InfoPanel": part("InfoPanel"),
+        "project/components/InfoPanelSubTitle": part("InfoPanelSubTitle"), "project/components/TeamLabel": part("TeamLabel"),
+    } });
     await settle();
-    const ground = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[0]);
+    const page = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[1]);
     await settle();
-    const names = (n) => n.children.map((c) => c.attributes.key);
-    same(names(ground.update()), ["wash", "grid"], "no race known: the team's colour alone");
-    const say = (prop, v) => [...live].filter((w) => w.prop === prop).forEach((w) => w.fn(v));
-    say("nextRaceID", 7);
-    say("trackID", 2);
-    same(names(ground.update()), ["photo", "shade", "wash", "grid", "shape"]);
-    say("nextRaceID", -1);
-    assert.equal([...live].filter((w) => w.prop === "trackID").length, 0);
-    ground.c.componentWillUnmount();
-    assert.equal(s.watchers.length, 0);
-    assert.equal(live.size, 0);
+    const all = (n) => (n && typeof n === "object" ? [n].concat(...n.children.map(all)) : []);
+    const seen = all(page.update());
+    same(["PanelWithFocusAppearance", "InfoPanel", "TeamLabel"].map((n) => seen.filter((v) => v.nodeName === n).length), [1, 1, 3]);
+    const rows = seen.filter((v) => /DSCollectionTable_row /.test(v.attributes.className));
+    same(rows.map((v) => /highlightedRow/.test(v.attributes.className)), [true, false, false], "your own row is marked like your team in the standings");
+    assert.equal(seen.some((v) => v.nodeName === "InfoPanelSubTitle" && /Latest/.test(v.attributes.label)), false);
+    page.c.componentWillUnmount();
     same(s.errors, []);
+});
+
+test("free teams and players without a team stand on the page", () => {
+    const v = model.page(room({ members: [ari, jo, Object.assign({}, kim, { team: null })] }));
+    same(v.free, [2, 4, 5, 6, 7, 8, 9, 10]);
+    assert.equal(v.players[2].team, null);
 });
 
 test("another lane fills a named place, once per opening", async () => {
     const g = game();
     const s = start(g);
     await settle();
-    const p = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[2]);
+    const p = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[1]);
     const places = (n) => (typeof n !== "object" ? [] : (n.attributes.draw ? [n] : []).concat(...n.children.map(places)));
     assert.equal(places(p.tree).length, 0);
     const log = [];
