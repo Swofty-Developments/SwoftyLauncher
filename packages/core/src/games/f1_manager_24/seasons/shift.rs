@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates, figures, juniors};
+use super::{custom_team, dates, engineers, figures, juniors};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -399,14 +399,18 @@ pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
     if !exists(conn, "main", "Staff_RaceEngineerDriverAssignments")? {
         return Ok(());
     }
-    conn.execute_batch(
+    let created = match custom_team::is_custom(conn)? {
+        true => " OR c.TeamID = 32",
+        false => "",
+    };
+    conn.execute_batch(&format!(
         "CREATE TEMP TABLE _season_pairs AS
          WITH seats AS (
            SELECT c.TeamID, c.PosInTeam,
                   min(CASE WHEN g.StaffType = 0 THEN c.StaffID END) AS driver,
                   min(CASE WHEN g.StaffType = 2 THEN c.StaffID END) AS engineer
            FROM main.Staff_Contracts c JOIN main.Staff_GameData g USING (StaffID)
-           WHERE c.ContractType = 0 AND c.TeamID BETWEEN 1 AND 10 AND c.PosInTeam IN (1, 2)
+           WHERE c.ContractType = 0 AND (c.TeamID BETWEEN 1 AND 10{created}) AND c.PosInTeam IN (1, 2)
            GROUP BY c.TeamID, c.PosInTeam
            HAVING sum(g.StaffType = 0) = 1 AND sum(g.StaffType = 2) = 1
          )
@@ -425,8 +429,8 @@ pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
          SELECT driver, engineer, 0, 0, 1 FROM _season_pairs
          WHERE NOT EXISTS (SELECT 1 FROM main.Staff_RaceEngineerDriverAssignments a
                            WHERE a.DriverID = driver AND a.RaceEngineerID = engineer);
-         DROP TABLE temp._season_pairs;",
-    )
+         DROP TABLE temp._season_pairs;"
+    ))
     .map_err(sql)
 }
 
@@ -449,7 +453,6 @@ fn body(
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
     }
-    race_engineers(conn)?;
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year, custom)?;
@@ -466,6 +469,7 @@ fn body(
         }
         false => Vec::new(),
     };
+    race_engineers(conn)?;
     conn.execute_batch(&format!(
         "DELETE FROM {CALENDAR_DAYS} WHERE Day > 40000 AND strftime('%m-%d', date('1899-12-30', '+' || Day || ' days')) = '02-29' \
          AND NOT ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 4 = 0 \
@@ -538,6 +542,9 @@ fn body(
     }
     figures::fit(conn)?;
     figures::mark(conn)?;
+    if custom {
+        engineers::mark(conn)?;
+    }
     Ok(repairs)
 }
 
@@ -1395,6 +1402,7 @@ pub const FEEDER_DUPLICATES: &str = "feeder_duplicates";
 pub const FEEDER_SEASON: &str = "feeder_season";
 pub const SEAT_STANDINGS: &str = "seat_standings";
 pub const FIGURES: &str = "part_figures";
+pub const ENGINEERS: &str = "race_engineers";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1458,6 +1466,7 @@ pub fn repair_save_facts(
             n
         }),
         (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),
+        (ENGINEERS, guarded(conn, ENGINEERS, skipped, engineers::repair)?),
     ] {
         if n > 0 {
             done.push(name);
