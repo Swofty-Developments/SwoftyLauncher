@@ -11,6 +11,11 @@ const source = fs.readFileSync(path.join(dir, "kit.js"), "utf8");
 const css = fs.readFileSync(path.join(dir, "kit.css"), "utf8");
 
 function h(type, attributes, ...children) {
+    if (attributes && attributes.children !== undefined) {
+        if (!children.length)
+            children = [attributes.children];
+        delete attributes.children;
+    }
     const flat = children.flat(Infinity).filter((c) => typeof c !== "boolean" && c !== null && c !== undefined);
     if (typeof type === "function")
         return type.stock ? { type: type.stock, props: attributes, children: flat } : type(Object.assign({ children: flat }, attributes));
@@ -143,8 +148,8 @@ test("a row shows the player, the state in words and only reacts when it can be 
     Kit.use(std);
     let picked = null;
     const name = Kit.h(Kit.PlayerName, { name: "Alex", me: true, host: true });
-    const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Working", userData: 7, onSelect: (d) => { picked = d; } });
-    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you, host Working");
+    const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Not ready", userData: 7, onSelect: (d) => { picked = d; } });
+    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex (you) \u00b7 Host Not ready");
     assert.ok(find(row, has("mp-tone-waiting")));
     row.props.onClick();
     assert.equal(picked, 7);
@@ -215,6 +220,7 @@ test("a panel is the game's, with its heading, second line and buttons, and take
     const panel = Kit.h(Kit.Panel, { title: "Room", sub: "3 players", width: "38rem", onClose: () => { closed += 1; } }, "body");
     assert.equal(panel.props.style.width, "38rem");
     assert.match(words(find(panel, is("Panel"))).replace(/\s+/g, " "), /Room 3 players .*body/);
+    assert.match(words(Kit.h(Kit.Panel, { title: "Room" }, "one", "two")), /Room.*one.*two/, "the game's h takes the children out of the object it gets");
     find(panel, is("IconButton")).props.onSelect();
     assert.equal(closed, 1);
     assert.ok(find(Kit.h(Kit.Panel, { focus: true }, "x"), is("FocusPanel")));
@@ -275,6 +281,11 @@ test("a part the game no longer has draws nothing", async () => {
     assert.equal(Kit.toast("a"), false);
 });
 
+test("the words after a name are the same everywhere", () => {
+    const { Kit } = kit();
+    assert.deepEqual([{ me: true, host: true }, { me: true }, { host: true }, {}, null].map(Kit.nameTail), ["(you) \u00b7 Host", "(you)", "\u00b7 Host", "", ""]);
+});
+
 test("names read as a sentence at every count", () => {
     const { Kit } = kit();
     const all = ["Alex", "Sam", "Kim", "Jo", "Pat"];
@@ -282,6 +293,12 @@ test("names read as a sentence at every count", () => {
         ["", "Alex", "Alex and Sam", "Alex, Sam and Kim", "Alex, Sam and 2 more", "Alex, Sam and 3 more"]);
     assert.equal(Kit.names(all, 1), "Alex and 4 more");
     assert.equal(Kit.names(all.slice(0, 3), 2), "Alex and 2 more");
+});
+
+test("a player's name never becomes markup or a key of the game", () => {
+    const { Kit } = kit();
+    assert.equal(Kit.model.richText("<img src=x> & \"A\""), "&lt;img src=x&gt; &amp; &quot;A&quot;");
+    assert.equal(Kit.model.richText("[QUIT]"), "&#91;QUIT]");
 });
 
 test("the rule's mark moves by whole steps and fills by share, inside its ends", () => {

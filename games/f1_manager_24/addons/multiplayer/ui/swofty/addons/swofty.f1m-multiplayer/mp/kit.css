@@ -97,9 +97,9 @@ body {
 .mp-mark-full { width: 16.6666666667rem; height: 8.8888888889rem; }
 .mp-mark .mp-mark-logo { width: 100%; height: 100%; }
 
-.mp-name { display: flex; flex-direction: row; align-items: center; min-width: 0; color: var(--whiteColor); font-size: var(--mp-size-s); }
+.mp-name { flex-shrink: 1; display: flex; flex-direction: row; align-items: center; min-width: 0; color: var(--whiteColor); font-size: var(--mp-size-s); }
 .mp-name .mp-mark { margin-right: var(--mp-space-2); }
-.mp-name-text { min-width: 0; font-family: F1Font; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-name-text { flex-shrink: 1; min-width: 0; font-family: F1Font; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-name-hero { font-size: var(--mp-size-hero); }
 .mp-name-xl { font-size: var(--mp-size-xl); }
 .mp-name-l { font-size: var(--mp-size-l); }
