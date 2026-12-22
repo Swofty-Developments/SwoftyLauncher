@@ -422,7 +422,7 @@ void session_loader_setup()
     load_decoded.store(runtime::holds(LOAD_GATE));
     if (load_decoded.load())
         take_load_state_update();
-    grid_portraits::setup(!t                    ? "Sess_Loader_Update is not probed"
+    grid_portraits::setup(!t                     ? "Sess_Loader_Update is not probed"
                           : !load_decoded.load() ? "the session load's fields are not proven on this build"
                                                  : nullptr);
     decoded.store(runtime::holds(GATE));
