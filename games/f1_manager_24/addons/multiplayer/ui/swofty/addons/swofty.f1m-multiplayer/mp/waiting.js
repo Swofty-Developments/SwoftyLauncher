@@ -435,6 +435,21 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     function buildColumn(std, api) {
         var h = Kit.h;
 
+        // Drawn once a second on its own. Written into the element from outside, the text would go at every redraw of the panel.
+        class Clock extends std.preact.Component {
+            componentDidMount() {
+                api.clock(this);
+            }
+
+            componentWillUnmount() {
+                api.clock(null, this);
+            }
+
+            render() {
+                return h("div", { className: "f1m-wait-clock" }, api.left());
+            }
+        }
+
         // Sits inside the game's own column and hears of changes itself, so the game's screen isn't drawn again for them.
         return class WaitingColumn extends std.preact.Component {
             constructor(props) {
@@ -447,9 +462,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 this.fit();
             }
 
-            // The game's Preact empties the countdown at every redraw, because it didn't write that text itself.
             componentDidUpdate() {
-                api.tick();
                 this.fit();
             }
 
@@ -486,7 +499,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (!tight && v.rest)
                     body.push(h(Kit.Value, { key: "rest", label: v.rest.count + " more", value: v.rest.ready + " ready", tone: v.rest.ready === v.rest.count ? "ready" : undefined }));
                 if (v.countdown)
-                    body.push(h("div", { key: "clock", className: "f1m-wait-clock", ref: api.clock }));
+                    body.push(h(Clock, { key: "clock" }));
                 v.actions.forEach(function (a) {
                     body.push(h("div", { key: a.id, className: "f1m-wait-do" },
                         h(Kit.Button, { label: a.label, wide: true, focus: true, disabled: now.busy, onSelect: function () { api.press(a); } })));
@@ -544,7 +557,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var long = false;
         var silentTimer = null;
         var silent = false;
-        var clockEl = null;
+        var clock = null;
         var clockTimer = null;
         var countdown = null;
         var busy = false;
@@ -569,7 +582,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var stage = data ? data.get(["Weekend"], "currentStage", null) : null;
         var order = data ? data.get(["Weekend"], "weekendStageOrder", null) : null;
         var Column = buildColumn(std, {
-            clock: setClock, tick: tick, press: press, now: function () { return feed; },
+            clock: setClock, left: left, press: press, now: function () { return feed; },
             join: function (c) { columns.push(c); },
             leave: function (c) { columns = columns.filter(function (x) { return x !== c; }); }
         });
@@ -580,19 +593,25 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent };
         }
 
+        function left() {
+            var s = countdown ? (typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get())) : 0;
+            return s ? "Starts without " + countdown + " in " + s + " s" : "";
+        }
+
         function tick() {
             clearTimeout(clockTimer);
             clockTimer = null;
-            if (gone || !clockEl || !countdown)
+            if (gone || !clock)
                 return;
-            var left = typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get());
-            clockEl.textContent = left ? "Starts without " + countdown + " in " + left + " s" : "";
-            if (left)
+            clock.setState({ n: ((clock.state && clock.state.n) || 0) + 1 });
+            if (left())
                 clockTimer = setTimeout(tick, 1000);
         }
 
-        function setClock(el) {
-            clockEl = el;
+        function setClock(c, was) {
+            if (!c && clock !== was)
+                return;
+            clock = c;
             tick();
         }
 

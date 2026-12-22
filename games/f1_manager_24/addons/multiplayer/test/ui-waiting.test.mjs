@@ -395,17 +395,26 @@ test("while nothing changes there is no timer but the one for help, and nothing 
     w.stop();
 });
 
-test("the countdown is written again when a redraw has emptied it", async () => {
+test("the countdown is drawn with the panel and moves once a second on its own", async () => {
     const w = run(state("h", gate(["a"])));
     await w.settle();
-    const [clock] = find(w.column(), (n) => n.type === "div" && n.props.className === "f1m-wait-clock");
-    const el = { textContent: "" };
-    clock.props.ref(el);
-    assert.equal(el.textContent, "Starts without them in 30 s");
-    el.textContent = "";
-    w.columns.at(-1).componentDidUpdate();
-    assert.equal(el.textContent, "Starts without them in 30 s");
+    let left = 30;
+    w.store.gateLeft = () => left;
+    const [made] = find(w.column(), (n) => n.props.key === "clock");
+    const c = new made.type(made.props);
+    let drawn = 0;
+    c.setState = () => { drawn += 1; };
+    c.componentDidMount();
+    assert.deepEqual(c.render().kids, ["Starts without them in 30 s"]);
+    left = 28;
+    w.pass(2000);
+    assert.equal(drawn, 3);
+    assert.deepEqual(c.render().kids, ["Starts without them in 28 s"]);
+    c.componentWillUnmount();
+    w.pass(5000);
+    assert.equal(drawn, 3);
     w.stop();
+    assert.equal(w.timers.length, 0);
 });
 
 test("without room in the column the players go and the rest stays", async () => {
@@ -417,7 +426,7 @@ test("without room in the column the players go and the rest stays", async () =>
     c.componentDidUpdate();
     const tree = c.render(c.props, c.state);
     assert.equal(find(tree, (n) => n.type.part === "Value").length, 0);
-    assert.equal(find(tree, (n) => n.type === "div" && n.props.className === "f1m-wait-clock").length, 1);
+    assert.equal(find(tree, (n) => n.props.key === "clock").length, 1);
     w.stop();
 });
 
