@@ -615,6 +615,8 @@
   "Install {name}": "安装 {name}",
   "Installed": "已安装",
   "Installed v{from} · v{to} in the play bar": "已安装 v{from} · 游戏栏中有 v{to}",
+  "v{to} in the play bar": "游戏栏中有 v{to}",
+  "Update to v{to}": "更新到 v{to}",
   "Installed v{version}": "已安装 v{version}",
   "Installed {addons}; Addons highlights the newest": "已安装 {addons}；“插件”页面会突出显示最新的",
   "Installed {name} {version}": "已安装 {name} {version}",

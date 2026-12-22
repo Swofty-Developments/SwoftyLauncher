@@ -472,6 +472,8 @@
   "Install {name}": "Instalar {name}",
   "Installed": "Instalado",
   "Installed v{from} · v{to} in the play bar": "v{from} instalada · v{to} na barra de Jogar",
+  "v{to} in the play bar": "v{to} na barra de Jogar",
+  "Update to v{to}": "Atualizar para a v{to}",
   "Installed v{version}": "v{version} instalada",
   "Installed {addons}; Addons highlights the newest": "{addons} instalados; Complementos destaca os mais novos",
   "Installed {name} {version}": "{name} {version} instalado",

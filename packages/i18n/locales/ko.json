@@ -472,6 +472,8 @@
   "Install {name}": "{name} 설치",
   "Installed": "설치됨",
   "Installed v{from} · v{to} in the play bar": "v{from} 설치됨 · 플레이 바에 v{to}",
+  "v{to} in the play bar": "플레이 바에 v{to}",
+  "Update to v{to}": "v{to}(으)로 업데이트",
   "Installed v{version}": "v{version} 설치됨",
   "Installed {addons}; Addons highlights the newest": "{addons}을(를) 설치했습니다; 애드온에서 최신 항목이 강조 표시됩니다",
   "Installed {name} {version}": "{name} {version}을(를) 설치했습니다",
