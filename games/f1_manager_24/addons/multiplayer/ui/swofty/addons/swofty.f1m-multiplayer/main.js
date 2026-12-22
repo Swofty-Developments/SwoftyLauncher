@@ -1461,7 +1461,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     var PAUSE_NOTICE = /(paused the session|game is paused)\.?$/;
 
     // What a player must hear during a session and no screen says.
-    function raceText(live, notices, now, note) {
+    function raceText(live, notices, now, note, red) {
         if (!live || !live.race || !live.race.session)
             return null;
         var stale = live.race.frames_stale === true;
@@ -1469,6 +1469,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var problem = fresh.filter(function (n) { return n.kind === "order_refused" || (n.kind === "stuck" && !stale); })[0];
         if (problem)
             return problem.text;
+        if (red)
+            return shortNames(live, red);
         if (note)
             return note;
         var paused = pausedBy(live);
@@ -1481,12 +1483,12 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     }
 
     // No screen says that the game opened an older day, so this line always does.
-    function lineText(live, notices, now, note) {
+    function lineText(live, notices, now, note, red) {
         if (inTrouble(live) && !troubleTold())
             return troubleText(live).text;
         if (live && live.older)
             return dayChoice(live, false).text + " Choose on the Multiplayer page.";
-        return raceText(live, notices, now, note);
+        return raceText(live, notices, now, note, red);
     }
 
     function towerRows() {
@@ -1524,8 +1526,16 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var live = client ? client.live() : null;
         var now = Date.now();
         var pause = UI ? UI.part("pause") : null;
-        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now));
+        var red = UI ? UI.part("redflag") : null;
+        var line = aloneText(client, now) || lineText(live, client && client.notices, now, pause && pause.note(now), red && red.text(false));
         return line ? props.std.h("div", { className: "f1m-mp-line" }, line) : null;
+    }
+
+    // What the host must know beside the red flag's dialog, which has the middle of the screen.
+    function Beside(props) {
+        var red = UI ? UI.part("redflag") : null;
+        var text = red ? red.text(true) : null;
+        return text ? props.std.h("div", { className: "f1m-mp-beside" }, shortNames(client && client.live(), text)) : null;
     }
 
     var KIND_LABEL = { fia: "FIA", offer: "OFFER", chat: "CHAT", info: "NOTICE", warn: "WARNING", ready: "READY" };
@@ -1616,6 +1626,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 }, function () { return null; });
             std.ui.mount("hub.top", Strip, {}, { every: 500 });
             std.ui.mount("raceweekend.top", Strip, {}, { every: 500 });
+            std.ui.mount("raceweekend.right", Beside, {}, { every: 500 });
             std.every(REDRAW_MS, function () { if (client) client.tick(); });
             startUi(std);
             std.log.info("multiplayer page ready" + (client.bridge ? "" : " (no launcher address)") +
