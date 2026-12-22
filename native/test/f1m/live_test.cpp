@@ -4178,8 +4178,58 @@ static void game_state()
     expect(!a.called && order.empty(), "nor while the weekend has no stage");
     w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
     wait();
+    expect(!a.called && order.empty(), "nor in the moment it has one");
+    wait();
     expect(order.size() == 1, "and is again with both");
     finish(save);
+    for (const char *between : {"preparation", "overview"}) {
+        for (uint8_t left : {uint8_t{0}, uint8_t{5}}) {
+            w.put(sim + state::SIM_SESSION_STATE, left);
+            arrives(fifth, sim_mode);
+            shows(between);
+            wait();
+            receive(db_image);
+            expect(order.size() == 1 && !logged(WAITS),
+                   "the weekend's overview or set-up screen that has stood still is not waited for, a session behind it or not");
+            finish(save);
+        }
+    }
+    shows("hub");
+    wait();
+    receive(db_image);
+    expect(order.size() == 1 && !logged(WAITS), "nor is a page of targets, which is one of the hub's");
+    finish(save);
+    for (uint8_t runs : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
+        w.put(sim + state::SIM_SESSION_STATE, runs);
+        arrives(fifth, sim_mode);
+        shows("overview");
+        receive(db_image);
+        wait();
+        wait();
+        expect(!a.called && order.empty() && logged(WAITS), "the overview is not enough while a session runs or ends");
+        w.put(sim + state::SIM_SESSION_STATE, uint8_t{5});
+        wait();
+        expect(order.empty(), "nor in the moment it is over");
+        wait();
+        expect(order.size() == 1 && logged("has settled"), "but once that stands still");
+        finish(save);
+    }
+    arrives(fifth, sim_mode);
+    shows("overview");
+    wait();
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{5});
+    receive(db_image);
+    expect(!a.called && order.empty() && logged(WAITS), "an overview whose stage just changed is waited for");
+    shows("other");
+    wait();
+    expect(!a.called && order.empty(), "also when a film or a summary comes over it");
+    shows("overview");
+    expect(order.empty(), "and in the moment it is back");
+    wait();
+    expect(order.size() == 1 && logged("has settled"), "until it stands still");
+    finish(save);
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
+    w.put(sim + state::SIM_SESSION_STATE, uint8_t{0});
     shows("preparation");
     receive(db_image);
     wait();
