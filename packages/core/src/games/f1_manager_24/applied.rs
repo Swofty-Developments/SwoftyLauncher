@@ -577,6 +577,7 @@ pub fn sweep_in(game_dir: &Path, saved_paks: Option<&Path>) -> Vec<String> {
         game_dir,
         !super::play::running().is_empty(),
     ));
+    super::stand_in::forget_lock(game_dir);
     let loader_name = native::win64_name(native::LOADER);
     let loader = target(game_dir, &mods_dir(game_dir), &loader_name);
     if is_launchers(&loader_name, &loader) && std::fs::remove_file(&loader).is_ok() {

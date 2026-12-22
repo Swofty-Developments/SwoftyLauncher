@@ -509,6 +509,9 @@ fn apply_unless(
     let _watched = long_work::watch(root, "f1m add-on apply");
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
+    if let Some(why) = super::stand_in::broken(&store, game_dir) {
+        return Err(Error::Other(why));
+    }
     if store.vanilla_active() {
         let before = Applied::read(&store);
         let placed = before.as_ref().is_some_and(|b| !b.files.is_empty());
@@ -1093,7 +1096,7 @@ pub fn tidy_holding(
     };
     lines.extend(super::stand_in::repair(&store, copy, false));
     if store.vanilla_active() {
-        lines.extend(super::stand_in::restore(copy, false));
+        lines.extend(super::stand_in::restore_recorded(&store, copy, false));
     }
     if native::stale_grant(copy, crate::catalog::now_secs()) || native::ownerless_grant(copy) {
         match native::revoke_grant(copy) {
@@ -1200,7 +1203,7 @@ pub fn restore(root: &Path) -> Result<Vec<String>> {
     let _held = applying();
     let mut lines = applied::restore(&store, &inputs)?;
     if let Some(copy) = play_copy(root) {
-        lines.extend(super::stand_in::restore(&copy, false));
+        lines.extend(super::stand_in::restore_recorded(&store, &copy, false));
     }
     Ok(lines)
 }

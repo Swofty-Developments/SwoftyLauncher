@@ -541,7 +541,8 @@ fn not_loaded_with(
     let modules = std::fs::read_to_string(session.join(super::modules::FILE)).unwrap_or_default();
     let win64 = win64_dir(game_dir);
     let staged = win64.join(LOADER).is_file();
-    let loader = staged || super::stand_in::in_place(game_dir);
+    let stood_in = !staged && super::stand_in::stands_in(game_dir);
+    let loader = staged || stood_in;
     let core = native_dir(game_dir).join(CORE).is_file();
     let system_proxy = staged && core && kept_out(&modules);
     let saved = super::saved_dir(game_dir);
@@ -577,6 +578,22 @@ fn not_loaded_with(
         ));
     }
     let guarded = modules.contains("process not opened (access denied)");
+    if stood_in && core {
+        let why = if loader_ran {
+            "the loader started from the KeplerAPI.dll stand-in but the core (swofty_std.dll) did not load: an \
+             antivirus block"
+        } else if guarded {
+            "Windows refused the launcher access to the game process, and the game never started the KeplerAPI.dll \
+             stand-in the launcher put in place: the game is set to run as administrator, or security software that \
+             guards programs is the likeliest block on it"
+        } else {
+            "the game never started the KeplerAPI.dll stand-in the launcher put in place: an antivirus block on it is \
+             the likeliest cause"
+        };
+        return Some(format!(
+            "SWOFTY native layer did not load: {why}. {lost} Send Logs lists the game's Win64 folder.{control}"
+        ));
+    }
     let why = match (loader, core, loader_ran) {
         (false, _, _) | (_, false, _) => {
             "a file of it is missing from the game folder after the start, which is what an antivirus quarantine does"
@@ -1286,6 +1303,24 @@ pub fn has_override(options: &str) -> bool {
 
 #[cfg(test)]
 mod not_loaded_tests {
+    #[test]
+    fn a_stand_in_session_is_not_blamed_on_version_dll() {
+        let dir = game("stood-in");
+        let session = dir.join("session");
+        std::fs::write(
+            win64_dir(&dir).join(super::super::stand_in::GAME_DLL),
+            b"MZ swofty std native loader",
+        )
+        .unwrap();
+        std::fs::write(native_dir(&dir).join(CORE), b"x").unwrap();
+        let text = not_loaded(&dir, &session, 300).unwrap();
+        assert!(
+            text.contains("KeplerAPI.dll stand-in") && !text.contains("version.dll"),
+            "{text}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn a_system_proxy_alone_is_said_to_have_loaded_first() {
         let dir = game("proxy");

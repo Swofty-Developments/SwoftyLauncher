@@ -288,7 +288,20 @@ impl Side {
                 let line = swofty_core::games::f1_manager_24::stand_in::ran_line(&saved, ran);
                 crate::app::app_log::note(&format!("games: {line}"));
             }
-            if let Some(why) =
+            let gave_up = copy
+                .as_deref()
+                .and_then(swofty_core::games::f1_manager_24::saved_dir)
+                .and_then(|saved| {
+                    swofty_core::games::f1_manager_24::stand_in::after_session(
+                        &run.started.session,
+                        &saved,
+                        ran,
+                    )
+                });
+            if let Some(why) = gave_up {
+                crate::app::app_log::note(&format!("games: {why}"));
+                self.notice = Some(why);
+            } else if let Some(why) =
                 swofty_core::games::f1_manager_24::modules::copy_notice_in(&run.started.session)
             {
                 crate::app::app_log::note(&format!("games: {why}"));

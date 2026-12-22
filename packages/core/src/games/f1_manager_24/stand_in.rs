@@ -5,7 +5,7 @@
 //!
 //! The game's file is copied and verified before anything takes its name, every change is one rename over a verified
 //! file, and what is in the two names alone says where an interrupted change stopped, so no record is needed to put
-//! the original back.
+//! the original back. A change holds [`LOCK_FILE`], so two launcher processes never work on the same copy at once.
 
 use std::path::{Path, PathBuf};
 
@@ -31,6 +31,11 @@ pub const KNOWN: &[&str] = &[
     "c27bf17b516347c2d292a627a7e532a41fdb5d82b5760b8110f76c1c5b21e2a7",
 ];
 const RECORD_FILE: &str = "stand_in.json";
+/// The file beside the game's exe that a change to the two names locks.
+pub const LOCK_FILE: &str = "swofty_stand_in.lock";
+const EXE: &str = "F1Manager24.exe";
+/// A session with the stand-in that ended within this many seconds without a `loader.log` never started the loader.
+const GAVE_UP_WITHIN: i64 = 180;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
@@ -43,6 +48,17 @@ struct Record {
     /// again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refused: Option<String>,
+    /// The SHA-256 of the game's own DLL the stand-in was placed over, so a later build that no longer lists it in
+    /// [`KNOWN`] still puts it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original: Option<String>,
+}
+
+impl Record {
+    /// `known` and the DLL this record's stand-in was placed over.
+    fn known<'a>(&'a self, known: &[&'a str]) -> Vec<&'a str> {
+        known.iter().copied().chain(self.original.as_deref()).collect()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,6 +103,40 @@ fn clear_parts(game_dir: &Path) {
     }
 }
 
+/// Waits for any other process to finish changing the copy in `game_dir`; held until dropped.
+fn lock(game_dir: &Path) -> Result<std::fs::File> {
+    let path = native::win64_dir(game_dir).join(LOCK_FILE);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(io_err(&path))?;
+    file.lock().map_err(io_err(&path))?;
+    Ok(file)
+}
+
+/// Removes the lock file, when a copy is swept clean.
+pub fn forget_lock(game_dir: &Path) {
+    std::fs::remove_file(native::win64_dir(game_dir).join(LOCK_FILE)).ok();
+}
+
+/// Whether the launcher has anything to look at in the copy in `game_dir`: a stand-in, a copy of the game's DLL or a
+/// half-written file.
+fn touched(game_dir: &Path, known: &[&str]) -> bool {
+    let (game, real) = names(game_dir);
+    real.exists() || part_of(&game).exists() || part_of(&real).exists() || stands_in_with(game_dir, known)
+}
+
+fn stands_in_with(game_dir: &Path, known: &[&str]) -> bool {
+    matches!(look(&names(game_dir).0, known), Ok(Dll::StandIn(_)))
+}
+
+/// Whether the stand-in has the game's name in the copy in `game_dir`, whatever is beside it.
+pub fn stands_in(game_dir: &Path) -> bool {
+    stands_in_with(game_dir, KNOWN)
+}
+
 fn write_part(src: &Path, part: &Path, sha: &str) -> Result<()> {
     std::fs::copy(src, part).map_err(io_err(part))?;
     std::fs::OpenOptions::new()
@@ -129,7 +179,23 @@ pub fn restore(game_dir: &Path, running: bool) -> Vec<String> {
     restore_with(game_dir, running, KNOWN)
 }
 
+/// [`restore`] for the copy in `game_dir`, also knowing the DLL `store`'s record says the stand-in went over.
+pub fn restore_recorded(store: &Store, game_dir: &Path, running: bool) -> Vec<String> {
+    let record = read(store);
+    restore_with(game_dir, running, &record.known(KNOWN))
+}
+
 fn restore_with(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String> {
+    if !touched(game_dir, known) {
+        return Vec::new();
+    }
+    match lock(game_dir) {
+        Ok(_held) => restore_locked(game_dir, running, known),
+        Err(e) => vec![format!("warning: native: left {GAME_DLL} as it is: {e}")],
+    }
+}
+
+fn restore_locked(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String> {
     let (game, real) = names(game_dir);
     let (at_game, at_real) = match (look(&game, known), look(&real, known)) {
         (Ok(g), Ok(r)) => (g, r),
@@ -160,6 +226,7 @@ fn restore_with(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String> {
         };
     }
     let done = match at_game {
+        Dll::Known(_) if !matches!(look(&game, known), Ok(Dll::Known(_))) => return Vec::new(),
         Dll::Known(_) => std::fs::remove_file(&real).map(|()| {
             format!(
                 "native: took {} out, the game has its own {GAME_DLL}",
@@ -194,6 +261,7 @@ fn try_place(
     let Dll::StandIn(ours) = look(carrier, known)? else {
         return Ok(false);
     };
+    let _held = lock(game_dir)?;
     let at_real = look(&real, known)?;
     if !running {
         clear_parts(game_dir);
@@ -222,7 +290,7 @@ fn try_place(
                 }
             };
             if let Err(e) = copy_checked(carrier, &game, &ours) {
-                if made {
+                if made && matches!(look(&game, known), Ok(Dll::Known(_))) {
                     std::fs::remove_file(&real).ok();
                 }
                 return Err(e);
@@ -241,7 +309,7 @@ fn try_place(
             Ok(false)
         }
         _ => {
-            lines.extend(restore_with(game_dir, running, known));
+            lines.extend(restore_locked(game_dir, running, known));
             Ok(false)
         }
     }
@@ -311,14 +379,18 @@ fn select_with(
     let mut record = before.clone();
     if record.game_dir != game_dir {
         if record.placed.is_some() {
-            lines.extend(restore_with(&record.game_dir, running, known));
+            lines.extend(restore_with(&record.game_dir, running, &record.known(known)));
         }
         record = Record {
             game_dir: game_dir.to_path_buf(),
             ..Record::default()
         };
     }
-    if windows && !record.kept_out && newest_session(store, game_dir).is_some_and(|s| kept_out_in(&s)) {
+    if windows
+        && !record.kept_out
+        && (in_place_with(game_dir, known)
+            || newest_session(store, game_dir).is_some_and(|s| kept_out_in(&s)))
+    {
         record.kept_out = true;
     }
     let version = native::win64_name(LOADER);
@@ -334,17 +406,23 @@ fn select_with(
         .filter(|_| record.kept_out && record.refused != sha)
         .is_some_and(|c| place(game_dir, &c, running, known, &mut lines));
     if used {
+        if let Ok(Dll::Known(sha)) = look(&names(game_dir).1, known) {
+            record.original = Some(sha);
+        }
         wanted.retain(|w| w.name != version);
         lines.push(format!(
             "native: this start loads through the {GAME_DLL} stand-in, without {LOADER}"
         ));
     } else {
-        lines.extend(restore_with(game_dir, running, known));
+        lines.extend(restore_with(game_dir, running, &record.known(known)));
     }
     record.placed = if used {
         sha
     } else {
-        record.placed.filter(|_| in_place_with(game_dir, known))
+        record
+            .placed
+            .take()
+            .filter(|_| in_place_with(game_dir, &record.known(known)))
     };
     if record != before && (record.kept_out || before != Record::default()) {
         write(store, &record, &mut lines);
@@ -355,7 +433,11 @@ fn select_with(
 /// Marks the placed stand-in refused when it is gone from the game's name, which only something else does: every
 /// restore of the launcher's puts the game's own file there in one rename.
 fn refuse_if_gone(record: &mut Record, known: &[&str], lines: &mut Vec<String>) {
-    if record.placed.is_some() && matches!(look(&names(&record.game_dir).0, known), Ok(Dll::Missing)) {
+    let installed = native::win64_dir(&record.game_dir).join(EXE).is_file();
+    if installed
+        && record.placed.is_some()
+        && matches!(look(&names(&record.game_dir).0, known), Ok(Dll::Missing))
+    {
         lines.push(format!(
             "warning: native: the stand-in was removed from {}, as an antivirus does; it isn't placed again",
             native::win64_dir(&record.game_dir).display()
@@ -370,8 +452,8 @@ pub fn take_out(store: &Store, running: bool) -> Vec<String> {
     if record.game_dir.as_os_str().is_empty() {
         return Vec::new();
     }
-    let lines = restore(&record.game_dir, running);
-    if record.placed.is_some() && !in_place(&record.game_dir) {
+    let lines = restore_with(&record.game_dir, running, &record.known(KNOWN));
+    if record.placed.is_some() && !in_place_with(&record.game_dir, &record.known(KNOWN)) {
         record.placed = None;
         let mut failed = Vec::new();
         write(store, &record, &mut failed);
@@ -396,7 +478,7 @@ fn repair_recorded(store: &Store, game_dir: &Path, running: bool, known: &[&str]
     if record.game_dir == game_dir {
         refuse_if_gone(&mut record, known, &mut lines);
     }
-    lines.extend(repair_with(game_dir, running, known));
+    lines.extend(repair_with(game_dir, running, &record.known(known)));
     if record != before {
         write(store, &record, &mut lines);
     }
@@ -404,46 +486,124 @@ fn repair_recorded(store: &Store, game_dir: &Path, running: bool, known: &[&str]
 }
 
 fn repair_with(game_dir: &Path, running: bool, known: &[&str]) -> Vec<String> {
-    if running {
+    if running || !touched(game_dir, known) {
         return Vec::new();
     }
+    let _held = match lock(game_dir) {
+        Ok(held) => held,
+        Err(e) => return vec![format!("warning: native: left {GAME_DLL} as it is: {e}")],
+    };
     clear_parts(game_dir);
     match look(&names(game_dir).0, known) {
-        Ok(Dll::Missing) => restore_with(game_dir, running, known),
+        Ok(Dll::Missing) => restore_locked(game_dir, running, known),
         _ => Vec::new(),
     }
 }
 
-/// What to add to the notice of a session Windows kept `version.dll` out of, when the next start uses the stand-in.
-pub fn next_start_note(game_dir: &Path, session: &Path) -> Option<&'static str> {
-    let dist = native::find_dist()?;
-    let carrier = dist.join(CARRIER);
-    let refused: Option<String> = session
-        .ancestors()
-        .nth(2)
-        .and_then(|data| crate::read_json::<Record>(&data.join(RECORD_FILE)).ok())
-        .and_then(|r| r.refused);
-    (cfg!(windows)
-        && kept_out_in(session)
-        && carrier.is_file()
-        && refused != sha256_opt(&carrier).ok().flatten()
-        && matches!(look(&names(game_dir).0, KNOWN), Ok(Dll::Known(_))))
-    .then_some("The launcher will try another way on the next start.")
+/// Why Play must not start the copy in `game_dir`: the stand-in has the game's name and the game's own DLL, which it
+/// forwards to, is missing or changed. None otherwise.
+pub fn broken(store: &Store, game_dir: &Path) -> Option<String> {
+    let record = read(store);
+    broken_with(game_dir, &record.known(KNOWN))
 }
 
-/// Which loader ran in a session of `ran` seconds, from the `loader.log` in the game's `Saved` folder `saved`.
-pub fn ran_line(saved: &Path, ran: i64) -> String {
+fn broken_with(game_dir: &Path, known: &[&str]) -> Option<String> {
+    (stands_in_with(game_dir, known) && !in_place_with(game_dir, known)).then(|| {
+        format!(
+            "F1 Manager 2024's {GAME_DLL} is the launcher's stand-in, and the game's own copy of it beside it \
+             ({REAL_DLL}) is missing or changed, so the game can't start. Verify the game's files in Steam or Epic, \
+             then press Play."
+        )
+    })
+}
+
+/// Whether a loader of ours wrote `loader.log` in the game's `Saved` folder `saved` within the last `ran` seconds and
+/// a minute, and what it wrote.
+fn loader_log(saved: &Path, ran: i64) -> String {
     let log = saved.join("Swofty").join("loader.log");
     let fresh = std::fs::metadata(&log)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|age| age.as_secs() as i64 <= ran + 60);
-    let text = if fresh {
+    if fresh {
         std::fs::read_to_string(&log).unwrap_or_default()
     } else {
         String::new()
-    };
+    }
+}
+
+/// After a session of `ran` seconds has ended: when it used the stand-in, ended quickly and no loader wrote its log,
+/// puts the game's own DLL back, never places this stand-in again and gives what the player is told.
+pub fn after_session(session: &Path, saved: &Path, ran: i64) -> Option<String> {
+    after_session_with(session, saved, ran, !super::play::running().is_empty(), KNOWN)
+}
+
+fn after_session_with(
+    session: &Path,
+    saved: &Path,
+    ran: i64,
+    running: bool,
+    known: &[&str],
+) -> Option<String> {
+    let path = session.ancestors().nth(2)?.join(RECORD_FILE);
+    let mut record: Record = crate::read_json(&path).ok()?;
+    record.placed.as_ref()?;
+    if running
+        || ran >= GAVE_UP_WITHIN
+        || !in_place_with(&record.game_dir, &record.known(known))
+        || loader_log(saved, ran).contains("native loader (")
+    {
+        return None;
+    }
+    let lines = restore_with(&record.game_dir, running, &record.known(known));
+    if in_place_with(&record.game_dir, &record.known(known)) {
+        return Some(lines.join(" "));
+    }
+    record.refused = record.placed.take();
+    let saved_record = crate::write_json(&path, &record);
+    let mut told = format!(
+        "The game closed without the mod loader starting from the {GAME_DLL} stand-in, so the launcher put the game's \
+         own {GAME_DLL} back and won't use this stand-in again. If the game still doesn't start, verify its files in \
+         Steam or Epic."
+    );
+    if let Err(e) = saved_record {
+        told = format!("{told} It could not be noted: {e}");
+    }
+    Some(told)
+}
+
+/// What to add to the notice of a session Windows kept `version.dll` out of, when the next Play uses the stand-in.
+pub fn next_start_note(game_dir: &Path, session: &Path) -> Option<&'static str> {
+    next_start_note_with(&native::find_dist()?, game_dir, session, cfg!(windows), KNOWN)
+}
+
+fn next_start_note_with(
+    dist: &Path,
+    game_dir: &Path,
+    session: &Path,
+    windows: bool,
+    known: &[&str],
+) -> Option<&'static str> {
+    let carrier = dist.join(CARRIER);
+    let refused: Option<String> = session
+        .ancestors()
+        .nth(2)
+        .and_then(|data| crate::read_json::<Record>(&data.join(RECORD_FILE)).ok())
+        .and_then(|r| r.refused);
+    let (game, real) = names(game_dir);
+    (windows
+        && kept_out_in(session)
+        && carrier.is_file()
+        && refused != sha256_opt(&carrier).ok().flatten()
+        && matches!(look(&game, known), Ok(Dll::Known(_)))
+        && matches!(look(&real, known), Ok(Dll::Missing | Dll::Known(_))))
+    .then_some("The launcher will try another way the next time you press Play in the launcher.")
+}
+
+/// Which loader ran in a session of `ran` seconds, from the `loader.log` in the game's `Saved` folder `saved`.
+pub fn ran_line(saved: &Path, ran: i64) -> String {
+    let text = loader_log(saved, ran);
     let which = if text.contains(&format!("native loader ({GAME_DLL} proxy)")) {
         "the KeplerAPI.dll stand-in"
     } else if text.contains("native loader (") {
@@ -481,6 +641,7 @@ mod tests {
             std::fs::create_dir_all(dir.join("dist/carrier")).unwrap();
             std::fs::write(dir.join("dist").join(CARRIER), OURS).unwrap();
             std::fs::write(native::win64_dir(&dir).join(GAME_DLL), OLD).unwrap();
+            std::fs::write(native::win64_dir(&dir).join(EXE), b"exe").unwrap();
             Install {
                 dir,
                 known: vec![sha256_bytes(OLD), sha256_bytes(NEW)],
@@ -715,5 +876,166 @@ mod tests {
         assert!(ran_line(&c.dir, 100).ends_with("the KeplerAPI.dll stand-in"));
         std::fs::write(&log, "swofty std native loader (version.dll proxy), pid 1").unwrap();
         assert!(ran_line(&c.dir, 100).ends_with(": version.dll"));
+    }
+
+    #[test]
+    fn the_games_steam_dll_is_one_the_launcher_knows() {
+        assert_eq!(
+            KNOWN[0],
+            "80ab0fc81c601f7235831890cb57279fcb70ddf4fc18bbf0019f653c7b7bf4cc"
+        );
+    }
+
+    #[test]
+    fn a_stand_in_placed_by_hand_is_adopted() {
+        let c = Install::new("adopt");
+        let store = Store::new(&c.dir.join("data"));
+        std::fs::write(c.real(), OLD).unwrap();
+        std::fs::write(c.game(), OURS).unwrap();
+        let mut wanted = c.wanted();
+        c.select(&store, &mut wanted);
+        assert!(wanted.is_empty());
+        c.holds(OURS, Some(OLD));
+        assert_eq!(read(&store).original, Some(sha256_bytes(OLD)));
+    }
+
+    #[test]
+    fn the_dll_the_record_names_comes_back_after_the_launcher_forgets_it() {
+        let c = Install::new("forgotten");
+        let store = Store::new(&c.dir.join("data"));
+        c.session(&store, KEPT_OUT);
+        c.select(&store, &mut c.wanted());
+        let record = read(&store);
+        assert!(broken_with(&c.dir, &record.known(&[])).is_none());
+        restore_with(&c.dir, false, &record.known(&[]));
+        c.holds(OLD, None);
+    }
+
+    #[test]
+    fn an_older_stand_in_is_replaced() {
+        let c = Install::new("older");
+        assert!(c.place(false).0);
+        std::fs::write(c.game(), b"MZ swofty std native loader, an older build").unwrap();
+        assert!(c.place(false).0);
+        c.holds(OURS, Some(OLD));
+    }
+
+    #[test]
+    fn a_stand_in_without_the_games_copy_stops_play() {
+        let c = Install::new("broken");
+        std::fs::write(c.game(), OURS).unwrap();
+        for real in [None, Some(b"changed".as_slice())] {
+            if let Some(bytes) = real {
+                std::fs::write(c.real(), bytes).unwrap();
+            }
+            let why = broken_with(&c.dir, &c.known()).unwrap();
+            assert!(why.contains("Verify the game's files"), "{why}");
+        }
+        std::fs::write(c.game(), OLD).unwrap();
+        assert!(broken_with(&c.dir, &c.known()).is_none());
+    }
+
+    #[test]
+    fn a_stand_in_the_game_never_started_from_is_taken_out_and_refused() {
+        let c = Install::new("gave-up");
+        let store = Store::new(&c.dir.join("data"));
+        c.session(&store, KEPT_OUT);
+        c.select(&store, &mut c.wanted());
+        let session = store.sessions_dir().join("20260101-000000");
+        let saved = c.dir.join("saved");
+        assert!(after_session_with(&session, &saved, GAVE_UP_WITHIN, false, &c.known()).is_none());
+        std::fs::create_dir_all(saved.join("Swofty")).unwrap();
+        let log = saved.join("Swofty").join("loader.log");
+        std::fs::write(&log, "swofty std native loader (KeplerAPI.dll proxy), pid 1").unwrap();
+        assert!(after_session_with(&session, &saved, 5, false, &c.known()).is_none());
+        std::fs::remove_file(&log).unwrap();
+        let told = after_session_with(&session, &saved, 5, false, &c.known()).unwrap();
+        assert!(told.contains("won't use this stand-in again"), "{told}");
+        c.holds(OLD, None);
+        let mut wanted = c.wanted();
+        c.select(&store, &mut wanted);
+        assert_eq!(wanted, c.wanted());
+        c.holds(OLD, None);
+    }
+
+    #[test]
+    fn a_game_that_is_gone_does_not_refuse_the_stand_in() {
+        let c = Install::new("gone");
+        let store = Store::new(&c.dir.join("data"));
+        c.session(&store, KEPT_OUT);
+        c.select(&store, &mut c.wanted());
+        std::fs::remove_dir_all(native::win64_dir(&c.dir)).unwrap();
+        repair_recorded(&store, &c.dir, false, &c.known());
+        assert_eq!(read(&store).refused, None);
+    }
+
+    #[test]
+    fn choosing_another_game_folder_puts_the_first_one_back() {
+        let c = Install::new("first-folder");
+        let other = Install::new("second-folder");
+        let store = Store::new(&c.dir.join("data"));
+        c.session(&store, KEPT_OUT);
+        c.select(&store, &mut c.wanted());
+        other.select(&store, &mut other.wanted());
+        c.holds(OLD, None);
+        other.holds(OLD, None);
+        assert_eq!(read(&store).game_dir, other.dir);
+    }
+
+    #[test]
+    fn the_next_play_is_promised_only_when_it_places_the_stand_in() {
+        let c = Install::new("promise");
+        let store = Store::new(&c.dir.join("data"));
+        c.session(&store, KEPT_OUT);
+        let session = store.sessions_dir().join("20260101-000000");
+        let dist = c.dir.join("dist");
+        let note = |windows| next_start_note_with(&dist, &c.dir, &session, windows, &c.known());
+        assert!(
+            note(true)
+                .unwrap()
+                .contains("the next time you press Play in the launcher")
+        );
+        assert!(note(false).is_none());
+        std::fs::write(c.real(), b"someone's own").unwrap();
+        assert!(note(true).is_none());
+    }
+
+    #[test]
+    fn tidying_puts_back_a_game_left_without_its_dll() {
+        let c = Install::new("tidy");
+        std::fs::remove_file(c.game()).unwrap();
+        std::fs::write(c.real(), OLD).unwrap();
+        for _ in 0..500 {
+            crate::games::f1_manager_24::play::tidy_holding(
+                &c.dir.join("data"),
+                &Vec::new,
+                Some(&c.dir),
+                crate::games::f1_manager_24::Place::Mods,
+                false,
+            );
+            if c.game().is_file() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        c.holds(OLD, None);
+    }
+
+    #[test]
+    fn a_second_process_waits_for_the_first() {
+        let c = Install::new("two");
+        assert!(c.place(false).0);
+        let held = lock(&c.dir).unwrap();
+        let (dir, known) = (c.dir.clone(), c.known.clone());
+        let other = std::thread::spawn(move || {
+            let known: Vec<&str> = known.iter().map(String::as_str).collect();
+            restore_with(&dir, false, &known)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!other.is_finished());
+        c.holds(OURS, Some(OLD));
+        drop(held);
+        other.join().unwrap();
+        c.holds(OLD, None);
     }
 }
