@@ -87,10 +87,10 @@ test("host and guest press to be ready and press again to take it back", () => {
     for (const me of ["a", "b"]) {
         const d = decide(room({ me }));
         assert.deepEqual([d.label, d.press], ["I'm ready", "ready"]);
-        assert.equal(d.line.people.length, 1);
+        assert.equal(d.sub, null, "the game's own second row stays");
     }
     const d = decide(room({ members: seats({ ready: true }) }, { waiting_for: ["b"] }));
-    assert.deepEqual([d.label, d.press, d.line.tail], ["Ready", "unready", "Working"]);
+    assert.deepEqual([d.label, d.press, d.sub], ["Ready", "unready", "Waiting for Bea"]);
 });
 
 test("the last player to press is told that everyone waits, but not before the room has said so", () => {
@@ -98,27 +98,34 @@ test("the last player to press is told that everyone waits, but not before the r
     assert.equal(decide(room({}, { waiting_for: [] })).sub, null);
 });
 
-test("a player who left is named as away, and only the host may go on without them", () => {
-    const members = seats({ ready: true }, { connected: false });
-    const day = { waiting_for: ["b"], can_advance_without: true };
-    const host = decide(room({ members }, day));
-    assert.equal(host.line.tail, "Away");
-    assert.deepEqual([host.line.goText, host.line.go], ["Go on without them", ["b"]]);
-    const guest = decide(room({ me: "b", members: seats({ connected: false }, { ready: true }) }, { ...day, waiting_for: ["a"] }));
-    assert.deepEqual(guest.line.go, []);
+test("the second row says who is missing: one by name with what keeps them, several by name", () => {
+    const of = (bea, extra = []) => decide(room({ members: seats({ ready: true }, bea).concat(extra) }, { waiting_for: ["b"].concat(extra.map((m) => m.id)), can_advance_without: true })).sub;
+    assert.equal(of({}), "Waiting for Bea");
+    assert.equal(of({ connected: false }), "Bea is away");
+    assert.equal(of({ blocked: "no career.live" }), "Bea can't play");
+    const more = ["Cy", "Dee", "Eve"].map((name) => ({ id: name, name, team: 3, connected: true }));
+    assert.equal(of({}, more.slice(0, 1)), "Waiting for Bea and Cy");
+    assert.equal(of({}, more), "Waiting for Bea, Cy and 2 more");
 });
 
-test("more than three missing players are counted, not listed", () => {
-    const members = seats().concat(["c", "d", "e"].map((id) => ({ id, name: id, team: 3, connected: true })));
-    const d = decide(room({ members }, { waiting_for: ["a", "b", "c", "d", "e"], can_advance_without: true }));
-    assert.deepEqual([d.line.people.length, d.line.more, d.line.goText], [3, 1, "Go on without them"]);
+
+test("names that don't fit the row become a number, never a cut or a second line", () => {
+    const long = ["Alexandria Featherstonehaugh", "WWWWWWWWWWWWWWWWWWWWWWWW", "Bartholomew-Maximilian von Testenburg"].map((name, i) => ({ id: "x" + i, name, team: 3, connected: true }));
+    const of = (people) => decide(room({ members: seats({ ready: true }).slice(0, 1).concat(people) }, { waiting_for: people.map((m) => m.id) })).sub;
+    assert.equal(of(long), "Waiting for 3 players");
+    assert.equal(of(long.slice(0, 1)), "Waiting for Alexandria Featherstonehaugh");
+    assert.equal(of(long.slice(1, 2)), "Waiting for 1 player");
+    assert.equal(of([{ ...long[1], connected: false }]), "Waiting for 1 player");
+    assert.equal(decide(room({ me: "b", host_left: true, members: seats({ name: long[0].name }) })).label, "Waiting for the host");
+    assert.equal(decide(room({ me: "b" }, { auto: { at_ms: NOW + 5000, without: ["a"] } })).sub, "Going on without Ari in 5 s");
 });
+
 
 test("an automatic continue is counted down only when the room gives its time", () => {
     const d = decide(room({}, { auto: { at_ms: NOW + 11_200, without: ["b"] } }));
-    assert.equal(d.line.tail, "Going on without Bea in 12 s");
-    assert.equal(decide(room({}, { auto: { without: ["b"] } })).line.left, null);
-    assert.equal(decide(room({}, { without_after_s: 30 })).line.left, null);
+    assert.deepEqual([d.sub, d.left], ["Going on without Bea in 12 s", 12]);
+    assert.equal(decide(room({}, { auto: { without: ["b"] } })).left, null);
+    assert.equal(decide(room({}, { without_after_s: 30 })).left, null);
 });
 
 test("a blocker is named in plain words, keeps the game's press and wins over ready", () => {
@@ -140,7 +147,7 @@ test("a spectator, also one known only by the seat, watches and is never waited 
     for (const seat of [{ spectator: true }, { team: -1 }]) {
         const members = seats({}, seat);
         const d = decide(room({ me: "b", members }));
-        assert.deepEqual([d.label, d.press, d.line.people[0].name], ["Watching", "none", "Ari"]);
+        assert.deepEqual([d.label, d.press, d.sub], ["Watching", "none", "Waiting for Ari"]);
         assert.equal(model.missing(model.select(room({ members }))).length, 0);
     }
 });
@@ -149,7 +156,7 @@ test("a lost host, a pause and a game that isn't live keep only the button's own
     assert.deepEqual(decide(room({ me: "b", host_left: true })), { mode: "hold", label: "Waiting for Ari", sub: "", press: "none" });
     assert.deepEqual(decide(room({ me: "b", not_live: "why" })), { mode: "hold", label: "Waiting for the room", sub: "", press: "none" });
     const d = decide(room({ paused: { member: "b", name: "Bea", capability: "race.puppet" } }, { can_advance_without: true }));
-    assert.deepEqual(d, { mode: "turn", label: "I'm ready", sub: null, press: "ready", line: null });
+    assert.deepEqual(d, { mode: "turn", label: "I'm ready", sub: null, press: "ready", left: null });
 });
 
 test("many names are shortened the way the menu does it", () => {
@@ -213,7 +220,7 @@ function gameButton() {
         }
         forceUpdate() { this.draws++; this.tree = this.render({}, this.state); }
         button() { return this.tree.children[0].children[0].attributes; }
-        line() { return this.tree.children[0].children[1]; }
+        beside() { return this.tree.children[0].children.length - 1; }
     }
     const Wrapped = focusable(Inner, h);
     class Panel { render() { return h("div", {}, h(ContinueButton, { advanceType: 4, manualFocusKey: "k", label: "Stop", disabled: false })); } }
@@ -225,7 +232,6 @@ async function mounted(first = room(), stuck = null) {
     const g = gameButton();
     const stockRender = g.Inner.prototype.render;
     const calls = [];
-    const mounts = [];
     const errors = [];
     let answer = { ok: true, reason: null };
     let watcher = null;
@@ -234,7 +240,7 @@ async function mounted(first = room(), stuck = null) {
     const std = {
         log: { error: (m, e) => errors.push([m, e]), warn: (m) => errors.push([m]) },
         flow: { onContinue: (fn) => { pressed = fn; return { remove() { pressed = null; } }; } },
-        ui: { mount: (area, C, props) => { const m = { area, props, on: true, remove() { m.on = false; } }; mounts.push(m); props.elRef({}); return m; } },
+        ui: { mount: () => { throw new Error("nothing is drawn outside the button"); } },
         game: {
             require: (id) => id === stuck ? new Promise(() => {}) : Promise.resolve({
                 "project/components/ContinueButtonContainer": { ContinueButtonContainer: g.Wrapped },
@@ -251,14 +257,16 @@ async function mounted(first = room(), stuck = null) {
     const button = new g.Inner();
     button.base = {};
     button.forceUpdate();
-    return { ...env, g, button, calls, mounts, errors, stop, stockRender, set: (s) => watcher && watcher(s), answer: (a) => { answer = a; }, corePress: () => pressed && pressed(), hud: (v) => { hud = v; }, watching: () => !!watcher || !!pressed };
+    return { ...env, g, button, calls, errors, stop, stockRender, set: (s) => watcher && watcher(s), answer: (a) => { answer = a; }, corePress: () => pressed && pressed(), hud: (v) => { hud = v; }, watching: () => !!watcher || !!pressed };
 }
 
 test("the press shows at once, reaches the room, and a second one takes it back", async () => {
     const t = await mounted();
     t.button.button().onSelect();
-    assert.equal(t.button.button().label, "Ready");
+    assert.deepEqual([t.button.button().label, t.button.button().subLabel], ["Ready", "Press again if you're not done"]);
     await flush();
+    t.clock.pass(4100);
+    assert.equal(t.button.button().subLabel, "Waiting for Bea");
     t.set(room({ members: seats({ ready: true }) }, { waiting_for: ["b"] }));
     t.button.button().onSelect();
     assert.equal(t.button.button().label, "I'm ready");
@@ -309,31 +317,25 @@ test("the game's own running flag that no day follows doesn't leave the button o
     assert.deepEqual([t.button.state.isAdvancing, t.g.events], [false, ["stock"]]);
 });
 
-test("the host goes on without a missing player from the line under the button", async () => {
-    const t = await mounted(room({ members: seats({ ready: true }, { connected: false }) }, { waiting_for: ["b"], can_advance_without: true }));
-    t.button.line().attributes.onGo();
-    await flush();
-    assert.deepEqual(t.calls, [["advance", ["b"]]]);
-});
 
-test("the shared moment ends by itself, on a key, and never outlives the room", async () => {
+test("the shared moment plays inside the button and never outlives the room", async () => {
+    const all = (day) => room({ members: seats({ ready: true }, { ready: true }) }, { waiting_for: [], ...day });
     const start = async () => {
-        const t = await mounted(room({ members: seats({ ready: true }, { ready: true }) }, { waiting_for: [] }));
-        t.set(room({ members: seats({ ready: true }, { ready: true }) }, { waiting_for: [], advancing: true }));
-        assert.deepEqual([t.mounts.length, t.mounts[0].on, t.button.button().label], [1, true, "Days are running"]);
+        const t = await mounted(all());
+        t.set(all({ advancing: true }));
+        const b = t.button.button();
+        assert.deepEqual([b.label, b.subLabel, b.disabled, t.button.beside()], ["Everyone is ready", "The days go on", false, 0]);
+        b.onSelect();
+        await flush();
+        assert.deepEqual([t.calls, t.g.events], [[], []]);
         return t;
     };
     let t = await start();
     t.clock.pass(1500);
-    await flush();
-    assert.equal(t.mounts[0].on, false);
-    t = await start();
-    t.listeners.keydown.slice().forEach((f) => f({}));
-    assert.equal(t.mounts[0].on, false);
+    assert.deepEqual([t.button.button().label, t.button.button().disabled], ["Days are running", true]);
     t = await start();
     t.stop();
-    assert.equal(t.mounts[0].on, false);
-    assert.equal(t.listeners.keydown.length + t.listeners.mousedown.length, 0);
+    assert.deepEqual([t.button.button().label, t.clock.open()], ["[CONTINUE]", 0]);
 });
 
 test("the calendar's Stop is off while the room runs the days", async () => {
@@ -360,7 +362,7 @@ test("leaving the room gives the stock button back and leaves nothing behind", a
     await flush();
     assert.equal(t.g.Inner.prototype.render, t.stockRender);
     assert.equal(Object.hasOwn(t.g.Inner.prototype, "componentWillUnmount"), false);
-    assert.deepEqual([t.button.button().label, t.button.line()], ["[CONTINUE]", undefined]);
+    assert.deepEqual([t.button.button().label, t.button.beside()], ["[CONTINUE]", 0]);
     assert.equal(t.clock.open(), 0);
     assert.equal(t.watching(), false);
     assert.equal(t.Kit.released, true);
@@ -368,7 +370,7 @@ test("leaving the room gives the stock button back and leaves nothing behind", a
 
 test("an error in the drawing gives the game's button back for good, once logged", async () => {
     const t = await mounted();
-    t.Kit.h = () => { throw new Error("broken"); };
+    t.Kit.cls = () => { throw new Error("broken"); };
     t.button.forceUpdate();
     t.button.forceUpdate();
     assert.equal(t.button.button().label, "[CONTINUE]");
@@ -377,20 +379,20 @@ test("an error in the drawing gives the game's button back for good, once logged
     assert.equal(t.errors.length, 1);
 });
 
-test("the label and the line survive every redraw the game makes, and only the game's own days bring them", async () => {
+test("the label survives every redraw the game makes, and only the game's own days bring them", async () => {
     const t = await mounted();
-    const seen = () => [t.button.button().label, !!t.button.line()];
+    const seen = () => [t.button.button().label, t.button.beside()];
     for (let i = 0; i < 5; i++) {
         t.button.setState({ eventName: "event" + i, daysUntilEvent: i });
         t.button.forceUpdate();
-        assert.deepEqual(seen(), ["I'm ready", true]);
+        assert.deepEqual(seen(), ["I'm ready", 0]);
     }
     t.button.setState({ advanceType: 21 });
     t.button.forceUpdate();
-    assert.deepEqual(seen(), ["[CONTINUE]", false]);
+    assert.deepEqual(seen(), ["[CONTINUE]", 0]);
     t.button.setState({ advanceType: 3 });
     t.button.forceUpdate();
-    assert.deepEqual(seen(), ["I'm ready", true]);
+    assert.deepEqual(seen(), ["I'm ready", 0]);
     const again = new t.g.Inner();
     again.forceUpdate();
     assert.equal(again.button().label, "I'm ready");

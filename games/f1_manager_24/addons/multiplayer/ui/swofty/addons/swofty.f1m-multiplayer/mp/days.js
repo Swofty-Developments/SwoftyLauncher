@@ -1,6 +1,6 @@
-// The game's Continue button as the room's ready button, the line of missing players under it, and the moment when the
-// last player is ready. The button stays the game's own: only the props of its vnode change while a room is live, and
-// any error gives the stock button back.
+// The game's Continue button as the room's ready button. Everything it says stands in the button's own two rows, also
+// who is missing and the moment when the last player is ready; nothing is drawn beside it. Only the props of its vnode
+// change while a room is live, and any error gives the stock button back.
 define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
@@ -14,8 +14,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var SPECTATOR_TEAM = -1;
     var ANSWER_MS = 8000;
     var SAID_MS = 6000;
+    var HINT_MS = 4000;
     var MOMENT_MS = 1400;
-    var SHOWN = 3;
+    // The room in the button's rows, in units of their type size: 24.3rem of 0.889rem and of 1.333rem type, less a rest.
+    var ROW = 26;
+    var TITLE_ROW = 17;
 
     // By the game's advance type. The press stays the game's own: it opens the screen that settles it.
     var BLOCKERS = {
@@ -47,6 +50,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return all.slice(0, -1).join(", ") + " and " + all[all.length - 1];
     }
 
+    // How wide a text is at least taken to be. It is guessed high: the game cuts off what doesn't fit.
+    function width(text) {
+        return String(text).split("").reduce(function (sum, c) {
+            if (c.charCodeAt(0) >= 0x2e80 || /[WMmw@%]/.test(c))
+                return sum + 1;
+            if (/[ .,'iIlj]/.test(c))
+                return sum + 0.36;
+            return sum + (c !== c.toLowerCase() ? 0.76 : 0.62);
+        }, 0);
+    }
+
+    // The players by name, or by number where the names don't fit the button's second row.
+    function row(before, people, after) {
+        var text = before + names(people) + after;
+        return width(text) <= ROW ? text : before + (people.length === 1 ? "1 player" : people.length + " players") + after;
+    }
+
     function silent(state) {
         return /isn't answering/.test(String((state && state.error) || ""));
     }
@@ -63,10 +83,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             link: state.link ? state.link.state || null : null,
             me: live.me,
             members: list(live.members).map(function (m) {
-                return { id: m.id, name: m.name, team: m.team, host: !!m.host, connected: m.connected !== false, ready: !!m.ready, blocked: !!m.blocked,
+                return { id: m.id, name: m.name, host: !!m.host, connected: m.connected !== false, ready: !!m.ready, blocked: !!m.blocked,
                     spectator: m.spectator === true || m.team === SPECTATOR_TEAM };
             }),
-            day: day && { date: day.date || null, advancing: !!day.advancing, waiting: list(day.waiting_for), canGoOn: !!day.can_advance_without, auto: day.auto || null },
+            day: day && { date: day.date || null, advancing: !!day.advancing, waiting: list(day.waiting_for), auto: day.auto || null },
             hostLeft: !!live.host_left,
             notLive: live.not_live || null,
             blocked: live.blocked || null,
@@ -89,12 +109,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return view.members.filter(function (m) { return m.id !== view.me && !m.spectator && ids.indexOf(m.id) >= 0; });
     }
 
-    function doing(m) {
-        if (!m.connected)
-            return "Away";
-        return m.blocked ? "Can't play" : "Working";
-    }
-
     function autoLeft(view, now) {
         var auto = view.day && view.day.auto;
         if (!auto || typeof auto.at_ms !== "number")
@@ -103,38 +117,25 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return left > 0 ? left : null;
     }
 
-    function without(view) {
-        var me = person(view, view.me);
-        if (!me || !me.host || !view.day || view.day.advancing || !view.day.canGoOn)
-            return [];
-        return missing(view).map(function (m) { return m.id; });
-    }
-
-    // The connection line at the top of the screen explains a pause and a host who left; nothing here says it again.
-    function lineOf(view, now) {
-        if (view.paused || view.hostLeft || view.notLive)
+    // Who the room waits for, as the button's second row. The connection line explains a pause and a host who left;
+    // nothing here says it again.
+    function waits(view, now) {
+        if (!view.day || view.day.advancing || view.paused || view.hostLeft || view.notLive)
             return null;
-        var people = missing(view);
         var left = autoLeft(view, now);
-        var go = without(view);
         var going = left === null ? [] : view.members.filter(function (m) { return list(view.day.auto.without).indexOf(m.id) >= 0; });
-        var tail = null;
         if (going.length)
-            tail = "Going on without " + names(going) + " in " + left + " s";
-        else if (people.length === 1)
-            tail = doing(people[0]);
-        else if (people.length)
-            tail = "Working";
-        if (!people.length && !tail)
+            return { text: row("Going on without ", going, " in " + left + " s"), left: left };
+        var people = missing(view);
+        if (!people.length)
             return null;
-        return {
-            people: people.slice(0, SHOWN),
-            more: Math.max(0, people.length - SHOWN),
-            tail: tail,
-            left: left,
-            go: go,
-            goText: go.length ? "Go on without them" : null
-        };
+        var one = people.length === 1 ? people[0] : null;
+        if (one && (!one.connected || one.blocked)) {
+            var told = (one.name || "A player") + (one.connected ? " can't play" : " is away");
+            if (width(told) <= ROW)
+                return { text: told, left: null };
+        }
+        return { text: row("Waiting for ", people, ""), left: null };
     }
 
     function hold(label, sub, press) {
@@ -156,23 +157,26 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
         if (!me)
             return null;
+        var wait = waits(v, i.now);
         if (me.spectator)
-            return { mode: "watch", label: "Watching", sub: "The days run when the players are ready", press: "none", line: v.day && !v.day.advancing ? lineOf(v, i.now) : null };
+            return { mode: "watch", label: "Watching", sub: wait ? wait.text : "The days run when the players are ready", press: "none", left: wait ? wait.left : null };
+        if (i.moment)
+            return { mode: "ready", label: "Everyone is ready", sub: "The days go on", press: "hold" };
         if (v.day && v.day.advancing)
             return { mode: "run", label: "Days are running", sub: "For everyone in the room", press: "none" };
         if (i.running)
             return null;
         if (BLOCKERS[i.advance])
-            return { mode: "blocker", label: BLOCKERS[i.advance][0], sub: BLOCKERS[i.advance][1], press: "stock", line: v.day ? lineOf(v, i.now) : null };
+            return { mode: "blocker", label: BLOCKERS[i.advance][0], sub: BLOCKERS[i.advance][1], press: "stock" };
         // Into a weekend the press stays the game's: the core turns a guest's into "ready" until the host is in, then
         // lets it through.
         var weekend = i.advance === TO_WEEKEND && !!v.day && !v.racing;
         if (!plain && !(weekend && me.ready && !me.host))
-            return weekend ? { mode: "stock", label: null, sub: null, press: "stock", line: lineOf(v, i.now) } : null;
+            return weekend ? { mode: "stock", label: null, sub: null, press: "stock" } : null;
         var host = hostOf(v);
-        var hostName = (host && host.name) || "the host";
+        var forHost = "Waiting for " + ((host && host.name) || "the host");
         if (v.hostLeft)
-            return hold("Waiting for " + hostName, "");
+            return hold(width(forHost) <= TITLE_ROW ? forHost : "Waiting for the host", "");
         if (v.blocked)
             return hold("Can't play", "");
         if (v.notLive)
@@ -183,16 +187,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return hold("The room is starting", v.stuck || "Continue works once everyone's game is in", "game");
         if (v.racing)
             return hold("Race weekend", "The days go on after it");
-        var line = lineOf(v, i.now);
         var ready = i.pending ? i.pending.want : me.ready;
         var out = ready
-            ? { mode: "ready", label: "Ready", sub: "Press again if you're not done", press: "unready", line: line }
-            : { mode: "turn", label: "I'm ready", sub: null, press: "ready", line: line };
-        if (ready && !line && !v.paused)
-            out.sub = "Everyone is ready";
+            ? { mode: "ready", label: "Ready", sub: wait ? wait.text : v.paused ? "" : "Everyone is ready", press: "unready" }
+            : { mode: "turn", label: "I'm ready", sub: wait && wait.left !== null ? wait.text : null, press: "ready" };
+        out.left = wait ? wait.left : null;
         if (!ready && !v.members.some(function (m) { return m.id !== me.id && !m.spectator; }))
             out.label = null;
-        else if (!ready && !line && !v.paused && v.day.waiting.indexOf(me.id) >= 0)
+        else if (!ready && !wait && !v.paused && v.day.waiting.indexOf(me.id) >= 0)
             out.sub = "Everyone else is ready";
         if (v.link === "down")
             out.sub = "Reconnecting";
@@ -245,7 +247,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return typeof vnode.nodeName === "function" && attr(vnode, "advanceType") !== undefined && attr(vnode, "manualFocusKey") !== undefined;
     }
 
-    // The tree with fn's vnode in place of the first one that passes. The game may draw a vnode again, so none is changed.
     function change(vnode, test, fn) {
         if (!vnode || typeof vnode !== "object")
             return vnode;
@@ -260,31 +261,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return vnode;
     }
 
-    function Line(props) {
-        var h = Kit.h;
-        var line = props.line;
-        return h("div", { className: "f1m-days-line", ref: props.elRef },
-            line.people.map(function (m) {
-                return h("div", { key: m.id, className: Kit.cls("f1m-days-who", !m.connected && "f1m-days-off") },
-                    h("div", { className: "f1m-days-edge", style: { backgroundColor: Kit.teamVar(m.team) } }),
-                    h("div", { className: "f1m-days-name" }, m.name || "Player"));
-            }),
-            line.more ? h("div", { className: "f1m-days-word" }, "and " + line.more + " more") : null,
-            line.tail ? h("div", { className: "f1m-days-word" }, line.tail) : null,
-            line.goText ? h("div", { className: "f1m-days-go", onClick: props.onGo }, line.goText) : null);
-    }
-
-    function Moment(props) {
-        var h = Kit.h;
-        return h("div", { className: "f1m-days-moment", ref: props.elRef },
-            h(Kit.Title, { size: "xl", align: "center" }, "Everyone is ready"),
-            h("div", { className: "f1m-days-crew" }, props.people.map(function (m) {
-                return h("div", { key: m.id, className: "f1m-days-who" },
-                    h("div", { className: "f1m-days-edge", style: { backgroundColor: Kit.teamVar(m.team) } }),
-                    h("div", { className: "f1m-days-name" }, m.name || "Player"));
-            })));
-    }
-
     function mount(std, store, act) {
         var gone = false;
         var native = Native.create(std);
@@ -295,11 +271,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var memory = moment(null, view);
         var pending = null;
         var said = null;
-        var going = false;
         var timers = {};
-        var lineEl = null;
-        var show = null;
-        var leaving = null;
+        var together = false;
         var release = Kit.use(std);
 
         function safely(what, fn) {
@@ -335,9 +308,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return !!(game.data && game.data.getValue(["MainHud"], "advancing"));
         }
 
-        function say(text) {
+        function say(text, ms) {
             said = text;
-            later("said", SAID_MS, function () { said = null; redraw(); });
+            later("said", ms || SAID_MS, function () { said = null; redraw(); });
             redraw();
         }
 
@@ -370,9 +343,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         function ask(want) {
             expect(want);
-            redraw();
-            if (want)
-                celebrate("ready");
+            if (!want)
+                redraw();
+            if (want) {
+                say("Press again if you're not done", HINT_MS);
+                celebrate();
+            }
             var mine = pending;
             Promise.resolve().then(function () { return act.ready({ ready: want }); }).then(null, function (e) {
                 return { ok: false, reason: (e && e.message) || "" };
@@ -387,23 +363,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             });
         }
 
-        function goOn(ids) {
-            if (going || !ids.length)
-                return;
-            going = true;
-            Promise.resolve().then(function () { return act.advance({ without: ids }); }).then(null, function (e) {
-                return { ok: false, reason: (e && e.message) || "" };
-            }).then(function (r) {
-                going = false;
-                if (!gone && !(r && r.ok))
-                    say((r && r.reason) || "The room refused it");
-            });
-        }
-
-        function celebrate(kind) {
+        function celebrate() {
             var el = drawn && drawn.base && drawn.base.querySelector ? drawn.base.querySelector(".ContinueButton_root") : null;
             if (el)
-                Motion.enter(el, kind, { sound: false });
+                Motion.enter(el, "ready", { sound: false });
         }
 
         function press(how, stock, self) {
@@ -420,21 +383,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return function () { };
         }
 
-        // One function for every draw: a new ref would leave and enter the element again each time.
-        function takeLine(el) {
-            lineEl = el;
-            if (el)
-                Motion.enter(el, "fade");
-        }
-
         function dress(self, state, tree) {
             var advance = state.advanceType;
-            var d = decide({ view: view, advance: advance, running: running(), pending: pending, said: said, now: Date.now() });
+            var d = decide({ view: view, advance: advance, running: running(), pending: pending, said: said, moment: together, now: Date.now() });
             if (!d)
                 return tree;
             var button = find(tree, isButton);
-            var isContent = function (v) { return attr(v, "className") === "ContinueButtonContainer_content"; };
-            if (!button || !find(tree, isContent))
+            if (!button)
                 return tree;
             var a = Object.assign({}, button.attributes);
             var keep = d.mode === "turn" && a.disabled;
@@ -455,19 +410,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     a.disabled = true;
                 a.modifiers = Kit.cls(a.modifiers, "f1m-days-" + d.mode);
             }
-            tree = change(tree, isButton, function (v) { return Native.rebuild(v, a, v.children); });
-            if (d.line)
-                tree = change(tree, isContent, function (v) {
-                    return Native.append(v, Kit.h(Line, {
-                        key: "f1m-days-line",
-                        line: d.line,
-                        elRef: takeLine,
-                        onGo: function () { goOn(d.line.go); }
-                    }));
-                });
-            if (d.line && d.line.left !== null)
+            if (typeof d.left === "number")
                 later("second", 1000, redraw);
-            return tree;
+            return change(tree, isButton, function (v) { return Native.rebuild(v, a, v.children); });
         }
 
         function wrapGame() {
@@ -492,49 +437,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }));
         }
 
-        function endMoment(quick) {
-            clear("moment");
-            if (typeof window !== "undefined" && window.removeEventListener) {
-                window.removeEventListener("keydown", skip, true);
-                window.removeEventListener("mousedown", skip, true);
-            }
-            var was = show;
-            show = null;
-            if (!was)
-                return;
-            var remove = function () { safely("the moment's end", function () { was.ui.remove(); }); };
-            if (quick || !was.el) {
-                if (was.el)
-                    Motion.stop(was.el);
-                return remove();
-            }
-            leaving = was;
-            Motion.leave(was.el, "fade").then(remove, remove);
-        }
-
-        function skip(e) {
-            if (!e || !e.repeat)
-                endMoment(true);
-        }
-
         function playMoment() {
-            endMoment(true);
-            var mine = { ui: null, el: null };
-            show = mine;
-            var people = view.members.filter(function (m) { return !m.spectator && m.connected; });
-            mine.ui = std.ui.mount("hub", Moment, {
-                people: people,
-                elRef: function (el) {
-                    if (el && !mine.el)
-                        Motion.enter(el, "all-ready");
-                    mine.el = el;
-                }
-            }, { live: false });
-            if (typeof window !== "undefined" && window.addEventListener) {
-                window.addEventListener("keydown", skip, true);
-                window.addEventListener("mousedown", skip, true);
-            }
-            later("moment", MOMENT_MS, function () { endMoment(false); });
+            together = true;
+            said = null;
+            celebrate();
+            later("moment", MOMENT_MS, function () { together = false; redraw(); });
         }
 
         function changed(next) {
@@ -573,17 +480,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return function () {
             if (gone)
                 return;
-            endMoment(true);
-            if (leaving)
-                safely("the moment's end", function () { leaving.ui.remove(); });
             gone = true;
             if (typeof unwatch === "function")
                 unwatch();
             if (heard && typeof heard.remove === "function")
                 heard.remove();
             Object.keys(timers).forEach(clear);
-            if (lineEl)
-                Motion.stop(lineEl);
             var now = safely("the game's state", running);
             safely("the game's button", function () {
                 if (drawn && drawn.base && drawn.state.isAdvancing && !now)
@@ -597,7 +499,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     return {
         id: "days",
-        model: { BLOCKERS: BLOCKERS, select: select, decide: decide, missing: missing, moment: moment, settled: settled, names: names, without: without },
+        model: { BLOCKERS: BLOCKERS, select: select, decide: decide, missing: missing, moment: moment, settled: settled, names: names, width: width, waits: waits },
         mount: mount
     };
 });
