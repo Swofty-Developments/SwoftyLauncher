@@ -259,6 +259,26 @@ test("a host who left and a paused room name the next step", () => {
     assert.match(see(state("a", p)).next, /press Play/);
 });
 
+test("nobody is told that the room can go on without its host", () => {
+    const v = see(state("a", { paused: { member: "h", name: "Jo", capability: "race.read" } }));
+    assert.equal(v.title, "Waiting for Jo");
+    assert.doesNotMatch(words(v), /without/);
+    assert.match(v.next, /goes on when they are back/);
+    assert.match(see(state("a", { paused: { member: "b", name: "Bo" } })).next, /Jo can go on without Bo/);
+});
+
+test("someone who only watches is never told to press, set up or simulate", () => {
+    const members = [JO, { ...ARI, spectator: true }, BO];
+    const running = (type) => ({ members, race: { session: { session_type: type }, gate: null } });
+    for (const live of [{ members }, { members, ...gate(["b"]) }, running(1), running(5)])
+        for (const screen of ["PreSession", "SessionOverview"]) {
+            const v = see(state("a", live), { screen });
+            assert.match(v.next, /^You're watching/);
+            assert.doesNotMatch(words(v), /press|simulate|set up/i);
+            assert.deepEqual(plain(v.actions), []);
+        }
+});
+
 test("every wait says why, says what to do, and says what helps when it takes long", () => {
     const waits = [
         see(state("a", {}), { kept: true }), see(state("h", gate(["a"]))), see(state("a", gate(["b"]))), see(state("a", { host_left: true })),
