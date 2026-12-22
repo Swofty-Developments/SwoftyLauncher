@@ -238,10 +238,18 @@ impl Side {
 
     /// Reads the installed addons again.
     pub(crate) fn reload(&mut self, root: &Path) {
+        use crate::app::app_log::ui_step;
+        let step = ui_step("reading the installed addons");
         self.listing = self.shelf.list(root);
+        drop(step);
+        let step = ui_step("reading the core's options");
         self.core_options = self.shelf.core_options(root);
+        drop(step);
+        let step = ui_step("checking the core's problems");
         self.core_problems = self.shelf.core_problems(root);
+        drop(step);
         self.scan_careers(root);
+        let step = ui_step("reading each addon's options");
         self.addon_options = self
             .listing
             .addons
@@ -254,11 +262,15 @@ impl Side {
             })
             .filter(|(_, options)| !options.is_empty())
             .collect();
+        drop(step);
+        let step = ui_step("reading the active profile");
         self.library = Library::of_side(self.shelf, root, &self.listing, self.core_manifest());
+        drop(step);
         self.refresh_copy(root);
     }
 
     fn scan_careers(&mut self, root: &Path) {
+        let _step = crate::app::app_log::ui_step("reading the career saves");
         self.careers_from = self.copy().map(|c| c.dir.clone());
         self.careers = self.shelf.careers(root, self.careers_from.as_deref());
     }
@@ -273,6 +285,7 @@ impl Side {
     /// What depends on the copy Play uses: whether it takes tracks of an id of their own and which addons need the
     /// Steam copy, the careers moved aside and the Settings line about native.
     pub(crate) fn refresh_copy(&mut self, root: &Path) {
+        let _step = crate::app::app_log::ui_step("looking at the game copy");
         let (launch, dir) = (self.def.launch, self.copy().map(|c| c.dir.clone()));
         self.asides = launch.map(|l| l.careers_aside(root)).unwrap_or_default();
         self.mod_asides = launch.map_or(0, |l| l.mod_asides(root));
@@ -1015,6 +1028,7 @@ impl Shell {
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this.update(cx, |this, cx| {
+                    let _step = crate::app::app_log::ui_step("the games tick");
                     let emptied = queue_emptied(&mut queued, this.download_pending());
                     if emptied || tidied.is_none_or(|t| t.elapsed() >= REDISCOVER) {
                         tidied = Some(Instant::now());
@@ -1121,6 +1135,7 @@ impl Shell {
                 })
                 .await;
             this.update(cx, |this, cx| {
+                let _step = crate::app::app_log::ui_step("taking in a finished tidy");
                 let root = this.store.root.clone();
                 for (game, made, waits, armed, stale) in done {
                     let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
@@ -1683,6 +1698,7 @@ impl Shell {
             return;
         };
         let launch = side.def.launch;
+        let _step = crate::app::app_log::ui_step("turning an addon on or off");
         if on && side.needs_steam.iter().any(|a| a == id) {
             window.notify(
                 Notification::error(tr(

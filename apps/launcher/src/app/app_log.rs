@@ -1,7 +1,8 @@
 //! The launcher's own log, `state/launcher-app.log` in the data folder: a
 //! line when it starts, what Restart as administrator did, every action in
-//! the window that failed, and a panic that closed it. Send Logs collects it
-//! with the other state logs.
+//! the window that failed, a panic that closed it, and what the UI thread was
+//! doing when it was slow or stopped answering. Send Logs collects it with the
+//! other state logs.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -189,8 +190,54 @@ pub(crate) fn window_shown() {
 
 static BEAT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
+static UI_THREAD: std::sync::OnceLock<std::thread::ThreadId> = std::sync::OnceLock::new();
+static UI_STEPS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+/// A step of the UI thread this long gets its own line.
+const SLOW_STEP: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Held while the UI thread does `name`, so the lines about a window that stops answering say where it is.
+/// Does nothing on other threads.
+#[must_use]
+pub(crate) struct UiStep(Option<(&'static str, std::time::Instant)>);
+
+pub(crate) fn ui_step(name: &'static str) -> UiStep {
+    if UI_THREAD.get() != Some(&std::thread::current().id()) {
+        return UiStep(None);
+    }
+    ui_steps().push(name);
+    UiStep(Some((name, std::time::Instant::now())))
+}
+
+fn ui_steps() -> std::sync::MutexGuard<'static, Vec<&'static str>> {
+    UI_STEPS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Drop for UiStep {
+    fn drop(&mut self) {
+        let Some((name, began)) = self.0.take() else {
+            return;
+        };
+        ui_steps().pop();
+        let took = began.elapsed();
+        if took >= SLOW_STEP {
+            note(&format!(
+                "ui: {name} took {} ms on the UI thread",
+                took.as_millis()
+            ));
+        }
+    }
+}
+
+fn in_steps(line: String, steps: &[&str]) -> String {
+    if steps.is_empty() {
+        return line;
+    }
+    format!("{line}; the UI thread is in: {}", steps.join(" > "))
+}
+
 /// Called every second from the UI thread. The first call starts the thread that logs when they stop.
 pub(crate) fn beat() {
+    UI_THREAD.get_or_init(|| std::thread::current().id());
     let first = BEAT
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -219,7 +266,8 @@ fn watch_ui() {
                     .unwrap_or_else(|e| e.into_inner())
                     .map_or(0, |at| at.elapsed().as_secs());
                 if let Some(line) = live_memory::stall_line(age, &mut reported) {
-                    note(&line);
+                    let steps = ui_steps().clone();
+                    note(&in_steps(line, &steps));
                 }
             }
         })
@@ -295,6 +343,22 @@ mod tests {
             stalled_line("opening the window", 20),
             "startup: no window after 20 s, last step was \"opening the window\""
         );
+    }
+
+    #[test]
+    fn a_stall_names_the_steps_the_ui_thread_is_in() {
+        UI_THREAD.get_or_init(|| std::thread::current().id());
+        let outer = ui_step("finishing an install");
+        let inner = ui_step("reading the career saves");
+        assert_eq!(
+            in_steps("stalled".into(), &ui_steps()),
+            "stalled; the UI thread is in: finishing an install > reading the career saves"
+        );
+        std::thread::spawn(|| drop(ui_step("elsewhere"))).join().unwrap();
+        assert_eq!(ui_steps().len(), 2);
+        drop(inner);
+        drop(outer);
+        assert_eq!(in_steps("stalled".into(), &ui_steps()), "stalled");
     }
 
     #[test]
