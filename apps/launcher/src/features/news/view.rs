@@ -301,7 +301,8 @@ pub(super) fn changelog_row(post: &Post, index: usize, p: Palette) -> AnyElement
         })
         .child(
             h_flex()
-                .gap(px(10.))
+                .flex_wrap()
+                .gap_x(px(10.))
                 .items_center()
                 .child(
                     div()

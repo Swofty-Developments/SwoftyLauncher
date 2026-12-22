@@ -214,6 +214,7 @@ impl Shell {
         let cover = self.season_icon(&s.id, &s.name, s.cover.as_ref(), 66., p);
         let figure = |n: u32, one: &'static str, many: &'static str| {
             h_flex()
+                .flex_shrink_0()
                 .gap(px(5.))
                 .items_baseline()
                 .text_size(font_px(13.))
@@ -240,16 +241,25 @@ impl Shell {
             .hover(move |st| st.bg(p.hover))
             .child(cover)
             .child(
-                v_flex().flex_1().min_w_0().child(
-                    div()
-                        .truncate()
-                        .text_size(font_px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(s.name.clone()),
-                ),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(font_px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(s.name.clone()),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(14.))
+                            .overflow_hidden()
+                            .child(figure(s.tracks, tr("track"), tr("tracks")))
+                            .child(figure(s.drivers, tr("driver"), tr("drivers"))),
+                    ),
             )
-            .child(figure(s.tracks, tr("track"), tr("tracks")))
-            .child(figure(s.drivers, tr("driver"), tr("drivers")))
             .child(self.tt_faces(&s.top, 28., p))
             .on_click(cx.listener(move |this, _, _, cx| {
                 Online::go(this, Target::Season(id.clone(), name.clone()), cx)
