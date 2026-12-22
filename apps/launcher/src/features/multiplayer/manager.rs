@@ -75,11 +75,19 @@ pub(crate) struct View {
     pub(crate) outdated: Vec<String>,
     /// What gets this player a newer module.
     pub(crate) own_fix: OwnFix,
+    /// F1 Manager 2024 runs on this PC, or is starting.
+    pub(crate) running: bool,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
 }
 
 impl View {
+    /// A restarted launcher should take a running game and the room up again, but a race is too much to try it on.
+    fn playing(&self) -> bool {
+        let race = self.live.as_ref().and_then(|l| l.race.as_ref());
+        self.running || race.is_some_and(|r| r.session.is_some())
+    }
+
     /// Says which connected players run an older version of the room's software.
     pub(crate) fn older_line(&self) -> Option<String> {
         let room = self.room.as_ref()?;
@@ -90,8 +98,7 @@ impl View {
         older_line(
             me.into_iter().chain(others.map(|m| (m.name.as_str(), false))),
             self.own_fix,
-            // The module of a restarted launcher takes the running game and the room up again.
-            false,
+            self.playing(),
         )
     }
 }
@@ -533,7 +540,8 @@ impl Shell {
         }
         let client = mp::loaded();
         let room = client.as_ref().and_then(|c| c.room());
-        let playing = self.manager.watching.is_some() && self.manager_running();
+        let running = self.manager_running();
+        let playing = self.manager.watching.is_some() && running;
         let want = room
             .as_ref()
             .and_then(|_| watch_token(self.account.session.as_ref(), playing));
@@ -569,6 +577,7 @@ impl Shell {
             online: live.online,
             outdated: live.outdated,
             own_fix,
+            running,
             live: live.live,
         };
         match (

@@ -1,5 +1,5 @@
 use swofty_core::games::f1_manager_24::multiplayer::{
-    HostEdit, Link, LivePage, Loads, Member, PageMember, Refusal, Room, Seat,
+    HostEdit, Link, LivePage, Loads, Member, PageMember, Race, Refusal, Room, Seat,
 };
 use swofty_core::online::server::sign_in::Session;
 
@@ -279,6 +279,35 @@ fn the_room_names_the_connected_players_whose_module_is_older() {
             .unwrap()
             .ends_with("Restart the launcher to update it.")
     );
+    let race = LivePage {
+        race: Some(Race {
+            session: Some("race".into()),
+            ..Race::default()
+        }),
+        ..LivePage::default()
+    };
+    for (running, live) in [(true, None), (false, Some(race.clone())), (true, Some(race))] {
+        (view.running, view.live) = (running, live);
+        view.own_fix = OwnFix::Restart;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("Restart the launcher after this session to update it.")
+        );
+        view.own_fix = OwnFix::UpdateLauncher;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("Update the launcher after this session.")
+        );
+        view.own_fix = OwnFix::Nothing;
+        assert!(
+            view.older_line()
+                .unwrap()
+                .ends_with("their launcher after this session may help.")
+        );
+    }
+    (view.running, view.live) = (false, Some(LivePage::default()));
     view.own_fix = OwnFix::UpdateLauncher;
     assert!(view.older_line().unwrap().ends_with("Update the launcher."));
     view.own_fix = OwnFix::Nothing;
