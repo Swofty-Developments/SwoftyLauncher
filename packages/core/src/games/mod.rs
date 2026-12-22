@@ -213,6 +213,17 @@ pub trait Launch: Sync {
         Vec::new()
     }
 
+    /// How many career saves name tracks only the launcher's files give the game, so it crashes loading one without
+    /// them. A save that can't be read isn't counted.
+    fn careers_needing_files(&self, _root: &Path, _game_dir: Option<&Path>) -> usize {
+        0
+    }
+
+    /// How many of those careers Play would strand, starting the copy in `game_dir` without the launcher's files.
+    fn stranded_careers(&self, _root: &Path, _game_dir: &Path) -> usize {
+        0
+    }
+
     /// The newest career save of the copy in `game_dir` when it names tracks this copy can't load, which crashes the game at start; the F1 Manager page offers to move it aside.
     fn career_unloadable(&self, _root: &Path, _game_dir: &Path) -> Option<UnloadableCareer> {
         None
@@ -688,6 +699,15 @@ pub struct Installed {
     pub native: Vec<String>,
     /// What importing it left the player to know ([`store::Shelved::notes`]).
     pub notes: Vec<String>,
+}
+
+/// The warning for `careers` career saves that need the launcher's files, as the launcher's dialogs word it in
+/// English.
+pub fn needs_files_warning(careers: usize) -> String {
+    match careers {
+        1 => "1 career save uses add-on tracks and will crash the game without Swofty's files.".to_owned(),
+        n => format!("{n} career saves use add-on tracks and will crash the game without Swofty's files."),
+    }
 }
 
 /// A career save naming tracks the copy can't load.

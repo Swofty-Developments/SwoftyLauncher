@@ -1730,5 +1730,15 @@
   "Turn it on": "Einschalten",
   "{count} save": ["{count} Spielstand", "{count} Spielstände"],
   "No saves of this type yet": "Noch keine Spielstände dieses Typs",
-  "Turn on the addon of that season first.": "Schalte zuerst das Addon dieser Saison ein."
+  "Turn on the addon of that season first.": "Schalte zuerst das Addon dieser Saison ein.",
+  "{count} career save uses add-on tracks and will crash the game without Swofty's files.": ["{count} Karrierespielstand verwendet Addon-Strecken und bringt das Spiel ohne die Dateien von Swofty zum Absturz.", "{count} Karrierespielstände verwenden Addon-Strecken und bringen das Spiel ohne die Dateien von Swofty zum Absturz."],
+  "To play them, switch to a profile with their track add-ons on.": "Um sie zu spielen, wechsle zu einem Profil, in dem ihre Strecken-Addons aktiviert sind.",
+  "Start anyway": "Trotzdem starten",
+  "Some careers need add-on tracks": "Einige Karrieren brauchen Addon-Strecken",
+  "Your newest career, {career}, has races at {tracks}. The community multiplayer mod disables the custom-track loader. Use the warning above to move the mod aside, or back up this career.": "Deine neueste Karriere, {career}, hat Rennen in {tracks}. Die Community-Multiplayer-Mod deaktiviert den Lader für eigene Strecken. Verschiebe die Mod über die Warnung oben oder sichere diese Karriere.",
+  "Your newest career, {career}, has races at {tracks}, which this copy of the game can't load, and the game crashes at start with it. Moving it aside keeps it in the launcher's backups; you can put it back.": "Deine neueste Karriere, {career}, hat Rennen in {tracks}, die diese Kopie des Spiels nicht laden kann, und das Spiel stürzt damit beim Start ab. Wenn du sie zur Seite legst, bleibt sie in den Backups des Launchers; du kannst sie zurücklegen.",
+  "Move this career aside": "Diese Karriere zur Seite legen",
+  "Career moved aside": "Karriere zur Seite gelegt",
+  "{career} is out of the game's saves now. Its copy is in the launcher's backups, and Put it back returns it.": "{career} ist jetzt nicht mehr in den Spielständen des Spiels. Die Kopie liegt in den Backups des Launchers, und „Zurücklegen“ holt sie zurück.",
+  "Couldn't move the career": "Karriere konnte nicht verschoben werden"
 }

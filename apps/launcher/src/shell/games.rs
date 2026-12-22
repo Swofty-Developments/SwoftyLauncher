@@ -117,6 +117,8 @@ pub(crate) struct Side {
     pub(crate) mod_asides: usize,
     /// The careers moved aside, which can be put back.
     pub(crate) asides: Vec<swofty_core::games::AsideCareer>,
+    /// The newest career save, when it names tracks the copy can't load.
+    pub(crate) unloadable: Option<swofty_core::games::UnloadableCareer>,
     /// Why no native files are placed in the copy, for Settings.
     pub(crate) native_note: Option<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
@@ -155,6 +157,7 @@ impl Side {
             mod_warning: None,
             mod_asides: 0,
             asides: Vec::new(),
+            unloadable: None,
             native_note: None,
             gave_up: None,
             following: false,
@@ -194,12 +197,14 @@ impl Side {
     pub(crate) fn refresh_copy(&mut self, root: &Path) {
         let (launch, dir) = (self.def.launch, self.copy().map(|c| c.dir.clone()));
         self.asides = launch.map(|l| l.careers_aside(root)).unwrap_or_default();
+        self.unloadable = None;
         self.mod_asides = launch.map_or(0, |l| l.mod_asides(root));
         match (launch, dir) {
             (Some(l), Some(dir)) => {
                 self.mod_conflict = l.mod_conflict(&dir);
                 self.mod_warning = l.mod_warning(root, &dir);
                 self.needs_steam = l.needs_steam_copy(root, &dir);
+                self.unloadable = l.career_unloadable(root, &dir);
                 self.native_note = l.native_note(&dir);
             }
             _ => {
@@ -1216,6 +1221,7 @@ impl Shell {
                         this.update_discord_presence();
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
+                    Ok(Begun::Stranded(found)) => this.ask_stranded(asked, found, window, cx),
                     Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
@@ -1291,6 +1297,40 @@ impl Shell {
         ) else {
             return;
         };
+        if !matches!(setup, Setup::KeptFiles { .. }) {
+            self.confirm_undo_setup(game, launch, copy, setup, 0, window, cx);
+            return;
+        }
+        let root = self.store.root.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (careers, copy) = cx
+                .background_executor()
+                .spawn(async move { (launch.careers_needing_files(&root, Some(&copy)), copy) })
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                this.confirm_undo_setup(game, launch, copy, setup, careers, window, cx)
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The dialog of [`Shell::undo_side_setup`], with a warning when `careers` career saves need the files it takes
+    /// out.
+    #[allow(clippy::too_many_arguments)]
+    fn confirm_undo_setup(
+        &mut self,
+        game: GameId,
+        launch: &'static dyn Launch,
+        copy: PathBuf,
+        setup: Setup,
+        careers: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(side) = self.games.sides.iter().find(|s| s.game() == game) else {
+            return;
+        };
         let name = side.def.info.name;
         let (title, text, ok, done, action) = match setup {
             Setup::SteamLaunchOption { .. } => (
@@ -1323,6 +1363,10 @@ impl Shell {
                 tr("The game files were restored"),
                 "restore the game files",
             ),
+        };
+        let text = match careers {
+            0 => text.to_string(),
+            n => format!("{text} {}", super::career_risk::needs_files_warning(n)),
         };
         let shell = cx.entity().downgrade();
         let root = self.store.root.clone();
@@ -1646,6 +1690,7 @@ enum Begun {
     Started(Box<Started>),
     Ask(Setup),
     Migrate(Vec<CareerMigration>),
+    Stranded(usize),
 }
 
 /// Starts the copy in `copy` with `launch` for `opening`, making the change it needs first when `set_up`, else
@@ -1663,6 +1708,13 @@ fn start_game(
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
     if !set_up {
+        let stranded = match careers_ok {
+            true => 0,
+            false => launch.stranded_careers(root, copy),
+        };
+        if stranded > 0 {
+            return Ok(Begun::Stranded(stranded));
+        }
         let found = launch.careers_to_migrate(root);
         if !found.is_empty() {
             match launch.migrate_careers(root, &[]) {
