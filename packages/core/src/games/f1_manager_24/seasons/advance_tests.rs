@@ -745,7 +745,7 @@ fn the_feeder_steps_run_only_for_a_season_with_line_ups_and_before_its_first_fee
         from: 2022,
         settings: serde_json::Map::new(),
     };
-    let has = |step: &str| policy(&d.c, &due).unwrap().iter().any(|s| *s == step);
+    let has = |step: &'static str| policy(&d.c, &due).unwrap().contains(&step);
     assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(HIDDEN));
     d.c.execute_batch("INSERT INTO Races_FeatureRaceResults VALUES (2023, 2)")
         .unwrap();
