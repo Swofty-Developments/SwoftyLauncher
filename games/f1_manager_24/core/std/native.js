@@ -452,6 +452,8 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
     exports.forAddon = forAddon;
     exports.available = available;
     exports.hookOrders = hookOrders;
+    // A call the std lib itself makes on behalf of `addon`, whose permission the caller has checked.
+    exports.callFor = enqueue;
     // For the core itself: it opens no socket, so it hears only what an addon's socket brings.
     exports.listen = (event, fn) => listen(event, fn, CORE_ADDON);
     exports.onConnection = (fn) => listen(CONNECTION, fn, CORE_ADDON);
