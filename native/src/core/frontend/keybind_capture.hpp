@@ -3,6 +3,7 @@
 #include "core/hud/hud_input.hpp"
 #include <swofty/keybind.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -16,6 +17,7 @@ inline std::atomic<bool> wanted{false};
 // consumes the single result. Neither thread retains a pointer to the other.
 class Capture {
     std::atomic<uint64_t> deadline{0};
+    std::atomic<uint64_t> hold_until{0};
     std::mutex lock;
     uint64_t serial = 0, ready = 0;
     std::string result;
@@ -25,12 +27,17 @@ class Capture {
 public:
     bool listening(uint64_t now) const { return deadline.load(std::memory_order_acquire) > now; }
 
+    // Window messages are reserved only while the renderer is actually sampling.
+    // If Present stalls, let the game receive Esc again without waiting ten seconds.
+    bool holding(uint64_t now) const { return hold_until.load(std::memory_order_acquire) > now; }
+
     uint64_t begin(uint64_t now)
     {
         std::lock_guard guard(lock);
         result.clear();
         first = true;
         ready = now + 150;
+        hold_until.store(0, std::memory_order_release);
         deadline.store(now + 10000, std::memory_order_release);
         return ++serial;
     }
@@ -40,6 +47,7 @@ public:
         std::lock_guard guard(lock);
         if (serial != token)
             return;
+        hold_until.store(0, std::memory_order_release);
         deadline.store(0, std::memory_order_release);
         result.clear();
     }
@@ -66,10 +74,14 @@ public:
         bool skip = std::exchange(first, false) || now < ready;
         auto take = [&](std::string value) {
             result = std::move(value);
+            hold_until.store(0, std::memory_order_release);
             deadline.store(0, std::memory_order_release);
         };
-        if (!foreground || hud::input::bit(in.keys_pressed, 27))
+        // F1 also sees the controller. Leave its Back and Pause controls to
+        // the picker so backing out can never silently change the binding.
+        if (!foreground || hud::input::bit(in.keys_pressed, 27) || (fresh & (SWOFTY_PAD_B | SWOFTY_PAD_START)))
             return take("cancel");
+        hold_until.store(std::min(deadline.load(std::memory_order_relaxed), now + 250), std::memory_order_release);
         if (skip)
             return;
         if (hud::input::bit(in.keys_pressed, 8) || hud::input::bit(in.keys_pressed, 46))

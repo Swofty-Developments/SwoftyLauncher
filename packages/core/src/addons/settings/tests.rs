@@ -176,6 +176,34 @@ fn an_action_has_no_setting_or_template_value() {
 }
 
 #[test]
+fn map_rows_only_shift_the_home_page_after_linking_the_build() {
+    let mut m = manifest();
+    m.options = serde_json::from_value(serde_json::json!([
+        {"id":"enabled","type":"toggle","default":true,"binds":"native","in_session":true},
+        {"id":"level","type":"toggle","default":true,"binds":"native","in_session":true,
+         "visible_when":{"option":"enabled","equals":true}}
+    ]))
+    .unwrap();
+    m.validate().unwrap();
+    let mut profile = Profile::new("x");
+    profile.set_enabled(&m.id, true).unwrap();
+    let id = m.id.clone();
+    let mut s = SessionSettings::build(&profile, &BTreeMap::from([(id.clone(), m)]), None).unwrap();
+    let exported = s.addons[0].option_pages.clone().unwrap();
+    assert_eq!(exported.home, exported.pause);
+    assert_eq!(exported.home[1].option, Some(1));
+    let package = TrackPackage::parse(
+        br#"{"track_code":"okayama","erp":"okayama.erp","activation":{"copy_from_track":"melbourne"}}"#,
+    )
+    .unwrap();
+    s.set_maps(std::iter::once((&package, id.as_str())));
+    let built = s.addons[0].option_pages.as_ref().unwrap();
+    assert_eq!(built.home[0].option, None);
+    assert_eq!(built.home[1..], exported.home);
+    assert_eq!(built.pause, exported.pause);
+}
+
+#[test]
 fn visible_when_filters_rows_without_touching_profile_or_session_values() {
     let mut m = manifest();
     m.options = serde_json::from_value(serde_json::json!([

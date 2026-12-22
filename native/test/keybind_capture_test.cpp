@@ -31,6 +31,24 @@ int main()
     assert(!hud::overlay::binding_release(raw));
 #endif
     kb::Editor editor;
+    {
+        kb::Capture capture;
+        auto token = capture.begin(1000);
+        // The game must still get Esc if there is no renderer or it stops drawing.
+        assert(capture.listening(1000) && !capture.holding(1000));
+        assert(!capture.holding(3000));
+        capture.sample({}, true, 3100);
+        assert(capture.holding(3101));
+        assert(!capture.holding(3500) && capture.listening(3500));
+        capture.sample({}, true, 3600);
+        assert(capture.holding(3601));
+        capture.cancel(token);
+        assert(!capture.holding(3602));
+        capture.begin(4000);
+        assert(!capture.holding(4000));
+        capture.sample({}, true, 13999);
+        assert(capture.holding(13999) && !capture.holding(14000));
+    }
     std::vector<Row> rows{{"up", "Shift up", 1}, {"down", "Shift down", 2}};
     std::string last;
     auto commit = [&](const std::string &command) { last = command; };
@@ -81,7 +99,25 @@ int main()
         in = {};
         in.pad_buttons = item.mask;
         kb::capture().sample(in, true, 4200);
-        assert(kb::capture().poll(token, 4200) == item.token);
+        bool reserved = item.mask == SWOFTY_PAD_B || item.mask == SWOFTY_PAD_START;
+        assert(kb::capture().poll(token, 4200) == (reserved ? "cancel" : item.token));
+        assert(!kb::capture().holding(4200));
+    }
+    // Both reserved buttons remain selectable without pressing them.
+    {
+        std::vector<Row> pads{{"shift",
+                               "Shift",
+                               0,
+                               "keybind",
+                               {"none", "pad.b", "pad.start"},
+                               {"Off", "Pad B", "Pad Start"},
+                               {"clear", "b", "start"}}};
+        editor.select(pads, 0, 1, 4300);
+        editor.accept(pads, 4400, commit);
+        assert(last == "b");
+        editor.select(pads, 0, -1, 4500);
+        editor.accept(pads, 4600, commit);
+        assert(last == "start");
     }
     begin();
     in = {};
@@ -94,6 +130,7 @@ int main()
     begin();
     kb::capture().sample(in, false, 1250);
     assert(editor.poll(rows, 1250, commit) && last.empty());
+    assert(!kb::capture().holding(1250));
     begin();
     assert(editor.poll(rows, 11000, commit) && !kb::capture().listening(11000) && last.empty());
     begin();
@@ -106,6 +143,7 @@ int main()
     hud::input::set_bit(in.keys_pressed, 27, true);
     kb::capture().sample(in, true, 1250);
     assert(editor.poll(rows, 1250, commit) && last.empty());
+    assert(!kb::capture().holding(1250));
     editor.select(rows, 0, 1, 2000);
     editor.accept(rows, 2200, commit);
     assert(editor.warning && last.empty());

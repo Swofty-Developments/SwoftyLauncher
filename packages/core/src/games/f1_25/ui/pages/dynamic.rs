@@ -4,28 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
 use swofty_formats::pkg::Node;
 
 use super::page_rows::{Row, RowKind, addon_rows};
 use super::{Entry, Kind, VISIBLE_ROWS, entries, session_entries};
 use crate::Result;
-use crate::addons::settings::{SessionAddon, SessionMap};
+use crate::addons::settings::{SessionAddon, SessionMap, SessionOptionPages, SessionPageRow};
 use crate::ui::node::*;
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct OptionPages {
-    capacity: usize,
-    home: Vec<PageRow>,
-    pause: Vec<PageRow>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-struct PageRow {
-    // An informational track row has no setting. Headers consume space but never get an index.
-    option: Option<usize>,
-    heading: bool,
-}
 
 pub(super) fn needed(rows: &[Row]) -> bool {
     rows.iter().any(|r| match &r.kind {
@@ -37,13 +22,13 @@ pub(super) fn needed(rows: &[Row]) -> bool {
     })
 }
 
-fn layout(e: &Entry) -> Vec<PageRow> {
+fn layout(e: &Entry) -> Vec<SessionPageRow> {
     let rows = addon_rows(e);
     if !needed(&rows) {
         return vec![];
     }
     rows.iter()
-        .map(|r| PageRow {
+        .map(|r| SessionPageRow {
             option: match &r.kind {
                 RowKind::Slider(opt) | RowKind::Toggle(opt) | RowKind::Button(opt) => Some(opt.local),
                 RowKind::Info(_) => None,
@@ -71,7 +56,7 @@ pub fn link_option_pages(addons: &mut [SessionAddon], maps: &[SessionMap]) {
         if !rows.is_empty() {
             pages.insert(
                 e.id.to_owned(),
-                OptionPages {
+                SessionOptionPages {
                     capacity: VISIBLE_ROWS,
                     home: rows,
                     pause: pause

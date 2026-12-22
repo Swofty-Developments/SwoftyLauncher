@@ -177,6 +177,21 @@ pub struct SessionMod {
     pub description: String,
 }
 
+/// Row order shared with the native view model. The game builds the two layouts.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SessionOptionPages {
+    pub capacity: usize,
+    pub home: Vec<SessionPageRow>,
+    pub pause: Vec<SessionPageRow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SessionPageRow {
+    /// An informational row has no setting. Headings never get their own index.
+    pub option: Option<usize>,
+    pub heading: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SessionAddon {
     pub id: String,
@@ -199,9 +214,9 @@ pub struct SessionAddon {
     pub enable_commands: [String; 2],
     #[serde(default)]
     pub options: Vec<SessionOption>,
-    /// Generated from the same rows as the two F1 25 screens. Static lists need no runtime layout.
+    /// Static lists need no runtime layout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub option_pages: Option<crate::ui::pages::OptionPages>,
+    pub option_pages: Option<SessionOptionPages>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub career_setup: Option<CareerSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -258,6 +273,14 @@ pub struct SessionState {
 }
 
 impl SessionSettings {
+    // The F1 profile store also exports settings without running a game build.
+    // Ask its build service for the same layout again once the map rows are known.
+    fn link_option_pages(&mut self) {
+        if let Some(build) = crate::games::def(crate::game::GameId::F1_25).build {
+            build.link_option_pages(self);
+        }
+    }
+
     pub fn has_in_session_settings(&self) -> bool {
         self.addons.iter().any(|a| {
             a.enabled
@@ -287,7 +310,7 @@ impl SessionSettings {
         for a in &mut self.addons {
             a.track |= self.maps.iter().any(|m| m.addon == a.id);
         }
-        crate::ui::pages::link_option_pages(&mut self.addons, &self.maps);
+        self.link_option_pages();
     }
 
     pub fn set_mods(&mut self, items: impl Iterator<Item = SessionMod>) {
@@ -412,8 +435,7 @@ impl SessionSettings {
                 pit_info: m.hud.as_ref().is_some_and(|h| h.pit_info),
             });
         }
-        crate::ui::pages::link_option_pages(&mut addons, &[]);
-        let out = Self {
+        let mut out = Self {
             schema: SCHEMA,
             profile: profile.name.clone(),
             requests,
@@ -432,6 +454,7 @@ impl SessionSettings {
             resume_list_on: false,
             tile_images: Vec::new(),
         };
+        out.link_option_pages();
         out.check_commands()?;
         Ok(out)
     }

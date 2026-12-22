@@ -18,7 +18,7 @@ mod setup;
 mod text;
 mod tiles;
 
-pub use dynamic::{OptionPages, link_option_pages};
+pub(crate) use dynamic::link_option_pages;
 use home::build_home;
 pub use home::{HomePage, home_of, home_plan, home_screen, session_home_plan};
 pub use listing::{entries, session_entries};

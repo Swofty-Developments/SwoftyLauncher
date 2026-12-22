@@ -326,10 +326,6 @@ impl Shell {
             .min_h(ctl(100.))
             .flex()
             .items_center()
-            .justify_center()
-            .rounded(px(8.))
-            .bg(p.hover)
-            .p(px(18.))
             .text_size(font_px(16.))
             .child(message)
             .when(warning.is_none(), |d| {

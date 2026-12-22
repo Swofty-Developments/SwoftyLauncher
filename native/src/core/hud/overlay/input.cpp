@@ -63,7 +63,7 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     Input &in = overlay.input;
     using hud::input::Ev;
-    bool binding = frontend::keybind::capture().listening(GetTickCount64());
+    bool binding = frontend::keybind::capture().holding(GetTickCount64());
     bool held = in.focus_held.load(std::memory_order_relaxed) || binding;
     bool mouse = held || in.mouse_held(GetTickCount64());
     hud::input::Event e{};

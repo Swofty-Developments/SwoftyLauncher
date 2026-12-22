@@ -313,7 +313,9 @@ An op's `when` can also name addons: `"when": { "addon": "track.istanbul_park" }
 
 #### Compatibility for interactive settings
 
-For `visible_when`, `keybind`, `action` or `graph`, set `compat.launcher` to the first release that includes these features or later. The proposed minimum is `>=1.13.13`. Check the release notes before publishing. Earlier launchers reject unknown fields and option types. The launcher does not check whether you set this minimum.
+These features are **unreleased**. Before publishing, check the release notes for the first launcher version that supports every feature your addon uses. Set `compat.launcher` to that version or later. Older launchers reject unknown fields and option types. The launcher does not check whether you declared this minimum.
+
+In F1 25, enabling an addon with a `keybind` or `graph` asks the core to install its Present hook even if the experimental overlay is off. This lets the settings page capture input or draw a graph. It does not turn on addon paint callbacks. If the hook is unavailable, you can still pick a binding from the list and adjust settings without a graph.
 
 #### Live graphs
 
@@ -363,6 +365,8 @@ Name the action and specify one default. Up to 32 keybinds are allowed per addon
 | Controller | `pad.` and one of `a`, `b`, `x`, `y`, `lb`, `rb`, `lt`, `rt`, `ls`, `rs`, `up`, `down`, `left`, `right`, `start`, `back`. Triggers switch at half travel. |
 
 Select an action to listen for a fresh input. Escape cancels. Delete or Backspace clears. Capture also stops after ten seconds, when the window loses focus or when the page closes. A conflict names the other action in this addon and requires confirmation to keep both. Check the game's own controls separately.
+
+F1 25 still receives controller input while listening. In game, use the picker for **Pad B** and **Pad Start**. Pressing either during capture cancels the assignment and may leave the menu. Both can also be assigned in the launcher.
 
 The launcher has a **Pick** menu for every supported input. Direct controller capture in the launcher uses Windows XInput. In game use left and right to browse and Select to accept a value, including Unassigned. This works even if the game reserves a button or the overlay input service is off. Use the picker for keys that a keyboard layout translates differently. Combinations and macros are unsupported.
 

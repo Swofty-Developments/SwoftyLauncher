@@ -108,7 +108,7 @@ pub(super) fn option_row<'a>(opt: &'a Opt<'a>) -> Row<'a> {
         body: with_note(
             &o.description,
             if o.kind == OptionType::Keybind {
-                "Select to bind. Esc cancels. Delete clears. Use left or right to pick, then select to confirm."
+                "Select to bind. Esc cancels. Delete clears. For B or Start, pick with left or right and confirm."
             } else {
                 restart
             },
