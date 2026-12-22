@@ -1,16 +1,17 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
 
-use super::shift::{exists, fk_violations, one, sql};
+use super::shift::{columns, exists, fk_violations, one, sql, tables};
 use super::start::refresh;
 use super::{custom_team, dates};
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
 use crate::games::f1_manager_24::build::{self, careers::TABLE as MARKER};
-use crate::games::f1_manager_24::career::db::Db;
+use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::games::f1_manager_24::saves::{self, Save};
-use crate::{Error, Result};
+use crate::{Error, Result, io_err};
 
 pub const ADDON: &str = "swofty.f1m-progressive";
 pub const ROW: &str = "progressive";
@@ -118,7 +119,13 @@ pub fn look(conn: &Connection) -> Result<Look> {
 
 const CTX: &str = include_str!("advance_00_ctx.sql");
 const IDENTITY: &str = include_str!("advance_10_identity.sql");
+const ALIGN: &str = include_str!("advance_05_align.sql");
+const STAFF: &str = include_str!("advance_20_staff.sql");
 const MARKET: &str = include_str!("advance_30_market.sql");
+pub(super) const HIDDEN: &str = include_str!("advance_34_juniors_hidden.sql");
+pub(super) const VISIBLE: &str = include_str!("advance_35_juniors_visible.sql");
+pub(super) const FEEDER_GRID: &str = include_str!("advance_36_feeder_grid.sql");
+pub(super) const FEEDER_STANDINGS: &str = include_str!("advance_37_feeder_standings.sql");
 const RATINGS: &str = include_str!("advance_40_ratings.sql");
 const PACE: &str = include_str!("advance_50_pace.sql");
 const PACE_DELTA: &str = include_str!("advance_52_pace_delta.sql");
@@ -126,7 +133,10 @@ const YOUR_CAR: &str = include_str!("advance_55_your_car.sql");
 const REGS: &str = include_str!("advance_60_regs.sql");
 const CALENDAR: &str = include_str!("advance_70_calendar.sql");
 const CALENDAR_EXTRA: &str = include_str!("advance_71_calendar_extra.sql");
+pub(super) const FEEDER_WEEKENDS: &str = include_str!("advance_72_feeder_weekends.sql");
 const STANDINGS: &str = include_str!("advance_80_standings.sql");
+pub(super) const CTX_STEP: &str = CTX;
+pub(super) const STAFF_STEP: &str = STAFF;
 pub(super) const MARKER_STEP: &str = include_str!("advance_90_marker.sql");
 
 const DEFAULTS: &[(&str, &str)] = &[
@@ -150,11 +160,91 @@ fn setting(due: &Due, key: &str) -> String {
     }
 }
 
+const ID_COLUMNS: &[&str] = &[
+    "StaffID",
+    "DriverID",
+    "RaceEngineerID",
+    "RivalID",
+    "CurrentHolder",
+    "FastestLapDriverID",
+];
+const ID_OFFSET: i64 = 1_000_000_000;
+
+const JUNIOR_LIST: &str = "Custom_SW_Juniors";
+
+fn has_juniors(conn: &Connection) -> Result<bool> {
+    Ok(exists(conn, "s", JUNIOR_LIST)?
+        || one(
+            conn,
+            "SELECT count(*) FROM s.Swofty_Career WHERE Key = 'year' AND CAST(Value AS INTEGER) >= 2026",
+        )? > 0)
+}
+
+fn feeder_raced(conn: &Connection, year: i64) -> Result<bool> {
+    for table in [
+        "Races_FeatureRaceResults",
+        "Races_SprintResults",
+        "Races_QualifyingResults",
+    ] {
+        if exists(conn, "main", table)?
+            && one(
+                conn,
+                &format!(
+                    "SELECT count(*) FROM main.{table} WHERE SeasonID = {year} AND RaceFormula IN (2, 3)"
+                ),
+            )? > 0
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn align(conn: &Connection) -> Result<()> {
+    for schema in ["main", "s", "v"] {
+        if !exists(conn, schema, "Staff_BasicData")? {
+            return Ok(());
+        }
+    }
+    conn.execute_batch(ALIGN).map_err(sql)?;
+    for (schema, map) in [("s", "temp._renum"), ("v", "temp._renum_v")] {
+        for table in tables(conn, schema)? {
+            for (column, _) in columns(conn, schema, &table)? {
+                if !ID_COLUMNS.contains(&column.as_str()) {
+                    continue;
+                }
+                let (t, c) = (quote(&table), quote(&column));
+                conn.execute_batch(&format!(
+                    "UPDATE {schema}.{t} SET {c} = {ID_OFFSET} + (SELECT new FROM {map} WHERE old = {c}) WHERE {c} IN (SELECT old FROM {map}); \
+                     UPDATE {schema}.{t} SET {c} = {c} - {ID_OFFSET} WHERE {c} >= {ID_OFFSET}"
+                ))
+                .map_err(sql)?;
+            }
+        }
+    }
+    conn.execute_batch("DROP TABLE temp._renum; DROP TABLE temp._renum_v")
+        .map_err(sql)
+}
+
 pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
     let is = |key: &str, want: &str| setting(due, key) == want;
+    let juniors = has_juniors(conn)?;
+    let raced = feeder_raced(conn, due.year)?;
     let mut steps = vec![CTX, IDENTITY];
+    if is("market", "real") || juniors {
+        steps.push(STAFF);
+    }
     if is("market", "real") {
         steps.push(MARKET);
+    }
+    if juniors {
+        if exists(conn, "s", JUNIOR_LIST)? {
+            steps.push(HIDDEN);
+        }
+        steps.push(VISIBLE);
+        if !raced {
+            steps.extend([FEEDER_GRID, FEEDER_STANDINGS]);
+        }
     }
     if is("ratings", "real") {
         steps.push(RATINGS);
@@ -174,6 +264,9 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
         steps.push(CALENDAR);
         if exists(conn, "s", "Swofty_Calendar_Extra")? {
             steps.push(CALENDAR_EXTRA);
+        }
+        if !raced {
+            steps.push(FEEDER_WEEKENDS);
         }
     }
     if is("market", "real") || is("calendar", "real") {
@@ -196,6 +289,7 @@ fn body(conn: &Connection, due: &Due, steps: Option<&[&str]>, before: i64) -> Re
     for (key, _) in DEFAULTS {
         put(key, setting(due, key).into())?;
     }
+    align(conn)?;
     match steps {
         Some(steps) => steps
             .iter()
@@ -266,6 +360,29 @@ pub fn apply(conn: &Connection, due: &Due, season: &Path, last: &Path, steps: Op
     done
 }
 
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn copy(of: &Path) -> Result<Self> {
+        let path = std::env::temp_dir().join(format!(
+            "swofty-f1m-advance-{}-{}.db",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let copy = Self(path);
+        std::fs::copy(of, &copy.0).map_err(io_err(&copy.0))?;
+        Ok(copy)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
 pub fn backup_path(save: &Path) -> PathBuf {
     let name = save
         .file_name()
@@ -306,16 +423,12 @@ pub(super) fn advance_save_while(
             due.from, due.year
         )));
     };
-    let custom = custom_team::is_custom(&db.conn)?;
-    let season = match custom {
-        true => custom_team::neutral_season(&season, &last)?,
-        false => season,
+    let season = match custom_team::is_custom(&db.conn)? {
+        true => Scratch(custom_team::neutral_season(&season, &last)?),
+        false => Scratch::copy(&season)?,
     };
-    let applied = apply(&db.conn, &due, &season, &last, None);
-    if custom {
-        std::fs::remove_file(&season).ok();
-    }
-    applied?;
+    let last = Scratch::copy(&last)?;
+    apply(&db.conn, &due, &season.0, &last.0, None)?;
     let bytes = db.bytes()?;
     save.db = bytes.clone();
     save.older[0] = bytes;

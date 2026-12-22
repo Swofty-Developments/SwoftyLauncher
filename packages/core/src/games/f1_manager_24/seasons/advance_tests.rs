@@ -3,7 +3,10 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
-use super::advance::{Due, Look, MARKER_STEP, ROW, apply, look, snapshot};
+use super::advance::{
+    CTX_STEP, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, HIDDEN, Look, MARKER_STEP, ROW,
+    STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
+};
 use crate::games::f1_manager_24::build::addons::OnAddon;
 
 struct Dir(PathBuf);
@@ -279,4 +282,418 @@ fn a_new_career_snapshots_the_addons_options_only_while_progressive_is_on() {
     let mut other = addon(&opts, &[]);
     other.id = "swofty.other".into();
     assert!(snapshot(&other, 2022).is_none());
+}
+
+const FEEDER_SCHEMA: &str = "CREATE TABLE Swofty_Career (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
+     CREATE TABLE Player (TeamID INTEGER, CustomTeamEnabled INTEGER);\
+     CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);\
+     CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY, Formula INTEGER);\
+     CREATE TABLE Staff_Contracts (StaffID INTEGER, ContractType INTEGER, TeamID INTEGER, PosInTeam INTEGER, StartDay INTEGER,\
+       EndSeason INTEGER, Salary INTEGER, StartingBonus INTEGER, RaceBonus INTEGER, RaceBonusTargetPos INTEGER,\
+       BreakoutClause REAL, AffiliateDualRoleClause INTEGER, PRIMARY KEY (StaffID, ContractType, TeamID));\
+     CREATE TABLE Staff_PerformanceStats_StartOfMonth (StaffID INTEGER, StatID INTEGER, Val INTEGER);\
+     CREATE TABLE Staff_DriverNumbers (Number INTEGER PRIMARY KEY, CurrentHolder INTEGER);\
+     CREATE TABLE Staff_RaceEngineerDriverAssignments (RaceEngineerID INTEGER, DriverID INTEGER, DaysTogether INTEGER,\
+       RelationshipLevel INTEGER, IsCurrentAssignment INTEGER);\
+     CREATE TABLE Races (RaceID INTEGER PRIMARY KEY, SeasonID INTEGER, State INTEGER);\
+     CREATE TABLE Races_DriverStandings (SeasonID INTEGER, DriverID INTEGER, Points INTEGER, Position INTEGER,\
+       LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, DriverID, RaceFormula));\
+     CREATE TABLE Races_TeamStandings (SeasonID INTEGER, TeamID INTEGER, Points INTEGER, Position INTEGER,\
+       LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, TeamID));\
+     CREATE TABLE Races_FeatureRaceResults (SeasonID INTEGER, RaceFormula INTEGER);\
+     CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, IsF2Race INTEGER, IsF3Race INTEGER);\
+     CREATE TABLE Races_FeederSeries_RaceLength (TrackID INTEGER, RaceFormula INTEGER, SprintLength INTEGER, FeatureLength INTEGER);";
+
+const JUNIOR_LIST: &str =
+    "CREATE TABLE Custom_SW_Juniors (StaffID INTEGER PRIMARY KEY, ReturnSeason INTEGER NOT NULL)";
+
+const PLAYER: i64 = 2;
+const RIVAL: i64 = 1;
+const SEATS: [(i64, i64); 7] = [(11, 1), (11, 2), (12, 1), (12, 2), (22, 1), (22, 2), (22, 3)];
+const DAY: i64 = 44927;
+
+fn staff_tables() -> String {
+    STAFF_STEP
+        .lines()
+        .filter_map(|line| line.strip_prefix("INSERT OR IGNORE INTO main.\""))
+        .map(|rest| {
+            let (table, rest) = rest.split_once("\" (").unwrap();
+            let (columns, _) = rest.split_once(')').unwrap();
+            format!("CREATE TABLE {table} ({columns});")
+        })
+        .collect()
+}
+
+fn world(c: &Connection) {
+    c.execute_batch(FEEDER_SCHEMA).unwrap();
+    c.execute_batch(&staff_tables()).unwrap();
+    c.execute_batch(
+        "INSERT INTO Teams VALUES (1, 1), (2, 1), (11, 2), (12, 2), (22, 3), (32, 1);\
+         INSERT INTO Races_Tracks VALUES (1, 1, 0);",
+    )
+    .unwrap();
+}
+
+fn person(c: &Connection, id: i64, name: &str, born: i64) {
+    c.execute(
+        "INSERT INTO Staff_BasicData (StaffID, FirstName, LastName, DOB, DOB_ISO, IsGeneratedStaff) VALUES (?1, ?2, 'Driver', ?3, ?3, 0)",
+        rusqlite::params![id, name, born],
+    )
+    .unwrap();
+    c.execute_batch(&format!(
+        "INSERT INTO Staff_GameData (StaffID, StaffType, Retired) VALUES ({id}, 0, 0);\
+         INSERT INTO Staff_DriverData (StaffID, HasSuperLicense) VALUES ({id}, 0);\
+         INSERT INTO Staff_PerformanceStats VALUES ({id}, 1, 50, 100);"
+    ))
+    .unwrap();
+}
+
+fn driver(c: &Connection, id: i64) {
+    person(c, id, &format!("D{id}"), DAY - 19 * 366);
+}
+
+fn sign(c: &Connection, id: i64, team: i64, pos: i64, kind: i64) {
+    c.execute_batch(&format!(
+        "INSERT INTO Staff_Contracts VALUES ({id}, {kind}, {team}, {pos}, 1, 2025, 100, 0, 0, 1, 0.5, 0)"
+    ))
+    .unwrap();
+}
+
+struct Season {
+    dir: Dir,
+    c: Connection,
+    s: PathBuf,
+    v: PathBuf,
+}
+
+impl Season {
+    fn new(tag: &str) -> Self {
+        let dir = Dir::new(tag);
+        let (s, v) = (dir.0.join("s.db"), dir.0.join("v.db"));
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        world(&c);
+        c.execute_batch(&format!(
+            "INSERT INTO Player VALUES ({PLAYER}, 0);\
+             INSERT INTO Player_State VALUES (2023, {DAY});\
+             INSERT INTO Swofty_Career VALUES ('year', '2022');\
+             INSERT INTO Races_DriverStandings VALUES (2022, 101, 25, 1, 0, 0, 2), (2023, 101, 0, 0, 0, 0, 2);"
+        ))
+        .unwrap();
+        for (path, year) in [(&s, 2023), (&v, 2022)] {
+            let pack = Connection::open(path).unwrap();
+            world(&pack);
+            pack.execute_batch(&format!(
+                "INSERT INTO Swofty_Career VALUES ('year', '{year}'); {JUNIOR_LIST}"
+            ))
+            .unwrap();
+        }
+        let season = Self { dir, c, s, v };
+        for (i, (team, pos)) in SEATS.iter().enumerate() {
+            let id = 101 + i as i64;
+            driver(&season.c, id);
+            sign(&season.c, id, *team, *pos, 0);
+            driver(&season.pack(), id);
+        }
+        season
+    }
+
+    fn pack(&self) -> Connection {
+        Connection::open(&self.s).unwrap()
+    }
+
+    fn lists(&self, ids: [i64; 7]) {
+        let pack = self.pack();
+        for (id, (team, pos)) in ids.into_iter().zip(SEATS) {
+            let known: i64 = pack
+                .query_row(
+                    "SELECT count(*) FROM Staff_BasicData WHERE StaffID = ?1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            if known == 0 {
+                driver(&pack, id);
+            }
+            sign(&pack, id, team, pos, 0);
+        }
+    }
+
+    fn advance(&self, market: &str) {
+        let due = Due {
+            year: 2023,
+            from: 2022,
+            settings: [("market".to_owned(), Value::String(market.into()))]
+                .into_iter()
+                .collect(),
+        };
+        let steps = [
+            CTX_STEP,
+            STAFF_STEP,
+            VISIBLE,
+            FEEDER_GRID,
+            FEEDER_STANDINGS,
+            FEEDER_WEEKENDS,
+            MARKER_STEP,
+        ];
+        apply(&self.c, &due, &self.s, &self.v, Some(&steps)).unwrap();
+    }
+
+    fn numbers(&self, q: &str) -> Vec<i64> {
+        self.c
+            .prepare(q)
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    fn grid(&self) -> Vec<i64> {
+        self.numbers(
+            "SELECT StaffID FROM Staff_Contracts WHERE ContractType = 0 AND TeamID BETWEEN 11 AND 31 ORDER BY TeamID, PosInTeam",
+        )
+    }
+
+    fn contracts(&self, id: i64) -> Vec<i64> {
+        self.numbers(&format!(
+            "SELECT TeamID * 100 + PosInTeam * 10 + ContractType FROM Staff_Contracts WHERE StaffID = {id} ORDER BY 1"
+        ))
+    }
+}
+
+#[test]
+fn every_feeder_seat_takes_the_seasons_driver_and_the_rest_are_free() {
+    let d = Season::new("grid");
+    d.lists([105, 201, 101, 106, 202, 107, 102]);
+    d.advance("real");
+    assert_eq!(d.grid(), [105, 201, 101, 106, 202, 107, 102]);
+    assert!(d.contracts(103).is_empty() && d.contracts(104).is_empty());
+    assert_eq!(
+        d.numbers("SELECT count(*) FROM Staff_PerformanceStats WHERE StaffID IN (201, 202)"),
+        [2]
+    );
+    assert_eq!(
+        d.numbers("SELECT FeederSeriesAssignedCarNumber FROM Staff_DriverData WHERE StaffID IN (105, 201, 102) ORDER BY StaffID"),
+        [3, 1, 2]
+    );
+    assert_eq!(
+        d.numbers(
+            "SELECT DriverID FROM Races_DriverStandings WHERE SeasonID = 2023 AND RaceFormula = 2 ORDER BY 1"
+        ),
+        [101, 105, 106, 201]
+    );
+    assert_eq!(
+        d.numbers(
+            "SELECT DriverID FROM Races_DriverStandings WHERE SeasonID = 2023 AND RaceFormula = 3 ORDER BY 1"
+        ),
+        [102, 107, 202]
+    );
+    assert_eq!(
+        d.numbers("SELECT TeamID FROM Races_TeamStandings WHERE SeasonID = 2023 ORDER BY 1"),
+        [11, 12, 22]
+    );
+    assert_eq!(
+        d.numbers("SELECT Points FROM Races_DriverStandings WHERE SeasonID = 2022"),
+        [25]
+    );
+}
+
+#[test]
+fn drivers_the_player_signed_keep_what_they_have_and_their_seats_are_filled() {
+    let d = Season::new("signed");
+    sign(&d.c, 101, PLAYER, 3, 0);
+    sign(&d.c, 102, PLAYER, 5, 3);
+    d.c.execute_batch("DELETE FROM Staff_Contracts WHERE StaffID = 103")
+        .unwrap();
+    sign(&d.c, 103, PLAYER, 1, 0);
+    driver(&d.c, 300);
+    d.lists([102, 103, 101, 104, 105, 106, 107]);
+    d.advance("real");
+    assert_eq!(d.contracts(101), [230, 1110]);
+    assert_eq!(d.contracts(102), [253, 1120]);
+    assert_eq!(d.contracts(103), [210]);
+    let grid = d.grid();
+    assert_eq!(grid.len(), 7);
+    assert_eq!(&grid[..2], [101, 102]);
+    assert!(grid.contains(&300) && !grid.contains(&103));
+    let mut once = grid.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), 7);
+}
+
+#[test]
+fn an_ai_signing_holds_a_feeder_driver_only_while_the_market_is_the_games() {
+    for (market, seat) in [("game", 101), ("real", 201)] {
+        let d = Season::new(market);
+        sign(&d.c, 101, RIVAL, 4, 0);
+        d.lists([201, 102, 103, 104, 105, 106, 107]);
+        d.advance(market);
+        assert_eq!(d.grid()[0], seat, "{market}");
+    }
+}
+
+#[test]
+fn a_driver_in_an_f1_race_seat_has_no_feeder_contract() {
+    let d = Season::new("promoted");
+    sign(&d.c, 101, RIVAL, 1, 0);
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    driver(&d.c, 300);
+    d.advance("real");
+    assert_eq!(d.contracts(101), [110]);
+    assert_eq!(d.grid()[0], 300);
+}
+
+#[test]
+fn a_create_a_team_signing_is_left_alone() {
+    let d = Season::new("cat-junior");
+    d.c.execute_batch("UPDATE Player SET TeamID = 32, CustomTeamEnabled = 1")
+        .unwrap();
+    sign(&d.c, 101, 32, 5, 0);
+    d.lists([201, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    assert_eq!(d.contracts(101), [1110, 3250]);
+    assert_eq!(d.grid()[0], 101);
+}
+
+#[test]
+fn a_hidden_junior_comes_out_when_the_season_newly_lists_them() {
+    let d = Season::new("visible");
+    let v = Connection::open(&d.v).unwrap();
+    for id in [401, 402] {
+        driver(&d.c, id);
+        driver(&d.pack(), id);
+        driver(&v, id);
+    }
+    d.c.execute_batch("UPDATE Staff_GameData SET Retired = 1 WHERE StaffID IN (401, 402)")
+        .unwrap();
+    v.execute_batch("UPDATE Staff_GameData SET Retired = 1 WHERE StaffID IN (401, 402)")
+        .unwrap();
+    d.pack()
+        .execute_batch("UPDATE Staff_GameData SET Retired = 1 WHERE StaffID = 402")
+        .unwrap();
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (401, 402) ORDER BY StaffID"),
+        [0, 1]
+    );
+}
+
+#[test]
+fn the_seasons_list_of_juniors_too_young_to_show_is_taken_over() {
+    let d = Season::new("hidden");
+    for id in [401, 402] {
+        driver(&d.c, id);
+        driver(&d.pack(), id);
+    }
+    d.c.execute_batch(&format!(
+        "{JUNIOR_LIST}; INSERT INTO Custom_SW_Juniors VALUES (401, 2023), (402, 2027);\
+         UPDATE Staff_GameData SET Retired = 1 WHERE StaffID IN (401, 402)"
+    ))
+    .unwrap();
+    d.pack()
+        .execute_batch(
+            "INSERT INTO Custom_SW_Juniors VALUES (402, 2025);\
+             UPDATE Staff_GameData SET Retired = 1 WHERE StaffID = 402",
+        )
+        .unwrap();
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: serde_json::Map::new(),
+    };
+    apply(
+        &d.c,
+        &due,
+        &d.s,
+        &d.v,
+        Some(&[CTX_STEP, STAFF_STEP, HIDDEN, MARKER_STEP]),
+    )
+    .unwrap();
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (401, 402) ORDER BY StaffID"),
+        [0, 1]
+    );
+    assert_eq!(
+        d.numbers("SELECT StaffID * 10000 + ReturnSeason FROM Custom_SW_Juniors"),
+        [4_022_025]
+    );
+}
+
+#[test]
+fn a_new_person_whose_id_the_save_has_given_away_gets_another_and_keeps_it() {
+    let d = Season::new("align");
+    person(&d.c, 500, "Generated", 0);
+    d.c.execute_batch(
+        "UPDATE Staff_BasicData SET IsGeneratedStaff = 1, DOB_ISO = '1970-01-01' WHERE StaffID = 500",
+    )
+    .unwrap();
+    d.lists([500, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    let moved = d.grid()[0];
+    assert!(moved > 500);
+    assert_eq!(d.contracts(moved), [1110]);
+    assert!(d.contracts(500).is_empty());
+
+    let other = d.dir.0.join("t.db");
+    world(&Connection::open(&other).unwrap());
+    let c = &d.c;
+    c.execute_batch(&format!("ATTACH DATABASE '{}' AS s", other.display()))
+        .unwrap();
+    c.execute_batch(&format!("ATTACH DATABASE '{}' AS v", d.v.display()))
+        .unwrap();
+    c.execute_batch(
+        "INSERT INTO s.Staff_BasicData (StaffID, FirstName, LastName, DOB_ISO) \
+         SELECT 600, FirstName, LastName, DOB_ISO FROM main.Staff_BasicData WHERE StaffID = 101",
+    )
+    .unwrap();
+    align(c).unwrap();
+    let found: i64 = c
+        .query_row("SELECT StaffID FROM s.Staff_BasicData", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(found, 101);
+}
+
+#[test]
+fn feeder_weekends_follow_the_season_where_it_differs() {
+    let d = Season::new("weekends");
+    Connection::open(&d.v)
+        .unwrap()
+        .execute_batch("UPDATE Races_Tracks SET IsF2Race = 1, IsF3Race = 0")
+        .unwrap();
+    d.pack()
+        .execute_batch("UPDATE Races_Tracks SET IsF2Race = 0, IsF3Race = 1")
+        .unwrap();
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    assert_eq!(
+        d.numbers("SELECT IsF2Race * 10 + IsF3Race FROM Races_Tracks"),
+        [1]
+    );
+}
+
+#[test]
+fn the_feeder_steps_run_only_for_a_season_with_line_ups_and_before_its_first_feeder_race() {
+    let d = Season::new("policy");
+    d.c.execute_batch(&format!("ATTACH DATABASE '{}' AS s", d.s.display()))
+        .unwrap();
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: serde_json::Map::new(),
+    };
+    let has = |step: &str| policy(&d.c, &due).unwrap().iter().any(|s| *s == step);
+    assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(VISIBLE));
+    d.c.execute_batch("INSERT INTO Races_FeatureRaceResults VALUES (2023, 2)")
+        .unwrap();
+    assert!(!has(FEEDER_GRID) && !has(FEEDER_STANDINGS) && !has(FEEDER_WEEKENDS) && has(VISIBLE));
+    d.c.execute_batch("DELETE FROM Races_FeatureRaceResults; DROP TABLE s.Custom_SW_Juniors")
+        .unwrap();
+    assert!(!has(FEEDER_GRID) && !has(VISIBLE));
+    d.c.execute_batch("UPDATE s.Swofty_Career SET Value = '2026' WHERE Key = 'year'")
+        .unwrap();
+    assert!(has(FEEDER_GRID));
 }
