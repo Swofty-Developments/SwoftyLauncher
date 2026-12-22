@@ -245,9 +245,17 @@ static void build_rows()
     expect(id(on_epic111, "career.export").why.empty() &&
                id(on_epic111, "career.export").address == reinterpret_cast<uintptr_t>(code.data() + 128),
            "on Epic 1.11.0 career.export's thunk is found in .rsrc, the analysed .udata");
-    auto writes = id(on_epic111, "race.puppet.writes");
-    expect(has(writes.why, "held off") && !writes.address,
-           "on Epic 1.11.0 race.puppet.writes is off, and its log line says why, until it has been run there");
+    const uint8_t second_row[] = {0x49, 0x6b, 0xd6, 0x3c, 0x4c, 0x89, 0x7c, 0x24, 0x68, 0x8b, 0xc1, 0xf3, 0x48, 0x0f, 0x2a, 0xc0,
+                                  0x48, 0x63, 0xc1, 0x4c, 0x69, 0xe8, 0x30, 0x05, 0x00, 0x00, 0xf3, 0x0f, 0x5c, 0xf8, 0x0f, 0x57,
+                                  0xc0, 0x49, 0x63, 0xc0, 0x4c, 0x69, 0xf8, 0x30, 0x05, 0x00, 0x00, 0xf3, 0x0f, 0x5c, 0xdf, 0x49,
+                                  0x81, 0xc5, 0x84, 0x8c, 0x00, 0x00, 0x4c, 0x03, 0xea, 0x49, 0x81, 0xc7, 0x84, 0x8c, 0x00, 0x00};
+    std::memcpy(code.data() + 256, second_row, sizeof second_row);
+    const std::vector<Section> sections = {{".rsrc", code.data(), code.size(), 0x1000}};
+    auto writes = id(resolve_rows(*epic111, sections), "race.puppet.writes");
+    expect(writes.why.empty() && writes.address == reinterpret_cast<uintptr_t>(code.data() + 256),
+           "race.puppet.writes is found on Epic 1.11.0");
+    writes = id(resolve_rows(*epic, sections), "race.puppet.writes");
+    expect(has(writes.why, "not ported") && !writes.address, "and stays off on Epic 1.10.0, whatever its code holds");
 }
 
 static void rows()

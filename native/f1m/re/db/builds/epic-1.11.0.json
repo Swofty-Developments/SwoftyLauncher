@@ -651,6 +651,10 @@
    "match": "0x14427c8e2",
    "target": "0x14427c820"
   },
+  "race.puppet.writes": {
+   "match": "0x1422d485a",
+   "target": "0x1422d485a"
+  },
   "race.puppet.poses": {
    "match": "0x1422d4780",
    "target": "0x1422d4780"
@@ -728,9 +732,7 @@
    "target": "0x144b0bc00"
   }
  },
- "unresolvable": {
-  "race.puppet.writes": "held off though its signature matches: live racing has not been run on this build yet"
- },
+ "unresolvable": {},
  "capabilities": {
   "game": true,
   "career.live": true,
@@ -752,6 +754,6 @@
   "track.fallback": true,
   "career.advance_lock": true,
   "string.guard": true,
-  "race.puppet.writes": false
+  "race.puppet.writes": true
  }
 }
