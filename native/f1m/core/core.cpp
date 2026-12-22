@@ -546,6 +546,7 @@ void Core::core_method(const Call &call, Reply reply)
 
 void Core::closed(uint64_t conn)
 {
+    live().closed(conn);
     std::lock_guard<std::mutex> lock(serve_m_);
     for (auto it = relayed_.begin(); it != relayed_.end();) {
         if (it->second == conn) {
@@ -608,7 +609,11 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {
-        s = live().puppet(m == "begin");
+        s = live().puppet(m == "begin", call.conn);
+    } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "feed") {
+        s = live().puppet_feed(queued);
+        if (s.ok())
+            return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "apply") {
         if (!args["frame"].is_object()) {
             reply(Status::refused("apply takes {\"frame\": <the host's race.tick>}"), {});

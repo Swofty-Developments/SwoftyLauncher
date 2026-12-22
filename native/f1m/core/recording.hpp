@@ -2,7 +2,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <functional>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -41,9 +41,20 @@ inline constexpr uintptr_t TYRE_ROWS = 0x972f9c, TYRE_ROW_SIZE = 0x34, TYRE_ROW_
 // The cars in race order: their blocks, then their indexes and how many.
 inline constexpr uintptr_t ORDER_CARS = 0x972e98, ORDER = 0x972f50, ORDER_NUM = 0x972f68;
 inline constexpr uintptr_t NEXT = 0x99af1c, PUBLISHED = 0x99af20, CLOCK = 0x99af24, CLOCK_MAX = 0x99af28;
-inline constexpr uintptr_t CAR_LAP_DISTANCE = 0x194, CAR_PLACE = 0x7e0, CAR_LAP = 0x7e4, CAR_RACE_TIME = 0x7e8;
+inline constexpr uintptr_t CAR_LAP_DISTANCE = 0x194, CAR_PLACE = 0x7e0, CAR_LAP = 0x7e4, CAR_RACE_TIME = 0x7e8, CAR_RUN = 0x8a8;
+// How many cars still run (run state 0 or 1), and the playback rate the clock advances at.
+inline constexpr uintptr_t RUNNING = 0x760, RATE = 0xa129f8;
+// The track object: its segment table's data and count, the main lap's segments, and the pit lane's ends. A row names
+// its segment by index and the game's readers check it against nothing.
+inline constexpr uintptr_t TRACK = 0x238, TRACK_SEGMENTS = 0x538, TRACK_SEGMENT_COUNT = 0x540, TRACK_LAP_SEGMENTS = 0x620,
+                           TRACK_PIT_FROM = 0x638, TRACK_PIT_TO = 0x63c, SESSION_TRACK_ID = 0x5d5df;
+inline constexpr uintptr_t ROW_SEGMENT = 0x1, ROW_SEGMENT_DISTANCE = 0x30;
+// sim::SESSION_TYPE once the session is over.
+inline constexpr int64_t STATE_OVER = 5;
 
-inline constexpr int WIRE_VERSION = 1;
+inline constexpr int WIRE_VERSION = 2;
+
+inline constexpr uint8_t UNKNOWN_RUN = 0xff;
 
 struct Pose {
     std::array<float, 3> position{};
@@ -56,6 +67,8 @@ struct Pose {
 struct Car {
     int32_t lap = 0;
     float race_time = 0, lap_distance = 0;
+    // Run and pit state (car + CAR_RUN); UNKNOWN_RUN is not written.
+    std::array<uint8_t, 2> run{};
     std::array<uint8_t, ROW_STRIDE> row{};
     std::vector<std::array<uint8_t, RECORD_SIZE>> records;
 };
@@ -78,34 +91,69 @@ struct Times {
     bool disqualified = false;
 };
 
+struct Track {
+    uint8_t id = 0;
+    int32_t segments = 0, lap_segments = 0, pit_from = 0, pit_to = 0;
+    // Whether the game's readers find the segment and the one after it.
+    bool has(int32_t segment) const;
+};
+std::optional<Track> read_track(Platform &p, uintptr_t sim);
+
 // Why this sim's recording is not laid out as expected; empty when it is.
 std::string layout_problem(Platform &p, uintptr_t sim);
 // The last finished second, 0 when there is none.
 unsigned published(Platform &p, uintptr_t sim);
 
+// Reads a finished second; what decode would refuse in a host's own odd values is made harmless here.
 std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second);
 std::string encode(const Second &s);
 // Refuses anything out of range: nothing of a second that does not decode is used.
 std::optional<Second> decode(std::string_view bytes, unsigned cars, std::string *why);
+// Why the second cannot be shown on this track; empty when it can.
+std::string misfit(const Second &s, const Track &track);
 
-// What a frame of race.read carries: {"v", "stage", "clock", "seconds": [{"second", "data": base64}]}, `seconds` those
-// after `last`, at most the newest FRAME_SECONDS; empty when there are none.
-inline constexpr unsigned FRAME_SECONDS = 4;
-std::string frame_recording(Platform &p, uintptr_t sim, unsigned last, std::optional<int64_t> stage);
+// A frame carries its new seconds and REPEATED older ones, at most FRAME_SECONDS.
+inline constexpr unsigned FRAME_SECONDS = 4, REPEATED = 1;
 
-// Holds this game's sim and writes the host's seconds in its place. Game thread, but for set_on and on.
+// The host's side: keeps each second as it finishes. Game thread.
+class Recorder {
+public:
+    // Between the game's commit of a second and its next step, when the cars stand at that second. Takes it if it is
+    // new, and says whether there is one no frame has carried.
+    bool see(Platform &p, uintptr_t sim);
+    unsigned last() const { return kept_.empty() ? 0 : kept_.back().number; }
+    // What a frame of race.read carries: {"v", "build", "track", "segments", "stage", "clock", "seconds": [{"second",
+    // "data": base64}]}; empty when no second is new.
+    std::string frame(Platform &p, uintptr_t sim, std::optional<int64_t> stage, const std::string &build);
+
+private:
+    struct Kept {
+        unsigned number = 0;
+        std::string data;
+    };
+    uintptr_t sim_ = 0;
+    unsigned tried_ = 0, sent_ = 0;
+    std::deque<Kept> kept_;
+};
+
+// Holds this game's sim and writes the host's seconds in its place. A sim that has shown one never computes again: it
+// goes on showing the host's, or stands still, until the game starts another session in it or leaves it. Game thread,
+// but for set_on and on.
 class Puppet {
 public:
-    // Seconds the guest may trail the newest one before its clock jumps, and the most kept while it cannot write.
+    // Seconds the guest may trail the newest one before its clock jumps (at the normal rate), and the most kept.
     static constexpr unsigned MAX_BEHIND = 4, MAX_BUFFERED = 64;
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
 
-    void set_on(bool on) { on_ = on; }
+    enum class End { ended, closed };
+    void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
     void set_grow(uintptr_t fn) { grow_ = fn; }
+    // The version of this game, which a host's must be.
+    void set_build(std::string build) { build_ = std::move(build); }
 
     struct Taken {
         unsigned cars = 0, seconds = 0, buffered = 0, second = 0;
@@ -117,10 +165,20 @@ public:
     bool step(Platform &p, uintptr_t sim, std::optional<int64_t> stage);
     // After the game's Tick of `sim`.
     void ticked(Platform &p, uintptr_t sim);
-    // Why the last second that did not go in did not, once.
+    // The game is in its menu or career: the session that was shown is gone.
+    void left();
+    // Why a second did not go in, once for each reason.
     std::string problem();
     // After the game refreshed `actor`'s FCarData.
     void car_updated(Platform &p, uintptr_t actor);
+
+    struct Feed {
+        // off, waiting, showing, finished, holding, dropped.
+        const char *state = "off", *why = "";
+        unsigned second = 0;
+        std::optional<int64_t> host_state;
+    };
+    Feed feed() const;
 
 private:
     struct Buffered {
@@ -129,24 +187,35 @@ private:
         float clock = 0;
     };
     bool ready(std::optional<int64_t> stage);
-    // Why nothing was written; empty once the second is in.
-    std::string write(Platform &p, uintptr_t sim, const Buffered &b);
-    void snapshot(Platform &p, uintptr_t sim, unsigned cars);
-    bool restore(Platform &p, uintptr_t sim);
-    void forget();
+    void write_buffered(Platform &p, uintptr_t sim);
+    // Why the second is not in; empty once it is.
+    std::string write(Platform &p, uintptr_t sim, const Buffered &b, unsigned behind);
+    void attach(uintptr_t sim, unsigned stands);
+    // Whether the sim is no longer the one, or not in the session, that was attached.
+    bool replaced(Platform &p, uintptr_t sim) const;
+    void drop(const char *why);
 
     std::atomic<bool> on_{false};
+    // Nothing is taken of a host session that was dropped, until a begin or the host's next session.
+    std::atomic<bool> skip_{false};
+    // begin came again after the attach.
+    std::atomic<bool> again_{false};
+    std::atomic<End> end_{End::ended};
+    std::string build_;
+    // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, attached_ = 0, ticked_ = 0;
+    unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;
-    std::optional<int64_t> host_stage_;
-    bool under_way_ = false, showing_ = false;
-    std::string problem_;
-    unsigned written_ = 0;
+    // The host's session: its stage, its state, the newest second it sent and the last one written.
+    std::optional<int64_t> host_stage_, host_state_;
+    unsigned newest_ = 0, written_ = 0;
+    // The buffered seconds are of a session after the one attached.
+    bool next_ = false, under_way_ = false;
+    const char *dropped_ = "";
+    std::string problem_, last_reason_;
     std::vector<Pose> last_poses_;
     std::vector<Times> times_;
     float times_clock_ = 0;
-    // What the guest's own sim needs back, in write order.
-    std::vector<std::pair<uintptr_t, std::vector<uint8_t>>> kept_;
 };
 
 } // namespace f1m::recording

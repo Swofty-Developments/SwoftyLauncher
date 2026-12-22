@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 #include <swofty/json.hpp>
@@ -16,6 +17,13 @@ namespace {
 using Writes = std::vector<std::pair<uintptr_t, std::vector<uint8_t>>>;
 
 constexpr float MAX_COORDINATE = 1e8f;
+// Every other float of a second. The segment distance is looped down by segment lengths, so it must be small.
+constexpr float MAX_VALUE = 1e6f, MIN_SEGMENT_DISTANCE = -1000, MAX_SEGMENT_DISTANCE = 20000;
+constexpr int32_t MIN_LAP = -100, MAX_LAP = 1000, MAX_SEGMENTS = 4096;
+// WeekendTyreType, over the place in RECORD_PLACE; the game finds no row for a higher one and reads through null.
+constexpr int TYRE_TYPE_SHIFT = 5, TYRE_TYPES = 5;
+constexpr uint8_t RUN_STATES = 0xc, PIT_STATES = 0x10;
+constexpr float MAX_RATE = 16;
 constexpr unsigned KEY_STEP = 3;
 constexpr unsigned RPM_BITS = 0x3fff, SPEED_SHIFT = 4, SPEED_BITS = 0x1ff;
 constexpr unsigned COMPOUNDS = 8;
@@ -56,19 +64,22 @@ struct Reader {
     }
 };
 
-// The floats of a row and of a record, which the UI formats and the readers multiply.
-constexpr std::array<uintptr_t, 5> ROW_FLOATS = {0x1c, 0x20, 0x2c, 0x30, 0x34};
-constexpr std::array<uintptr_t, 6> RECORD_FLOATS = {0x0, 0x4, 0x8, 0x10, 0x14, 0x18};
+// The floats of a row, a record and the timeline, which the UI formats and the readers multiply.
+constexpr std::array<uintptr_t, 6> ROW_FLOATS = {0x1c, 0x20, 0x24, 0x2c, 0x30, 0x34};
+constexpr std::array<uintptr_t, 7> RECORD_FLOATS = {0x0, 0x4, 0x8, 0xc, 0x10, 0x14, 0x18};
+constexpr std::array<uintptr_t, 3> TIMELINE_FLOATS = {0x8, 0xc, 0x10};
 
-template <size_t N, size_t M> bool finite(const std::array<uint8_t, N> &data, const std::array<uintptr_t, M> &at)
+bool sane(float v) { return std::isfinite(v) && std::fabs(v) <= MAX_VALUE; }
+float tamed(float v) { return std::isfinite(v) ? std::clamp(v, -MAX_VALUE, MAX_VALUE) : 0; }
+
+template <size_t N, size_t M> bool sane(const std::array<uint8_t, N> &data, const std::array<uintptr_t, M> &at)
 {
-    return std::all_of(at.begin(), at.end(), [&](uintptr_t o) { return std::isfinite(load<float>(data.data() + o)); });
+    return std::all_of(at.begin(), at.end(), [&](uintptr_t o) { return sane(load<float>(data.data() + o)); });
 }
-template <size_t N, size_t M> void zero_non_finite(std::array<uint8_t, N> &data, const std::array<uintptr_t, M> &at)
+template <size_t N, size_t M> void tame(std::array<uint8_t, N> &data, const std::array<uintptr_t, M> &at)
 {
     for (uintptr_t o : at)
-        if (!std::isfinite(load<float>(data.data() + o)))
-            store(data.data() + o, 0.0f);
+        store(data.data() + o, tamed(load<float>(data.data() + o)));
 }
 
 unsigned place_of(const Car &c) { return c.records.back()[RECORD_PLACE] & 0x1f; }
@@ -188,6 +199,35 @@ template <class T> std::vector<uint8_t> bytes_of(const T &v)
 
 } // namespace
 
+bool Track::has(int32_t segment) const
+{
+    // The game's own next segment (0x22c9c30).
+    int32_t next = segment == lap_segments - 1 ? 0 : segment == pit_to + 1 ? pit_from + 1 : segment + 1;
+    return segment >= 0 && segment < segments && next >= 0 && next < segments;
+}
+
+std::optional<Track> read_track(Platform &p, uintptr_t sim)
+{
+    uintptr_t session = 0, track = 0, table = 0;
+    Track t;
+    if (!p.get(sim + sim::SESSION, &session) || !session || !p.get(session + SESSION_TRACK_ID, &t.id) ||
+        !p.get(sim + TRACK, &track) || !track || !p.get(track + TRACK_SEGMENTS, &table) || !table ||
+        !p.get(track + TRACK_SEGMENT_COUNT, &t.segments) || t.segments < 1 || t.segments > MAX_SEGMENTS ||
+        !p.get(track + TRACK_LAP_SEGMENTS, &t.lap_segments) || t.lap_segments < 1 || t.lap_segments > t.segments ||
+        !p.get(track + TRACK_PIT_FROM, &t.pit_from) || !p.get(track + TRACK_PIT_TO, &t.pit_to) ||
+        std::max(std::abs(t.pit_from), std::abs(t.pit_to)) > MAX_SEGMENTS)
+        return std::nullopt;
+    return t;
+}
+
+std::string misfit(const Second &s, const Track &track)
+{
+    for (size_t i = 0; i < s.cars.size(); i++)
+        if (!track.has(s.cars[i].row[ROW_SEGMENT]))
+            return "car " + std::to_string(i) + " is on a segment this game's track does not have";
+    return {};
+}
+
 std::string layout_problem(Platform &p, uintptr_t sim)
 {
     unsigned cars = car_count(p, sim);
@@ -212,6 +252,8 @@ std::string layout_problem(Platform &p, uintptr_t sim)
     std::array<float, 3> clock{};
     if (!p.get(sim + NEXT, &clock) || !in_session(clock[0]) || !in_session(clock[1]) || !std::isfinite(clock[2]))
         return "the sim clock";
+    if (!read_track(p, sim))
+        return "the track";
     return {};
 }
 
@@ -224,9 +266,10 @@ unsigned published(Platform &p, uintptr_t sim)
 std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second)
 {
     unsigned cars = car_count(p, sim);
+    auto track = read_track(p, sim);
     Ring ring;
     int32_t rows = 0, timeline = 0, tyre_rows = 0;
-    if (!second || second > published(p, sim) || !cars || cars > SLOTS || !read_ring(p, sim, &ring) ||
+    if (!track || !second || second > published(p, sim) || !cars || cars > SLOTS || !read_ring(p, sim, &ring) ||
         !p.get(sim + ROW_NUM, &rows) || rows <= int32_t(second) || !p.get(sim + TIMELINE_NUM, &timeline) ||
         timeline <= int32_t(second) || !p.get(sim + TYRE_ROW_NUM, &tyre_rows))
         return std::nullopt;
@@ -235,6 +278,7 @@ std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second)
     s.cars.resize(cars);
     if (!p.get(sim + TIMELINE + second * TIMELINE_STRIDE, &s.timeline))
         return std::nullopt;
+    tame(s.timeline, TIMELINE_FLOATS);
     for (unsigned f = 0; f < FPS; f += KEY_STEP)
         s.frames.push_back(static_cast<uint8_t>(f));
     if (s.frames.back() != FPS - 1)
@@ -258,7 +302,9 @@ std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second)
                 auto &record = s.cars[i].records.emplace_back();
                 if (!read_records(p, sim, i, &r) || index >= r.num || !p.get(r.data + index * RECORD_SIZE, &record))
                     return std::nullopt;
-                zero_non_finite(record, RECORD_FLOATS);
+                tame(record, RECORD_FLOATS);
+                if (record[RECORD_PLACE] >> TYRE_TYPE_SHIFT >= TYRE_TYPES)
+                    record[RECORD_PLACE] &= (1 << TYRE_TYPE_SHIFT) - 1;
             }
             q->record = it->second;
             poses.push_back(*q);
@@ -278,13 +324,19 @@ std::optional<Second> capture(Platform &p, uintptr_t sim, unsigned second)
         Car &c = s.cars[i];
         uintptr_t block = car_block(sim, i);
         if (!p.get(sim + ROWS + second * ROW_SECOND + i * ROW_STRIDE, &c.row) || !p.get(block + CAR_LAP, &c.lap) ||
-            !p.get(block + CAR_RACE_TIME, &c.race_time) || !p.get(block + CAR_LAP_DISTANCE, &c.lap_distance))
+            !p.get(block + CAR_RACE_TIME, &c.race_time) || !p.get(block + CAR_LAP_DISTANCE, &c.lap_distance) ||
+            !p.get(block + CAR_RUN, &c.run))
             return std::nullopt;
-        zero_non_finite(c.row, ROW_FLOATS);
-        if (!std::isfinite(c.race_time))
-            c.race_time = 0;
-        if (!std::isfinite(c.lap_distance))
-            c.lap_distance = 0;
+        tame(c.row, ROW_FLOATS);
+        store(c.row.data() + ROW_SEGMENT_DISTANCE,
+              std::clamp(load<float>(c.row.data() + ROW_SEGMENT_DISTANCE), MIN_SEGMENT_DISTANCE, MAX_SEGMENT_DISTANCE));
+        if (!track->has(c.row[ROW_SEGMENT]))
+            c.row[ROW_SEGMENT] = 0;
+        c.lap = std::clamp(c.lap, MIN_LAP, MAX_LAP);
+        c.race_time = tamed(c.race_time);
+        c.lap_distance = tamed(c.lap_distance);
+        if (c.run[0] >= RUN_STATES || c.run[1] >= PIT_STATES)
+            c.run = {UNKNOWN_RUN, UNKNOWN_RUN};
         for (const auto &record : c.records) {
             uint8_t id = record[RECORD_TYRE_ROW];
             if (int32_t(id) >= std::min<int32_t>(tyre_rows, MAX_TYRE_ROWS) ||
@@ -313,6 +365,7 @@ std::string encode(const Second &s)
         put(out, c.lap);
         put(out, c.race_time);
         put(out, c.lap_distance);
+        put(out, c.run);
         put(out, c.row);
         put(out, static_cast<uint8_t>(c.records.size()));
         for (const auto &r : c.records)
@@ -354,20 +407,27 @@ std::optional<Second> decode(std::string_view bytes, unsigned cars, std::string 
         std::adjacent_find(s.frames.begin(), s.frames.end(), std::greater_equal<>()) != s.frames.end())
         return bad("its frames are not in order");
     s.timeline = r.get<std::array<uint8_t, TIMELINE_STRIDE>>();
+    if (!sane(s.timeline, TIMELINE_FLOATS))
+        return bad("its timeline is out of range");
     for (unsigned i = 0; i < cars; i++) {
         Car &c = s.cars.emplace_back();
         c.lap = r.get<int32_t>();
         c.race_time = r.get<float>();
         c.lap_distance = r.get<float>();
+        c.run = r.get<std::array<uint8_t, 2>>();
         c.row = r.get<std::array<uint8_t, ROW_STRIDE>>();
         c.records.resize(r.get<uint8_t>());
-        if (!r.ok || c.lap < -100 || c.lap > 1000 || !std::isfinite(c.race_time) || !std::isfinite(c.lap_distance) ||
-            !finite(c.row, ROW_FLOATS) || c.records.empty() || c.records.size() > s.frames.size())
+        float into = load<float>(c.row.data() + ROW_SEGMENT_DISTANCE);
+        bool run_known = c.run[0] != UNKNOWN_RUN || c.run[1] != UNKNOWN_RUN;
+        if (!r.ok || c.lap < MIN_LAP || c.lap > MAX_LAP || !sane(c.race_time) || !sane(c.lap_distance) ||
+            !sane(c.row, ROW_FLOATS) || into < MIN_SEGMENT_DISTANCE || into > MAX_SEGMENT_DISTANCE ||
+            (run_known && (c.run[0] >= RUN_STATES || c.run[1] >= PIT_STATES)) || c.records.empty() ||
+            c.records.size() > s.frames.size())
             return bad("car " + std::to_string(i) + " is out of range");
         for (auto &record : c.records) {
             record = r.get<std::array<uint8_t, RECORD_SIZE>>();
-            if (!r.ok || !finite(record, RECORD_FLOATS) || (record[RECORD_PLACE] & 0x1fu) > cars ||
-                record[RECORD_TYRE_ROW] >= MAX_TYRE_ROWS)
+            if (!r.ok || !sane(record, RECORD_FLOATS) || (record[RECORD_PLACE] & 0x1fu) > cars ||
+                record[RECORD_PLACE] >> TYRE_TYPE_SHIFT >= TYRE_TYPES || record[RECORD_TYRE_ROW] >= MAX_TYRE_ROWS)
                 return bad("a record of car " + std::to_string(i) + " is out of range");
             // The pit crew indexes its wheel table by the compound of a tyre change, and ends the game on "none".
             if (record[RECORD_COMPOUND] >= COMPOUNDS)
@@ -395,30 +455,51 @@ std::optional<Second> decode(std::string_view bytes, unsigned cars, std::string 
     return s;
 }
 
-std::string frame_recording(Platform &p, uintptr_t sim, unsigned last, std::optional<int64_t> stage)
+bool Recorder::see(Platform &p, uintptr_t sim)
 {
     unsigned newest = published(p, sim);
-    if (!newest || newest == last || !layout_problem(p, sim).empty())
+    if (sim != sim_ || newest < tried_) {
+        kept_.clear();
+        tried_ = sent_ = 0;
+        sim_ = sim;
+    }
+    if (newest != tried_ && idle(p, sim)) {
+        tried_ = newest;
+        if (layout_problem(p, sim).empty())
+            if (auto s = capture(p, sim, newest)) {
+                std::string data = encode(*s);
+                kept_.push_back({newest, ws::base64(reinterpret_cast<const uint8_t *>(data.data()), data.size())});
+                while (kept_.size() > FRAME_SECONDS)
+                    kept_.pop_front();
+            }
+    }
+    return last() > sent_;
+}
+
+std::string Recorder::frame(Platform &p, uintptr_t sim, std::optional<int64_t> stage, const std::string &build)
+{
+    auto track = read_track(p, sim);
+    if (sim != sim_ || last() <= sent_)
         return {};
-    if (last > newest || newest - last > FRAME_SECONDS)
-        last = newest - std::min(newest, last > newest ? 1 : FRAME_SECONDS);
+    auto first = std::find_if(kept_.begin(), kept_.end(), [this](const Kept &k) { return k.number > sent_; });
+    first -= std::min<std::ptrdiff_t>(REPEATED, first - kept_.begin());
     swofty::json::Array seconds;
-    for (unsigned n = last + 1; n <= newest; n++) {
-        auto s = capture(p, sim, n);
-        if (!s)
-            continue;
-        std::string data = encode(*s);
+    for (; first != kept_.end(); ++first) {
         swofty::json::Object o;
-        o["second"] = static_cast<int64_t>(n);
-        o["data"] = ws::base64(reinterpret_cast<const uint8_t *>(data.data()), data.size());
+        o["second"] = static_cast<int64_t>(first->number);
+        o["data"] = first->data;
         seconds.emplace_back(std::move(o));
     }
-    if (seconds.empty())
+    sent_ = last();
+    if (!track)
         return {};
     float clock = 0;
     p.get(sim + CLOCK, &clock);
     swofty::json::Object o;
     o["v"] = static_cast<int64_t>(WIRE_VERSION);
+    o["build"] = build;
+    o["track"] = static_cast<int64_t>(track->id);
+    o["segments"] = static_cast<int64_t>(track->segments);
     o["stage"] = stage ? swofty::json::Value(*stage) : swofty::json::Value();
     o["clock"] = static_cast<double>(clock);
     o["seconds"] = std::move(seconds);
@@ -494,7 +575,18 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
         return refuse("the frame has no recording (the host's core is older, or its recording does not read)");
     const auto *list = rec->find("seconds"), *stage = rec->find("stage");
     if (!(*rec)["v"].is_int() || (*rec)["v"].as_int() != WIRE_VERSION)
-        return refuse("the frame's recording is of another version");
+        return refuse("the frame's recording is of another version of the launcher's core");
+    if (!(*rec)["build"].is_string() || (*rec)["build"].as_string() != build_)
+        return refuse("the host's game is another version (" +
+                      ((*rec)["build"].is_string() ? std::string((*rec)["build"].as_string()) : "not named") + ", this one is " +
+                      build_ + ")");
+    auto track = read_track(p, sim);
+    if (!track)
+        return refuse("this session's track does not read");
+    if (!(*rec)["track"].is_int() || (*rec)["track"].as_int() != int64_t(track->id))
+        return refuse("the host is on another track than this game (" + std::to_string(track->id) + ")");
+    if (!(*rec)["segments"].is_int() || (*rec)["segments"].as_int() != int64_t(track->segments))
+        return refuse("the host's track is laid out differently from this game's");
     float clock = 0;
     if (!list || !list->if_array() || list->if_array()->empty() || list->if_array()->size() > FRAME_SECONDS || !stage ||
         !(stage->is_null() || stage->is_int()) || !number(rec->find("clock"), &clock))
@@ -510,26 +602,33 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
         auto s = decode(bytes, cars, why);
         if (!s)
             return std::nullopt;
+        if (std::string off = misfit(*s, *track); !off.empty())
+            return refuse(off);
         if (!seconds.empty() && s->number <= seconds.back().number)
             return refuse("the frame's seconds are not in order");
         seconds.push_back(std::move(*s));
     }
     std::optional<int64_t> now = stage->is_int() ? std::optional(stage->as_int()) : std::nullopt;
-    unsigned newest = std::max(written_, buffer_.empty() ? 0 : buffer_.rbegin()->first);
-    // Another stage, or seconds that start over: the host is in a new session.
-    if (now != host_stage_ || seconds.back().number + MAX_BEHIND < newest) {
+    unsigned first = seconds.front().number, last = seconds.back().number;
+    // Seconds that start over are a new session of the host's. Its stage is polled, so it may change a little after.
+    bool moved = now && host_stage_ && *now != *host_stage_, goes_on = last >= newest_ && first <= newest_ + FRAME_SECONDS;
+    if (last + MAX_BEHIND < newest_ || (moved && !goes_on)) {
         buffer_.clear();
-        written_ = 0;
-        under_way_ = false;
-        host_stage_ = now;
+        newest_ = written_ = 0;
+        under_way_ = skip_ = false;
+        next_ = attached();
     }
+    if (now)
+        host_stage_ = now;
+    host_state_ = frame["session_type"].is_int() ? std::optional(frame["session_type"].as_int()) : std::nullopt;
+    newest_ = std::max(newest_, last);
     Taken t;
     for (auto &s : seconds) {
+        unsigned n = s.number;
+        if (skip_ || n <= written_ || buffer_.count(n))
+            continue;
         for (const Car &c : s.cars)
             under_way_ = under_way_ || (c.lap >= 0 && c.lap_distance > START_METRES);
-        unsigned n = s.number;
-        if (n <= written_ || buffer_.count(n))
-            continue;
         buffer_[n] = {std::move(s), *times, clock};
         t.seconds++;
     }
@@ -542,6 +641,17 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     return t;
 }
 
+void Puppet::set_on(bool on, End end)
+{
+    if (on) {
+        skip_ = false;
+        again_ = true;
+    } else {
+        end_ = end;
+    }
+    on_ = on;
+}
+
 bool Puppet::ready(std::optional<int64_t> stage)
 {
     if (buffer_.empty() || (host_stage_ && stage && *host_stage_ != *stage))
@@ -552,106 +662,120 @@ bool Puppet::ready(std::optional<int64_t> stage)
 
 bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
 {
-    if (attached_ && attached_ != sim)
-        forget();
-    if (!on_)
-        return !attached_ || restore(p, sim);
+    if (replaced(p, sim))
+        drop("the game started another session");
     if (!attached_) {
         // The session's own first step comes before its first tick, while its cars are still being set up.
-        if (sim != ticked_ || !ready(stage) || !idle(p, sim) || !layout_problem(p, sim).empty())
+        if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !layout_problem(p, sim).empty())
             return true;
-        snapshot(p, sim, car_count(p, sim));
-        if (kept_.empty())
-            return true;
-        attached_ = sim;
-        showing_ = false;
+        write_buffered(p, sim);
+        // Nothing of the host's went in, so the guest's own race goes on.
+        return !attached_;
     }
-    if (!idle(p, sim) || (host_stage_ && stage && *host_stage_ != *stage))
-        return false;
-    if (buffer_.size() > MAX_BEHIND)
+    // What came before an end still goes in. Seconds of the host's next session wait for this game's.
+    if (!next_ && idle(p, sim))
+        write_buffered(p, sim);
+    return false;
+}
+
+void Puppet::write_buffered(Platform &p, uintptr_t sim)
+{
+    float rate = 1;
+    if (!p.get(sim + RATE, &rate) || !std::isfinite(rate))
+        rate = 1;
+    auto behind = static_cast<unsigned>(float(MAX_BEHIND) * std::clamp(rate, 1.0f, MAX_RATE));
+    if (buffer_.size() > (attached_ ? behind : MAX_BEHIND))
         buffer_.erase(buffer_.begin(), std::prev(buffer_.end(), 2));
     while (!buffer_.empty()) {
         auto b = std::move(buffer_.begin()->second);
         buffer_.erase(buffer_.begin());
-        if (std::string why = write(p, sim, b); why.empty())
-            showing_ = true;
-        else
+        std::string why = write(p, sim, b, behind);
+        if (!why.empty() && why != last_reason_)
             problem_ = "second " + std::to_string(b.second.number) + " of the host's race was not written: " + why;
+        last_reason_ = std::move(why);
     }
-    // Nothing of the host's went in, so the guest's own race goes on instead of standing still.
-    return !showing_ && restore(p, sim);
 }
 
 std::string Puppet::problem() { return std::exchange(problem_, {}); }
 
+void Puppet::attach(uintptr_t sim, unsigned stands)
+{
+    if (!attached_)
+        again_ = false;
+    attached_ = sim;
+    stands_ = stands;
+}
+
+bool Puppet::replaced(Platform &p, uintptr_t sim) const
+{
+    return attached_ && (attached_ != sim || published(p, sim) != stands_);
+}
+
+void Puppet::drop(const char *why)
+{
+    attached_ = ticked_ = 0;
+    stands_ = written_ = 0;
+    last_poses_.clear();
+    times_.clear();
+    dropped_ = why;
+    if (std::exchange(next_, false))
+        return;
+    buffer_.clear();
+    under_way_ = false;
+    skip_ = true;
+}
+
+void Puppet::left()
+{
+    if (!attached_)
+        return;
+    bool wanted = again_ || next_;
+    drop("the game left the race weekend");
+    if (!wanted)
+        on_ = false;
+}
+
 void Puppet::ticked(Platform &p, uintptr_t sim)
 {
-    if (attached_ && attached_ != sim)
-        forget();
+    if (replaced(p, sim)) {
+        bool same = attached_ == sim;
+        drop("the game started another session");
+        if (same)
+            return;
+    }
     ticked_ = sim;
-    if (on_)
+    if (on_ || attached_)
         return;
-    if (attached_)
-        restore(p, sim);
     buffer_.clear();
     under_way_ = false;
 }
 
-void Puppet::snapshot(Platform &p, uintptr_t sim, unsigned cars)
+Puppet::Feed Puppet::feed() const
 {
-    kept_.clear();
-    bool ok = true;
-    auto keep = [&](uintptr_t at, size_t n) {
-        std::vector<uint8_t> v(n);
-        ok = ok && p.read(at, v.data(), n);
-        kept_.emplace_back(at, std::move(v));
-    };
-    Ring ring;
-    ok = read_ring(p, sim, &ring);
-    unsigned now = published(p, sim), from = now > 2 ? now - 2 : 0;
-    for (unsigned f = from * FPS; ok && f < now * FPS; f++) {
-        auto at = static_cast<uintptr_t>(f % static_cast<unsigned>(ring.count));
-        keep(ring.frames + at * FRAME_STRIDE, FRAME_STRIDE);
-        if (ring.safety)
-            keep(ring.safety + at * POSE_STRIDE, POSE_STRIDE);
+    Feed f;
+    f.second = written_;
+    f.host_state = host_state_;
+    if (!attached_) {
+        f.state = skip_ ? "dropped" : on_ ? "waiting" : "off";
+        f.why = skip_ ? dropped_ : "";
+        return f;
     }
-    keep(sim + ROWS + from * ROW_SECOND, (now - from + 1) * ROW_SECOND);
-    keep(sim + TIMELINE + from * TIMELINE_STRIDE, (now - from + 1) * TIMELINE_STRIDE);
-    keep(sim + TYRE_ROWS, MAX_TYRE_ROWS * TYRE_ROW_SIZE);
-    keep(sim + TYRE_ROW_NUM, 4);
-    keep(sim + ORDER, cars);
-    keep(sim + ORDER_CARS, cars * sizeof(uintptr_t));
-    for (unsigned i = 0; i < cars; i++)
-        keep(car_block(sim, i) + CAR_PLACE, CAR_RACE_TIME + 4 - CAR_PLACE);
-    keep(sim + ROW_NUM, 4);
-    keep(sim + TIMELINE_NUM, 4);
-    keep(sim + CLOCK, 8);
-    keep(sim + PUBLISHED, 4);
-    keep(sim + NEXT, 4);
-    if (!ok)
-        kept_.clear();
+    if (next_) {
+        f.state = "holding";
+        f.why = "the host is in its next session";
+    } else if (host_state_ == STATE_OVER && buffer_.empty()) {
+        f.state = "finished";
+        f.why = "the host's session is over";
+    } else if (on_) {
+        f.state = "showing";
+    } else {
+        f.state = "holding";
+        f.why = end_ == End::closed ? "the connection that began it closed" : "it was ended";
+    }
+    return f;
 }
 
-bool Puppet::restore(Platform &p, uintptr_t sim)
-{
-    if (!idle(p, sim))
-        return false;
-    for (const auto &[at, bytes] : kept_)
-        p.write(at, bytes.data(), bytes.size());
-    forget();
-    return true;
-}
-
-void Puppet::forget()
-{
-    attached_ = 0;
-    written_ = 0;
-    kept_.clear();
-    last_poses_.clear();
-    times_.clear();
-}
-
-std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b)
+std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigned behind)
 {
     const Second &s = b.second;
     const auto cars = static_cast<unsigned>(s.cars.size());
@@ -659,6 +783,10 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b)
     Ring ring;
     if (cars != car_count(p, sim) || !layout_problem(p, sim).empty() || !read_ring(p, sim, &ring))
         return "the sim is not laid out as expected";
+    if (auto track = read_track(p, sim); !track)
+        return "the track does not read";
+    else if (std::string off = misfit(s, *track); !off.empty())
+        return off;
     // Everything is read, checked and laid out first; the writes come last, the published second at the very end.
     Writes out;
     const auto count = static_cast<unsigned>(ring.count);
@@ -776,6 +904,8 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b)
     std::vector<uint8_t> order(cars, 0xff);
     std::vector<uint8_t> cars_at;
     int32_t ordered = 0;
+    int32_t running = 0;
+    bool runs_known = true;
     bool whole = p.get(sim + ORDER_NUM, &ordered) && ordered == int32_t(cars);
     for (unsigned i = 0; i < cars; i++) {
         unsigned place = place_of(s.cars[i]);
@@ -787,6 +917,11 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b)
             out.emplace_back(block + CAR_PLACE, bytes_of(int32_t(place)));
         out.emplace_back(block + CAR_LAP, bytes_of(s.cars[i].lap));
         out.emplace_back(block + CAR_RACE_TIME, bytes_of(s.cars[i].race_time));
+        const auto &run = s.cars[i].run;
+        runs_known = runs_known && run[0] != UNKNOWN_RUN;
+        running += run[0] <= 1;
+        if (run[0] != UNKNOWN_RUN)
+            out.emplace_back(block + CAR_RUN, bytes_of(run));
     }
     if (whole) {
         for (uint8_t car : order)
@@ -796,12 +931,17 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b)
         out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
     }
 
+    if (runs_known)
+        out.emplace_back(sim + RUNNING, bytes_of(running));
+    // The game's commit copies the session's flags into the timeline.
+    out.emplace_back(sim + sim::FLAGS, bytes_of(load<uint32_t>(s.timeline.data())));
+
     out.emplace_back(sim + ROW_NUM, bytes_of(int32_t(n + 1)));
     out.emplace_back(sim + TIMELINE_NUM, bytes_of(int32_t(n + 1)));
     float clock = 0;
     if (!p.get(sim + CLOCK, &clock))
         return "the playback clock does not read";
-    if (!(clock > float(n) - 1 - float(MAX_BEHIND) && clock < float(n)) || !written_) {
+    if (!(clock > float(n) - 1 - float(behind) && clock < float(n)) || !written_) {
         std::array<float, 2> now = {float(n) - 1, float(n) - 1};
         out.emplace_back(sim + CLOCK, bytes_of(now));
     }
@@ -813,10 +953,14 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b)
         if (!p.read(at, probe.data(), probe.size()))
             return "a target does not read";
     }
+    // From the first write on the recording is the host's, so the sim is held even when a later one fails.
+    attach(sim, before);
     for (const auto &[at, bytes] : out)
         if (!p.write(at, bytes.data(), bytes.size()))
             return "a target did not take the write";
-    p.put(sim + PUBLISHED, float(n));
+    if (!p.put(sim + PUBLISHED, float(n)))
+        return "the published second did not take the write";
+    attach(sim, n);
     p.put(sim + NEXT, float(n));
     written_ = n;
     last_poses_ = s.poses.back();
@@ -830,7 +974,7 @@ void Puppet::car_updated(Platform &p, uintptr_t actor)
     using namespace cardata;
     uint8_t car = 0;
     uintptr_t own = 0;
-    if (!attached_ || !on_ || times_.empty() || !p.get(actor + ACTOR_SIM_ID, &car) || car >= times_.size() ||
+    if (!attached_ || times_.empty() || !p.get(actor + ACTOR_SIM_ID, &car) || car >= times_.size() ||
         !p.get(attached_ + CAR_ACTORS + car * 8, &own) || own != actor)
         return;
     const Times &t = times_[car];
