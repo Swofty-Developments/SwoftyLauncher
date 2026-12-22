@@ -450,7 +450,7 @@ function stage(first, dialog = true) {
             clock.t = end;
         },
         line: () => mounts["screen.top"].props.line,
-        dialog: () => { const e = mounts.screen; return e && e.props.dialog ? e.C(e.props) : null; },
+        dialog: () => { const e = mounts.screen; if (!e) return null; const box = e.C(e.props); assert.equal(box.type, "div", "one lasting element, so that the core can take the box down"); return e.props.dialog ? box.kids[0] : null; },
     };
 }
 
