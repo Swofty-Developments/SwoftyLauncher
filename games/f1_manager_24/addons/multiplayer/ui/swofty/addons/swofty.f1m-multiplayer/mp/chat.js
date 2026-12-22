@@ -696,13 +696,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function mutes() {
             var all = people();
             return h("div", { key: "mutes", className: "mp-chat-main" },
-                h(Kit.Row, { key: "live", title: "Messages during sessions", stateText: ui.live ? "On" : "Off", state: ui.live ? "text" : "idle", dim: !ui.live, onSelect: switchLive }),
+                h(Kit.Row, { key: "live", title: "Messages during sessions", stateText: ui.live ? "On" : "Off", state: "text", dim: !ui.live, onSelect: switchLive }),
                 all.map(function (p) {
                     var off = muted.some(function (m) { return samePerson(m, p.id, p.name); });
                     return h(Kit.Row, {
                         key: "p" + (p.id === null ? p.name : p.id), team: p.team, dim: off, userData: p, onSelect: mute,
                         title: h(Kit.PlayerName, { name: clean(p.name, NAME_MAX) || "Player", team: p.team, tinted: true, away: !p.here }),
-                        stateText: off ? "Muted" : "Shown", state: off ? "idle" : "text"
+                        stateText: off ? "Muted" : "Shown", state: "text"
                     });
                 }),
                 h("div", { key: "note", className: "mp-chat-note" }, all.length
