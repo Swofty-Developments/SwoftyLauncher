@@ -28,6 +28,7 @@ const link = (() => {
     return made;
 })();
 const m = link.model;
+const shipped = m.OPTIONS.dialog;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 const member = (id, name, more) => Object.assign({ id, name, team: 1, connected: true, ready: false }, more || {});
@@ -137,6 +138,9 @@ test("every text is short, plain and complete", () => {
             const all = [t.line, t.title, t.body].filter(Boolean).join(" ");
             assert.doesNotMatch(all, /undefined|—|versus|\.\.\.|!|\b(he|she|his|her)\b/i, key);
             assert.equal(!!t.title, !!t.body, key);
+            assert.equal(!!t.way, !!t.body && key !== "paused:band", key + " has no way on without the dialog");
+            if (t.way)
+                assert.ok((t.line + " " + t.way).length <= 125, key + ": " + t.line + " " + t.way);
             if (t.body) {
                 assert.ok(t.title.length <= 48, key + ": " + t.title);
                 assert.ok(t.body.split(/[.?](?:\s|$)/).filter(Boolean).length <= 2, key + " says more than two sentences: " + t.body);
@@ -382,7 +386,8 @@ test("no dialog on a loading screen, and it opens when a screen is there", () =>
     assert.ok(w.at(6000, s).dialog);
 });
 
-function stage(first) {
+function stage(first, dialog = true) {
+    m.OPTIONS.dialog = dialog;
     log.length = 0;
     clock.t = 0;
     let state = first;
@@ -432,7 +437,7 @@ function stage(first) {
             clock.t = end;
         },
         line: () => mounts["screen.top"].props.line,
-        dialog: () => { const e = mounts.screen; return e.props.dialog ? e.C(e.props) : null; },
+        dialog: () => { const e = mounts.screen; return e && e.props.dialog ? e.C(e.props) : null; },
     };
 }
 
@@ -496,11 +501,37 @@ test("mounted: an unknown reason is in the log once and never on screen", async 
     s.undo();
 });
 
-test("mounted: without the game's dialog the line says it all", () => {
+test("the dialog is off as shipped", () => assert.equal(shipped, false));
+
+test("mounted without the dialog: nothing takes input, the line says what to do and stays", async () => {
+    const cases = [
+        [room({}, { link: { state: "closed", why: "the room closed" } }), /Ask the host for the new code/],
+        [room({ host_left: true }), /You can keep working\. You can also come back later/],
+        [room({ blocked: "xyzzy" }), /Close the game and press Play again/],
+        [room({ not_live: "something new" }), /close it and press Play again/],
+        [asHost({ paused: { member: "b", name: "Bea", capability: "race.read" } }), /waits for Bea\. It goes on when their game is back/],
+    ];
+    for (const [state, words] of cases) {
+        const s = stage(state, false);
+        const asked = [];
+        s.std.game.require = (id) => { asked.push(id); return Promise.resolve({}); };
+        await new Promise(setImmediate);
+        s.run(30000);
+        assert.deepEqual(Object.keys(s.mounts), ["screen.top"]);
+        assert.match(s.mounts["screen.top"].props.long, words);
+        s.run(3600000);
+        assert.match(s.mounts["screen.top"].props.long, words, "it stays");
+        assert.equal(s.timers.size, 0);
+        s.undo();
+        assert.equal(s.handles.size, 0);
+    }
+});
+
+test("mounted: when the dialog can't be loaded the line says what to do", () => {
     const s = stage(room({}, { link: { state: "closed", why: "the room closed" } }));
     s.run(500);
     assert.equal(s.dialog(), null);
-    assert.match(s.mounts["screen.top"].props.long, /The room is closed\. Your save stays/);
+    assert.match(s.mounts["screen.top"].props.long, /The room is closed\. Your save stays here\. Ask the host/);
     s.undo();
 });
 
