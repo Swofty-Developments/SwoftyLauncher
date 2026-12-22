@@ -84,7 +84,7 @@ function weekend(opts) {
         missed.install({ engine: Engine, native, data, bus: { on: (n, f) => bus.set(n, f) }, screen: () => g.screen });
     return {
         g, sent, reported, lines, goTo, heard,
-        reconnect: () => connection({ available: true }),
+        connection: (available) => connection({ available }),
         stage: () => bus.get("stage")(),
         redFlag() { g.redFlag = true; engine.trigger("ShowRedFlagModal"); },
         ask(car, paused = true) { if (paused) g.open.set(car, { car }); engine.trigger("ShowTeamComms", QUESTION, paused); },
@@ -276,7 +276,7 @@ test("a question the game dropped, one an addon answered and a plain message are
 
 test("it reports itself on every connection, and is off without an addon that has race.control", () => {
     const t = weekend();
-    t.reconnect();
+    t.connection(true);
     assert.deepEqual(t.reported, [["missed_dialogs", { on: true }], ["missed_dialogs", { on: true }]]);
 
     const off = weekend({ reports: false });
@@ -287,4 +287,15 @@ test("it reports itself on every connection, and is off without an addon that ha
     assert.deepEqual(off.reported, []);
     assert.equal(off.count("ShowRedFlagModal"), 1);
     assert.equal(off.count("HideRedFlagDialog"), 0);
+});
+
+test("a broken connection to the native core doesn't stop it", () => {
+    const t = weekend();
+    t.goTo("PitOptions");
+    t.connection(false);
+    t.redFlag();
+    t.goTo("Race");
+    t.wait(500);
+    assert.equal(t.g.dialog, true);
+    assert.equal(t.reported.length, 1);
 });
