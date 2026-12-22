@@ -64,6 +64,28 @@ int main()
     tally.stopped = 599;
     CHECK(tally.hit(n) && n == 600, "every 600th is");
 
+    us::Notice notice;
+    notice.opened(100);
+    CHECK(notice.due(1000), "the first drop is told");
+    CHECK(!notice.due(1001) && !notice.due(90000), "once for the opening");
+    notice.opened(1200);
+    CHECK(!notice.due(1300), "an opening reported just after its own drop does not tell twice");
+    notice.opened(60000);
+    CHECK(notice.due(60001), "the next opening is told again");
+
+    CHECK(us::body("TV Timing Tower and Broadcast Eras together make the Track Position list too big for HUD customisation") ==
+              "Some HUD parts aren't shown here: TV Timing Tower and Broadcast Eras together are too big for this menu. Turn one "
+              "off in the launcher to edit them.",
+          "the add-ons on the board are named");
+    CHECK(us::body("TV Timing Tower makes the Track Position list too big") ==
+              "Some HUD parts aren't shown here: TV Timing Tower is too big for this menu. Turn it off in the launcher to edit "
+              "them.",
+          "one add-on is named alone");
+    CHECK(us::body("") ==
+              "Some HUD parts aren't shown here: your add-ons make this menu too big. Turn some off in the launcher to "
+              "edit them.",
+          "without the build's text no add-on is named");
+
     printf("%s\n", failures ? "FAILED" : "all passed");
     return failures ? 1 : 0;
 }

@@ -2,6 +2,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace runtime::ui_slots {
 
@@ -20,6 +21,43 @@ struct Tally {
         return n <= FIRST || n % EVERY == 0;
     }
 };
+
+struct Notice {
+    static constexpr uint64_t SAME_OPENING_MS = 5000;
+    std::atomic<uint64_t> told_at{0};
+
+    bool due(uint64_t now)
+    {
+        uint64_t never = 0;
+        return told_at.compare_exchange_strong(never, now ? now : 1);
+    }
+
+    void opened(uint64_t now)
+    {
+        uint64_t told = told_at.load();
+        if (told && now - told >= SAME_OPENING_MS)
+            told_at.compare_exchange_strong(told, 0);
+    }
+};
+
+inline std::string body(const std::string &hud_editor)
+{
+    std::string names;
+    bool several = false;
+    size_t at = hud_editor.find(" together make ");
+    if (at != std::string::npos)
+        several = true;
+    else
+        at = hud_editor.find(" makes ");
+    if (at != std::string::npos)
+        names = hud_editor.substr(0, at);
+    const std::string lead = "Some HUD parts aren't shown here: ";
+    if (names.empty())
+        return lead + "your add-ons make this menu too big. Turn some off in the launcher to edit them.";
+    if (several)
+        return lead + names + " together are too big for this menu. Turn one off in the launcher to edit them.";
+    return lead + names + " is too big for this menu. Turn it off in the launcher to edit them.";
+}
 
 inline bool fits(uint32_t index) { return index <= LAST_INDEX; }
 
