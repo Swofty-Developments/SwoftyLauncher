@@ -218,7 +218,7 @@ impl Side {
 
     /// The copy Play uses: the one the player picked while it is there, else the first one found.
     pub(crate) fn copy(&self) -> Option<&Found> {
-        games::detect::play_copy(&self.copies, self.picked.as_deref())
+        games::detect::play_copy(self.def.info, &self.copies, self.picked.as_deref())
     }
 
     pub(crate) fn on(&self) -> usize {
@@ -839,10 +839,9 @@ impl Shell {
                     defs.iter()
                         .map(|(d, picked)| {
                             let copies = d.find(&probe);
-                            let copy = picked
-                                .as_ref()
-                                .filter(|p| copies.iter().any(|c| &c.dir == *p))
-                                .or_else(|| copies.first().map(|c| &c.dir));
+                            let copy =
+                                swofty_core::games::detect::play_copy(d.info, &copies, picked.as_deref())
+                                    .map(|c| &c.dir);
                             let made = copy.and_then(|dir| d.launch?.made_setup(&root, dir));
                             (d.info.game, copies, d.loader.and_then(|l| l.core_dir()), made)
                         })

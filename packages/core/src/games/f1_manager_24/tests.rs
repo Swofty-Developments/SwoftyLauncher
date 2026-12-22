@@ -3329,7 +3329,7 @@ fn settings_and_play_find_the_same_epic_only_copy() {
     let config = Config::default();
     let p = probe(&config, &[], &[t.0.join("Manifests")]);
     let settings_copies = DEF.find(&p);
-    let settings_copy = crate::games::detect::play_copy(&settings_copies, None).cloned();
+    let settings_copy = crate::games::detect::play_copy(DEF.info, &settings_copies, None).cloned();
     assert_eq!(settings_copy.as_ref().map(|f| &f.dir), Some(&dir));
     assert_eq!(DEF.play_copy_in(&p), settings_copy);
 }
@@ -3369,6 +3369,88 @@ fn the_games_nested_folder_is_added_as_the_install_folder_around_it() {
     assert_eq!(config.game_folders["f1_manager_24"], vec![root.clone()]);
     crate::games::detect::add_folder(&mut config, DEF.info, &root).unwrap();
     assert_eq!(config.game_folders["f1_manager_24"].len(), 1);
+}
+
+fn saved_folders(config: &mut Config, dirs: &[&Path], picked: &Path) {
+    config.game_folders.insert(
+        "f1_manager_24".into(),
+        dirs.iter().map(|d| d.to_path_buf()).collect(),
+    );
+    config
+        .game_copies
+        .insert("f1_manager_24".into(), picked.to_path_buf());
+}
+
+#[test]
+fn a_saved_nested_folder_is_read_as_the_steam_copy_around_it() {
+    let t = Tree::new("saved-nested-steam");
+    let steam = t.steam_root();
+    let root = t.steam_copy(
+        "1",
+        &["F1Manager24.exe", "F1Manager24/Binaries/Win64/F1Manager24.exe"],
+    );
+    let nested = root.join("F1Manager24");
+    let mine = t.0.join("Mine");
+    t.file("Mine/F1Manager24.exe", b"MZ");
+    let mut config = Config::default();
+    saved_folders(&mut config, &[&nested, &mine, &root], &nested);
+    let p = probe(&config, &[steam], &[]);
+    let found = DEF.find(&p);
+    assert_eq!(
+        found.iter().map(|f| f.dir.clone()).collect::<Vec<_>>(),
+        vec![root.clone(), mine]
+    );
+    let copy = DEF.play_copy_in(&p).unwrap();
+    assert_eq!(copy.dir, root);
+    assert!(copy.store.is_some());
+}
+
+#[test]
+fn a_nested_folder_is_known_by_its_shape_when_the_folder_around_it_has_no_exe() {
+    let t = Tree::new("saved-nested-shape");
+    let root = t.0.join("Epic/F1Manager2024");
+    t.file(
+        "Epic/F1Manager2024/F1Manager24/Binaries/Win64/F1Manager24.exe",
+        b"MZ",
+    );
+    t.file("Epic/F1Manager2024/F1Manager24/Content/Paks/global.utoc", b"x");
+    let nested = root.join("F1Manager24");
+    let mut config = Config::default();
+    saved_folders(&mut config, &[&nested], &nested);
+    let p = probe(&config, &[], &[]);
+    assert_eq!(DEF.play_copy_in(&p).map(|f| f.dir), Some(root.clone()));
+    assert_eq!(DEF.find(&p).len(), 1);
+    let mut added = Config::default();
+    crate::games::detect::add_folder(&mut added, DEF.info, &nested).unwrap();
+    assert_eq!(added.game_folders["f1_manager_24"], vec![root]);
+}
+
+#[test]
+fn an_install_folder_named_for_the_game_is_not_taken_for_the_nested_one() {
+    let t = Tree::new("named-root");
+    let root = t.0.join("Games/F1Manager24");
+    t.file(
+        "Games/F1Manager24/F1Manager24/Binaries/Win64/F1Manager24.exe",
+        b"MZ",
+    );
+    t.file("Games/F1Manager24/F1Manager24/Content/Paks/global.utoc", b"x");
+    assert_eq!(crate::games::detect::game_root(DEF.info, &root), root);
+}
+
+#[test]
+fn a_folder_without_the_games_paks_is_refused_once_before_the_build() {
+    let t = Tree::new("no-paks");
+    t.file("game/F1Manager24.exe", b"MZ");
+    let game = t.0.join("game");
+    let e = build::run(&t.0.join("data"), &game).unwrap_err().to_string();
+    assert_eq!(
+        e,
+        format!(
+            "this isn't the game's folder: {} has no F1Manager24/Content/Paks; choose the folder that holds \
+             F1Manager24.exe and the F1Manager24 folder",
+            game.display()
+        )
+    );
 }
 
 #[test]

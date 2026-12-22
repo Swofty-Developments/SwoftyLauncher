@@ -1013,6 +1013,7 @@ impl GameDef {
     pub fn play_copy_in(&self, probe: &Probe<'_>) -> Option<Found> {
         let found = self.find(probe);
         detect::play_copy(
+            self.info,
             &found,
             probe.config.game_copies.get(self.info.id).map(PathBuf::as_path),
         )
