@@ -2419,7 +2419,7 @@ fn build_over_a_stock_team_file(name: &str, leftover: bool) -> (Built, BTreeMap<
     let held = ["mclaren", "sauber"]
         .into_iter()
         .map(|team| {
-            let erp = ErpFile::open(source(&file(team))).unwrap();
+            let erp = ErpFile::open(&source(&file(team))).unwrap();
             let bytes = erp.load(&erp.erp.resources[0]).unwrap().fragments[0]
                 .data()
                 .unwrap();
