@@ -9,6 +9,10 @@ mod form;
 mod group;
 mod notifications;
 mod privacy;
+
+pub(crate) fn sync_privacy(shell: &mut Shell, cx: &mut Context<Shell>) {
+    privacy::SocialSettings::load(shell, cx);
+}
 mod sections;
 mod side_game;
 mod usage;

@@ -334,6 +334,7 @@ impl Shell {
         crate::features::news::News::fetch(&mut shell, cx);
         shell.browser.sync_updates(&shell.library);
         Browser::fetch_catalog(&mut shell, cx);
+        crate::features::settings::sync_privacy(&mut shell, cx);
         shell.db_profile_changed(cx);
         Self::warn_if_elevated(window, cx);
         // The window takes the shell with it when it closes, which can be before the app says that it quits.
