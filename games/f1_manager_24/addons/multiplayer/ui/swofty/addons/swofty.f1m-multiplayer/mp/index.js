@@ -24,7 +24,9 @@ define([], function () {
         "strip.hub": ["hub", "days", "link"],
         "strip.race": ["live", "waiting", "link"],
         gate: ["waiting"],
-        toasts: ["inbox"],
+        "toasts.notice": ["inbox"],
+        "toasts.fia": ["race"],
+        "toasts.offer": ["deals"],
         recap: ["finish"],
         offers: ["deals"]
     };

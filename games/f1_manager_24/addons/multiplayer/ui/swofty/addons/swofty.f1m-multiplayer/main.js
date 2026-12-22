@@ -1493,10 +1493,12 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return Deals.panel(props.std.h, button, items, function (act, id) { OFFERS.answer(act, id); });
     }
 
+    var TOAST_PLACE = { fia: "fia", offer: "offer" };
+
     function Toasts(props) {
         var h = props.std.h;
         var c = client;
-        var list = covered("toasts") ? [] : TOASTS.list();
+        var list = TOASTS.list().filter(function (t) { return !covered("toasts." + (TOAST_PLACE[t.kind] || "notice")); });
         var recaps = c && !covered("recap") ? recapCards(h, c) : null;
         if (!list.length && !(recaps && recaps.length))
             return null;
