@@ -60,6 +60,7 @@ init
   src/core/diagnostics/cutscene_wait.cpp
   src/core/diagnostics/session_job_probe.cpp
   src/core/guards/session/session_enter.cpp
+  src/core/guards/frontend/mfd_pip_guard.cpp
   src/core/guards/frontend/tile_list_select_guard.cpp
   src/core/guards/frontend/theatre_list.cpp
   src/core/guards/garage/garage_setup.cpp
@@ -432,6 +433,7 @@ exit
   src/core/guards/garage/garage_setup.cpp
   src/core/guards/frontend/theatre_list.cpp
   src/core/guards/frontend/tile_list_select_guard.cpp
+  src/core/guards/frontend/mfd_pip_guard.cpp
   src/core/guards/session/session_enter.cpp
   src/core/diagnostics/session_job_probe.cpp
   src/core/diagnostics/cutscene_wait.cpp
