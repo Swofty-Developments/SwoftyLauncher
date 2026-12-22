@@ -30,7 +30,9 @@ struct ThreadName {
 HANDLE g_log = INVALID_HANDLE_VALUE;
 QueryThread g_query_thread = nullptr;
 std::atomic<bool> g_done{false};
-safetyhook::InlineHook g_exit, g_terminate, g_abort;
+// Never destroyed: a static destructor would take the hooks out before the exit they are there to record.
+safetyhook::InlineHook &g_exit = *new safetyhook::InlineHook, &g_terminate = *new safetyhook::InlineHook,
+                       &g_abort = *new safetyhook::InlineHook;
 f1m::crash::Fault g_stack;
 ThreadName g_name;
 char g_line[1536];
