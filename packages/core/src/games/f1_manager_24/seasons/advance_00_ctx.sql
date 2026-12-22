@@ -32,3 +32,5 @@ CREATE TEMP TABLE _junior AS SELECT c.StaffID FROM s.Staff_Contracts c JOIN s.St
   WHERE c.ContractType = 0 AND c.TeamID BETWEEN 11 AND 31 AND g.StaffType = 0
   AND (EXISTS (SELECT 1 FROM s.sqlite_master WHERE type = 'table' AND name = 'Custom_SW_Juniors')
     OR EXISTS (SELECT 1 FROM s.Swofty_Career WHERE Key = 'year' AND CAST(Value AS INTEGER) >= 2026));
+DROP TABLE IF EXISTS temp._hidden;
+CREATE TEMP TABLE _hidden (StaffID INTEGER PRIMARY KEY);

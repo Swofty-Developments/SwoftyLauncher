@@ -1,0 +1,12 @@
+-- Whoever the season still keeps back and the save has no use for (no contract) stays out of sight.
+DROP TABLE IF EXISTS temp._hide;
+CREATE TEMP TABLE _hide AS SELECT StaffID FROM temp._hidden
+  WHERE StaffID NOT IN (SELECT StaffID FROM main.Staff_Contracts WHERE ContractType IN (0, 3));
+UPDATE main.Staff_GameData SET Retired = 1 WHERE StaffType = 0 AND StaffID IN (SELECT StaffID FROM temp._hide);
+UPDATE main.Staff_DriverData SET HasSuperLicense = 0, HasRacedEnoughToJoinF1 = 0, AssignedCarNumber = NULL, FeederSeriesAssignedCarNumber = NULL
+  WHERE StaffID IN (SELECT StaffID FROM temp._hide);
+UPDATE main.Staff_DriverNumbers SET CurrentHolder = NULL WHERE CurrentHolder IN (SELECT StaffID FROM temp._hide);
+INSERT OR REPLACE INTO main.Custom_SW_Juniors (StaffID, ReturnSeason)
+  SELECT StaffID, ReturnSeason FROM s.Custom_SW_Juniors WHERE StaffID IN (SELECT StaffID FROM temp._hide)
+  AND StaffID IN (SELECT StaffID FROM main.Staff_GameData);
+DROP TABLE temp._hide;

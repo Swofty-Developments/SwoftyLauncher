@@ -20,7 +20,7 @@ CREATE TEMP TABLE _pool AS SELECT StaffID, row_number() OVER (ORDER BY pos IS NU
    LEFT JOIN main.Races_DriverStandings p ON p.DriverID = g.StaffID AND p.SeasonID = (SELECT v FROM temp._p WHERE k = 'from') AND p.RaceFormula = 1
    WHERE g.StaffType = 0 AND g.Retired = 0
    AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts c WHERE c.StaffID = g.StaffID AND c.ContractType = 0)
-   AND g.StaffID NOT IN (SELECT StaffID FROM temp._junior)
+   AND g.StaffID NOT IN (SELECT StaffID FROM temp._junior) AND g.StaffID NOT IN (SELECT StaffID FROM temp._hidden)
    AND g.StaffID IN (SELECT StaffID FROM main.Staff_DriverData WHERE HasSuperLicense = 1));
 INSERT INTO main.Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause)
   SELECT p.StaffID, 0, g.TeamID, g.pos,

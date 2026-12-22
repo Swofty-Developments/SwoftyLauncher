@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
 
-use super::shift::{columns, exists, fk_violations, one, sql, tables};
+use super::shift::{JUNIOR_TRIGGERS, columns, exists, fk_violations, one, sql, tables};
 use super::start::refresh;
 use super::{custom_team, dates};
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
@@ -123,6 +123,7 @@ const ALIGN: &str = include_str!("advance_05_align.sql");
 const STAFF: &str = include_str!("advance_20_staff.sql");
 const MARKET: &str = include_str!("advance_30_market.sql");
 pub(super) const HIDDEN: &str = include_str!("advance_34_juniors_hidden.sql");
+pub(super) const REHIDE: &str = include_str!("advance_38_juniors_rehide.sql");
 pub(super) const VISIBLE: &str = include_str!("advance_35_juniors_visible.sql");
 pub(super) const FEEDER_GRID: &str = include_str!("advance_36_feeder_grid.sql");
 pub(super) const FEEDER_STANDINGS: &str = include_str!("advance_37_feeder_standings.sql");
@@ -234,17 +235,23 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
     if is("market", "real") || juniors {
         steps.push(STAFF);
     }
+    let listed = exists(conn, "s", JUNIOR_LIST)?;
+    if listed {
+        steps.push(HIDDEN);
+    }
     if is("market", "real") {
         steps.push(MARKET);
     }
     if juniors {
-        if exists(conn, "s", JUNIOR_LIST)? {
-            steps.push(HIDDEN);
+        if !listed {
+            steps.push(VISIBLE);
         }
-        steps.push(VISIBLE);
         if !raced {
             steps.extend([FEEDER_GRID, FEEDER_STANDINGS]);
         }
+    }
+    if listed {
+        steps.push(REHIDE);
     }
     if is("ratings", "real") {
         steps.push(RATINGS);
@@ -276,6 +283,22 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
     Ok(steps)
 }
 
+fn carry_junior_triggers(conn: &Connection) -> Result<()> {
+    let triggers: Vec<(String, String)> = conn
+        .prepare(
+            "SELECT name, sql FROM s.sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL ORDER BY rowid",
+        )
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
+    for (name, text) in triggers {
+        if name.starts_with(JUNIOR_TRIGGERS) {
+            conn.execute_batch(&format!("DROP TRIGGER IF EXISTS main.{}; {text}", quote(&name)))
+                .map_err(sql)?;
+        }
+    }
+    Ok(())
+}
+
 fn body(conn: &Connection, due: &Due, steps: Option<&[&str]>, before: i64) -> Result<()> {
     conn.execute_batch("CREATE TEMP TABLE _p (k TEXT PRIMARY KEY, v)")
         .map_err(sql)?;
@@ -298,6 +321,7 @@ fn body(conn: &Connection, due: &Due, steps: Option<&[&str]>, before: i64) -> Re
             .iter()
             .try_for_each(|s| conn.execute_batch(s).map_err(sql))?,
     }
+    carry_junior_triggers(conn)?;
     let marker = json!({
         "start": row(conn, ROW)?
             .and_then(|m| serde_json::from_str::<Value>(&m).ok())

@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::advance::{
-    CTX_STEP, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, HIDDEN, Look, MARKER_STEP, ROW,
+    CTX_STEP, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, HIDDEN, Look, MARKER_STEP, REHIDE, ROW,
     STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
 };
 use crate::games::f1_manager_24::build::addons::OnAddon;
@@ -581,45 +581,105 @@ fn a_hidden_junior_comes_out_when_the_season_newly_lists_them() {
     );
 }
 
+const TRIGGER: &str =
+    "CREATE TRIGGER SW_Juniors_Return_OnDay AFTER UPDATE OF Day ON Player_State BEGIN SELECT 1; END";
+
+fn hide(c: &Connection, ids: &str) {
+    c.execute_batch(&format!(
+        "UPDATE Staff_GameData SET Retired = 1 WHERE StaffID IN ({ids})"
+    ))
+    .unwrap();
+}
+
 #[test]
-fn the_seasons_list_of_juniors_too_young_to_show_is_taken_over() {
+fn juniors_the_season_still_keeps_back_stay_hidden_unless_the_save_uses_them() {
     let d = Season::new("hidden");
-    for id in [401, 402] {
+    for id in [401, 402, 403] {
         driver(&d.c, id);
         driver(&d.pack(), id);
     }
     d.c.execute_batch(&format!(
-        "{JUNIOR_LIST}; INSERT INTO Custom_SW_Juniors VALUES (401, 2023), (402, 2027);\
-         UPDATE Staff_GameData SET Retired = 1 WHERE StaffID IN (401, 402)"
+        "{JUNIOR_LIST}; INSERT INTO Custom_SW_Juniors VALUES (401, 2023), (402, 2027);"
     ))
     .unwrap();
+    hide(&d.c, "401, 402");
+    sign(&d.c, 403, PLAYER, 5, 0);
     d.pack()
-        .execute_batch(
-            "INSERT INTO Custom_SW_Juniors VALUES (402, 2025);\
-             UPDATE Staff_GameData SET Retired = 1 WHERE StaffID = 402",
-        )
+        .execute_batch(&format!(
+            "INSERT INTO Custom_SW_Juniors VALUES (402, 2025), (403, 2025), (101, 2030); {TRIGGER}"
+        ))
         .unwrap();
-    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    hide(&d.pack(), "402, 403, 101");
+    d.lists([201, 102, 103, 104, 105, 106, 107]);
     let due = Due {
         year: 2023,
         from: 2022,
         settings: serde_json::Map::new(),
     };
-    apply(
-        &d.c,
-        &due,
-        &d.s,
-        &d.v,
-        Some(&[CTX_STEP, STAFF_STEP, HIDDEN, MARKER_STEP]),
-    )
-    .unwrap();
+    let steps = [
+        CTX_STEP,
+        STAFF_STEP,
+        HIDDEN,
+        FEEDER_GRID,
+        FEEDER_STANDINGS,
+        REHIDE,
+        MARKER_STEP,
+    ];
+    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
     assert_eq!(
-        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (401, 402) ORDER BY StaffID"),
-        [0, 1]
+        d.numbers(
+            "SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 401, 402, 403) ORDER BY StaffID"
+        ),
+        [1, 0, 1, 0]
     );
     assert_eq!(
-        d.numbers("SELECT StaffID * 10000 + ReturnSeason FROM Custom_SW_Juniors"),
-        [4_022_025]
+        d.numbers("SELECT StaffID * 10000 + ReturnSeason FROM Custom_SW_Juniors ORDER BY 1"),
+        [1_012_030, 4_022_025]
+    );
+    assert_eq!(
+        d.numbers("SELECT count(*) FROM sqlite_master WHERE name = 'SW_Juniors_Return_OnDay'"),
+        [1]
+    );
+}
+
+#[test]
+fn a_driver_who_retired_in_the_save_stays_retired() {
+    let d = Season::new("retired");
+    let v = Connection::open(&d.v).unwrap();
+    driver(&v, 101);
+    hide(&d.c, "101");
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    driver(&d.c, 300);
+    d.advance("real");
+    assert_eq!(d.grid()[0], 300);
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID = 101"),
+        [1]
+    );
+}
+
+#[test]
+fn seated_drivers_take_the_seasons_licences_and_a_new_engineer_pairing() {
+    let d = Season::new("licence");
+    person(&d.c, 900, "Engineer", 0);
+    d.c.execute_batch(
+        "UPDATE Staff_GameData SET StaffType = 2 WHERE StaffID = 900;\
+         INSERT INTO Staff_RaceEngineerDriverAssignments VALUES (900, 101, 5, 3, 1);",
+    )
+    .unwrap();
+    sign(&d.c, 900, 11, 1, 0);
+    d.lists([201, 102, 103, 104, 105, 106, 107]);
+    d.pack()
+        .execute_batch("UPDATE Staff_DriverData SET HasSuperLicense = 1, HasWonF3 = 1 WHERE StaffID = 102")
+        .unwrap();
+    d.advance("real");
+    assert_eq!(
+        d.numbers("SELECT HasSuperLicense * 10 + HasWonF3 FROM Staff_DriverData WHERE StaffID = 102"),
+        [11]
+    );
+    assert_eq!(
+        d.numbers("SELECT DriverID FROM Staff_RaceEngineerDriverAssignments WHERE RaceEngineerID = 900"),
+        [201]
     );
 }
 
@@ -686,14 +746,14 @@ fn the_feeder_steps_run_only_for_a_season_with_line_ups_and_before_its_first_fee
         settings: serde_json::Map::new(),
     };
     let has = |step: &str| policy(&d.c, &due).unwrap().iter().any(|s| *s == step);
-    assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(VISIBLE));
+    assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(HIDDEN));
     d.c.execute_batch("INSERT INTO Races_FeatureRaceResults VALUES (2023, 2)")
         .unwrap();
-    assert!(!has(FEEDER_GRID) && !has(FEEDER_STANDINGS) && !has(FEEDER_WEEKENDS) && has(VISIBLE));
+    assert!(!has(FEEDER_GRID) && !has(FEEDER_STANDINGS) && !has(FEEDER_WEEKENDS) && has(HIDDEN));
     d.c.execute_batch("DELETE FROM Races_FeatureRaceResults; DROP TABLE s.Custom_SW_Juniors")
         .unwrap();
-    assert!(!has(FEEDER_GRID) && !has(VISIBLE));
+    assert!(!has(FEEDER_GRID) && !has(HIDDEN) && !has(VISIBLE));
     d.c.execute_batch("UPDATE s.Swofty_Career SET Value = '2026' WHERE Key = 'year'")
         .unwrap();
-    assert!(has(FEEDER_GRID));
+    assert!(has(FEEDER_GRID) && has(VISIBLE));
 }

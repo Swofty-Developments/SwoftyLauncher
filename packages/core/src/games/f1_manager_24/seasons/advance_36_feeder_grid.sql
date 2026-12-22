@@ -7,12 +7,16 @@ DROP TABLE IF EXISTS temp._held;
 DROP TABLE IF EXISTS temp._seat;
 DROP TABLE IF EXISTS temp._put;
 DROP TABLE IF EXISTS temp._left;
+DROP TABLE IF EXISTS temp._gone;
 CREATE TEMP TABLE _signer AS SELECT TeamID FROM temp._keep;
 INSERT INTO _signer SELECT TeamID FROM main.Teams WHERE (TeamID BETWEEN 1 AND 10 OR TeamID = 32) AND (SELECT v FROM temp._p WHERE k = 'market') = 'game';
 CREATE TEMP TABLE _signed AS SELECT DISTINCT c.StaffID FROM main.Staff_Contracts c JOIN main.Staff_GameData g ON g.StaffID = c.StaffID
   WHERE c.ContractType IN (0, 3) AND g.StaffType = 0 AND c.TeamID IN (SELECT TeamID FROM temp._signer);
 CREATE TEMP TABLE _racing AS SELECT DISTINCT StaffID FROM main.Staff_Contracts
   WHERE ContractType = 0 AND PosInTeam IN (1, 2) AND (TeamID BETWEEN 1 AND 10 OR TeamID = 32);
+-- really retired in the save, as opposed to kept back for being too young: they stay retired
+CREATE TEMP TABLE _gone AS SELECT StaffID FROM main.Staff_GameData WHERE Retired <> 0 AND StaffType = 0
+  AND (StaffID IN (SELECT StaffID FROM v.Staff_GameData WHERE Retired = 0) OR StaffID IN (SELECT DriverID FROM main.Races_DriverStandings));
 CREATE TEMP TABLE _held AS SELECT StaffID, TeamID, PosInTeam FROM
   (SELECT StaffID, TeamID, PosInTeam, row_number() OVER (PARTITION BY StaffID ORDER BY TeamID, PosInTeam) AS r
    FROM main.Staff_Contracts WHERE ContractType = 0 AND TeamID BETWEEN 11 AND 31
@@ -41,6 +45,7 @@ CREATE TEMP TABLE _put (TeamID INTEGER, pos INTEGER, StaffID INTEGER UNIQUE, PRI
 INSERT OR IGNORE INTO _put SELECT TeamID, pos, listed FROM temp._seat
   WHERE listed IN (SELECT StaffID FROM main.Staff_DriverData)
   AND listed NOT IN (SELECT StaffID FROM temp._signed) AND listed NOT IN (SELECT StaffID FROM temp._racing)
+  AND listed NOT IN (SELECT StaffID FROM temp._gone)
   ORDER BY TeamID, pos;
 -- the other seats: first the season's feeder drivers left without theirs, then the best free driver
 WITH gap AS (
@@ -56,6 +61,7 @@ free AS (
   JOIN main.Staff_DriverData d ON d.StaffID = g.StaffID
   WHERE g.StaffType = 0 AND g.StaffID NOT IN (SELECT StaffID FROM temp._signed) AND g.StaffID NOT IN (SELECT StaffID FROM temp._racing)
   AND g.StaffID NOT IN (SELECT StaffID FROM temp._put) AND g.StaffID NOT IN (SELECT StaffID FROM temp._held)
+  AND g.StaffID NOT IN (SELECT StaffID FROM temp._gone) AND g.StaffID NOT IN (SELECT StaffID FROM temp._hidden)
   AND (g.StaffID IN (SELECT StaffID FROM temp._junior)
     OR (g.Retired = 0 AND g.StaffID NOT IN (SELECT StaffID FROM main.Staff_Contracts WHERE ContractType IN (0, 3))))),
 pool AS (
@@ -68,6 +74,12 @@ INSERT INTO main.Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam, Star
   FROM temp._put p JOIN temp._seat s ON s.TeamID = p.TeamID AND s.pos = p.pos
   LEFT JOIN s.Staff_Contracts k ON k.StaffID = s.listed AND k.ContractType = 0 AND k.TeamID = p.TeamID AND k.PosInTeam = p.pos;
 UPDATE main.Staff_GameData SET Retired = 0 WHERE Retired <> 0 AND StaffID IN (SELECT StaffID FROM temp._put);
+-- licences and titles the season gives its own drivers, never taking one away
+UPDATE main.Staff_DriverData AS m SET HasSuperLicense = max(m.HasSuperLicense, ss.HasSuperLicense),
+    HasRacedEnoughToJoinF1 = max(m.HasRacedEnoughToJoinF1, ss.HasRacedEnoughToJoinF1),
+    HasWonF2 = COALESCE(m.HasWonF2, ss.HasWonF2), HasWonF3 = COALESCE(m.HasWonF3, ss.HasWonF3)
+  FROM s.Staff_DriverData AS ss WHERE m.StaffID = ss.StaffID AND m.StaffID IN (
+    SELECT p.StaffID FROM temp._put p JOIN temp._seat q ON q.TeamID = p.TeamID AND q.pos = p.pos AND q.listed = p.StaffID);
 UPDATE main.Staff_DriverData SET FeederSeriesAssignedCarNumber = NULL
   WHERE StaffID IN (SELECT StaffID FROM temp._left) AND StaffID NOT IN (SELECT StaffID FROM temp._put);
 -- car numbers are the car slots of a team: a held driver keeps theirs, and the seat at that slot takes the holder's
@@ -85,16 +97,17 @@ CREATE TEMP TABLE _pairs AS
   JOIN main.Staff_Contracts c ON c.TeamID = p.TeamID AND c.PosInTeam = p.pos AND c.ContractType = 0
   JOIN main.Staff_GameData g ON g.StaffID = c.StaffID AND g.StaffType = 2
   GROUP BY p.StaffID;
+DELETE FROM main.Staff_RaceEngineerDriverAssignments WHERE RaceEngineerID IN (
+    SELECT c.StaffID FROM main.Staff_Contracts c JOIN main.Staff_GameData g ON g.StaffID = c.StaffID AND g.StaffType = 2
+    WHERE c.ContractType = 0 AND c.TeamID BETWEEN 11 AND 31)
+  AND DriverID NOT IN (SELECT StaffID FROM temp._signed) AND DriverID NOT IN (SELECT StaffID FROM temp._held)
+  AND DriverID NOT IN (SELECT StaffID FROM temp._racing);
 UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 0
-  WHERE IsCurrentAssignment = 1
-  AND (DriverID IN (SELECT StaffID FROM temp._put) OR DriverID IN (SELECT StaffID FROM temp._left) OR RaceEngineerID IN (SELECT engineer FROM temp._pairs))
-  AND DriverID NOT IN (SELECT StaffID FROM temp._held)
-  AND DriverID NOT IN (SELECT StaffID FROM temp._racing)
-  AND (DriverID, RaceEngineerID) NOT IN (SELECT driver, engineer FROM temp._pairs);
+  WHERE IsCurrentAssignment = 1 AND DriverID IN (SELECT StaffID FROM temp._put);
 UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 1
-  WHERE IsCurrentAssignment IS NOT 1 AND (DriverID, RaceEngineerID) IN (SELECT driver, engineer FROM temp._pairs);
+  WHERE (DriverID, RaceEngineerID) IN (SELECT driver, engineer FROM temp._pairs);
 INSERT INTO main.Staff_RaceEngineerDriverAssignments (DriverID, RaceEngineerID, DaysTogether, RelationshipLevel, IsCurrentAssignment)
   SELECT driver, engineer, 0, 0, 1 FROM temp._pairs p WHERE NOT EXISTS
   (SELECT 1 FROM main.Staff_RaceEngineerDriverAssignments a WHERE a.DriverID = p.driver AND a.RaceEngineerID = p.engineer);
 DROP TABLE temp._pairs; DROP TABLE temp._signer; DROP TABLE temp._signed; DROP TABLE temp._racing; DROP TABLE temp._held;
-DROP TABLE temp._seat; DROP TABLE temp._put; DROP TABLE temp._left;
+DROP TABLE temp._seat; DROP TABLE temp._put; DROP TABLE temp._left; DROP TABLE temp._gone;
