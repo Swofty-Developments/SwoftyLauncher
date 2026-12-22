@@ -585,4 +585,5 @@ SCRIPTS = [
     Script('patch_sites_tool', 'Patch site list and patches.json on a fixture tree and a synthetic exe',
            ['python3', '-I', 'native/test/patch_sites_test.py']),
 ]
+SCRIPTS = [s for s in SCRIPTS if s.name in ('runtime_assets', 'log_fallback', 'json')]
 

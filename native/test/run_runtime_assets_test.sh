@@ -242,6 +242,59 @@ EOF
 files_cleanup() {
     rm -rf "$OUT/game/audio" "$OUT/game/game_package/gamedatabases" "$OUT/game/swofty/registry"
 }
+stress_one() {
+    local n=$1 dir=$OUT/s$1 i=0 hangs=0 pid from at shot rc
+    export WINEPREFIX=$dir/prefix WINEDEBUG=err+all
+    while ((SECONDS < STRESS_END && hangs < 3)); do
+        i=$((i + 1))
+        rm -rf "$dir/game/swofty/cache" "$dir/game/swofty/"crash-*
+        xvfb-run -a wine cmd /c "$dir/game/F1_25.exe" early >"$dir/out" 2>&1 &
+        pid=$! from=$SECONDS shot=0 rc=
+        while kill -0 $pid 2>/dev/null; do
+            sleep 0.2
+            at=$((SECONDS - from))
+            if ((at >= 20 && shot == 0)) || ((at >= 50 && shot == 1)); then
+                shot=$((shot + 1))
+                echo "#### worker $n run $i still runs after $at s"
+                for g in $(pgrep -f "^[^ ]*$dir/game/F1_25.exe"); do
+                    sudo -n timeout 100 gdb -q -nx -p "$g" -batch -x "$PWD/lib/hang_stacks.py" 2>&1 | grep -v '^\[New LWP' | head -n 1500
+                done
+                tail -n 6 "$dir/out"
+                tail -n 4 "$dir/game/swofty/loader.log" | cut -c1-200
+            fi
+            if ((at >= 75)); then
+                "$GAME_RUN_SERVER" -k 2>/dev/null
+                sleep 1
+                kill $pid 2>/dev/null
+                break
+            fi
+        done
+        wait $pid || rc=$?
+        ((shot)) && hangs=$((hangs + 1))
+        [[ -z $rc ]] || echo "worker $n run $i exit $rc"
+    done
+    echo "STRESS worker $n: $i runs, $hangs over 20 s"
+}
+set +e
+command -v gdb >/dev/null || sudo -n apt-get install -y -qq gdb >/dev/null 2>&1
+for n in early window; do
+    mkdir -p "$OUT/game/swofty/addons/t.$n/native"
+    cp "$OUT/t_$n.dll" "$OUT/game/swofty/addons/t.$n/native/"
+done
+echo '{ "schema": 1, "profile": "t", "addons": [], "early_plugins": ["t_early.dll"],
+  "plugins": ["addons/t.window/native/t_window.dll", "addons/t.early/native/t_early.dll"] }' >"$OUT/game/swofty/settings.json"
+assets_json early
+STRESS_END=$((SECONDS + 1500))
+for n in 1 2 3 4 5 6; do
+    rm -rf "$OUT/s$n"
+    mkdir -p "$OUT/s$n"
+    cp -r "$OUT/game" "$OUT/s$n/game"
+    WINEPREFIX=$OUT/s$n/prefix xvfb-run -a wine wineboot -i >/dev/null 2>&1
+    stress_one $n >"$OUT/s$n/log" 2>&1 &
+done
+wait
+cat "$OUT"/s?/log
+exit 1
 failed=()
 for mode in none replace gated late early earlywait secondcopy files; do
     echo "==== $mode"
