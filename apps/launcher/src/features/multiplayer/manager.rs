@@ -35,15 +35,6 @@ const LOAD_EVERY: Duration = Duration::from_secs(60);
 /// The most players a room seats: the ten Formula 1 teams.
 pub(crate) const SEATS: u32 = 10;
 
-/// The log's line for `cpu` spent in `wall`, the room's module with it: the module runs in this process.
-fn load_line(wall: Duration, cpu: Duration) -> String {
-    format!(
-        "load: {:.0} s; CPU: the launcher {:.2} s",
-        wall.as_secs_f64(),
-        cpu.as_secs_f64()
-    )
-}
-
 /// Who may use the section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Access {
@@ -197,7 +188,8 @@ impl ManagerRooms {
         }
     }
 
-    /// Writes the launcher's own CPU time to the log once a minute in a room.
+    /// Writes the launcher's own CPU time to the log once a minute in a room, the room's module with it: that
+    /// runs in this process.
     fn log_load(&mut self, in_room: bool) {
         if !in_room {
             self.load = None;
@@ -209,8 +201,9 @@ impl ManagerRooms {
         let Some(now) = own_cpu() else { return };
         if let Some((at, was)) = self.load.replace((Instant::now(), now)) {
             note(&format!(
-                "multiplayer: F1 Manager 2024: {}",
-                load_line(at.elapsed(), now.saturating_sub(was))
+                "multiplayer: F1 Manager 2024: load: {:.0} s; CPU: the launcher {:.2} s",
+                at.elapsed().as_secs_f64(),
+                now.saturating_sub(was).as_secs_f64()
             ));
         }
     }
