@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use swofty_addon::option::{VisibilityTest, visibility_tests};
 
 use crate::content::track_package::TrackPackage;
 use crate::game_db::owned::OwnedItem;
@@ -198,6 +199,9 @@ pub struct SessionAddon {
     pub enable_commands: [String; 2],
     #[serde(default)]
     pub options: Vec<SessionOption>,
+    /// Generated from the same rows as the two F1 25 screens. Static lists need no runtime layout.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option_pages: Option<crate::ui::pages::OptionPages>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub career_setup: Option<CareerSetup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,6 +243,11 @@ pub struct SessionOption {
     pub states: Vec<SessionState>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Indices into this addon's full options array, including hidden settings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visible_when: Vec<VisibilityTest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<swofty_addon::manifest::SettingGraph>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -278,6 +287,7 @@ impl SessionSettings {
         for a in &mut self.addons {
             a.track |= self.maps.iter().any(|m| m.addon == a.id);
         }
+        crate::ui::pages::link_option_pages(&mut self.addons, &self.maps);
     }
 
     pub fn set_mods(&mut self, items: impl Iterator<Item = SessionMod>) {
@@ -336,9 +346,11 @@ impl SessionSettings {
             .filter(|n| n.early)
             .map(|n| n.dll.rsplit('/').next().unwrap_or(&n.dll).to_owned())
             .collect();
-        let addons = order
-            .into_iter()
-            .map(|m| SessionAddon {
+        let mut addons = Vec::with_capacity(order.len());
+        for m in order {
+            let visibility = visibility_tests(&m.options).map_err(Error::Other)?;
+            addons.push(SessionAddon {
+                option_pages: None,
                 id: m.id.clone(),
                 name: m.name.clone(),
                 version: m.version.to_string(),
@@ -358,7 +370,10 @@ impl SessionSettings {
                 options: m
                     .options
                     .iter()
-                    .map(|o| SessionOption {
+                    .zip(visibility)
+                    .map(|(o, visible_when)| SessionOption {
+                        visible_when,
+                        graph: o.graph.clone(),
                         id: o.id.clone(),
                         kind: o.kind,
                         binds: o.binds,
@@ -377,7 +392,7 @@ impl SessionSettings {
                                 command: format!("swofty_set:{}:{}:{i}", m.id, o.id),
                             })
                             .collect(),
-                        hidden: o.hidden || on.missing(o).is_some(),
+                        hidden: o.hidden || o.visible_when.is_never() || on.missing(o).is_some(),
                     })
                     .collect(),
                 career_setup: m.career_setup.clone(),
@@ -395,8 +410,9 @@ impl SessionSettings {
                     .collect(),
                 mfd_page: m.hud.as_ref().and_then(|h| h.mfd_page.clone()),
                 pit_info: m.hud.as_ref().is_some_and(|h| h.pit_info),
-            })
-            .collect();
+            });
+        }
+        crate::ui::pages::link_option_pages(&mut addons, &[]);
         let out = Self {
             schema: SCHEMA,
             profile: profile.name.clone(),

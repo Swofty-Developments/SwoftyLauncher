@@ -15,6 +15,13 @@ namespace hud::overlay {
 
 constexpr ULONGLONG FOCUS_TIMEOUT_MS = 2000;
 
+// F1 may have seen the Enter press that started a binding. Suppressing
+// its raw break leaves the game's Select action held after the prompt.
+inline bool binding_release(const RAWINPUT &raw)
+{
+    return raw.header.dwType == RIM_TYPEKEYBOARD && (raw.data.keyboard.Flags & RI_KEY_BREAK);
+}
+
 // The core subclasses the window the drawn swapchain presents to. Mouse, wheel, character and key
 // messages are queued for the overlay; while an addon holds input focus the button-down, wheel,
 // character, key-down and raw input messages do not reach the game (ups always do, so no key sticks).
