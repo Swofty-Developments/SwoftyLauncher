@@ -1,0 +1,47 @@
+.mp-season { display: flex; flex-direction: column; width: 100%; color: var(--whiteColor); }
+.mp-season > div { flex-shrink: 0; }
+.mp-season .mp-title { margin-bottom: var(--mp-space-3); }
+.mp-season-pos { width: 3vh; text-align: center; font-family: DisplayFont; font-size: var(--mp-size-m); }
+.mp-season-score { display: flex; flex-direction: column; align-items: flex-end; }
+.mp-season-points { font-family: DisplayFont; font-size: var(--mp-size-m); line-height: 1.1; }
+.mp-season-gap { font-family: ParagraphFont; font-size: var(--mp-text-s); color: var(--lightGrayColor); white-space: nowrap; }
+
+.mp-season-chart { position: relative; flex-shrink: 0; margin-top: var(--mp-space-4); margin-bottom: var(--mp-space-4); }
+.mp-season-level { position: absolute; left: 0; height: 0.1vh; background-color: var(--mp-line); }
+.mp-season-value { position: absolute; left: 0; bottom: 0.3vh; font-family: ParagraphFont; font-size: var(--mp-text-xs); line-height: 1; color: var(--grayColor); }
+.mp-season-round { position: absolute; width: 4vh; text-align: center; font-family: F1Font; font-size: var(--mp-text-xs); line-height: 1.2; color: var(--lightGrayColor); }
+.mp-season-ahead { opacity: 0.4; }
+.mp-season-line { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.mp-season-back { opacity: 0.3; }
+.mp-season-piece { position: absolute; transform-origin: left center; }
+.mp-season-end { position: absolute; width: 0.9vh; height: 0.9vh; }
+.mp-season-name { position: absolute; max-width: 18vh; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: F1Font; font-size: var(--mp-text-s); line-height: 2.4vh; }
+.mp-season-name-me { font-family: DisplayFont; }
+
+.mp-season-versus { display: flex; flex-direction: column; width: 100%; max-width: 84vh; }
+.mp-season-heads, .mp-season-versus-row { display: flex; flex-direction: row; align-items: center; min-height: 4.4vh; }
+.mp-season-heads { font-family: DisplayFont; font-size: var(--mp-size-s); border-bottom: 0.2vh solid var(--whiteColor); }
+.mp-season-versus-row { font-family: DisplayFont; font-size: var(--mp-size-m); border-bottom: 0.1vh solid var(--mp-line); }
+.mp-season-left, .mp-season-right { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mp-season-right { text-align: right; }
+.mp-season-less { opacity: 0.45; }
+.mp-season-figure { width: 20vh; flex-shrink: 0; text-align: center; font-family: ParagraphFont; font-size: var(--mp-text-m); color: var(--lightGrayColor); }
+.mp-season-again { display: flex; flex-direction: row; margin-top: var(--mp-space-3); }
+
+.mp-season-owner { flex: 0 1 auto; align-self: center; min-width: 0; margin-left: 1.2vh; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: F1Font; font-size: 1.6vh; text-transform: none; }
+.mp-season-owner-focused { color: var(--background); }
+.mp-season-owner-away { opacity: 0.5; }
+.mp-season-driver .DSCollectionTable_cellLabel { font-family: DisplayFont; }
+
+.mp-season-final { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: auto; color: var(--whiteColor); background-color: var(--background); }
+.mp-season-final-image, .mp-season-final-shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.mp-season-final-shade { background-color: var(--background); opacity: 0.86; }
+.mp-season-final-edge { position: absolute; left: 0; top: 0; width: 1vh; height: 100%; }
+.mp-season-final-content { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 7vh 9vh; }
+.mp-season-final-title { display: flex; flex-direction: row; align-items: center; width: 100%; }
+.mp-season-final-title .mp-mark { margin-right: var(--mp-space-4); }
+.mp-season-final-title .mp-title { flex: 1 1 0; min-width: 0; }
+.mp-season-final-body { display: flex; flex-direction: row; width: 100%; }
+.mp-season-final-order { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; margin-right: var(--mp-space-5); }
+.mp-season-final-side { width: 66vh; flex-shrink: 0; display: flex; flex-direction: column; }
+.mp-season-final-side .mp-season-chart { margin-top: 0; }
