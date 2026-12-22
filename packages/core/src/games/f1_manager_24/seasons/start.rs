@@ -738,7 +738,7 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
             "gave the Formula 2 and 3 seats that the season rollover filled with one driver again and again their own drivers, so the game no longer crashes when the next day or the first Formula 3 weekend starts. If the game rolls into 2027 during a session, close it and press Play again to repair the save"
         }
         shift::FIGURES => {
-            "recalculated the parts' engine power and downforce figures from their scores, which the season start had left wrong for some teams, so cars are now as far apart as their scores say"
+            "recalculated the parts' engine power and downforce figures from their scores, which the season start had left wrong for some teams, so the order of the cars on track can change: some teams may now be faster or slower than before"
         }
         shift::SEAT_STANDINGS => {
             "gave the drivers who had a race seat but no championship standings row one, so the game no longer crashes when a race starts"
