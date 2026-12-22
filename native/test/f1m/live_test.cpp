@@ -743,9 +743,9 @@ struct PauseLayers {
     f1m::TimeScaleFilter &filter;
     std::map<uint8_t, float> held;
 
-    void push(uint8_t layer, float scale)
+    void push(uint8_t layer, float scale, bool on = true)
     {
-        if (filter.push(layer, true, scale))
+        if (filter.push(layer, on, scale))
             held[layer] = scale;
     }
     void clear(uint8_t layer) { held.erase(layer); }
@@ -781,6 +781,12 @@ static void time_scale_clears()
     expect(g.rate() == 0.0f, "a pause from before the list stays");
     g.clear(3);
     expect(g.rate() == 4.0f, "and ends with its clear, also when a later one was skipped");
+    f.set({8});
+    g.push(8, 0.0f, false);
+    g.push(8, 0.0f);
+    expect(g.rate() == 0.0f, "the red flag's own pause for a car's pit options stays, though the screen's is skipped");
+    g.clear(8);
+    expect(g.rate() == 4.0f, "and the race goes on when that screen closes");
 }
 
 static void time_scale()

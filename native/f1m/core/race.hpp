@@ -108,7 +108,9 @@ std::optional<std::vector<uint8_t>> parse_layers(std::string_view json, std::str
 
 // Modal screens' pause layers that no longer pause the sim: the game pushes scale 0 for a screen's layer when it opens
 // and clears the layer when it closes. A listed layer's pause is skipped. Clears are left to the game: a layer holds one
-// scale, a clear takes it off whatever it is, and a clear of a layer that holds none does nothing.
+// scale, a clear takes it off whatever it is, and a clear of a layer that holds none does nothing. A push without `on`
+// is the red flag's: it opens the pit options of one car after the other, and its pause keeps the second from opening
+// over the first.
 class TimeScaleFilter {
 public:
     void set(const std::vector<uint8_t> &layers);
