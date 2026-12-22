@@ -5,19 +5,19 @@ define([], function () {
     var ALWAYS = "always";
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
-        { id: "teams" },
+        { id: "teams", on: false },
         { id: "menu" },
         { id: "hub" },
-        { id: "days" },
+        { id: "days", on: false },
         { id: "deals" },
-        { id: "inbox" },
+        { id: "inbox", on: false },
         { id: "waiting" },
         { id: "link" },
         { id: "chat", on: false },
-        { id: "live" },
-        { id: "finish" },
+        { id: "live", on: false },
+        { id: "finish", on: false },
         { id: "race", on: false },
-        { id: "season" },
+        { id: "season", on: false },
         { id: "orders" },
         { id: "here", css: false },
     ];
@@ -39,6 +39,8 @@ define([], function () {
     };
     // What one screen draws inside another, while both are in.
     var JOINS = [{ from: "season", to: "hub", place: "hub.compare", what: "Page" }];
+    // The bottom centre of the race belongs to these, the first one on top. Only two are on screen at once.
+    var STACK = { area: "weekend.bottom", order: ["chat", "orders", "live"], most: 2 };
     var LIFECYCLE = ["componentWillMount", "componentDidMount", "componentWillReceiveProps", "componentWillUpdate", "componentDidUpdate", "componentWillUnmount"];
 
     function define_(target, name, value) {
@@ -70,9 +72,67 @@ define([], function () {
         return typeof type === "function" && !!type.prototype && typeof type.prototype.render === "function";
     }
 
+    // Keeps the order of the mounts in STACK's area, hides those past the limit, and gives only the lowest one the
+    // distance to the edge that each of them brings.
+    function stacker(std) {
+        var entries = [];
+        var heard = null;
+
+        function filled(el) {
+            return !!el && !!el.children && el.children.length > 0;
+        }
+
+        function arrange() {
+            var live = entries.filter(function (e) { return e.handle.element; }).sort(function (a, b) { return a.rank - b.rank; });
+            var up = live.filter(function (e) { return filled(e.handle.element); });
+            live.forEach(function (e, i) {
+                var el = e.handle.element;
+                var place = up.indexOf(e);
+                var show = place < STACK.most ? "" : "none";
+                var name = "swofty-mount" + (place >= 0 && place < Math.min(up.length, STACK.most) - 1 ? " f1m-mp-stack-up" : "");
+                var next = live[i + 1] && live[i + 1].handle.element;
+                if (next && el.parentNode && el.nextSibling !== next)
+                    el.parentNode.insertBefore(el, next);
+                if (el.style.display !== show)
+                    el.style.display = show;
+                if (el.className !== name)
+                    el.className = name;
+            });
+        }
+
+        return {
+            add: function (id, area, handle) {
+                var rank = STACK.order.indexOf(id);
+                if (area !== STACK.area || rank < 0 || !handle)
+                    return handle;
+                var entry = { rank: rank, handle: handle };
+                entries.push(entry);
+                if (!heard && std.events)
+                    heard = std.events.on("poll", arrange);
+                arrange();
+                return {
+                    update: function (props) { handle.update(props); arrange(); },
+                    remove: function () {
+                        var i = entries.indexOf(entry);
+                        if (i >= 0)
+                            entries.splice(i, 1);
+                        handle.remove();
+                        arrange();
+                        if (!entries.length && heard) {
+                            heard.remove();
+                            heard = null;
+                        }
+                    },
+                    get element() { return handle.element; },
+                };
+            },
+            arrange: arrange,
+        };
+    }
+
     // What a module takes from std: every handle is kept so leaving the room removes it, and an error in a render,
     // a timer or a listener reaches fail().
-    function scope(std, fail, sheet) {
+    function scope(std, fail, sheet, mounted) {
         var handles = [];
         var types = typeof WeakMap === "function" ? new WeakMap() : null;
         var closed = false;
@@ -200,7 +260,8 @@ define([], function () {
         if (std.ui && std.ui.mount)
             changes.ui = over(std.ui, {
                 mount: function (area, Component, props, opts) {
-                    return keep(std.ui.mount(area, guardType(Component), props, opts));
+                    var handle = std.ui.mount(area, guardType(Component), props, opts);
+                    return keep(mounted ? mounted(area, handle) : handle);
                 },
             });
         if (std.events)
@@ -279,6 +340,7 @@ define([], function () {
             return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM,
                 state: "out", scope: null, undo: null, module: null, turn: 0 };
         });
+        var stack = stacker(std);
         var inRoom = false;
         var stopped = false;
         var shared = deps.shared || SHARED;
@@ -380,7 +442,8 @@ define([], function () {
 
         function start(m) {
             var turn = m.turn;
-            m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null);
+            m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null,
+                function (area, handle) { return stack.add(m.id, area, handle); });
             try {
                 if (m.css)
                     m.scope.std.css("mp/" + m.id + ".css", true);
@@ -418,6 +481,11 @@ define([], function () {
         }
 
         function connect() {
+            // Link's line is quiet while the waiting band says it; no band when waiting is off or has failed.
+            var link = part("link");
+            var waiting = part("waiting");
+            if (link && link.hear)
+                link.hear((waiting && waiting.band) || null);
             joins.forEach(function (j) {
                 var from = part(j.from);
                 var to = part(j.to);
@@ -478,5 +546,5 @@ define([], function () {
         };
     }
 
-    return { create: create, scope: scope, offList: offList, culprit: culprit, PLACES: PLACES, MODULES: MODULES, SHARED: SHARED };
+    return { create: create, scope: scope, offList: offList, culprit: culprit, stacker: stacker, STACK: STACK, PLACES: PLACES, MODULES: MODULES, SHARED: SHARED };
 });
