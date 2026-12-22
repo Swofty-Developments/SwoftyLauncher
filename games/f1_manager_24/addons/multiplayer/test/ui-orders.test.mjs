@@ -284,7 +284,8 @@ test("mount follows the room, and leaves nothing behind", async () => {
     };
     const all = { what: "native" };
     const enters = [];
-    const kit = { h: node, use: () => { const k = handle("kit"); return () => k.remove(); } };
+    const read = [];
+    const kit = { h: node, model: { gameText: (t) => { read.push(t); return t; } }, use: () => { const k = handle("kit"); return () => k.remove(); } };
     const mod = load(kit, { enter: (_el, kind) => enters.push(kind), stop() { } }, { ...native, create: (std) => { open.add(all); return native.create(std); } });
     const guest = { room: { code: "A" }, notices: [], live: { me: "b", race: { session: "Race" }, members: [{ id: "a", name: "Ari", host: true, team: 2 }, { id: "b", name: "Bea", team: 3 }] } };
     let state = { ...guest, live: null };
@@ -345,6 +346,7 @@ test("mount follows the room, and leaves nothing behind", async () => {
     await Promise.resolve();
     assert.deepEqual(rows().map((r) => r.selected), [false, true], "the list goes back at once");
     assert.equal(bar().children[0].children[0], "Verstappen: Session is over");
+    assert.deepEqual(plain(read), ["Session is over"], "kit sees the letters of a reason");
     car.driverCode = "VER";
     assert.equal(bar().children[0].children[0], "VER: Session is over", "the reason stands where the name was, and says whose car");
     assert.ok(wraps.DriverPanelTopBar.drawn >= 2);

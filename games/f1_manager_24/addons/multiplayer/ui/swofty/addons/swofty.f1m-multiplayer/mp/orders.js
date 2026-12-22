@@ -616,6 +616,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 render: function (vnode, it) {
                     var slot = Number(it.props.playerCar);
                     var line = lineFor(slot);
+                    // The reason can name the host: kit loads the letters the row's own font lacks.
+                    if (line && line.reason)
+                        Kit.model.gameText(line.reason);
                     var next = line && line.reason ? Native.inside(vnode, "DriverPanelTopBar_label", function (name) {
                         return Object.assign({}, name, {
                             attributes: Object.assign({}, name.attributes, { className: name.attributes.className + " f1m-orders-reason" }), children: [shortName(it.props.driverIndex) + ": " + line.reason]
