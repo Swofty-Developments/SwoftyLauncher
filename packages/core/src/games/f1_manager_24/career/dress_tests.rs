@@ -213,7 +213,7 @@ fn a_pack_picture_is_only_read_from_inside_its_folder() {
             logo(2, "\\\\server\\x.png"),
             logo(3, "../../../../outside.png"),
             logo(4, outside.to_str().unwrap()),
-            logo(5, "teams\\mclaren.png"),
+            logo(5, "teams/mclaren.png"),
         ]),
     );
     let logos = Dress::of(&root, &format!("{ADDON}/2012"), &[]).logos;
