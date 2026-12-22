@@ -11,6 +11,9 @@ pub(super) mod juniors;
 mod juniors_tests;
 pub mod routes;
 pub mod shift;
+mod staff_ids;
+#[cfg(test)]
+mod staff_ids_tests;
 pub mod start;
 #[cfg(test)]
 mod tests;

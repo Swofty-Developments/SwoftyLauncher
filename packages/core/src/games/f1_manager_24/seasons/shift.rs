@@ -2,14 +2,15 @@
 //! the season's ops on it; what those ops changed is applied onto the career by key and by column, and the rows the
 //! game made at New Career are moved to the season (see `notes/seasons-shift.md`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates, juniors};
+use super::start::temp;
+use super::{custom_team, dates, juniors, staff_ids};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
-use crate::{Error, Result};
+use crate::{Error, Result, io_err};
 
 pub const USER_VERSION: i64 = 336;
 
@@ -308,22 +309,29 @@ pub fn rewrite(db: &Db, season: &Path, volta: &Path, created: &str) -> Result<Do
     let custom = custom_team::is_custom(conn)?;
     let season_file = match custom {
         true => custom_team::neutral_season(season, volta)?,
-        false => season.to_path_buf(),
+        false => scratch("season", season)?,
     };
+    let volta_file = scratch("volta", volta)?;
     let attached = conn
         .execute("ATTACH DATABASE ?1 AS s", [text(&season_file)?])
         .map_err(sql)
         .and_then(|_| {
-            conn.execute("ATTACH DATABASE ?1 AS v", [text(volta)?])
+            conn.execute("ATTACH DATABASE ?1 AS v", [text(&volta_file)?])
                 .map_err(sql)
         });
     let done = attached.and_then(|_| run(conn, base, created, custom));
     conn.execute_batch("DETACH DATABASE s").ok();
     conn.execute_batch("DETACH DATABASE v").ok();
-    if custom {
-        std::fs::remove_file(&season_file).ok();
-    }
+    std::fs::remove_file(&season_file).ok();
+    std::fs::remove_file(&volta_file).ok();
     done
+}
+
+/// A copy the rewrite may change.
+fn scratch(tag: &str, of: &Path) -> Result<PathBuf> {
+    let to = temp(tag);
+    std::fs::copy(of, &to).map_err(io_err(of))?;
+    Ok(to)
 }
 
 fn run(conn: &Connection, base: i64, created: &str, custom: bool) -> Result<Done> {
@@ -445,6 +453,7 @@ fn body(
     if custom {
         custom_team::remember(conn)?;
     }
+    let moved = staff_ids::make_room(conn)?;
     chassis(conn)?;
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
@@ -526,6 +535,7 @@ fn body(
     if custom {
         custom_team::mark(conn)?;
     }
+    repairs.extend(staff_ids::remember(conn, &moved)?);
     release_tutorial(conn, true)?;
     custom_objects(conn)?;
     release_triggers(conn, &held)?;
@@ -1388,6 +1398,7 @@ pub const CADILLAC_GAPS: &str = "cadillac_gaps";
 pub const FEEDER_DUPLICATES: &str = "feeder_duplicates";
 pub const FEEDER_SEASON: &str = "feeder_season";
 pub const SEAT_STANDINGS: &str = "seat_standings";
+pub const STAT_ROLES: &str = "stat_roles";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1406,6 +1417,7 @@ pub fn repair_save_facts(
     let mut changed = 0;
     facts.extend(tutorial_fact(conn));
     facts.extend(custom_team::doubled_seats(conn));
+    facts.extend(staff_ids::moved_fact(conn)?);
     let watched = feeder_season_triggers(conn)?;
     for (name, n) in [
         (FEEDER, repair_feeder(conn)?),
@@ -1442,6 +1454,16 @@ pub fn repair_save_facts(
             SEAT_STANDINGS,
             guarded(conn, SEAT_STANDINGS, skipped, repair_seat_standings)?,
         ),
+        (STAT_ROLES, {
+            let mut seen = Vec::new();
+            let mut left = Vec::new();
+            let n = guarded(conn, STAT_ROLES, skipped, |c| {
+                staff_ids::repair_roles(c, &mut seen, &mut left)
+            })?;
+            facts.extend(seen);
+            skipped.extend(left.into_iter().map(|why| format!("{STAT_ROLES}: {why}")));
+            n
+        }),
         (POWERTRAINS, {
             let mut left = Vec::new();
             let n = guarded(conn, POWERTRAINS, skipped, |c| {

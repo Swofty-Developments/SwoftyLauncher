@@ -265,7 +265,7 @@ pub fn already(path: &Path, career_ids: &[&str]) -> Option<Started> {
     })
 }
 
-fn temp(tag: &str) -> PathBuf {
+pub(super) fn temp(tag: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "swofty-f1m-{tag}-{}-{}.db",
         std::process::id(),
@@ -712,6 +712,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         }
         shift::FEEDER_DUPLICATES => {
             "gave the Formula 2 and 3 seats that the season rollover filled with one driver again and again their own drivers, so the game no longer crashes when the next day or the first Formula 3 weekend starts. If the game rolls into 2027 during a session, close it and press Play again to repair the save"
+        }
+        shift::STAT_ROLES => {
+            "removed the stats of another job that a driver had been given, which could crash the game after a race"
         }
         shift::SEAT_STANDINGS => {
             "gave the drivers who had a race seat but no championship standings row one, so the game no longer crashes when a race starts"
