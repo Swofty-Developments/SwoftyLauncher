@@ -1054,7 +1054,7 @@ static void practice_drivers()
     constexpr size_t STATE_SIZE = 0x5e000;
     Fake p;
     auto t = table();
-    auto rows = shipped_rows();
+    auto rows = all_rows();
     Live l;
     l.start(&p, rows, t, nullptr, [](const std::string &) {});
     std::vector<uint8_t> manager(0x200), state(STATE_SIZE), car(0x10d8);
