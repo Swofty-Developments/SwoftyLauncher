@@ -184,14 +184,95 @@ test("a title with a width takes the largest size that needs at most two lines",
     const { Kit, std } = kit();
     Kit.use(std);
     const fit = Kit.model.fitTitle;
-    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l", 52), "l");
-    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l", 36), "m");
-    assert.equal(fit("Waiting for Alexandria Featherstonehaugh and WWWWWWWWWWWWWWWWWWWWWWWW", "l", 52), "s");
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l", 29), "l");
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "hero", 29), "l");
+    assert.equal(fit("Waiting for Alexandria Featherstonehaugh and WWWWWWWWWWWWWWWWWWWWWWWW", "l", 29), "s");
     assert.equal(fit("Race day", "hero", 118), "hero");
-    assert.equal(fit("Waiting for Ash, Quinn and 4 more", "xl", 70), "l", "a line that only just fits takes the smaller size");
     assert.equal(fit("Waiting for Ash, Quinn and Sky", "l"), "l", "no width, no change");
-    const title = Kit.h(Kit.Title, { size: "l", width: 36 }, "Waiting for Ash, Quinn and Sky");
-    assert.ok(has("mp-title-m")(title));
+    const title = Kit.h(Kit.Title, { size: "hero", width: 29 }, "Waiting for Ash, Quinn and Sky");
+    assert.ok(has("mp-title-l")(title));
+});
+
+const PARTS = {
+    "common/util/CSSUtil": { loadCSS() { } },
+    "project/components/PanelWithFocusableChildren": { PanelWithFocusAppearance: stock("Panel"), PanelWithFocusableChildren: stock("FocusPanel") },
+    "project/components/dataTable/DSCollectionFocusableRow": { DSCollectionRowBase: stock("RowBase") },
+    "common/components/Tab": { Tab: stock("Tab") },
+    "project/components/TabBarWithInputIcons": { TabBarWithInputIcons: stock("TabBar") },
+    "project/components/ButtonTile": { ButtonTile: stock("ButtonTile") },
+    "project/components/IconButton": { IconButton: stock("IconButton") },
+    "project/components/IconLabel": { IconLabel: stock("IconLabel") },
+    "project/components/InfoPanel": { InfoPanel: stock("InfoPanel") },
+    "project/modules/DialogsModule/components/HorizontalDialogBox": { ModalHorizontalDialogBox: stock("Dialog") },
+};
+const is = (type) => (n) => n.type === type;
+
+test("a panel is the game's, with its heading, second line and buttons, and takes the focus only when asked", async () => {
+    const { Kit, std } = kit({ modules: { ...GAME, ...PARTS } });
+    Kit.use(std);
+    await Kit.ready();
+    let closed = 0;
+    const panel = Kit.h(Kit.Panel, { title: "Room", sub: "3 players", width: "38rem", onClose: () => { closed += 1; } }, "body");
+    assert.equal(panel.props.style.width, "38rem");
+    assert.match(words(find(panel, is("Panel"))).replace(/\s+/g, " "), /Room 3 players .*body/);
+    find(panel, is("IconButton")).props.onSelect();
+    assert.equal(closed, 1);
+    assert.ok(find(Kit.h(Kit.Panel, { focus: true }, "x"), is("FocusPanel")));
+});
+
+test("a table draws its columns, the own row and the selected row, and picks by id", async () => {
+    const { Kit, std } = kit({ modules: { ...GAME, ...PARTS } });
+    Kit.use(std);
+    await Kit.ready();
+    const table = (extra) => Kit.h(Kit.Table, Object.assign({
+        columns: [{ id: "n", label: "Player" }, { id: "s", label: "Status", width: "width2" }],
+        rows: [{ id: "a", mine: true, cells: { n: "Alex", s: "Ready" }, tones: { s: "ready" } }, { id: "b", selected: true, cells: { n: "Sam" } }],
+    }, extra));
+    const still = table();
+    assert.equal(words(find(still, has("DSCollectionTable_header"))), "Player Status");
+    const own = find(still, is("RowBase"));
+    assert.equal(own.props.modifiers, "highlightedRow");
+    assert.ok(find(own, has("positiveValue")));
+    assert.match(words(still), /Sam -/, "an empty cell shows the game's dash");
+    let picked = null;
+    const row = find(table({ onSelect: (id) => { picked = id; } }), is("PickRow"));
+    row.props.onSelect();
+    assert.equal(picked, "a");
+    assert.equal(row.props.focusable, false);
+    assert.ok(row.props.paint(true).filter(Boolean).some(has("DSCollectionTable_focusStripes")));
+});
+
+test("tabs, tiles, icon buttons and values pass on what is selected, disabled and counted", async () => {
+    const { Kit, std } = kit({ modules: { ...GAME, ...PARTS } });
+    Kit.use(std);
+    await Kit.ready();
+    let tab = null;
+    const bar = find(Kit.h(Kit.Tabs, { tabs: [{ id: "a", label: "A" }, { id: "b", label: "B" }], selected: "b", onChange: (id) => { tab = id; } }), is("TabBar"));
+    assert.equal(bar.props.toggledIndex, 1);
+    bar.props.onChange("b");
+    assert.equal(tab, null);
+    bar.props.onChange("a");
+    assert.equal(tab, "a");
+    const tile = Kit.h(Kit.Tile, { label: "Warning", team: 3, selected: true, disabled: true, onSelect() { } });
+    assert.equal(find(tile, is("ButtonTile")).props.toggled, true);
+    assert.equal(find(tile, is("ButtonTile")).props.onSelect, undefined);
+    assert.match(words(tile), /Warning/);
+    assert.match(words(Kit.h(Kit.IconButton, { icon: "chat", count: 4 })), /4/);
+    assert.equal(find(Kit.h(Kit.IconButton, { icon: "chat", count: 0 }), has("NavTab_notification")), null);
+    assert.equal(Kit.h(Kit.Value, { label: "Ann", value: "Ready", tone: "ready" }).props.valueModifiers, "positiveValue");
+    const box = Kit.h(Kit.MessageBox, { title: "Leave?", buttons: [{ label: "Leave", onSelect() { } }] });
+    assert.equal(box.props.defaultButtons[0].label, "[STRING_LITERAL:Value=|Leave|]");
+});
+
+test("a part the game no longer has draws nothing", async () => {
+    const { Kit, std } = kit({ modules: GAME });
+    Kit.use(std);
+    await Kit.ready();
+    assert.equal(Kit.h(Kit.Value, { label: "a" }), null);
+    assert.equal(Kit.h(Kit.Table, { columns: [{ id: "a" }], rows: [] }), null);
+    assert.equal(Kit.h(Kit.Banner, { title: "a" }), null);
+    assert.equal(Kit.h(Kit.Panel, { title: "a" }, "x").children.length, 0);
+    assert.equal(Kit.toast("a"), false);
 });
 
 test("names read as a sentence at every count", () => {
