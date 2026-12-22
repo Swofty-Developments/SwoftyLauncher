@@ -167,6 +167,7 @@ impl Execute for PlayArgs {
                 &started.session,
                 &saved,
                 since.elapsed().as_secs() as i64,
+                status.session_end(game.info.name, false).exit_code,
             )
         {
             println!("warning: {told}");

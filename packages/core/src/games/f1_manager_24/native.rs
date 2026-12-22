@@ -433,7 +433,7 @@ pub fn exe_sha256(cache_dir: &Path, exe: &Path) -> Result<String> {
 /// A session that ran this many seconds with the native files in the copy but no `native.log` is named.
 pub const NOT_LOADED_AFTER: i64 = 20;
 
-const NATIVE_LOG: &str = "native.log";
+pub(super) const NATIVE_LOG: &str = "native.log";
 const LOADER_LOG: &str = "loader.log";
 
 /// The programs, besides the game's own exes, whose compatibility flags Windows hands on to the game they start.

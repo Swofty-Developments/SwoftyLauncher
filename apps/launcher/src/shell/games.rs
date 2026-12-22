@@ -288,14 +288,17 @@ impl Side {
                 let line = swofty_core::games::f1_manager_24::stand_in::ran_line(&saved, ran);
                 crate::app::app_log::note(&format!("games: {line}"));
             }
+            let exit_code = status.session_end(self.def.info.name, run.stopping).exit_code;
             let gave_up = copy
                 .as_deref()
+                .filter(|_| !run.stopping)
                 .and_then(swofty_core::games::f1_manager_24::saved_dir)
                 .and_then(|saved| {
                     swofty_core::games::f1_manager_24::stand_in::after_session(
                         &run.started.session,
                         &saved,
                         ran,
+                        exit_code,
                     )
                 });
             if let Some(why) = gave_up {

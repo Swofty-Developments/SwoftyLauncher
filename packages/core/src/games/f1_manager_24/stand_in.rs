@@ -34,8 +34,16 @@ const RECORD_FILE: &str = "stand_in.json";
 /// The file beside the game's exe that a change to the two names locks.
 pub const LOCK_FILE: &str = "swofty_stand_in.lock";
 const EXE: &str = "F1Manager24.exe";
-/// A session with the stand-in that ended within this many seconds without a `loader.log` never started the loader.
+/// A session with the stand-in that ended within this many seconds without a loader's log died before the loader.
 const GAVE_UP_WITHIN: i64 = 180;
+/// The stand-in is retired once this many games in a row were seen to start and die without the loader.
+const STRIKES: u8 = 2;
+/// The exit codes Windows ends a process with when it can't load one of its DLLs: not found, an entry point not
+/// found, and an image that isn't a program's. One of them retires the stand-in at once.
+const LOAD_ERRORS: [u32; 4] = [0xC000_0135, 0xC000_0139, 0xC000_007B, 0xC000_012F];
+/// How the player has a retired stand-in tried again.
+const TRY_AGAIN: &str = "It is tried again after the launcher is updated, or after you play once with the Vanilla \
+                         profile.";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
@@ -44,10 +52,15 @@ struct Record {
     /// The SHA-256 of the stand-in that has the game's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     placed: Option<String>,
-    /// The stand-in that was removed from the game folder after it was placed, as an antivirus does; it isn't placed
-    /// again.
+    /// The retired stand-in: removed from the game folder after it was placed, as an antivirus does, or never loaded
+    /// by a game that started. It isn't placed again by the launcher version in `refused_by`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     refused: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refused_by: Option<String>,
+    /// How many games in a row started with the stand-in and died without the loader.
+    #[serde(default)]
+    failed: u8,
     /// The SHA-256 of the game's own DLL the stand-in was placed over, so a later build that no longer lists it in
     /// [`KNOWN`] still puts it back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -59,6 +72,29 @@ impl Record {
     fn known<'a>(&'a self, known: &[&'a str]) -> Vec<&'a str> {
         known.iter().copied().chain(self.original.as_deref()).collect()
     }
+
+    fn retire(&mut self) {
+        self.refused = self.placed.take();
+        self.refused_by = Some(this_version());
+    }
+
+    /// Forgets that a stand-in was retired or failed, so it is tried again.
+    fn pardon(&mut self) {
+        self.refused = None;
+        self.refused_by = None;
+        self.failed = 0;
+    }
+
+    /// The stand-in this launcher version doesn't place.
+    fn refused_now(&self) -> Option<&str> {
+        self.refused
+            .as_deref()
+            .filter(|_| self.refused_by.as_deref() == Some(this_version().as_str()))
+    }
+}
+
+fn this_version() -> String {
+    crate::updates::release::current_version().to_string()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -429,6 +465,17 @@ fn select_with(
             ..Record::default()
         };
     }
+    if record.refused.is_some() && record.refused_now().is_none() {
+        record.pardon();
+        lines.push("native: this launcher version tries the stand-in again".to_owned());
+    }
+    if record.placed.is_none()
+        && (record.refused.is_some() || record.failed > 0)
+        && in_place_with(game_dir, known)
+    {
+        record.pardon();
+        lines.push("native: the stand-in was put in place by hand, so it is tried again".to_owned());
+    }
     if windows
         && !record.kept_out
         && (in_place_with(game_dir, known)
@@ -446,7 +493,7 @@ fn select_with(
     let sha = carrier.as_deref().and_then(|c| sha256_opt(c).ok().flatten());
     refuse_if_gone(&mut record, known, &mut lines);
     let used = carrier
-        .filter(|_| record.kept_out && record.refused != sha)
+        .filter(|_| record.kept_out && record.refused_now() != sha.as_deref())
         .is_some_and(|c| place(game_dir, &c, running, known, &mut lines));
     if used {
         if let Ok(Dll::Known(sha)) = look(&names(game_dir).1, known) {
@@ -485,22 +532,24 @@ fn refuse_if_gone(record: &mut Record, known: &[&str], lines: &mut Vec<String>) 
             "warning: native: the stand-in was removed from {}, as an antivirus does; it isn't placed again",
             native::win64_dir(&record.game_dir).display()
         ));
-        record.refused = record.placed.take();
+        record.retire();
     }
 }
 
 /// Puts the game's DLL back in the copy the stand-in was placed in, as Vanilla and a restore do.
 pub fn take_out(store: &Store, running: bool) -> Vec<String> {
-    let mut record = read(store);
-    if record.game_dir.as_os_str().is_empty() {
+    let before = read(store);
+    if before.game_dir.as_os_str().is_empty() {
         return Vec::new();
     }
-    let lines = restore_with(&record.game_dir, running, &record.known(KNOWN));
+    let mut record = before.clone();
+    let mut lines = restore_with(&record.game_dir, running, &record.known(KNOWN));
     if record.placed.is_some() && !in_place_with(&record.game_dir, &record.known(KNOWN)) {
         record.placed = None;
-        let mut failed = Vec::new();
-        write(store, &record, &mut failed);
-        return lines.into_iter().chain(failed).collect();
+    }
+    record.pardon();
+    if record != before {
+        write(store, &record, &mut lines);
     }
     lines
 }
@@ -588,37 +637,98 @@ fn loader_log(saved: &Path, ran: i64) -> String {
     }
 }
 
-/// After a session of `ran` seconds has ended: when it used the stand-in, ended quickly and no loader wrote its log,
-/// puts the game's own DLL back, never places this stand-in again and gives what the player is told.
-pub fn after_session(session: &Path, saved: &Path, ran: i64) -> Option<String> {
-    after_session_with(session, saved, ran, !super::play::running().is_empty(), KNOWN)
+/// Whether a loader of ours wrote a log for the session in `session`, which ran for `ran` seconds.
+fn loader_ran(session: &Path, saved: &Path, ran: i64) -> bool {
+    session.join(native::NATIVE_LOG).is_file() || loader_log(saved, ran).contains("native loader (")
+}
+
+fn placed_record(session: &Path) -> Option<(PathBuf, Record)> {
+    let path = session.ancestors().nth(2)?.join(RECORD_FILE);
+    let record: Record = crate::read_json(&path).ok()?;
+    record.placed.is_some().then_some((path, record))
+}
+
+fn noted(path: &Path, record: &Record, told: String) -> String {
+    match crate::write_json(path, record) {
+        Ok(()) => told,
+        Err(e) => format!("{told} It could not be noted: {e}"),
+    }
+}
+
+/// After the game of a session was seen to start, ran `ran` seconds and ended with `exit_code`: when it used the
+/// stand-in, ended quickly and no loader wrote its log, puts the game's own DLL back and gives what the player is
+/// told. The stand-in is retired when that happens [`STRIKES`] times in a row, or at once on one of [`LOAD_ERRORS`].
+pub fn after_session(session: &Path, saved: &Path, ran: i64, exit_code: Option<i32>) -> Option<String> {
+    let running = !super::play::running().is_empty();
+    after_session_with(session, saved, ran, exit_code, running, KNOWN)
 }
 
 fn after_session_with(
     session: &Path,
     saved: &Path,
     ran: i64,
+    exit_code: Option<i32>,
     running: bool,
     known: &[&str],
 ) -> Option<String> {
-    if ran >= GAVE_UP_WITHIN {
+    let (path, mut record) = placed_record(session)?;
+    if running || !in_place_with(&record.game_dir, &record.known(known)) {
         return None;
     }
-    give_up(session, saved, ran, running, known)
+    if ran >= GAVE_UP_WITHIN || loader_ran(session, saved, ran) {
+        if record.failed == 0 {
+            return None;
+        }
+        record.failed = 0;
+        return crate::write_json(&path, &record)
+            .err()
+            .map(|e| format!("The {GAME_DLL} stand-in worked, and that could not be noted: {e}"));
+    }
+    let lines = restore_with(&record.game_dir, running, &record.known(known));
+    if in_place_with(&record.game_dir, &record.known(known)) {
+        return Some(lines.join(" "));
+    }
+    record.failed = record.failed.saturating_add(1);
+    let load_error = exit_code.map(|c| c as u32).filter(|c| LOAD_ERRORS.contains(c));
+    let back = format!("the launcher put the game's own {GAME_DLL} back");
+    let told = if let Some(code) = load_error {
+        record.retire();
+        format!(
+            "Windows could not load the game with the {GAME_DLL} stand-in (exit code {code:#010x}), so {back} and \
+             won't use this stand-in again. {TRY_AGAIN}"
+        )
+    } else if record.failed >= STRIKES {
+        record.retire();
+        format!(
+            "The game closed without the mod loader starting from the {GAME_DLL} stand-in {STRIKES} times in a row, \
+             so {back} and won't use this stand-in again. {TRY_AGAIN}"
+        )
+    } else {
+        record.placed = None;
+        format!(
+            "The game closed after {ran} s without the mod loader starting from the {GAME_DLL} stand-in, so {back}. \
+             The next Play tries the stand-in once more."
+        )
+    };
+    Some(noted(&path, &record, told))
 }
 
-/// [`after_session`] for a start whose game was never seen in the `waited` seconds Play waited for it.
+/// For a start whose game was never seen in the `waited` seconds Play waited for it: puts the game's own DLL back for
+/// this start. Nothing shows the game ran, so it doesn't count against the stand-in.
 pub fn never_started(session: &Path, saved: &Path, waited: i64) -> Option<String> {
-    give_up(session, saved, waited, !super::play::running().is_empty(), KNOWN)
+    let running = !super::play::running().is_empty();
+    never_started_with(session, saved, waited, running, KNOWN)
 }
 
-fn give_up(session: &Path, saved: &Path, ran: i64, running: bool, known: &[&str]) -> Option<String> {
-    let path = session.ancestors().nth(2)?.join(RECORD_FILE);
-    let mut record: Record = crate::read_json(&path).ok()?;
-    record.placed.as_ref()?;
-    if running
-        || !in_place_with(&record.game_dir, &record.known(known))
-        || loader_log(saved, ran).contains("native loader (")
+fn never_started_with(
+    session: &Path,
+    saved: &Path,
+    waited: i64,
+    running: bool,
+    known: &[&str],
+) -> Option<String> {
+    let (path, mut record) = placed_record(session)?;
+    if running || !in_place_with(&record.game_dir, &record.known(known)) || loader_ran(session, saved, waited)
     {
         return None;
     }
@@ -626,16 +736,12 @@ fn give_up(session: &Path, saved: &Path, ran: i64, running: bool, known: &[&str]
     if in_place_with(&record.game_dir, &record.known(known)) {
         return Some(lines.join(" "));
     }
-    record.refused = record.placed.take();
-    let saved_record = crate::write_json(&path, &record);
-    let mut told = format!(
-        "The mod loader never started from the {GAME_DLL} stand-in, so the launcher put the game's own {GAME_DLL} \
-         back and won't use this stand-in again. If the game still doesn't start, verify its files in Steam or Epic."
+    record.placed = None;
+    let told = format!(
+        "The launcher never saw the game start, so it put the game's own {GAME_DLL} back for this start. The next \
+         Play uses the stand-in again."
     );
-    if let Err(e) = saved_record {
-        told = format!("{told} It could not be noted: {e}");
-    }
-    Some(told)
+    Some(noted(&path, &record, told))
 }
 
 /// What to add to the notice of a session Windows kept `version.dll` out of, when the next Play uses the stand-in.
@@ -655,7 +761,7 @@ fn next_start_note_with(
         .ancestors()
         .nth(2)
         .and_then(|data| crate::read_json::<Record>(&data.join(RECORD_FILE)).ok())
-        .and_then(|r| r.refused);
+        .and_then(|r| r.refused_now().map(str::to_owned));
     let (game, real) = names(game_dir);
     (windows
         && kept_out_in(session)
@@ -1044,39 +1150,85 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_start_that_was_never_seen_takes_the_stand_in_out() {
-        let c = Install::new("never-seen");
+    fn stood_in(tag: &str) -> (Install, Store, PathBuf) {
+        let c = Install::new(tag);
         let store = Store::new(&c.dir.join("data"));
         c.session(&store, KEPT_OUT);
         c.select(&store, &mut c.wanted());
         let session = store.sessions_dir().join("20260101-000000");
-        let told = give_up(&session, &c.dir.join("saved"), 300, false, &c.known()).unwrap();
-        assert!(told.contains("won't use this stand-in again"), "{told}");
+        (c, store, session)
+    }
+
+    fn placed_again(c: &Install, store: &Store) -> bool {
+        let mut wanted = c.wanted();
+        c.select(store, &mut wanted);
+        wanted.is_empty()
+    }
+
+    fn ended(c: &Install, session: &Path, ran: i64, code: Option<i32>) -> Option<String> {
+        after_session_with(session, &c.dir.join("saved"), ran, code, false, &c.known())
+    }
+
+    #[test]
+    fn a_stand_in_is_retired_after_two_games_in_a_row_died_without_the_loader() {
+        let (c, store, session) = stood_in("gave-up");
+        let told = ended(&c, &session, 5, Some(1)).unwrap();
+        assert!(told.contains("tries the stand-in once more"), "{told}");
+        c.holds(OLD, None);
+        assert!(placed_again(&c, &store));
+        assert!(ended(&c, &session, GAVE_UP_WITHIN, None).is_none());
+        assert_eq!(read(&store).failed, 0);
+        assert!(ended(&c, &session, 5, None).is_some());
+        assert!(placed_again(&c, &store));
+        std::fs::write(session.join(native::NATIVE_LOG), "core").unwrap();
+        assert!(ended(&c, &session, 5, None).is_none());
+        std::fs::remove_file(session.join(native::NATIVE_LOG)).unwrap();
+        for _ in 0..2 {
+            assert!(placed_again(&c, &store));
+            assert!(ended(&c, &session, 5, None).is_some());
+        }
+        assert!(!placed_again(&c, &store));
         c.holds(OLD, None);
     }
 
     #[test]
-    fn a_stand_in_the_game_never_started_from_is_taken_out_and_refused() {
-        let c = Install::new("gave-up");
-        let store = Store::new(&c.dir.join("data"));
-        c.session(&store, KEPT_OUT);
-        c.select(&store, &mut c.wanted());
-        let session = store.sessions_dir().join("20260101-000000");
-        let saved = c.dir.join("saved");
-        assert!(after_session_with(&session, &saved, GAVE_UP_WITHIN, false, &c.known()).is_none());
-        std::fs::create_dir_all(saved.join("Swofty")).unwrap();
-        let log = saved.join("Swofty").join("loader.log");
-        std::fs::write(&log, "swofty std native loader (KeplerAPI.dll proxy), pid 1").unwrap();
-        assert!(after_session_with(&session, &saved, 5, false, &c.known()).is_none());
-        std::fs::remove_file(&log).unwrap();
-        let told = after_session_with(&session, &saved, 5, false, &c.known()).unwrap();
-        assert!(told.contains("won't use this stand-in again"), "{told}");
-        c.holds(OLD, None);
-        let mut wanted = c.wanted();
-        c.select(&store, &mut wanted);
-        assert_eq!(wanted, c.wanted());
-        c.holds(OLD, None);
+    fn a_load_error_retires_the_stand_in_at_once_until_the_player_tries_again() {
+        let (c, store, session) = stood_in("load-error");
+        let told = ended(&c, &session, 5, Some(0xC000_0139_u32 as i32)).unwrap();
+        assert!(
+            told.contains("could not load") && told.contains("Vanilla"),
+            "{told}"
+        );
+        assert!(!placed_again(&c, &store));
+        take_out(&store, false);
+        assert!(placed_again(&c, &store));
+        assert!(ended(&c, &session, 5, Some(0xC000_0135_u32 as i32)).is_some());
+        let mut record = read(&store);
+        record.refused_by = Some("0.0.1".to_owned());
+        write(&store, &record, &mut Vec::new());
+        assert!(placed_again(&c, &store));
+    }
+
+    #[test]
+    fn a_stand_in_swapped_in_by_hand_stays_after_it_was_retired() {
+        let (c, store, session) = stood_in("hand-again");
+        assert!(ended(&c, &session, 5, Some(0xC000_007B_u32 as i32)).is_some());
+        std::fs::write(c.real(), OLD).unwrap();
+        std::fs::write(c.game(), OURS).unwrap();
+        assert!(placed_again(&c, &store));
+        c.holds(OURS, Some(OLD));
+    }
+
+    #[test]
+    fn a_start_that_was_never_seen_does_not_count_against_the_stand_in() {
+        let (c, store, session) = stood_in("never-seen");
+        for _ in 0..3 {
+            let told = never_started_with(&session, &c.dir.join("saved"), 300, false, &c.known()).unwrap();
+            assert!(told.contains("never saw the game start"), "{told}");
+            c.holds(OLD, None);
+            assert!(placed_again(&c, &store));
+        }
+        assert_eq!(read(&store).refused, None);
     }
 
     #[test]
