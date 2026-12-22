@@ -463,7 +463,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     };
 
     function Banner(props) {
-        var h = props.std.h;
+        var h = Kit.h;
         var shown = props.shown;
         if (!shown)
             return null;
@@ -492,12 +492,12 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     function Entry(props) {
-        return props.on ? props.std.h("div", { className: "mp-rc-entry" },
-            props.std.h(Kit.IconButton, { icon: "penalty", modifiers: "UtilityBar_button options darkBorder tabStyle fullOpacity border", count: props.count, onSelect: props.open })) : null;
+        return props.on ? Kit.h("div", { className: "mp-rc-entry" },
+            Kit.h(Kit.IconButton, { icon: "penalty", modifiers: "UtilityBar_button options darkBorder tabStyle fullOpacity border", count: props.count, onSelect: props.open })) : null;
     }
 
     function buildPanel(std, store, act, tools) {
-        var h = std.h;
+        var h = Kit.h;
 
         // One step at a time: what waits, then the driver, then the decision.
         class RaceControlPanel extends std.preact.Component {
@@ -638,6 +638,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var undo = [];
         var Texture = null;
         var hiddenUi = false;
+        var loaded = false;
         var official = "Race control";
         var gameUntil = 0;
         var before = facts(store.get());
@@ -861,11 +862,18 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, loaded: loaded, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
         off(entry);
+        // The button may be drawn before the game's components are there. Nothing else redraws it in a quiet room, and the
+        // game's Preact skips a redraw with equal props.
+        Kit.ready().then(function () {
+            loaded = true;
+            if (alive)
+                entry.update(entryProps());
+        });
         meet();
 
         function remove() {
