@@ -156,6 +156,87 @@ fn a_save_with_the_broken_trigger_opens_again_and_nothing_else_in_it_changes() {
     assert_eq!(std::fs::read(&slot).unwrap(), after);
 }
 
+/// Puts a broken autosave, which the game opens on its way to the main menu, and a broken slot in each of `folders`.
+#[cfg(target_os = "linux")]
+fn broken_saves(d: &Dir, folders: &[PathBuf]) {
+    std::fs::remove_file(d.0.join("broken.db")).ok();
+    let db = std::fs::read(career(d, "broken.db", &broken())).unwrap();
+    let before = career_file([&db, &db, &db]);
+    for folder in folders {
+        std::fs::create_dir_all(folder).unwrap();
+        for name in ["autosave.sav", "save3.sav"] {
+            std::fs::write(folder.join(name), &before).unwrap();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn all_repaired(folders: &[PathBuf]) {
+    for path in folders
+        .iter()
+        .flat_map(|f| ["autosave.sav", "save3.sav"].map(|n| f.join(n)))
+    {
+        let save = saves::read(&path).unwrap();
+        assert_eq!(held(&save.db), readable(broken()), "{}", path.display());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_save_folders_of_a_steam_and_of_a_heroic_copy_are_repaired_without_the_pack() {
+    use crate::games::f1_manager_24::{SAVED_DIR, fix_careers, save_folders};
+    let d = Dir::new("folders");
+    let steam = d.0.join("lib/steamapps/common/F1 Manager 2024");
+    let epic = d.0.join("Games/F1Manager2024");
+    let prefix = d.0.join("prefix");
+    let heroic = d.0.join("heroic");
+    for (path, text) in [
+        (
+            heroic.join("legendaryConfig/legendary/installed.json"),
+            serde_json::json!({ "f1m": { "app_name": "f1m", "install_path": epic, "executable": "F1Manager24.exe" } }),
+        ),
+        (
+            heroic.join("GamesConfig/f1m.json"),
+            serde_json::json!({ "f1m": { "winePrefix": prefix } }),
+        ),
+    ] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text.to_string()).unwrap();
+    }
+    std::fs::create_dir_all(&epic).unwrap();
+    std::fs::write(epic.join("F1Manager24.exe"), b"MZ").unwrap();
+    std::fs::create_dir_all(&steam).unwrap();
+    let legendary = [heroic.join("legendaryConfig/legendary/installed.json")];
+    let saves_in = |local: PathBuf| local.join("AppData/Local").join(SAVED_DIR).join("SaveGames");
+    let of_steam = [saves_in(
+        d.0.join("lib/steamapps/compatdata/2591280/pfx/drive_c/users/steamuser"),
+    )];
+    let of_epic = ["first", "second"].map(|user| saves_in(prefix.join("drive_c/users").join(user)));
+    for (copy, folders) in [(&steam, of_steam.as_slice()), (&epic, of_epic.as_slice())] {
+        broken_saves(&d, folders);
+        let found = save_folders(copy, &legendary);
+        assert_eq!(
+            found,
+            folders
+                .iter()
+                .map(|f| f.canonicalize().unwrap())
+                .collect::<Vec<_>>()
+        );
+        let fix = fix_careers(&d.0.join("data"), &found, &|| false);
+        assert!(fix.repaired.unwrap().contains("autosave"));
+        all_repaired(folders);
+        assert_eq!(fix_careers(&d.0.join("data"), &found, &|| false).repaired, None);
+    }
+}
+
+#[test]
+fn a_copy_that_never_saved_has_nothing_to_repair_and_says_so() {
+    let d = Dir::new("nosaves");
+    let fix = crate::games::f1_manager_24::fix_careers(&d.0, &[d.0.join("SaveGames")], &|| false);
+    assert_eq!(fix.repaired, None);
+    assert!(fix.log[0].contains("no save folder was found"), "{:?}", fix.log);
+}
+
 #[test]
 fn a_rooms_career_is_repaired_in_its_slot_and_a_running_game_keeps_its_saves() {
     let d = Dir::new("room");
