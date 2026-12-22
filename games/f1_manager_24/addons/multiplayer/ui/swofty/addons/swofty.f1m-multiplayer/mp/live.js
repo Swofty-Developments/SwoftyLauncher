@@ -55,18 +55,17 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return kind === "race" || kind === "sprint";
     }
 
-    function sees(live, me, host, noun) {
-        var whose = host ? host.name + "'s" : "the host's";
+    function sees(live, me, noun) {
         var showing = live.race.showing;
         if (me && me.host)
             return { on: true, text: "Your game runs it", tone: null };
         if (live.not_live || (showing && showing.shows === false))
-            return { on: false, text: "Your game doesn't show " + whose + " " + noun + " right now", tone: "warning" };
+            return { on: false, text: "Your game doesn't show the host's " + noun + " right now", tone: "warning" };
         if (showing && showing.shows === true && live.race.frames_stale === true)
-            return { on: true, text: "Waiting for " + whose + " game", tone: "waiting" };
+            return { on: true, text: "Waiting for the host's game", tone: "waiting" };
         if (showing && showing.shows === true)
-            return { on: true, text: "You see " + whose + " " + noun + " live", tone: "live" };
-        return { on: true, text: (host ? host.name + "'s" : "The host's") + " game runs it", tone: null };
+            return { on: true, text: "You see the host's " + noun + " live", tone: "live" };
+        return { on: true, text: "The host's game runs it", tone: null };
     }
 
     function status(state, kind) {
@@ -76,7 +75,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var members = list(live.members);
         var find = function (test) { return members.filter(test)[0] || null; };
         var me = find(function (m) { return m.id === live.me; });
-        var host = find(function (m) { return m.host; });
         var noun = isRace(kind) ? "race" : "session";
         var call = function (m) { return m.id === live.me ? "You" : m.name || "Player"; };
         var own = function (m) { return m.id === live.me; };
@@ -98,7 +96,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             title: "Shared " + noun,
             rate: speed(live.race.rate),
             by: setter ? "set by " + (own(setter) ? "you" : setter.name) : null,
-            sees: sees(live, me, host, noun),
+            sees: sees(live, me, noun),
             people: people.join(". ")
         };
     }

@@ -68,8 +68,8 @@ test("the line says who races and watches, the speed, who set it and whose race 
     assert.equal(s.rate, "4x");
     assert.equal(s.by, "set by Anna");
     assert.equal(s.people, "You and Anna race. Cleo watches");
-    assert.equal(s.sees.text, "You see Anna's race live");
-    assert.equal(model.status(room({ showing: { shows: true }, frames_stale: true }), "practice").sees.text, "Waiting for Anna's game");
+    assert.equal(s.sees.text, "You see the host's race live");
+    assert.equal(model.status(room({ showing: { shows: true }, frames_stale: true }), "practice").sees.text, "Waiting for the host's game");
     assert.equal(model.status(room({}, { me: "a" }), "race").sees.text, "Your game runs it");
 });
 
@@ -77,7 +77,7 @@ test("what the room doesn't send is left out instead of guessed", () => {
     const s = model.status(room({ rate: null }), "race");
     assert.equal(s.by, null);
     assert.equal(s.rate, null);
-    assert.equal(s.sees.text, "Anna's game runs it");
+    assert.equal(s.sees.text, "The host's game runs it");
     assert.equal(model.status(room({ gate: {} }), "race"), null);
     assert.equal(model.status({ room: null, live: null }, "race"), null);
 });
@@ -149,7 +149,7 @@ test("practice and qualifying tell no places and no stops", () => {
 function game(options = {}) {
     const clock = { now: 1000 };
     const page = { controls: "ControlPanel_container", other: false };
-    const document = { querySelector: (q) => q === ".ControlPanel_container" ? (page.controls === null ? null : { className: page.controls }) : page.other ? {} : null };
+    const document = { querySelectorAll: () => page.drawn || [], querySelector: (q) => q === ".ControlPanel_container" ? (page.controls === null ? null : { className: page.controls }) : page.other ? {} : null };
     const { m, used } = lane(document, clock);
     class Row {
         constructor(teamID, carID) {
@@ -244,10 +244,10 @@ test("the line follows the game's screen: hidden with its controls, in the other
     const off = g.m.mount(g.std, g.store, {});
     g.poll();
     assert.equal(g.line().area, "weekend.bottom");
-    assert.match(words(g.line().render()), /^Shared race 4x You see Anna's race live You and Anna race\. Cleo watches$/);
+    assert.match(words(g.line().render()), /^Shared race 4x You see the host's race live You and Anna race\. Cleo watches$/);
     g.clock.now += 9000;
     g.poll();
-    assert.equal(words(g.line().render()), "Shared race 4x You see Anna's race live", "the names go after a while");
+    assert.equal(words(g.line().render()), "Shared race 4x You see the host's race live", "the names go after a while");
     for (const c of ["ControlPanel_container hideUI", "ControlPanel_container comms Negative dilemma", null]) {
         g.page.controls = c;
         g.poll();

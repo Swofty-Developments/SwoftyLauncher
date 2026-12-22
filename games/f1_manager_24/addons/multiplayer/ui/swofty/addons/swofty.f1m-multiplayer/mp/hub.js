@@ -166,17 +166,14 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         return { players: f.shown, more: f.more, title: at.title, tone: at.tone, all: !!at.all };
     }
 
-    // The host's one way on while the room waits for others, or is held for a player whose game can't go on.
+    // The host's one way on while the room waits for others. A paused player is without.js's question.
     function goOn(state) {
         var live = S.live(state);
-        if (!live || !S.isHost(state) || live.not_live || live.host_left)
+        if (!live || !S.isHost(state) || live.not_live || live.host_left || live.paused)
             return null;
-        var held = live.paused;
-        if (held && held.member === live.me)
-            return null;
-        var ids = held ? [held.member] : S.goOnWithout(state);
-        var names = held && held.name ? [held.name] : named(state, ids);
-        return names.length ? { label: (S.gate(state) && !held ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
+        var ids = S.goOnWithout(state);
+        var names = named(state, ids);
+        return names.length ? { label: (S.gate(state) ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
     }
 
     // Those the room waits for stand first, those who are away last.
