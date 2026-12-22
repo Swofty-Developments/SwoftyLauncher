@@ -85,6 +85,7 @@ pub(crate) enum Work {
     GetAddons,
     UpdateAddons,
     Advance,
+    OpenCareer,
 }
 
 /// The popup over the page.
@@ -124,6 +125,7 @@ pub(crate) struct ManagerRooms {
     pub(crate) rooms_failed: bool,
     rooms_loading: bool,
     rooms_read: Option<Instant>,
+    pub(super) kept: super::manager_careers::Kept,
     /// Why the server refuses F1 Manager 2024 rooms: an older server, or no access.
     pub(crate) refused: Option<String>,
     pub(crate) working: Option<Work>,
@@ -169,6 +171,7 @@ impl ManagerRooms {
             rooms_failed: false,
             rooms_loading: false,
             rooms_read: None,
+            kept: Default::default(),
             refused: None,
             working: None,
             error: None,
@@ -238,7 +241,7 @@ impl Ask {
     }
 
     /// Refuses a copy of the game that can't go into a room.
-    fn copy_fits(&self) -> Result<(), String> {
+    pub(super) fn copy_fits(&self) -> Result<(), String> {
         self.copy
             .as_deref()
             .map_or(Ok(()), |copy| super::copy_check::check(&self.root, copy))
@@ -563,6 +566,9 @@ impl Shell {
         if shown && due && self.manager.view.room.is_none() {
             self.manager_list(cx);
         }
+        if shown && self.manager.view.room.is_none() && self.manager.kept.due() {
+            self.manager_read_careers(cx);
+        }
     }
 
     fn manager_arm(&mut self, token: String, cx: &mut Context<Self>) {
@@ -683,6 +689,7 @@ impl Shell {
     /// Opens the section: the open rooms read again.
     pub(crate) fn enter_manager_rooms(&mut self, cx: &mut Context<Self>) {
         self.manager.rooms_read = None;
+        self.manager.kept.look_again();
         self.manager.copy_check.look_again();
         self.manager_read_shown(cx);
         self.manager_tick(cx);
@@ -971,13 +978,32 @@ impl Shell {
     }
 
     pub(crate) fn manager_leave(&mut self, cx: &mut Context<Self>) {
+        let stays = self
+            .manager
+            .view
+            .room
+            .as_ref()
+            .and_then(super::manager_careers::stays_line);
         self.manager_run(
             Work::Leave,
             |ask, client| client.leave(&ask.token).map_err(|e| sentence(&e)),
-            |this, left: Result<(), String>, _| {
-                if let Err(e) = left {
-                    this.manager.error = Some(e);
+            move |this, left: Result<Option<mp::LastDays>, String>, cx| match left {
+                Ok(last) => {
+                    this.manager.kept.look_again();
+                    if let Some(last) = last.filter(|l| !l.saved) {
+                        note(&format!(
+                            "F1 Manager 2024: multiplayer: left without the last days: {}",
+                            last.why.as_deref().unwrap_or("no reason given")
+                        ));
+                        post(
+                            Notification::warning(super::manager_careers::behind_line(&last)),
+                            cx,
+                        );
+                    } else if let Some(line) = stays {
+                        post(Notification::info(line), cx);
+                    }
                 }
+                Err(e) => this.manager.error = Some(e),
             },
             cx,
         );
@@ -1107,7 +1133,7 @@ impl Shell {
     }
 
     /// The game the launcher started for the room closed: the bridge stops, the career's newest save goes into the
-    /// room's slot and is synced, and the player's own autosave comes back, off the UI thread.
+    /// room's slot, and the player's own autosave comes back, off the UI thread.
     pub(crate) fn manager_game_closed(&mut self, cx: &mut Context<Self>) {
         self.manager_born_closed(cx);
         let relaunch = self.manager.relaunch.take();
