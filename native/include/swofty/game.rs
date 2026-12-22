@@ -25504,6 +25504,11 @@ pub mod bindings {
         kind: "site",
         status: Status::Experimental,
     };
+    pub const site_Game_ChampionshipMode_ParticipantOrder: Binding = Binding {
+        id: "site_Game_ChampionshipMode_ParticipantOrder",
+        kind: "site",
+        status: Status::Experimental,
+    };
     pub const site_Game_CrewWorkingOnCar_TeamRecord: Binding = Binding {
         id: "site_Game_CrewWorkingOnCar_TeamRecord",
         kind: "site",
@@ -25696,6 +25701,16 @@ pub mod bindings {
     };
     pub const site_Game_MyTeamVehicleBases_SaveRecord: Binding = Binding {
         id: "site_Game_MyTeamVehicleBases_SaveRecord",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_ParameterStudioSystem_VehicleLoopNext: Binding = Binding {
+        id: "site_Game_ParameterStudioSystem_VehicleLoopNext",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_ParameterStudioSystem_VehicleSlotIndex: Binding = Binding {
+        id: "site_Game_ParameterStudioSystem_VehicleSlotIndex",
         kind: "site",
         status: Status::Experimental,
     };
@@ -25986,6 +26001,11 @@ pub mod bindings {
     };
     pub const site_Game_TrackInfoHeightTileGrowLimit: Binding = Binding {
         id: "site_Game_TrackInfoHeightTileGrowLimit",
+        kind: "site",
+        status: Status::Experimental,
+    };
+    pub const site_Game_TrackInformationSystem_CarCountStore: Binding = Binding {
+        id: "site_Game_TrackInformationSystem_CarCountStore",
         kind: "site",
         status: Status::Experimental,
     };

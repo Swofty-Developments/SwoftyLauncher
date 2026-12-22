@@ -1602,6 +1602,7 @@ inline constexpr site<"site_Game_CareerEventsSequencerTeamMateDriverJoin"> site_
 inline constexpr site<"site_Game_CareerWizardConfirm_NextRoute"> site_Game_CareerWizardConfirm_NextRoute{}; // L2 experimental
 inline constexpr site<"site_Game_CareerWizardTeamIcons_Command"> site_Game_CareerWizardTeamIcons_Command{}; // L2 experimental
 inline constexpr site<"site_Game_CareerWizard_BackRoute"> site_Game_CareerWizard_BackRoute{}; // L2 experimental
+inline constexpr site<"site_Game_ChampionshipMode_ParticipantOrder"> site_Game_ChampionshipMode_ParticipantOrder{}; // L2 experimental
 inline constexpr site<"site_Game_CrewWorkingOnCar_TeamRecord"> site_Game_CrewWorkingOnCar_TeamRecord{}; // L2 experimental
 inline constexpr site<"site_Game_CutsceneAt354530_TeamRecord"> site_Game_CutsceneAt354530_TeamRecord{}; // L2 experimental
 inline constexpr site<"site_Game_DriverGettingReady01_TeamRecord"> site_Game_DriverGettingReady01_TeamRecord{}; // L2 experimental
@@ -1641,6 +1642,8 @@ inline constexpr site<"site_Game_Mfd_FuelMixMaxRaceGate"> site_Game_Mfd_FuelMixM
 inline constexpr site<"site_Game_MyTeamVehicleBases_AiConfigLoad"> site_Game_MyTeamVehicleBases_AiConfigLoad{}; // L2 experimental
 inline constexpr site<"site_Game_MyTeamVehicleBases_NextBase"> site_Game_MyTeamVehicleBases_NextBase{}; // L2 experimental
 inline constexpr site<"site_Game_MyTeamVehicleBases_SaveRecord"> site_Game_MyTeamVehicleBases_SaveRecord{}; // L2 experimental
+inline constexpr site<"site_Game_ParameterStudioSystem_VehicleLoopNext"> site_Game_ParameterStudioSystem_VehicleLoopNext{}; // L2 experimental
+inline constexpr site<"site_Game_ParameterStudioSystem_VehicleSlotIndex"> site_Game_ParameterStudioSystem_VehicleSlotIndex{}; // L2 experimental
 inline constexpr site<"site_Game_PhysicsWorldConfigOverrides"> site_Game_PhysicsWorldConfigOverrides{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_BoxHoldSeconds"> site_Game_PitLane_BoxHoldSeconds{}; // L2 experimental
 inline constexpr site<"site_Game_PitLane_BoxPoseFalse"> site_Game_PitLane_BoxPoseFalse{}; // L2 experimental
@@ -1699,6 +1702,7 @@ inline constexpr site<"site_Game_TrackInfoBin_HeightTileCopy"> site_Game_TrackIn
 inline constexpr site<"site_Game_TrackInfoHeightBlockAlloc"> site_Game_TrackInfoHeightBlockAlloc{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightBlockClear"> site_Game_TrackInfoHeightBlockClear{}; // L2 experimental
 inline constexpr site<"site_Game_TrackInfoHeightTileGrowLimit"> site_Game_TrackInfoHeightTileGrowLimit{}; // L2 experimental
+inline constexpr site<"site_Game_TrackInformationSystem_CarCountStore"> site_Game_TrackInformationSystem_CarCountStore{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_AllocSize"> site_Game_VehicleSystem_AllocSize{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_Allocated"> site_Game_VehicleSystem_Allocated{}; // L2 experimental
 inline constexpr site<"site_Game_VehicleSystem_CarsStateBitCount"> site_Game_VehicleSystem_CarsStateBitCount{}; // L2 experimental
