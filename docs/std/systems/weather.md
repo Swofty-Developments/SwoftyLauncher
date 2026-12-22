@@ -10,7 +10,7 @@ With the weather system you change how often it rains at a track, and script a s
 A **climate** is a track's weather weights and temperature range. A **forecast** is a script for one session: a list of **slots**, each a kind of weather, how long it lasts and how long the change into it takes.
 
 ::: info In 1.10.0
-`swofty/systems/weather.hpp` ships the `session.weather.setup` event and its payload helpers, [below](#the-setup-event). The event fires when an addon registers a handler in `SWOFTY_ON_LOAD`, on the KB build and Steam 1.0.145, and not online or in a room. The registries in [The header](#the-header) are the design.
+`swofty/systems/weather.hpp` ships the `session.weather.setup` event and its payload helpers, [below](#the-setup-event). The event fires when an addon registers a handler in `SWOFTY_ON_LOAD`, on the KB build and Steam 1.0.145, and not online or in a room. It has been seen working on Steam in a Grand Prix with one wet state. The registries in [The header](#the-header) are the design.
 :::
 
 ## The setup event

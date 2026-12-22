@@ -32,8 +32,10 @@
 // SWOFTY_WEATHER_CHAIN=1; 0 keeps it off), and only on a build where the weather setup layout is proven. A shared
 // session is the game's alone: no event, no seed, no script.
 //
-// Handlers register at SWOFTY_ON_LOAD, which runs after the commit pass's first offer of the core sets, so the offer is
-// left open until a handler is there: the pass offers the sets again for what registrations at load asked for.
+// An early-stage boot commits twice: the early addons, then the rest at the window stage, Career Mode Editor among them.
+// The offer waits for the second, or the wrap would be installed first and Career Mode Editor's chained below it. Handlers
+// register at SWOFTY_ON_LOAD, after that commit's first offer of the core sets, so the offer is left open until a handler
+// is there: the pass offers the sets again for what registrations at load asked for.
 
 namespace {
 
@@ -257,7 +259,7 @@ void setup_entry(void *ws_p, void *settings_p, void *config)
 std::vector<runtime::CoreMixins> weather_mixins()
 {
     std::vector<runtime::CoreMixins> out;
-    if (mixin_gate.offered() || !runtime::code_ready())
+    if (mixin_gate.offered() || !runtime::addons_loaded() || !runtime::code_ready())
         return out;
     std::string variable = chain_variable();
     std::string why = wx::arm_reason(variable, swofty_core::hooks::core().handler_addons(w::events::Setup::point));
