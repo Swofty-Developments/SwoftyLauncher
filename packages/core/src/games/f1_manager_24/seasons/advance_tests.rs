@@ -4,8 +4,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::advance::{
-    CTX_STEP, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, HIDDEN, Look, MARKER_STEP, REHIDE, ROW,
-    STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
+    CTX_STEP, DUE, Due, FEEDER_GRID, FEEDER_STANDINGS, FEEDER_WEEKENDS, LISTED, Look, MARKER_STEP, REHIDE,
+    ROW, STAFF_STEP, VISIBLE, align, apply, look, policy, snapshot,
 };
 use crate::games::f1_manager_24::build::addons::OnAddon;
 
@@ -619,7 +619,8 @@ fn juniors_the_season_still_keeps_back_stay_hidden_unless_the_save_uses_them() {
     let steps = [
         CTX_STEP,
         STAFF_STEP,
-        HIDDEN,
+        LISTED,
+        DUE,
         FEEDER_GRID,
         FEEDER_STANDINGS,
         REHIDE,
@@ -645,8 +646,6 @@ fn juniors_the_season_still_keeps_back_stay_hidden_unless_the_save_uses_them() {
 #[test]
 fn a_driver_who_retired_in_the_save_stays_retired() {
     let d = Season::new("retired");
-    let v = Connection::open(&d.v).unwrap();
-    driver(&v, 101);
     hide(&d.c, "101");
     d.lists([101, 102, 103, 104, 105, 106, 107]);
     driver(&d.c, 300);
@@ -655,6 +654,20 @@ fn a_driver_who_retired_in_the_save_stays_retired() {
     assert_eq!(
         d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID = 101"),
         [1]
+    );
+}
+
+#[test]
+fn a_young_driver_a_season_had_retired_before_the_career_raced_takes_their_seat() {
+    let d = Season::new("unraced");
+    d.c.execute_batch("DELETE FROM Races_DriverStandings").unwrap();
+    hide(&d.c, "101");
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    assert_eq!(d.grid()[0], 101);
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID = 101"),
+        [0]
     );
 }
 
@@ -746,13 +759,13 @@ fn the_feeder_steps_run_only_for_a_season_with_line_ups_and_before_its_first_fee
         settings: serde_json::Map::new(),
     };
     let has = |step: &'static str| policy(&d.c, &due).unwrap().contains(&step);
-    assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(HIDDEN));
+    assert!(has(FEEDER_GRID) && has(FEEDER_STANDINGS) && has(FEEDER_WEEKENDS) && has(LISTED));
     d.c.execute_batch("INSERT INTO Races_FeatureRaceResults VALUES (2023, 2)")
         .unwrap();
-    assert!(!has(FEEDER_GRID) && !has(FEEDER_STANDINGS) && !has(FEEDER_WEEKENDS) && has(HIDDEN));
+    assert!(!has(FEEDER_GRID) && !has(FEEDER_STANDINGS) && !has(FEEDER_WEEKENDS) && has(LISTED));
     d.c.execute_batch("DELETE FROM Races_FeatureRaceResults; DROP TABLE s.Custom_SW_Juniors")
         .unwrap();
-    assert!(!has(FEEDER_GRID) && !has(HIDDEN) && !has(VISIBLE));
+    assert!(!has(FEEDER_GRID) && !has(LISTED) && !has(VISIBLE));
     d.c.execute_batch("UPDATE s.Swofty_Career SET Value = '2026' WHERE Key = 'year'")
         .unwrap();
     assert!(has(FEEDER_GRID) && has(VISIBLE));

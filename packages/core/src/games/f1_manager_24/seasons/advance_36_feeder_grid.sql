@@ -15,8 +15,12 @@ CREATE TEMP TABLE _signed AS SELECT DISTINCT c.StaffID FROM main.Staff_Contracts
 CREATE TEMP TABLE _racing AS SELECT DISTINCT StaffID FROM main.Staff_Contracts
   WHERE ContractType = 0 AND PosInTeam IN (1, 2) AND (TeamID BETWEEN 1 AND 10 OR TeamID = 32);
 -- really retired in the save, as opposed to kept back for being too young: they stay retired
-CREATE TEMP TABLE _gone AS SELECT StaffID FROM main.Staff_GameData WHERE Retired <> 0 AND StaffType = 0
-  AND (StaffID IN (SELECT StaffID FROM v.Staff_GameData WHERE Retired = 0) OR StaffID IN (SELECT DriverID FROM main.Races_DriverStandings));
+-- (old enough for it, or raced since the career began)
+CREATE TEMP TABLE _gone AS SELECT g.StaffID FROM main.Staff_GameData g JOIN main.Staff_BasicData b ON b.StaffID = g.StaffID
+  WHERE g.Retired <> 0 AND g.StaffType = 0 AND (
+    ((SELECT Day FROM main.Player_State) - b.DOB) / 365.25 >= 30
+    OR g.StaffID IN (SELECT DriverID FROM main.Races_DriverStandings WHERE SeasonID >= COALESCE(
+      (SELECT json_extract(Value, '$.start') FROM main.Swofty_Career WHERE Key = 'progressive'), (SELECT v FROM temp._p WHERE k = 'from'))));
 CREATE TEMP TABLE _held AS SELECT StaffID, TeamID, PosInTeam FROM
   (SELECT StaffID, TeamID, PosInTeam, row_number() OVER (PARTITION BY StaffID ORDER BY TeamID, PosInTeam) AS r
    FROM main.Staff_Contracts WHERE ContractType = 0 AND TeamID BETWEEN 11 AND 31
@@ -78,8 +82,12 @@ UPDATE main.Staff_GameData SET Retired = 0 WHERE Retired <> 0 AND StaffID IN (SE
 UPDATE main.Staff_DriverData AS m SET HasSuperLicense = max(m.HasSuperLicense, ss.HasSuperLicense),
     HasRacedEnoughToJoinF1 = max(m.HasRacedEnoughToJoinF1, ss.HasRacedEnoughToJoinF1),
     HasWonF2 = COALESCE(m.HasWonF2, ss.HasWonF2), HasWonF3 = COALESCE(m.HasWonF3, ss.HasWonF3)
-  FROM s.Staff_DriverData AS ss WHERE m.StaffID = ss.StaffID AND m.StaffID IN (
-    SELECT p.StaffID FROM temp._put p JOIN temp._seat q ON q.TeamID = p.TeamID AND q.pos = p.pos AND q.listed = p.StaffID);
+  FROM s.Staff_DriverData AS ss WHERE m.StaffID = ss.StaffID AND m.StaffID IN (SELECT StaffID FROM temp._put)
+  AND m.StaffID IN (SELECT StaffID FROM s.Staff_Contracts WHERE ContractType = 0 AND TeamID BETWEEN 11 AND 31);
+-- and their real birth date, which a career started on a season without line-ups does not hold
+UPDATE main.Staff_BasicData AS m SET DOB = ss.DOB, DOB_ISO = ss.DOB_ISO
+  FROM s.Staff_BasicData AS ss WHERE m.StaffID = ss.StaffID AND m.StaffID IN (SELECT StaffID FROM temp._put)
+  AND m.StaffID IN (SELECT StaffID FROM s.Staff_Contracts WHERE ContractType = 0 AND TeamID BETWEEN 11 AND 31);
 UPDATE main.Staff_DriverData SET FeederSeriesAssignedCarNumber = NULL
   WHERE StaffID IN (SELECT StaffID FROM temp._left) AND StaffID NOT IN (SELECT StaffID FROM temp._put);
 -- car numbers are the car slots of a team: a held driver keeps theirs, and the seat at that slot takes the holder's

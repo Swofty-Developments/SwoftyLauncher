@@ -122,7 +122,8 @@ const IDENTITY: &str = include_str!("advance_10_identity.sql");
 const ALIGN: &str = include_str!("advance_05_align.sql");
 const STAFF: &str = include_str!("advance_20_staff.sql");
 const MARKET: &str = include_str!("advance_30_market.sql");
-pub(super) const HIDDEN: &str = include_str!("advance_34_juniors_hidden.sql");
+pub(super) const LISTED: &str = include_str!("advance_33_juniors_listed.sql");
+pub(super) const DUE: &str = include_str!("advance_34_juniors_due.sql");
 pub(super) const REHIDE: &str = include_str!("advance_38_juniors_rehide.sql");
 pub(super) const VISIBLE: &str = include_str!("advance_35_juniors_visible.sql");
 pub(super) const FEEDER_GRID: &str = include_str!("advance_36_feeder_grid.sql");
@@ -239,12 +240,13 @@ pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {
     }
     let listed = exists(conn, "s", JUNIOR_LIST)?;
     if listed {
-        steps.push(HIDDEN);
+        steps.push(LISTED);
     }
     if is("market", "real") {
         steps.push(MARKET);
     }
     if juniors {
+        steps.push(DUE);
         if !listed {
             steps.push(VISIBLE);
         }
