@@ -1,0 +1,33 @@
+/* Only while the room is drawn: MainMenu_root carries f1m-menu-on. Sizes in rem, as the game's own menu (60rem = the screen's height). */
+.f1m-menu-picture, .f1m-menu-photo, .f1m-menu-shade { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; }
+.f1m-menu-photo { background-repeat: no-repeat; background-size: cover; background-position: center; }
+.f1m-menu-shade { background-image: linear-gradient(to right, rgba(var(--blackColor-triplet), 0.94) 0%, rgba(var(--blackColor-triplet), 0.8) 48%, rgba(var(--blackColor-triplet), 0.35) 62%, rgba(var(--blackColor-triplet), 0.88) 80%); }
+
+.f1m-menu-on .MainMenu_logo { height: 5.4rem; margin-bottom: 1.6rem; }
+.f1m-menu-on .MainMenu_vBox.mainButtons { height: 37.2rem; }
+.f1m-menu-on .MainMenu_hasSaveButtonsBox .MenuButton_root.defaultSize { height: 6.2rem; }
+.f1m-menu-on .FrontendContinueButton_topContent { height: 7.6rem; }
+.f1m-menu-on .MainMenu_separator { background-color: var(--whiteColor); }
+
+.f1m-menu-entry { flex-shrink: 0; height: 10.4rem; }
+.f1m-menu-entry .MenuButtonBase_root { border-radius: 0; filter: none; background-color: transparent; }
+.f1m-menu-entry .MenuButtonBase_root.disabled.focused, .f1m-menu-entry .MenuButtonBase_root.disabled.hover { background-color: transparent; }
+.f1m-menu-entry .MenuButtonBase_border, .f1m-menu-entry .FrontendTextureButton_imageLayer, .f1m-menu-entry .FrontendTextureButton_iconAndLabel { display: none; }
+.f1m-menu-entry .MenuButtonBase_content { left: 0; right: 0; top: 0; bottom: 0; align-items: stretch; border-width: 0; border-radius: 0; background-color: transparent; }
+.f1m-menu-entry-body { display: flex; flex-direction: row; align-items: center; flex: 1; }
+.f1m-menu-entry-words { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; opacity: 0.8; transform: translateX(0); transition: transform 0.2s ease-out, opacity 0.2s ease-out; }
+.f1m-menu-step { margin-top: 0.7rem; }
+.f1m-menu-step .mp-state { font-size: 1.3rem; }
+.f1m-menu-detail { min-height: 1.5rem; }
+.f1m-menu-line { position: relative; flex-shrink: 0; height: 0.25rem; background-color: rgba(var(--whiteColor-triplet), 0.25); }
+.f1m-menu-line-fill { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background-color: var(--whiteColor); transform: scaleX(0); transform-origin: left center; transition: transform 0.24s ease-out; }
+.f1m-menu-entry .MenuButtonBase_content.focused .f1m-menu-line-fill, .f1m-menu-entry .MenuButtonBase_content.hover .f1m-menu-line-fill { transform: scaleX(1); }
+.f1m-menu-entry .MenuButtonBase_content.focused .f1m-menu-entry-words, .f1m-menu-entry .MenuButtonBase_content.hover .f1m-menu-entry-words { opacity: 1; transform: translateX(0.6rem); }
+.f1m-menu-entry .MenuButtonBase_content.disabled .f1m-menu-line-fill { background-color: var(--grayColor); }
+
+.f1m-menu-other { flex-shrink: 0; font-family: ParagraphFont; font-size: 1.1rem; line-height: 1.3; color: var(--lightGrayColor); }
+.f1m-menu-on .MainMenu_vBox.mainButtons > .f1m-menu-other + div { margin-top: 0.5rem; }
+
+.f1m-menu-room { display: flex; flex-direction: column; align-self: flex-end; width: 30rem; margin-top: -4.8888888889rem; margin-right: 1.1111111111rem; }
+.f1m-menu-waits { margin-bottom: 0.9rem; }
+.f1m-menu-people { display: flex; flex-direction: column; }
