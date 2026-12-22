@@ -1,5 +1,7 @@
 #include "race.hpp"
 
+#include "orders.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,38 +26,79 @@ const char *controller_name(Controller c)
 
 uint8_t controller_value(Controller c, uint8_t car) { return static_cast<uint8_t>((car & 1) + (c == Controller::ai ? 3 : 1)); }
 
-std::optional<std::map<uint8_t, Controller>> parse_controllers(std::string_view json, std::string *why)
+std::optional<Controllers> parse_controllers(std::string_view json, std::string *why)
 {
     swofty::json::Error err;
-    auto v = swofty::json::parse(json, &err);
+    const auto v = swofty::json::parse(json, &err);
     const auto *obj = err.ok() ? v.if_object() : nullptr;
     if (!obj) {
-        *why = "set_controllers takes {\"<car index>\": \"player\" | \"ai\" | \"remote\"}";
+        *why = "set_controllers takes {\"<car index>\": \"player\" | \"ai\" | \"remote\"}, or the same by team in \"teams\"";
         return std::nullopt;
     }
-    std::map<uint8_t, Controller> out;
-    for (const auto &[key, mode] : *obj) {
+    Controllers out;
+    const auto &by_team = v["teams"];
+    bool teams = by_team.is_object();
+    if (teams && obj->size() != 1) {
+        *why = "set_controllers takes cars or teams, not both";
+        return std::nullopt;
+    }
+    for (const auto &[key, mode] : teams ? *by_team.if_object() : *obj) {
         size_t used = 0;
-        int car = -1;
+        int id = -1;
         try {
-            car = std::stoi(key, &used);
+            id = std::stoi(key, &used);
         } catch (...) {
         }
-        if (used != key.size() || car < 0 || car >= static_cast<int>(sim::MAX_CARS)) {
+        if (teams && (used != key.size() || id <= 0)) {
+            *why = "\"" + key + "\" is not a career team id";
+            return std::nullopt;
+        }
+        if (!teams && (used != key.size() || id < 0 || id >= static_cast<int>(sim::MAX_CARS))) {
             *why = "\"" + key + "\" is not a car index (0.." + std::to_string(sim::MAX_CARS - 1) + ")";
             return std::nullopt;
         }
         std::string m(mode.as_string());
+        Controller c = Controller::ai;
         if (m == "player")
-            out[static_cast<uint8_t>(car)] = Controller::player;
-        else if (m == "ai")
-            out[static_cast<uint8_t>(car)] = Controller::ai;
+            c = Controller::player;
         else if (m == "remote")
-            out[static_cast<uint8_t>(car)] = Controller::remote;
-        else {
-            *why = "car " + key + ": \"" + m + "\" is not player, ai or remote";
+            c = Controller::remote;
+        else if (m != "ai") {
+            *why = (teams ? "team " : "car ") + key + ": \"" + m + "\" is not player, ai or remote";
             return std::nullopt;
         }
+        if (teams)
+            out.teams[id] = c;
+        else
+            out.cars[static_cast<uint8_t>(id)] = c;
+    }
+    return out;
+}
+
+std::vector<int64_t> car_teams(Platform &p, uintptr_t sim)
+{
+    uintptr_t session = 0;
+    uint8_t teams = 0, player_slot = 0;
+    int64_t player = 0;
+    unsigned cars = car_count(p, sim);
+    if (!cars || !p.get(sim + sim::SESSION, &session) || !session || !p.get(session + sim::TEAM_COUNT, &teams) || !teams ||
+        teams > sim::MAX_CARS / 2 || cars > teams * 2u || !p.get(session + sim::PLAYER_TEAM_ID, &player) ||
+        !p.get(sim + sim::PLAYER_TEAM, &player_slot) || player_slot >= teams)
+        return {};
+    std::vector<int64_t> ids(teams);
+    for (unsigned i = 0; i < teams; i++)
+        if (!p.get(session + sim::TEAMS + i * sim::TEAM_STRIDE, &ids[i]) || ids[i] <= 0 ||
+            std::find(ids.begin(), ids.begin() + i, ids[i]) != ids.begin() + i)
+            return {};
+    if (ids[player_slot] != player)
+        return {};
+    std::vector<int64_t> out(cars);
+    for (unsigned i = 0; i < cars; i++) {
+        uint8_t index = 0, slot = 0;
+        if (!p.get(car_block(sim, i) + sim::CAR_INDEX, &index) || !p.get(car_block(sim, i) + sim::CAR_TEAM, &slot) ||
+            index != i || slot >= teams)
+            return {};
+        out[i] = ids[slot];
     }
     return out;
 }
@@ -154,7 +197,8 @@ const std::vector<Command> &commands()
         {"team_orders", "race.cmd.team_orders", CommandArgs::car_toggle, nullptr},
         {"strategy", "race.cmd.strategy_set_active", CommandArgs::car_value, nullptr},
         {"delegation", "race.cmd.delegation", CommandArgs::car_toggle, "race.sim.delegation"},
-        {"pit_call_in", "race.cmd.pit_call_in", CommandArgs::car_toggle, "race.sim.pit_call_in"},
+        {"pit_call_in", "race.cmd.pit_call_in", CommandArgs::call_in, "race.sim.pit_call_in"},
+        {"pit_cancel", "race.cmd.pit_call_in", CommandArgs::car_only, nullptr},
         {"delay_pit", "race.cmd.delay_pit", CommandArgs::car_toggle, "race.sim.delay_pit"},
         {"delay_pit_if_infront", "race.cmd.delay_pit_if_infront", CommandArgs::car_toggle, "race.sim.delay_pit_if_infront"},
         {"pit_on_sc", "race.cmd.pit_on_sc", CommandArgs::car_toggle, "race.sim.pit_on_sc"},
@@ -164,6 +208,8 @@ const std::vector<Command> &commands()
         {"tyre_select", "race.cmd.tyre_select", CommandArgs::car_value, nullptr},
         {"fuel_load", "race.cmd.fuel_load", CommandArgs::fuel_load, nullptr},
         {"setup_update", "race.cmd.args", CommandArgs::setup, nullptr},
+        {"car_setup", "race.cmd.setup_update", CommandArgs::car_setup, nullptr},
+        {"auto_stop", "race.cmd.setup_submit", CommandArgs::car_only, nullptr},
         {"setup_submit", "race.cmd.setup_submit", CommandArgs::car_only, nullptr},
         {"quali_replace_part", "race.cmd.quali_replace_part", CommandArgs::part_toggle, nullptr},
         {"radio", "race.cmd.comms_response", CommandArgs::radio, nullptr},
@@ -245,8 +291,12 @@ std::optional<uintptr_t> byte_field(const swofty::json::Value &o, std::string_vi
 std::optional<CommandParams> command_params(const Command &c, std::string_view args, std::string *why)
 {
     CommandParams out;
+    if (c.args == CommandArgs::car_setup) {
+        out.car = car_setup::parse(args, why);
+        return out.car ? std::optional(out) : std::nullopt;
+    }
     if (c.args != CommandArgs::pit_stop && c.args != CommandArgs::fuel_load && c.args != CommandArgs::part_toggle &&
-        c.args != CommandArgs::radio && c.args != CommandArgs::setup) {
+        c.args != CommandArgs::radio && c.args != CommandArgs::setup && c.args != CommandArgs::call_in) {
         auto v = command_value(c, args, why);
         if (!v)
             return std::nullopt;
@@ -258,6 +308,17 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
     if (!err.ok() || !v.is_object()) {
         *why = std::string(c.name) + " takes an object of args";
         return std::nullopt;
+    }
+    if (c.args == CommandArgs::call_in) {
+        auto reason = byte_field(v, "reason", 0, c.name, why);
+        if (!reason)
+            return std::nullopt;
+        if (*reason > orders::MAX_PIT_REASON) {
+            *why = "pit_call_in: \"reason\" is a PitLaneReason, 0..8";
+            return std::nullopt;
+        }
+        out.rest[0] = *reason;
+        return out;
     }
     if (c.args == CommandArgs::pit_stop) {
         auto tyre = byte_field(v, "tyre", 0, c.name, why);
@@ -309,10 +370,8 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
             }
             if (value.is_null())
                 continue;
-            if (!value.is_number() || !std::isfinite(value.as_double()) || value.as_double() < setup::KEYS[i].min ||
-                value.as_double() > setup::KEYS[i].max) {
-                *why = std::string("setup_update: \"") + key + "\" is a number in " + std::to_string(setup::KEYS[i].min) + ".." +
-                       std::to_string(setup::KEYS[i].max);
+            if (!value.is_number() || !std::isfinite(value.as_double()) || value.as_double() < 0 || value.as_double() > 1) {
+                *why = std::string("setup_update: \"") + key + "\" is the slider's place, a number in 0..1";
                 return std::nullopt;
             }
             parsed.values[i] = static_cast<float>(value.as_double());
@@ -331,6 +390,10 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
         auto replace = byte_field(v, "replace", 1, c.name, why);
         if (!part || !replace)
             return std::nullopt;
+        if (*part >= car_setup::PARTS_COUNT) {
+            *why = "quali_replace_part's part is an EPartType, 0.." + std::to_string(car_setup::PARTS_COUNT - 1);
+            return std::nullopt;
+        }
         out.rest = {*part, *replace ? 1u : 0u};
         out.count = 2;
         return out;
@@ -352,7 +415,8 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
 
 uintptr_t setup::block(uintptr_t weekend, unsigned car)
 {
-    return weekend + BLOCK + static_cast<uintptr_t>(car >> 1) * TEAM_STRIDE + static_cast<uintptr_t>(car & 1) * CAR_STRIDE;
+    return weekend + BLOCK + static_cast<uintptr_t>(car >> 1) * TEAM_STRIDE + static_cast<uintptr_t>(car & 1) * CAR_STRIDE +
+           IN_BLOCK;
 }
 
 std::optional<std::array<uint8_t, setup::SIZE>> apply_setup(const std::array<uint8_t, setup::SIZE> &current,
@@ -555,6 +619,7 @@ std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Contr
     o["session_type"] = p.get(sim + sim::SESSION_TYPE, &session_type) ? Value(static_cast<int64_t>(session_type)) : Value();
     o["car_count"] = static_cast<int64_t>(n);
     swofty::json::Array cars;
+    const auto career = car_teams(p, sim);
     for (unsigned i = 0; i < n; i++) {
         uintptr_t car = car_block(sim, i);
         uint8_t index = 0, team = 0, controller = 0;
@@ -564,6 +629,7 @@ std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Contr
             break;
         c["index"] = static_cast<int64_t>(index);
         c["team"] = static_cast<int64_t>(team);
+        c["team_id"] = i < career.size() ? Value(career[i]) : Value();
         c["controller"] = static_cast<int64_t>(controller);
         auto it = applied.find(static_cast<uint8_t>(i));
         c["control"] = std::string(it != applied.end() ? controller_name(it->second)

@@ -142,7 +142,9 @@ typedef struct SwoftyF1mCareer {
    STD-native.md.
    frame: one race.read snapshot into json (cap bytes); *len gets the length it needs.
    set_controllers: { "<car index>": "player" | "ai" | "remote" }, applied as the sim sets up its cars at each
-   session load (a call during a running session applies from the next session).
+   session load (a call during a running session applies from the next session); or { "teams": { "<career team id>":
+   mode } }, which holds from the next sim step on: the core finds each team's cars in the session's own table and
+   changes nothing while that does not read. A frame's cars then carry their "team_id".
    command: a team order to any car through the game's own handlers, queued; car -1 for a session-wide command
    (playback_rate, args {"value": rate}).
    no_pause_layers: [layers] whose modal screens stop pausing the sim while set; a layer is the game's pause layer id or

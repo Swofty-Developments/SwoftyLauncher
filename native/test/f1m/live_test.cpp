@@ -522,17 +522,18 @@ static void setup_args()
     std::string why;
     const Command *c = command("setup_update");
     expect(c && c->args == CommandArgs::setup, "setup_update takes the setup args");
-    auto ok = command_params(*c, R"({"frontWingAngle": 5.5, "toe": 0.25})", &why);
-    expect(ok && ok->setup && ok->setup->values[0] && *ok->setup->values[0] == 5.5f && ok->setup->values[4] &&
+    auto ok = command_params(*c, R"({"frontWingAngle": 0.55, "toe": 0.25})", &why);
+    expect(ok && ok->setup && ok->setup->values[0] && *ok->setup->values[0] == 0.55f && ok->setup->values[4] &&
                !ok->setup->values[1] && !ok->setup->locked,
            "the keys set the values they name and leave the rest");
     expect(!command_params(*c, R"({"fuel": 3})", &why) && has(why, "not a setup key"), "an unknown key is refused");
-    expect(!command_params(*c, R"({"camber": 9})", &why) && has(why, "camber"), "a value outside the UI's range is refused");
+    expect(!command_params(*c, R"({"camber": 3.1})", &why) && has(why, "camber"), "degrees are not a slider's place");
     expect(!command_params(*c, R"({"toe": "x"})", &why), "a value that is not a number is refused");
     expect(!command_params(*c, R"({"locked": 1, "toe": 0.5})", &why) && has(why, "locked"), "locked is a boolean");
     expect(!command_params(*c, R"({"locked": true})", &why) && has(why, "at least one"), "a setup needs a key");
-    expect(setup::block(0x1000, 0) == 0x1000 + 0xb68 && setup::block(0x1000, 5) == 0x1000 + 0xb68 + 2 * 0x4280 + 0x2120,
-           "a car's block: team (car >> 1) and seat (car & 1)");
+    expect(setup::block(0x1000, 0) == 0x1000 + 0xb68 + 0x1d3c &&
+               setup::block(0x1000, 5) == 0x1000 + 0xb68 + 2 * 0x4280 + 0x2120 + 0x1d3c,
+           "a car's block: team (car >> 1) and seat (car & 1), rva 0x22e3be0, then +0x1d3c, rva 0x225a0f0");
     std::array<uint8_t, setup::SIZE> cur{};
     float fw = 4, rw = 12, arb = 5, cam = 3, toe = 0.5f, fuel = 80;
     std::memcpy(cur.data() + setup::FUEL, &fuel, 4);
@@ -616,7 +617,12 @@ static void controllers()
            "player and remote are 1/2, ai is 3/4, by the car's seat");
     std::string why;
     auto m = parse_controllers("{\"0\": \"player\", \"3\": \"remote\", \"5\": \"ai\"}", &why);
-    expect(m && m->size() == 3 && m->at(3) == Controller::remote, "a controller map parses");
+    expect(m && m->cars.size() == 3 && m->cars.at(3) == Controller::remote && m->teams.empty(), "a controller map parses");
+    m = parse_controllers("{\"teams\": {\"4\": \"remote\", \"32\": \"ai\"}}", &why);
+    expect(m && m->cars.empty() && m->teams.size() == 2 && m->teams.at(32) == Controller::ai, "so does one by career team");
+    expect(!parse_controllers("{\"teams\": {\"0\": \"ai\"}}", &why) && has(why, "career team id") &&
+               !parse_controllers("{\"teams\": {\"4\": \"ai\"}, \"1\": \"ai\"}", &why),
+           "a team has an id, and cars and teams do not mix");
     expect(!parse_controllers("{\"x\": \"ai\"}", &why) && has(why, "not a car index"), "a car index must be a number");
     expect(!parse_controllers("{\"40\": \"ai\"}", &why), "a car index must be in range");
     expect(!parse_controllers("{\"1\": \"bot\"}", &why) && has(why, "not player, ai or remote"), "a mode must be known");
@@ -632,8 +638,13 @@ static void controllers()
            "outside a session the controllers apply at the session load");
     expect(l.on_controller_for(0, true, 1) == 1 && l.on_controller_for(1, true, 2) == 2 && l.on_controller_for(3, true, 2) == 4,
            "the sim's car setup gets the core's choice, and the game's for the rest");
+    expect(l.set_controllers("{\"teams\": {\"4\": \"remote\"}}", &result).ok() && l.on_controller_for(0, false, 3) == 3 &&
+               l.on_controller_for(2, false, 3) == 3,
+           "a map by team leaves every car's controller to the game");
     std::vector<uint8_t> sim(0xa04600, 0);
     l.on_race_tick(reinterpret_cast<uintptr_t>(sim.data()));
+    expect(l.set_controllers("{\"teams\": {\"4\": \"remote\"}}", &result).ok() && has(result, "\"applies\":\"now\""),
+           "and holds in a session that runs");
     expect(l.set_controllers("{}", &result).ok() && has(result, "\"applies\":\"next_session\""),
            "during a session they apply from the next one");
 }
@@ -711,10 +722,24 @@ static void race()
             return uintptr_t(0);
         };
     };
-    for (const char *r : {"race.cmd.pace", "race.cmd.pit_release", "race.sim.retire", "race.cmd.retire", "race.cmd.tyre_select",
-                          "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.pit_request", "race.cmd.fuel_load",
+    for (const char *r : {"race.cmd.pit_release", "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.fuel_load",
                           "race.cmd.quali_replace_part"})
         record(r);
+    // These write the car's pending order, as the game's own do.
+    auto writes = [&](const char *row, uintptr_t value_at, int fixed = -1) {
+        p.fns[at(rows, row)] = [&calls, &put, value_at, fixed](uintptr_t a, uintptr_t b, uintptr_t c) {
+            calls.push_back({a, b, c});
+            put(sim::DRIVER_COMMANDS + b * sim::COMMAND_STRIDE + value_at - 1, uint8_t(1));
+            put(sim::DRIVER_COMMANDS + b * sim::COMMAND_STRIDE + value_at, uint8_t(fixed < 0 ? c : unsigned(fixed)));
+            return uintptr_t(0);
+        };
+    };
+    writes("race.cmd.pace", 0x3);
+    writes("race.sim.retire", 0x11);
+    writes("race.cmd.retire", 0x11, 1);
+    writes("race.cmd.tyre_select", 0x35);
+    writes("race.cmd.pit_request", 0x49, 1);
+    put(sim::SESSION_TYPE, uint8_t(1));
     Answer a;
     expect(l.command(1, "pace", "{\"value\": 2}", a.done()).ok() && !a.called, "a command is queued");
     l.on_engine_tick();
@@ -725,6 +750,7 @@ static void race()
     l.on_engine_tick();
     expect(a.status.ok() && has(a.result, "\"via\":\"sim\"") && calls.back() == std::vector<uintptr_t>{s, 2, 1},
            "retire goes to the sim's own method with the value its handler passes");
+    put(sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + 0x10, uint16_t(0));
     uintptr_t handlers = 0x5000;
     l.on_registrar(handlers);
     a = {};
@@ -780,13 +806,13 @@ static void race()
                l.command(2, "pit_request", "[1]", a.done()).code == Code::refused,
            "a pit stop with nothing to do, a tyre set out of range or args that are not an object is refused");
     a = {};
-    l.command(1, "fuel_load", "{\"fuel\": 42.5, \"laps\": 12}", a.done());
+    l.command(3, "fuel_load", "{\"fuel\": 42.5, \"laps\": 12}", a.done());
     l.on_engine_tick();
-    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 1, 0} && p.last_float == 42.5f && p.fourth == 12,
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 3, 0} && p.last_float == 42.5f && p.fourth == 12,
            "fuel_load passes the fuel as a float (xmm2) and the laps (r9), as FuelLoadChange(carID, fuelLoad, laps)");
-    expect(l.command(1, "fuel_load", "{\"laps\": 3}", a.done()).code == Code::refused &&
-               l.command(1, "fuel_load", "{\"fuel\": 250}", a.done()).code == Code::refused &&
-               l.command(1, "fuel_load", "{\"fuel\": 20, \"laps\": -1}", a.done()).code == Code::refused,
+    expect(l.command(3, "fuel_load", "{\"laps\": 3}", a.done()).code == Code::refused &&
+               l.command(3, "fuel_load", "{\"fuel\": 250}", a.done()).code == Code::refused &&
+               l.command(3, "fuel_load", "{\"fuel\": 20, \"laps\": -1}", a.done()).code == Code::refused,
            "fuel_load needs 0..200 kg and 0..1000 laps");
     a = {};
     l.command(0, "quali_replace_part", "{\"part\": 5}", a.done());
@@ -2377,6 +2403,8 @@ static void radio()
     auto s = reinterpret_cast<uintptr_t>(sim.data()), sess = reinterpret_cast<uintptr_t>(session.data());
     std::memcpy(sim.data() + sim::SESSION, &sess, 8);
     session[sim::COUNT] = 3;
+    sim[sim::PLAYER_TEAM] = 1;
+    sim[sim::CARS + 1 * sim::CAR_STRIDE + sim::CAR_TEAM] = sim[sim::CARS + 2 * sim::CAR_STRIDE + sim::CAR_TEAM] = 1;
     std::vector<std::vector<uintptr_t>> calls;
     p.fns[at(rows, "race.cmd.comms_response")] = [&calls](uintptr_t a, uintptr_t b, uintptr_t c) {
         calls.push_back({a, b, c});
@@ -2404,12 +2432,332 @@ static void radio()
                l.command(1, "radio", "{\"accept\": true, \"dilemma\": 8}", a.done()).code == Code::refused &&
                l.command(1, "radio", "{\"accept\": 1, \"dilemma\": 2}", a.done()).code == Code::refused,
            "radio needs accept true or false and an ECommsDilemma 1..7");
+    a = {};
+    l.command(0, "radio", "{\"accept\": true, \"dilemma\": 1}", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && calls.size() == 2, "another team's car never answers this player's radio");
     w.put(mode + state::SIM_MODE_COMMS, other);
     a = {};
     l.command(1, "radio", "{\"accept\": true, \"dilemma\": 3}", a.done());
     l.on_engine_tick();
     expect(a.status.code == Code::refused && has(a.status.reason, "notifications manager") && calls.size() == 2,
            "without a notifications manager of its class, radio is refused and nothing is called");
+}
+
+static void guest_orders()
+{
+    using namespace f1m;
+    Fake p;
+    Live l;
+    Events ev;
+    auto rows = all_rows();
+    auto t = table();
+    l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), handlers(0x100, 0),
+        weekend(setup::block(0, 3) + setup::SIZE, 0);
+    for (auto *v : {&sim, &session, &handlers, &weekend})
+        p.allow(v->data(), v->size());
+    auto s = reinterpret_cast<uintptr_t>(sim.data()), h = reinterpret_cast<uintptr_t>(handlers.data());
+    auto put = [&](uintptr_t off, auto v) { std::memcpy(sim.data() + off, &v, sizeof v); };
+    put(sim::SESSION, reinterpret_cast<uintptr_t>(session.data()));
+    auto strategies = reinterpret_cast<uintptr_t>(weekend.data());
+    std::memcpy(handlers.data() + setup::WEEKEND, &strategies, 8);
+    session[sim::COUNT] = 4;
+    put(sim::SESSION_TYPE, uint8_t(3));
+    put(sim::PLAYER_TEAM, uint8_t(0));
+    for (unsigned i = 0; i < 4; i++) {
+        put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_INDEX, uint8_t(i));
+        put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+    }
+    l.on_race_tick(s);
+    l.on_registrar(h);
+    auto order = [&](unsigned car, uintptr_t at) -> uint8_t & {
+        return sim[sim::DRIVER_COMMANDS + car * sim::COMMAND_STRIDE + at];
+    };
+    auto run = [&](unsigned car) -> uint8_t & { return sim[sim::CARS + car * sim::CAR_STRIDE + orders::CAR_PIT_RUN]; };
+    std::vector<uintptr_t> reasons;
+    p.fns[at(rows, "race.cmd.pit_call_in")] = [&](uintptr_t, uintptr_t car, uintptr_t reason) {
+        reasons.push_back(reason);
+        order(static_cast<unsigned>(car), orders::PIT) = order(static_cast<unsigned>(car), orders::PIT_ON) = 1;
+        return uintptr_t(0);
+    };
+    Answer a;
+    auto give = [&](int car, const char *name, const char *args) {
+        a = {};
+        Status queued = l.command(car, name, args, a.done());
+        if (!queued.ok())
+            return queued;
+        l.on_engine_tick();
+        return a.status;
+    };
+    expect(give(2, "pit_call_in", "{\"value\": true, \"reason\": 7}").ok() && reasons == std::vector<uintptr_t>{7},
+           "a call-in keeps the reason the player's screen gave it");
+    expect(give(2, "pit_call_in", "{\"value\": true, \"reason\": 9}").code == Code::refused, "a reason is a PitLaneReason");
+    order(2, orders::PIT_PENALTY) = 1;
+    expect(give(2, "pit_cancel", "{}").ok() && order(2, orders::PIT) == 1 && order(2, orders::PIT_ON) == 0 &&
+               order(2, orders::PIT_PENALTY) == 0 && reasons.size() == 1,
+           "a cancel takes the call back and calls no car in");
+    run(2) = 1;
+    order(2, orders::PIT) = 0;
+    order(2, orders::PIT_ON) = 1;
+    expect(give(2, "pit_call_in", "{\"value\": false}").ok() && order(2, orders::PIT) == 1 && order(2, orders::PIT_ON) == 0 &&
+               reasons.size() == 1,
+           "a call-in taken back with value false cancels too");
+    run(2) = 2;
+    expect(give(2, "pit_cancel", "{}").code == Code::refused && has(a.status.reason, "in the pits"),
+           "a car in the pits has nothing left to cancel");
+    run(2) = 0;
+    order(2, orders::PIT) = 0;
+    expect(give(2, "pit_cancel", "{}").code == Code::refused, "no call, no cancel");
+    order(2, orders::RETIRE) = 1;
+    expect(give(2, "pit_request", "{\"tyre\": 3}").code == Code::refused && has(a.status.reason, "retiring"),
+           "a retiring car is refused a stop, which the game ignores");
+    order(2, orders::RETIRE) = 0;
+    p.fns[at(rows, "race.cmd.pace")] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    expect(give(2, "pace", "{\"value\": 2}").code == Code::refused, "an order the game did not take is never ok");
+    bool plan = false;
+    p.fns[at(rows, "race.cmd.strategy_set_active")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        plan = true;
+        return uintptr_t(0);
+    };
+    expect(give(2, "strategy", "{\"value\": 1}").code == Code::refused && !plan,
+           "another player's plan is not the host's game's to switch");
+    expect(give(1, "strategy", "{\"value\": 1}").ok() && plan, "the player's own is");
+
+    expect(give(2, "tyre_select", "{\"value\": 4}").code == Code::refused &&
+               give(2, "fuel_load", "{\"fuel\": 20}").code == Code::refused,
+           "the handlers that need the player's own car are not run for another's");
+    uint8_t &gearbox = weekend[setup::block(0, 2) - car_setup::STORED + car_setup::REPLACED + 5];
+    bool fits = true;
+    p.fns[at(rows, "race.cmd.quali_replace_part")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        gearbox = fits;
+        return uintptr_t(0);
+    };
+    expect(give(2, "quali_replace_part", "{\"part\": 5}").ok(), "a part change the weekend shows is taken");
+    fits = false;
+    expect(give(2, "quali_replace_part", "{\"part\": 5}").code == Code::refused &&
+               give(2, "quali_replace_part", "{\"part\": 9}").code == Code::refused,
+           "one it does not show, or of no part the game has, is not");
+    expect(give(2, "pit_release", "{}").ok() && order(2, orders::RELEASE) == 1 && order(2, orders::RELEASED) == 1,
+           "another player's car leaves its garage by its own block alone");
+    order(2, orders::RELEASE) = order(2, orders::RELEASED) = 0;
+    expect(give(2, "auto_stop", "{}").ok() && order(2, orders::RUN_PLAN_STOP) == 1,
+           "a run plan ends in the car's own orders, not in the host's panel");
+    order(2, orders::RUN_PLAN_STOP) = 0;
+    expect(give(2, "delegation", "{\"value\": true}").code == Code::refused, "nobody hands over another player's car");
+
+    orders::Echo echo;
+    auto host = [&](int pace, int called) {
+        std::string one = "{\"cars\": [";
+        for (int i : {1, 2})
+            one += std::string(i == 2 ? ", " : "") + "{\"index\": " + std::to_string(i) +
+                   ", \"driver_commands\": {\"pace\": " + std::to_string(pace) + ", \"pit_called\": " + std::to_string(called) +
+                   "}}";
+        return one + "]}";
+    };
+    std::memset(sim.data() + sim::DRIVER_COMMANDS, 0, 4 * sim::COMMAND_STRIDE);
+    order(1, 0x2) = 1;
+    order(1, 0x3) = 4;
+    echo.show(p, s, host(2, 1));
+    expect(order(1, 0x3) == 4 && order(1, orders::PIT_ON) == 1 && order(2, 0x3) == 0,
+           "the host's values show on the guest's own cars, and one just asked for waits");
+    echo.show(p, s, host(4, 1));
+    expect(order(1, 0x3) == 4 && order(1, 0x2) == 0, "the host's game took it: nothing is left to fire later");
+    order(1, 0x2) = 1;
+    order(1, 0x3) = 1;
+    for (unsigned i = 0; i < orders::Echo::PATIENCE; i++)
+        echo.show(p, s, host(4, 0));
+    expect(order(1, 0x3) == 4 && order(1, 0x2) == 0 && order(1, orders::PIT_ON) == 0,
+           "one the host's game never took goes back to what the car does");
+}
+
+static void car_setups()
+{
+    using namespace f1m;
+    Fake p;
+    Live l;
+    Events ev;
+    auto rows = all_rows();
+    auto t = table();
+    l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), handlers(0x100, 0),
+        weekend(setup::block(0, 3) + setup::SIZE, 0), sets(4 * car_setup::TYRE_SET_SIZE, 0);
+    for (auto *v : {&sim, &session, &handlers, &weekend, &sets})
+        p.allow(v->data(), v->size());
+    auto addr = [](std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); };
+    uintptr_t s = addr(sim), h = addr(handlers), w = addr(weekend), table_at = addr(sets);
+    auto put = [&](uintptr_t off, auto v) { std::memcpy(sim.data() + off, &v, sizeof v); };
+    put(sim::SESSION, addr(session));
+    std::memcpy(handlers.data() + setup::WEEKEND, &w, 8);
+    session[sim::COUNT] = 4;
+    session[car_setup::STAGE] = 3;
+    for (unsigned i = 0; i < 4; i++)
+        put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+    int32_t count = 4;
+    std::memcpy(weekend.data() + car_setup::TYRE_SETS + 2 * car_setup::TYRE_SETS_STRIDE, &table_at, 8);
+    std::memcpy(weekend.data() + car_setup::TYRE_SETS + 2 * car_setup::TYRE_SETS_STRIDE + 8, &count, 4);
+    sets[3 * car_setup::TYRE_SET_SIZE + car_setup::TYRE_SET_TYPE] = 2;
+    uint8_t *stored = weekend.data() + setup::block(0, 2);
+    uint32_t driver = 77;
+    std::memcpy(stored + setup::DRIVER, &driver, 4);
+    std::memcpy(stored + setup::FUEL, std::array{12.5f}.data(), 4);
+    stored[setup::TYRE_TYPE] = 2;
+    stored[setup::TYRE_ID] = 3;
+    // The screen's sliders at 0.5 degrees of toe, 3.1 of camber, bars 5, front wing 5.5 and rear wing 12.5.
+    const std::array<float, 5> shown = {0.5f, 0.5f, 0.5f, 0.55f, 0.5f};
+    std::memcpy(stored - car_setup::STORED + car_setup::SHOWN, shown.data(), sizeof shown);
+    int32_t flying = 2, extra = 1;
+    put(car_setup::PLANS, flying);
+    put(car_setup::PLANS + 4, uint8_t(1));
+    put(car_setup::PLANS + 8, extra);
+    l.on_race_tick(s);
+    l.on_registrar(h);
+    std::string said;
+    auto ask = [&](bool submit) {
+        said.clear();
+        l.setup_changed(2, submit, [&](std::string v) { said = std::move(v); });
+        l.on_engine_tick();
+        return said;
+    };
+    std::string why;
+    auto v = car_setup::parse(ask(false), &why);
+    expect(v && v->fuel == 12.5f && v->tyre_id == 3 && v->tyre_type == 2 && v->parts == shown && v->plan &&
+               *v->plan == car_setup::Plan{2, 1, true},
+           "a change before a session says all the screen shows, sliders 0..1 and the plan with it");
+
+    std::memcpy(stored - car_setup::STORED + car_setup::SHOWN, std::array<float, 5>{}.data(), 20);
+    bool takes = true;
+    p.fns[at(rows, "race.cmd.setup_update")] = [&](uintptr_t, uintptr_t car, uintptr_t from) {
+        if (takes)
+            std::memcpy(weekend.data() + setup::block(0, static_cast<unsigned>(car)), reinterpret_cast<void *>(from),
+                        setup::SIZE);
+        return uintptr_t(0);
+    };
+    Answer a;
+    auto give = [&](const std::string &args) {
+        a = {};
+        Status queued = l.command(2, "car_setup", args, a.done());
+        if (!queued.ok())
+            return queued;
+        l.on_engine_tick();
+        return a.status;
+    };
+    v->fuel = 30;
+    expect(give(car_setup::dump(*v)).ok() && !std::memcmp(stored + setup::TOE, shown.data(), sizeof shown),
+           "the host's game takes it");
+    uint32_t kept = 0;
+    std::memcpy(&kept, stored + setup::DRIVER, 4);
+    int32_t laps = 0;
+    std::memcpy(&laps, sim.data() + sim::CARS + 2 * sim::CAR_STRIDE + car_setup::CAR_PLAN, 4);
+    expect(kept == 77 && laps == 2, "with the driver left as he is and the run plan on the car");
+    takes = false;
+    v->fuel = 31;
+    expect(give(car_setup::dump(*v)).code == Code::refused, "one the game did not take is never ok");
+    v->tyre_type = 1;
+    expect(has(give(car_setup::dump(*v)).reason, "compound"), "a tyre set that is another compound here is refused");
+    v->tyre_type = 2;
+    v->tyre_id = 9;
+    expect(give(car_setup::dump(*v)).code == Code::refused, "and one the car does not have");
+    v->tyre_id = 3;
+    v->parts[1] = 3.1f;
+    expect(give(car_setup::dump(*v)).code == Code::refused, "degrees are refused");
+    v->parts[1] = 0.5f;
+
+    put(sim::SESSION_TYPE, uint8_t(2));
+    expect(ask(false).empty(), "in a session only the confirm changes the car");
+    expect(give(car_setup::dump(*v)).code == Code::refused, "a set-up for the start is late once it runs");
+    v->submit = true;
+    uint8_t *block = sim.data() + sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE;
+    p.fns[at(rows, "race.cmd.setup_submit")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        block[car_setup::SUBMITTED] = 1;
+        return uintptr_t(0);
+    };
+    expect(give(car_setup::dump(*v)).ok() && block[car_setup::FUEL_ON] && block[car_setup::TYRE_ID] == 3 &&
+               block[car_setup::PARTS_ON],
+           "between runs it waits on the car for its crew");
+    auto read = car_setup::parse(ask(true), &why);
+    expect(read && read->submit && read->fuel == 31 && read->parts == v->parts, "a confirm says what waits on the car");
+    expect(has(give(car_setup::dump(*v)).reason, "being fitted"), "one at a time");
+    block[car_setup::SUBMITTED] = 0;
+    session[car_setup::STAGE] = car_setup::RACE;
+    expect(has(give(car_setup::dump(*v)).reason, "during a race"), "no fuel or set-up change in a race");
+}
+
+static void drivers()
+{
+    using namespace f1m;
+    using orders::GAME_DECIDES, orders::PLAYER_DECIDES;
+    Fake p;
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), strategy(0x200, 0), list(4 * 8, 0), ai(4 * 0x200, 0);
+    for (auto *v : {&sim, &session, &strategy, &list, &ai})
+        p.allow(v->data(), v->size());
+    auto s = reinterpret_cast<uintptr_t>(sim.data());
+    auto put = [](std::vector<uint8_t> &v, uintptr_t off, auto x) { std::memcpy(v.data() + off, &x, sizeof x); };
+    put(sim, sim::SESSION, reinterpret_cast<uintptr_t>(session.data()));
+    put(sim, orders::STRATEGY, reinterpret_cast<uintptr_t>(strategy.data()));
+    put(strategy, orders::STRATEGISTS, reinterpret_cast<uintptr_t>(list.data()));
+    session[sim::COUNT] = 4;
+    session[sim::TEAM_COUNT] = 2;
+    auto team_of_slot = [&](unsigned slot, int64_t id) { put(session, sim::TEAMS + slot * sim::TEAM_STRIDE, id); };
+    // The host runs team 7 in the first slot, the guest the created team in the second.
+    team_of_slot(0, 7);
+    team_of_slot(1, 32);
+    put(session, sim::PLAYER_TEAM_ID, int64_t(7));
+    auto car = [&](unsigned i, uintptr_t off) -> uint8_t & { return sim[sim::CARS + i * sim::CAR_STRIDE + off]; };
+    for (unsigned i = 0; i < 4; i++) {
+        car(i, sim::CAR_INDEX) = uint8_t(i);
+        car(i, sim::CAR_TEAM) = uint8_t(i >> 1);
+        put(list, i * 8, reinterpret_cast<uintptr_t>(ai.data()) + i * 0x200);
+        put(ai, i * 0x200 + orders::AI_CAR, s + sim::CARS + i * sim::CAR_STRIDE);
+        ai[i * 0x200 + orders::AI_DECIDES] = GAME_DECIDES;
+    }
+    auto decides = [&](unsigned i) -> uint8_t & { return ai[i * 0x200 + orders::AI_DECIDES]; };
+    orders::Drivers d;
+    std::map<int64_t, Controller> who = {{7, Controller::player}, {32, Controller::remote}};
+    expect(car_teams(p, s) == std::vector<int64_t>{7, 7, 32, 32}, "the session says which career team each car is of");
+    auto untouched = [&](const char *what) {
+        expect(car_teams(p, s).empty() && d.keep(p, s, who) == 0 && decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES,
+               what);
+    };
+    put(session, sim::PLAYER_TEAM_ID, int64_t(5));
+    untouched("no car changes while the player's own slot names another team");
+    put(session, sim::PLAYER_TEAM_ID, int64_t(7));
+    team_of_slot(1, 7);
+    untouched("nor while one team stands twice in the table");
+    team_of_slot(1, 0);
+    untouched("nor while a team has no id yet");
+    team_of_slot(1, 32);
+    car(3, sim::CAR_INDEX) = 2;
+    untouched("nor while a car has another car's number");
+    car(3, sim::CAR_INDEX) = 3;
+    expect(d.keep(p, s, who) == 2 && decides(2) == PLAYER_DECIDES && decides(3) == PLAYER_DECIDES && decides(0) == GAME_DECIDES &&
+               decides(1) == GAME_DECIDES && d.keep(p, s, who) == 0,
+           "before the first step the guest's cars are the guest's, and no other car changes");
+    decides(2) = GAME_DECIDES;
+    d.keep(p, s, who);
+    expect(decides(2) == PLAYER_DECIDES, "one the game takes back is given back");
+    who[32] = Controller::ai;
+    d.keep(p, s, who);
+    expect(decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, "a player who drops out leaves the cars to the game");
+    who[32] = Controller::remote;
+    d.keep(p, s, who);
+    d.keep(p, s, {});
+    expect(decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, "so does one the room no longer has");
+    d.keep(p, s, who);
+    expect(decides(2) == PLAYER_DECIDES && decides(3) == PLAYER_DECIDES, "and has them again when back");
+    team_of_slot(0, 32);
+    team_of_slot(1, 7);
+    sim[sim::PLAYER_TEAM] = 1;
+    decides(0) = decides(1) = GAME_DECIDES;
+    d.keep(p, s, who);
+    expect(car_teams(p, s) == std::vector<int64_t>{32, 32, 7, 7} && decides(0) == PLAYER_DECIDES && decides(1) == PLAYER_DECIDES,
+           "a grid in another order moves the guest's cars with its team");
+    team_of_slot(0, 7);
+    team_of_slot(1, 32);
+    sim[sim::PLAYER_TEAM] = 0;
+    put(ai, 2 * 0x200 + orders::AI_CAR, s);
+    decides(2) = GAME_DECIDES;
+    expect(d.keep(p, s, who) == 0, "a strategist of another car is left alone");
 }
 
 static void race_incidents()
@@ -4008,6 +4356,9 @@ int main()
     reflection();
     game_state();
     radio();
+    guest_orders();
+    car_setups();
+    drivers();
     race_incidents();
     flow();
     blockers();

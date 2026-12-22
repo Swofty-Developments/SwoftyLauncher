@@ -408,18 +408,14 @@ void Live::on_race_tick(uintptr_t sim)
     if (!p_->get(sim + sim::SECOND, &second) || (second == last_second_ && !fresh))
         return;
     last_second_ = second;
+    keep_drivers(sim);
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
-    std::map<uint8_t, Controller> applied;
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        applied = applied_;
-    }
     std::string recorded;
     if (fresh)
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
-    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, applied, fields_missing(), recorded));
+    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, driving(sim), fields_missing(), recorded));
 }
 
 bool Live::on_sim_step(uintptr_t sim)
@@ -430,6 +426,7 @@ bool Live::on_sim_step(uintptr_t sim)
     // The game's step moves the cars on, so the second that just finished is read before it.
     if (writes_ok_ && !puppeted())
         recorder_.see(*p_, sim);
+    keep_drivers(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     if (std::string why = puppet_.problem(); !why.empty() && log_)
         log_("race.puppet: " + why);
@@ -492,10 +489,12 @@ std::optional<int64_t> Live::weekend_stage()
 uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 {
     std::lock_guard<std::mutex> lock(m_);
-    if (car == 0)
+    if (car == 0) {
         applied_.clear();
-    auto it = controllers_.find(car);
-    if (it == controllers_.end())
+        drivers_.session();
+    }
+    auto it = controllers_.cars.find(car);
+    if (it == controllers_.cars.end())
         return game_value;
     applied_[car] = it->second;
     return controller_value(it->second, car);
@@ -1143,6 +1142,17 @@ void Live::finish_advance(const char *why)
         a.done(Status::good(), json);
 }
 
+std::map<uint8_t, Controller> Live::driving(uintptr_t sim)
+{
+    const auto teams = car_teams(*p_, sim);
+    std::lock_guard<std::mutex> lock(m_);
+    auto out = applied_;
+    for (size_t car = 0; car < teams.size(); car++)
+        if (auto it = controllers_.teams.find(teams[car]); it != controllers_.teams.end())
+            out[static_cast<uint8_t>(car)] = it->second;
+    return out;
+}
+
 Status Live::frame(std::string *json)
 {
     if (!p_)
@@ -1150,13 +1160,16 @@ Status Live::frame(std::string *json)
     uintptr_t s = sim();
     if (!s)
         return Status::refused("no race session is loaded (the game has no race sim yet)");
-    std::map<uint8_t, Controller> applied;
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        applied = applied_;
-    }
-    *json = frame_json(*p_, s, applied, fields_missing());
+    *json = frame_json(*p_, s, driving(s), fields_missing());
     return Status::good();
+}
+
+void Live::keep_drivers(uintptr_t sim)
+{
+    if (puppeted())
+        return;
+    std::lock_guard<std::mutex> lock(m_);
+    drivers_.keep(*p_, sim, controllers_.teams);
 }
 
 Status Live::set_controllers(std::string_view json, std::string *result)
@@ -1165,20 +1178,24 @@ Status Live::set_controllers(std::string_view json, std::string *result)
     auto map = parse_controllers(json, &why);
     if (!map)
         return Status::refused(why);
-    size_t n = map->size();
+    bool teams = !map->teams.empty();
+    size_t n = teams ? map->teams.size() : map->cars.size();
     {
         std::lock_guard<std::mutex> lock(m_);
         controllers_ = std::move(*map);
     }
     swofty::json::Object o;
-    o["applies"] = std::string(session_running() ? "next_session" : "session_load");
-    o["cars"] = static_cast<int64_t>(n);
+    o["applies"] = std::string(session_running() ? (teams ? "now" : "next_session") : "session_load");
+    o[teams ? "teams" : "cars"] = static_cast<int64_t>(n);
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
     return Status::good();
 }
 
 Status Live::command(int32_t car, std::string_view name, std::string_view args, Done done)
 {
+    if (name == "pit_call_in" && swofty::json::parse(args.empty() ? "null" : args)["value"].is_bool() &&
+        !swofty::json::parse(args)["value"].as_bool())
+        name = PIT_CANCEL;
     const Command *c = f1m::command(name);
     if (!c)
         return Status::refused("unknown command " + std::string(name));
@@ -1220,6 +1237,34 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                 done(Status::refused(*refusal), {});
                 return;
             }
+        }
+        auto u_car = static_cast<unsigned>(car);
+        std::string_view name(c->name);
+        std::optional<std::string> refusal;
+        if (name == PIT_CANCEL || name == "auto_stop" || (name == "pit_release" && !orders::own_car(*p_, s, u_car))) {
+            refusal = name == PIT_CANCEL    ? orders::pit_cancel(*p_, s, u_car)
+                      : name == "auto_stop" ? orders::run_plan_stop(*p_, s, u_car)
+                                            : orders::pit_release(*p_, s, u_car);
+            done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"sim\"}");
+            return;
+        }
+        if (c->args == CommandArgs::car_setup) {
+            refusal = car_setup::apply(*p_, s, handlers_, {row(c->row), row("race.cmd.setup_submit")}, u_car, *params.car);
+            done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"handler\"}");
+            return;
+        }
+        if (name == "pit_call_in" || name == "pit_request")
+            refusal = orders::pit_refusal(*p_, s, u_car);
+        else if ((name == "strategy" || name == "radio") && !orders::own_car(*p_, s, u_car))
+            refusal = name == "radio" ? "only the player's own team can answer this game's team radio"
+                                      : "the race plan of another player's car is kept in that player's game";
+        else if (name == "delegation" && !orders::own_car(*p_, s, u_car))
+            refusal = "another player's car stays with that player while its game is in the room";
+        else if ((name == "tyre_select" || name == "fuel_load") && !orders::own_car(*p_, s, u_car))
+            refusal = "the game changes these only for its own player's cars; car_setup gives another player's";
+        if (refusal) {
+            done(Status::refused(*refusal), {});
+            return;
         }
         uintptr_t ret = 0;
         uintptr_t handlers = handlers_;
@@ -1266,6 +1311,16 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         }
         if (!ran) {
             done(Status::failed(std::string("the game's ") + c->name + " faulted"), {});
+            return;
+        }
+        if (auto why = orders::not_taken(*p_, s, u_car, name, static_cast<uint8_t>(c->fixed >= 0 ? c->fixed : v))) {
+            done(Status::refused(*why), {});
+            return;
+        }
+        if (name == "quali_replace_part" &&
+            !car_setup::part_is(*p_, handlers_, u_car, static_cast<uint8_t>(params.rest[0]), params.rest[1] != 0)
+                 .value_or(true)) {
+            done(Status::refused("the game did not take the part change for this car"), {});
             return;
         }
         done(Status::good(), std::string("{\"via\":\"") + via + "\"}");
@@ -1333,6 +1388,21 @@ void Live::setup_command(uintptr_t handlers, uintptr_t fn, int32_t car, const Se
     done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
 }
 
+Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::string)> done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, car, submit, done = std::move(done)] {
+        uintptr_t s = sim();
+        if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
+            return done("");
+        auto v = car_setup::read(*p_, s, handlers_, static_cast<unsigned>(car));
+        if (v)
+            v->submit = submit;
+        done(v ? car_setup::dump(*v) : "");
+    });
+}
+
 Status Live::rate_command(const Command &c, int32_t car, std::string_view args, Done done)
 {
     if (car != NO_CAR)
@@ -1377,8 +1447,12 @@ Status Live::puppet(bool on, uint64_t conn)
 {
     puppet_conn_ = on ? conn : 0;
     puppet_.set_on(on);
-    if (!on && p_)
-        game_queue().post([this] { restore_incidents(); });
+    if (p_)
+        game_queue().post([this, on] {
+            echo_.clear();
+            if (!on)
+                restore_incidents();
+        });
     return Status::good();
 }
 
@@ -2219,8 +2293,10 @@ Status Live::apply(std::string frame, Done done)
             done(Status::refused(why), {});
             return;
         }
-        if (t->seconds)
+        if (t->seconds) {
             second_at_ms_ = now_ms();
+            echo_.show(*p_, sim(), frame);
+        }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);
         o["seconds"] = static_cast<int64_t>(t->seconds);

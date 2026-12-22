@@ -73,6 +73,16 @@ Status import_as(const swofty::json::Value &args, ImportAs *as)
     return Status::good();
 }
 
+// The orders of a car's set-up screen, which go to another player's game as one car_setup.
+bool changes_setup(std::string_view command)
+{
+    for (std::string_view c :
+         {"tyre_select", "fuel_load", "run_plan", "setup_update", "setup_preview", "setup_best", "setup_cancel", "setup_submit"})
+        if (command == c)
+            return true;
+    return false;
+}
+
 } // namespace
 
 // On an exe that is not a known file a row also needs this many bytes after its site inside the section.
@@ -509,7 +519,23 @@ void Core::core_method(const Call &call, Reply reply)
         const auto *car = args.find("car");
         if (s.ok() && (!args["command"].is_string() || !car || !(car->is_int() || car->is_null())))
             s = Status::refused("local_command takes {\"car\": n | null, \"command\": \"<name>\", \"args\": ...}");
-        reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
+        const std::string name(args["command"].as_string());
+        if (!s.ok() || !car->is_int()) {
+            reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
+            return;
+        }
+        auto order = [this, n = car->as_int(), conn = call.conn](const char *command) {
+            return [this, n, conn, command](std::string v) {
+                if (!v.empty())
+                    emit("race.local_command",
+                         "{\"car\":" + std::to_string(n) + ",\"command\":\"" + command + "\",\"args\":" + v + "}", conn);
+            };
+        };
+        auto n = static_cast<int32_t>(car->as_int());
+        s = name.starts_with("strategy") || changes_setup(name)
+                ? live().setup_changed(n, name == "setup_submit", order("car_setup"))
+                : emit("race.local_command", call.args, call.conn);
+        reply(s, {});
         return;
     }
     if (m == "serve") {
