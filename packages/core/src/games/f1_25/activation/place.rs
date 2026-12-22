@@ -14,6 +14,7 @@ use super::instances;
 use super::limits;
 use super::season_ai::{self, SeasonAi};
 use crate::content::track_package::TrackPackage;
+use crate::tools::archive::safe_component;
 use crate::{Error, Result, io_err};
 
 pub const ASSET_ROOT: &str = "2025_asset_groups";
@@ -528,7 +529,7 @@ fn ai_folder<'a>(code: &str, name: &'a str) -> Option<&'a str> {
     let rest = rest.split('?').next()?;
     let (package, tail) = rest.split_once('/')?;
     let (team, _) = tail.split_once('/')?;
-    Some(&rest[..package.len() + 1 + team.len()])
+    (safe_component(package) && safe_component(team)).then(|| &rest[..package.len() + 1 + team.len()])
 }
 
 fn ai_file(code: &str, folder: &str) -> String {
@@ -2228,6 +2229,30 @@ mod tests {
             group_erp(&placement.ai_files, &placement.archive, &group),
             placement.archive
         );
+    }
+
+    #[test]
+    fn an_ai_folder_that_leaves_the_track_gets_no_archive() {
+        let name =
+            |folder: &str| format!("{EAID}environment_package/tracks/testring/ai/{folder}/line.spline?ai");
+        assert_eq!(
+            ai_folder("testring", &name("f1_2025_vehicle_package/lotus")),
+            Some("f1_2025_vehicle_package/lotus")
+        );
+        for folder in [
+            "../..",
+            "../lotus",
+            "f1_2025_vehicle_package/..",
+            "./lotus",
+            "/lotus",
+            "f1_2025_vehicle_package/",
+            r"..\..\x/lotus",
+            r"f1_2025_vehicle_package/..\..\lotus",
+            "C:/lotus",
+            "f1_2025_vehicle_package/nul",
+        ] {
+            assert_eq!(ai_folder("testring", &name(folder)), None, "{folder}");
+        }
     }
 
     #[test]
