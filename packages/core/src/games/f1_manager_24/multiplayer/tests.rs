@@ -654,20 +654,24 @@ fn a_second_play_without_the_session_end_still_goes_back_to_the_players_own_prof
 }
 
 #[test]
-fn every_addon_script_is_installed() {
+fn every_addon_script_and_style_is_installed() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../games/f1_manager_24/addons/multiplayer/ui/swofty/addons/swofty.f1m-multiplayer");
-    let scripts: Vec<String> = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".js"))
-        .collect();
+    let mut files = Vec::new();
+    for sub in ["", "mp/"] {
+        for entry in std::fs::read_dir(dir.join(sub)).unwrap() {
+            let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+            if name.ends_with(".js") || name.ends_with(".css") {
+                files.push(format!("{sub}{name}"));
+            }
+        }
+    }
     assert!(
-        scripts.len() > 1,
+        files.len() > 1,
         "the addon's scripts are read from {}",
         dir.display()
     );
-    for name in scripts {
+    for name in files {
         let installed = format!("ui/swofty/addons/swofty.f1m-multiplayer/{name}");
         assert!(
             FILES.iter().any(|(rel, _)| *rel == installed),
