@@ -44,6 +44,7 @@
 [log career/absent_team_guard.cpp]
 [career] R&D graph: a team of this career has no team record (is the add-on that brought it in off?); its line is drawn grey
 [career] R&D comparison: team stat id %u of this career has no team record (is the add-on that brought it in off?); left out
+[career] R&D comparison: team stat id %u is the one compared against; the panel uses another team, or shows none
 [career] absent team guard: %s is not resolved on this build, so its screen can still fault
 [career] absent team guard: %s: the hook failed: %s
 [career] absent team guard off (SWOFTY_ABSENT_TEAM_GUARD=%s)

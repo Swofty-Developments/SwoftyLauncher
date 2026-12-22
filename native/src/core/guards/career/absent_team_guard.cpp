@@ -1,5 +1,6 @@
 #include "core/guards/guard.hpp"
 #include "core/runtime/loader/hook_install.hpp"
+#include "core/runtime/pages.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/guards/career/absent_team_logic.hpp"
 
@@ -53,7 +54,7 @@ struct Game {
 
     bool write(uint64_t a, const void *from, size_t n)
     {
-        if (!mem::readable(static_cast<uintptr_t>(a), n))
+        if (!runtime::pages::read_write_span(static_cast<uintptr_t>(a), n))
             return false;
         std::memcpy(reinterpret_cast<void *>(a), from, n);
         return true;
@@ -62,7 +63,7 @@ struct Game {
 
 uintptr_t loop_at = 0;
 bool graph_said = false;
-std::set<uint32_t> named;
+std::set<uint32_t> named, targeted;
 std::mutex said_lock;
 safetyhook::MidHook h_loop, h_player, h_panel;
 
@@ -101,13 +102,18 @@ void panel(safetyhook::Context &c)
 {
     Game game;
     uint32_t gone[at::MAX_ENTRIES] = {};
-    size_t left = at::panel_site(game, c, gone);
+    uint32_t target = at::NONE;
+    size_t left = at::panel_site(game, c, gone, target);
     std::lock_guard<std::mutex> hold(said_lock);
     for (size_t i = 0; i < left; ++i)
         if (named.insert(gone[i]).second)
             swofty::log("[career] R&D comparison: team stat id %u of this career has no team record (is the add-on "
                         "that brought it in off?); left out",
                         unsigned(gone[i] >> 16));
+    if (target != at::NONE && targeted.insert(target).second)
+        swofty::log("[career] R&D comparison: team stat id %u is the one compared against; the panel uses another team, or "
+                    "shows none",
+                    unsigned(target >> 16));
 }
 
 bool arm(safetyhook::MidHook &slot, const runtime::Sig &s, uintptr_t address, safetyhook::MidHookFn fn)

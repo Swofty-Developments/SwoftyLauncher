@@ -42,8 +42,11 @@ struct Game {
         }
         return true;
     }
+    bool read_only = false;
     bool write(uint64_t a, const void *from, size_t n)
     {
+        if (read_only)
+            return false;
         put(a, from, n);
         return true;
     }
@@ -109,8 +112,8 @@ static void panel()
     g.put(COMPARISON + at::ENTRIES, entries, sizeof entries);
     Context c;
     c.rcx = COMPARISON;
-    uint32_t gone[at::MAX_ENTRIES] = {};
-    expect(at::panel_site(g, c, gone) == 2 && gone[0] == keys[0] && gone[1] == keys[2], "panel: two teams leave");
+    uint32_t gone[at::MAX_ENTRIES] = {}, target = 0;
+    expect(at::panel_site(g, c, gone, target) == 2 && gone[0] == keys[0] && gone[1] == keys[2], "panel: two teams leave");
     uint64_t count = 0;
     g.u64(COMPARISON + at::COUNT, count);
     uint8_t after[4][at::STRIDE];
@@ -121,7 +124,43 @@ static void panel()
     std::memcpy(&freed, after[2], 4);
     expect(count == 2 && first == keys[1] && second == keys[3] && after[1][8] == 4 && freed == at::NONE,
            "panel: the rest move up in order and the freed slots are empty entries");
-    expect(at::panel_site(g, c, gone) == 0, "panel: nothing more to drop");
+    expect(at::panel_site(g, c, gone, target) == 0, "panel: nothing more to drop");
+}
+
+static Game comparison_of(const std::vector<uint32_t> &keys, uint32_t wanted)
+{
+    Game g = game_with({476, 477});
+    uint8_t entries[at::MAX_ENTRIES][at::STRIDE] = {};
+    for (size_t i = 0; i < keys.size(); i++)
+        std::memcpy(entries[i], &keys[i], 4);
+    g.word(COMPARISON, MANAGER);
+    g.word(COMPARISON + at::COUNT, keys.size());
+    g.put(COMPARISON + at::ENTRIES, entries, sizeof entries);
+    g.put(COMPARISON + at::TARGET, &wanted, sizeof wanted);
+    return g;
+}
+
+static void target_and_everyone()
+{
+    Context c;
+    c.rcx = COMPARISON;
+    uint32_t gone[at::MAX_ENTRIES] = {}, target = 0;
+    uint64_t count = 0;
+
+    Game g = comparison_of({476u << 16, 130u << 16, 477u << 16}, 130u << 16);
+    expect(at::panel_site(g, c, gone, target) == 1 && target == 130u << 16, "panel: the compared-against team is absent");
+
+    g = comparison_of({476u << 16, 130u << 16}, 476u << 16);
+    expect(at::panel_site(g, c, gone, target) == 1 && target == at::NONE, "panel: a loaded target is not reported");
+
+    g = comparison_of({130u << 16, 535u << 16}, 130u << 16);
+    expect(at::panel_site(g, c, gone, target) == 2 && g.u64(COMPARISON + at::COUNT, count) && count == 0 && target == 130u << 16,
+           "panel: every team absent leaves an empty list");
+
+    g = comparison_of({130u << 16}, 130u << 16);
+    g.read_only = true;
+    expect(at::panel_site(g, c, gone, target) == 0 && g.u64(COMPARISON + at::COUNT, count) && count == 1 && target == at::NONE,
+           "panel: a comparison that can't be written is left alone");
 }
 
 static bool matches(const char *pattern, const std::vector<uint8_t> &code)
@@ -164,6 +203,7 @@ int main()
 {
     loop_and_player();
     panel();
+    target_and_everyone();
     signatures();
     return failed ? 1 : 0;
 }

@@ -10,7 +10,7 @@
 namespace runtime::absent_team {
 
 constexpr uint64_t TABLES = 0x2c8, TABLE_BEGIN = 0x08, TABLE_END = 0x10, ENTRY = 0x10, ENTRY_RECORD = 0x08;
-constexpr uint64_t COUNT = 0x38, ENTRIES = 0x40;
+constexpr uint64_t COUNT = 0x38, ENTRIES = 0x40, TARGET = 0x1d4;
 constexpr std::size_t STRIDE = 0x14, MAX_ENTRIES = 20, COLOUR = 0x57c, BLANK_SIZE = 0x768;
 constexpr uint32_t GREY = 0xff808080u, NONE = 0x3fff0000u;
 
@@ -64,9 +64,12 @@ template <class Context> bool player_site(Context &c, const void *blank)
 }
 
 // Takes the entries of teams with no record out of the comparison before its panel is built: the rest move up and
-// the freed slots get the refresh's own empty entry. Returns how many left, their team keys in gone.
-template <class Game, class Context> std::size_t panel_site(Game &game, Context &c, uint32_t (&gone)[MAX_ENTRIES])
+// the freed slots get the refresh's own empty entry. Returns how many left, their team keys in gone, and sets target
+// to the key of the compared-against team when it is one of them.
+template <class Game, class Context>
+std::size_t panel_site(Game &game, Context &c, uint32_t (&gone)[MAX_ENTRIES], uint32_t &target)
 {
+    target = NONE;
     uint64_t comparison = c.rcx, manager = 0, count = 0;
     uint8_t entries[MAX_ENTRIES][STRIDE];
     if (!game.u64(comparison, manager) || !manager || !game.u64(comparison + COUNT, count) || !count || count > MAX_ENTRIES ||
@@ -94,6 +97,11 @@ template <class Game, class Context> std::size_t panel_site(Game &game, Context 
     uint64_t now = kept;
     if (!game.write(comparison + ENTRIES, entries, count * STRIDE) || !game.write(comparison + COUNT, &now, sizeof now))
         return 0;
+    uint32_t wanted = 0;
+    if (game.read(comparison + TARGET, &wanted, sizeof wanted))
+        for (std::size_t i = 0; i < left; ++i)
+            if ((gone[i] & 0xffff00ffu) == (wanted & 0xffff00ffu))
+                target = gone[i];
     return left;
 }
 
