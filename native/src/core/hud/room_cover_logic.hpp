@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 #include "core/runtime/json.hpp"
 
@@ -16,6 +17,94 @@ constexpr uint64_t SETTLE_MS = 1500;
 enum class Signal { waiting, shown, failed };
 enum class Why { none, shown, failed, timeout };
 enum class Event { none, went_up, came_off };
+
+// Why the game is shown under a room launch's cover before the room is ready.
+enum class Lift { none, stalled, device, asked };
+
+inline const char *lift_name(Lift l)
+{
+    return l == Lift::stalled  ? "the start makes no progress"
+           : l == Lift::device ? "the game asks about a device"
+           : l == Lift::asked  ? "the player asked for the game"
+                               : "none";
+}
+
+// The line under the shown game.
+inline const char *lift_line(Lift l, bool menus_reached)
+{
+    if (menus_reached)
+        return "This is F1 25. The room goes on by itself.";
+    if (l == Lift::device)
+        return "F1 25 asks about one of your devices. Answer it here, then the room goes on from the main menu.";
+    if (l == Lift::stalled)
+        return "F1 25 is waiting for you. Go to its main menu, and the room goes on from there.";
+    return "This is F1 25. Go to its main menu, and the room goes on from there.";
+}
+
+// The step a room's status names while the player has the game; the launcher knows it by this text
+// (GameStatus::covered in packages/core).
+constexpr const char *LIFTED_STEP = "Waiting for you in F1 25";
+
+// The messages the game holds its front end for until the player answers: a connected device it has no controls for,
+// and the device the player used being gone.
+inline bool device_message(std::string_view id) { return id == "device_not_supported_msg" || id == "device_unplugged"; }
+
+constexpr uint64_t STALL_MS = 25000;
+constexpr uint64_t LIFTED_CAP_MS = 600000;
+
+// Tells a start that waits for the player from one that loads. The clock runs from the title (`splash`), the first
+// screen that takes input, to the main menu; every screen and every step restarts it. Before the title the game only
+// loads, 55 s of it on a slow PC, so there the cover's own limit counts. After the main menu each step of the room has
+// a limit of its own.
+class Watch {
+public:
+    void begin(uint64_t now)
+    {
+        if (!begun_) {
+            begun_ = true;
+            began_ = now;
+        }
+    }
+
+    void screen(std::string_view name, uint64_t now)
+    {
+        if (name == "splash")
+            title_ = true;
+        else if (name == "fe_home" || name == "f1_world_activity_container")
+            menus_ = true;
+        moved_ = now;
+    }
+
+    void step(uint64_t now) { moved_ = now; }
+
+    bool menus() const { return menus_; }
+    uint64_t idle(uint64_t now) const { return now > moved_ ? now - moved_ : 0; }
+
+    bool stalled(uint64_t now) const
+    {
+        if (!begun_ || menus_)
+            return false;
+        return (title_ && idle(now) >= STALL_MS) || now >= began_ + CAP_MS;
+    }
+
+private:
+    bool begun_ = false, title_ = false, menus_ = false;
+    uint64_t began_ = 0, moved_ = 0;
+};
+
+// A key's press, from its state on each frame. A key already down on the first frame does not count.
+class KeyEdge {
+public:
+    bool pressed(bool down)
+    {
+        bool edge = down && !was_;
+        was_ = down;
+        return edge;
+    }
+
+private:
+    bool was_ = true;
+};
 
 inline const char *why_name(Why w)
 {
@@ -60,22 +149,25 @@ class Progress {
 public:
     constexpr Progress() : label_("Starting F1 25"), target_(START_FRACTION), ceiling_(0.2f) {}
 
-    void step(const char *what, float fraction, uint64_t now, float ceiling = -1.0f)
+    // True when the step moved the bar or changed its words.
+    bool step(const char *what, float fraction, uint64_t now, float ceiling = -1.0f)
     {
         if (done_)
-            return;
+            return false;
         fraction = std::clamp(fraction, 0.0f, CREEP_LIMIT);
         if (fraction < target_)
-            return;
-        if (what && label_ != what)
+            return false;
+        bool renamed = what && label_ != what;
+        if (renamed)
             label_ = what;
         if (fraction == target_)
-            return;
+            return renamed;
         settle(now);
         target_ = fraction;
         at_ = now;
         float c = ceiling >= 0 ? ceiling : fraction + CREEP_SPAN;
         ceiling_ = std::clamp(c, fraction, std::max(fraction, CREEP_LIMIT));
+        return true;
     }
 
     void complete(const char *what, uint64_t now)
@@ -152,8 +244,20 @@ public:
 
     bool armed() const { return phase_ != Phase::idle; }
     bool up() const { return phase_ == Phase::up; }
-    bool drawing() const { return phase_ == Phase::armed || phase_ == Phase::up || phase_ == Phase::fading; }
+    bool lifted() const { return phase_ == Phase::lifted; }
+    bool drawing() const { return phase_ != Phase::idle && phase_ != Phase::off; }
     Why why() const { return why_; }
+
+    // Shows the game and keeps waiting for the room: the picture fades out, and the cover ends on the same signals as
+    // before. False when the cover is not up.
+    bool lift(uint64_t now)
+    {
+        if (phase_ != Phase::up)
+            return false;
+        phase_ = Phase::lifted;
+        off_at_ = now;
+        return true;
+    }
 
     float frame(uint64_t now, Signal s, Event *ev = nullptr)
     {
@@ -165,7 +269,7 @@ public:
     }
 
 private:
-    enum class Phase { idle, armed, up, fading, off };
+    enum class Phase { idle, armed, up, lifted, fading, off };
 
     float step(uint64_t now, Signal s, Event &e)
     {
@@ -191,6 +295,14 @@ private:
             if (now >= up_at_ + cap_)
                 return finish(now, Why::timeout, FADE_MS, e);
             return 1;
+        case Phase::lifted: {
+            if (s != Signal::waiting)
+                return finish(now, s == Signal::shown ? Why::shown : Why::failed, 0, e);
+            uint64_t t = now - off_at_;
+            if (t >= LIFTED_CAP_MS)
+                return finish(now, Why::timeout, 0, e);
+            return t >= FADE_MS ? 0.0f : 1.0f - float(t) / float(FADE_MS);
+        }
         case Phase::fading: {
             uint64_t t = now - off_at_;
             if (t >= FADE_MS) {

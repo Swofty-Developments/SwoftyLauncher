@@ -1,5 +1,6 @@
 #include "core/testing/title_skip.hpp"
 
+#include "core/hud/room_cover.hpp"
 #include "core/runtime/runtime.hpp"
 #include "core/testing/virtual_pad.hpp"
 
@@ -83,6 +84,10 @@ void press_tick()
     uint64_t now = GetTickCount64(), since = wanted_at.load();
     if (!since || now - since < press_after.load() || !runtime::pad::why().empty())
         return;
+    if (hud::room_cover::player_has_game()) {
+        pressing = false;
+        return;
+    }
     if (pressing && now - press_at >= PRESS_HOLD) {
         runtime::pad::release();
         pressing = false;
@@ -90,7 +95,8 @@ void press_tick()
         runtime::pad::set(runtime::pad::A);
         pressing = true;
         press_at = now;
-        presses++;
+        if (!presses++)
+            swofty::log("[title] pressing the virtual pad's a for the player until the title passes");
     }
 }
 
@@ -208,6 +214,17 @@ void title_nodes(uint8_t *state)
                     int(reinterpret_cast<SyncComplete_t *>(ga.sync_complete)(sync)));
 }
 
+// Where the title waits, once per change, so a log of a start that never passed it names the condition that was missing.
+void log_state()
+{
+    static std::string last;
+    std::string now = runtime::title::state();
+    if (now == last)
+        return;
+    last = now;
+    swofty::log("[title] %s", now.c_str());
+}
+
 uint32_t *intro_detour(void *state, uint32_t *link)
 {
     auto *st = static_cast<uint8_t *>(state);
@@ -217,6 +234,7 @@ uint32_t *intro_detour(void *state, uint32_t *link)
         player_probe(st);
         title_nodes(st);
         press_tick();
+        log_state();
     }
     uint32_t *r = h_intro.call<uint32_t *>(state, link);
     if (st[INTRO_ENGAGED] && !title_engaged.exchange(true)) {
@@ -281,6 +299,8 @@ void want(bool on)
         if (GetEnvironmentVariableA("SWOFTY_TITLE_PRESS_AFTER_MS", env, sizeof env))
             press_after = strtoull(env, nullptr, 10);
         wanted_at = GetTickCount64();
+        if (!runtime::pad::why().empty())
+            swofty::log("[title] the title is not pressed for the player, no virtual pad: %s", runtime::pad::why().c_str());
     } else {
         wanted_at = 0;
         runtime::pad::release();

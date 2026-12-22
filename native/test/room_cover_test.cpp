@@ -5,6 +5,8 @@
 #include "core/services/session_message.hpp"
 
 #include <cstdio>
+#include <string>
+#include <utility>
 
 namespace rc = hud::room_cover;
 
@@ -204,6 +206,105 @@ int main()
         expect(c.frame(4100, rc::plugin_signal(-1, 0), &ev) == 0 && ev == rc::Event::came_off && c.why() == rc::Why::failed,
                "a direct start that failed takes it off at once, with the menu open behind it");
         expect(!c.drawing(), "and it stays off");
+    }
+    {
+        rc::Watch w;
+        w.screen("persistent", 0);
+        expect(!w.stalled(1000000), "a start whose cover never came up is not watched");
+        w.begin(1000);
+        w.screen("legal", 60000);
+        expect(!w.stalled(60000 + rc::STALL_MS), "loading before the title takes as long as it takes");
+        w.screen("splash", 70000);
+        expect(!w.stalled(70000 + rc::STALL_MS - 1) && w.stalled(70000 + rc::STALL_MS),
+               "the title with nothing after it stalls after 25 s");
+        w.step(80000);
+        expect(!w.stalled(80000 + rc::STALL_MS - 1) && w.stalled(80000 + rc::STALL_MS), "a step restarts the clock");
+        w.screen("splash_transition", 90000);
+        expect(!w.stalled(90000 + rc::STALL_MS - 1) && w.idle(90000 + 5000) == 5000, "and so does a screen");
+        w.screen("fe_home", 100000);
+        expect(w.menus() && !w.stalled(100000 + rc::STALL_MS) && !w.stalled(1000 + rc::CAP_MS),
+               "past the main menu nothing stalls it");
+    }
+    {
+        rc::Watch w;
+        w.begin(1000);
+        expect(!w.stalled(1000 + rc::CAP_MS - 1) && w.stalled(1000 + rc::CAP_MS),
+               "a start that never reaches the title is shown at the cover's limit");
+    }
+    {
+        // The times of a start on a slow PC (22 December's test run): no step of it may show the game.
+        rc::Watch w;
+        w.begin(0);
+        const std::pair<const char *, uint64_t> seen[] = {{"persistent", 200},
+                                                          {"legal", 57000},
+                                                          {"splash", 61700},
+                                                          {"render_badge", 64100},
+                                                          {"splash_transition", 75200},
+                                                          {"playercard", 84500},
+                                                          {"frontend_transition", 84500},
+                                                          {"standard_wipe", 93200},
+                                                          {"fe_home", 93400}};
+        bool quiet = true;
+        for (auto &[name, at] : seen) {
+            quiet = quiet && !w.stalled(at);
+            w.screen(name, at);
+        }
+        expect(quiet && w.menus(), "a start that works never stalls");
+    }
+    {
+        rc::Cover c;
+        expect(!c.lift(0), "nothing to lift before the cover is armed");
+        c.arm();
+        c.frame(1000, rc::Signal::waiting, &ev);
+        expect(c.lift(2000) && c.lifted() && c.drawing() && !c.up(),
+               "a lifted cover shows the game and still waits for the room");
+        expect(!c.lift(2100), "it is lifted once");
+        float mid = c.frame(2000 + rc::FADE_MS / 2, rc::Signal::waiting, &ev);
+        expect(mid > 0.4f && mid < 0.6f && ev == rc::Event::none, "its picture fades");
+        expect(c.frame(2000 + rc::FADE_MS, rc::Signal::waiting, &ev) == 0 && c.drawing(), "and is gone while the wait goes on");
+        expect(c.frame(1000 + rc::CAP_MS, rc::Signal::waiting, &ev) == 0 && ev == rc::Event::none && c.lifted(),
+               "a player still in the menus at the old limit keeps the room's start");
+        expect(c.frame(400000, rc::Signal::shown, &ev) == 0 && ev == rc::Event::came_off && c.why() == rc::Why::shown &&
+                   !c.drawing(),
+               "the player is through, the room is ready and the start ends as it always does");
+    }
+    {
+        rc::Cover c;
+        c.arm();
+        c.frame(0, rc::Signal::waiting, &ev);
+        c.lift(100);
+        c.frame(500, rc::Signal::failed, &ev);
+        expect(ev == rc::Event::came_off && c.why() == rc::Why::failed, "a room that fails under a lifted cover ends it");
+    }
+    {
+        rc::Cover c;
+        c.arm();
+        c.frame(0, rc::Signal::waiting, &ev);
+        c.lift(100);
+        expect(c.frame(100 + rc::LIFTED_CAP_MS - 1, rc::Signal::waiting, &ev) == 0 && ev == rc::Event::none,
+               "the player has ten minutes");
+        c.frame(100 + rc::LIFTED_CAP_MS, rc::Signal::waiting, &ev);
+        expect(ev == rc::Event::came_off && c.why() == rc::Why::timeout, "then the wait ends");
+    }
+    {
+        rc::KeyEdge k;
+        expect(!k.pressed(true) && !k.pressed(false), "a key held since before the cover shows nothing");
+        expect(k.pressed(true) && !k.pressed(true) && !k.pressed(false) && k.pressed(true), "each new press counts once");
+    }
+    expect(rc::device_message("device_not_supported_msg") && rc::device_message("device_unplugged"),
+           "the game's device messages are known");
+    expect(!rc::device_message("network_joining_session") && !rc::device_message(""), "and no other message is one");
+    {
+        std::string stalled = rc::lift_line(rc::Lift::stalled, false), device = rc::lift_line(rc::Lift::device, false);
+        expect(stalled != device && device.find("device") != std::string::npos, "the line says what the game waits for");
+        expect(std::string(rc::lift_line(rc::Lift::asked, true)).find("main menu") == std::string::npos,
+               "past the main menu it no longer sends the player there");
+    }
+    {
+        rc::Progress p;
+        expect(p.step("Getting there", 0.4f, 100) && !p.step("Getting there", 0.4f, 200) && p.step("Other words", 0.4f, 300) &&
+                   !p.step("Back", 0.2f, 400),
+               "a step says whether anything moved");
     }
     std::printf(failed ? "room cover test: FAILED\n" : "room cover test: ALL PASSED\n");
     return failed ? 1 : 0;
