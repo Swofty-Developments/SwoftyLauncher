@@ -3534,8 +3534,8 @@ fn cadillac_gaps_db() -> Connection {
          INSERT INTO Races_DriverStandings VALUES (2026, 1, 0, 1, 0, 0, 1);
          CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, TeamID INTEGER, PartType INTEGER);
          INSERT INTO Parts_Designs VALUES (500, 7, 3), (501, 7, 4), (502, 2, 3), (90003, 32, 3), (90004, 32, 4), (90000, 32, 0);
-         CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, PRIMARY KEY (DesignID, PartStat));
-         INSERT INTO Parts_Designs_StatValues VALUES (90003, 3), (90003, 5), (90004, 3);
+         CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, Value REAL DEFAULT 0, UnitValue REAL DEFAULT 0, PRIMARY KEY (DesignID, PartStat));
+         INSERT INTO Parts_Designs_StatValues (DesignID, PartStat) VALUES (90003, 3), (90003, 5), (90004, 3);
          CREATE TABLE Parts_Designs_BuildingEffects (DesignID INTEGER, PartStat INTEGER, BuildingType INTEGER, Value REAL, PRIMARY KEY (DesignID, PartStat, BuildingType));
          CREATE TABLE Parts_Designs_StaffEffects (DesignID INTEGER, PartStat INTEGER, StaffType INTEGER, Value REAL, PRIMARY KEY (DesignID, PartStat, StaffType));
          INSERT INTO Parts_Designs_BuildingEffects VALUES (500, 3, 2, 0.5), (500, 5, 2, 0.25), (501, 3, 9, 1.0), (502, 3, 2, 7.0);

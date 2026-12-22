@@ -570,6 +570,38 @@ fn repair_feeder_noted(
     Ok(true)
 }
 
+pub fn repair_before_share(root: &Path, path: &Path) -> Result<bool> {
+    repair_before_share_while(root, path, &saves::game_running)
+}
+
+pub(super) fn repair_before_share_while(
+    root: &Path,
+    path: &Path,
+    running: &dyn Fn() -> bool,
+) -> Result<bool> {
+    let (mut save, held) = saves::read_held(path)?;
+    let mut changed = false;
+    for bytes in std::iter::once(&mut save.db).chain(&mut save.older) {
+        if bytes.is_empty() {
+            continue;
+        }
+        let db = Db::open(bytes)?;
+        if super::figures::repair(&db.conn)? > 0 {
+            *bytes = db.bytes()?;
+            changed = true;
+        }
+    }
+    if changed {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let backup = path.with_file_name(format!("{name}.swofty-pre-figures"));
+        saves::write_repair(root, path, &save, &held, &backup, running)?;
+    }
+    Ok(changed)
+}
+
 /// What [`repair_listed`] calls [`repair_juniors`].
 const JUNIORS: &str = "junior standings trigger";
 
@@ -712,6 +744,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         }
         shift::FEEDER_DUPLICATES => {
             "gave the Formula 2 and 3 seats that the season rollover filled with one driver again and again their own drivers, so the game no longer crashes when the next day or the first Formula 3 weekend starts. If the game rolls into 2027 during a session, close it and press Play again to repair the save"
+        }
+        shift::FIGURES => {
+            "recalculated the parts' engine power and downforce figures from their scores, which the season start had left wrong for some teams, so the order of the cars on track can change: some teams may now be faster or slower than before"
         }
         shift::SEAT_STANDINGS => {
             "gave the drivers who had a race seat but no championship standings row one, so the game no longer crashes when a race starts"
