@@ -284,6 +284,7 @@
 [core] boot watchdog grace declined: the game's shutdown flag is set (rdi low byte 0x%02x), the frame tick was silent %u ms
 [core] boot watchdog grace declined: the frame tick was silent %u ms, past the %u ms cap
 [core] boot watchdog grace declined: the frame tick was silent %u ms and the newest flow in %s has been there %llu ms (limit %llu ms)
+[core] boot watchdog grace declined: the frame tick was silent %u ms in a running session, which drew frames for %llu ms after its newest flow change
 [core] boot watchdog grace declined: the frame tick was silent %u ms and no flow is in Entering (limit %llu ms) or Updating (limit %llu ms)
 [core] boot watchdog grace: the flow table stayed busy for %d ms, reading the lock-free snapshot
 [core] boot watchdog grace: the frame tick has been silent %u ms with flow "%s" in %s; the game's watchdog kill is held (up to %u ms)
