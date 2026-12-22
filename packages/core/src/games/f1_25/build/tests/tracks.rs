@@ -1823,9 +1823,11 @@ fn a_track_record_s_per_box_videos_go_to_each_box_s_own_slot() {
 fn an_addon_editing_one_teams_ai_data_reaches_that_teams_archive_and_removal_leaves_nothing() {
     use swofty_formats::erp::{Entry, ErpFile, Fragment, STORED};
 
+    use crate::asset::Features;
     use crate::games::f1_25::build::archives::stage_erps;
     use crate::games::f1_25::build::tracks::{SplitLater, split_into_plan};
     use crate::install::Installer;
+    use crate::planner::Planner;
 
     let root = std::env::temp_dir().join(format!("swofty-split-ai-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
@@ -1890,7 +1892,10 @@ fn an_addon_editing_one_teams_ai_data_reaches_that_teams_archive_and_removal_lea
         main: main.clone(),
         files: BTreeMap::from([folder("lotus"), folder("mclaren")]),
     };
-    split_into_plan(&mut built, &store, &game, &track).unwrap();
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut planner = Planner::new(&features, &opt_in);
+    split_into_plan(&mut built, &mut planner, &store, &game, &track).unwrap();
     assert!(!edited.exists());
     let held = |rel: &str| {
         let file = ErpFile::open(&built.plan.added[rel]).unwrap();
@@ -1922,5 +1927,173 @@ fn an_addon_editing_one_teams_ai_data_reaches_that_teams_archive_and_removal_lea
         dir.join("2025_asset_groups/environment_package/tracks/melbourne")
             .is_dir()
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_team_folder_the_addons_changes_leave_empty_loads_the_track_archive() {
+    use crate::asset::{Features, Kind};
+    use crate::games::f1_25::build::tracks::{SplitLater, split_into_plan};
+    use crate::planner::Planner;
+
+    let root = std::env::temp_dir().join(format!("swofty-split-empty-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let main = crate::activation::place::track_file("testring");
+    let teams = "2025_asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package";
+    let lotus = format!("{teams}/lotus/lotus.erp");
+    let mclaren = format!("{teams}/mclaren/mclaren.erp");
+    let group = |team: &str| {
+        format!(
+            "asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package/{team}/{team}.assetgroup"
+        )
+    };
+    let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
+    let lotus_data =
+        "eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package/lotus/lotus.vp_times";
+    let features = Features {
+        stable: BTreeSet::from([Kind::Group]),
+        ..Features::default()
+    };
+    let opt_in = BTreeSet::new();
+    for (names, expected) in [
+        (vec![world, lotus_data], [lotus.as_str(), main.as_str()]),
+        (vec![world], [main.as_str(), main.as_str()]),
+    ] {
+        let mut built = Built {
+            overlay: root.join("data/cache/overlay/default/hash"),
+            ..Built::default()
+        };
+        let placed = root.join("data/cache/maps/testring/stamp").join(&main);
+        std::fs::create_dir_all(placed.parent().unwrap()).unwrap();
+        std::fs::write(&placed, archive_of("WEP", &names, 0)).unwrap();
+        built.plan.added.insert(main.clone(), placed);
+        let mut planner = Planner::new(&features, &opt_in);
+        for (team, erp) in [("lotus", &lotus), ("mclaren", &mclaren)] {
+            planner.push(Op {
+                op: AssetOp::Group(GroupOp::Register {
+                    group: group(team),
+                    erp: Some(erp.clone()),
+                    erps: Vec::new(),
+                    deps: Vec::new(),
+                    template: None,
+                }),
+                origin: Origin {
+                    addon: "mod.testring".into(),
+                    item: None,
+                },
+            });
+        }
+        let track = SplitLater {
+            code: "testring".into(),
+            main: main.clone(),
+            files: BTreeMap::from([
+                ("f1_2025_vehicle_package/lotus".to_owned(), lotus.clone()),
+                ("f1_2025_vehicle_package/mclaren".to_owned(), mclaren.clone()),
+            ]),
+        };
+        split_into_plan(&mut built, &mut planner, &store, &game, &track).unwrap();
+        let registered: Vec<String> = planner
+            .finish()
+            .runtime
+            .into_iter()
+            .filter_map(|op| match op.op {
+                AssetOp::Group(GroupOp::Register { erp, .. }) => erp,
+                _ => None,
+            })
+            .collect();
+        assert_eq!(registered, expected);
+        for erp in &registered {
+            assert!(built.plan.added[erp].is_file(), "{erp}");
+        }
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_track_in_a_stock_tracks_place_gives_the_stock_team_files_back_on_vanilla() {
+    use crate::asset::Features;
+    use crate::games::f1_25::build::tracks::{SplitLater, split_into_plan};
+    use crate::install::Installer;
+    use crate::planner::Planner;
+
+    let root = std::env::temp_dir().join(format!("swofty-split-stock-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let dir = root.join("game");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(crate::GAME_EXE), "exe").unwrap();
+    let main = crate::activation::place::track_file("melbourne");
+    let teams = "2025_asset_groups/environment_package/tracks/melbourne/ai/f1_2025_vehicle_package";
+    let mclaren = format!("{teams}/mclaren/mclaren.erp");
+    let lotus = format!("{teams}/lotus/lotus.erp");
+    let ai = "eaid://environment_package/tracks/melbourne/ai/f1_2025_vehicle_package";
+    let names = [
+        "eaid://environment_package/tracks/melbourne/wep/melbourne_common.wep".to_owned(),
+        format!("{ai}/lotus/lotus.vp_times"),
+        format!("{ai}/mclaren/mclaren.vp_times"),
+    ];
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let stock = [
+        (main.clone(), archive_of("WEP", &names[..1], 1)),
+        (mclaren.clone(), archive_of("WEP", &names[2..], 1)),
+        (lotus.clone(), archive_of("WEP", &names[1..2], 1)),
+    ];
+    for (rel, bytes) in &stock {
+        std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(rel), bytes).unwrap();
+    }
+    let game = Game {
+        identity: Identity::detect(&dir, Some(1)).unwrap(),
+        dir: dir.clone(),
+        user_reg: None,
+    };
+    let store = Store::new(root.join("data"));
+    let placed = root.join("data/cache/maps/melbourne/stamp").join(&main);
+    std::fs::create_dir_all(placed.parent().unwrap()).unwrap();
+    std::fs::write(&placed, archive_of("WEP", &names, 2)).unwrap();
+    let edited = root.join("data/cache/overlay/default/hash").join(&lotus);
+    std::fs::create_dir_all(edited.parent().unwrap()).unwrap();
+    std::fs::write(&edited, archive_of("WEP", &names[1..2], 3)).unwrap();
+    let mut built = Built {
+        overlay: root.join("data/cache/overlay/default/hash"),
+        ..Built::default()
+    };
+    built.plan.profile = "default".into();
+    built.plan.data.insert(main.clone(), placed);
+    built.plan.data.insert(lotus.clone(), edited.clone());
+    let track = SplitLater {
+        code: "melbourne".into(),
+        main: main.clone(),
+        files: BTreeMap::from([
+            ("f1_2025_vehicle_package/lotus".to_owned(), lotus.clone()),
+            ("f1_2025_vehicle_package/mclaren".to_owned(), mclaren.clone()),
+        ]),
+    };
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut planner = Planner::new(&features, &opt_in);
+    split_into_plan(&mut built, &mut planner, &store, &game, &track).unwrap();
+    assert!(built.plan.added.is_empty(), "{:?}", built.plan.added);
+    assert_eq!(built.plan.data[&lotus], edited);
+
+    let installer = Installer::new(&store.root, &game);
+    installer.apply(&built.plan).unwrap();
+    for (rel, bytes) in &stock {
+        let now = std::fs::read(dir.join(rel)).unwrap();
+        assert_ne!(&now, bytes, "{rel}");
+        assert_eq!(now, std::fs::read(&built.plan.data[rel]).unwrap(), "{rel}");
+    }
+    installer.restore().unwrap();
+    for (rel, bytes) in &stock {
+        assert_eq!(&std::fs::read(dir.join(rel)).unwrap(), bytes, "{rel}");
+    }
     std::fs::remove_dir_all(&root).ok();
 }

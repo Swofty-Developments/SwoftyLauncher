@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 pub use crate::asset::Kind;
-use crate::asset::{AssetOp, FileKind, FileOp, Op, OpFile, Origin};
+use crate::asset::{AssetOp, FileKind, FileOp, GroupOp, Op, OpFile, Origin};
 use crate::ops::{DbOps, ErpOp};
 use crate::profile::conflicts::Changes;
 
@@ -291,6 +291,16 @@ impl<'a> Planner<'a> {
             AssetOp::File(FileOp::Put { source, target }) => Some((&op.origin, source, target.as_str())),
             _ => None,
         })
+    }
+
+    pub fn retarget_groups(&mut self, from: &str, to: &str) {
+        for op in &mut self.planned.runtime {
+            if let AssetOp::Group(GroupOp::Register { erp: Some(erp), .. }) = &mut op.op
+                && erp == from
+            {
+                to.clone_into(erp);
+            }
+        }
     }
 
     pub fn registered_groups(&self) -> impl Iterator<Item = &str> {

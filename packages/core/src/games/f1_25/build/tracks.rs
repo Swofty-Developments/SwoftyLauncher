@@ -472,6 +472,7 @@ fn edited(planner: &Planner, archive: &str) -> bool {
 
 pub(super) fn split_into_plan(
     built: &mut Built,
+    planner: &mut Planner,
     store: &Store,
     game: &Game,
     track: &SplitLater,
@@ -488,6 +489,17 @@ pub(super) fn split_into_plan(
     };
     let out = built.overlay.join("track-ai");
     let written = split_archive(&source, &track.code, &track.files, &out, &track.main)?;
+    let mut empty = 0;
+    for rel in track.files.values().filter(|rel| !written.contains(rel)) {
+        planner.retarget_groups(rel, &track.main);
+        empty += 1;
+    }
+    if empty > 0 {
+        built.lines.push(format!(
+            "{}: {empty} team AI folder(s) have no data after the addons' changes; their groups load {}",
+            track.code, track.main
+        ));
+    }
     if written.is_empty() {
         return Ok(());
     }
@@ -501,6 +513,9 @@ pub(super) fn split_into_plan(
         std::fs::remove_file(&source).map_err(io_err(&source))?;
     }
     for rel in written {
+        if built.plan.data.contains_key(&rel) {
+            continue;
+        }
         let src = out.join(&rel);
         if game.dir.join(&rel).is_file() && !left_over(store, game, &rel) {
             built.replace(rel, src)?;
@@ -514,7 +529,8 @@ pub(super) fn split_into_plan(
 impl Pipeline<'_, '_> {
     pub(super) fn split_track_archives(&mut self) -> Result<()> {
         for track in std::mem::take(&mut self.split_later) {
-            split_into_plan(&mut self.built, self.run.store, self.run.game, &track)?;
+            let (built, planner) = (&mut self.built, &mut self.planner);
+            split_into_plan(built, planner, self.run.store, self.run.game, &track)?;
         }
         Ok(())
     }
