@@ -54,13 +54,12 @@ const std::vector<Need> &needs()
 {
     static const std::vector<Need> list = {
         {Hook::engine_tick, "ue.game_engine_tick", {}},
-        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control", "race.puppet.writes"}},
+        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes"}},
         {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes"}},
         {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
-        {Hook::controller_for, "race.control.controller_for", {"race.control"}},
-        {Hook::time_scale_push, "race.time_scale_push", {"race.control"}},
-        {Hook::time_scale_pop, "race.time_scale_pop", {"race.control"}},
-        {Hook::registrar, "race.cmd_registrar", {"race.control"}},
+        {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
+        {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
+        {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
         {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
@@ -102,8 +101,6 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
-    case Hook::time_scale_pop:
-        return "RaceSimManager::ClearLayerTimeScale";
     case Hook::registrar:
         return "RaceGUIEvents::RegisterEvents";
     case Hook::advance_handler:
@@ -567,8 +564,6 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 }
 
 bool Live::on_time_scale_push(uint8_t layer, bool on, float scale) { return pause_.push(layer, on, scale); }
-
-bool Live::on_time_scale_pop(uint8_t layer) { return pause_.pop(layer); }
 
 void Live::on_registrar(uintptr_t handlers) { handlers_ = handlers; }
 
@@ -1532,13 +1527,15 @@ Status Live::rate_command(const Command &c, int32_t car, std::string_view args, 
     });
 }
 
-Status Live::no_pause_layers(std::string_view json)
+Status Live::no_pause_layers(std::string_view json, uint64_t conn)
 {
     std::string why;
     auto layers = parse_layers(json, &why);
     if (!layers)
         return Status::refused(why);
+    std::lock_guard<std::mutex> lock(m_);
     pause_.set(*layers);
+    pause_conn_ = conn;
     return Status::good();
 }
 
@@ -1576,6 +1573,10 @@ void Live::closed(uint64_t conn)
         mapped = controllers_conn_ == conn;
         if (hold_conns_.erase(conn) && hold_conns_.empty())
             hold_lost_ms_ = now_ms();
+        if (pause_conn_ == conn) {
+            pause_.set({});
+            pause_conn_ = 0;
+        }
     }
     if (mapped)
         drop_controllers("the connection that gave it closed");

@@ -17,7 +17,7 @@ import sites  # noqa: E402
 
 
 # What the core reports beside a capability an addon asks for, and no addon names itself.
-REPORTED = {'race.puppet.writes'}
+REPORTED = {'race.control.no_pause', 'race.puppet.writes'}
 
 
 def rust_string(text):

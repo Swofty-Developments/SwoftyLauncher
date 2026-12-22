@@ -355,10 +355,11 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 21, "twenty-one capabilities, with career.import_file, race.puppet.writes, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 22,
+           "twenty-two capabilities, with career.import_file, race.control.no_pause, race.puppet.writes, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -373,6 +374,9 @@ static void database()
     expect(table(arm_of({"race.puppet"})).status("race.puppet.writes").ok() &&
                table(arm_of({"race.read"})).status("race.puppet.writes").reason == "not armed (no addon on asks for it)",
            "race.puppet.writes is armed with race.puppet, and only with it");
+    expect(t.status("race.control.no_pause").ok() && table(arm_of({"race.control"})).status("race.control.no_pause").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.no_pause").ok(),
+           "race.control.no_pause is told with race.control, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -470,9 +474,8 @@ static void hooks()
         std::vector<std::string> lines;
         l.start(&p, rows, t, nullptr, [&](const std::string &s) { lines.push_back(s); });
         expect(p.hooked(Hook::engine_tick) && p.hooked(Hook::race_tick) && p.hooked(Hook::sim_step) &&
-                   p.hooked(Hook::controller_for) && p.hooked(Hook::time_scale_push) && p.hooked(Hook::time_scale_pop) &&
-                   p.hooked(Hook::registrar) && p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) &&
-                   p.hooked(Hook::can_advance_day),
+                   p.hooked(Hook::controller_for) && p.hooked(Hook::time_scale_push) && p.hooked(Hook::registrar) &&
+                   p.hooked(Hook::advance_handler) && p.hooked(Hook::day_end) && p.hooked(Hook::can_advance_day),
                "every ok capability's hooks go in");
         expect(!p.hooked(Hook::ai_team_filter), "career.humans is off, so its filter never goes in");
         expect(p.hooked(Hook::ai_setup), "track.ai_base puts the strategist setup hook in");
@@ -542,6 +545,16 @@ static void hooks()
         expect(has(t.status("race.puppet").reason, "hook RaceSimManager::StepSecond") && t.status("race.read").ok() &&
                    t.status("race.control").ok(),
                "a hook that does not go in turns off only the capability that needs it");
+    }
+    {
+        Fake p;
+        p.fail = {Hook::time_scale_push};
+        Live l;
+        auto t = table();
+        l.start(&p, rows, t, nullptr, [](const std::string &) {});
+        expect(!t.status("race.control").ok() && t.status("race.control.no_pause").code == Code::unavailable &&
+                   t.status("race.puppet").ok(),
+               "without the pause hook the core does not say that it can keep a screen from pausing");
     }
     {
         Fake p;
@@ -739,15 +752,66 @@ static void controllers()
            "during a session they apply from the next one");
 }
 
+// The game's pause layers: one scale a layer, the highest layer that holds one sets the rate, and a clear takes off
+// whatever the layer holds. Clears are not hooked.
+struct PauseLayers {
+    f1m::TimeScaleFilter &filter;
+    std::map<uint8_t, float> held;
+
+    void push(uint8_t layer, float scale, bool on = true)
+    {
+        if (filter.push(layer, on, scale))
+            held[layer] = scale;
+    }
+    void clear(uint8_t layer) { held.erase(layer); }
+    float rate() const { return held.empty() ? 1.0f : held.rbegin()->second; }
+};
+
+static void time_scale_clears()
+{
+    f1m::TimeScaleFilter f;
+    PauseLayers g{f, {}};
+    g.push(0, 4.0f);
+    f.set({3});
+    g.push(3, 0.0f);
+    g.push(3, 1.0f);
+    expect(g.rate() == 1.0f, "a speed change after a skipped pause holds");
+    g.clear(3);
+    expect(g.rate() == 4.0f, "and its clear gives the player's speed back");
+    g.push(3, 1.0f);
+    g.push(3, 0.0f);
+    expect(g.rate() == 1.0f, "a skipped pause leaves the speed change before it");
+    g.clear(3);
+    expect(g.rate() == 4.0f, "and the clear takes that off too");
+    g.push(3, 0.0f);
+    g.clear(3);
+    g.push(3, 1.0f);
+    expect(g.rate() == 1.0f, "a speed change after the clear holds");
+    g.clear(3);
+    expect(g.rate() == 4.0f, "until its own clear");
+    f.set({});
+    g.push(3, 0.0f);
+    f.set({3});
+    g.push(3, 0.0f);
+    expect(g.rate() == 0.0f, "a pause from before the list stays");
+    g.clear(3);
+    expect(g.rate() == 4.0f, "and ends with its clear, also when a later one was skipped");
+    f.set({8});
+    g.push(8, 0.0f, false);
+    g.push(8, 0.0f);
+    expect(g.rate() == 0.0f, "the red flag's own pause for a car's pit options stays, though the screen's is skipped");
+    g.clear(8);
+    expect(g.rate() == 4.0f, "and the race goes on when that screen closes");
+}
+
 static void time_scale()
 {
     using namespace f1m;
     TimeScaleFilter f;
-    expect(f.push(3, true, 0.0f) && f.pop(3), "with no layers listed every pause goes through");
+    expect(f.push(3, true, 0.0f), "with no layers listed every pause goes through");
     f.set({3, 7});
     expect(!f.push(3, true, 0.0f), "a listed layer's pause is skipped");
     expect(f.push(3, true, 2.0f) && f.push(4, true, 0.0f), "a rate change and an unlisted layer go through");
-    expect(!f.pop(3) && f.pop(3), "the clear of a skipped pause is skipped once");
     f.set({});
     expect(f.push(7, true, 0.0f), "an emptied list skips nothing");
     std::string why;
@@ -949,13 +1013,31 @@ static void race()
     expect(l.on_sim_step(s), "a puppet with nothing from the host leaves the sim running");
     l.puppet(false);
     l.on_engine_tick();
-    expect(l.no_pause_layers("[2]").ok() && !l.on_time_scale_push(2, true, 0.0f) && !l.on_time_scale_pop(2),
+    expect(l.no_pause_layers("[2]").ok() && !l.on_time_scale_push(2, true, 0.0f),
            "no_pause_layers filters the shared time-scale setter");
     expect(l.no_pause_layers("[\"pit_options\",\"strategy\",\"notifications\",\"car_modals\"]").ok() &&
                !l.on_time_scale_push(8, true, 0.0f) && !l.on_time_scale_push(3, true, 0.0f) &&
                l.on_time_scale_push(2, true, 0.0f),
            "no_pause_layers takes the documented names");
     expect(l.no_pause_layers("[\"menus\"]").code == Code::refused, "an unknown layer name refuses the call");
+    // The Steam overlay's layer.
+    constexpr uint8_t OVERLAY = 15;
+    l.puppet(true, 4);
+    expect(l.no_pause_layers("[15]", 4).ok() && !l.on_time_scale_push(OVERLAY, true, 0.0f),
+           "a member that shows the host's race can stop a layer from pausing");
+    expect(l.on_time_scale_push(2, true, 0.0f), "and the others pause as they did");
+    l.closed(3);
+    expect(!l.on_time_scale_push(OVERLAY, true, 0.0f), "another connection's end leaves the list");
+    l.closed(4);
+    expect(l.on_time_scale_push(OVERLAY, true, 0.0f),
+           "the list ends with the connection that gave it, and the next pause goes through");
+    expect(l.no_pause_layers("[15]", 5).ok() && l.no_pause_layers("[15]", 6).ok(), "a later connection takes the list over");
+    l.closed(5);
+    expect(!l.on_time_scale_push(OVERLAY, true, 0.0f), "so the one before it ends nothing");
+    expect(l.no_pause_layers("[]", 6).ok() && l.on_time_scale_push(OVERLAY, true, 0.0f),
+           "an empty list lets every layer pause again");
+    l.puppet(false);
+    l.on_engine_tick();
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
 }
 
@@ -5157,6 +5239,7 @@ int main()
     stage_gate();
     setup_args();
     time_scale();
+    time_scale_clears();
     race();
     race_fields();
     recording_wire();

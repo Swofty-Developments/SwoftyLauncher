@@ -647,7 +647,7 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "no_pause_layers") {
-        s = live().no_pause_layers(call.args);
+        s = live().no_pause_layers(call.args, call.conn);
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "command") {
         const auto *car = args.find("car");
         if (!car || !(car->is_int() || car->is_null()) || !args["command"].is_string()) {

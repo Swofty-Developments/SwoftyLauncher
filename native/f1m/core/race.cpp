@@ -163,24 +163,10 @@ std::vector<uint8_t> TimeScaleFilter::layers() const
     return out;
 }
 
-bool TimeScaleFilter::push(uint8_t layer, bool on, float scale)
+bool TimeScaleFilter::push(uint8_t layer, bool on, float scale) const
 {
     std::lock_guard<std::mutex> lock(m_);
-    if (on && scale == 0.0f && listed_[layer]) {
-        skipped_[layer] = true;
-        return false;
-    }
-    return true;
-}
-
-bool TimeScaleFilter::pop(uint8_t layer)
-{
-    std::lock_guard<std::mutex> lock(m_);
-    if (skipped_[layer]) {
-        skipped_[layer] = false;
-        return false;
-    }
-    return true;
+    return !(on && scale == 0.0f && listed_[layer]);
 }
 
 const std::vector<Command> &commands()
