@@ -8518,6 +8518,7 @@ dependencies = [
  "png",
  "presenceforge",
  "raw-window-handle",
+ "rust-embed",
  "semver",
  "serde",
  "serde_json",
