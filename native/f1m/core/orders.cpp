@@ -124,12 +124,15 @@ uintptr_t strategist(Platform &p, uintptr_t sim, unsigned car)
 
 } // namespace
 
-unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &who)
+unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<int64_t, Controller> &who)
 {
-    unsigned changed = 0, cars = car_count(p, sim);
-    for (const auto &[car, controller] : who) {
-        if (controller == Controller::player || car >= cars || own_car(p, sim, car))
+    unsigned changed = 0;
+    const auto teams = car_teams(p, sim);
+    for (unsigned car = 0; car < teams.size(); car++) {
+        auto it = who.find(teams[car]);
+        if (it == who.end() || it->second == Controller::player || own_car(p, sim, car))
             continue;
+        const Controller controller = it->second;
         uintptr_t ai = strategist(p, sim, car), at = sim + sim::CARS + car * sim::CAR_STRIDE;
         uint8_t now = 0, tyre = 0;
         int32_t done = 0;

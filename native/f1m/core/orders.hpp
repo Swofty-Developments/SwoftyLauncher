@@ -53,9 +53,9 @@ std::optional<std::string> pit_release(Platform &p, uintptr_t sim, unsigned car)
 std::optional<std::string> not_taken(Platform &p, uintptr_t sim, unsigned car, std::string_view command, uint8_t value);
 
 // Keeps the game's AI off the cars of a player in the room and gives it those of a player who is gone, in the session
-// that runs: the controller the core answers counts only when the game sets a session's cars up, before the room can
-// say whose they are in a weekend's first one, and not for a player who drops out or comes back during it. A car its
-// player handed over follows that player's plan; until the game has one, its own.
+// that runs. Only who decides changes: the car's controller stays the game's, as 1 or 2 there means the seats of this
+// game's own player, whose panel records the car would then share (rva 0x22728ec). A car its player handed over follows
+// that player's plan; until the game has one, its own.
 class Drivers {
 public:
     // A new session's cars: nobody has handed one over yet.
@@ -63,8 +63,9 @@ public:
     // What the car's own player last chose for it.
     void delegate(unsigned car, bool on) { cars_[car].delegated = on; }
     void plan(unsigned car, race_plan::Plan plan) { cars_[car].plan = std::move(plan), cars_[car].given.reset(); }
-    // Sets every car whose decisions are not with whom the map says. How many it changed.
-    unsigned keep(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &who);
+    // Sets every car whose decisions are not with whom the map says, by career team. No car changes until the session
+    // itself says which team each is of. How many it changed.
+    unsigned keep(Platform &p, uintptr_t sim, const std::map<int64_t, Controller> &who);
     // Why the car does not follow its player's plan, when it should.
     std::string trouble(unsigned car) const;
     // The troubles since the last call.

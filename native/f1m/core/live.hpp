@@ -256,7 +256,10 @@ private:
     std::atomic<uint32_t> entry_misses_{0};
     std::atomic<uint32_t> lock_inserts_{0};
     TrackFallback fallback_;
-    std::map<uint8_t, Controller> controllers_, applied_;
+    Controllers controllers_;
+    std::map<uint8_t, Controller> applied_;
+    // Who drives each car of the session, for the frame.
+    std::map<uint8_t, Controller> driving(uintptr_t sim);
     orders::Drivers drivers_;
     void keep_drivers(uintptr_t sim);
     // Takes another player's plan for its car, or who decides for it. Why not when it did not, empty when it did, and

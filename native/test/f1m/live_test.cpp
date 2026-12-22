@@ -606,7 +606,12 @@ static void controllers()
            "player and remote are 1/2, ai is 3/4, by the car's seat");
     std::string why;
     auto m = parse_controllers("{\"0\": \"player\", \"3\": \"remote\", \"5\": \"ai\"}", &why);
-    expect(m && m->size() == 3 && m->at(3) == Controller::remote, "a controller map parses");
+    expect(m && m->cars.size() == 3 && m->cars.at(3) == Controller::remote && m->teams.empty(), "a controller map parses");
+    m = parse_controllers("{\"teams\": {\"4\": \"remote\", \"32\": \"ai\"}}", &why);
+    expect(m && m->cars.empty() && m->teams.size() == 2 && m->teams.at(32) == Controller::ai, "so does one by career team");
+    expect(!parse_controllers("{\"teams\": {\"0\": \"ai\"}}", &why) && has(why, "career team id") &&
+               !parse_controllers("{\"teams\": {\"4\": \"ai\"}, \"1\": \"ai\"}", &why),
+           "a team has an id, and cars and teams do not mix");
     expect(!parse_controllers("{\"x\": \"ai\"}", &why) && has(why, "not a car index"), "a car index must be a number");
     expect(!parse_controllers("{\"40\": \"ai\"}", &why), "a car index must be in range");
     expect(!parse_controllers("{\"1\": \"bot\"}", &why) && has(why, "not player, ai or remote"), "a mode must be known");
@@ -622,8 +627,13 @@ static void controllers()
            "outside a session the controllers apply at the session load");
     expect(l.on_controller_for(0, true, 1) == 1 && l.on_controller_for(1, true, 2) == 2 && l.on_controller_for(3, true, 2) == 4,
            "the sim's car setup gets the core's choice, and the game's for the rest");
+    expect(l.set_controllers("{\"teams\": {\"4\": \"remote\"}}", &result).ok() && l.on_controller_for(0, false, 3) == 3 &&
+               l.on_controller_for(2, false, 3) == 3,
+           "a map by team leaves every car's controller to the game");
     std::vector<uint8_t> sim(0xa04600, 0);
     l.on_race_tick(reinterpret_cast<uintptr_t>(sim.data()));
+    expect(l.set_controllers("{\"teams\": {\"4\": \"remote\"}}", &result).ok() && has(result, "\"applies\":\"now\""),
+           "and holds in a session that runs");
     expect(l.set_controllers("{}", &result).ok() && has(result, "\"applies\":\"next_session\""),
            "during a session they apply from the next one");
 }
@@ -2353,8 +2363,15 @@ static void drivers()
     put(sim, orders::STRATEGY, reinterpret_cast<uintptr_t>(strategy.data()));
     put(strategy, orders::STRATEGISTS, reinterpret_cast<uintptr_t>(list.data()));
     session[sim::COUNT] = 4;
+    session[sim::TEAM_COUNT] = 2;
+    auto team_of_slot = [&](unsigned slot, int64_t id) { put(session, sim::TEAMS + slot * sim::TEAM_STRIDE, id); };
+    // The host runs team 7 in the first slot, the guest the created team in the second.
+    team_of_slot(0, 7);
+    team_of_slot(1, 32);
+    put(session, sim::PLAYER_TEAM_ID, int64_t(7));
     auto car = [&](unsigned i, uintptr_t off) -> uint8_t & { return sim[sim::CARS + i * sim::CAR_STRIDE + off]; };
     for (unsigned i = 0; i < 4; i++) {
+        car(i, sim::CAR_INDEX) = uint8_t(i);
         car(i, sim::CAR_TEAM) = uint8_t(i >> 1);
         car(i, race_plan::TYRE_ON) = 3;
         put(list, i * 8, reinterpret_cast<uintptr_t>(ai.data()) + i * 0x200);
@@ -2372,7 +2389,22 @@ static void drivers()
         return out;
     };
     orders::Drivers d;
-    std::map<uint8_t, Controller> who = {{0, Controller::player}, {2, Controller::remote}, {3, Controller::remote}};
+    std::map<int64_t, Controller> who = {{7, Controller::player}, {32, Controller::remote}};
+    expect(car_teams(p, s) == std::vector<int64_t>{7, 7, 32, 32}, "the session says which career team each car is of");
+    auto untouched = [&](const char *what) {
+        expect(car_teams(p, s).empty() && d.keep(p, s, who) == 0 && decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, what);
+    };
+    put(session, sim::PLAYER_TEAM_ID, int64_t(5));
+    untouched("no car changes while the player's own slot names another team");
+    put(session, sim::PLAYER_TEAM_ID, int64_t(7));
+    team_of_slot(1, 7);
+    untouched("nor while one team stands twice in the table");
+    team_of_slot(1, 0);
+    untouched("nor while a team has no id yet");
+    team_of_slot(1, 32);
+    car(3, sim::CAR_INDEX) = 2;
+    untouched("nor while a car has another car's number");
+    car(3, sim::CAR_INDEX) = 3;
     expect(d.keep(p, s, who) == 2 && decides(2) == PLAYER_DECIDES && decides(3) == PLAYER_DECIDES && decides(0) == GAME_DECIDES &&
                decides(1) == GAME_DECIDES && d.keep(p, s, who) == 0,
            "before the first step the guest's cars are the guest's, and no other car changes");
@@ -2394,10 +2426,10 @@ static void drivers()
     car(3, race_plan::TYRE_ON) = 7;
     d.keep(p, s, who);
     expect(held(3) == std::vector<race_plan::Entry>{{7, 0, 2}}, "after a stop only what is left of the plan");
-    who[2] = who[3] = Controller::ai;
+    who[32] = Controller::ai;
     d.keep(p, s, who);
     expect(decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, "a player who drops out leaves the cars to the game");
-    who[2] = who[3] = Controller::remote;
+    who[32] = Controller::remote;
     d.keep(p, s, who);
     expect(decides(2) == PLAYER_DECIDES && decides(3) == PLAN_DECIDES, "and is back with what he had chosen");
     put(ai, 3 * 0x200 + race_plan::AI_PLAN + 12, int32_t(1));
@@ -2409,6 +2441,16 @@ static void drivers()
     d.session();
     d.keep(p, s, who);
     expect(decides(3) == PLAYER_DECIDES, "a new session starts with nobody's car handed over");
+    team_of_slot(0, 32);
+    team_of_slot(1, 7);
+    sim[sim::PLAYER_TEAM] = 1;
+    decides(0) = decides(1) = GAME_DECIDES;
+    d.keep(p, s, who);
+    expect(car_teams(p, s) == std::vector<int64_t>{32, 32, 7, 7} && decides(0) == PLAYER_DECIDES && decides(1) == PLAYER_DECIDES,
+           "a grid in another order moves the guest's cars with its team");
+    team_of_slot(0, 7);
+    team_of_slot(1, 32);
+    sim[sim::PLAYER_TEAM] = 0;
     put(ai, 2 * 0x200 + orders::AI_CAR, s);
     decides(2) = GAME_DECIDES;
     expect(d.keep(p, s, who) == 0, "a strategist of another car is left alone");

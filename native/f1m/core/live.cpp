@@ -401,15 +401,10 @@ void Live::on_race_tick(uintptr_t sim)
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
-    std::map<uint8_t, Controller> applied;
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        applied = applied_;
-    }
     std::string recorded;
     if (fresh)
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
-    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, applied, fields_missing(), recorded));
+    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, driving(sim), fields_missing(), recorded));
 }
 
 bool Live::on_sim_step(uintptr_t sim)
@@ -487,8 +482,8 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
         applied_.clear();
         drivers_.session();
     }
-    auto it = controllers_.find(car);
-    if (it == controllers_.end())
+    auto it = controllers_.cars.find(car);
+    if (it == controllers_.cars.end())
         return game_value;
     applied_[car] = it->second;
     return controller_value(it->second, car);
@@ -976,6 +971,17 @@ void Live::finish_advance(const char *why)
         a.done(Status::good(), json);
 }
 
+std::map<uint8_t, Controller> Live::driving(uintptr_t sim)
+{
+    const auto teams = car_teams(*p_, sim);
+    std::lock_guard<std::mutex> lock(m_);
+    auto out = applied_;
+    for (size_t car = 0; car < teams.size(); car++)
+        if (auto it = controllers_.teams.find(teams[car]); it != controllers_.teams.end())
+            out[static_cast<uint8_t>(car)] = it->second;
+    return out;
+}
+
 Status Live::frame(std::string *json)
 {
     if (!p_)
@@ -983,12 +989,7 @@ Status Live::frame(std::string *json)
     uintptr_t s = sim();
     if (!s)
         return Status::refused("no race session is loaded (the game has no race sim yet)");
-    std::map<uint8_t, Controller> applied;
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        applied = applied_;
-    }
-    *json = frame_json(*p_, s, applied, fields_missing());
+    *json = frame_json(*p_, s, driving(s), fields_missing());
     return Status::good();
 }
 
@@ -999,9 +1000,9 @@ void Live::keep_drivers(uintptr_t sim)
     std::vector<std::string> news;
     {
         std::lock_guard<std::mutex> lock(m_);
-        if (controllers_.empty())
+        if (controllers_.teams.empty())
             return;
-        drivers_.keep(*p_, sim, controllers_);
+        drivers_.keep(*p_, sim, controllers_.teams);
         news = drivers_.news();
     }
     for (const auto &n : news)
@@ -1012,9 +1013,10 @@ void Live::keep_drivers(uintptr_t sim)
 std::optional<std::string> Live::hand_over(uintptr_t sim, unsigned car, const race_plan::Plan *plan, bool on)
 {
     {
+        const auto teams = car_teams(*p_, sim);
         std::lock_guard<std::mutex> lock(m_);
-        auto who = controllers_.find(static_cast<uint8_t>(car));
-        if (who == controllers_.end() || who->second != Controller::remote)
+        auto who = car < teams.size() ? controllers_.teams.find(teams[car]) : controllers_.teams.end();
+        if (who == controllers_.teams.end() || who->second != Controller::remote)
             return plan ? std::optional<std::string>("only the car of another player in the room takes a plan") : std::nullopt;
     }
     if (plan)
@@ -1039,14 +1041,15 @@ Status Live::set_controllers(std::string_view json, std::string *result)
     auto map = parse_controllers(json, &why);
     if (!map)
         return Status::refused(why);
-    size_t n = map->size();
+    bool teams = !map->teams.empty();
+    size_t n = teams ? map->teams.size() : map->cars.size();
     {
         std::lock_guard<std::mutex> lock(m_);
         controllers_ = std::move(*map);
     }
     swofty::json::Object o;
-    o["applies"] = std::string(session_running() ? "next_session" : "session_load");
-    o["cars"] = static_cast<int64_t>(n);
+    o["applies"] = std::string(session_running() ? (teams ? "now" : "next_session") : "session_load");
+    o[teams ? "teams" : "cars"] = static_cast<int64_t>(n);
     *result = swofty::json::dump(swofty::json::Value(std::move(o)));
     return Status::good();
 }

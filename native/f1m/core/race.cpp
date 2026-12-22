@@ -26,38 +26,79 @@ const char *controller_name(Controller c)
 
 uint8_t controller_value(Controller c, uint8_t car) { return static_cast<uint8_t>((car & 1) + (c == Controller::ai ? 3 : 1)); }
 
-std::optional<std::map<uint8_t, Controller>> parse_controllers(std::string_view json, std::string *why)
+std::optional<Controllers> parse_controllers(std::string_view json, std::string *why)
 {
     swofty::json::Error err;
     auto v = swofty::json::parse(json, &err);
     const auto *obj = err.ok() ? v.if_object() : nullptr;
     if (!obj) {
-        *why = "set_controllers takes {\"<car index>\": \"player\" | \"ai\" | \"remote\"}";
+        *why = "set_controllers takes {\"<car index>\": \"player\" | \"ai\" | \"remote\"}, or the same by team in \"teams\"";
         return std::nullopt;
     }
-    std::map<uint8_t, Controller> out;
-    for (const auto &[key, mode] : *obj) {
+    Controllers out;
+    const auto &by_team = v["teams"];
+    bool teams = by_team.is_object();
+    if (teams && obj->size() != 1) {
+        *why = "set_controllers takes cars or teams, not both";
+        return std::nullopt;
+    }
+    for (const auto &[key, mode] : teams ? *by_team.if_object() : *obj) {
         size_t used = 0;
-        int car = -1;
+        int id = -1;
         try {
-            car = std::stoi(key, &used);
+            id = std::stoi(key, &used);
         } catch (...) {
         }
-        if (used != key.size() || car < 0 || car >= static_cast<int>(sim::MAX_CARS)) {
+        if (teams && (used != key.size() || id <= 0)) {
+            *why = "\"" + key + "\" is not a career team id";
+            return std::nullopt;
+        }
+        if (!teams && (used != key.size() || id < 0 || id >= static_cast<int>(sim::MAX_CARS))) {
             *why = "\"" + key + "\" is not a car index (0.." + std::to_string(sim::MAX_CARS - 1) + ")";
             return std::nullopt;
         }
         std::string m(mode.as_string());
+        Controller c = Controller::ai;
         if (m == "player")
-            out[static_cast<uint8_t>(car)] = Controller::player;
-        else if (m == "ai")
-            out[static_cast<uint8_t>(car)] = Controller::ai;
+            c = Controller::player;
         else if (m == "remote")
-            out[static_cast<uint8_t>(car)] = Controller::remote;
-        else {
-            *why = "car " + key + ": \"" + m + "\" is not player, ai or remote";
+            c = Controller::remote;
+        else if (m != "ai") {
+            *why = (teams ? "team " : "car ") + key + ": \"" + m + "\" is not player, ai or remote";
             return std::nullopt;
         }
+        if (teams)
+            out.teams[id] = c;
+        else
+            out.cars[static_cast<uint8_t>(id)] = c;
+    }
+    return out;
+}
+
+std::vector<int64_t> car_teams(Platform &p, uintptr_t sim)
+{
+    uintptr_t session = 0;
+    uint8_t teams = 0, player_slot = 0;
+    int64_t player = 0;
+    unsigned cars = car_count(p, sim);
+    if (!cars || !p.get(sim + sim::SESSION, &session) || !session || !p.get(session + sim::TEAM_COUNT, &teams) || !teams ||
+        teams > sim::MAX_CARS / 2 || cars > teams * 2u || !p.get(session + sim::PLAYER_TEAM_ID, &player) ||
+        !p.get(sim + sim::PLAYER_TEAM, &player_slot) || player_slot >= teams)
+        return {};
+    std::vector<int64_t> ids(teams);
+    for (unsigned i = 0; i < teams; i++)
+        if (!p.get(session + sim::TEAMS + i * sim::TEAM_STRIDE, &ids[i]) || ids[i] <= 0 ||
+            std::find(ids.begin(), ids.begin() + i, ids[i]) != ids.begin() + i)
+            return {};
+    if (ids[player_slot] != player)
+        return {};
+    std::vector<int64_t> out(cars);
+    for (unsigned i = 0; i < cars; i++) {
+        uint8_t index = 0, slot = 0;
+        if (!p.get(car_block(sim, i) + sim::CAR_INDEX, &index) || !p.get(car_block(sim, i) + sim::CAR_TEAM, &slot) ||
+            index != i || slot >= teams)
+            return {};
+        out[i] = ids[slot];
     }
     return out;
 }
@@ -583,6 +624,7 @@ std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Contr
     o["session_type"] = p.get(sim + sim::SESSION_TYPE, &session_type) ? Value(static_cast<int64_t>(session_type)) : Value();
     o["car_count"] = static_cast<int64_t>(n);
     swofty::json::Array cars;
+    const auto career = car_teams(p, sim);
     for (unsigned i = 0; i < n; i++) {
         uintptr_t car = car_block(sim, i);
         uint8_t index = 0, team = 0, controller = 0;
@@ -592,6 +634,7 @@ std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Contr
             break;
         c["index"] = static_cast<int64_t>(index);
         c["team"] = static_cast<int64_t>(team);
+        c["team_id"] = i < career.size() ? Value(career[i]) : Value();
         c["controller"] = static_cast<int64_t>(controller);
         auto it = applied.find(static_cast<uint8_t>(i));
         c["control"] = std::string(it != applied.end() ? controller_name(it->second)

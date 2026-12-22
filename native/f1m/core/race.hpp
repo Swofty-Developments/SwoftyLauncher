@@ -29,6 +29,10 @@ inline constexpr uintptr_t CLOCK = 0x99af24;
 inline constexpr uintptr_t COMMAND_STRIDE = 0x50, CAR_STRIDE = 0x10d8;
 // The session's car count byte, at [sim + SESSION] + COUNT.
 inline constexpr uintptr_t COUNT = 0x5d60c;
+// The session's teams, from [sim + SESSION]: how many (byte), the player's career team, and one record per grid slot
+// (a car's CAR_TEAM) whose career TeamID the game passes to its own part queries (rva 0x2282590) and compares with the
+// player's (0x228213e). Career ids are int64; the created team has its own.
+inline constexpr uintptr_t TEAM_COUNT = 0x5d60d, PLAYER_TEAM_ID = 0x5d540, TEAMS = 0x40, TEAM_STRIDE = 0xb0;
 // The session's release-block flag, in FLAGS.
 inline constexpr uint32_t RELEASE_BLOCKED = 0x100;
 // RaceSimCar.
@@ -80,8 +84,16 @@ const char *controller_name(Controller c);
 // decides for the car), 3/4 for an AI one, by the car's seat in its team.
 uint8_t controller_value(Controller c, uint8_t car);
 
-// { "<car index>": "player" | "ai" | "remote" } (or the same as an array of [car, mode] pairs is not accepted).
-std::optional<std::map<uint8_t, Controller>> parse_controllers(std::string_view json, std::string *why);
+// Who drives: by car, or by career team, which the core looks up in the session itself.
+struct Controllers {
+    std::map<uint8_t, Controller> cars;
+    std::map<int64_t, Controller> teams;
+};
+// { "<car index>": "player" | "ai" | "remote" }, or { "teams": { "<career team id>": mode } }.
+std::optional<Controllers> parse_controllers(std::string_view json, std::string *why);
+// The career team of each car, by sim index, as the session's own table has it. Empty unless all of it holds together:
+// every car's index and team slot, every team's id once, and the player's slot naming the player's team.
+std::vector<int64_t> car_teams(Platform &p, uintptr_t sim);
 // The game's PauseLayer ids (the second argument of its SimPauseChange event, GameTypes.js PauseLayer).
 constexpr uint8_t PAUSE_NOTIFICATIONS = 3;
 constexpr uint8_t PAUSE_EDIT_STRATEGY_UI = 7;
@@ -251,7 +263,8 @@ std::optional<std::string> pit_release_refusal(uint32_t sim_flags, uint8_t car_h
 unsigned car_count(Platform &p, uintptr_t sim);
 uintptr_t car_block(uintptr_t sim, unsigned car);
 
-// One race.read frame of the sim: the session-level fields and each car's index, team, controller and driver-command
+// One race.read frame of the sim: the session-level fields and each car's index, team, career team (null until
+// the session's table gives it), controller and driver-command
 // bytes, and with `fields_missing` empty each car's FCarData fields; otherwise unavailable.fields says why not.
 // `applied` names the cars the core gave a controller; `recording` is recording::frame_recording's text, left out when empty.
 std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &applied,
