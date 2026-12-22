@@ -6,11 +6,11 @@
 .mp-hub-line .StatusBar_column { flex: 0 1 auto; min-width: 0; }
 .mp-hub-line .StatusBar_label { flex-shrink: 0; white-space: nowrap; }
 .mp-hub-line .mp-hub-logo { width: 1.3333333333rem; height: 1.1111111111rem; margin-right: 0.4444444444rem; flex-shrink: 0; }
-.mp-hub-line .mp-hub-name { flex: 0 1 auto; min-width: 0; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+.mp-hub-line .mp-hub-name { font-family: F1Font, MpF1Ru, MpF1Jp; flex: 0 1 auto; min-width: 0; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
 .mp-hub-state { opacity: 0.5; }
 .mp-hub-name + .StatusBar_label { margin-left: 0.4444444444rem; }
 .mp-hub-away { opacity: 0.6; }
-.mp-hub-line .mp-hub-now { max-width: 17rem; overflow: hidden; text-overflow: ellipsis; }
+.mp-hub-line .mp-hub-now { font-family: F1Font, MpF1Ru, MpF1Jp; max-width: 17rem; overflow: hidden; text-overflow: ellipsis; }
 
 /* The room page, laid out like the game's Standings: its measures, its panels, its table. */
 .mp-hub-screen { position: relative; display: flex; flex-direction: row; flex: 1; align-items: flex-start; justify-content: center; }
