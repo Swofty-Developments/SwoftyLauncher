@@ -752,6 +752,10 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         const gated = registry.records.track.map((r) => trackIdOf(r.data || {})).filter((id) => id !== null && tracks.needsSlots(id));
         if (asking.length) {
             const orderer = status.view === "RaceWeekend" ? asking.find((a) => a.native.indexOf("race.control") >= 0) : null;
+            native.onConnection((c) => {
+                if (c.state === "open")
+                    tellScreen();
+            });
             native.start({ keep: true, orders: orderer ? orderer.id : null });
             log.core.info("Swofty Std native asked for by " + asking.map((a) => a.id + " (" + a.native.join(", ") + ")").join(", ") + (orderer ? "; race orders are reported for " + orderer.id : ""));
         }
@@ -1279,6 +1283,11 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         return weekendScreen !== null && UNCOVERED.indexOf(weekendScreen) < 0;
     }
 
+    // The native side loads a received career only over a hub that is up.
+    function tellScreen() {
+        native.tell("screen", { id: screen || "other" });
+    }
+
     function detectScreen() {
         const next = screens.detect();
         const nextWeekend = readWeekendScreen();
@@ -1292,6 +1301,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             style.setScreen(next);
             slots.setScreen(next);
             entry.setScreen(next);
+            tellScreen();
         }
         bus.emit("screen", { id: next, previous, view: status.view, weekend: nextWeekend, previousWeekend, covered: covered() });
     }
