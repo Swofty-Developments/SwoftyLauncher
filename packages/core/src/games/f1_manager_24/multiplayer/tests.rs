@@ -864,7 +864,7 @@ fn a_game_whose_launcher_still_runs_is_left_to_it() {
 
 #[test]
 fn the_log_says_which_room_module_was_asked_for_and_what_came_back() {
-    use super::{Lines, asked_line};
+    use super::{ModuleLog, asked_line};
     let none = Unavailable {
         why: "none published".into(),
         kind: Kind::Refused,
@@ -892,7 +892,7 @@ fn the_log_says_which_room_module_was_asked_for_and_what_came_back() {
         asked_line(7, Some("1.2.3"), Some(&none)),
         format!("{asked}: version 1.2.3, which did not load: none published")
     );
-    let mut lines = Lines {
+    let mut lines = ModuleLog {
         waiting: Vec::new(),
         last: None,
     };

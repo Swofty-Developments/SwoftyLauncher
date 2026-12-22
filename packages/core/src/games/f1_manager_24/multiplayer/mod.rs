@@ -62,19 +62,19 @@ struct Failure {
 
 static STATE: Mutex<State> = Mutex::new(State::Idle);
 static CHANGED: Condvar = Condvar::new();
-static LINES: Mutex<Lines> = Mutex::new(Lines {
+static LINES: Mutex<ModuleLog> = Mutex::new(ModuleLog {
     waiting: Vec::new(),
     last: None,
 });
 
 /// What became of asking the server for the module, for the launcher's log. The same answer again is not repeated:
 /// an open Multiplayer page asks every half minute.
-struct Lines {
+struct ModuleLog {
     waiting: Vec<String>,
     last: Option<String>,
 }
 
-impl Lines {
+impl ModuleLog {
     fn add(&mut self, line: String) {
         if self.last.as_ref() != Some(&line) {
             self.waiting.push(line.clone());
