@@ -15,10 +15,32 @@ use crate::shell::{PlayState, Shell};
 use crate::ui::theme::Palette;
 use swofty_core::install::Source;
 
+/// `room` is that the player is in a room that stays open when their game closes.
+fn frozen_line(room: bool) -> &'static str {
+    if room {
+        tr("F1 25 has frozen. You can close it; the room stays open.")
+    } else {
+        tr("F1 25 has frozen. You can close it.")
+    }
+}
+
 impl Shell {
+    /// This player's frozen game, else those of the others in their room.
+    pub(super) fn frozen_words(&self, state: &PlayState) -> Option<String> {
+        if self.game.frozen && matches!(state, PlayState::Running) {
+            return Some(frozen_line(self.rooms.stays_open()).to_owned());
+        }
+        self.rooms.frozen_members()
+    }
+
     pub(super) fn status(&self, state: &PlayState, p: Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let dot = |c: Hsla| div().size(px(7.)).rounded_full().bg(c).flex_shrink_0();
         let row = status_row();
+        if let Some(text) = self.frozen_words(state) {
+            return row
+                .child(dot(p.warning))
+                .child(div().min_w_0().truncate().child(text));
+        }
         if self.launching.game_edited.is_some() {
             return row
                 .text_color(p.warning)

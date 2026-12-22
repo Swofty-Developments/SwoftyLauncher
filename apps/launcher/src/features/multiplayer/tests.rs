@@ -7,8 +7,9 @@ use swofty_core::online::multiplayer::types::{
 };
 
 use super::model::{
-    GameState, OwnPrint, Start, Tile, Tone, content_check, content_word, exit_leaves, exit_notice, joined,
-    member_word, refusal, refusal_text, restart_ok_text, room_meta_players, room_tiles, round_trip_ms,
+    GameState, OwnPrint, Start, Tile, Tone, content_check, content_word, exit_leaves, exit_notice,
+    frozen_members, joined, member_word, refusal, refusal_text, restart_ok_text, room_meta_players,
+    room_tiles, round_trip_ms,
 };
 use super::model::{
     ROOM_NAME_MAX, RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fit_room_name,
@@ -123,6 +124,7 @@ fn member(connected: bool, stage: Option<MemberStage>) -> MemberState {
         fingerprint: PrintMatch::Matches,
         relay: RelayStatus::Ready,
         stage,
+        frozen: false,
         traffic: None,
     }
 }
@@ -249,6 +251,40 @@ fn lists_each_player_by_what_their_game_is_doing() {
         "Disconnected"
     );
     assert_eq!(member_word(&member(true, None)).0, "Joining\u{2026}");
+}
+
+#[test]
+fn a_frozen_game_is_named_to_the_others_until_it_draws_again() {
+    let mut s = session(Phase::InLobby, false);
+    s.members = vec![member(true, Some(MemberStage::InLobby)); 2];
+    s.members[0].me = true;
+    assert_eq!(frozen_members(&s), None);
+    s.members[0].frozen = true;
+    assert_eq!(
+        frozen_members(&s),
+        None,
+        "this player's own game has its own line"
+    );
+    s.members[1].frozen = true;
+    assert_eq!(frozen_members(&s).as_deref(), Some("Max's game has frozen"));
+    assert_eq!(member_word(&s.members[1]).0, "Game has frozen");
+    s.members[1].connected = false;
+    assert_eq!(frozen_members(&s), None);
+    assert_eq!(member_word(&s.members[1]).0, "Disconnected");
+    s.members[1].connected = true;
+    s.members[1].frozen = false;
+    assert_eq!(frozen_members(&s), None);
+    assert_eq!(member_word(&s.members[1]).0, "In the lobby");
+}
+
+#[test]
+fn a_module_that_says_nothing_of_a_freeze_reads_as_none() {
+    let mut json = serde_json::to_value(member(true, Some(MemberStage::InLobby))).unwrap();
+    json.as_object_mut().unwrap().remove("frozen");
+    let read: MemberState = serde_json::from_value(json.clone()).unwrap();
+    assert!(!read.frozen);
+    json["frozen"] = true.into();
+    assert!(serde_json::from_value::<MemberState>(json).unwrap().frozen);
 }
 
 #[test]
