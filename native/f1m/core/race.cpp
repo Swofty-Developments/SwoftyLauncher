@@ -29,7 +29,7 @@ uint8_t controller_value(Controller c, uint8_t car) { return static_cast<uint8_t
 std::optional<Controllers> parse_controllers(std::string_view json, std::string *why)
 {
     swofty::json::Error err;
-    auto v = swofty::json::parse(json, &err);
+    const auto v = swofty::json::parse(json, &err);
     const auto *obj = err.ok() ? v.if_object() : nullptr;
     if (!obj) {
         *why = "set_controllers takes {\"<car index>\": \"player\" | \"ai\" | \"remote\"}, or the same by team in \"teams\"";
