@@ -47,6 +47,7 @@ enum class CoreRank : uint8_t {
     activity_resume,
     grid_reveal,
     track_probe,
+    reflect_delay,
     blank_element,
     player_name,
     items,

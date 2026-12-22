@@ -173,6 +173,8 @@ core/guards/engine/blank_element_guard.cpp: const swofty_core::guards::MidHookSp
 core/guards/engine/blank_element_guard.cpp: auto root = safetyhook::MidHook::create(reinterpret_cast<void *>(root_at), root_result); => mid sig S_ROOT
 core/guards/engine/blank_element_guard.cpp: auto attach = safetyhook::MidHook::create(reinterpret_cast<void *>(attach_at), attach_child); => mid sig S_ATTACH
 core/guards/engine/blank_element_guard.cpp: auto path = safetyhook::MidHook::create(reinterpret_cast<void *>(path_at), path_result); => mid sig S_PATH
+core/guards/engine/reflect_delay_guard.cpp: auto update = safetyhook::MidHook::create(reinterpret_cast<void *>(update_at), update_delay); => mid sig S_UPDATE
+core/guards/engine/reflect_delay_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_NEW
 core/guards/session/results_points_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_STORE
 core/guards/session/grid_reveal_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_TEAM
 core/guards/session/track_probe_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_ENTRY
