@@ -1447,7 +1447,7 @@ impl Shell {
             return;
         }
         if !matches!(setup, Setup::KeptFiles { .. }) {
-            self.confirm_undo_setup(game, launch, copy, setup, 0, window, cx);
+            self.confirm_undo_setup(game, launch, copy, setup, (0, Some(0)), window, cx);
             return;
         }
         let root = self.store.root.clone();
@@ -1455,7 +1455,10 @@ impl Shell {
         cx.spawn_in(window, async move |this, cx| {
             let (careers, copy) = cx
                 .background_executor()
-                .spawn(async move { (launch.careers_needing_files(&root, Some(&copy)), copy) })
+                .spawn(async move {
+                    let needing = launch.careers_needing_files(&root, Some(&copy));
+                    ((needing, launch.careers_unread(&root, Some(&copy))), copy)
+                })
                 .await;
             this.update_in(cx, |this, window, cx| {
                 this.set_checking_undo(game, false, cx);
@@ -1482,7 +1485,7 @@ impl Shell {
         launch: &'static dyn Launch,
         copy: PathBuf,
         setup: Setup,
-        careers: usize,
+        (careers, unread): (usize, Option<usize>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1525,6 +1528,10 @@ impl Shell {
         let text = match careers {
             0 => text.to_string(),
             n => format!("{text} {}", super::career_risk::needs_files_warning(n)),
+        };
+        let text = match super::career_risk::unread_warning(unread) {
+            Some(warning) => format!("{text} {warning}"),
+            None => text,
         };
         let shell = cx.entity().downgrade();
         let root = self.store.root.clone();

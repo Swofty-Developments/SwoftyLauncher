@@ -472,3 +472,32 @@ fn season_list(lines: &[String]) -> impl IntoElement {
         .gap(px(8.))
         .children(lines.iter().map(|line| div().child(line.clone())))
 }
+
+/// What to say when the saves couldn't all be read, so the count of careers needing files may be short: `unread`
+/// saves, or the whole folder when there is no count.
+pub(super) fn unread_warning(unread: Option<usize>) -> Option<String> {
+    match unread {
+        Some(0) => None,
+        Some(saves) => Some(trn(
+            saves,
+            "{count} career save couldn't be read, so it may need Swofty's files too.",
+            "{count} career saves couldn't be read, so they may need Swofty's files too.",
+        )),
+        None => Some(
+            tr("The saves folder couldn't be read, so careers that need Swofty's files may be missed.")
+                .to_owned(),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unread_warning;
+
+    #[test]
+    fn an_unread_save_is_never_passed_over_in_silence() {
+        assert_eq!(unread_warning(Some(0)), None);
+        assert!(unread_warning(Some(2)).is_some_and(|w| w.starts_with("2 career saves")));
+        assert!(unread_warning(None).is_some_and(|w| w.starts_with("The saves folder")));
+    }
+}
