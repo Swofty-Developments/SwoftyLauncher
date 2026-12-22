@@ -247,7 +247,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (!was || !same(was.is, is))
                     values[key] = { is: is, before: was ? was.is : undefined, at: now };
             },
-            press: function (data, now) {
+            // `early`: given before the session, so what this session allows does not decide it.
+            press: function (data, now, early) {
                 var spec = data && specOf(data.command);
                 if (!spec || typeof data.car !== "number")
                     return null;
@@ -267,7 +268,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 orders = orders.filter(function (o) { return o !== old; }).concat([order]);
                 if (clock === null)
                     advance(now);
-                if (order.group === "setup" && !order.quiet && opts.fixed && opts.fixed())
+                if (!early && order.group === "setup" && !order.quiet && opts.fixed && opts.fixed())
                     refuse(order, NO_SET_UP, now);
                 else if (gone)
                     put(order, "lost", now);
@@ -278,7 +279,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             },
             // An order from before the session: the car's value here says nothing of it, only the room's answer does.
             adopt: function (a, now) {
-                var o = this.press({ car: a.car, command: a.command, args: { value: true }, at: a.pressed_at }, now);
+                var o = this.press({ car: a.car, command: a.command, args: { value: true }, at: a.pressed_at }, now, true);
                 if (!o)
                     return;
                 o.kind = "none";

@@ -281,6 +281,27 @@ test("an order from before the start is followed by the room's answer alone", ()
     assert.equal(g.state(5), "refused", "one too late for the start is not lost in silence");
 });
 
+test("a set-up from before the start waits for the host's answer, whatever this session allows", () => {
+    for (const command of ["setup_submit", "car_setup"]) {
+        const g = game({ fixed: true });
+        const at = g.now;
+        g.t.adopt({ car: 4, command, pressed_at: 7, state: "sent", reason: "" }, at);
+        assert.equal(g.t.order(4, "setup").state, "sent", command);
+        assert.equal(g.t.order(4, "setup").why, null, command);
+        g.run(1000);
+        assert.equal(g.t.order(4, "setup").state, "sent", command);
+        g.t.answers([{ car: 4, command, pressed_at: 7, state: "ok" }], g.now);
+        assert.equal(g.t.order(4, "setup").state, "taken", command);
+        g.t.adopt({ car: 5, command, pressed_at: 8, state: "sent", reason: "" }, g.now);
+        g.t.answers([{ car: 5, command, pressed_at: 8, state: "refused", reason: "the session had already started" }], g.now);
+        assert.equal(g.state(5), "refused", command);
+        assert.equal(g.t.view(5).why, "Session had already started", command);
+    }
+    const g = game({ fixed: true });
+    g.press("setup_submit", {});
+    assert.equal(g.state(), "refused", "one pressed in the session still is");
+});
+
 test("nothing is said without an order, and a call for a stop is not a stop", () => {
     assert.equal(model.lineOf(null, {}), null);
     assert.equal(model.lineOf({ kind: "called", title: "Pit stop", state: "taken" }, {}).word, "called");
