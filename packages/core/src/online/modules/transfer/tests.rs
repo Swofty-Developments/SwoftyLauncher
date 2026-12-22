@@ -66,7 +66,7 @@ fn answer(c: &mut TcpStream, act: Act, file: &[u8], from: usize) -> std::io::Res
 }
 
 /// A server that does `acts` one request after another; with `ranges` it can send the rest of the file. The receiver
-/// gets where each request asked to start.
+/// gets where each request asked to start. A stalled connection stays open until the last of `acts` is done.
 fn serve(file: Vec<u8>, ranges: bool, acts: Vec<Act>) -> (Api, Receiver<usize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let api = Api::with_server(&format!("http://{}", listener.local_addr().unwrap()), "tok");
@@ -214,7 +214,13 @@ fn a_line_that_stays_dead_ends_after_the_tries_and_says_how_far_it_got() {
     let (api, starts) = serve(
         file.clone(),
         true,
-        vec![Act::Stall(90_000), Act::Stall(0), Act::Stall(0), Act::Stall(0)],
+        vec![
+            Act::Stall(90_000),
+            Act::Stall(0),
+            Act::Stall(0),
+            Act::Stall(0),
+            Act::Stall(0),
+        ],
     );
     let (got, _) = get("dead", &api, &file, limits(200, 60_000), 3);
     assert_eq!(
