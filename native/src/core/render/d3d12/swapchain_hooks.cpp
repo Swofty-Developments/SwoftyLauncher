@@ -238,19 +238,102 @@ LRESULT CALLBACK WindowGate::proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
     return kept ? 0 : CallWindowProcW(gate.next, wnd, msg, wp, lp);
 }
 
+// TEST BUILD ONLY. When the file SWOFTY_TEST_PRESENT_HOLD names exists, the next Present of another thread than the
+// window's is held: it lets the window's thread enter an endless wait, which then lasts as long as this Present, and
+// changes the window's style as the frame generation's Present does on Windows. All of it ends by itself.
+struct TestHold {
+    static constexpr DWORD FIND_MS = 10000, HOLD_MS = 6000, GIVE_UP_MS = 15000;
+    std::atomic<bool> active{false}, waiting{false};
+
+    static const char *file()
+    {
+        static char path[MAX_PATH];
+        static bool set = [] {
+            DWORD n = GetEnvironmentVariableA("SWOFTY_TEST_PRESENT_HOLD", path, sizeof path);
+            return n && n < sizeof path;
+        }();
+        return set ? path : nullptr;
+    }
+
+    static DWORD WINAPI give_up(void *self)
+    {
+        auto *hold = static_cast<TestHold *>(self);
+        for (ULONGLONG began = GetTickCount64(); hold->active && GetTickCount64() - began < GIVE_UP_MS;)
+            Sleep(50);
+        if (hold->active.exchange(false))
+            swofty::log("[test-hold] the held Present did not end in %lu ms; the window's thread is let go", GIVE_UP_MS);
+        return 0;
+    }
+
+    void present()
+    {
+        DWORD owner = window_thread.load();
+        if (!file() || !owner || owner == GetCurrentThreadId() || !DeleteFileA(file()))
+            return;
+        HWND wnd = window_handle.load();
+        waiting = false;
+        active = true;
+        ULONGLONG began = GetTickCount64();
+        while (!waiting && GetTickCount64() - began < FIND_MS)
+            Sleep(1);
+        if (!waiting) {
+            active = false;
+            swofty::log("[test-hold] no endless wait on the window's thread in %lu ms; nothing was tested", FIND_MS);
+            return;
+        }
+        HANDLE t = CreateThread(nullptr, 0, &give_up, this, 0, nullptr);
+        swofty::log("[test-hold] Present held on thread %lu, the window's thread %lu waits; changing the window's style",
+                    GetCurrentThreadId(), owner);
+        ULONGLONG sent = GetTickCount64();
+        SetWindowLongPtrW(wnd, GWL_STYLE, GetWindowLongPtrW(wnd, GWL_STYLE));
+        ULONGLONG took = GetTickCount64() - sent;
+        bool helped = active.load();
+        while (active && GetTickCount64() - sent < HOLD_MS)
+            Sleep(10);
+        active = false;
+        swofty::log("[test-hold] the style change took %llu ms and %s; Present goes on after %llu ms", took,
+                    helped ? "was handled during the wait" : "ended only when the wait was let go", GetTickCount64() - began);
+        if (t) {
+            WaitForSingleObject(t, INFINITE);
+            CloseHandle(t);
+        }
+    }
+};
+
+constinit TestHold test_hold;
+
 struct WindowWait {
     HANDLE object;
     bool told = false;
 
-    uint32_t wait(uint32_t ms) { return wait_original.load()(object, ms); }
+    uint32_t wait(uint32_t ms)
+    {
+        if (test_hold.active && ms != window_wait::FOREVER) {
+            test_hold.waiting = true;
+            Sleep(ms);
+            return WAIT_TIMEOUT;
+        }
+        return wait_original.load()(object, ms);
+    }
     uint32_t wait_or_message(uint32_t ms)
     {
+        if (test_hold.active) {
+            uint32_t r = window_wait::FAILED;
+            gate.during([&] { r = MsgWaitForMultipleObjectsEx(0, nullptr, ms, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE); });
+            return r == WAIT_OBJECT_0 ? WAIT_OBJECT_0 + 1 : r;
+        }
         // Wine can send the window its focus messages from inside this call.
         uint32_t r = window_wait::FAILED;
         gate.during([&] { r = MsgWaitForMultipleObjectsEx(1, &object, ms, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE); });
         return r;
     }
-    bool present_stuck() { return presents.stuck(GetCurrentThreadId(), GetTickCount64()) && gate.ready(); }
+    // TEST BUILD ONLY: SWOFTY_TEST_HOLD_NO_HELP leaves the wait as the game has it, for the control.
+    static bool no_help()
+    {
+        static bool set = GetEnvironmentVariableA("SWOFTY_TEST_HOLD_NO_HELP", nullptr, 0) != 0;
+        return set;
+    }
+    bool present_stuck() { return !no_help() && presents.stuck(GetCurrentThreadId(), GetTickCount64()) && gate.ready(); }
     void handle_sent()
     {
         if (!told && waits_helped.fetch_add(1) < 10)
@@ -336,6 +419,8 @@ HRESULT dispatch_present(IDXGISwapChain3 *sc, UINT sync, UINT flags, void *calle
     follow_window(sc);
     uint64_t before = perf::stamp();
     int slot = presents.enter(GetCurrentThreadId(), GetTickCount64());
+    if (!(flags & DXGI_PRESENT_TEST))
+        test_hold.present();
     HRESULT hr = original();
     presents.leave(slot);
     if (!(flags & DXGI_PRESENT_TEST))
