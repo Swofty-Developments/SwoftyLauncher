@@ -294,7 +294,7 @@ test("mount follows the room, and leaves nothing behind", async () => {
         watch: (select, fn) => { const w = { select, fn, last: select(state) }; watchers.push(w); return () => { watchers = watchers.filter((x) => x !== w); }; },
     };
     const set = (next) => { state = next; watchers.slice().forEach((w) => { const v = w.select(state); if (v !== w.last) { w.last = v; w.fn(v); } }); };
-    const car = { tyreWearStrategy: 2, pitStopState: 6 };
+    const car = { tyreWearStrategy: 2, pitStopState: 6, driverLastName: "Verstappen" };
     let order = null;
     let tick = null;
     const std = {
@@ -316,7 +316,7 @@ test("mount follows the room, and leaves nothing behind", async () => {
     assert.ok(wraps.DriverPanelTopBar && wraps.PaceOverview);
 
     const stock = node("div", { className: "DriverPanelTopBar_content" }, node("div", { className: "DriverPanelTopBar_label focused" }, "VERSTAPPEN"), node("div", { className: "DriverPanelTopBar_spacer focused" }), node("DRS", { className: "" }));
-    const bar = () => wraps.DriverPanelTopBar.render(stock, { props: { playerCar: 1 } });
+    const bar = () => wraps.DriverPanelTopBar.render(stock, { props: { playerCar: 1, driverIndex: 4 } });
     assert.equal(bar().children.length, 3, "nothing is added to the row");
     assert.equal(bar().children[0], stock.children[0], "the name stays");
     const inner = bar().children[1].children;
@@ -342,8 +342,11 @@ test("mount follows the room, and leaves nothing behind", async () => {
     assert.ok(rows()[0].selected);
 
     set({ ...state, notices: [{ id: 9, kind: "order_refused", text: "The host's game refused your pace order: that session is over" }] });
+    await Promise.resolve();
     assert.deepEqual(rows().map((r) => r.selected), [false, true], "the list goes back at once");
-    assert.equal(bar().children[0].children[0], "Session is over", "the reason stands where the name was");
+    assert.equal(bar().children[0].children[0], "Verstappen: Session is over");
+    car.driverCode = "VER";
+    assert.equal(bar().children[0].children[0], "VER: Session is over", "the reason stands where the name was, and says whose car");
     assert.ok(wraps.DriverPanelTopBar.drawn >= 2);
     assert.equal(stock.children[0].children[0], "VERSTAPPEN");
 

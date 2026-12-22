@@ -349,8 +349,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return order && failed(order) && order.before !== undefined && same(is, order.want) ? order.before : is;
     }
 
-    // What the driver panel's name row says: `title: word` in its free room, and after a failure the reason where the
-    // driver's name stands.
+    // What the driver panel's name row says: `title: word` in its free room, and after a failure the reason behind
+    // the driver's short name, where the full name stands.
     function lineOf(order, info) {
         if (!order)
             return null;
@@ -541,6 +541,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
         }
 
+        function shortName(driver) {
+            var at = ["DriverData", String(driver)];
+            return text(data.get(at, "driverCode", "")) || text(data.get(at, "driverLastName", "")) || "This car";
+        }
+
         function lineFor(slot) {
             return lineOf(on.tracker.view(indexOf(slot)), { host: hostName(), paused: pausedByRoom(), label: labelOf });
         }
@@ -613,7 +618,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     var line = lineFor(slot);
                     var next = line && line.reason ? Native.inside(vnode, "DriverPanelTopBar_label", function (name) {
                         return Object.assign({}, name, {
-                            attributes: Object.assign({}, name.attributes, { className: name.attributes.className + " f1m-orders-reason" }), children: [line.reason]
+                            attributes: Object.assign({}, name.attributes, { className: name.attributes.className + " f1m-orders-reason" }), children: [shortName(it.props.driverIndex) + ": " + line.reason]
                         });
                     }) : vnode;
                     return Native.inside(next, "DriverPanelTopBar_spacer", function (room) {
