@@ -722,10 +722,13 @@
   "race.puppet.laps_grow": {
    "match": "0x14232acd0",
    "target": "0x140b8b890"
+  },
+  "string.guard.variant_fstring": {
+   "match": "0x144b0bc00",
+   "target": "0x144b0bc00"
   }
  },
  "unresolvable": {
-  "string.guard.variant_fstring": "not ported to this Epic build: the Steam exe's string variant constructor only",
   "race.puppet.writes": "held off though its signature matches: live racing has not been run on this build yet"
  },
  "capabilities": {
@@ -748,7 +751,7 @@
   "track.entry": true,
   "track.fallback": true,
   "career.advance_lock": true,
-  "string.guard": false,
+  "string.guard": true,
   "race.puppet.writes": false
  }
 }
