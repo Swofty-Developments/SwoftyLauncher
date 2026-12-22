@@ -822,7 +822,12 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var buttons = [{ label: "OK", onSelect: props.onOk }];
         if (d.without)
             buttons = [{ label: "Go on without " + (d.name || "them"), onSelect: props.onWithout }, { label: "Wait", onSelect: props.onOk }];
+        buttons.forEach(function (b) { b.modifiers = "mp-names"; });
+        // The kit loads the letters a name needs once it has read the text; the title is read by richText below.
+        if (Kit.model && Kit.model.gameText)
+            [d.body, d.name].forEach(function (text) { Kit.model.gameText(text); });
         return Kit.h("div", null, Kit.h(game.Box, {
+            modifiers: "mp-names",
             showDialog: !props.closing,
             status: d.tone === "lost" ? game.Status.DialogNegative : game.Status.DialogNeutral,
             icon: "img/icons/" + (Kit.ICONS[d.tone] || "info") + ".svg",

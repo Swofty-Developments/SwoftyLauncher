@@ -666,3 +666,20 @@ test("a player's name can't put HTML or a game text key into the dialog's title"
         s.undo();
     }
 });
+
+test("the dialog's title, text and buttons take the kit's fonts for other alphabets", async () => {
+    const s = stage(asHost({ paused: { member: "b", name: "Привет", capability: "race.read" } }));
+    await new Promise(setImmediate);
+    s.run(25000);
+    const read = [];
+    kit.model = { richText: (x) => { read.push(x); return x; }, gameText: (x) => { read.push(x); return "ignored"; } };
+    try {
+        const box = s.dialog().props;
+        assert.equal(box.modifiers, "mp-names");
+        assert.deepEqual(plain(box.defaultButtons.map((b) => [b.label, b.modifiers])), [["Go on without Привет", "mp-names"], ["Wait", "mp-names"]]);
+        assert.deepEqual(read.sort(), [box.title, box.description, "Привет"].sort());
+    } finally {
+        delete kit.model;
+        s.undo();
+    }
+});
