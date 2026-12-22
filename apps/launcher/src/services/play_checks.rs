@@ -142,7 +142,10 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                     notes.extend(lonely(&store, &p, &installed, &catalog))
                 });
                 let bad = timings.time("sounds", || {
-                    swofty_core::build::sound_bundles::unsupplied(&game, &store, &p.name)
+                    swofty_core::games::def(swofty_core::game::GameId::F1_25)
+                        .build
+                        .map(|build| build.unsupplied_sound_files(&game, &store, &p.name))
+                        .unwrap_or_default()
                 });
                 if !bad.is_empty() {
                     let mut line = String::new();

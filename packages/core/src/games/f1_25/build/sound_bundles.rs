@@ -74,13 +74,6 @@ fn supplied<'a>(
         .collect()
 }
 
-/// The bad bundles in the game folder that `profile`'s addons don't supply.
-pub fn unsupplied(game: &Path, store: &Store, profile: &str) -> Vec<String> {
-    let mut files = damaged(game);
-    drop_supplied(&mut files, store, profile);
-    files
-}
-
 /// Takes out of `files` the bundles `profile`'s addons supply: those its last build replaces or adds, and the
 /// stock sounds its on addons' data files give a file of their own.
 pub fn drop_supplied(files: &mut Vec<String>, store: &Store, profile: &str) {
@@ -151,6 +144,7 @@ pub(super) fn check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::games::Build;
 
     fn game(name: &str, files: &[(&str, &[u8])]) -> std::path::PathBuf {
         let root = std::env::temp_dir().join(format!("swofty-bundles-{name}-{}", std::process::id()));
@@ -239,7 +233,7 @@ mod tests {
         let store = Store::new(root.join("data"));
         store.create_profile("p", None).unwrap();
         assert_eq!(
-            unsupplied(&root, &store, "p"),
+            crate::games::f1_25::Pipeline.unsupplied_sound_files(&root, &store, "p"),
             ["ferrari_2025.bdl", "honda_2025.bdl"]
         );
         let build = store.overlay_dir("p", "h1");
@@ -249,7 +243,10 @@ mod tests {
             r#"{ "replace": { "audio/2025/bundles/ferrari_2025.bdl": "x" } }"#,
         )
         .unwrap();
-        assert_eq!(unsupplied(&root, &store, "p"), ["honda_2025.bdl"]);
+        assert_eq!(
+            crate::games::f1_25::Pipeline.unsupplied_sound_files(&root, &store, "p"),
+            ["honda_2025.bdl"]
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 }

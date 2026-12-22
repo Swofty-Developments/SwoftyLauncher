@@ -107,7 +107,10 @@ impl Evidence {
             report,
             perf,
             game_files,
-            sound_bundles: game.map(crate::build::sound_bundles::damaged).unwrap_or_default(),
+            sound_bundles: game
+                .zip(crate::games::def(swofty_addon::game::GameId::F1_25).build)
+                .map(|(dir, build)| build.damaged_sound_files(dir))
+                .unwrap_or_default(),
             names,
             code,
             game_version,
@@ -128,7 +131,9 @@ impl Evidence {
             .map(|(id, m)| (id.clone(), m.version.to_string()))
             .collect();
         let profile = store.active_profile();
-        crate::build::sound_bundles::drop_supplied(&mut self.sound_bundles, store, &profile);
+        if let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build {
+            build.drop_supplied_sound_files(&mut self.sound_bundles, store, &profile);
+        }
         if let Ok(p) = store.profile(&profile) {
             self.off = p
                 .addons
