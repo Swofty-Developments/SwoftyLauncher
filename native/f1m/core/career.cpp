@@ -499,11 +499,24 @@ void AutosaveHold::settle(Platform &p, uint8_t on)
             was_on_ = true;
         return;
     }
-    if (!was_on_ || on || p.put<uint8_t>(handler_ + career::HANDLER_AUTOSAVE, 1))
+    if (!was_on_)
+        return;
+    check_ = true;
+    if (on || p.put<uint8_t>(handler_ + career::HANDLER_AUTOSAVE, 1))
         was_on_ = false;
 }
 
-bool AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading)
+bool AutosaveHold::confirm(Platform &p, uintptr_t handler)
+{
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    if (!check_ || received_.on || live_.on || !read_autosave(p, handler, &save, &on) || !save)
+        return false;
+    check_ = false;
+    return !on && p.put<uint8_t>(handler + career::HANDLER_AUTOSAVE, 1);
+}
+
+bool AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading, bool menu)
 {
     uintptr_t save = 0;
     uint8_t on = 0;
@@ -511,6 +524,8 @@ bool AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading)
         return false;
     bool shown = live_.on;
     follow(handler, save, loading);
+    if (menu && !loading)
+        received_ = live_ = {};
     if (loading)
         received_.save = 0;
     else if (!received_.save)

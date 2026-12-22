@@ -375,8 +375,8 @@ void Live::on_engine_tick(float delta)
     if (looks_ && delta > looks::HITCH_SECONDS)
         looks_->hitch(now_ms());
     game_queue().drain();
-    if (p_ && autosave_.active() && autosave_.tick(*p_, current_save_handler(), loading()))
-        puppet_.left();
+    if (p_ && autosave_.active())
+        follow_autosave();
     if (lost_ && !autosave_.foreign())
         lost_ = false;
     // Every new page says it again, for as long as that career is in the game.
@@ -2643,6 +2643,19 @@ void Live::load_import(Import in)
     // An earlier hold lasts until the player's own career is in: what runs until then may be a received one.
     if (!as.owned() || lost)
         autosave_.received(*p_, current_save_handler(), true);
+}
+
+void Live::follow_autosave()
+{
+    GameState g = read_state(*p_, state_rows_, false);
+    const uintptr_t handler = g.save_handler ? g.save_handler : save_handler();
+    const bool loads = loading();
+    if (autosave_.tick(*p_, handler, loads, g.screen == Screen::main_menu))
+        puppet_.left();
+    const bool stands = (g.screen == Screen::career || g.screen == Screen::race_weekend) && g.world == world_ && steady() &&
+                        (page_up_ || !page_heard_);
+    if (!loads && stands && autosave_.confirm(*p_, handler) && log_)
+        log_("career.live: autosave was still off after the hold ended; it is on again");
 }
 
 void Live::lose_career(uintptr_t handler)

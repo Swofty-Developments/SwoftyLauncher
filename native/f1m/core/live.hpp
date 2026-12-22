@@ -484,6 +484,7 @@ private:
     bool lost_ = false;
     uint64_t failed_told_ = 0;
     void lose_career(uintptr_t handler);
+    void follow_autosave();
     void tell_failed(bool restored);
     // The career in the game is the player's own.
     void give_autosave();

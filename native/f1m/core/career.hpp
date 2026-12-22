@@ -136,7 +136,7 @@ std::optional<SaveId> read_save_id(const std::string &file);
 class AutosaveHold {
 public:
     // Whether there is anything for tick() to do.
-    bool active() const { return received_.on || live_.on || was_on_; }
+    bool active() const { return received_.on || live_.on || was_on_ || check_; }
     // Whether the career in the game is held as one that is not the player's own.
     bool foreign() const { return received_.on; }
     // The career that `loading` brings in, or that went in just now, is a received one.
@@ -148,8 +148,12 @@ public:
     // The player owns the career that runs now, so autosaves are on, unless its session shows the host's. Returns as tick().
     bool owned(Platform &p, uintptr_t handler);
     // Each engine tick. The game sets the flag itself for a career it loads. True when the career whose session showed the
-    // host's is gone.
-    bool tick(Platform &p, uintptr_t handler, bool loading);
+    // host's is gone. `menu`: the game is in its main menu, so no career is left to hold. A save object can come back at the
+    // address of the one before, so its address alone does not tell that.
+    bool tick(Platform &p, uintptr_t handler, bool loading, bool menu = false);
+    // Once after a hold ended, over a career that stands still: autosaves that were on before it and are off are put on.
+    // True when that was needed.
+    bool confirm(Platform &p, uintptr_t handler);
 
 private:
     struct Reason {
@@ -163,6 +167,8 @@ private:
     Reason received_, live_;
     uintptr_t handler_ = 0, before_ = 0;
     bool was_on_ = false;
+    // Whether a hold that found autosaves on has ended and confirm() has not looked yet.
+    bool check_ = false;
 };
 
 // The player's own autosave around a load of a received career. The game's load turns autosaves on (0x2165e10) and

@@ -1670,13 +1670,42 @@ static void autosave_hold()
         g.hold.load_failed(g.p, g.h());
         expect(!g.on() && !g.tick(), "but not to a career that was received before it");
         g.hold.owned(g.p, g.h());
-        expect(g.on() && g.tick(), "a career the player owns has them");
+        expect(g.on() && g.tick() && !g.hold.confirm(g.p, g.h()), "a career the player owns has them");
         g.handler[career::HANDLER_AUTOSAVE] = 0;
         expect(!g.tick(), "with no hold the flag is the game's own");
         g.hold.received(g.p, g.h(), false);
         g.loads(2);
         g.handler[career::HANDLER_AUTOSAVE] = 0;
         expect(!g.tick(), "a career the game keeps from autosaving is left so");
+        expect(!g.hold.confirm(g.p, g.h()) && !g.on(), "also when it is looked at once more");
+    }
+    {
+        Game g;
+        g.hold.received(g.p, g.h(), false);
+        g.loads(2);
+        g.handler[career::HANDLER_AUTOSAVE] = 0;
+        expect(g.tick(), "the player's own next career has autosaves though the game does not turn them on for it");
+        g.handler[career::HANDLER_AUTOSAVE] = 0;
+        expect(!g.tick() && g.hold.active(), "a game that turns them off later in that load");
+        expect(g.hold.confirm(g.p, g.h()) && g.on(), "gets them back once the career stands still");
+        g.handler[career::HANDLER_AUTOSAVE] = 0;
+        expect(!g.hold.confirm(g.p, g.h()) && !g.on() && !g.hold.active(), "and then the flag is the game's own");
+    }
+    for (bool shows : {false, true}) {
+        Game g;
+        shows ? void(g.hold.live(g.p, g.h())) : g.hold.received(g.p, g.h(), false);
+        expect(!g.on() && !g.hold.confirm(g.p, g.h()) && !g.on(), "nothing is put on during a hold");
+        g.hold.tick(g.p, g.h(), false, true);
+        g.loads(1);
+        g.handler[career::HANDLER_AUTOSAVE] = 0;
+        g.hold.confirm(g.p, g.h());
+        expect(g.on() && g.tick(), "a hold ends in the main menu, also when the next career's save has the old one's address");
+    }
+    {
+        Game g;
+        g.hold.received(g.p, g.h(), true);
+        g.hold.tick(g.p, g.h(), true, true);
+        expect(!g.tick(), "but not while the received career loads");
     }
 }
 
@@ -4031,6 +4060,17 @@ static void game_state()
     l.page_screen("hub", 11);
     l.on_engine_tick();
     expect(ev.has(FAILED, "false"), "a new page tells it again");
+    opens(menu);
+    w.put(handler + career::HANDLER_SAVE, fifth);
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+    l.on_engine_tick();
+    opens(mgmt);
+    w.put(handler + career::HANDLER_SAVE, fifth);
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+    shows("hub");
+    wait();
+    l.on_engine_tick();
+    expect(autosave() == 1, "quitting and loading their own career gives autosaves back, whatever the game does with the flag");
     p.fns[at(all, "career.import_step2")] = takes;
     plays(save);
     l.page_screen("hub", 12);
