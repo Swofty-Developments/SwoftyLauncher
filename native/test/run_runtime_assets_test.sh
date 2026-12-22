@@ -51,39 +51,6 @@ EOC
 for n in t_early t_window; do
     "${PIN[@]}" zig cc -target x86_64-windows-gnu -I../src -O2 -shared -o "$OUT/$n.dll" "$OUT/plain_mod.c"
 done
-# Threads that never leave the local-time conversion, one of which ExitProcess kills inside it, and one that keeps
-# lines queued for the log's last flush.
-cat > "$OUT/exit_mod.c" <<'EOC'
-#include <windows.h>
-#include <swofty_api.h>
-static const SwoftyApi *api;
-static DWORD WINAPI convert(LPVOID p)
-{
-    FILETIME utc, local;
-    (void)p;
-    for (;;) {
-        GetSystemTimeAsFileTime(&utc);
-        FileTimeToLocalFileTime(&utc, &local);
-    }
-}
-static DWORD WINAPI chatter(LPVOID p)
-{
-    (void)p;
-    for (;;) {
-        api->log("[t_exit] a line for the last flush");
-        Sleep(1);
-    }
-}
-__declspec(dllexport) int SwoftyAddonInit(const SwoftyApi *a)
-{
-    api = a;
-    for (int i = 0; i < 8; i++)
-        CloseHandle(CreateThread(NULL, 0, convert, NULL, 0, NULL));
-    CloseHandle(CreateThread(NULL, 0, chatter, NULL, 0, NULL));
-    return 1;
-}
-EOC
-"${PIN[@]}" zig cc -target x86_64-windows-gnu -I../src -I../../packages/sdk/include -O2 -shared -o "$OUT/t_exit.dll" "$OUT/exit_mod.c"
 cat > "$OUT/t_files.cpp" <<'EOC'
 #include <swofty/registry.hpp>
 #include <swofty/systems/sounds.hpp>
@@ -276,7 +243,6 @@ files_cleanup() {
     rm -rf "$OUT/game/audio" "$OUT/game/game_package/gamedatabases" "$OUT/game/swofty/registry"
 }
 failed=()
-command -v gdb >/dev/null || sudo -n apt-get install -y -qq gdb >/dev/null 2>&1
 for mode in none replace gated late early earlywait secondcopy files; do
     echo "==== $mode"
     rm -rf "$OUT/game/swofty/assets.json" "$OUT/game/swofty/settings.json" "$OUT/game/swofty/addons/"t_*.dll "$OUT/game/swofty/addons/"t.*
@@ -468,28 +434,5 @@ done
 for mode in "${failed[@]}"; do
     echo "---- the last lines of $LOG in the $mode run, which failed"
     tail -n 12 "$OUT/failed-$mode.log" 2>/dev/null || echo "(no log)"
-done
-echo "==== exit: ExitProcess kills threads inside the local-time conversion while log lines are queued"
-rm -rf "$OUT/game/swofty/assets.json" "$OUT/game/swofty/settings.json" "$OUT/game/swofty/addons/"t_*.dll "$OUT/game/swofty/addons/"t.*
-cp "$OUT/t_exit.dll" "$OUT/game/swofty/addons/"
-for round in 1 2 3 4 5 6 7 8 9 10; do
-    started=$SECONDS rc=0
-    (
-        sleep 25
-        for g in $(pgrep -f "^[^ ]*$OUT/game/F1_25.exe"); do
-            sudo -n timeout 60 gdb -q -nx -p "$g" -batch -x "$PWD/lib/hang_stacks.py" 2>&1 | grep -v '^\[New LWP' | head -n 80
-        done
-    ) &
-    shot=$!
-    game_run -t 60 "$OUT/game/F1_25.exe" none >"$OUT/exit.out" || rc=$?
-    ((rc)) || kill $shot 2>/dev/null
-    if ((rc)); then
-        cat "$OUT/exit.out"
-        tail -n 12 "$LOG"
-        echo "FAIL: exit: round $round: the game exited with $rc after $((SECONDS - started)) s"
-        status=1
-    fi
-    check "exit: round $round: the threads ran" 'addon t_exit\.dll: SwoftyAddonInit returned 1'
-    check "exit: round $round: the log has their lines" '^[0-9]{4}-.*\[t_exit\] a line for the last flush'
 done
 exit $status

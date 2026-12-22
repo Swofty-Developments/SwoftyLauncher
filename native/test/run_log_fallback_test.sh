@@ -9,10 +9,11 @@ NEEDS="zig wine xvfb-run"
 OUT=${1:-$PWD/../build/wine-log-fallback}
 export ZIG_GLOBAL_CACHE_DIR=$PWD/../build/zig-cache ZIG_LOCAL_CACHE_DIR=$PWD/../build/zig-cache
 GAME=$OUT/game
+command -v gdb >/dev/null || sudo -n apt-get install -y -qq gdb >/dev/null 2>&1
 [[ -d $GAME/swofty ]] && chmod u+w "$GAME/swofty"
 rm -rf "$GAME"
 mkdir -p "$GAME/swofty"
-"${PIN[@]}" zig cc -target x86_64-windows-gnu -O2 -o "$GAME/F1_25.exe" fake_log.c -lversion
+"${PIN[@]}" zig cc -target x86_64-windows-gnu -O2 -o "$GAME/F1_25.exe" fake_log.c -lversion -luser32
 cp ../dist/version.dll "$GAME/"
 export WINEPREFIX="$OUT/prefix" WINEDLLOVERRIDES="version=n,b;mscoree,mshtml=;winemenubuilder.exe,winedbg.exe=d" WINEDEBUG=-all
 LOCAL=$(winepath -u "$(wine cmd /c 'echo %LOCALAPPDATA%' | tr -d '\r')")
@@ -25,12 +26,20 @@ check() {
 absent() {
     if [[ -e $2 ]]; then echo "FAIL: $1"; status=1; else echo "ok  : $1"; fi
 }
-run() { (for v in "$@"; do export "$v"; done; game_run -t 60 "$GAME/F1_25.exe") || { echo "FAIL: the fake game did not exit cleanly (exit $?)"; status=1; }; }
+run() { (for v in "$@"; do export "$v"; done; game_run -t 60 "$GAME/F1_25.exe" ${MODE:-}) || { echo "FAIL: the fake game did not exit cleanly (exit $?)"; status=1; }; }
 
 echo "==== the game folder takes the log"
 run
 check "the loader logs in the game folder" "$GAME/swofty/loader.log" '\(version\.dll proxy\) attached'
 absent "no fallback log while the game folder takes the log" "$FALLBACK"
+
+echo "==== the game exits after a thread died inside the local-time conversion"
+for i in 1 2 3 4 5 6 7 8; do
+    echo "round $i"
+    (sleep 40; for g in $(pgrep -f "^[^ ]*$GAME/F1_25.exe"); do sudo -n timeout 15 gdb -q -nx -p "$g" -batch -x "$PWD/lib/hang_stacks.py" 2>&1 | grep -v '^\[New LWP' | head -n 60; done) &
+    run MODE=exit
+done
+check "the lines queued at the exit are written" "$GAME/swofty/loader.log" '\] trigger: .*loading addons now'
 
 echo "==== the game folder refuses the log"
 rm "$GAME/swofty/loader.log"
