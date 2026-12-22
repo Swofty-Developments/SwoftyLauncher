@@ -120,6 +120,7 @@ test("a player's state is a word, and where they are only when the room says so"
     assert.equal(st(Object.assign({}, jo, { connected: false })), "Away");
     assert.equal(st(Object.assign({}, jo, { live: { missing: ["x"] } })), "Can't play yet");
     assert.equal(st(jo, { race: { gate: { waiting_for: ["b"] } } }), "Preparing");
+    assert.equal(st(ready(jo), { race: { session: "Practice 1" } }), "In the session");
     assert.equal(st(jo, { race: { gate: { waiting_for: ["b"], parts: [{ member: "b" }] } } }), "Needs parts");
     assert.equal(st(kim, { me: "b", race: { gate: { waiting_for: ["b"] } } }), "", "a guest is not told about the others");
 });

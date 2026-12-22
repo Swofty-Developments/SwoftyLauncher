@@ -81,6 +81,8 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
             // Only the host is told about everyone, so a guest reads nothing here for the others.
             return own || S.isHost(state) ? { text: "Ready", tone: "ready", ready: true } : { text: "", tone: "idle", ready: false };
         }
+        if (S.race(state) && S.race(state).session)
+            return { text: "In the session", tone: "live", ready: false };
         if (m.ready)
             return { text: "Ready", tone: "ready", ready: true };
         return { text: whereText(m) || "Working", tone: "idle", ready: false };
