@@ -30,10 +30,10 @@
 // record of zeros, so that event's byte in the list is 0. An event whose track the client has runs the game's code
 // unchanged.
 //
-// The client then has another track than the host for that event, so the guard acts only when the session plugin answers
-// that it ends the join (runtime::session_host_track_missing). The unpack returns nothing, so it cannot refuse the
-// document, and core has no way of its own to leave a session: with no such answer, at either site, the game's code runs
-// unchanged and faults.
+// The client then has another track than the host for that event, so the session plugin is asked to end the join
+// (runtime::session_host_track_missing); the unpack returns nothing, so it cannot refuse the document, and core has no
+// way of its own to leave a session. With no plugin that answers, an id past the end still goes on with track 0, and an
+// empty row is left to the game, which faults.
 //
 // The event keeps its own track byte, and the game reads it again after the unpack without a bound: Game_Read_TrackInfoConfig
 // (the season track list the room lobby UI shows, called as the document lands) looks the event's track up in the same
@@ -73,20 +73,11 @@ void zero_event_track(SwoftyContext *c, uint64_t track)
 
 uint64_t no_track_record() { return reinterpret_cast<uintptr_t>(no_track); }
 
-void unanswered(SwoftyContext *c, uint64_t track)
-{
-    if (auto line = refused.note())
-        swofty::log("[season] championship event %llu names track %llu, which this game does not have, and nothing here "
-                    "can end the join; the season document is left as it is%s",
-                    (unsigned long long)c->rbp, (unsigned long long)track, line.tail);
-}
-
 void missing_track(SwoftyContext *c)
 {
     uint64_t track = c->r8 & 0xff;
-    if (st::fill_missing(*c, track, no_track_record(), runtime::session_host_track_missing,
-                         [c](uint64_t t) { zero_event_track(c, t); }) == st::Fix::unanswered)
-        return unanswered(c, track);
+    st::fill_past_end(*c, no_track_record(), runtime::session_host_track_missing,
+                      [c](uint64_t t) { zero_event_track(c, t); });
     if (auto line = missing.note())
         swofty::log("[season] championship event %llu names track %llu, and this game has %llu tracks (the host has a "
                     "track this game does not); the season document lists it as track byte 0 instead of faulting%s",
@@ -100,8 +91,13 @@ void empty_row(SwoftyContext *c)
                                      [c](uint64_t t) { zero_event_track(c, t); });
     if (fix == st::Fix::none)
         return;
-    if (fix == st::Fix::unanswered)
-        return unanswered(c, track);
+    if (fix == st::Fix::unanswered) {
+        if (auto line = refused.note())
+            swofty::log("[season] championship event %llu names track %llu, which no track of this game has, and nothing "
+                        "here can end the join; the season document is left as it is%s",
+                        (unsigned long long)c->rbp, (unsigned long long)track, line.tail);
+        return;
+    }
     if (auto line = missing.note())
         swofty::log("[season] championship event %llu names track %llu, and no track of this game has that id (the host "
                     "numbers its added tracks differently, or has one this game does not); the season document lists it "
@@ -117,7 +113,7 @@ guards::SiteGuard guard{guards::CoreSetId::season_track,
                             .needs = {SITE},
                             .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&missing_track, nullptr}},
                             .armed = "a championship event whose track this game does not have unpacks with an empty "
-                                     "track record and track byte 0 while the session plugin ends the join, instead of faulting",
+                                     "track record and track byte 0 instead of faulting",
                             .parts = {{
                                 .set = EMPTY_MIXIN,
                                 .name = "[season] empty track row guard",

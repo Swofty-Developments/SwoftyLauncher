@@ -544,8 +544,8 @@
 [gp] weekend track guard armed%s: a Grand Prix, Driver Career or My Team weekend whose track has no track data record races the track the weekend is named for, else melbourne, instead of %s
 
 [log tracks/season_track_guard.cpp]
-[season] championship event %llu names track %llu, which this game does not have, and nothing here can end the join; the season document is left as it is%s
 [season] championship event %llu names track %llu, and this game has %llu tracks (the host has a track this game does not); the season document lists it as track byte 0 instead of faulting%s
+[season] championship event %llu names track %llu, which no track of this game has, and nothing here can end the join; the season document is left as it is%s
 [season] championship event %llu names track %llu, and no track of this game has that id (the host numbers its added tracks differently, or has one this game does not); the season document lists it as track byte 0 instead of faulting%s
 
 [log tracks/track_acclim.cpp]

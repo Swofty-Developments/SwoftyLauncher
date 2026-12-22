@@ -63,7 +63,7 @@ int main()
     };
     Registers empty{with_added, 0, 88 << 4, 3};
     CHECK(st::fill_empty_row(empty, zeros, tell, zero) == st::Fix::filled && empty.rdi == zeros && stored == 0,
-          "an empty row gets the empty record and its event's track becomes 0");
+          "an empty row, a plugin that answers: the empty record, and the event's track becomes 0");
     CHECK(told == 1 && told_track == 88 && told_event == 3, "the plugin is told that event's track exactly once");
 
     told = 0;
@@ -72,17 +72,22 @@ int main()
     CHECK(st::fill_empty_row(present, zeros, tell, zero) == st::Fix::none && present.rdi == record && stored == 98 && told == 0,
           "a row with a record is left as the game loaded it and not reported");
 
+    told = 0;
     stored = 88;
     Registers past{stock, 0, 88, 1};
-    CHECK(st::fill_missing(past, 88, zeros, tell, zero) == st::Fix::filled && past.rdi == zeros && stored == 0 && told == 1,
-          "a track past the end is filled the same way");
+    CHECK(st::fill_past_end(past, zeros, tell, zero) == st::Fix::filled && past.rdi == zeros && stored == 0 && told == 1 &&
+              told_track == 88 && told_event == 1,
+          "past the end, a plugin that answers: filled, and the plugin is told once");
 
     plugin = false;
     stored = 88;
-    Registers alone{with_added, 0, 88 << 4, 0}, alone_past{stock, 0, 88, 0};
+    Registers alone_past{stock, 0, 88, 0};
+    CHECK(st::fill_past_end(alone_past, zeros, tell, zero) == st::Fix::filled && alone_past.rdi == zeros && stored == 0,
+          "past the end, no plugin that answers: the join goes on with track 0, as before");
+
+    stored = 88;
+    Registers alone{with_added, 0, 88 << 4, 0};
     CHECK(st::fill_empty_row(alone, zeros, tell, zero) == st::Fix::unanswered && alone.rdi == 0 && stored == 88,
-          "with nothing to end the join an empty row is left alone, not swapped for another track");
-    CHECK(st::fill_missing(alone_past, 88, zeros, tell, zero) == st::Fix::unanswered && alone_past.rdi == 0 && stored == 88,
-          "and so is a track past the end");
+          "an empty row, no plugin that answers: left to the game, as before");
     return failures ? 1 : 0;
 }

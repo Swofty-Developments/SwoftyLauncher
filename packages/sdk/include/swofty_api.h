@@ -3118,7 +3118,9 @@ typedef struct SwoftyLapHost {
    Version 3: on_track_missing: fn runs on the game's thread each time the session's season document names a track id
    this game has no track for, with that id and the championship event's index. fn returns 1 when it ends the
    join: the game then goes on with an empty record and the first track in its place until the session is left. It must
-   leave from another call, not from fn. On 0, or with no fn, core changes nothing and the game faults on the track. */
+   leave from another call, not from fn. On 0, or with no fn, an id past the
+   end of the tracks goes on the same way with nobody ending the join, and an id between them is left to the game,
+   which faults. */
 #define SWOFTY_SESSION_HOST_VERSION 3
 typedef int (*SwoftySessionSetupFn)(void *user, char *why, size_t cap);
 typedef int (*SwoftySessionSignalFn)(void *user);
