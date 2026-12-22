@@ -227,8 +227,7 @@ function gameButton() {
     return { Inner, Wrapped, Panel, events };
 }
 
-async function mounted(first = room(), stuck = null) {
-    const env = load();
+async function mounted(first = room(), stuck = null, env = load()) {
     const g = gameButton();
     const stockRender = g.Inner.prototype.render;
     const calls = [];
@@ -397,4 +396,17 @@ test("the label survives every redraw the game makes, and only the game's own da
     again.forceUpdate();
     assert.equal(again.button().label, "I'm ready");
     assert.deepEqual(t.errors, []);
+});
+
+test("names reach the game's button through kit, so their letters have a font and brackets stay text", async () => {
+    const env = load();
+    const seen = [];
+    env.Kit.model = { gameText: (x) => { seen.push(x); return "<" + x + ">"; } };
+    const t = await mounted(room({ members: seats({ ready: true }, { name: "[STOP] Привет" }) }, { waiting_for: ["b"] }), null, env);
+    const b = t.button.button();
+    assert.deepEqual([b.label, b.subLabel], ["<Ready>", "<Waiting for [STOP] Привет>"]);
+    assert.ok(seen.includes("Waiting for [STOP] Привет"));
+    assert.match(b.modifiers, /(^| )f1m-days( |$)/);
+    t.stop();
+    assert.equal(t.button.button().modifiers, undefined);
 });

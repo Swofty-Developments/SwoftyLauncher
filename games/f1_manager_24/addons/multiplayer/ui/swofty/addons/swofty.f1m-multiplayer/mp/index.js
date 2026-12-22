@@ -9,7 +9,7 @@ define([], function () {
         { id: "hub", on: false },
         { id: "days", on: false },
         { id: "deals", on: false },
-        { id: "inbox", on: false, css: false },
+        { id: "inbox", on: false },
         // Only its words in the game's own start button: its band and lights are not drawn.
         { id: "waiting", inside: true },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.

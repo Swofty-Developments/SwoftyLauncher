@@ -138,6 +138,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return { text: row("Waiting for ", people, ""), left: null };
     }
 
+    // A text with a player's name in it, for the game's button: never read as one of the game's text keys, and kit loads
+    // the game's font for its letters.
+    function plainText(text) {
+        return Kit.model && Kit.model.gameText ? Kit.model.gameText(text) : text;
+    }
+
     function hold(label, sub, press) {
         return { mode: "hold", label: label, sub: sub, press: press || "none" };
     }
@@ -399,9 +405,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (!keep) {
                 var stock = a.onSelect;
                 if (d.label)
-                    a.label = d.label;
+                    a.label = plainText(d.label);
                 if (d.sub !== null)
-                    a.subLabel = d.sub;
+                    a.subLabel = plainText(d.sub);
                 a.onSelect = press(d.press, stock, self);
                 if (d.mode === "ready") {
                     a.icon = ICON + "continueCheckmark.svg";
@@ -411,7 +417,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     a.icon = ICON + "continueCalendar.svg";
                 if (d.press === "none")
                     a.disabled = true;
-                a.modifiers = Kit.cls(a.modifiers, "f1m-days-" + d.mode);
+                a.modifiers = Kit.cls(a.modifiers, "f1m-days", "f1m-days-" + d.mode);
             }
             if (typeof d.left === "number")
                 later("second", 1000, redraw);
