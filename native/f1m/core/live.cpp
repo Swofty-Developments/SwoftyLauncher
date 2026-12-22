@@ -2274,6 +2274,8 @@ void Live::finish_slot(const Status &s)
     else if (job->load && job->name == RELOAD_SLOT && !job->own && !autosave_.foreign() &&
              read_state(*p_, state_rows_, false).world == job->world)
         tell_failed(true);
+    else if (job->load && job->own && !s.ok() && log_)
+        log_("career.live: the player's own career did not come back after the room; it is in their saves");
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
     if (job->load)
@@ -2648,7 +2650,7 @@ void Live::load_import(Import in)
 void Live::follow_autosave()
 {
     GameState g = read_state(*p_, state_rows_, false);
-    const uintptr_t handler = g.save_handler ? g.save_handler : save_handler();
+    const uintptr_t handler = current_save_handler();
     const bool loads = loading();
     if (autosave_.tick(*p_, handler, loads, g.screen == Screen::main_menu))
         puppet_.left();
