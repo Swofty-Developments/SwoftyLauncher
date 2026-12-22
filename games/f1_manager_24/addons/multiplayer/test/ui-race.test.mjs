@@ -16,7 +16,7 @@ function load(globals = {}, Kit = {}, Motion = {}) {
 }
 
 const { model } = load();
-const { facts, changes, ending, createQueue, compose, createStage, openCases, rulingsFor, rulingBody, topicMessage, pageModel } = model;
+const { facts, changes, ending, createQueue, compose, createStage, openCases, rulingsFor, rulingBody, topicMessage, panelModel } = model;
 
 const ALEX = { id: "a", name: "Alex", team: 2, host: true, connected: true };
 const SAM = { id: "s", name: "Sam", team: 1, connected: true };
@@ -191,16 +191,13 @@ test("penalties are offered only with the career's race and driver, and carry bo
     assert.equal(rulingsFor({ ...target, lap: null }, 127).some((r) => r.id === "lap"), false);
 });
 
-test("the page: pause and speed only in a session, and who is waited for", () => {
-    const idle = pageModel(room("a", [ALEX, SAM]), { inSession: false });
-    assert.equal(idle.canPause || idle.canRate, false);
-    const gate = pageModel(room("a", [ALEX, SAM, KIM], { gate: { waiting_for: ["s"], parts: [{ member: "k" }], can_start_without: ["s"] } }), null);
-    assert.deepEqual(plain(gate.players.map((p) => p.text)), ["Ready", "Not ready yet", "Needs parts"]);
-    assert.deepEqual(plain(gate.without), ["s"]);
-    const run = pageModel(room("a", [ALEX, SAM], { asks: [{ member: "s", rate: 4 }] }), { inSession: true, paused: true, lap: 3, totalLaps: 57, label: "Race" });
-    assert.equal(run.title, "Paused");
-    assert.equal(run.over, "Race, Lap 3 of 57");
-    assert.equal(run.players[1].ask, 4);
+test("the panel lists what waits: reports, and speeds the race doesn't run at yet", () => {
+    const report = { id: 5, topic: "racecontrol.report", from: "Sam", body: { id: 1, car: 3, kind: "contact", lap: 12 } };
+    const m = panelModel({ ...room("a", [ALEX, SAM, KIM], { asks: [{ member: "s", rate: 4 }, { member: "k", rate: 1 }] }), topics: [report] }, { inSession: true, lap: 3, totalLaps: 57, label: "Race" });
+    assert.equal(m.sub, "Race, lap 3 of 57");
+    assert.deepEqual(plain(m.asks), [{ id: "s", name: "Sam", rate: 4 }]);
+    assert.equal(m.cases.length, 1);
+    assert.equal(panelModel(null, null).cases.length, 0);
 });
 
 function world(view = "RaceWeekend") {
@@ -236,7 +233,7 @@ function world(view = "RaceWeekend") {
         on(_n, fn) { topics.push(fn); live.listeners++; return () => { live.listeners--; }; },
     };
     const parts = {};
-    ["Title", "Text", "Row", "Button", "PlayerName", "TeamMark"].forEach((k) => { parts[k] = k; });
+    ["Title", "Text", "Row", "Button", "PlayerName", "TeamMark", "Panel", "Tile", "IconButton"].forEach((k) => { parts[k] = k; });
     const Kit = { ...parts, use: () => { live.kit = 1; return () => { live.kit = 0; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: () => "", teamColour: () => ({ fill: "#FF8000", ink: "#15151E" }) };
     const document = { querySelector: () => null };
     const mod = load({ document }, Kit, { enter() {}, stop() {} });
@@ -246,7 +243,7 @@ function world(view = "RaceWeekend") {
 const flat = (n) => (Array.isArray(n) ? n.flatMap(flat) : n && typeof n === "object" ? [n, ...flat(n.children)] : []);
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-test("mount draws the banner, opens the page for the host, pauses through the game, and leaves nothing behind", async () => {
+test("the host goes from a driver to a decision step by step, and nothing is left behind", async () => {
     const w = world();
     const acts = [];
     const act = { entrants: () => Promise.resolve({ ok: false }), rate: (a) => { acts.push(a); return Promise.resolve({ ok: true }); }, topic: (a) => { acts.push(a); return Promise.resolve({ ok: true }); } };
@@ -267,26 +264,37 @@ test("mount draws the banner, opens the page for the host, pauses through the ga
     assert.equal(entry.props.on, false);
     const view = new page.C({ std: w.std });
     const nodes = () => flat(view.render());
-    nodes().find((n) => n.type === "Button" && /^Pause/.test(n.props.label)).props.onSelect();
-    assert.deepEqual(w.sent, [[true, 2]]);
-    nodes().filter((n) => /mp-rc-rate( |$)/.test(n.props.className))[2].props.onClick();
-    assert.deepEqual(plain(acts), [{ rate: 4 }]);
+    const panel = () => nodes().find((n) => n.type === "Panel").props;
+    const tiles = () => nodes().filter((n) => n.type === "Tile").map((n) => n.props);
+    const button = (label) => nodes().find((n) => n.type === "Button" && n.props.label === label).props;
+    const cancel = () => w.cancel.f[0]({ inputName: "UI_Cancel" });
+    button("Choose a driver").onSelect();
+    assert.deepEqual(plain(tiles().map((t) => t.label)), ["NOR"]);
+    tiles()[0].onSelect();
+    assert.equal(panel().title, "Norris");
+    assert.deepEqual(plain(tiles().map((t) => t.label)), ["No further action", "Warning"], "no penalties without the career's ids");
+    assert.equal(button("Choose a decision").disabled, true);
+    tiles()[1].onSelect();
+    assert.equal(tiles()[1].selected, true);
+    button("Warn Norris").onSelect();
+    assert.deepEqual(plain(acts), [{ topic: "racecontrol.decision", body: { report: null, car: 3, decision: "warning" } }]);
     await tick();
-    nodes().find((n) => /mp-rc-car( |$)/.test(n.props.className)).props.onClick();
-    assert.equal(nodes().filter((n) => /mp-rc-choice( |$)/.test(n.props.className)).length, 2, "no penalties without the career's ids");
-    nodes().filter((n) => /mp-rc-choice( |$)/.test(n.props.className))[1].props.onClick();
-    nodes().find((n) => n.type === "Button" && n.props.label === "Warn Norris").props.onSelect();
-    assert.deepEqual(plain(acts[1]), { topic: "racecontrol.decision", body: { report: null, car: 3, decision: "warning" } });
+    assert.equal(panel().title, "Race control");
+    assert.ok(nodes().some((n) => n.children.includes("Norris: warning")), "says what was decided");
 
+    button("Choose a driver").onSelect();
+    tiles()[0].onSelect();
     assert.equal(w.cancel.f[0]({ inputName: "UI_Confirm" }), false);
-    assert.equal(w.cancel.f[0]({ inputName: "UI_Cancel" }), true);
-    assert.equal(entry.props.on, true, "Back closes the page");
-    assert.equal(w.cancel.f[0]({ inputName: "UI_Cancel" }), false, "and is the game's again");
+    assert.equal(cancel(), true);
+    assert.equal(panel().sub, "Choose a driver", "Back goes one step back");
+    cancel();
+    assert.equal(panel().title, "Race control");
+    cancel();
+    assert.equal(entry.props.on, true, "and then closes the panel");
+    assert.equal(cancel(), false, "and is the game's again");
 
-    w.std.race.session.inSession = false;
-    w.set(room("a", [ALEX, SAM], { session: null, gate: { waiting_for: ["s"] } }));
-    remove.open();
-    assert.equal(w.mounted.length, 3, "also opens while the session start waits");
+    entry.props.open();
+    assert.equal(w.mounted.length, 3);
     w.handlers.screen[0]({ id: "other" });
     assert.equal(w.mounted.length, 2, "a screen change closes it");
 
@@ -325,4 +333,27 @@ test("every ruling has a button that says what it does", () => {
     assert.equal(said.length, 10);
     assert.ok(said.every((x) => /Norris/.test(x) && !/undefined|null|NaN/.test(x)), said.join());
     assert.equal(said[2], "Give Norris a 5 second penalty");
+});
+
+test("a report leads straight to its driver and all ten decisions once the career's ids are known", () => {
+    const w = world();
+    const report = { id: 5, topic: "racecontrol.report", from: "Sam", body: { id: 1, car: 3, kind: "contact", lap: 12 } };
+    w.set({ ...room("a", [ALEX, SAM]), topics: [report], racecontrol: { entrants: { race: 127 } } });
+    const sent = [];
+    const remove = w.mod.mount(w.std, w.store, { topic: (a) => { sent.push(a); return Promise.resolve({ ok: true }); } });
+    assert.equal(w.mounted[1].props.count, 1);
+    w.mounted[1].props.open();
+    const view = new w.mounted[2].C({ std: w.std });
+    const nodes = () => flat(view.render());
+    nodes().find((n) => n.type === "Row").props.onSelect();
+    const tiles = nodes().filter((n) => n.type === "Tile");
+    assert.equal(tiles.length, 10);
+    assert.equal(nodes().find((n) => n.type === "Panel").props.sub, "Sam reports contact, lap 12");
+    tiles[2].props.onSelect();
+    nodes().find((n) => n.type === "Button" && /^Give Norris a 5/.test(n.props.label)).props.onSelect();
+    assert.deepEqual(plain(sent[0].body), { report: 1, car: 3, decision: "time_penalty", race: 127, driver: 77, seconds: 5 });
+    view.setState({ step: "decision", target: { ...view.state.target, direct: true } });
+    view.back();
+    assert.equal(view.state.step, "reports", "back from a report skips the driver list");
+    remove();
 });

@@ -1,12 +1,10 @@
-// Race control for a room: messages in the game's own race control banner, and the host's race control page.
+// Race control for a room: messages in the game's own race control banner, and the host's race control panel.
 // The game's message queue belongs to its engine and is never written to. A message of ours waits until the game's own
 // place is empty, and leaves at once when the game has something to say.
 define(["./kit", "./motion"], function (Kit, Motion) {
     "use strict";
 
     var RW = "project/modules/raceWeekend/";
-    var USER_PAUSE = 2;
-    var RATES = [1, 2, 4, 8, 16];
 
     // Lower goes first. `ms` is the time on screen (the game's own: 5000, long ones 6500), `ttl` how long it may wait.
     var KINDS = {
@@ -442,49 +440,26 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return body;
     }
 
-    function playerRows(state) {
-        var live = (state && state.live) || {};
-        var gate = (live.race && live.race.gate) || null;
-        var waiting = gate ? list(gate.waiting_for) : [];
-        var parts = gate ? list(gate.parts).map(function (p) { return p.member; }) : [];
-        var asks = {};
-        list(live.race && live.race.asks).forEach(function (a) { asks[a.member] = a.rate; });
-        return list(live.members).map(function (m) {
-            var s = m.connected === false ? ["lost", "Not connected"]
-                : m.spectator ? ["idle", "Watching"]
-                    : m.blocked || (m.live && list(m.live.missing).length) ? ["warning", "Game not ready"]
-                        : parts.indexOf(m.id) >= 0 ? ["warning", "Needs parts"]
-                            : waiting.indexOf(m.id) >= 0 ? ["waiting", "Not ready yet"]
-                                : gate ? ["ready", "Ready"] : ["live", "Racing"];
-            var ask = asks[m.id];
-            return { id: m.id, name: clean(m.name, 28) || "Player", team: m.team, me: m.id === live.me, host: !!m.host, tone: s[0], text: s[1], ask: ask !== undefined && ask !== live.race.rate ? ask : null };
-        });
-    }
-
-    function pageModel(state, session) {
+    // What waits for the host. Pause and speed are the game's own controls; the room follows them.
+    function panelModel(state, session, dismissed) {
         var live = (state && state.live) || {};
         var race = live.race || {};
-        var gate = race.gate || null;
-        var running = !!(session && session.inSession);
-        var paused = running && !!session.paused;
-        var laps = running && session.totalLaps ? "Lap " + (session.lap || 0) + " of " + session.totalLaps : null;
+        var names = {};
+        list(live.members).forEach(function (m) { names[m.id] = clean(m.name, NAME_MAX); });
+        var laps = session && session.totalLaps ? "lap " + (session.lap || 0) + " of " + session.totalLaps : null;
         return {
-            running: running,
-            paused: paused,
-            title: gate ? "Waiting to start" : paused ? "Paused" : running ? "Running" : "No session",
-            over: running ? [clean(session.label || session.stageName, 30), laps].filter(Boolean).join(", ") : "Race control",
-            rate: typeof race.rate === "number" ? race.rate : null,
-            canPause: running,
-            canRate: running,
-            players: playerRows(state),
-            without: gate ? list(gate.can_start_without) : []
+            sub: session && session.inSession ? [clean(session.label || session.stageName, 30), laps].filter(Boolean).join(", ") : "",
+            cases: openCases(state && state.topics, dismissed),
+            asks: list(race.asks).filter(function (a) { return a.rate !== race.rate; }).map(function (a) {
+                return { id: a.member, name: names[a.member] || "A player", rate: a.rate };
+            })
         };
     }
 
     var model = {
         KINDS: KINDS, RULINGS: RULINGS, facts: facts, changes: changes, topicMessage: topicMessage, ending: ending,
         createQueue: createQueue, compose: compose, createStage: createStage, openCases: openCases, rulingsFor: rulingsFor,
-        rulingBody: rulingBody, rulingText: rulingText, rulingOffer: rulingOffer, playerRows: playerRows, pageModel: pageModel, clean: clean
+        rulingBody: rulingBody, rulingText: rulingText, rulingOffer: rulingOffer, panelModel: panelModel, clean: clean
     };
 
     function Banner(props) {
@@ -517,157 +492,135 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     function Entry(props) {
-        var h = props.std.h;
-        if (!props.on)
-            return null;
-        return h("div", { className: "mp-rc-entry", onClick: props.open },
-            h("div", { className: "mp-rc-entry-text" }, props.count ? "Race control, " + props.count + " open" : "Race control"),
-            h("div", { className: "mp-rc-entry-line" }));
+        return props.on ? props.std.h("div", { className: "mp-rc-entry" },
+            props.std.h(Kit.IconButton, { icon: "penalty", label: "Race control", count: props.count || null, onSelect: props.open })) : null;
     }
 
-    function buildPage(std, store, act, tools) {
+    function buildPanel(std, store, act, tools) {
         var h = std.h;
 
-        class RaceControlPage extends std.preact.Component {
+        // One step at a time: what waits, then the driver, then the decision.
+        class RaceControlPanel extends std.preact.Component {
             constructor(props) {
                 super(props);
-                this.state = { target: null, ruling: null, sending: null, said: null, dismissed: {} };
-            }
-
-            componentDidMount() {
-                if (this.base)
-                    Motion.enter(this.base, "fade");
+                this.state = { step: "reports", target: null, ruling: null, sending: false, said: null, wrong: false, dismissed: {} };
+                tools.shown(this);
             }
 
             componentWillUnmount() {
                 this.gone = true;
-                if (this.base)
-                    Motion.stop(this.base);
             }
 
-            send(what, promise, done) {
+            // One step back. False when there is none.
+            back() {
+                var st = this.state;
+                if (st.step === "reports")
+                    return false;
+                var step = st.step === "decision" && !st.target.direct ? "driver" : "reports";
+                this.setState({ step: step, target: null, ruling: null, said: null });
+                return true;
+            }
+
+            send(promise, done) {
                 var self = this;
-                self.setState({ sending: what, said: null });
-                Promise.resolve(promise).then(null, function () { return { ok: false, reason: null }; }).then(function (r) {
+                self.setState({ sending: true, said: null });
+                Promise.resolve(promise).then(null, function () { return null; }).then(function (r) {
                     if (self.gone)
                         return;
-                    var ok = !!(r && r.ok);
-                    self.setState(Object.assign({ sending: null, said: ok ? null : (r && r.reason) || "That didn't work. Try again." }, ok && done ? done : {}));
+                    if (r && r.ok)
+                        self.setState(Object.assign({ sending: false, wrong: false }, done));
+                    else
+                        self.setState({ sending: false, wrong: true, said: (r && r.reason) || "That didn't work. Try again." });
                 });
             }
 
-            targets() {
+            cars() {
                 return list(std.race.cars).map(function (car) {
                     var d = car.driver || {};
                     return { key: "c" + car.carId, report: null, car: car.carId, team: car.teamId, lap: null, code: clean(d.code, 4) || String(car.carId), name: clean(d.lastName || d.fullName, NAME_MAX), driver: d.staffId === undefined ? null : d.staffId };
                 });
             }
 
-            choose(target, ruling) {
-                this.setState({ target: target, ruling: ruling || null, said: null });
+            choose(car, about, ruling) {
+                this.setState({ step: "decision", target: Object.assign({}, car, about), ruling: ruling || null, said: null });
             }
 
-            chooseCase(c, cars) {
-                var car = cars.filter(function (x) { return c.car !== null ? x.car === c.car : x.driver === c.driver; })[0];
-                if (!car)
-                    return this.setState({ said: "That car isn't in this session.", target: null, ruling: null });
-                this.choose(Object.assign({}, car, { key: c.key, report: c.report, lap: c.lap, race: c.race, proposed: c.report === null }), c.pick);
+            chooseCase(c) {
+                var about = { key: c.key, report: c.report, lap: c.lap, race: c.race, proposed: c.report === null, text: c.text + (c.lap ? ", lap " + c.lap : ""), direct: true };
+                var car = this.cars().filter(function (x) { return c.car !== null ? x.car === c.car : x.driver === c.driver; })[0];
+                if (car)
+                    this.choose(car, about, c.pick);
+                else
+                    this.setState({ said: "That car isn't in this session.", wrong: true });
             }
 
-            controls(m) {
+            reports(m) {
                 var self = this;
-                var busy = !!self.state.sending;
-                return h("div", { className: "mp-rc-controls" },
-                    h(Kit.Title, { size: "hero", over: m.over, tone: m.paused ? "waiting" : null }, m.title),
-                    m.canPause ? h("div", { className: "mp-rc-pause" },
-                        h(Kit.Button, { size: "l", icon: m.paused ? "live" : "pause", label: m.paused ? "Resume for everyone" : "Pause for everyone",
-                            onSelect: function () { self.setState({ said: tools.pause(!m.paused) ? null : "The game's pause can't be reached. Use its own pause button." }); } })) : null,
-                    m.canRate ? h("div", { className: "mp-rc-rates" }, RATES.map(function (r) {
-                        var on = m.rate === r;
-                        return h("div", { key: "x" + r, className: Kit.cls("mp-rc-rate", on && "mp-rc-rate-on", busy && "mp-dim"),
-                            onClick: function () { if (!busy && !on) self.send("rate", act.rate({ rate: r })); } },
-                            h("div", { className: "mp-rc-rate-text" }, r + "x"),
-                            h("div", { className: "mp-rc-rate-line" }));
-                    })) : null);
+                var busy = self.state.sending;
+                return h("div", { key: "reports", className: "mp-rc-step" },
+                    m.cases.length || m.asks.length ? h("div", { className: "mp-rc-list" },
+                        m.cases.map(function (c) {
+                            return h(Kit.Row, { key: c.key, size: "m", title: c.text + (c.lap ? ", lap " + c.lap : ""), note: c.note || null, onSelect: function () { self.chooseCase(c); } });
+                        }),
+                        m.asks.map(function (a) {
+                            return h(Kit.Row, { key: "ask" + a.id, size: "m", title: a.name + " asks for " + a.rate + "x",
+                                end: h(Kit.Button, { label: "Set " + a.rate + "x", disabled: busy, onSelect: function () { self.send(act.rate({ rate: a.rate }), {}); } }) });
+                        })) : h(Kit.Text, { dim: true }, "No reports."),
+                    h("div", { className: "mp-rc-foot" },
+                        h(Kit.Button, { label: "Choose a driver", onSelect: function () { self.setState({ step: "driver", said: null }); } })));
             }
 
-            players(m) {
+            drivers() {
                 var self = this;
-                var busy = !!self.state.sending;
-                return h("div", { className: "mp-rc-players" },
-                    h(Kit.Title, { size: "m" }, "Players"),
-                    m.players.map(function (p) {
-                        return h(Kit.Row, { key: p.id, team: p.team, title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.tone === "lost" }),
-                            state: p.tone, stateText: p.ask && m.canRate || m.paused && p.tone === "live" ? null : p.text, note: p.ask ? "Asks for " + p.ask + "x" : null,
-                            end: p.ask && m.canRate ? h(Kit.Button, { label: "Set " + p.ask + "x", disabled: busy, onSelect: function () { self.send("rate", act.rate({ rate: p.ask })); } }) : null });
-                    }),
-                    m.without.length ? h("div", { className: "mp-rc-without" },
-                        h(Kit.Button, { label: "Start without them", disabled: busy, onSelect: function () { self.send("advance", act.advance({ without: m.without })); } })) : null);
+                return h("div", { key: "driver", className: "mp-rc-step mp-rc-tiles" }, self.cars().map(function (c) {
+                    return h("div", { key: c.key, className: "mp-rc-tile-car" },
+                        h(Kit.Tile, { label: c.code, team: c.team, onSelect: function () { self.choose(c); } }));
+                }));
             }
 
-            stewards(session) {
+            decision() {
                 var self = this;
                 var st = self.state;
-                var busy = !!st.sending;
-                var state = store.get();
-                var cars = self.targets();
-                var cases = openCases(state.topics, st.dismissed);
-                var entrants = state.racecontrol && state.racecontrol.entrants;
                 var target = st.target;
-                var race = target && target.race !== undefined ? target.race : entrants && entrants.race !== undefined ? entrants.race : null;
-                var rulings = target ? rulingsFor(target, race) : [];
+                var known = store.get().racecontrol;
+                var entrants = known && known.entrants;
+                var race = target.race !== undefined ? target.race : entrants && entrants.race !== undefined ? entrants.race : null;
+                var rulings = rulingsFor(target, race);
                 var chosen = rulings.filter(function (r) { return r.id === st.ruling; })[0] || null;
-                if (!cars.length || !session.inSession)
-                    return h("div", { className: "mp-rc-stewards" },
-                        h(Kit.Title, { size: "m" }, "Decisions"),
-                        h(Kit.Text, { dim: true }, "You can decide on incidents while a session runs."));
-                return h("div", { className: "mp-rc-stewards" },
-                    h(Kit.Title, { key: "title", size: "m" }, "Decisions"),
-                    cases.length ? h("div", { key: "reports", className: "mp-rc-label" }, "Reports") : null,
-                    cases.length ? h("div", { key: "cases", className: "mp-rc-cases" }, cases.map(function (c) {
-                        return h(Kit.Row, { key: c.key, size: "l", title: c.text + (c.lap ? ", lap " + c.lap : ""), note: c.note || null, selected: !!target && target.key === c.key,
-                            onSelect: function () { self.chooseCase(c, cars); } });
-                    })) : null,
-                    h("div", { key: "choose", className: "mp-rc-label" }, "Choose a driver"),
-                    h("div", { key: "cars", className: "mp-rc-cars" }, cars.map(function (c) {
-                        return h("div", { key: c.key, className: Kit.cls("mp-rc-car", target && target.car === c.car && "mp-rc-car-on"), onClick: function () { self.choose(c); } },
-                            h("div", { className: "mp-rc-car-edge", style: { backgroundColor: Kit.teamVar(c.team) } }),
-                            h("div", { className: "mp-rc-car-code" }, c.code));
+                var body = chosen ? rulingBody(target, chosen, race) : null;
+                return h("div", { key: "decision", className: "mp-rc-step" },
+                    h("div", { className: "mp-rc-tiles" }, rulings.map(function (r) {
+                        return h("div", { key: r.id, className: "mp-rc-tile-ruling" },
+                            h(Kit.Tile, { label: r.label, selected: chosen === r, onSelect: function () { self.setState({ ruling: r.id, said: null }); } }));
                     })),
-                    target ? h("div", { key: "ruling", className: "mp-rc-ruling" },
-                        h(Kit.Title, { size: "l", team: target.team }, target.name || target.code),
-                        h("div", { className: "mp-rc-choices" }, rulings.map(function (r) {
-                            return h("div", { key: r.id, className: Kit.cls("mp-rc-choice", chosen === r && "mp-rc-choice-on"), onClick: function () { self.setState({ ruling: r.id, said: null }); } }, r.label);
-                        })),
-                        chosen ? h(Kit.Button, { size: "l", kind: chosen.decision === "disqualified" ? "danger" : "main", disabled: busy, label: rulingOffer(rulingBody(target, chosen, race), target.name),
-                            onSelect: function () {
-                                self.send("decision", act.topic({ topic: "racecontrol.decision", body: rulingBody(target, chosen, race) }), { target: null, ruling: null });
-                            } }) : null,
-                        target.proposed ? h(Kit.Button, { kind: "quiet", label: "Dismiss the proposal", onSelect: function () {
+                    h("div", { className: "mp-rc-foot" },
+                        target.proposed ? h(Kit.Button, { key: "dismiss", label: "Dismiss", onSelect: function () {
                             var gone = Object.assign({}, st.dismissed);
                             gone[target.key] = true;
-                            self.setState({ dismissed: gone, target: null, ruling: null });
+                            self.setState({ step: "reports", target: null, ruling: null, dismissed: gone });
                         } }) : null,
-                        chosen && chosen.career ? h(Kit.Text, { size: "s", dim: true }, "Everyone sees it now. The results change when the room goes to the next day.") : null) : null);
+                        h(Kit.Button, { key: "send", label: body ? rulingOffer(body, target.name) : "Choose a decision", disabled: !body || st.sending,
+                            kind: chosen && chosen.id === "dsq" ? "danger" : "main",
+                            onSelect: function () {
+                                self.send(act.topic({ topic: "racecontrol.decision", body: body }), { step: "reports", target: null, ruling: null, said: rulingText(body, target.name) });
+                            } })),
+                    chosen && chosen.career ? h(Kit.Text, { size: "s", dim: true }, "The results change when the room goes to the next day.") : null);
             }
 
             render() {
-                var state = store.get();
-                var session = std.race.session || {};
-                var m = pageModel(state, session);
-                return h("div", { className: "mp-rc-page" },
-                    h("div", { className: "mp-rc-head" },
-                        h("div", { className: "mp-rc-head-text" }, "Race control"),
-                        h("div", { className: "mp-rc-head-mark" }, tools.Texture() ? h(tools.Texture(), { rootClassName: "mp-rc-head-logo", src: "Logos/FIA" }) : null),
-                        h("div", { className: "mp-rc-head-close" }, h(Kit.Button, { kind: "quiet", label: "Back to the race", onSelect: tools.close }))),
-                    h("div", { className: "mp-rc-body" },
-                        h("div", { className: "mp-rc-side" }, this.controls(m), this.players(m)),
-                        this.stewards(session)),
-                    this.state.said ? h("div", { className: "mp-rc-said" }, h(Kit.Text, { size: "l", tone: "lost" }, this.state.said)) : null);
+                var self = this;
+                var st = self.state;
+                var m = panelModel(store.get(), std.race.session, st.dismissed);
+                var sub = st.step === "driver" ? "Choose a driver" : st.step === "decision" ? st.target.text || "Choose a decision" : m.sub;
+                return h("div", { className: "mp-rc-panel" },
+                    h(Kit.Panel, { title: st.step === "decision" ? st.target.name || st.target.code : "Race control", sub: sub,
+                        onBack: st.step === "reports" ? null : function () { self.back(); }, onClose: tools.close },
+                        st.step === "driver" ? self.drivers() : st.step === "decision" ? self.decision() : self.reports(m),
+                        st.said ? h("div", { key: "said", className: "mp-rc-said" }, h(Kit.Text, { tone: st.wrong ? "lost" : "ready" }, st.said)) : null));
             }
         }
 
-        return RaceControlPage;
+        return RaceControlPanel;
     }
 
     function mount(std, store, act) {
@@ -677,14 +630,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var alive = true;
         var undo = [];
         var Texture = null;
-        var events = null;
         var hiddenUi = false;
         var official = "Race control";
         var gameUntil = 0;
         var before = facts(store.get());
         var endingFor = null;
         var page = null;
-        var Page = null;
+        var Panel = null;
+        var panel = null;
         var asked = null;
 
         function off(handle) {
@@ -816,7 +769,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             meet();
             var s = std.race && std.race.session;
             var on = !!(s && s.inSession);
-            if (page && !on && !(before && before.gate))
+            if (page && !on)
                 close();
             if (!on)
                 endingFor = null;
@@ -839,7 +792,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (text && text.indexOf("NOTIFICATIONS_") < 0)
                 official = text;
         });
-        late(RW + "RaceWeekendEvents", function (m) { events = m; });
         late(RW + "RaceView", function (m) {
             var signal = m.onRaceScreenshotView;
             if (!signal || !signal.add)
@@ -865,30 +817,25 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var back = function (e) {
                 if (!page || !e || e.inputName !== cancel)
                     return false;
-                if (!e.button || !e.button.isPressed || e.button.isPressed())
-                    close();
+                if (!e.button || !e.button.isPressed || e.button.isPressed()) {
+                    if (!panel || !panel.back())
+                        close();
+                }
                 return true;
             };
             signal.add(back);
             off(function () { signal.remove(back); });
         });
 
-        function pause(on) {
-            if (!events || typeof events.SimPauseChange !== "function")
-                return false;
-            events.SimPauseChange(!!on, USER_PAUSE);
-            return true;
-        }
-
         function open() {
-            if (page || !before || !before.isHost || !(before.gate || inSession(before)))
+            if (page || !Kit.Panel || !before || !before.isHost || !inSession(before))
                 return;
-            if (!Page)
-                Page = buildPage(std, store, act, { pause: pause, close: close, Texture: function () { return Texture; } });
+            if (!Panel)
+                Panel = buildPanel(std, store, act, { close: close, shown: function (p) { panel = p; } });
             if (act.entrants)
                 Promise.resolve(act.entrants()).then(null, function () { return null; });
             meet();
-            page = std.ui.mount("raceweekend", Page, {}, { every: 500 });
+            page = std.ui.mount("weekend", Panel, {}, { every: 500 });
             entry.update(entryProps());
         }
 
@@ -897,6 +844,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 return;
             page.remove();
             page = null;
+            panel = null;
             entry.update(entryProps());
         }
 
@@ -904,7 +852,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
@@ -925,8 +873,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             release();
         }
 
-        // For a screen that has no way in of its own, such as the one before a session.
-        remove.open = open;
         return remove;
     }
 
