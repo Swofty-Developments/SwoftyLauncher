@@ -33,6 +33,7 @@
 #include "log.hpp"
 #include "queue.hpp"
 #include "race.hpp"
+#include "recording.hpp"
 #include "sites.hpp"
 #include "state.hpp"
 #include "ue.hpp"
@@ -3036,7 +3037,7 @@ static void car_setups()
     ue_world.race(p, rows);
     l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
     std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), handlers(0x100, 0),
-        weekend(setup::block(0, 3) + setup::SIZE, 0), sets(4 * car_setup::TYRE_SET_SIZE, 0);
+        weekend(recording::WEEKEND_SIM + 8, 0), sets(4 * car_setup::TYRE_SET_SIZE, 0);
     for (auto *v : {&sim, &session, &handlers, &weekend, &sets})
         p.allow(v->data(), v->size());
     auto addr = [](std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); };
@@ -3044,6 +3045,10 @@ static void car_setups()
     auto put = [&](uintptr_t off, auto v) { std::memcpy(sim.data() + off, &v, sizeof v); };
     put(sim::SESSION, addr(session));
     std::memcpy(handlers.data() + setup::WEEKEND, &w, 8);
+    auto of_weekend = [&](uintptr_t off, uintptr_t v) { std::memcpy(weekend.data() + off, &v, 8); };
+    of_weekend(recording::WEEKEND_SIM, s);
+    of_weekend(car_setup::WEEKEND_PARTS, 1);
+    of_weekend(car_setup::WEEKEND_RULES, 1);
     session[sim::COUNT] = 4;
     session[car_setup::STAGE] = 3;
     for (unsigned i = 0; i < 4; i++)
@@ -3119,6 +3124,25 @@ static void car_setups()
     int32_t laps = 0;
     std::memcpy(&laps, sim.data() + sim::CARS + 2 * sim::CAR_STRIDE + car_setup::CAR_PLAN, 4);
     expect(kept == 77 && laps == 2, "with the driver left as he is and the run plan on the car");
+    v->fuel = 31;
+    const std::vector<uint8_t> untouched(stored, stored + setup::SIZE);
+    for (uintptr_t off : {recording::WEEKEND_SIM, car_setup::WEEKEND_PARTS, car_setup::WEEKEND_RULES}) {
+        of_weekend(off, 0);
+        expect(has(give(car_setup::dump(*v)).reason, "not there yet") && !std::memcmp(stored, untouched.data(), setup::SIZE) &&
+                   checked.size() == 1,
+               "without what the pit lane check goes through nothing changes and the game is not asked");
+        of_weekend(off, off == recording::WEEKEND_SIM ? s : 1);
+    }
+    auto looks = p.fns[at(rows, "race.setup.pit_lane")];
+    p.fns.erase(at(rows, "race.setup.pit_lane"));
+    v->fuel = 30.5f;
+    expect(give(car_setup::dump(*v)).ok() && has(a.result, "on the car, but the game's check for a pit lane start failed") &&
+               !std::memcmp(stored + setup::FUEL, &v->fuel, 4),
+           "a check that fails after the change says so and does not call it refused");
+    p.fns[at(rows, "race.setup.pit_lane")] = looks;
+    int32_t list = 0;
+    std::memcpy(&list, sim.data() + wanted, 4);
+    expect(list == 9, "and the host's part list is back");
     takes = false;
     v->fuel = 31;
     expect(give(car_setup::dump(*v)).code == Code::refused, "one the game did not take is never ok");
@@ -3189,6 +3213,10 @@ static void car_setups()
     expect(checked.empty() && ready() == 0, "and a refused order changes nothing");
 
     v->fuel += 10;
+    takes = false;
+    expect(give(car_setup::dump(*v)).code == Code::refused && ready() == 0 && checked.empty(),
+           "one the game did not take leaves the car's time as it was");
+    takes = true;
     expect(give(car_setup::dump(*v)).ok() && ready() == 1110 && submits == 0 && !orders_of[car_setup::SUBMITTED],
            "in its garage the car gets it at once, with the time the fuel takes, past the game's own confirm");
     int32_t back = 0;
@@ -3224,7 +3252,8 @@ static void car_setups()
         one.set_unavailable("race.control.session_setup", "race.setup.times");
         car_setup::Calls calls{at(rows, "race.cmd.setup_update"), at(rows, "race.cmd.setup_submit"),
                                at(rows, "race.setup.pit_lane"), one.status("race.control.session_setup").ok()};
-        auto refused = car_setup::apply(p, s, h, calls, 2, *v);
+        std::string note;
+        auto refused = car_setup::apply(p, s, h, calls, 2, *v, &note);
         expect(refused && has(*refused, "this game version") && submits == 0,
                "a game version without the addresses refuses it, and never falls back to the confirm");
     }

@@ -1400,10 +1400,21 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             return;
         }
         if (c->args == CommandArgs::car_setup) {
+            std::string note;
             refusal = car_setup::apply(*p_, s, command_handlers(),
                                        {row(c->row), row("race.cmd.setup_submit"), row("race.setup.pit_lane"), session_setup_},
-                                       u_car, *params.car);
-            done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"handler\"}");
+                                       u_car, *params.car, &note);
+            if (refusal) {
+                done(Status::refused(*refusal), {});
+                return;
+            }
+            swofty::json::Object said;
+            said["via"] = std::string("handler");
+            if (!note.empty()) {
+                log_("car_setup of car " + std::to_string(car) + ": " + note);
+                said["note"] = note;
+            }
+            done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(said))));
             return;
         }
         if (name == "pit_call_in" || name == "pit_request")
