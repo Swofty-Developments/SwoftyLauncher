@@ -34,8 +34,8 @@ inline constexpr uintptr_t SAFETY_POSES = 0x976998;
 // A row per car per second.
 inline constexpr uintptr_t ROWS = 0x8c84, ROW_SECOND = 0x530, ROW_STRIDE = 0x3c, ROW_NUM = 0x950a84, ROW_MAX = 0x950a88;
 // A TArray of records per car, appended to when something of the car changes; a pose names its record by index.
-inline constexpr uintptr_t RECORDS = 0x950a90, RECORD_ARRAYS = 0x950bf0, RECORD_SIZE = 0x44, RECORD_LAP = 0x1c, RECORD_TYRE = 0x1f,
-                           RECORD_PLACE = 0x20, RECORD_COMPOUND = 0x22, RECORD_TYRE_ROW = 0x3a;
+inline constexpr uintptr_t RECORDS = 0x950a90, RECORD_ARRAYS = 0x950bf0, RECORD_SIZE = 0x44, RECORD_LAP = 0x1c,
+                           RECORD_TYRE = 0x1f, RECORD_PLACE = 0x20, RECORD_COMPOUND = 0x22, RECORD_TYRE_ROW = 0x3a;
 inline constexpr uintptr_t TIMELINE = 0x976f68, TIMELINE_STRIDE = 0x14, TIMELINE_NUM = 0x99abe8, TIMELINE_MAX = 0x99abec;
 inline constexpr uintptr_t TYRE_ROWS = 0x972f9c, TYRE_ROW_SIZE = 0x34, TYRE_ROW_NUM = 0x976264;
 // The cars in race order: their blocks, then their indexes and how many.

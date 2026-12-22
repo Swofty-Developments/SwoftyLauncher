@@ -254,9 +254,10 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 20, "twenty capabilities, with race.puppet.writes, career.humans, career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 20,
+           "twenty capabilities, with race.puppet.writes, career.humans, career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -2156,8 +2157,8 @@ struct SimImage {
     Fake &p;
 
     SimImage(Fake &fake, unsigned n, int32_t capacity = 64)
-        : cars(n), sim(f1m::sim::OBJECT_SIZE, 0), session(0x5d620, 0), task(0x40, 0), poses(FRAMES * f1m::recording::FRAME_STRIDE, 0),
-          safety(FRAMES * f1m::recording::POSE_STRIDE, 0), p(fake)
+        : cars(n), sim(f1m::sim::OBJECT_SIZE, 0), session(0x5d620, 0), task(0x40, 0),
+          poses(FRAMES * f1m::recording::FRAME_STRIDE, 0), safety(FRAMES * f1m::recording::POSE_STRIDE, 0), p(fake)
     {
         using namespace f1m;
         using namespace f1m::recording;
@@ -2325,7 +2326,8 @@ static void recording_wire()
         Second pit = *s;
         pit.cars[0].records[0][RECORD_TYRE] = 0x3;
         auto cleared = decode(encode(pit), cars, &why);
-        expect(cleared && cleared->cars[0].records[0][RECORD_TYRE] == 0x2, "a tyre change with no compound loses its tyre change bit");
+        expect(cleared && cleared->cars[0].records[0][RECORD_TYRE] == 0x2,
+               "a tyre change with no compound loses its tyre change bit");
         pit.cars[0].records[0][RECORD_COMPOUND] = 7;
         cleared = decode(encode(pit), cars, &why);
         expect(cleared && cleared->cars[0].records[0][RECORD_TYRE] == 0x3, "a tyre change with a compound keeps it");
@@ -2435,9 +2437,9 @@ static void puppet_apply()
                !std::memcmp(&guest.sim[ROWS + 39 * ROW_SECOND], &host.sim[ROWS + 40 * ROW_SECOND], 20 * ROW_STRIDE) &&
                guest.get<int32_t>(ROWS + 41 * ROW_SECOND + 0x528) == 22 && guest.sim[TIMELINE + 41 * TIMELINE_STRIDE] == 0x41,
            "the per-second rows are the host's, and the clock's own second has rows to read");
-    expect(guest.car<int32_t>(19, CAR_PLACE) == 1 && guest.car<int32_t>(0, CAR_PLACE) == 20 && guest.car<int32_t>(0, CAR_LAP) == 7 &&
-               guest.sim[ORDER] == 19 && guest.get<uintptr_t>(ORDER_CARS) == car_block(guest.at(), 19) &&
-               guest.sim[TYRE_ROWS] == 0x41,
+    expect(guest.car<int32_t>(19, CAR_PLACE) == 1 && guest.car<int32_t>(0, CAR_PLACE) == 20 &&
+               guest.car<int32_t>(0, CAR_LAP) == 7 && guest.sim[ORDER] == 19 &&
+               guest.get<uintptr_t>(ORDER_CARS) == car_block(guest.at(), 19) && guest.sim[TYRE_ROWS] == 0x41,
            "the standing, laps, race order and tyre rows are the host's");
 
     expect(!r.l.on_sim_step(guest.at()) && guest.get<float>(PUBLISHED) == 41, "with no new second the guest waits");
@@ -2453,7 +2455,8 @@ static void puppet_apply()
     r.apply(recorded_frame(host, 44));
     r.l.on_sim_step(guest.at());
     float mid = guest.x(43 * FPS, 5), want = host.x(43 * FPS, 5);
-    expect(guest.get<float>(PUBLISHED) == 45 && std::fabs(mid - want) < 40, "over seconds that never came the cars are drawn moving");
+    expect(guest.get<float>(PUBLISHED) == 45 && std::fabs(mid - want) < 40,
+           "over seconds that never came the cars are drawn moving");
 
     auto shown = guest.actors[3].data();
     r.l.on_car_updated(reinterpret_cast<uintptr_t>(shown));
@@ -2510,7 +2513,8 @@ static void puppet_guards()
         };
         host.commit(10, 0, 10);
         r.apply(recorded_frame(host, 9));
-        expect(!r.l.on_sim_step(guest.at()) && r.grown == 20 && !std::memcmp(guest.record_of(299, 4), host.record_of(299, 4), RECORD_SIZE),
+        expect(!r.l.on_sim_step(guest.at()) && r.grown == 20 &&
+                   !std::memcmp(guest.record_of(299, 4), host.record_of(299, 4), RECORD_SIZE),
                "a full record array grows through the game's own resize");
     }
     {
@@ -2533,7 +2537,8 @@ static void puppet_guards()
         r.l.on_race_tick(guest.at());
         r.l.puppet(true);
         r.apply(recorded_frame(host, 0, 5));
-        expect(!r.l.on_sim_step(guest.at()) && guest.x(0, 21) == host.x(0, 21), "outside a race the host shows from its first second");
+        expect(!r.l.on_sim_step(guest.at()) && guest.x(0, 21) == host.x(0, 21),
+               "outside a race the host shows from its first second");
         SimImage next(r.p, 22);
         next.commit(1, 0, 1);
         r.l.on_race_tick(next.at());

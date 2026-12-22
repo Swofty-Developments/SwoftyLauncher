@@ -174,8 +174,8 @@ bool idle(Platform &p, uintptr_t sim)
 {
     uintptr_t task = 0;
     int32_t pending = 1, staged = 1;
-    return p.get(sim + TASK, &task) && task && p.get(task + TASK_PENDING, &pending) && !pending &&
-           p.get(sim + STAGED, &staged) && !staged;
+    return p.get(sim + TASK, &task) && task && p.get(task + TASK_PENDING, &pending) && !pending && p.get(sim + STAGED, &staged) &&
+           !staged;
 }
 
 bool in_session(float v) { return std::isfinite(v) && v >= 0 && v < float(MAX_SECOND + 1); }
