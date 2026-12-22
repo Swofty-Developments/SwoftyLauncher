@@ -722,24 +722,22 @@ pub fn looks_paused(session: &Path) -> Option<String> {
 /// core's exception handler writes a byte to it on a hard fault, and the next start counts a strike for a written flag.
 /// The core deletes it once the look is trusted or put back, so it is there only close to an apply.
 const LOOKS_FAULT_FLAG: &str = "looks-fault.flag";
+const LOOKS_FAULT_UNSEEN: &str = "u";
 
-/// Writes the car look fault flag in `saved` (the game's `Saved` folder) for a session that ended on `exit_code` while
-/// the flag was armed, so the next start counts the strike even when the core's exception handler never ran: a fault
-/// Windows could not hand to it ends the process at once, with an access violation exit code and no crash report. Only
-/// a non-zero exit counts, and only an armed flag is written. True when it wrote one.
+/// Marks the car look fault flag in `saved` (the game's `Saved` folder) for a session that ended on `exit_code` while
+/// the flag was armed and the core's exception handler wrote nothing: a fault Windows could not hand to it ends the
+/// process at once, with an access violation exit code and no crash report. The game also ends that way while it
+/// closes, so the mark is [`LOOKS_FAULT_UNSEEN`], which the core only counts when it happens twice in a row. Only a
+/// non-zero exit counts, and only an armed flag is written. True when the flag holds a mark.
 pub fn mark_looks_fault(saved: &Path, exit_code: Option<i32>) -> bool {
     if exit_code.is_none_or(|c| c == 0) {
         return false;
     }
     let flag = saved.join("Swofty").join(LOOKS_FAULT_FLAG);
-    if !flag.is_file() {
+    let Ok(meta) = std::fs::metadata(&flag) else {
         return false;
-    }
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(&flag)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, b"1"))
-        .is_ok()
+    };
+    meta.len() > 0 || std::fs::write(&flag, LOOKS_FAULT_UNSEEN).is_ok()
 }
 
 const CODE_INTEGRITY_POLICY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
@@ -1437,7 +1435,14 @@ mod not_loaded_tests {
             "a quit leaves the flag empty"
         );
         assert!(super::mark_looks_fault(&saved, Some(0xC000_0005_u32 as i32)));
-        assert_eq!(std::fs::metadata(&flag).unwrap().len(), 1);
+        assert_eq!(std::fs::read(&flag).unwrap(), b"u");
+        std::fs::write(&flag, b"1").unwrap();
+        assert!(super::mark_looks_fault(&saved, Some(0xC000_0005_u32 as i32)));
+        assert_eq!(
+            std::fs::read(&flag).unwrap(),
+            b"1",
+            "a fault the core saw stays seen"
+        );
         std::fs::remove_dir_all(&saved).ok();
     }
 
