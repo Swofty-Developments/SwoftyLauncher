@@ -213,3 +213,8 @@ not_installed [ai] corner marker guard did not install (see the [core] lines)
 off [session] penalty car guard off (SWOFTY_PENALTY_CAR_GUARD=%s)
 failed [session] penalty car guard: the hook failed: %s
 armed [session] penalty car guard armed: a penalty for a car the session has not made is left out instead of faulting
+
+[hook career_steps]
+off [career] setup steps guard off (SWOFTY_CAREER_STEPS_GUARD=%s)
+failed [career] setup steps guard: the hook failed: %s
+armed [career] setup steps guard armed: a career setup with more steps than its screen has rows leaves the rest out instead of faulting
