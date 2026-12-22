@@ -361,8 +361,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             lap += "  out in " + (sprint ? "SQ" : "Q") + c.eliminated;
         return h("div", { key: "car-" + c.driverId, className: "f1m-finish-car" },
             h("div", { className: "f1m-finish-car-line" }, h("div", { className: "f1m-finish-driver" }, roomy ? c.driver : c.code), bits),
-            h("div", { className: "f1m-finish-lap" + (c.quickest ? " f1m-finish-quickest" : "") },
-                lap + (c.quickest && roomy ? "  best of the room" : "") + (racing && roomy && c.points ? "  " + c.points + (c.points === 1 ? " point" : " points") : "")));
+            h("div", { className: Kit.cls("f1m-finish-lap", c.quickest && "f1m-finish-quickest") },
+                h("div", null, lap),
+                c.quickest && roomy ? h("div", { className: "f1m-finish-fastest" }, "fastest") : null,
+                racing && roomy && c.points ? h("div", { className: "f1m-finish-gain" }, c.points + (c.points === 1 ? " point" : " points")) : null));
     }
 
     function mount(std, store) {
@@ -499,12 +501,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (v !== "final") {
                     if (showCars[stage] === true)
                         return h("div", { className: root },
-                            h("div", { className: "f1m-finish-bar" },
+                            h("div", { className: "f1m-finish-bar f1m-finish-ground" },
                                 h(Kit.State, { tone: "waiting", icon: true, text: "This game's own order, not the final one" }),
                                 h(Kit.Button, { key: "back", kind: "quiet", label: "Back", focus: true, onSelect: turn(false) })),
                             props.game);
                     this.view = "held";
-                    return h("div", { className: root + " f1m-finish-held" },
+                    return h("div", { className: root + " f1m-finish-ground f1m-finish-held" },
                         h(Kit.Title, { size: "l", tone: v === "missing" ? "lost" : "waiting" }, HELD[v][0]),
                         h(Kit.Text, { size: "l" }, HELD[v][1]),
                         h(Kit.Button, { kind: "quiet", label: "Show this game's own order", focus: true, defaultFocus: true, onSelect: turn(true) }));
@@ -516,7 +518,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     return null;
                 if (showCars[stage] === true)
                     return h("div", { className: root },
-                        h("div", { className: "f1m-finish-bar" }, h(Kit.Button, { key: "players", kind: "quiet", label: "Show the players", focus: true, onSelect: turn(false) })),
+                        h("div", { className: "f1m-finish-bar f1m-finish-ground" }, h(Kit.Button, { key: "players", kind: "quiet", label: "Show the players", focus: true, onSelect: turn(false) })),
                         props.game);
                 this.view = "players";
                 this.fresh = String(props.type);
@@ -540,9 +542,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     under.push("Level on points: the better finish goes first.");
                 r.absent.forEach(function (a) { under.push(a.name + ": " + a.why + "."); });
                 var looking = lookingLine(state);
-                return h("div", { className: root },
+                return h("div", { className: root + " f1m-finish-ground f1m-finish-players" },
                     h("div", { className: "f1m-finish-bar" },
-                        h(Kit.Title, { size: "m", over: stageText(stage) }, r.racing ? "Result of the room" : "The players compared"),
+                        h(Kit.Title, { size: "m", over: stageText(stage) }, r.racing ? "Room result" : "The players compared"),
                         h(Kit.Button, { kind: "quiet", label: "Show all cars", focus: true, defaultFocus: true, onSelect: turn(true) })),
                     h("div", { className: "f1m-finish-rows" }, rows),
                     under.length ? h(Kit.Text, { size: "s", dim: true, className: "f1m-finish-under" }, under.join("  ")) : null,
