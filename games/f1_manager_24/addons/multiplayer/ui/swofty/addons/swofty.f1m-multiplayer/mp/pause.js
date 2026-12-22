@@ -7,7 +7,8 @@ define([], function () {
     var EVENTS = "project/modules/raceWeekend/RaceWeekendEvents";
     // The layer of the player's own button. The game holds its menus and questions on others.
     var USER = 2;
-    var ANSWER_MS = 2500;
+    // The host keeps a press that comes within 2 s of the last one until those are over.
+    var ANSWER_MS = 4000;
     var NOTE_MS = 6000;
 
     function meIn(live) {
@@ -100,7 +101,7 @@ define([], function () {
                 return;
             if (waiting)
                 waiting.timer.remove();
-            var asked = waiting = { on: value, was: keyOf(pause), timer: null };
+            var asked = waiting = { on: value, timer: null };
             asked.timer = std.after(ANSWER_MS, function () { answered(asked); });
             act.pause({ on: value }).then(function (r) {
                 if (!r || !r.ok)
@@ -126,9 +127,13 @@ define([], function () {
             if (!ours && !gone && d && d.command === "pause" && d.args && d.args.layer === USER)
                 pressed(!!d.args.value);
         }));
-        off(store.watch(function (s) { return keyOf(roomPause(s)); }, function (key) {
-            // Another player's press can come before the answer to this one's.
-            if (waiting && key !== waiting.was)
+        off(store.watch(function (s) { return keyOf(roomPause(s)); }, function () {
+            var state = store.get();
+            var pause = roomPause(state);
+            // Only the answer to this player's press before the newest one.
+            if (waiting && pause && pause.by === state.live.me && !!pause.on !== waiting.on)
+                return;
+            if (waiting)
                 answered(waiting);
             else
                 follow();

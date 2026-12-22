@@ -101,6 +101,18 @@ test("a press the host did not take is put right here, and the player reads why"
     }
 });
 
+test("a resume right after the pause waits for the room without pausing again", async () => {
+    const r = rig();
+    await settle();
+    r.command(true, 2);
+    r.command(false, 2);
+    r.change((s) => { s.live.race.pause = pause(true, "b", 2); });
+    assert.deepEqual([r.game, r.Pause.note(Date.now())], [[], null]);
+    r.change((s) => { s.live.race.pause = pause(false, "b", 3); });
+    r.late();
+    assert.deepEqual([r.game, r.Pause.note(Date.now()), r.open()[2]], [[], null, 0]);
+});
+
 test("both at the same moment: the room's word counts at once", async () => {
     const r = rig({ room: pause(true, "b", 2) });
     await settle();
