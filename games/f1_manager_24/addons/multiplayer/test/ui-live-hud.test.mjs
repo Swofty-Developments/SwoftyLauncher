@@ -24,7 +24,7 @@ const find = (n, name) => {
 function lane(document = {}, clock = { now: 0 }) {
     const used = { kit: 0, moves: [] };
     const Kit = { use: () => { used.kit += 1; return () => { used.kit -= 1; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")" };
-    const Motion = { enter: (el, kind) => { used.moves.push(kind); }, stop: () => { } };
+    const Motion = { enter: (el, kind) => { used.moves.push(kind); }, stop: (el) => { used.moves.push(el ? "stop" : "stop all"); } };
     let m = null;
     vm.runInNewContext(source, { define: (_d, f) => { m = f(Kit, Motion, nativeModule()); }, document, Date: { now: () => clock.now }, Promise });
     return { m, used };
@@ -261,6 +261,8 @@ test("the line follows the game's screen: hidden with its controls, in the other
     g.std.race.session = session({ paused: true });
     g.poll();
     assert.ok(find(g.line().render(), "mp-live-line-raised"), "above the game's Hide UI prompt");
+    g.line().componentWillUnmount();
+    assert.ok(!g.used.moves.includes("stop all"), "never stops another module's animations");
     off();
     assert.equal(g.line(), null);
     assert.equal(g.polls(), null);

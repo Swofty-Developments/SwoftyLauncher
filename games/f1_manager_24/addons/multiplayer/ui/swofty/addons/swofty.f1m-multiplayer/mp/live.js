@@ -275,7 +275,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             componentWillUnmount() {
-                Motion.stop(this.root);
+                if (this.root)
+                    Motion.stop(this.root);
                 this.root = null;
             }
 
