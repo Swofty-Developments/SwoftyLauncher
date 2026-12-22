@@ -125,6 +125,12 @@
 [career] resume screen: row %zu: the wizard data group was %s, set to %s (suffix %s)
 [career] resume screen: probe: card 0 slot id %llu rewritten to %llu; calling PressSlot (base+0x%llx) on vm %p
 [career] resume screen: probe: PressSlot returned; pending action vm+0x1368 = %u (2 means the career loads when the screen finishes its transition out)
+[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; the wizard data group is not written early
+[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) as it lists its saves; the wizard data group is not written early
+[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would crash
+[career] resume screen: row %zu: the wizard data group for the continue screen's listing is %s
+[career] resume screen: no game mode matches the continue screen's wizard data group %s; its saves are not listed, which would crash
+[career] resume screen: leaving the continue screen: no game mode matches its wizard data group, so no card on it can be pressed
 [career] resume screen: row %zu: not pressed: %s
 [career] resume screen: row %zu: not pressed: %s. No save cards, taking Back
 [career] resume screen: row %zu: not pressed: %s; the continue screen stays open and says to pick the career on it
@@ -137,10 +143,6 @@
 [career] resume screen: row %zu: card 0 slot id %llu rewritten to %llu on the %s continue screen
 [career] resume screen: row %zu: the Load Anyway / Back confirm could not be raised; Back is taken
 [career] resume screen: row %zu: asking Load Anyway / Back (%s)
-[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; the wizard data group is not written early
-[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) as it lists its saves; the wizard data group is not written early
-[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would crash
-[career] resume screen: row %zu: the continue screen lists its saves next, under wizard data group %s
 [career] resume gate: slot %u key %s: %s%s
 [career] resume gate off (SWOFTY_RESUME_GATE=%s)
 [career] resume gate off: needs %s and %s, which this build does not resolve
@@ -151,6 +153,7 @@
 [career] resume screen: SWOFTY_RESUME_LIST=0: the list screen is off
 [career] resume screen: armed; Resume Career opens the list screen when the content select hooks are live
 [career] resume screen: not armed (the gate or the direct load is not available on this build)
+[career] resume screen: the no game mode protection of the continue screens: Driver Career %s, My Team %s
 [career] resume gate %s; a career that needs add-ons this profile lacks asks before it loads (%s)
 [career] resume screen: row %zu: no running career wizard state to set the data group on; the continue screen's own state takes it before the screen lists its saves
 [career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s (suffix %s); the screen's save lookup reads it
