@@ -480,6 +480,7 @@ bool arm_swapchain()
             break;
         if (FAILED(swap1->QueryInterface(IID_PPV_ARGS(&swap))))
             break;
+        swapchains.calibrate(swap, q);
         void **sc_vt = *reinterpret_cast<void ***>(swap);
         void **f_vt = *reinterpret_cast<void ***>(factory);
         ok = hook_factory(f_vt) &&

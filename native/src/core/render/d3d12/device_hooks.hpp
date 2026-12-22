@@ -14,6 +14,7 @@ class QueueWatch {
 public:
     void count(ID3D12CommandQueue *q);
     bool recent_direct(DWORD tid, hud::arm_policy::ExecSeen &out);
+    bool direct(const void *q);
     void want() { wanted_on.store(true, std::memory_order_relaxed); }
     bool wanted() const { return wanted_on.load(std::memory_order_relaxed); }
 

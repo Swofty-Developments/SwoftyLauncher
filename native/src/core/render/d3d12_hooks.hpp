@@ -19,6 +19,10 @@ struct Swapchain {
     ID3D12CommandQueue *queue = nullptr;
     std::string how, by, fg;
     bool streamline = false;
+    // Its queue was guessed from ExecuteCommandLists, not read from the swapchain or its creation.
+    bool guessed = false;
+    // Its queue was asked of the swapchain (GetDevice, or the object's own field) after creation.
+    bool asked = false;
     // Its queue was learned from ExecuteCommandLists after the device hooks armed on demand for it.
     bool armed_late = false;
     UINT color_space = 0;

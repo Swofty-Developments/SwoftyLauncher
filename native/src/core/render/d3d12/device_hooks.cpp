@@ -161,6 +161,12 @@ bool QueueWatch::recent_direct(DWORD tid, hud::arm_policy::ExecSeen &out)
     return e != nullptr;
 }
 
+bool QueueWatch::direct(const void *q)
+{
+    std::lock_guard<std::mutex> g(lock);
+    return hud::arm_policy::seen_direct(seen, q);
+}
+
 bool exec_hooked() { return hooks.live(); }
 
 bool observe_exec(ID3D12CommandQueue *q)
