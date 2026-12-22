@@ -400,7 +400,7 @@ SCHEMA = [
 JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK]
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
-F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'database', 'frame_limit', 'gui', 'guard', 'humans', 'live', 'load',
+F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'database', 'frame_limit', 'gui', 'guard', 'humans', 'knowledge', 'live', 'load',
                                              'looks', 'looks_guard', 'log', 'net', 'orders', 'practice', 'queue', 'race', 'race_rules', 'recording', 'sites', 'state', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [

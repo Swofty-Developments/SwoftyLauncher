@@ -750,6 +750,26 @@
   "string.guard.variant_fstring": {
    "match": "0x144b0bc00",
    "target": "0x144b0bc00"
+  },
+  "race.puppet.knowledge": {
+   "match": "0x1422bfa10",
+   "target": "0x1422bfa10"
+  },
+  "race.puppet.knowledge_parts": {
+   "match": "0x1422b4450",
+   "target": "0x1422b4450"
+  },
+  "race.puppet.knowledge_driver": {
+   "match": "0x1422aa63e",
+   "target": "0x1422aa63e"
+  },
+  "race.puppet.knowledge_kept": {
+   "match": "0x14232bd00",
+   "target": "0x14232bd00"
+  },
+  "race.puppet.knowledge_confidence": {
+   "match": "0x1422bf445",
+   "target": "0x1422bf445"
   }
  },
  "unresolvable": {},
@@ -777,6 +797,7 @@
   "race.puppet.writes": true,
   "race.control.no_pause": true,
   "race.control.practice_drivers": true,
-  "race.control.session_setup": true
+  "race.control.session_setup": true,
+  "race.puppet.knowledge": true
  }
 }

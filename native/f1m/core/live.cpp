@@ -61,13 +61,15 @@ const std::vector<Need> &needs()
 {
     static const std::vector<Need> list = {
         {Hook::engine_tick, "ue.game_engine_tick", {}},
-        {Hook::race_tick, "race.manager_tick", {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes"}},
-        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes"}},
-        {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
+        {Hook::race_tick,
+         "race.manager_tick",
+         {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes", "race.puppet.knowledge"}},
+        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge"}},
+        {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
-        {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause"}},
+        {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause", "race.puppet.knowledge"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
         {Hook::day_end, "career.humans.ai_teams_dayend", {"career.flow"}},
@@ -496,10 +498,42 @@ void Live::on_race_tick(uintptr_t sim)
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
-    std::string recorded;
-    if (fresh)
+    std::string recorded, known;
+    const auto who = driving(sim);
+    if (fresh) {
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
-    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame_json(*p_, sim, driving(sim), fields_missing(), recorded));
+        if (shares_knowledge())
+            known = knowledge_.due(*p_, sim, command_handlers(), who, now_ms());
+    }
+    std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded);
+    if (!known.empty())
+        frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
+    emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame);
+}
+
+bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_->status("race.puppet.knowledge").ok(); }
+
+void Live::show_knowledge(const std::string &frame)
+{
+    if (!shares_knowledge())
+        return;
+    std::string why;
+    const unsigned changed = knowledge::show(*p_, sim(), command_handlers(), frame, &why);
+    if (!log_)
+        return;
+    if (changed && !std::exchange(knowledge_told_, true))
+        log_("race.puppet: what practice taught the player's own cars follows the host's game");
+    if (!why.empty() && why != knowledge_why_)
+        log_("race.puppet: what practice taught one of the player's own cars is not shown: " + why);
+    if (!why.empty())
+        knowledge_why_ = why;
+}
+
+Status Live::knowledge(bool on, uint64_t conn)
+{
+    knowledge_off_ = !on;
+    knowledge_conn_ = on ? 0 : conn;
+    return Status::good();
 }
 
 bool Live::on_sim_step(uintptr_t sim)
@@ -1771,6 +1805,8 @@ void Live::closed(uint64_t conn)
     if (!conn)
         return;
     frame_limit_.closed(conn);
+    if (uint64_t off = conn; knowledge_conn_.compare_exchange_strong(off, 0))
+        knowledge_off_ = false;
     bool mapped;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -2979,8 +3015,10 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
         }
         if (t->seconds) {
             second_at_ms_ = now_ms();
-            if (check_session(sim()))
+            if (check_session(sim())) {
                 echo_.show(*p_, sim(), frame);
+                show_knowledge(frame);
+            }
         }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);

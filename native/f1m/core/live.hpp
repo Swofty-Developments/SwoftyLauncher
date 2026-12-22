@@ -26,6 +26,7 @@
 #include "race_rules.hpp"
 #include "orders.hpp"
 #include "platform.hpp"
+#include "knowledge.hpp"
 #include "practice.hpp"
 #include "race.hpp"
 #include "recording.hpp"
@@ -151,6 +152,9 @@ public:
     Status session_setup(bool on, uint64_t conn = 0);
     // race.control setup_answer: whether the host's game took the set-up `args` this game's player confirmed in a session.
     Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
+    // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
+    // On again with the end of the connection that turned it off.
+    Status knowledge(bool on, uint64_t conn = 0);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -281,6 +285,13 @@ private:
     std::atomic<bool> career_busy_{false}, writes_ok_{false};
     recording::Puppet puppet_;
     orders::Echo echo_;
+    knowledge::Sender knowledge_;
+    std::string knowledge_why_;
+    bool knowledge_told_ = false;
+    std::atomic<bool> knowledge_off_{false};
+    std::atomic<uint64_t> knowledge_conn_{0};
+    bool shares_knowledge() const;
+    void show_knowledge(const std::string &frame);
     recording::Recorder recorder_;
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;

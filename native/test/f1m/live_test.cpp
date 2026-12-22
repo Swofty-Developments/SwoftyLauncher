@@ -29,6 +29,7 @@
 #include "car_setup.hpp"
 #include "career.hpp"
 #include "core.hpp"
+#include "knowledge.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "queue.hpp"
@@ -359,9 +360,9 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 24,
-           "twenty-four capabilities, with career.import_file, race.control.no_pause, "
-           "race.control.practice_drivers, race.control.session_setup, race.puppet.writes, career.humans, "
+    expect(capability_defs().size() == 25,
+           "twenty-five capabilities, with career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.session_setup, race.puppet.writes, race.puppet.knowledge, career.humans, "
            "career.looks, career.guard, track.slots, "
            "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
            "career.advance_lock and string.guard");
@@ -388,6 +389,9 @@ static void database()
     expect(t.status("race.control.session_setup").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
            "race.control.session_setup is told with race.control, and only with it");
+    expect(t.status("race.puppet.knowledge").ok() && table(arm_of({"race.puppet"})).status("race.puppet.knowledge").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.knowledge").ok(),
+           "race.puppet.knowledge is told with race.puppet, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -5740,6 +5744,185 @@ static void whole_session(const Layout &host_build, const Layout &guest_build)
     ok(again, "the next session shows too");
 }
 
+// What practice taught the cars, from the host's game to the guest's. Cars 2 and 3 are the guest's.
+static void practice_knowledge(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ": ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    std::array<uint8_t, 0x40> asset{};
+    const float weights[2] = {0.25f, 0.5f};
+    std::memcpy(asset.data() + knowledge::TRACK_WEIGHT, weights, sizeof weights);
+    RoomGame host(host_build), guest(guest_build);
+    auto block = [](const RoomGame &g, unsigned car) { return setup::block(g.weekend, car) - setup::IN_BLOCK; };
+    auto team_of = [](const RoomGame &g, unsigned car) { return g.weekend + setup::BLOCK - 8 + (car >> 1) * setup::TEAM_STRIDE; };
+    auto teach = [&](RoomGame &g, unsigned car, float track, float part, float confidence = 0.5f) {
+        g.r.world.put(block(g, car) + knowledge::CONFIDENCE, confidence);
+        g.r.world.put(block(g, car) + knowledge::TRACK, track);
+        for (size_t i = 0; i < knowledge::PART_COUNT; i++)
+            g.r.world.put(block(g, car) + knowledge::PARTS + i * knowledge::PART_STRIDE, part * float(i + 1));
+    };
+    auto value = [&](const RoomGame &g, unsigned car, uintptr_t off) {
+        float v = -1;
+        std::memcpy(&v, reinterpret_cast<const void *>(block(g, car) + off), sizeof v);
+        return v;
+    };
+    auto changed = [&](unsigned car) { return *reinterpret_cast<uint8_t *>(block(guest, car) + knowledge::CHANGED); };
+    // As the game does it when a car gets a driver: the track's value comes from the driver's own place in the team.
+    auto place = [&](const RoomGame &g, unsigned car, unsigned n) { return team_of(g, car) + knowledge::DRIVER_TRACK + n * 4; };
+    auto kept = [&](unsigned car, unsigned n) { return *reinterpret_cast<const float *>(place(guest, car, n)); };
+    auto drives = [&](RoomGame &g, unsigned car, uint32_t driver, unsigned n) {
+        g.r.world.put(block(g, car) + knowledge::DRIVER, driver);
+        g.r.world.put(block(g, car) + knowledge::RESERVE, uint8_t(driver >= knowledge::RESERVES_FROM));
+        g.r.world.put(block(g, car) + knowledge::TRACK, *reinterpret_cast<const float *>(place(g, car, n)));
+    };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.0001f; };
+    auto shows = [&](unsigned car, float track, float part) {
+        bool same = near(value(guest, car, knowledge::TRACK), track);
+        for (size_t i = 0; i < knowledge::PART_COUNT; i++)
+            same = same && near(value(guest, car, knowledge::PARTS + i * knowledge::PART_STRIDE), part * float(i + 1));
+        return same;
+    };
+    for (RoomGame *g : {&host, &guest}) {
+        g->r.p.allow(asset.data(), asset.size());
+        std::memcpy(g->screen.data() + setup::WEEKEND, &g->weekend, sizeof g->weekend);
+        g->own.session[sim::TEAM_COUNT] = 10;
+        for (unsigned i = 0; i < 20; i++) {
+            g->own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+            g->r.world.put(block(*g, i) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+            g->r.world.put(block(*g, i) + knowledge::TEAM, team_of(*g, i));
+            g->r.world.put(block(*g, i) + knowledge::DRIVER, uint32_t(i));
+        }
+        for (unsigned team = 0; team < 10; team++) {
+            const int64_t id = team == 1 ? 4 : 20 + team;
+            std::memcpy(g->own.session.data() + sim::TEAMS + team * sim::TEAM_STRIDE, &id, sizeof id);
+        }
+    }
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
+    guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    teach(host, 0, 0.9f, 0.1f);
+    teach(host, 2, 0.42f, 0.1f);
+    teach(host, 3, 1.0f, 0.05f);
+    teach(host, 4, 0.8f, 0.1f);
+
+    auto second = [&](unsigned n) {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        return host.finished();
+    };
+    const std::string first = second(2);
+    swofty::json::Error err;
+    const auto sent = swofty::json::parse(first, &err)["knowledge"];
+    ok(err.ok() && sent.if_array() && sent.if_array()->size() == 2 && (*sent.if_array())[0]["car"].as_int() == 2 &&
+           (*sent.if_array())[1]["car"].as_int() == 3 && (*sent.if_array())[0]["track"].as_int() == 4200 &&
+           (*sent.if_array())[0]["driver"].as_int() == 2 && (*sent.if_array())[0]["confidence"].as_int() == 5000,
+       "the host sends what practice taught the other players' cars, and no other car");
+    ok(swofty::json::dump(sent).size() < 240, "in under 120 bytes a car");
+    ok(!has(second(3), "\"knowledge\"") && !has(second(4), "\"knowledge\""), "not with every second");
+
+    ok(guest.r.apply(first).ok() && shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && changed(2) == 1,
+       "the guest's game shows it for its own two cars, and fills their screen again");
+    ok(near(value(guest, 2, knowledge::TRACK_SHARE), 0.105f) && near(value(guest, 2, knowledge::PARTS_SHARE), 0.175f),
+       "with the shares of the set-up confidence the game would work out");
+    ok(near(value(guest, 2, knowledge::CONFIDENCE), 0.5f) && near(kept(2, 0), 0.42f) && near(kept(2, 1), 1.0f),
+       "with the driver's confidence, and the track's value in his own place too");
+    ok(value(guest, 0, knowledge::TRACK) == 0 && value(guest, 4, knowledge::TRACK) == 0, "no other car is written");
+
+    unsigned n = 5;
+    auto give = [&](const std::string &known) {
+        std::string frame = second(n++);
+        ok(!has(frame, "\"knowledge\""), "none is due yet");
+        if (!known.empty())
+            frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
+        return guest.r.apply(frame).ok();
+    };
+    auto one = [](const std::string &car, const std::string &track, const std::string &last) {
+        return "[{\"car\":" + car + ",\"driver\":" + car + ",\"track\":" + track + ",\"confidence\":5000,\"parts\":[1,2,3,4,5," +
+               last + "]}]";
+    };
+    ok(give("") && shows(2, 0.42f, 0.1f), "a host with an older core sends none, and what is there stays");
+    for (const std::string &bad : {one("2", "10001", "6"), one("2", "-1", "6"), one("2", "0.5", "6"), one("2", "\"1\"", "6"),
+                                   one("2", "1", "10001"), one("2", "1", "null"), one("2", "1", "6,7"), one("20", "1", "6"),
+                                   one("-1", "1", "6"), one("4", "1", "6"), std::string("{}"), std::string("[3]")})
+        ok(give(bad) && shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && value(guest, 4, knowledge::TRACK) == 0,
+           "a value out of range, a car that is not there or another team's writes nothing, and the second still goes in");
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    guest.r.world.put(block(guest, 3) + knowledge::TRACK, nan);
+    ok(give(one("3", "5", "6")) && std::isnan(value(guest, 3, knowledge::TRACK)),
+       "a game whose own values are not what is expected there is left alone");
+    guest.r.world.put(block(guest, 2) + knowledge::DATA, uintptr_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nor is one without the weights written by half");
+    guest.r.world.put(block(guest, 2) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+    guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nothing is written before a session");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or after it");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(2));
+    guest.r.world.put(guest.weekend + WEEKEND_SIM, uintptr_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or into the weekend of another session");
+    guest.r.world.put(guest.weekend + WEEKEND_SIM, guest.own.at());
+
+    auto known = [](unsigned driver, unsigned track, unsigned confidence, unsigned part = 1000) {
+        std::string s = "[{\"car\":2,\"driver\":" + std::to_string(driver) + ",\"track\":" + std::to_string(track) +
+                        ",\"confidence\":" + std::to_string(confidence) + ",\"parts\":[";
+        for (unsigned i = 1; i <= knowledge::PART_COUNT; i++)
+            s += std::to_string(part * i) + (i < knowledge::PART_COUNT ? "," : "]}]");
+        return s;
+    };
+    auto fills = [&](const std::string &values) {
+        guest.r.world.put(block(guest, 2) + knowledge::CHANGED, uint8_t(0));
+        return give(values) && changed(2) == 1;
+    };
+    ok(!fills(known(2, 4210, 5010)) && near(value(guest, 2, knowledge::TRACK), 0.421f) && near(kept(2, 0), 0.421f),
+       "a value that moved by less than the screen shows goes in and leaves the screen alone");
+    ok(fills(known(2, 4260, 5010)) && fills(known(2, 4260, 5060)) && fills(known(2, 4260, 5060, 1100)) &&
+           fills(known(2, 4200, 5000)),
+       "the next whole percent of the track, the confidence or the parts fills it again, up or down");
+    ok(give(known(2, 4200, 10001)) && near(value(guest, 2, knowledge::CONFIDENCE), 0.5f), "a confidence out of range does not");
+
+    // The team's seventh place is its fifth reserve driver's.
+    drives(guest, 2, 36, 6);
+    ok(value(guest, 2, knowledge::TRACK) == 0 && give(known(2, 9000, 5000)) && value(guest, 2, knowledge::TRACK) == 0 &&
+           near(kept(2, 0), 0.42f) && kept(2, 6) == 0,
+       "another driver in the car: what the host still sends of the one before is not his");
+    ok(give(known(36, 3000, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.3f) && near(kept(2, 6), 0.3f) &&
+           near(kept(2, 0), 0.42f),
+       "his own goes in and to his own place");
+    drives(guest, 2, 2, 0);
+    ok(near(value(guest, 2, knowledge::TRACK), 0.42f), "the first driver is back and still knows what he knew");
+    drives(guest, 2, 36, 6);
+    ok(near(value(guest, 2, knowledge::TRACK), 0.3f), "and so does the reserve driver");
+    guest.r.world.put(place(guest, 2, 6), 0.1f);
+    ok(give(known(36, 3000, 5000)) && near(kept(2, 6), 0.3f), "a driver's own place that fell behind is put right by itself");
+    guest.r.world.put(block(guest, 2) + knowledge::RESERVE, uint8_t(0));
+    ok(give(known(36, 3100, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.3f) && near(kept(2, 6), 0.3f),
+       "nothing is written when the game counts the driver among the others");
+    drives(guest, 2, 2, 0);
+    guest.r.world.put(block(guest, 2) + knowledge::TEAM, team_of(guest, 4));
+    ok(give(known(2, 5000, 5000)) && shows(2, 0.42f, 0.1f) && kept(4, 0) == 0, "or when the car's team is not the one it is in");
+    guest.r.world.put(block(guest, 2) + knowledge::TEAM, team_of(guest, 2));
+
+    guest.r.l.knowledge(false, 4);
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "turned off, a guest's game takes none");
+    guest.r.l.knowledge(true, 4);
+    ok(give(one("2", "5", "6")) && near(value(guest, 2, knowledge::TRACK), 0.0005f), "and turned on again it does");
+
+    teach(host, 2, nan, 0.1f);
+    host.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    const std::string last = second(n++);
+    ok(has(last, "\"knowledge\":[{\"car\":3,"), "the last second has them at once, without a car whose own do not read");
+    host.r.l.knowledge(false, 9);
+    ok(!has(second(n++), "\"knowledge\""), "turned off, a host sends none");
+    host.r.l.closed(9);
+    ok(has(second(n++), "\"knowledge\""), "until the connection that turned it off is gone");
+}
+
 // What a room leaves behind in the game when its connection goes.
 static void room_gone()
 {
@@ -6127,8 +6310,10 @@ int main()
     }
     game = STEAM;
     for (const Layout &host : {STEAM, EPIC})
-        for (const Layout &guest : {STEAM, EPIC})
+        for (const Layout &guest : {STEAM, EPIC}) {
             whole_session(host, guest);
+            practice_knowledge(host, guest);
+        }
     career();
     career_file();
     autosave_copy();
