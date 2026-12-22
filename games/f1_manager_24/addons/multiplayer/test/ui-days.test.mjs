@@ -234,7 +234,8 @@ async function mounted(first = room()) {
         flow: { onContinue: (fn) => { pressed = fn; return { remove() { pressed = null; } }; } },
         ui: { mount: (area, C, props) => { const m = { area, props, on: true, remove() { m.on = false; } }; mounts.push(m); props.elRef({}); return m; } },
         game: {
-            require: (id) => Promise.resolve({
+            // The calendar panel never loads: the button must not wait for it.
+            require: (id) => /TimeProgressionPanel/.test(id) ? new Promise(() => {}) : Promise.resolve({
                 "project/components/ContinueButtonContainer": { ContinueButtonContainer: g.Wrapped },
                 "common/core/DataStore": { getValue: () => hud },
                 "common/core/Engine": { sendEvent: (n) => g.events.push(n) },

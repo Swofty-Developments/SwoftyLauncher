@@ -582,6 +582,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             later("moment", MOMENT_MS, function () { endMoment(false); });
         }
 
+        function modules(ids, then) {
+            Promise.all(ids.map(function (id) {
+                return std.game.require(id).then(null, function () { return null; });
+            })).then(function (m) {
+                if (!gone)
+                    then(m);
+            });
+        }
+
         function changed(next) {
             view = next;
             memory = moment(memory, view);
@@ -604,17 +613,16 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             redraw();
         }) : null;
 
-        if (std.game && typeof std.game.require === "function")
-            Promise.all([CONTAINER, PANEL, DATA, ENGINE].map(function (id) {
-                return std.game.require(id).then(null, function () { return null; });
-            })).then(function (m) {
-                if (gone)
-                    return;
-                game.data = m[2];
-                game.engine = m[3];
+        if (std.game && typeof std.game.require === "function") {
+            modules([CONTAINER, DATA, ENGINE], function (m) {
+                game.data = m[1];
+                game.engine = m[2];
                 safely("the Continue button", function () { patchButton(m[0]); });
-                safely("the calendar panel", function () { patchPanel(m[1]); });
             });
+            modules([PANEL], function (m) {
+                safely("the calendar panel", function () { patchPanel(m[0]); });
+            });
+        }
 
         return function () {
             if (gone)
