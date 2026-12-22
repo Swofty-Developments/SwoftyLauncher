@@ -2131,27 +2131,37 @@ fn a_track_in_a_stock_tracks_place_keeps_its_own_ai_data_over_another_addons_sto
     planner.push(remove("layout", &mclaren));
     planner.push(put("pace-mod", &lotus));
     planner.push(put("layout", &lotus));
+    planner.push(remove("tune", &mclaren));
+    let manifest = |id: &str, requires: &str| {
+        let json = format!(
+            r#"{{"schema_version":1,"id":"{id}","name":"{id}","version":"1.0.0","author":"t",
+                "compat":{{"game":"f1_25"}},"requires":[{requires}]}}"#
+        );
+        (
+            id.to_owned(),
+            serde_json::from_str::<AddonManifest>(&json).unwrap(),
+        )
+    };
+    let addons = BTreeMap::from([
+        manifest("layout", ""),
+        manifest("ai-mod", ""),
+        manifest("pace-mod", ""),
+        manifest("tune", r#"{"id":"layout"}"#),
+    ]);
 
     let files = BTreeMap::from([
         ("f1_2025_vehicle_package/lotus".to_owned(), lotus.clone()),
         ("f1_2025_vehicle_package/mclaren".to_owned(), mclaren.clone()),
     ]);
     let mut built = Built::default();
-    keep_track_ai(
-        &mut built,
-        &mut planner,
-        "melbourne",
-        &files,
-        "layout",
-        str::to_owned,
-    );
+    keep_track_ai(&mut built, &mut planner, "melbourne", &files, "layout", &addons);
 
     let erp: Vec<_> = planner
         .erp_ops()
         .iter()
         .map(|op| op.origin.addon.as_str())
         .collect();
-    assert_eq!(erp, ["ai-mod", "layout"]);
+    assert_eq!(erp, ["ai-mod", "layout", "tune"]);
     let puts: Vec<_> = planner.file_puts().map(|(by, _, _)| by.addon.as_str()).collect();
     assert_eq!(puts, ["layout"]);
     let warned = |addon: &str, team: &str| {
@@ -2164,4 +2174,16 @@ fn a_track_in_a_stock_tracks_place_keeps_its_own_ai_data_over_another_addons_sto
         built.warnings,
         [warned("pace-mod", "lotus"), warned("ai-mod", "mclaren")]
     );
+
+    let main = crate::activation::place::track_file("melbourne");
+    planner.retarget_archive_edits(&mclaren, &main);
+    let targets: Vec<_> = planner
+        .erp_ops()
+        .iter()
+        .flat_map(|op| match &op.op {
+            AssetOp::Erp(e) => crate::erp::writes(e),
+            _ => Vec::new(),
+        })
+        .collect();
+    assert_eq!(targets, [other.as_str(), main.as_str(), main.as_str()]);
 }

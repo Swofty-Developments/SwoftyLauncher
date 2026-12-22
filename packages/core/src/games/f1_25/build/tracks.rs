@@ -470,19 +470,28 @@ fn edited(planner: &Planner, archive: &str) -> bool {
         || planner.file_puts().any(|(_, _, target)| same(target))
 }
 
-/// A track in a stock track's place keeps its own AI data for each team: another addon's change to that
-/// team's stock file describes the stock layout.
+/// Whether `addon` is the track's own or requires it, so its changes to the AI data are made for the track.
+fn made_for(addons: &BTreeMap<String, AddonManifest>, addon: &str, track: &str) -> bool {
+    addon == track
+        || addons
+            .get(addon)
+            .is_some_and(|m| m.requires.iter().any(|r| r.id == track))
+}
+
+/// A track in a stock track's place keeps its own AI data for each team: a change to that team's stock
+/// file by an addon not made for the track describes the stock layout.
 pub(super) fn keep_track_ai(
     built: &mut Built,
     planner: &mut Planner,
     code: &str,
     files: &BTreeMap<String, String>,
     track: &str,
-    name: impl Fn(&str) -> String,
+    addons: &BTreeMap<String, AddonManifest>,
 ) {
+    let name = |id: &str| addons.get(id).map_or_else(|| id.to_owned(), |m| m.name.clone());
     for (folder, rel) in files {
         let team = folder.rsplit('/').next().unwrap_or(folder);
-        for addon in planner.drop_archive_edits(rel, track) {
+        for addon in planner.drop_archive_edits(rel, |id| made_for(addons, id, track)) {
             built.warnings.push(format!(
                 "{}: its change to the AI data of {team} is left out at {code}; {} replaces that stock \
                  track and its own AI data is used",
@@ -600,7 +609,7 @@ impl Pipeline<'_, '_> {
                 planner.registered_groups(),
                 planner
                     .file_puts()
-                    .filter(|(by, _, _)| !replaces_stock || by.addon == origin.addon)
+                    .filter(|(by, _, _)| !replaces_stock || made_for(run.addons, &by.addon, &origin.addon))
                     .map(|(_, _, target)| target),
             );
             let mut placement = place(
@@ -622,7 +631,12 @@ impl Pipeline<'_, '_> {
             caches.push(placement.dir.clone());
             if replaces_stock {
                 let (code, files) = (&pkg.track_code, &placement.ai_files);
-                keep_track_ai(built, planner, code, files, &origin.addon, |id| run.name(id));
+                keep_track_ai(built, planner, code, files, &origin.addon, run.addons);
+            }
+            if !split_ai {
+                for rel in placement.ai_files.values() {
+                    planner.retarget_archive_edits(rel, &main);
+                }
             }
             let at = match slot {
                 Some(slot) => format!("slot {slot}"),
@@ -648,7 +662,7 @@ impl Pipeline<'_, '_> {
                 if !split_ai {
                     split_later.push(SplitLater {
                         code: pkg.track_code.clone(),
-                        main,
+                        main: main.clone(),
                         files: placement.ai_files.clone(),
                     });
                 }

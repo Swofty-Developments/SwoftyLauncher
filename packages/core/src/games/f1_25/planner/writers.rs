@@ -303,13 +303,13 @@ impl<'a> Planner<'a> {
         }
     }
 
-    /// Leaves out the `file.put`s and ERP ops of every addon but `keep` that change `archive`, and names
-    /// the addons that had some.
-    pub fn drop_archive_edits(&mut self, archive: &str, keep: &str) -> BTreeSet<String> {
+    /// Leaves out the `file.put`s and ERP ops that change `archive`, except those of the addons `keep`
+    /// takes, and names the addons that had some.
+    pub fn drop_archive_edits(&mut self, archive: &str, keep: impl Fn(&str) -> bool) -> BTreeSet<String> {
         let same = |rel: &str| rel.eq_ignore_ascii_case(archive);
         let mut dropped = BTreeSet::new();
         self.files.retain(|op| {
-            let out = op.origin.addon != keep
+            let out = !keep(&op.origin.addon)
                 && matches!(&op.op, AssetOp::File(FileOp::Put { target, .. }) if same(target));
             if out {
                 dropped.insert(op.origin.addon.clone());
@@ -317,7 +317,7 @@ impl<'a> Planner<'a> {
             !out
         });
         self.erp.retain_mut(|op| {
-            if op.origin.addon == keep {
+            if keep(&op.origin.addon) {
                 return true;
             }
             let AssetOp::Erp(e) = &mut op.op else {
@@ -334,6 +334,31 @@ impl<'a> Planner<'a> {
             !erps.is_empty()
         });
         dropped
+    }
+
+    /// Makes the ERP ops that change `from` change `to` instead.
+    pub fn retarget_archive_edits(&mut self, from: &str, to: &str) {
+        for op in &mut self.erp {
+            let AssetOp::Erp(e) = &mut op.op else {
+                continue;
+            };
+            let targets = match e {
+                ErpOp::ReplaceResource { erp, .. }
+                | ErpOp::AddResource { erp, .. }
+                | ErpOp::CopyResource { erp, .. }
+                | ErpOp::PutResource { erp, .. }
+                | ErpOp::RemoveResource { erp, .. }
+                | ErpOp::PatchPkg { erp, .. }
+                | ErpOp::MergeSlices { erp, .. }
+                | ErpOp::AppendSlices { erp, .. }
+                | ErpOp::SetMaterial { erp, .. } => std::slice::from_mut(erp),
+                ErpOp::Overlay { erps, .. } => erps.as_mut_slice(),
+                ErpOp::AddMipmaps { .. } => continue,
+            };
+            for erp in targets.iter_mut().filter(|erp| erp.eq_ignore_ascii_case(from)) {
+                to.clone_into(erp);
+            }
+        }
     }
 
     pub fn registered_groups(&self) -> impl Iterator<Item = &str> {
