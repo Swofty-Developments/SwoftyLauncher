@@ -1,0 +1,18 @@
+.mp-teams { display: flex; flex-direction: column; width: 100%; }
+.mp-teams-grid { display: flex; flex-direction: row; flex-wrap: wrap; padding-bottom: 3.2vh; }
+.mp-teams-slot { width: 50%; padding-right: 2vh; margin-bottom: 1.6vh; }
+.mp-teams-slot:nth-child(even) { transform: translateY(3.2vh); }
+.mp-teams-seat { position: relative; display: flex; flex-direction: row; align-items: stretch; height: 10.4vh; overflow: hidden; }
+.mp-teams-wash { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.mp-teams-block { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 10.4vh; }
+.mp-teams-who { position: relative; display: flex; flex-direction: column; justify-content: center; flex: 1 1 0; min-width: 0; padding-left: 2vh; }
+.mp-teams-team { margin-top: 0.4vh; font-family: F1Font; font-size: 2vh; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-teams-cars { position: relative; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; flex-shrink: 0; max-width: 24vh; padding-left: 2vh; padding-right: 2vh; }
+.mp-teams-car { max-width: 20vh; font-family: F1Font; font-size: 2.2vh; line-height: 1.45; color: var(--whiteColor); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-teams-free { display: flex; flex-direction: column; margin-top: 2vh; }
+.mp-teams-names { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 0.6vh; margin-bottom: 0.6vh; }
+.mp-teams-name { margin-right: 2.8vh; font-family: F1Font; font-size: 2.2vh; line-height: 1.5; color: var(--whiteColor); white-space: nowrap; }
+
+.mp-teams-moment { position: absolute; left: 0; right: 0; top: 14vh; display: flex; flex-direction: row; align-items: center; height: 13vh; overflow: hidden; background-color: rgba(var(--blackColor-triplet), 0.86); pointer-events: none; }
+.mp-teams-moment .mp-teams-block { width: 18vh; height: 100%; margin-right: 3.2vh; }
+.mp-teams-moment .mp-title { position: relative; }
