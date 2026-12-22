@@ -470,6 +470,29 @@ fn edited(planner: &Planner, archive: &str) -> bool {
         || planner.file_puts().any(|(_, _, target)| same(target))
 }
 
+/// A track in a stock track's place keeps its own AI data for each team: another addon's change to that
+/// team's stock file describes the stock layout.
+pub(super) fn keep_track_ai(
+    built: &mut Built,
+    planner: &mut Planner,
+    code: &str,
+    files: &BTreeMap<String, String>,
+    track: &str,
+    name: impl Fn(&str) -> String,
+) {
+    for (folder, rel) in files {
+        let team = folder.rsplit('/').next().unwrap_or(folder);
+        for addon in planner.drop_archive_edits(rel, track) {
+            built.warnings.push(format!(
+                "{}: its change to the AI data of {team} is left out at {code}; {} replaces that stock \
+                 track and its own AI data is used",
+                name(&addon),
+                name(track)
+            ));
+        }
+    }
+}
+
 pub(super) fn split_into_plan(
     built: &mut Built,
     planner: &mut Planner,
@@ -570,10 +593,15 @@ impl Pipeline<'_, '_> {
                 .collect();
             let main = track_file(&pkg.track_code);
             let split_ai = slot.is_none() && !edited(planner, &main);
+            let replaces_stock =
+                slot.is_none() && game.dir.join(&main).is_file() && !left_over(store, game, &main);
             let shared = shared_ai(
                 &pkg.track_code,
                 planner.registered_groups(),
-                planner.file_puts().map(|(_, _, target)| target),
+                planner
+                    .file_puts()
+                    .filter(|(by, _, _)| !replaces_stock || by.addon == origin.addon)
+                    .map(|(_, _, target)| target),
             );
             let mut placement = place(
                 &PlaceInput {
@@ -592,6 +620,10 @@ impl Pipeline<'_, '_> {
                 packer,
             )?;
             caches.push(placement.dir.clone());
+            if replaces_stock {
+                let (code, files) = (&pkg.track_code, &placement.ai_files);
+                keep_track_ai(built, planner, code, files, &origin.addon, |id| run.name(id));
+            }
             let at = match slot {
                 Some(slot) => format!("slot {slot}"),
                 None => placement.archive.clone(),

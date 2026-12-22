@@ -2097,3 +2097,71 @@ fn a_track_in_a_stock_tracks_place_gives_the_stock_team_files_back_on_vanilla() 
     }
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn a_track_in_a_stock_tracks_place_keeps_its_own_ai_data_over_another_addons_stock_edit() {
+    use crate::asset::Features;
+    use crate::games::f1_25::build::tracks::keep_track_ai;
+    use crate::planner::Planner;
+
+    let teams = "2025_asset_groups/environment_package/tracks/melbourne/ai/f1_2025_vehicle_package";
+    let mclaren = format!("{teams}/mclaren/mclaren.erp");
+    let lotus = format!("{teams}/lotus/lotus.erp");
+    let other = format!("{teams}/williams/williams.erp");
+    let op = |addon: &str, json: String| Op {
+        op: serde_json::from_str(&json).unwrap(),
+        origin: Origin {
+            addon: addon.into(),
+            item: None,
+        },
+    };
+    let remove = |addon: &str, erp: &str| {
+        let json = format!(r#"{{"op":"erp.remove-resource","erp":"{erp}","resource":"eaid://a"}}"#);
+        op(addon, json)
+    };
+    let put = |addon: &str, target: &str| {
+        let json = format!(r#"{{"op":"file.put","source":"team.erp","target":"{target}"}}"#);
+        op(addon, json)
+    };
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut planner = Planner::new(&features, &opt_in);
+    planner.push(remove("ai-mod", &mclaren));
+    planner.push(remove("ai-mod", &other));
+    planner.push(remove("layout", &mclaren));
+    planner.push(put("pace-mod", &lotus));
+    planner.push(put("layout", &lotus));
+
+    let files = BTreeMap::from([
+        ("f1_2025_vehicle_package/lotus".to_owned(), lotus.clone()),
+        ("f1_2025_vehicle_package/mclaren".to_owned(), mclaren.clone()),
+    ]);
+    let mut built = Built::default();
+    keep_track_ai(
+        &mut built,
+        &mut planner,
+        "melbourne",
+        &files,
+        "layout",
+        str::to_owned,
+    );
+
+    let erp: Vec<_> = planner
+        .erp_ops()
+        .iter()
+        .map(|op| op.origin.addon.as_str())
+        .collect();
+    assert_eq!(erp, ["ai-mod", "layout"]);
+    let puts: Vec<_> = planner.file_puts().map(|(by, _, _)| by.addon.as_str()).collect();
+    assert_eq!(puts, ["layout"]);
+    let warned = |addon: &str, team: &str| {
+        format!(
+            "{addon}: its change to the AI data of {team} is left out at melbourne; layout replaces that \
+             stock track and its own AI data is used"
+        )
+    };
+    assert_eq!(
+        built.warnings,
+        [warned("pace-mod", "lotus"), warned("ai-mod", "mclaren")]
+    );
+}

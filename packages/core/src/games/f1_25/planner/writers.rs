@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use crate::asset::Kind;
 use crate::asset::{AssetOp, FileKind, FileOp, GroupOp, Op, OpFile, Origin};
@@ -301,6 +301,39 @@ impl<'a> Planner<'a> {
                 to.clone_into(erp);
             }
         }
+    }
+
+    /// Leaves out the `file.put`s and ERP ops of every addon but `keep` that change `archive`, and names
+    /// the addons that had some.
+    pub fn drop_archive_edits(&mut self, archive: &str, keep: &str) -> BTreeSet<String> {
+        let same = |rel: &str| rel.eq_ignore_ascii_case(archive);
+        let mut dropped = BTreeSet::new();
+        self.files.retain(|op| {
+            let out = op.origin.addon != keep
+                && matches!(&op.op, AssetOp::File(FileOp::Put { target, .. }) if same(target));
+            if out {
+                dropped.insert(op.origin.addon.clone());
+            }
+            !out
+        });
+        self.erp.retain_mut(|op| {
+            if op.origin.addon == keep {
+                return true;
+            }
+            let AssetOp::Erp(e) = &mut op.op else {
+                return true;
+            };
+            if !crate::erp::writes(e).into_iter().any(same) {
+                return true;
+            }
+            dropped.insert(op.origin.addon.clone());
+            let ErpOp::Overlay { erps, .. } = e else {
+                return false;
+            };
+            erps.retain(|rel| !same(rel));
+            !erps.is_empty()
+        });
+        dropped
     }
 
     pub fn registered_groups(&self) -> impl Iterator<Item = &str> {
