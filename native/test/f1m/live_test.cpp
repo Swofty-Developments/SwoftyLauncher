@@ -1038,7 +1038,7 @@ static void race()
     l.puppet(false);
     l.on_engine_tick();
     auto clock = [&](float second) {
-        p.put(s, sim::SECOND, second);
+        put(sim::SECOND, second);
         l.on_race_tick(s);
     };
     clock(100);
