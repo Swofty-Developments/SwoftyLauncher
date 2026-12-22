@@ -267,7 +267,8 @@ test("tabs, tiles, icon buttons and values pass on what is selected, disabled an
     assert.equal(find(Kit.h(Kit.IconButton, { icon: "chat", count: 0 }), has("NavTab_notification")), null);
     assert.equal(Kit.h(Kit.Value, { label: "Ann", value: "Ready", tone: "ready" }).props.valueModifiers, "positiveValue");
     const box = Kit.h(Kit.MessageBox, { title: "Leave?", buttons: [{ label: "Leave", onSelect() { } }] });
-    assert.equal(box.props.defaultButtons[0].label, "[STRING_LITERAL:Value=|Leave|]");
+    assert.ok(has("mp-box")(box), "one element that stays, so taking the mount down takes the box along");
+    assert.equal(find(box, is("Dialog")).props.defaultButtons[0].label, "[STRING_LITERAL:Value=|Leave|]");
 });
 
 test("a part the game no longer has draws nothing", async () => {
