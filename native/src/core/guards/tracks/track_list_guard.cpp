@@ -50,6 +50,12 @@
 // done, and site_Career_ScheduleComponent_TrackListSave logs the count a save writes when it changed for that component.
 //
 // SWOFTY_TRACK_LIST_GUARD=0 turns the guard off; the count lines stay.
+//
+// Two diagnostics for a season whose rounds outnumber its race weekends, which leaves it unfinishable or crashes
+// Career's setWhereToNext on a missing current weekend. After a load whose calendar holds more events than the career
+// calendar has race weekends, one line per event names its event row, date, activity and whether it has a race
+// weekend. Game_Season_CompleteSeason, the game's end-of-season check, logs where the season stands when it is about to
+// end it: the current weekend is the last one and complete, or there is no current weekend.
 
 namespace {
 
@@ -59,6 +65,8 @@ constexpr const char *PUSH = "site_Career_ScheduleComponent_TrackListPush";
 constexpr const char *NEXT_ROW = "site_Career_ScheduleComponent_TrackListNextRow";
 constexpr const char *ENTRY_DONE = "site_Career_ScheduleComponent_TrackListEntryDone";
 constexpr const char *SAVE = "site_Career_ScheduleComponent_TrackListSave";
+constexpr const char *SEASON_MIXIN = "swofty_core.dll (career season completion log)";
+constexpr const char *COMPLETE = "Game_Season_CompleteSeason";
 
 namespace guards = swofty_core::guards;
 namespace tl = runtime::track_list_guard;
@@ -69,6 +77,12 @@ std::mutex lock;
 tl::Load load;
 std::vector<uintptr_t> matches;
 tl::SaveLog saves;
+tl::CompletionLog completions;
+
+using CompleteSeason = uint64_t (*)(uintptr_t, uint64_t, uint64_t, uint64_t);
+CompleteSeason complete_season = nullptr;
+
+template <class T> bool read_game(uintptr_t at, T &out) { return swofty::mem::read(at, out); }
 
 size_t calendar_size(uintptr_t component)
 {
@@ -80,7 +94,7 @@ size_t calendar_size(uintptr_t component)
 
 size_t race_weekends(uintptr_t component)
 {
-    return tl::race_weekends(component, [](uintptr_t at, auto &out) { return swofty::mem::read(at, out); });
+    return tl::race_weekends(component, [](uintptr_t at, auto &out) { return read_game(at, out); });
 }
 
 void reset(tl::Load &into, uintptr_t component, size_t stored)
@@ -132,6 +146,8 @@ void track_list_entry_done(SwoftyContext *c)
     if (guarded && !done.component)
         reset(done, c->rsi, stored);
     swofty::log("%s", tl::load_line(c->rsi, stored, loaded, guarded ? &done : nullptr).c_str());
+    for (const std::string &line : tl::mismatch_lines(c->rsi, [](uintptr_t at, auto &out) { return read_game(at, out); }))
+        swofty::log("%s", line.c_str());
 }
 
 void track_list_save(SwoftyContext *c)
@@ -143,6 +159,18 @@ void track_list_save(SwoftyContext *c)
             return;
     }
     swofty::log("%s", tl::save_line(c->r14, count).c_str());
+}
+
+uint64_t season_complete(uintptr_t entity, uint64_t b, uint64_t c, uint64_t d)
+{
+    std::string line;
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        line = completions.line(entity, [](uintptr_t at, auto &out) { return read_game(at, out); });
+    }
+    if (!line.empty())
+        swofty::log("%s", line.c_str());
+    return complete_season(entity, b, c, d);
 }
 
 bool env_off()
@@ -184,6 +212,11 @@ private:
         } else {
             out.push_back({LOG_MIXIN, std::move(sites)});
         }
+        if (swofty::api->resolve(COMPLETE))
+            out.push_back(
+                {SEASON_MIXIN, {{COMPLETE, SWOFTY_MIXIN_WRAP, 100, (void *)&season_complete, (void **)&complete_season}}});
+        else
+            swofty::log("[saves] career season completion log off: needs %s, which this build does not resolve", COMPLETE);
     }
 
     void settle() override
@@ -196,6 +229,8 @@ private:
         }
         if (offered_set(LOG_MIXIN) && !runtime::core_mixins_active(LOG_MIXIN))
             swofty::log("[saves] custom_track_list count lines %s", guards::NOT_INSTALLED);
+        if (offered_set(SEASON_MIXIN) && !runtime::core_mixins_active(SEASON_MIXIN))
+            swofty::log("[saves] career season completion log %s", guards::NOT_INSTALLED);
     }
 };
 

@@ -553,11 +553,15 @@
 [log tracks/track_list_guard.cpp]
 %s
 %s
+%s
+%s
 [saves] career calendar track list guard off (SWOFTY_TRACK_LIST_GUARD=%s); the custom_track_list count lines stay
 [saves] career calendar track list guard off: needs %s and %s, which this build does not resolve
 [saves] custom_track_list count lines off: needs %s or %s, which this build does not resolve
+[saves] career season completion log off: needs %s, which this build does not resolve
 [saves] career calendar track list guard %s
 [saves] custom_track_list count lines %s
+[saves] career season completion log %s
 
 [log tracks/track_select.cpp]
 [tracks] track data lookup guard: %s%s
