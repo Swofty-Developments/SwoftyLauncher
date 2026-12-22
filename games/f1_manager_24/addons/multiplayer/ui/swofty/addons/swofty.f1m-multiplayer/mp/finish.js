@@ -187,11 +187,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (!own || own.host)
             return "final";
         var o = order || {};
-        if (hostOrder(state, stage) || o.career)
+        var told = live(state).final;
+        if (hostOrder(state, stage) || o.career || (told && told.stage === stage && told.career === true))
             return "final";
         if (live(state).host_left)
             return "gone";
-        var told = live(state).final;
         if (told && told.stage === stage)
             return told.state === "none" ? "missing" : "waiting";
         if (stage === null || stage === undefined || o.final === stage)
@@ -228,6 +228,24 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return shortText(state, v) + " The career is safe up to the last finished day, and the room goes on by itself when they are back.";
     }
 
+    // The room names the host's cars by their number and team; `cars` are this game's of the same session. One car that
+    // doesn't fit, or a driver named twice, and there is no order: a guess could name a wrong winner.
+    function withDrivers(state, cars) {
+        var told = (live(state) || {}).final;
+        if (!told || !told.order)
+            return state;
+        var used = {};
+        var rows = list(told.order).map(function (r) {
+            var c = r && num(r.car) !== null ? list(cars).filter(function (x) { return x.carId === r.car; })[0] : null;
+            if (!c || num(c.driverId) === null || num(r.team) === null || c.teamId !== r.team || used[c.driverId])
+                return null;
+            used[c.driverId] = true;
+            return Object.assign({}, r, { driver: c.driverId });
+        });
+        var order = rows.length && rows.every(Boolean) ? rows : null;
+        return Object.assign({}, state, { live: Object.assign({}, state.live, { final: Object.assign({}, told, { order: order }) }) });
+    }
+
     function hostOrder(state, stage) {
         var told = (live(state) || {}).final;
         var rows = told && told.stage === stage && told.state === "final" ? list(told.order).filter(function (r) { return r && num(r.driver) !== null; }) : [];
@@ -258,7 +276,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return cars.map(function (c) { return Object.assign({}, c, { points: null, start: null }); });
     }
 
-    // This game's cars with the host's result. What the host doesn't name is left open: this game's own value may be wrong.
+    // This game's cars with the host's result. Points and laps the host doesn't name are left open, since this game's own
+    // may be wrong; who retired is this game's word until the host says otherwise.
     function hostCars(state, stage, cars) {
         var byId = {};
         cars.forEach(function (c) { byId[c.driverId] = c; });
@@ -267,7 +286,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var scored = rows.every(function (r) { return num(r.points) !== null; });
         return rows.map(function (r, i) {
             var c = byId[r.driver];
-            return c ? Object.assign({}, c, { order: i, points: scored ? r.points : null, out: r.out || null, lap: above0(r.lap) }) : null;
+            return c ? Object.assign({}, c, { order: i, points: scored ? r.points : null, out: r.out === undefined ? c.out : r.out || null, lap: above0(r.lap) }) : null;
         }).filter(Boolean);
     }
 
@@ -496,6 +515,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return typeof document !== "undefined" && !!document.getElementsByClassName && document.getElementsByClassName(PANEL).length > 0;
         }
 
+        function known() {
+            var state = store.get();
+            var told = (live(state) || {}).final;
+            var from = std.race.carsFrom;
+            return told && told.order ? withDrivers(state, from && from.stage === told.stage ? std.race.cars : []) : state;
+        }
+
         function stageNow() {
             var from = std.race.carsFrom;
             return from ? from.stage : null;
@@ -576,7 +602,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             // The game's own table stays as it is. Its free title row says when its order isn't final, or has the button to
             // the room's result where the screen has no tabs.
             draw(props) {
-                var state = store.get();
+                var state = known();
                 var table = TABLES[props.type];
                 // The championship follows from the race: it is as right or wrong as that.
                 var from = table || TABLES[0];
@@ -642,7 +668,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         function raceDiffers() {
             var stage = TABLES[0].stage;
-            return !!hostOrder(store.get(), stage) && check(store.get(), stage, readResult(std, TABLES[0])) === "differs";
+            return !!hostOrder(known(), stage) && check(known(), stage, readResult(std, TABLES[0])) === "differs";
         }
 
         function bar(a, b) {
@@ -660,7 +686,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             var mine = on && /PostRaceSummaryView_tabBar/.test(String(props.rootClassName || "")) && Array.isArray(props.tabs);
             if (mine)
                 tabbed = true;
-            return !!mine && !!parts && !!me(store.get());
+            return !!mine && !!parts && !!me(known());
         }
 
         function addTab(props) {
@@ -682,10 +708,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         // The table of the game's own practice, qualifying and race results. The overview before a session uses it too
         // (qualifyTitle): that one stays the game's.
         function takesTable(props) {
-            if (!on || !me(store.get()) || /qualifyTitle/.test(String(props.modifiers || "")))
+            if (!on || !me(known()) || /qualifyTitle/.test(String(props.modifiers || "")))
                 return false;
             var type = props.tableType;
-            return !!TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && !me(store.get()).host);
+            return !!TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && !me(known()).host);
         }
 
         function drawTable(vnode, c) {
@@ -816,7 +842,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (stage !== null && RACES.indexOf(session.kind) >= 0 && (over || !seen)) {
                 var cars = std.race.cars;
                 if (cars.length) {
-                    var c = crossings(seen, cars, store.get(), over);
+                    var c = crossings(seen, cars, known(), over);
                     seen = c.seen;
                     if (c.fresh.length) {
                         queue = enqueue(queue, c.fresh);
@@ -826,7 +852,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 }
             }
             career();
-            var next = raceControlOpen() ? null : cinema ? cinemaLine() : over ? trackLine(store.get(), session, stage, order) : null;
+            var next = raceControlOpen() ? null : cinema ? cinemaLine() : over ? trackLine(known(), session, stage, order) : null;
             if (next !== line) {
                 line = next;
                 show();
@@ -852,7 +878,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         // The game's films after the race show its winner: the guest is told there too.
         function cinemaLine() {
-            var state = store.get();
+            var state = known();
             var own = me(state);
             if (!own || own.host)
                 return null;
@@ -921,7 +947,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "finish",
         model: {
-            lapText: lapText, placed: placed, result: result, verdict: verdict, follow: follow, check: check, heldText: heldText, trackLine: trackLine,
+            lapText: lapText, placed: placed, result: result, verdict: verdict, follow: follow, withDrivers: withDrivers, check: check, heldText: heldText, trackLine: trackLine,
             crossings: crossings, enqueue: enqueue, changeText: changeText, nextStage: nextStage, lookingLine: lookingLine, readResult: readResult
         },
         mount: mount

@@ -179,6 +179,7 @@ test("who is still looking is said only when the room says it", () => {
     assert.equal(model.lookingLine(room("h", { race: { gate: { waiting_for: ["g", "k"] } } })), "The next session waits for Sam and Kim.");
 });
 
+const GRID = [{ carId: 0, driverId: 11, teamId: 1 }, { carId: 1, driverId: 12, teamId: 2 }];
 const RACE = {
     "RaceSim/PostRace/PostRaceStandings": { 0: { driverID: 11, racePosition: 1, startingPosition: 1, bestLapTime: 81, lapCount: 57 }, 1: { driverID: 12, racePosition: 2, startingPosition: 0, bestLapTime: 80.5, lapCount: 57 } },
     "RaceSim/PostRace/DriverStandings": { 0: { driverID: 11, pointGain: 25 }, 1: { driverID: 12, pointGain: 18, retiredFromRace: false } },
@@ -199,7 +200,7 @@ function fakeGame(state, opts = {}) {
     class PostRaceTable { render(props) { return h("game-table", null, "GAME " + props.tableType); } }
     const original = PostRaceTable.prototype.render;
     const bus = {}, heard = {}, watchers = [], mounts = [], errors = [];
-    const race = { session: { inSession: true, kind: "race", stage: 9, state: "active", weekendType: "normal" }, cars: [], carsFrom: { stage: 9 },
+    const race = { session: { inSession: true, kind: "race", stage: 9, state: "active", weekendType: "normal" }, cars: GRID, carsFrom: { stage: 9 },
         driver: (id) => ({ teamId: id - 10, lastName: "L" + id, code: "C" + id }), carOfDriver: () => null };
     const std = {
         h, preact: { Component }, screen: { view: opts.view || "RaceWeekend" }, race, log: { error: (e) => errors.push(e) },
@@ -360,7 +361,35 @@ test("without the host's order the mark goes once the host's career is taken, an
     assert.equal(g.std.tabs(tabBar()).tabs.length, 3);
 });
 
-const hostSays = (order) => ({ final: { stage: 9, state: "final", order } });
+const hostSays = (order) => ({ final: { stage: 9, state: "final", order: order && order.map(({ driver, ...r }) => ({ car: driver - 11, team: driver - 10, ...r })) } });
+
+test("the host's cars become drivers only when every one fits this game's", () => {
+    const order = (rows, cars = GRID) => plain(model.withDrivers(room("g", { final: { stage: 9, state: "final", order: rows } }), cars).live.final.order);
+    const a = { car: 1, team: 2, lap: 80 }, b = { car: 0, team: 1, lap: null };
+    assert.deepEqual(order([a, b]).map((r) => r.driver), [12, 11]);
+    assert.equal(order([a, { ...b, team: 3 }]), null, "another team");
+    assert.equal(order([a, { ...b, car: 7 }]), null, "a car this game doesn't have");
+    assert.equal(order([a, a]), null, "one car twice");
+    assert.equal(order([a, b], []), null);
+    const none = room("g");
+    assert.equal(model.withDrivers(none, GRID), none);
+});
+
+test("cars of another session never name the drivers", async () => {
+    const g = fakeGame(room("g", hostSays([{ driver: 12 }, { driver: 11 }])));
+    await tick();
+    g.std.tabs(tabBar());
+    g.race.carsFrom = { stage: 7 };
+    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet/);
+    g.race.carsFrom = { stage: 9 };
+    assert.match(text(g.draw(0).out), /It differs/);
+});
+
+test("the room may say itself that the host's career is taken", () => {
+    const state = room("g", { final: { stage: 9, state: "none", career: true } });
+    assert.equal(model.verdict(state, 9, {}), "final");
+    assert.equal(model.verdict(state, 7, {}), "waiting");
+});
 
 test("condition 1: the game's own tab says not final until the host's result is there", async () => {
     const state = room("g");
@@ -392,6 +421,9 @@ test("condition 2: a matching result takes the mark away, another one is told, h
     const seen = text(g.draw(0).out);
     assert.match(seen, differs);
     assert.match(seen, /1 Sam team2 C12 P1.* 25 .*2 Alex team1 C11 P2.* 18/);
+    g = await start(swapped.map(({ driver, lap }) => ({ driver, lap })));
+    g.std.tabs(tabBar()).onChange(3);
+    assert.doesNotMatch(text(g.draw(0).out), / 25| 18/, "no points of this game beside the host's order");
     assert.deepEqual(g.errors, []);
 
     g = await start([own[0], { driver: 12, points: 18, out: "retired" }]);
@@ -436,7 +468,7 @@ test("condition 3: a host who is gone, or a result that never comes, is told wit
     state.live.host_left = false;
     assert.match(text(g.draw(0).out), /didn't arrive\. It counts and comes with the next career update\./);
     state.live.host_left = true;
-    state.live.final = { stage: 9, state: "final", order: [{ driver: 11 }, { driver: 12 }] };
+    Object.assign(state.live, hostSays([{ driver: 11 }, { driver: 12 }]));
     assert.equal(text(g.draw(0).out), "GAME 0", "a host who left after sending the result changes nothing");
 });
 
