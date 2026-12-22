@@ -586,7 +586,10 @@ pub(super) fn repair_before_share_while(
             continue;
         }
         let db = Db::open(bytes)?;
-        if super::figures::repair(&db.conn)? + super::engineers::repair(&db.conn)? > 0 {
+        let repaired = super::figures::repair(&db.conn)?
+            + super::engineers::repair(&db.conn)?
+            + super::allocation::repair(&db.conn)?;
+        if repaired > 0 {
             *bytes = db.bytes()?;
             changed = true;
         }
@@ -750,6 +753,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         }
         shift::ENGINEERS => {
             "paired each driver with the race engineer of their seat again, which the start of a Create a Team career had broken, so your race engineer seats no longer show as vacant"
+        }
+        shift::ALLOCATION => {
+            "removed the unused spare power unit parts above the season's limit, so fitting your cars no longer warns of a grid penalty"
         }
         shift::SEAT_STANDINGS => {
             "gave the drivers who had a race seat but no championship standings row one, so the game no longer crashes when a race starts"

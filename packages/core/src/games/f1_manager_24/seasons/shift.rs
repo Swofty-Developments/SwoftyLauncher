@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates, engineers, figures, juniors};
+use super::{allocation, custom_team, dates, engineers, figures, juniors};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -542,6 +542,8 @@ fn body(
     }
     figures::fit(conn)?;
     figures::mark(conn)?;
+    allocation::trim(conn)?;
+    allocation::mark(conn)?;
     if custom {
         engineers::mark(conn)?;
     }
@@ -1403,6 +1405,7 @@ pub const FEEDER_SEASON: &str = "feeder_season";
 pub const SEAT_STANDINGS: &str = "seat_standings";
 pub const FIGURES: &str = "part_figures";
 pub const ENGINEERS: &str = "race_engineers";
+pub const ALLOCATION: &str = "part_allocation";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1467,6 +1470,10 @@ pub fn repair_save_facts(
         }),
         (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),
         (ENGINEERS, guarded(conn, ENGINEERS, skipped, engineers::repair)?),
+        (
+            ALLOCATION,
+            guarded(conn, ALLOCATION, skipped, allocation::repair)?,
+        ),
     ] {
         if n > 0 {
             done.push(name);

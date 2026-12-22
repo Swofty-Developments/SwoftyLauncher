@@ -49,6 +49,8 @@ Every driver in a race seat gets a row in the season's championship standings, a
 
 Each race seat's driver is paired with the race engineer of that seat, the custom team's included, as the game shows the engineer seat as vacant for a driver without a pair. Pressing Play pairs the open seats once in a Create a Team save made before this; a pair inside a team is left as it is.
 
+The game starts every car with as many engines, ERS and gearboxes as its 2024 limits allow. For a season with a lower limit (three engines in 2018 to 2022) the start removes the unused spares above it, so no car is over its allocation; Pressing Play does this once for a career started before. A car whose parts were added to or removed in play is left as it is, and a limit lowered by a later season change is not covered.
+
 The custom team's car is the stock My Team car. A set of paks that replaces the My Team car with a season's own team car (the 2026 Cadillac) lists `"custom_team": "off"` beside its `career` in `paks`, and the same set is then left out of a Create a Team career. A set that is for a Create a Team career only lists `"custom_team": "on"`. The key takes only `on` or `off`.
 
 The season's own line-up takes every race seat on the ten teams. A driver the Create a Team screens moved into a seat the season gives to another driver becomes a free agent.
