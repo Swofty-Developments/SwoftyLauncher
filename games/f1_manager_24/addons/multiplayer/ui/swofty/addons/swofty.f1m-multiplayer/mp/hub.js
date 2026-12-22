@@ -1,4 +1,4 @@
-define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
+define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Store, Native) {
     "use strict";
 
     var S = Store.model;
@@ -270,6 +270,7 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
         var entered = false;
         var fallback = null;
         var nav = null;
+        var native = Native.create(std);
         var release = Kit.use(std);
 
         function fail(what, e) {
@@ -489,33 +490,19 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
             }
         }
 
-        function patchHeader(Header) {
-            var proto = Header.prototype;
-            var original = proto.render;
-            var on = true;
-            var mine = function () {
-                var tree = original.apply(this, arguments);
-                if (!on || !fits(this.props))
-                    return tree;
-                try {
+        function wrapHeader() {
+            return native.wrap(HEADER, "TeamManagementHeader", {
+                when: fits,
+                render: function (tree, at) {
                     var content = tree && tree.children && tree.children[0];
-                    if (content && content.children) {
-                        var light = !/(?:^|\s)whiteText(?:\s|$)/.test(String(this.props.modifiers || ""));
-                        // The game lays this row out from right to left, so the first child stands after the title.
-                        content.children = [h(Line, { key: "mp-hub", light: light })].concat(content.children);
-                    }
-                } catch (e) {
-                    on = false;
-                    fail("header", e);
+                    if (!content || !content.children)
+                        return tree;
+                    var light = !/(?:^|\s)whiteText(?:\s|$)/.test(String(at.props.modifiers || ""));
+                    // The game lays this row out from right to left, so the first child stands after the title.
+                    var row = Native.rebuild(content, content.attributes, [h(Line, { key: "mp-hub", light: light })].concat(content.children));
+                    return Native.rebuild(tree, tree.attributes, [row].concat(Array.prototype.slice.call(tree.children, 1)));
                 }
-                return tree;
-            };
-            proto.render = mine;
-            undo.push(function () {
-                on = false;
-                if (proto.render === mine)
-                    proto.render = original;
-            });
+            }).ready;
         }
 
         // The page is a screen of the hub with its own tab. The game's code outside the interface never hears its id.
@@ -594,18 +581,21 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
             var Data = found[2];
             if (Header && Nav && Nav.onChange && Data && Data.screens && Data.screensLUT)
                 addScreen(Nav, Data, Header);
-            if (Header)
-                patchHeader(Header);
-            else
-                alone();
             undo.push(function () { redraw(Nav); });
-            redraw(Nav);
+            return wrapHeader().then(function (on) {
+                if (!alive)
+                    return;
+                if (!on)
+                    alone();
+                redraw(Nav);
+            });
         }).then(null, function (e) { fail("start", e); });
 
         return function () {
             if (!alive)
                 return;
             alive = false;
+            native.remove();
             undo.splice(0).forEach(function (fn) { tidy("stop", fn); });
             if (fallback)
                 fallback.remove();

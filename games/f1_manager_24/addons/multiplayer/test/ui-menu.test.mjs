@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { nativeModule, focusable } from "./native-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const folder = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -21,7 +22,7 @@ function load(document) {
     const named = (n) => Object.defineProperty(() => {}, "name", { value: n });
     const kit = { h, uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
     for (const n of ["Title", "State", "Text", "TeamMark", "Row", "PlayerName"]) kit[n] = named(n);
-    return { lane: factory(kit, { enter() {}, stop() {} }), kit };
+    return { lane: factory(kit, { enter() {}, stop() {} }, nativeModule(document)), kit };
 }
 
 const { model } = load().lane;
@@ -136,12 +137,15 @@ function rig(first, act) {
     class Inner {
         constructor() { this.state = { currentSaveCtx: ["x"] }; }
         render() { return menuTree(); }
-        forceUpdate() { calls.redraws += 1; this.tree = this.render(); }
+        forceUpdate() { calls.redraws += 1; this.tree = this.render({}, this.state); }
     }
     const stock = Inner.prototype.render;
-    class Wrapper { render() { return h(Inner, {}); } }
+    const Wrapper = focusable(Inner, h);
     const menu = new Inner();
-    const { lane, kit } = load({ querySelector: () => ({ _component: { _component: menu } }) });
+    menu.base = {};
+    menu.forceUpdate();
+    calls.redraws = 0;
+    const { lane, kit } = load({ getElementsByTagName: () => [{ _component: { _component: menu } }], getElementsByClassName: () => [] });
     const modules = {
         "project/modules/frontend/components/MainMenu": { MainMenu: Wrapper },
         "project/modules/frontend/components/FrontendTextureButton": { FrontendTextureButton: "tile" },
@@ -232,7 +236,7 @@ test("one press opens the room's save once, and a refusal is shown with another 
 test("a menu that isn't the known one, a broken state or another view leaves the game's menu alone", async () => {
     const other = h("div", { className: "MainMenu_root" }, h("div", { className: "New" }));
     const before = shape(other);
-    assert.equal(model.place(other, {}), false);
+    assert.equal(model.place(other, {}), other);
     assert.equal(shape(other), before);
     const r = rig(state({ room: { ...room(), name: { get x() { throw new Error("no"); } }, get code() { throw new Error("no"); } } }));
     r.store.watch = () => () => {};

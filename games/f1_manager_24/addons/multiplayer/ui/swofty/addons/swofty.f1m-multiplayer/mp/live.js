@@ -1,4 +1,4 @@
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var ROW = "project/modules/raceWeekend/raceStandings/RaceStandingsRow";
@@ -261,61 +261,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     // Wraps the tower's row: one or two children more on a player's car, the game's own row when anything goes wrong.
-    function patchRows(Row, marks, log) {
-        var proto = Row.prototype;
-        var render = proto.render;
-        var ownUnmount = Object.prototype.hasOwnProperty.call(proto, "componentWillUnmount");
-        var unmount = proto.componentWillUnmount;
-        var rows = new Set();
-        var on = true;
-
-        function patchedRender() {
-            var tree = render.apply(this, arguments);
-            if (!on || !tree)
-                return tree;
-            try {
-                rows.add(this);
-                var more = marks(this);
-                return more.length ? Object.assign({}, tree, { children: [].concat(tree.children || [], more) }) : tree;
-            } catch (e) {
-                on = false;
-                log(e);
-                return tree;
-            }
-        }
-
-        function patchedUnmount() {
-            rows.delete(this);
-            return unmount ? unmount.apply(this, arguments) : undefined;
-        }
-
-        proto.render = patchedRender;
-        proto.componentWillUnmount = patchedUnmount;
-
-        function redraw(test) {
-            rows.forEach(function (row) {
-                if (!test || test(row))
-                    row.enqueueForceUpdate();
-            });
-        }
-
-        return {
-            redraw: redraw,
-            remove: function () {
-                on = false;
-                if (proto.render === patchedRender)
-                    proto.render = render;
-                if (proto.componentWillUnmount === patchedUnmount) {
-                    if (ownUnmount)
-                        proto.componentWillUnmount = unmount;
-                    else
-                        delete proto.componentWillUnmount;
-                }
-                redraw();
-                rows.clear();
-            }
-        };
-    }
 
     function buildLine(std) {
         var h = std.h;
@@ -373,7 +318,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var h = std.h;
         var release = Kit.use(std);
         var moments = createMoments();
-        var alive = true;
+        var native = Native.create(std);
         var rows = null;
         var teams = {};
         var stage = null;
@@ -412,10 +357,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             view = Object.assign({}, view, next);
             line.update({ view: view });
             if (rows && before.moment !== view.moment)
-                rows.redraw(function (row) {
-                    var id = row.props.standing.carID;
-                    return (before.moment && before.moment.carId === id) || (view.moment && view.moment.carId === id);
-                });
+                rows.redraw();
         }
 
         function onScreen() {
@@ -447,7 +389,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (names !== namesOn) {
                 namesOn = names;
                 if (rows)
-                    rows.redraw(function (row) { return !!teams[row.state.teamID]; });
+                    rows.redraw();
             }
             var shared = !!view.status && view.status.sees.on;
             var moment = null;
@@ -466,20 +408,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var offStatus = store.watch("live", function () { restate(std.race.session.kind); }, { now: true });
         var sub = std.events.on("poll", poll);
 
-        std.game.require(ROW).then(function (m) {
-            var Row = m && m.RaceStandingsRow;
-            if (!alive || !Row || !Row.prototype || typeof Row.prototype.render !== "function")
-                return;
-            rows = patchRows(Row, marks, warn);
-        }).then(null, warn);
+        rows = native.wrap(ROW, "RaceStandingsRow", {
+            render: function (tree, at) { return marks(at.self).reduce(Native.append, tree); }
+        });
 
         return function () {
-            alive = false;
             sub.remove();
             offTeams();
             offStatus();
-            if (rows)
-                rows.remove();
+            native.remove();
             rows = null;
             line.remove();
             release();
@@ -490,7 +427,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         id: "live",
         model: {
             owners: owners, names: names, speed: speed, status: status, lapTime: lapTime, momentText: momentText,
-            createMoments: createMoments, rowMarks: rowMarks, mapCss: mapCss, patchRows: patchRows
+            createMoments: createMoments, rowMarks: rowMarks, mapCss: mapCss
         },
         mount: function (std, store) {
             var where = std.screen.view;

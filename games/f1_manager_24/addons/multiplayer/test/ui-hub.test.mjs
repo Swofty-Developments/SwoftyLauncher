@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { nativeModule } from "./native-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -76,7 +77,7 @@ const motion = () => {
     return { seen, enter: (el, kind) => { seen.push([el, kind]); }, swap: (el) => { seen.push([el, "swap"]); }, stop: (el) => { seen.push([el, "stop"]); } };
 };
 
-const model = amd("hub.js", [kit(), motion(), { model: storeModel() }]).model;
+const model = amd("hub.js", [kit(), motion(), { model: storeModel() }, nativeModule()]).model;
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
 
 const ari = { id: "a", name: "Ari", team: 1, host: true, connected: true, ready: false };
@@ -184,7 +185,7 @@ function start(g, options) {
     const o = options || {};
     const Kit = kit();
     const Motion = motion();
-    const hub = amd("hub.js", [Kit, Motion, { model: storeModel() }]);
+    const hub = amd("hub.js", [Kit, Motion, { model: storeModel() }, nativeModule()]);
     const state = { value: room({}) };
     const watchers = [];
     const errors = [];
@@ -202,7 +203,7 @@ function start(g, options) {
     return { hub, stop, watchers, errors, mounts, sent, push, Kit, Motion };
 }
 const settle = () => new Promise((r) => setImmediate(r));
-const header = (g, props) => { const x = new g.TeamManagementHeader(props); x.props = props; return x.render().children[0].children; };
+const header = (g, props) => { const x = new g.TeamManagementHeader(props); x.props = props; return x.render(props, {}).children[0].children; };
 
 test("the line joins the game's header and leaves it as it was", async () => {
     const g = game();

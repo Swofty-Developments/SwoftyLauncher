@@ -1,7 +1,7 @@
 // The game's Continue button as the room's ready button, the line of missing players under it, and the moment when the
 // last player is ready. The button stays the game's own: only the props of its vnode change while a room is live, and
 // any error gives the stock button back.
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var CONTAINER = "project/components/ContinueButtonContainer";
@@ -253,11 +253,19 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return typeof vnode.nodeName === "function" && attr(vnode, "advanceType") !== undefined && attr(vnode, "manualFocusKey") !== undefined;
     }
 
-    // The class behind the game's Focusable wrapper, which is what draws.
-    function innerOf(Wrapped) {
-        var vnode = Wrapped.prototype.render.call({ _focusKey: null, props: {}, state: {} }, {}, {});
-        var Inner = vnode && vnode.nodeName;
-        return typeof Inner === "function" && Inner.prototype && typeof Inner.prototype.render === "function" ? Inner : null;
+    // The tree with fn's vnode in place of the first one that passes. The game may draw a vnode again, so none is changed.
+    function change(vnode, test, fn) {
+        if (!vnode || typeof vnode !== "object")
+            return vnode;
+        if (test(vnode))
+            return fn(vnode);
+        var kids = list(vnode.children);
+        for (var i = 0; i < kids.length; i++) {
+            var next = change(kids[i], test, fn);
+            if (next !== kids[i])
+                return Native.rebuild(vnode, vnode.attributes, kids.slice(0, i).concat([next], kids.slice(i + 1)));
+        }
+        return vnode;
     }
 
     function Line(props) {
@@ -287,9 +295,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function mount(std, store, act) {
         var gone = false;
-        var broken = false;
-        var drawn = [];
-        var undo = [];
+        var native = Native.create(std);
+        var wraps = [];
+        var drawn = null;
         var game = {};
         var view = select(store.get());
         var memory = moment(null, view);
@@ -328,7 +336,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function redraw() {
-            drawn.slice().forEach(function (c) { safely("redraw", function () { c.forceUpdate(); }); });
+            wraps.forEach(function (w) { w.redraw(); });
         }
 
         function running() {
@@ -401,11 +409,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function celebrate(kind) {
-            drawn.slice(-1).forEach(function (c) {
-                var el = c.base && c.base.querySelector ? c.base.querySelector(".ContinueButton_root") : null;
-                if (el)
-                    Motion.enter(el, kind, { sound: false });
-            });
+            var el = drawn && drawn.base && drawn.base.querySelector ? drawn.base.querySelector(".ContinueButton_root") : null;
+            if (el)
+                Motion.enter(el, kind, { sound: false });
         }
 
         function press(how, stock, self) {
@@ -435,10 +441,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (!d)
                 return tree;
             var button = find(tree, isButton);
-            var content = find(tree, function (v) { return attr(v, "className") === "ContinueButtonContainer_content"; });
-            if (!button || !content)
+            var isContent = function (v) { return attr(v, "className") === "ContinueButtonContainer_content"; };
+            if (!button || !find(tree, isContent))
                 return tree;
-            var a = button.attributes;
+            var a = Object.assign({}, button.attributes);
             var keep = d.mode === "turn" && a.disabled;
             if (!keep) {
                 var stock = a.onSelect;
@@ -457,91 +463,40 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     a.disabled = true;
                 a.modifiers = Kit.cls(a.modifiers, "f1m-days-" + d.mode);
             }
+            tree = change(tree, isButton, function (v) { return Native.rebuild(v, a, v.children); });
             if (d.line)
-                content.children.push(Kit.h(Line, {
-                    line: d.line,
-                    elRef: takeLine,
-                    onGo: function () { goOn(d.line.go); }
-                }));
+                tree = change(tree, isContent, function (v) {
+                    return Native.append(v, Kit.h(Line, {
+                        key: "f1m-days-line",
+                        line: d.line,
+                        elRef: takeLine,
+                        onGo: function () { goOn(d.line.go); }
+                    }));
+                });
             if (d.line && d.line.left !== null)
                 later("second", 1000, redraw);
             return tree;
         }
 
-        function guarded(original, change) {
-            return function (props, state) {
-                if (gone || broken || !view)
-                    return original.apply(this, arguments);
-                try {
-                    return change(this, props, state, original);
+        function wrapGame() {
+            // The game's own isAdvancing can stick when a held press starts no day; the data store has the real one.
+            wraps.push(native.wrap(CONTAINER, "ContinueButtonContainer", {
+                inner: true,
+                when: function () { return !!view; },
+                state: function (state) { return Object.assign(state, { isAdvancing: running() }); },
+                render: function (tree, at) {
+                    drawn = at.self;
+                    return dress(at.self, at.self.state, tree);
                 }
-                catch (e) {
-                    broken = true;
-                    std.log.error("days: the game's own button is back", e);
-                    return original.apply(this, arguments);
+            }));
+            // While the room runs the days the core keeps every press, so the calendar's Stop would do nothing.
+            wraps.push(native.wrap(PANEL, "TimeProgressionPanel", {
+                when: function () { return !!(view && view.day && view.day.advancing); },
+                render: function (tree) {
+                    return change(tree, isButton, function (v) {
+                        return Native.rebuild(v, Object.assign({}, v.attributes, { label: "Days are running", subLabel: "For everyone in the room", disabled: true }), v.children);
+                    });
                 }
-            };
-        }
-
-        function replace(proto, name, fn) {
-            var own = Object.prototype.hasOwnProperty.call(proto, name);
-            var before = proto[name];
-            proto[name] = fn;
-            undo.push(function () {
-                if (proto[name] !== fn)
-                    return;
-                if (own)
-                    proto[name] = before;
-                else
-                    delete proto[name];
-            });
-        }
-
-        function remember(self) {
-            if (drawn.indexOf(self) < 0)
-                drawn.push(self);
-        }
-
-        function patchButton(module) {
-            var Inner = module && module.ContinueButtonContainer ? innerOf(module.ContinueButtonContainer) : null;
-            if (!Inner)
-                return std.log.warn("days: this game version has no Continue button to extend");
-            var proto = Inner.prototype;
-            var render = proto.render;
-            var unmount = proto.componentWillUnmount;
-            var drawRoom = guarded(render, function (self, props, state, original) {
-                var now = running();
-                var shown = !!state.isAdvancing === now ? state : Object.assign({}, state, { isAdvancing: now });
-                return dress(self, state, original.call(self, props, shown));
-            });
-            replace(proto, "render", function () {
-                if (!gone)
-                    remember(this);
-                return drawRoom.apply(this, arguments);
-            });
-            replace(proto, "componentWillUnmount", function () {
-                drawn = drawn.filter(function (c) { return c !== this; }, this);
-                return unmount ? unmount.apply(this, arguments) : undefined;
-            });
-            var node = typeof document !== "undefined" ? document.querySelector(".ContinueButtonContainer_root") : null;
-            for (var c = node && node._component; c; c = c._component)
-                if (c instanceof Inner)
-                    remember(c);
-            redraw();
-        }
-
-        // While the room runs the days the core keeps every press, so the calendar's Stop would do nothing.
-        function patchPanel(module) {
-            var Panel = module && module.TimeProgressionPanel;
-            if (!Panel || !Panel.prototype || typeof Panel.prototype.render !== "function")
-                return;
-            var render = Panel.prototype.render;
-            replace(Panel.prototype, "render", guarded(render, function (self, props, state, original) {
-                var tree = original.call(self, props, state);
-                var button = view.day && view.day.advancing ? find(tree, isButton) : null;
-                if (button)
-                    Object.assign(button.attributes, { label: "Days are running", subLabel: "For everyone in the room", disabled: true });
-                return tree;
             }));
         }
 
@@ -613,15 +568,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }) : null;
 
         if (std.game && typeof std.game.require === "function")
-            Promise.all([CONTAINER, PANEL, DATA, ENGINE].map(function (id) {
+            Promise.all([DATA, ENGINE].map(function (id) {
                 return std.game.require(id).then(null, function () { return null; });
             })).then(function (m) {
                 if (gone)
                     return;
-                game.data = m[2];
-                game.engine = m[3];
-                safely("the Continue button", function () { patchButton(m[0]); });
-                safely("the calendar panel", function () { patchPanel(m[1]); });
+                game.data = m[0];
+                game.engine = m[1];
+                wrapGame();
             });
 
         return function () {
@@ -638,17 +592,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             Object.keys(timers).forEach(clear);
             if (lineEl)
                 Motion.stop(lineEl);
-            var last = drawn;
             var now = safely("the game's state", running);
-            undo.reverse().forEach(function (fn) { safely("taking a patch out", fn); });
-            last.forEach(function (c) {
-                safely("the game's button", function () {
-                    if (c.state.isAdvancing && !now)
-                        c.setState({ isAdvancing: false });
-                    c.forceUpdate();
-                });
+            safely("the game's button", function () {
+                if (drawn && drawn.base && drawn.state.isAdvancing && !now)
+                    drawn.setState({ isAdvancing: false });
             });
-            drawn = [];
+            native.remove();
+            drawn = null;
             release();
         };
     }

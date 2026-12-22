@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { nativeModule } from "./native-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dir = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
@@ -46,7 +47,7 @@ function world() {
         w.kit[name] = part(name);
     w.motion = { enter: (el, kind) => w.moved.push(kind), stop: () => {}, reduced: () => !!w.reduced };
     vm.runInNewContext(source, w.globals);
-    w.lane = w.factory(w.kit, w.motion);
+    w.lane = w.factory(w.kit, w.motion, nativeModule());
     return w;
 }
 
@@ -232,25 +233,17 @@ test("the lights go on once: when the last player is ready or the held session b
     assert.equal(model.lightsFor(null, clear), null, "not for a page that opens in the middle");
 });
 
-test("the start button gets our words only while there are some, and is the game's own again afterwards", () => {
-    class Button { render(props) { return [props.label, props.subLabel]; } forceUpdate() { this.drawn = (this.drawn || 0) + 1; } }
-    const own = Button.prototype.render;
-    let texts = { subLabel: "Waiting for Ari" };
-    const patch = model.patchButton({ _ContinueButton: Button }, () => { if (texts === "broken") throw new Error("x"); return texts; });
-    const b = new Button();
-    b.base = {};
+test("the start button gets our words only while there are some and the set-up is open, and is the game's own again afterwards", async () => {
+    const w = run(state("a", gate(["b"])));
+    await new Promise((r) => setTimeout(r, 0));
+    const b = new w.Button();
     const props = { label: "Start", subLabel: "Bahrain" };
-    assert.deepEqual(b.render(props), ["Start", "Waiting for Ari"]);
+    assert.notEqual(b.render(props, {}).subLabel, "Bahrain");
     assert.equal(props.subLabel, "Bahrain");
-    texts = "broken";
-    assert.deepEqual(b.render(props), ["Start", "Bahrain"]);
-    texts = null;
-    assert.deepEqual(b.render(props), ["Start", "Bahrain"]);
-    patch.redraw();
-    assert.equal(b.drawn, 1);
-    patch.remove();
-    assert.equal(Button.prototype.render, own);
-    assert.equal(model.patchButton({}, () => null), null);
+    w.screen.weekend = "Race";
+    assert.equal(b.render(props, {}).subLabel, "Bahrain");
+    w.stop();
+    assert.equal(w.Button.prototype.render, w.stockRender);
 });
 
 function run(first, opts) {
@@ -270,7 +263,7 @@ function run(first, opts) {
     w.stockRender = Button.prototype.render;
     const std = {
         preact: { Component: class { constructor(props) { this.props = props; } } },
-        screen: { view: o.view, weekend: o.screen },
+        screen: (w.screen = { view: o.view, weekend: o.screen }),
         gate: { kept: false, onStartPressed: (fn) => { w.pressed = fn; return handle(); } },
         events: { on: (_n, fn) => { onScreen = fn; return handle(); } },
         game: { data: { get: (_c, p) => (p === "currentStage" ? 1 : null), watch: handle }, require: () => Promise.resolve({ _ContinueButton: Button }) },

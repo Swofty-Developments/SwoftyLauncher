@@ -1,4 +1,4 @@
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var MODULES = {
@@ -192,18 +192,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var right = content && byClass(content, "className", "MainMenu_rightBox");
         var at = tree && tree.attributes && hasClass(tree.attributes, "className", "MainMenu_root") ? list(tree.children).indexOf(content) : -1;
         if (at < 0 || !buttons || !right || !list(buttons.children).length || !Array.isArray(right.children))
-            return false;
+            return tree;
         var news = right.children.findIndex(function (c) { return !!(c && c.attributes && c.attributes.rootClassName === "MainMenu_carousel"); });
-        tree.attributes.className += " f1m-menu-on";
-        tree.children = tree.children.slice(0, at).concat([parts.picture], tree.children.slice(at));
-        buttons.children = [parts.entry, parts.other].concat(buttons.children);
-        right.children = [parts.room].concat(right.children.filter(function (_, i) { return i !== news; }));
-        return true;
-    }
-
-    function innerOf(Wrapper) {
-        var vnode = Wrapper.prototype.render.call({ _focusKey: Symbol("f1m-menu") }, {}, {});
-        return vnode && typeof vnode.nodeName === "function" && typeof vnode.nodeName.prototype.render === "function" ? vnode.nodeName : null;
+        content = Native.inside(content, "mainButtons", function (v) {
+            return Native.rebuild(v, v.attributes, [parts.entry, parts.other].concat(v.children));
+        });
+        content = Native.inside(content, "MainMenu_rightBox", function (v) {
+            return Native.rebuild(v, v.attributes, [parts.room].concat(v.children.filter(function (_, i) { return i !== news; })));
+        });
+        return Native.addClass(Native.rebuild(tree, tree.attributes, tree.children.slice(0, at).concat([parts.picture, content], tree.children.slice(at + 1))), "f1m-menu-on");
     }
 
     function readSave(data, slot, m) {
@@ -306,9 +303,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var release = Kit.use(std);
         var off = false;
         var m = {};
-        var Inner = null;
-        var original = null;
-        var patched = null;
+        var native = Native.create(std);
+        var wrapped = null;
         var warned = false;
         var opening = false;
         var failure = "";
@@ -338,12 +334,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function redraw() {
-            var root = document.querySelector(".MainMenu_root");
-            for (var c = root && root._component, i = 0; c && i < 10; c = c._component, i++)
-                if (c instanceof Inner) {
-                    c.forceUpdate();
-                    return;
-                }
+            if (wrapped)
+                wrapped.redraw();
         }
 
         function open() {
@@ -394,8 +386,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function draw(tree, menu) {
             var state = store.get();
             if (!state || !state.room)
-                return;
-            place(tree, {
+                return tree;
+            return place(tree, {
                 picture: h("div", { key: "f1m-menu-picture", className: "f1m-menu-picture", ref: show },
                     h(m.Texture, { rootClassName: "f1m-menu-photo", src: picture() }),
                     h("div", { className: "f1m-menu-shade" })),
@@ -406,27 +398,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             });
         }
 
-        function patch() {
-            original = Inner.prototype.render;
-            patched = function () {
-                var tree = original.apply(this, arguments);
-                if (off)
-                    return tree;
-                try {
-                    draw(tree, this);
-                } catch (e) {
-                    warn("the room can't be drawn", e);
-                }
-                return tree;
-            };
-            patched.__swofty = original.__swofty;
-            Inner.prototype.render = patched;
-        }
-
         function start() {
             Panel = roomPanel(std, store);
             read();
-            patch();
+            wrapped = native.wrap(MODULES.MainMenu, "MainMenu", {
+                inner: true,
+                render: function (tree, at) { return draw(tree, at.self); }
+            });
             var watched = std.game.data.watch(SAVES, "continueSlotName", function () {
                 read();
                 redraw();
@@ -450,8 +428,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             ids.forEach(function (id, i) { m[id] = loaded[i]; });
             m.Tile = m.Tile && m.Tile.FrontendTextureButton;
             m.Texture = m.Texture && m.Texture.Texture;
-            Inner = m.MainMenu && m.MainMenu.MainMenu ? innerOf(m.MainMenu.MainMenu) : null;
-            if (!Inner || !m.Tile || !m.Texture)
+            if (!m.MainMenu || !m.MainMenu.MainMenu || !m.Tile || !m.Texture)
                 return warn("this version's main menu isn't the known one");
             start();
         }).then(null, function (e) { warn("it can't start", e); });
@@ -462,15 +439,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             off = true;
             subs.forEach(function (stop) { stop(); });
             subs = [];
-            if (Inner && patched) {
-                if (Inner.prototype.render === patched)
-                    Inner.prototype.render = original;
-                try {
-                    redraw();
-                } catch (e) {
-                    warn("the game's menu can't be put back", e);
-                }
-            }
+            native.remove();
             release();
         };
     }

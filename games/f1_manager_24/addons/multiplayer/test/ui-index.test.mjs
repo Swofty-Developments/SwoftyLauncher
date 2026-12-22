@@ -325,3 +325,11 @@ test("every module of the table has its files, and every file in mp/ is known", 
     for (const f of files)
         assert.ok(rust.includes(`"ui/swofty/addons/swofty.f1m-multiplayer/mp/${f}"`), f + " is not in host.rs FILES, so the game would never get it");
 });
+
+test("screens change the game's components only through mp/native.js, asked for under one name", () => {
+    for (const f of fs.readdirSync(path.join(root, "mp")).filter((n) => n.endsWith(".js") && n !== "native.js")) {
+        const text = fs.readFileSync(path.join(root, "mp", f), "utf8");
+        assert.doesNotMatch(text, /\.render = |proto(type)?\[[^\]]+\] = |replace\([\w.]+\.prototype/, f);
+        for (const [, dep] of text.slice(0, text.indexOf("function")).matchAll(/"([^"]*native[^"]*)"/g)) assert.equal(dep, "./native", f);
+    }
+});

@@ -1,7 +1,7 @@
 // The race weekend up to the start of each session: who is ready, who is not, what happens next, and a shared start.
 // One band on the game's overview and set-up screens, the texts of the game's own start button, and five start lights.
 // Nothing here moves while a player waits: the band is drawn once for each change of the room.
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var LONG_MS = 60000;
@@ -450,54 +450,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         };
     }
 
-    // Changes `label` and `subLabel` of the game's start button while `texts()` gives some. Removing it leaves the
-    // button as it was; when another patch sits on top by then, ours stays in place and does nothing.
-    function patchButton(module, texts) {
-        var type = module && module._ContinueButton;
-        var proto = type && type.prototype;
-        if (!proto || typeof proto.render !== "function")
-            return null;
-        var original = proto.render;
-        var on = true;
-        var seen = [];
-        var patched = function (props, state) {
-            var next = props;
-            if (on) {
-                try {
-                    if (seen.indexOf(this) < 0)
-                        seen = seen.filter(function (b) { return !!b.base; }).concat([this]);
-                    var t = texts();
-                    if (t && props)
-                        next = Object.assign({}, props, t);
-                }
-                catch (e) {
-                    next = props;
-                }
-            }
-            return original.call(this, next, state);
-        };
-        proto.render = patched;
-        function redraw() {
-            seen.forEach(function (b) {
-                try {
-                    if (b.base)
-                        b.forceUpdate();
-                }
-                catch (e) { return; }
-            });
-        }
-        return {
-            redraw: redraw,
-            remove: function () {
-                on = false;
-                if (proto.render === patched)
-                    proto.render = original;
-                redraw();
-                seen = [];
-            }
-        };
-    }
-
     function buildBand(std, api) {
         var h = Kit.h;
 
@@ -627,6 +579,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var busy = false;
         var error = null;
         var dismissed = [];
+        var native = Native.create(std);
         var patch = null;
         var words = null;
         var picked = null;
@@ -782,13 +735,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 draw();
             }));
         if (weekend && std.game && std.game.require)
-            std.game.require(CONTINUE).then(function (m) {
-                if (gone)
-                    return;
-                patch = patchButton(m, function () { return std.screen.weekend === "PreSession" ? words : null; });
-                if (patch)
-                    patch.redraw();
-            }, function () { return null; });
+            patch = native.wrap(CONTINUE, "_ContinueButton", {
+                when: function () { return !!words && std.screen.weekend === "PreSession"; },
+                props: function (props) { return Object.assign(props, words); }
+            });
         var unwatch = store.watch(pickState, take);
         take(pickState(store.get()));
 
@@ -802,8 +752,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             clearTimeout(clockTimer);
             lightsOut();
             handles.forEach(function (x) { if (x && x.remove) x.remove(); });
-            if (patch)
-                patch.remove();
+            native.remove();
             if (band)
                 band.remove();
             band = null;
@@ -821,7 +770,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         id: "waiting",
         model: {
             view: view, button: button, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
-            cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor, patchButton: patchButton
+            cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor
         },
         mount: mount
     };

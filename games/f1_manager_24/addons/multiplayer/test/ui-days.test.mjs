@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { nativeModule, focusable } from "./native-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp/days.js"), "utf8");
@@ -49,7 +50,7 @@ function load() {
     });
     const Kit = { h, cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "team" + t, use: () => () => { Kit.released = true; }, Title: function Title() {}, released: false };
     const Motion = { enter: (el, kind) => moved.push(kind), leave: () => Promise.resolve(true), stop() {} };
-    return { days: factory(Kit, Motion), clock, listeners, moved, Kit };
+    return { days: factory(Kit, Motion, nativeModule()), clock, listeners, moved, Kit };
 }
 
 const { model } = load().days;
@@ -202,8 +203,9 @@ function gameButton() {
         button() { return this.tree.children[0].children[0].attributes; }
         line() { return this.tree.children[0].children[1]; }
     }
-    class Wrapped { render() { return h(Inner, {}); } }
-    return { Inner, Wrapped, events };
+    const Wrapped = focusable(Inner, h);
+    class Panel { render() { return h("div", {}, h(ContinueButton, { advanceType: 4, manualFocusKey: "k", label: "Stop", disabled: false })); } }
+    return { Inner, Wrapped, Panel, events };
 }
 
 async function mounted(first = room()) {
@@ -224,6 +226,7 @@ async function mounted(first = room()) {
         game: {
             require: (id) => Promise.resolve({
                 "project/components/ContinueButtonContainer": { ContinueButtonContainer: g.Wrapped },
+                "project/modules/teamManagement/TimeProgressionPanel": { TimeProgressionPanel: g.Panel },
                 "common/core/DataStore": { getValue: () => hud },
                 "common/core/Engine": { sendEvent: (n) => g.events.push(n) },
             }[id] || null),
@@ -234,6 +237,7 @@ async function mounted(first = room()) {
     const stop = env.days.mount(std, store, act);
     await flush();
     const button = new g.Inner();
+    button.base = {};
     button.forceUpdate();
     return { ...env, g, button, calls, mounts, errors, stop, stockRender, set: (s) => watcher && watcher(s), answer: (a) => { answer = a; }, corePress: () => pressed && pressed(), hud: (v) => { hud = v; }, watching: () => !!watcher || !!pressed };
 }
@@ -318,6 +322,16 @@ test("the shared moment ends by itself, on a key, and never outlives the room", 
     t.stop();
     assert.equal(t.mounts[0].on, false);
     assert.equal(t.listeners.keydown.length + t.listeners.mousedown.length, 0);
+});
+
+test("the calendar's Stop is off while the room runs the days", async () => {
+    const t = await mounted();
+    const button = () => new t.g.Panel().render({}, {}).children[0].attributes;
+    assert.equal(button().label, "Stop");
+    t.set(room({}, { advancing: true }));
+    assert.deepEqual([button().label, button().disabled], ["Days are running", true]);
+    t.stop();
+    assert.equal(button().label, "Stop");
 });
 
 test("leaving the room gives the stock button back and leaves nothing behind", async () => {
