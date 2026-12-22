@@ -466,8 +466,8 @@
 [session] empty stint list guard: %s: the hook failed: %s
 
 [log session/estimate_laptime_guard.cpp]
-[session] a red flag asks for %d laps to unlap a car, so %d are simulated%s
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s
+[session] a red flag asks for %d laps to unlap a car, so %d are simulated%s
 [session] a virtual session simulates lap index %d, past its lap history, so it uses no recorded lap%s
 
 [log session/marshal_lights_guard.cpp]
