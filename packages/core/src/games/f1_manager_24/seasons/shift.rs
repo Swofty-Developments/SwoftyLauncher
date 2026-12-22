@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates, juniors};
+use super::{custom_team, dates, figures, juniors};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -536,6 +536,8 @@ fn body(
             "fitted {fitted} power unit stat(s) of the teams' own engine, ERS and gearbox designs to their season's supplier"
         ));
     }
+    figures::fit(conn)?;
+    figures::mark(conn)?;
     Ok(repairs)
 }
 
@@ -1065,15 +1067,19 @@ pub(super) fn custom_objects(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn chassis(conn: &Connection) -> Result<()> {
+pub(super) fn chassis(conn: &Connection) -> Result<()> {
     conn.execute_batch(
-        "UPDATE main.Parts_Designs_StatValues AS m SET Value = m.Value + x.dx, UnitValue = m.UnitValue + x.dx / 10, \
-         ExpertiseEffect = m.ExpertiseEffect + x.dx / 1000 \
-         FROM (SELECT d.DesignID AS did, ss.PartStat AS ps, ss.Expertise - vv.Expertise AS dx \
+        "UPDATE main.Parts_Designs_StatValues AS m SET Value = x.target, \
+         UnitValue = CASE x.ps WHEN 7 THEN 3 + x.target * 0.002 WHEN 8 THEN 5 + x.target * 0.002 WHEN 9 THEN 7 + x.target * 0.001 ELSE x.target * 0.1 END, \
+         ExpertiseEffect = m.ExpertiseEffect + (x.target - m.Value) / 1000 \
+         FROM (SELECT d.DesignID AS did, ss.PartStat AS ps, ss.Expertise AS target \
                FROM main.Parts_Designs d \
                JOIN s.Parts_TeamExpertise ss ON ss.TeamID = d.TeamID AND ss.PartType = d.PartType \
-               JOIN v.Parts_TeamExpertise vv ON vv.TeamID = ss.TeamID AND vv.PartType = ss.PartType AND vv.PartStat = ss.PartStat \
-               WHERE d.DesignID > (SELECT COALESCE(MAX(DesignID), 0) FROM v.Parts_Designs) AND ss.Expertise <> vv.Expertise) AS x \
+               WHERE d.DesignID > (SELECT COALESCE(MAX(DesignID), 0) FROM v.Parts_Designs) \
+               AND d.PartType BETWEEN 3 AND 8 \
+               AND d.TeamID IN (SELECT a.TeamID FROM s.Parts_TeamExpertise a \
+                   JOIN v.Parts_TeamExpertise b ON b.TeamID = a.TeamID AND b.PartType = a.PartType AND b.PartStat = a.PartStat \
+                   WHERE a.Expertise <> b.Expertise)) AS x \
          WHERE m.DesignID = x.did AND m.PartStat = x.ps",
     )
     .map_err(sql)
@@ -1388,6 +1394,7 @@ pub const CADILLAC_GAPS: &str = "cadillac_gaps";
 pub const FEEDER_DUPLICATES: &str = "feeder_duplicates";
 pub const FEEDER_SEASON: &str = "feeder_season";
 pub const SEAT_STANDINGS: &str = "seat_standings";
+pub const FIGURES: &str = "part_figures";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1450,6 +1457,7 @@ pub fn repair_save_facts(
             skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
             n
         }),
+        (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),
     ] {
         if n > 0 {
             done.push(name);

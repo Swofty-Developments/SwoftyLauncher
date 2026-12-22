@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::shift::{JUNIOR_TRIGGERS, columns, exists, fk_violations, one, sql, tables};
 use super::start::refresh;
-use super::{custom_team, dates, juniors};
+use super::{custom_team, dates, figures, juniors};
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
 use crate::games::f1_manager_24::build::{self, careers::TABLE as MARKER};
 use crate::games::f1_manager_24::career::db::{Db, quote};
@@ -335,6 +335,10 @@ fn body(conn: &Connection, due: &Due, steps: Option<&[&str]>, before: i64) -> Re
             .try_for_each(|s| conn.execute_batch(s).map_err(sql))?,
     }
     carry_junior_triggers(conn)?;
+    if !exists(conn, "main", "Swofty_Lineage")? {
+        figures::fit(conn)?;
+        figures::mark(conn)?;
+    }
     let marker = json!({
         "start": row(conn, ROW)?
             .and_then(|m| serde_json::from_str::<Value>(&m).ok())

@@ -6,6 +6,9 @@ pub mod advance;
 mod advance_tests;
 pub mod custom_team;
 pub mod dates;
+pub mod figures;
+#[cfg(test)]
+mod figures_tests;
 pub(super) mod juniors;
 #[cfg(test)]
 mod juniors_tests;
