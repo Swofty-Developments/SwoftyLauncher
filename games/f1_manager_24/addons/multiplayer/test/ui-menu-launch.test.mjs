@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../ui/swofty/addons/swofty.f1m-multiplayer");
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
+const DOC = { room: { code: "ABCD", slot: "save7", host: false, members: [] }, live: { me: "a", members: [{ id: "a", name: "Robin", host: false, connected: true }], notices: [] } };
+
 // The real main.js and store with the real menu's own rules, at the game's main menu in a room whose career is save7.
 async function world({ launch = { action: "none" }, loadGame } = {}) {
     const handle = { remove() {} };
@@ -22,7 +24,7 @@ async function world({ launch = { action: "none" }, loadGame } = {}) {
                 posts.push([this.what, body]);
             Promise.resolve().then(() => {
                 this.status = 200;
-                this.responseText = JSON.stringify(this.what === "GET /room/launch" ? launch : { ok: true });
+                this.responseText = JSON.stringify(this.what === "GET /room/launch" ? launch : this.what.startsWith("GET") ? DOC : { ok: true });
                 this.onload();
             });
         }
@@ -56,7 +58,7 @@ async function world({ launch = { action: "none" }, loadGame } = {}) {
         } },
     };
     read("main")(read("deals")(), read("racecontrol")(), (_ids, ok) => ok(Store), Frame).load(std);
-    on.state({ room: { code: "ABCD", slot: "save7", host: false, members: [] }, live: { me: "a", members: [{ id: "a", name: "Robin", host: false, connected: true }], notices: [] } });
+    on.state(DOC);
     const menu = read("mp/menu")({}, {}, {}).model;
     await settle();
     return {
