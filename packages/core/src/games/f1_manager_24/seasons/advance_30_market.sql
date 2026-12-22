@@ -1,7 +1,7 @@
 -- market=real: AI teams (1-10 minus the kept ones) take the season's contracts.
--- flags an earlier advance added up (-1 or 2)
-UPDATE main.Staff_DriverData SET HasSuperLicense = min(max(HasSuperLicense, 0), 1), HasRacedEnoughToJoinF1 = min(max(HasRacedEnoughToJoinF1, 0), 1)
-  WHERE HasSuperLicense NOT IN (0, 1) OR HasRacedEnoughToJoinF1 NOT IN (0, 1);
+-- flags an earlier advance added up (the game itself writes 2 to HasRacedEnoughToJoinF1)
+UPDATE main.Staff_DriverData SET HasSuperLicense = min(max(HasSuperLicense, 0), 1) WHERE HasSuperLicense NOT IN (0, 1);
+UPDATE main.Staff_DriverData SET HasRacedEnoughToJoinF1 = 0 WHERE HasRacedEnoughToJoinF1 < 0;
 UPDATE main.Staff_GameData SET Retired = min(max(Retired, 0), 1) WHERE Retired NOT IN (0, 1);
 DROP TABLE IF EXISTS temp._seat_gone;
 CREATE TEMP TABLE _seat_gone AS SELECT o.* FROM main.Staff_Contracts o WHERE o.ContractType = 0 AND o.TeamID IN (SELECT TeamID FROM temp._ai)

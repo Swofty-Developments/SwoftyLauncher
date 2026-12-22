@@ -598,6 +598,57 @@ fn a_released_junior_the_player_had_signed_is_never_hidden() {
         d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID"),
         [0, 1]
     );
+    for _ in 0..2 {
+        let steps = [CTX_STEP, LISTED, DUE, REHIDE, MARKER_STEP];
+        apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+        assert_eq!(
+            d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID"),
+            [0, 1]
+        );
+        assert_eq!(d.numbers("SELECT StaffID FROM Custom_SW_Juniors"), [102]);
+    }
+}
+
+const FLAGS: &str = "SELECT d.HasSuperLicense * 100 + d.HasRacedEnoughToJoinF1 * 10 + g.Retired FROM Staff_DriverData d \
+     JOIN Staff_GameData g USING (StaffID) WHERE d.StaffID IN (101, 102, 103) ORDER BY d.StaffID";
+
+fn clean_up(d: &Season) {
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: Default::default(),
+    };
+    let flags = MARKET.split("DROP TABLE").next().unwrap();
+    apply(&d.c, &due, &d.s, &d.v, Some(&[flags, MARKER_STEP])).unwrap();
+}
+
+fn flags(d: &Season, id: i64, license: i64, raced: i64, retired: i64) {
+    d.c.execute_batch(&format!(
+        "UPDATE Staff_DriverData SET HasSuperLicense = {license}, HasRacedEnoughToJoinF1 = {raced} WHERE StaffID = {id};\
+         UPDATE Staff_GameData SET Retired = {retired} WHERE StaffID = {id};"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn flags_an_earlier_advance_added_up_are_corrected() {
+    let d = Season::new("cleanup");
+    flags(&d, 101, -1, -1, -1);
+    flags(&d, 102, 2, 2, 2);
+    flags(&d, 103, 1, 1, 0);
+    clean_up(&d);
+    assert_eq!(d.numbers(FLAGS), [0, 121, 110]);
+}
+
+#[test]
+fn a_healthy_saves_flags_stay_as_they_are() {
+    let d = Season::new("healthy");
+    flags(&d, 101, 0, 0, 1);
+    flags(&d, 102, 1, 2, 0);
+    flags(&d, 103, 1, 1, 0);
+    let before = d.numbers(FLAGS);
+    clean_up(&d);
+    assert_eq!(d.numbers(FLAGS), before);
 }
 
 #[test]
@@ -732,11 +783,11 @@ fn juniors_the_season_still_keeps_back_stay_hidden_unless_the_save_uses_them() {
         d.numbers(
             "SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 401, 402, 403) ORDER BY StaffID"
         ),
-        [1, 0, 1, 0]
+        [0, 0, 1, 0]
     );
     assert_eq!(
         d.numbers("SELECT StaffID * 10000 + ReturnSeason FROM Custom_SW_Juniors ORDER BY 1"),
-        [1_012_030, 4_022_025]
+        [4_022_025]
     );
     assert_eq!(
         d.numbers("SELECT count(*) FROM sqlite_master WHERE name = 'SW_Juniors_Return_OnDay'"),
