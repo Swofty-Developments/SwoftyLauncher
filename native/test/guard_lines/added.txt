@@ -162,6 +162,9 @@ off [season] missing track guard off (SWOFTY_SEASON_TRACK_GUARD=%s)
 unresolved [season] missing track guard off: needs site_Game_SeasonDocument_MissingTrack, which this build does not resolve
 armed [season] missing track guard armed: a championship event whose track this game does not have unpacks with an empty track record and track byte 0 instead of faulting
 not_installed [season] missing track guard did not install (see the [core] lines)
+part_unresolved [season] empty track row guard off: needs site_Game_SeasonDocument_EmptyTrackRow, which this build does not resolve
+part_armed [season] empty track row guard armed: a championship event whose track id no track of this game has unpacks with an empty track record and track byte 0 instead of faulting
+part_not_installed [season] empty track row guard did not install (see the [core] lines)
 
 [camera_target_key]
 off [camera] target key guard off (SWOFTY_CAMERA_TARGET_KEY_GUARD=%s)
