@@ -41,6 +41,14 @@ const GAME = {
     "project/components/TeamLogo": { TeamLogo: stock("TeamLogo"), TeamLogoSmall: stock("TeamLogoSmall"), TeamLogoBig: stock("TeamLogoBig") },
 };
 
+class Behaviour {
+    render(props) {
+        return { type: "div", attributes: { className: props.rootClassName }, children: props.children };
+    }
+}
+GAME["common/components/ButtonBehaviour"] = { ButtonBehaviour: Behaviour };
+GAME["common/components/Focusable"] = { decorate: (type) => Object.assign(stock("PickRow"), { type }) };
+
 function find(node, test) {
     if (!node || typeof node !== "object")
         return null;
@@ -136,11 +144,38 @@ test("a row shows the player, the state in words and only reacts when it can be 
     let picked = null;
     const name = Kit.h(Kit.PlayerName, { name: "Alex", me: true, host: true });
     const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Working", userData: 7, onSelect: (d) => { picked = d; } });
-    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you host Working");
+    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you, host Working");
     assert.ok(find(row, has("mp-tone-waiting")));
     row.props.onClick();
     assert.equal(picked, 7);
     assert.equal(Kit.h(Kit.Row, { title: "x", disabled: true, onSelect() { } }).props.onClick, undefined);
+});
+
+test("a row that can be picked is the game's own pressable, focusable only when asked", async () => {
+    const { Kit, std } = kit({ modules: GAME });
+    Kit.use(std);
+    await Kit.ready();
+    let picked = null;
+    const ref = () => { };
+    const row = Kit.h(Kit.Row, { title: "Alex", focus: true, end: "x", elRef: ref, style: { width: "1vh" }, userData: 3, onSelect: (d) => { picked = d; } });
+    assert.equal(row.type, "PickRow");
+    assert.equal(row.props.focusable, true);
+    row.props.onSelect();
+    assert.equal(picked, 3);
+    let halted = 0;
+    find(row, has("mp-row-end")).props.onClick({ stopPropagation: () => { halted += 1; } });
+    assert.equal(halted, 1, "a button at the end of a row doesn't pick the row");
+    assert.equal(Kit.h(Kit.Row, { title: "Alex", onSelect() { } }).props.focusable, false);
+    assert.equal(Kit.h(Kit.Row, { title: "Alex" }).type, "div");
+});
+
+test("names read as a sentence at every count", () => {
+    const { Kit } = kit();
+    const all = ["Alex", "Sam", "Kim", "Jo", "Pat"];
+    assert.deepEqual([0, 1, 2, 3, 4, 5].map((n) => Kit.names(all.slice(0, n))),
+        ["", "Alex", "Alex and Sam", "Alex, Sam and Kim", "Alex, Sam and 2 more", "Alex, Sam and 3 more"]);
+    assert.equal(Kit.names(all, 1), "Alex and 4 more");
+    assert.equal(Kit.names(all.slice(0, 3), 2), "Alex and 2 more");
 });
 
 test("the rule's mark moves by whole steps and fills by share, inside its ends", () => {
