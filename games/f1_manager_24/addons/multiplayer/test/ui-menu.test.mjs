@@ -102,9 +102,9 @@ test("a host can't take the room back to an older day, a guest gets the day from
 
 test("the game's other saves are told apart from the room's", () => {
     assert.match(model.otherSaves("save7", "save7", true), /room's career too/);
-    assert.match(model.otherSaves("save7", "save1", true), /not the room's/);
+    assert.match(model.otherSaves("save7", "save1", true), /without the room's players/);
     assert.match(model.otherSaves("save7", "autosave", true), /autosave, not the room's save/);
-    assert.doesNotMatch(model.otherSaves(null, "save1", true), /not the room's/);
+    assert.doesNotMatch(model.otherSaves(null, "save1", true), /without/);
     assert.equal(model.otherSaves("save7", null, false), "Not part of the room");
 });
 
@@ -184,6 +184,14 @@ function rig(first, act) {
 const shape = (t) => JSON.stringify(t, (k, v) => (typeof v === "function" ? "fn" : v));
 const entryOf = (t) => t.children.at(-1).children[0].children[0].children[0];
 
+test("a player the room waits for never just reads as in the room", () => {
+    const words = (over) => plain(model.people(state({ live: live(over) }))).map((p) => p.text);
+    assert.deepEqual(words({ members: [member()] }), ["Working"]);
+    assert.deepEqual(words({ members: [member()], race: { gate: { waiting_for: ["a"] } } }), ["Setting up"]);
+    assert.deepEqual(words({ members: [member({ id: "z" })] }), ["In the room"]);
+    assert.deepEqual(words({ members: [member({ connected: false })] }).includes("Working"), false);
+});
+
 test("with a room the entry comes first in the game's own list, over the room's picture, and leaving puts everything back", async () => {
     const r = rig(state(), { openCareer: () => Promise.resolve({ ok: true }) });
     const stop = r.off();
@@ -196,7 +204,7 @@ test("with a room the entry comes first in the game's own list, over the room's 
     assert.equal(e.nodeName, "tile");
     assert.equal(e.attributes.defaultFocus, true);
     assert.match(text(e), /Multiplayer Career/);
-    assert.match(text(e), /Sunday league {3}Code F1-ABCD/);
+    assert.match(text(e), /Sunday league, code F1-ABCD/);
     assert.match(text(e), /Continue the career/);
     const left = t.children[2].children[0].children[0].children;
     assert.deepEqual(plain(left.map((c) => c.key || c.nodeName)), ["f1m-menu-entry", "f1m-menu-other", "stock"]);

@@ -13,7 +13,7 @@
 .f1m-menu-entry .MenuButtonBase_root { border-radius: 0; filter: none; background-color: transparent; }
 .f1m-menu-entry .MenuButtonBase_root.disabled.focused, .f1m-menu-entry .MenuButtonBase_root.disabled.hover { background-color: transparent; }
 .f1m-menu-entry .MenuButtonBase_border, .f1m-menu-entry .FrontendTextureButton_imageLayer, .f1m-menu-entry .FrontendTextureButton_iconAndLabel { display: none; }
-.f1m-menu-entry .MenuButtonBase_content { left: 0; right: 0; top: 0; bottom: 0; align-items: stretch; border-width: 0; border-radius: 0; background-color: transparent; }
+.f1m-menu-entry .MenuButtonBase_root .MenuButtonBase_content.contentBackground { left: 0; right: 0; top: 0; bottom: 0; align-items: stretch; border-width: 0; border-radius: 0; background-color: transparent; background-image: none; box-shadow: none; }
 .f1m-menu-entry-body { display: flex; flex-direction: row; align-items: center; flex: 1; }
 .f1m-menu-entry-words { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; opacity: 0.8; transform: translateX(0); transition: transform 0.2s ease-out, opacity 0.2s ease-out; }
 .f1m-menu-step { margin-top: 0.7rem; }
@@ -25,9 +25,9 @@
 .f1m-menu-entry .MenuButtonBase_content.focused .f1m-menu-entry-words, .f1m-menu-entry .MenuButtonBase_content.hover .f1m-menu-entry-words { opacity: 1; transform: translateX(0.6rem); }
 .f1m-menu-entry .MenuButtonBase_content.disabled .f1m-menu-line-fill { background-color: var(--grayColor); }
 
-.f1m-menu-other { flex-shrink: 0; font-family: ParagraphFont; font-size: 1.1rem; line-height: 1.3; color: var(--lightGrayColor); }
+.f1m-menu-other { flex-shrink: 0; margin-top: 0.5rem; font-family: DisplayFont; font-size: 1.25rem; line-height: 1.3; color: var(--whiteColor); }
 .f1m-menu-on .MainMenu_vBox.mainButtons > .f1m-menu-other + div { margin-top: 0.5rem; }
 
-.f1m-menu-room { display: flex; flex-direction: column; align-self: flex-end; width: 30rem; margin-top: -4.8888888889rem; margin-right: 1.1111111111rem; }
+.f1m-menu-room { display: flex; flex-direction: column; align-self: flex-end; width: 36rem; margin-top: -4.8888888889rem; margin-right: 1.1111111111rem; }
 .f1m-menu-waits { margin-bottom: 0.9rem; }
 .f1m-menu-people { display: flex; flex-direction: column; }
