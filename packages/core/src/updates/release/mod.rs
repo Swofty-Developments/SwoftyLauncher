@@ -32,6 +32,8 @@ pub const MANIFEST_URL: &str = "https://cdn.swofty.net/launcher/latest.json";
 /// The manifest of the redesign's builds, which [`Channel::Design`] follows.
 pub const DESIGN_MANIFEST_URL: &str = "https://cdn.swofty.net/launcher/design/latest.json";
 pub const MANIFEST_SCHEMA: u32 = 1;
+/// A trial build is never offered a release in the launcher.
+pub const TRIAL_BUILD: bool = true;
 pub const SUMS_FILE: &str = "SHA256SUMS";
 pub const PRETEND_ENV: &str = "SWOFTY_UPDATE_PRETEND_VERSION";
 pub const FIXTURE_ENV: &str = "SWOFTY_TEST_GITHUB";
@@ -119,6 +121,9 @@ impl Channel {
     /// never put back on older fixes; moving back to the normal releases it takes whichever is out. A release of
     /// the other line is never taken.
     pub fn takes(self, installed: Option<&Version>, release: &Version) -> bool {
+        if TRIAL_BUILD {
+            return false;
+        }
         if Self::of(release) != self {
             return false;
         }

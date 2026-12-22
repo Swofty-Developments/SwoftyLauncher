@@ -65,7 +65,7 @@ fn main() {
             )),
             app_id: Some("net.swofty.ModLauncher".into()),
             titlebar: Some(TitlebarOptions {
-                title: Some(swofty_i18n::tr("Swofty Launcher").into()),
+                title: Some("Swofty Launcher TEST BUILD".into()),
                 ..TitleBar::title_bar_options()
             }),
             ..TitleBar::window_options()

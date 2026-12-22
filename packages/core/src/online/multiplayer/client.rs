@@ -27,7 +27,7 @@ use crate::store::Store;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-launcher";
-pub const MODULE_ABI: u32 = 1;
+pub const MODULE_ABI: u32 = 900_101;
 /// The environment variable that carries [`launch_env`] to the process that starts the game, as a JSON
 /// list of `[name, value]` pairs.
 pub const LAUNCH_ENV: &str = "SWOFTY_SESSION_ENV";

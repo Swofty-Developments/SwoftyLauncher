@@ -55,7 +55,7 @@ pub const TT_GAME: Plugin = Plugin {
 pub const MP_GAME: Plugin = Plugin {
     name: "mp-game",
     id: "swofty.mp",
-    abi: 1,
+    abi: 900_101,
 };
 
 /// The platform string of the running launcher.
