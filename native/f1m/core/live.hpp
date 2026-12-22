@@ -27,6 +27,7 @@
 #include "orders.hpp"
 #include "platform.hpp"
 #include "knowledge.hpp"
+#include "laps.hpp"
 #include "practice.hpp"
 #include "race.hpp"
 #include "recording.hpp"
@@ -155,6 +156,8 @@ public:
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
+    // race.puppet laps: the same for a race's finished laps and stops (laps.hpp).
+    Status share_laps(bool on, uint64_t conn = 0);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -292,6 +295,14 @@ private:
     std::atomic<uint64_t> knowledge_conn_{0};
     bool shares_knowledge() const;
     void show_knowledge(const std::string &frame);
+    laps::Sender laps_;
+    laps::Pages pages_;
+    unsigned stints_told_ = 0;
+    bool laps_told_ = false;
+    std::atomic<bool> laps_off_{false};
+    std::atomic<uint64_t> laps_conn_{0};
+    bool shares_laps() const;
+    void show_laps(uintptr_t sim);
     recording::Recorder recorder_;
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;
