@@ -193,6 +193,41 @@ fn a_long_added_lap_with_longer_steps_takes_the_ratio_of_its_true_speeds() {
 }
 
 #[test]
+fn a_stand_in_of_another_team_than_the_seasons_donor_is_scaled() {
+    let speeds: Vec<f32> = (0..40).map(|i| 30.0 + (i % 8) as f32 * 8.0).collect();
+    let slow: Vec<f32> = speeds.iter().map(|s| s * 0.9).collect();
+    // Each lap set runs at base efficiency and at the team's own one.
+    let team = |mass, efficiency: f32, speeds: &[f32]| {
+        let mut boosted = vp_set(mass, 1.0, speeds);
+        boosted.head[4..8].copy_from_slice(&efficiency.to_le_bytes());
+        let sets = vec![vp_set(mass, 1.0, speeds), boosted];
+        write_vp(&[VpBlock {
+            version: 3,
+            hash: 0xa35b,
+            sets,
+        }])
+    };
+    let (stock, season) = (team(800.0, 1.2179, &speeds), team(636.0, 1.2179, &slow));
+    let out = rescale_vp(&team(800.0, 1.229, &speeds), &season, &stock, None).unwrap();
+    let want: f32 = slow.iter().map(|s| SPACING / s).sum();
+    for lap in lap(&out) {
+        let got = lap.last().copied().unwrap();
+        assert!((got - want).abs() / want < 0.01, "{got} vs {want}");
+    }
+    let efficiency = |i: usize| parse_vp(&out).unwrap()[0].sets[i].head[4..8].to_vec();
+    assert_eq!(efficiency(0), 1.0f32.to_le_bytes());
+    assert_eq!(
+        efficiency(1),
+        1.2179f32.to_le_bytes(),
+        "the season's own efficiency"
+    );
+    // A base set never pairs with a boosted one.
+    let mut swapped = parse_vp(&stock).unwrap();
+    swapped[0].sets.swap(0, 1);
+    assert!(rescale_vp(&write_vp(&swapped), &season, &stock, None).is_none());
+}
+
+#[test]
 fn a_velocity_profile_with_other_sets_is_left() {
     let speeds: Vec<f32> = (0..40).map(|i| 30.0 + (i % 8) as f32 * 8.0).collect();
     let stock = vp_block(800.0, &speeds);

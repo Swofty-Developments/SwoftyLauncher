@@ -214,10 +214,13 @@ pub fn write_vp(blocks: &[VpBlock]) -> Vec<u8> {
 }
 
 /// What a set is for besides its place on the difficulty and mass axes, which each track tunes for itself:
-/// the flag, engine efficiency, mode and grip.
+/// the flag, whether the engine runs above its base efficiency, the mode and grip. How far above it runs is
+/// the team's own number (1.2179 for Sauber, 1.229 for Lotus), and an added track's stand-in is often another
+/// team's data than the one the season's data was made from.
 fn axes(set: &VpSet) -> [u8; 20] {
     let mut key = [0; 20];
-    key[..8].copy_from_slice(&set.head[..8]);
+    key[..4].copy_from_slice(&set.head[..4]);
+    key[4] = u8::from(set.head[4..8] != 1.0f32.to_le_bytes());
     key[8..16].copy_from_slice(&set.head[12..20]);
     key[16..].copy_from_slice(&set.head[24..28]);
     key

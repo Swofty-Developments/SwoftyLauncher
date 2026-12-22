@@ -30,7 +30,7 @@ pub const SLOTS: &[&str] = &[
     "invitational_image_18",
 ];
 const EAID: &str = "eaid://";
-const PLACEMENT_VERSION: u32 = 5;
+const PLACEMENT_VERSION: u32 = 6;
 const GRID_WORLD: &str = "f1_26_myteam";
 
 pub const WORLD_FALLBACKS: &[(&str, &[&str])] = &[
