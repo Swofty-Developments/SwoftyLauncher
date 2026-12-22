@@ -2286,12 +2286,55 @@ static void car_setups()
     expect(has(give(car_setup::dump(*v)).reason, "during a race"), "no fuel or set-up change in a race");
 }
 
+static void race_plans()
+{
+    using namespace f1m;
+    using race_plan::Entry;
+    // Soft from the start, hard from lap 18, medium from lap 40.
+    const race_plan::Plan plan = {{3, 1, 2, 1}, {7, 3, 0, 18}, {9, 2, 4, 40}};
+    std::string why;
+    expect(race_plan::parse(race_plan::dump(plan), &why) == plan, "a plan goes to the host's game whole");
+    expect(!race_plan::parse("{\"stints\": []}", &why) && !race_plan::parse("{\"stints\": [{\"tyre\": 300}]}", &why) &&
+               !race_plan::parse("null", &why),
+           "a plan needs stints the game can hold");
+    expect(race_plan::left(plan, 3, 0) == std::vector<Entry>{{3, 0, 1}, {7, 17, 2}, {9, 39, 0}},
+           "laps to each stop, counted as the game counts its own player's (rva 0x2325370)");
+    expect(race_plan::left(plan, 3, 20) == std::vector<Entry>{{3, 0, 1}, {7, 1, 2}, {9, 19, 0}}, "a stop that is late is next");
+    expect(race_plan::left(plan, 7, 15) == std::vector<Entry>{{7, 0, 2}, {9, 24, 0}}, "a stop made early is not made again");
+    expect(race_plan::left(plan, 5, 15) == std::vector<Entry>{{5, 0, 1}, {7, 2, 2}, {9, 24, 0}},
+           "tyres outside the plan stay on until its next stop");
+
+    Fake p;
+    std::vector<uint8_t> handlers(0x100, 0), plans(race_plan::CARS + 2 * race_plan::CAR_STRIDE, 0), active(0x40, 0),
+        stints(3 * race_plan::STINT, 0);
+    for (auto *v : {&handlers, &plans, &active, &stints})
+        p.allow(v->data(), v->size());
+    auto put = [](std::vector<uint8_t> &v, uintptr_t off, auto x) { std::memcpy(v.data() + off, &x, sizeof x); };
+    auto addr = [](std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); };
+    put(handlers, race_plan::PLANS, addr(plans));
+    uintptr_t mine = race_plan::CARS + race_plan::CAR_STRIDE;
+    plans[mine] = 3;
+    put(plans, mine + race_plan::ACTIVE, addr(active));
+    put(active, race_plan::STINTS, addr(stints));
+    put(active, race_plan::STINTS + 8, int32_t(3));
+    for (size_t i = 0; i < 3; i++) {
+        stints[i * race_plan::STINT + race_plan::STINT_TYPE] = plan[i].type;
+        stints[i * race_plan::STINT + race_plan::STINT_TYRE] = plan[i].tyre;
+        put(stints, i * race_plan::STINT + race_plan::STINT_LAP, plan[i].lap);
+        stints[i * race_plan::STINT + race_plan::STINT_PACE] = plan[i].pace;
+    }
+    expect(race_plan::read(p, addr(handlers), 3) == plan, "the guest's game says the plan it shows for the car");
+    expect(!race_plan::read(p, addr(handlers), 5) && !race_plan::read(p, addr(handlers), 2), "and none for another's");
+}
+
 static void drivers()
 {
     using namespace f1m;
+    using orders::GAME_DECIDES, orders::PLAN_DECIDES, orders::PLAYER_DECIDES;
     Fake p;
-    std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), strategy(0x200, 0), list(4 * 8, 0), ai(4 * 0x100, 0);
-    for (auto *v : {&sim, &session, &strategy, &list, &ai})
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), strategy(0x200, 0), list(4 * 8, 0), ai(4 * 0x200, 0),
+        plans(4 * 0x20, 0);
+    for (auto *v : {&sim, &session, &strategy, &list, &ai, &plans})
         p.allow(v->data(), v->size());
     auto s = reinterpret_cast<uintptr_t>(sim.data());
     auto put = [](std::vector<uint8_t> &v, uintptr_t off, auto x) { std::memcpy(v.data() + off, &x, sizeof x); };
@@ -2299,52 +2342,64 @@ static void drivers()
     put(sim, orders::STRATEGY, reinterpret_cast<uintptr_t>(strategy.data()));
     put(strategy, orders::STRATEGISTS, reinterpret_cast<uintptr_t>(list.data()));
     session[sim::COUNT] = 4;
+    auto car = [&](unsigned i, uintptr_t off) -> uint8_t & { return sim[sim::CARS + i * sim::CAR_STRIDE + off]; };
     for (unsigned i = 0; i < 4; i++) {
-        put(sim, sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
-        put(list, i * 8, reinterpret_cast<uintptr_t>(ai.data()) + i * 0x100);
-        put(ai, i * 0x100 + orders::AI_CAR, s + sim::CARS + i * sim::CAR_STRIDE);
-        ai[i * 0x100 + orders::AI_DECIDES] = 2;
+        car(i, sim::CAR_TEAM) = uint8_t(i >> 1);
+        car(i, race_plan::TYRE_ON) = 3;
+        put(list, i * 8, reinterpret_cast<uintptr_t>(ai.data()) + i * 0x200);
+        put(ai, i * 0x200 + orders::AI_CAR, s + sim::CARS + i * sim::CAR_STRIDE);
+        put(ai, i * 0x200 + race_plan::AI_PLAN, reinterpret_cast<uintptr_t>(plans.data()) + i * 0x20);
+        put(ai, i * 0x200 + race_plan::AI_PLAN + 12, int32_t(5));
+        ai[i * 0x200 + orders::AI_DECIDES] = GAME_DECIDES;
     }
-    // The game's own step takes the block: the changed flag clears, the strategist follows the value.
-    auto step = [&] {
-        for (unsigned i = 0; i < 4; i++) {
-            uint8_t *b = sim.data() + sim::DRIVER_COMMANDS + i * sim::COMMAND_STRIDE;
-            if (b[orders::DELEGATION])
-                ai[i * 0x100 + orders::AI_DECIDES] = b[orders::DELEGATED] ? 2 : 0;
-            b[orders::DELEGATION] = 0;
-        }
+    auto decides = [&](unsigned i) -> uint8_t & { return ai[i * 0x200 + orders::AI_DECIDES]; };
+    auto held = [&](unsigned i) {
+        int32_t n = 0;
+        std::memcpy(&n, ai.data() + i * 0x200 + race_plan::AI_PLAN + 8, 4);
+        std::vector<race_plan::Entry> out(static_cast<size_t>(n));
+        std::memcpy(out.data(), plans.data() + i * 0x20, out.size() * race_plan::ENTRY);
+        return out;
     };
-    auto decides = [&](unsigned car) { return ai[car * 0x100 + orders::AI_DECIDES]; };
     orders::Drivers d;
     std::map<uint8_t, Controller> who = {{0, Controller::player}, {2, Controller::remote}, {3, Controller::remote}};
-    expect(d.keep(p, s, who) == 2, "a weekend's first session starts with the game deciding for the guest's cars");
-    step();
-    expect(decides(2) == 0 && decides(3) == 0 && decides(0) == 2 && decides(1) == 2 && d.keep(p, s, who) == 0,
-           "the guest's are the guest's from the first step, and no other car changes");
-    ai[2 * 0x100 + orders::AI_DECIDES] = 2;
+    expect(d.keep(p, s, who) == 2 && decides(2) == PLAYER_DECIDES && decides(3) == PLAYER_DECIDES && decides(0) == GAME_DECIDES &&
+               decides(1) == GAME_DECIDES && d.keep(p, s, who) == 0,
+           "before the first step the guest's cars are the guest's, and no other car changes");
+    decides(2) = GAME_DECIDES;
     d.keep(p, s, who);
-    step();
-    expect(decides(2) == 0, "one the game takes back is given back");
+    expect(decides(2) == PLAYER_DECIDES, "one the game takes back is given back");
     d.delegate(3, true);
     d.keep(p, s, who);
-    step();
-    expect(decides(3) == 2 && decides(2) == 0, "a car its player handed over stays with the game");
+    expect(decides(3) == GAME_DECIDES && decides(2) == PLAYER_DECIDES &&
+               sim[sim::DRIVER_COMMANDS + 3 * sim::COMMAND_STRIDE + orders::DELEGATED] == 1,
+           "a car handed over without a plan is the game's, and its screen says so");
+    d.plan(3, {{3, 1, 2, 1}, {7, 3, 0, 18}});
+    d.keep(p, s, who);
+    expect(decides(3) == PLAN_DECIDES && held(3) == std::vector<race_plan::Entry>{{3, 0, 1}, {7, 17, 2}},
+           "with one it follows its player's plan, not the game's");
+    plans[3 * 0x20 + race_plan::ENTRY + 1] = 9;
+    d.keep(p, s, who);
+    expect(held(3)[1].laps == 9, "the laps the game counts down are left to it");
+    car(3, race_plan::TYRE_ON) = 7;
+    d.keep(p, s, who);
+    expect(held(3) == std::vector<race_plan::Entry>{{7, 0, 2}}, "after a stop only what is left of the plan");
     who[2] = who[3] = Controller::ai;
     d.keep(p, s, who);
-    step();
-    expect(decides(2) == 2, "a player who drops out leaves the cars to the game");
+    expect(decides(2) == GAME_DECIDES && decides(3) == GAME_DECIDES, "a player who drops out leaves the cars to the game");
     who[2] = who[3] = Controller::remote;
     d.keep(p, s, who);
-    step();
-    expect(decides(2) == 0 && decides(3) == 2, "and is back with what he had chosen");
-    ai[2 * 0x100 + orders::AI_DECIDES] = 2;
-    std::string named;
-    for (unsigned i = 0; i < 2 * orders::Drivers::PATIENCE; i++) {
-        d.keep(p, s, who);
-        named += d.trouble();
-    }
-    expect(named == "2", "a car the game never gives over is named, once");
-    put(ai, 2 * 0x100 + orders::AI_CAR, s);
+    expect(decides(2) == PLAYER_DECIDES && decides(3) == PLAN_DECIDES, "and is back with what he had chosen");
+    put(ai, 3 * 0x200 + race_plan::AI_PLAN + 12, int32_t(1));
+    d.plan(3, {{7, 3, 0, 1}, {9, 2, 0, 30}});
+    d.keep(p, s, who);
+    d.keep(p, s, who);
+    expect(decides(3) == GAME_DECIDES && has(d.trouble(3), "no room") && d.news().size() == 1 && d.news().empty(),
+           "a plan the game cannot hold is never said to be followed");
+    d.session();
+    d.keep(p, s, who);
+    expect(decides(3) == PLAYER_DECIDES, "a new session starts with nobody's car handed over");
+    put(ai, 2 * 0x200 + orders::AI_CAR, s);
+    decides(2) = GAME_DECIDES;
     expect(d.keep(p, s, who) == 0, "a strategist of another car is left alone");
 }
 
@@ -3202,6 +3257,7 @@ int main()
     radio();
     guest_orders();
     car_setups();
+    race_plans();
     drivers();
     race_incidents();
     flow();

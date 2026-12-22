@@ -51,17 +51,6 @@ std::optional<uint8_t> stage_of(Platform &p, uintptr_t sim)
     return stage;
 }
 
-std::optional<uint8_t> tyre_type(Platform &p, uintptr_t weekend, unsigned car, uint8_t id)
-{
-    uintptr_t at = weekend + TYRE_SETS + car * TYRE_SETS_STRIDE, sets = 0;
-    int32_t count = 0;
-    uint8_t type = 0;
-    if (!p.get(at, &sets) || !p.get(at + 8, &count) || !sets || id >= count ||
-        !p.get(sets + id * TYRE_SET_SIZE + TYRE_SET_TYPE, &type))
-        return std::nullopt;
-    return type;
-}
-
 bool sane(const Plan &p)
 {
     return p.flying >= 1 && p.flying <= MAX_PLAN_LAPS && p.extra_fuel >= -MAX_PLAN_LAPS && p.extra_fuel <= MAX_PLAN_LAPS;
@@ -78,6 +67,18 @@ std::optional<Plan> read_plan(Platform &p, uintptr_t at)
 }
 
 } // namespace
+
+std::optional<uint8_t> tyre_type(Platform &p, uintptr_t handlers, unsigned car, uint8_t id)
+{
+    uintptr_t weekend = weekend_of(p, handlers);
+    uintptr_t at = weekend + TYRE_SETS + car * TYRE_SETS_STRIDE, sets = 0;
+    int32_t count = 0;
+    uint8_t type = 0;
+    if (!weekend || !p.get(at, &sets) || !p.get(at + 8, &count) || !sets || id >= count ||
+        !p.get(sets + id * TYRE_SET_SIZE + TYRE_SET_TYPE, &type))
+        return std::nullopt;
+    return type;
+}
 
 bool qualifying(Platform &p, uintptr_t sim)
 {
@@ -110,7 +111,7 @@ std::optional<Values> read(Platform &p, uintptr_t sim, uintptr_t handlers, unsig
             (fuel && !p.get(at + FUEL, &v.fuel)))
             return std::nullopt;
         if (tyre) {
-            auto type = tyre_type(p, weekend_of(p, handlers), car, v.tyre_id);
+            auto type = tyre_type(p, handlers, car, v.tyre_id);
             if (!type)
                 return std::nullopt;
             v.tyre_type = *type;
@@ -196,7 +197,7 @@ std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers,
     uintptr_t weekend = weekend_of(p, handlers);
     if (!weekend)
         return "the weekend's set-ups are not there yet";
-    auto type = tyre_type(p, weekend, car, v.tyre_id);
+    auto type = tyre_type(p, handlers, car, v.tyre_id);
     if (!type)
         return "the car does not have that tyre set";
     if (*type != v.tyre_type)

@@ -168,6 +168,7 @@ const std::vector<Command> &commands()
         {"fuel_load", "race.cmd.fuel_load", CommandArgs::fuel_load, nullptr},
         {"setup_update", "race.cmd.args", CommandArgs::setup, nullptr},
         {"car_setup", "race.cmd.setup_update", CommandArgs::car_setup, nullptr},
+        {"plan", "race.cmd.delegation", CommandArgs::plan, nullptr},
         {"auto_stop", "race.cmd.delegation", CommandArgs::car_only, nullptr},
         {"setup_submit", "race.cmd.setup_submit", CommandArgs::car_only, nullptr},
         {"quali_replace_part", "race.cmd.quali_replace_part", CommandArgs::part_toggle, nullptr},
@@ -250,6 +251,10 @@ std::optional<uintptr_t> byte_field(const swofty::json::Value &o, std::string_vi
 std::optional<CommandParams> command_params(const Command &c, std::string_view args, std::string *why)
 {
     CommandParams out;
+    if (c.args == CommandArgs::plan) {
+        out.plan = race_plan::parse(args, why);
+        return out.plan ? std::optional(out) : std::nullopt;
+    }
     if (c.args == CommandArgs::car_setup) {
         out.car = car_setup::parse(args, why);
         return out.car ? std::optional(out) : std::nullopt;

@@ -495,18 +495,25 @@ void Core::core_method(const Call &call, Reply reply)
         const auto *car = args.find("car");
         if (s.ok() && (!args["command"].is_string() || !car || !(car->is_int() || car->is_null())))
             s = Status::refused("local_command takes {\"car\": n | null, \"command\": \"<name>\", \"args\": ...}");
-        if (std::string_view name = args["command"].as_string();
-            s.ok() && car->is_int() && (name.starts_with("strategy") || changes_setup(name))) {
-            int64_t n = car->as_int();
-            s = live().setup_changed(static_cast<int32_t>(n), name == "setup_submit", [this, n, conn = call.conn](std::string v) {
-                if (!v.empty())
-                    emit("race.local_command",
-                         "{\"car\":" + std::to_string(n) + ",\"command\":\"car_setup\",\"args\":" + v + "}", conn);
-            });
-            reply(s, {});
+        const std::string name(args["command"].as_string());
+        if (!s.ok() || !car->is_int()) {
+            reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
             return;
         }
-        reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
+        auto order = [this, n = car->as_int(), conn = call.conn](const char *command) {
+            return [this, n, conn, command](std::string v) {
+                if (!v.empty())
+                    emit("race.local_command",
+                         "{\"car\":" + std::to_string(n) + ",\"command\":\"" + command + "\",\"args\":" + v + "}", conn);
+            };
+        };
+        auto n = static_cast<int32_t>(car->as_int());
+        bool plan = name.starts_with("strategy"), handed = name == "delegation" || name == "auto_stop";
+        s = plan || changes_setup(name) ? live().setup_changed(n, name == "setup_submit", order("car_setup"))
+                                        : emit("race.local_command", call.args, call.conn);
+        if (s.ok() && (plan || handed))
+            s = live().plan_changed(n, order("plan"));
+        reply(s, {});
         return;
     }
     if (m == "serve") {

@@ -127,6 +127,9 @@ public:
     // race.control
     Status set_controllers(std::string_view json, std::string *result);
     Status command(int32_t car, std::string_view name, std::string_view args, Done done);
+    // After the player changed the plan of its own car or handed the car over: the `plan` args, or nothing for a car
+    // whose plan this game does not keep.
+    Status plan_changed(int32_t car, std::function<void(std::string)> done);
     // After the player changed something on a car's set-up screen or its race plan: the car_setup args that say all of it,
     // or nothing while a session runs, where only the screen's confirm (`submit`) changes the car.
     Status setup_changed(int32_t car, bool submit, std::function<void(std::string)> done);
@@ -256,6 +259,9 @@ private:
     std::map<uint8_t, Controller> controllers_, applied_;
     orders::Drivers drivers_;
     void keep_drivers(uintptr_t sim);
+    // Takes another player's plan for its car, or who decides for it. Why not when it did not, empty when it did, and
+    // nothing for a car that is not of a player in the room.
+    std::optional<std::string> hand_over(uintptr_t sim, unsigned car, const race_plan::Plan *plan, bool on);
     TimeScaleFilter pause_;
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};

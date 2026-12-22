@@ -398,13 +398,6 @@ void Live::on_race_tick(uintptr_t sim)
         return;
     last_second_ = second;
     keep_drivers(sim);
-    std::string stuck;
-    {
-        std::lock_guard<std::mutex> lock(m_);
-        stuck = drivers_.trouble();
-    }
-    if (!stuck.empty() && log_)
-        log_("race.control: the game did not change who decides for car " + stuck);
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
@@ -1003,9 +996,41 @@ void Live::keep_drivers(uintptr_t sim)
 {
     if (puppeted())
         return;
-    std::lock_guard<std::mutex> lock(m_);
-    if (!controllers_.empty())
+    std::vector<std::string> news;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (controllers_.empty())
+            return;
         drivers_.keep(*p_, sim, controllers_);
+        news = drivers_.news();
+    }
+    for (const auto &n : news)
+        if (log_)
+            log_("race.control: a player's plan is not followed, " + n);
+}
+
+std::optional<std::string> Live::hand_over(uintptr_t sim, unsigned car, const race_plan::Plan *plan, bool on)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        auto who = controllers_.find(static_cast<uint8_t>(car));
+        if (who == controllers_.end() || who->second != Controller::remote)
+            return plan ? std::optional<std::string>("only the car of another player in the room takes a plan") : std::nullopt;
+    }
+    if (plan)
+        for (const auto &stint : *plan)
+            if (car_setup::tyre_type(*p_, handlers_, car, stint.tyre) != stint.type)
+                return "the plan's tyres are not the car's own in this game";
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        if (plan)
+            drivers_.plan(car, *plan);
+        else
+            drivers_.delegate(car, on);
+    }
+    keep_drivers(sim);
+    std::lock_guard<std::mutex> lock(m_);
+    return drivers_.trouble(car);
 }
 
 Status Live::set_controllers(std::string_view json, std::string *result)
@@ -1076,6 +1101,12 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         auto u_car = static_cast<unsigned>(car);
         std::string_view name(c->name);
         std::optional<std::string> refusal;
+        if (name == "plan" || ((name == "delegation" || name == "auto_stop") && !orders::own_car(*p_, s, u_car))) {
+            if (auto held = hand_over(s, u_car, name == "plan" ? &*params.plan : nullptr, v != 0)) {
+                done(held->empty() ? Status::good() : Status::refused(*held), held->empty() ? "{\"via\":\"strategist\"}" : "");
+                return;
+            }
+        }
         if (name == PIT_CANCEL || (name == "pit_release" && !orders::own_car(*p_, s, u_car))) {
             refusal = name == PIT_CANCEL ? orders::pit_cancel(*p_, s, u_car) : orders::pit_release(*p_, s, u_car);
             done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"sim\"}");
@@ -1148,10 +1179,6 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
             done(Status::refused(*why), {});
             return;
         }
-        if (name == "delegation" || name == "auto_stop") {
-            std::lock_guard<std::mutex> lock(m_);
-            drivers_.delegate(u_car, v != 0);
-        }
         done(Status::good(), std::string("{\"via\":\"") + via + "\"}");
     });
 }
@@ -1215,6 +1242,16 @@ void Live::setup_command(uintptr_t handlers, uintptr_t fn, int32_t car, const Se
     o["setup"] = std::move(values);
     o["locked"] = args.locked;
     done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
+}
+
+Status Live::plan_changed(int32_t car, std::function<void(std::string)> done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, car, done = std::move(done)] {
+        auto plan = car < 0 ? std::nullopt : race_plan::read(*p_, handlers_, static_cast<unsigned>(car));
+        done(plan ? race_plan::dump(*plan) : "");
+    });
 }
 
 Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::string)> done)

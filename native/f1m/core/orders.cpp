@@ -112,48 +112,59 @@ std::optional<std::string> not_taken(Platform &p, uintptr_t sim, unsigned car, s
 
 namespace {
 
-std::optional<bool> game_decides(Platform &p, uintptr_t sim, unsigned car)
+uintptr_t strategist(Platform &p, uintptr_t sim, unsigned car)
 {
     uintptr_t strategy = 0, list = 0, ai = 0, owner = 0;
-    uint8_t decides = 0;
     if (!p.get(sim + STRATEGY, &strategy) || !strategy || !p.get(strategy + STRATEGISTS, &list) || !list ||
         !p.get(list + car * sizeof(uintptr_t), &ai) || !ai || !p.get(ai + AI_CAR, &owner) ||
-        owner != sim + sim::CARS + car * sim::CAR_STRIDE || !p.get(ai + AI_DECIDES, &decides))
-        return std::nullopt;
-    return decides != 0;
+        owner != sim + sim::CARS + car * sim::CAR_STRIDE)
+        return 0;
+    return ai;
 }
 
 } // namespace
 
 unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &who)
 {
-    unsigned asked = 0, cars = car_count(p, sim);
+    unsigned changed = 0, cars = car_count(p, sim);
     for (const auto &[car, controller] : who) {
         if (controller == Controller::player || car >= cars || own_car(p, sim, car))
             continue;
-        auto chosen = delegated_.find(car);
-        bool game = controller == Controller::ai || (chosen != delegated_.end() && chosen->second);
-        auto now = game_decides(p, sim, car);
-        if (!now || *now == game) {
-            asked_.erase(car);
+        uintptr_t ai = strategist(p, sim, car), at = sim + sim::CARS + car * sim::CAR_STRIDE;
+        uint8_t now = 0, tyre = 0;
+        int32_t done = 0;
+        if (!ai || !p.get(ai + AI_DECIDES, &now) || !p.get(at + race_plan::TYRE_ON, &tyre) ||
+            !p.get(at + race_plan::LAPS_DONE, &done))
             continue;
+        Car &c = cars_[car];
+        uint8_t want = controller == Controller::ai || c.delegated ? GAME_DECIDES : PLAYER_DECIDES;
+        std::string trouble;
+        if (controller != Controller::ai && c.delegated && !c.plan.empty()) {
+            if (now != PLAN_DECIDES || c.given != tyre) {
+                auto why = race_plan::give(p, ai, race_plan::left(c.plan, tyre, done));
+                trouble = why.value_or("");
+                c.given = why ? std::nullopt : std::optional(tyre);
+            }
+            want = c.given ? PLAN_DECIDES : GAME_DECIDES;
+        } else {
+            c.given.reset();
         }
-        uintptr_t at = block(sim, car);
-        if (!p.put(at + DELEGATED, uint8_t(game)) || !p.put(at + DELEGATION, uint8_t(1)))
-            continue;
-        asked_.try_emplace(car, 0);
-        asked++;
+        if (now != want && p.put(ai + AI_DECIDES, want))
+            changed++;
+        uint8_t shown = 0, on = want != PLAYER_DECIDES;
+        if (p.get(block(sim, car) + DELEGATED, &shown) && shown != on)
+            p.put(block(sim, car) + DELEGATED, on);
+        if (trouble != c.trouble && !trouble.empty())
+            news_.push_back("car " + std::to_string(car) + ": " + trouble);
+        c.trouble = trouble;
     }
-    return asked;
+    return changed;
 }
 
-std::string Drivers::trouble()
+std::string Drivers::trouble(unsigned car) const
 {
-    std::string cars;
-    for (auto &[car, seconds] : asked_)
-        if (++seconds == PATIENCE)
-            cars += (cars.empty() ? "" : ", ") + std::to_string(car);
-    return cars;
+    auto it = cars_.find(car);
+    return it == cars_.end() ? "" : it->second.trouble;
 }
 
 unsigned Echo::show(Platform &p, uintptr_t sim, std::string_view frame_json)

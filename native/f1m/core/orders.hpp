@@ -7,9 +7,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "platform.hpp"
 #include "race.hpp"
+#include "race_plan.hpp"
 
 // A car's pending orders and what became of them. Each car has a 0x50-byte block at sim + sim::DRIVER_COMMANDS: the
 // game's own order methods write a {changed, value} pair there and URaceSimManager's second step (rva 0x22725a0) takes
@@ -22,11 +24,13 @@ inline constexpr uintptr_t RETIRE = 0x11, PIT = 0x48, PIT_ON = 0x49, PIT_PARTS =
 inline constexpr uintptr_t CAR_PIT_RUN = 0x8a8;
 // The release from the garage in the block: its changed flag and value.
 inline constexpr uintptr_t RELEASE = 0x46, RELEASED = 0x47;
-// Delegation in the block: its changed flag and value.
-inline constexpr uintptr_t DELEGATION = 0x43, DELEGATED = 0x44;
+// Delegation in the block, as the race screen shows it.
+inline constexpr uintptr_t DELEGATED = 0x44;
 // The session's strategists, one per car: [[sim + STRATEGY] + STRATEGISTS][car], URaceSimCarAI. Its RaceSimCar, and who
-// decides for the car: 0 its player, 1 or 2 the game.
+// decides for the car: 0 its player, 1 the plan the strategist holds, 2 the game, which plans anew each lap (rva
+// 0x23252f7).
 inline constexpr uintptr_t STRATEGY = 0xa0d438, STRATEGISTS = 0x130, AI_CAR = 0x28, AI_DECIDES = 0x9a;
+inline constexpr uint8_t PLAYER_DECIDES = 0, PLAN_DECIDES = 1, GAME_DECIDES = 2;
 // PitLaneReason: PitStop 0 .. QualifyingSetup 8.
 inline constexpr uintptr_t MAX_PIT_REASON = 8;
 
@@ -50,24 +54,32 @@ std::optional<std::string> not_taken(Platform &p, uintptr_t sim, unsigned car, s
 
 // Keeps the game's AI off the cars of a player in the room and gives it those of a player who is gone, in the session
 // that runs: the controller the core answers counts only when the game sets a session's cars up, before the room can
-// say whose they are in a weekend's first one, and not for a player who drops out or comes back during it.
+// say whose they are in a weekend's first one, and not for a player who drops out or comes back during it. A car its
+// player handed over follows that player's plan; until the game has one, its own.
 class Drivers {
 public:
-    // Seconds the game gets to take a change before `trouble` names the car.
-    static constexpr unsigned PATIENCE = 3;
-    // A new session's cars: nobody has handed over a car yet.
-    void session() { delegated_.clear(), asked_.clear(); }
+    // A new session's cars: nobody has handed one over yet.
+    void session() { cars_.clear(); }
     // What the car's own player last chose for it.
-    void delegate(unsigned car, bool on) { delegated_[car] = on; }
-    // Asks the game for every car whose decisions are not with whom the map says. How many it asked for.
+    void delegate(unsigned car, bool on) { cars_[car].delegated = on; }
+    void plan(unsigned car, race_plan::Plan plan) { cars_[car].plan = std::move(plan), cars_[car].given.reset(); }
+    // Sets every car whose decisions are not with whom the map says. How many it changed.
     unsigned keep(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &who);
-    // Once a second of the session: the cars that still did not change after PATIENCE, each named once.
-    std::string trouble();
+    // Why the car does not follow its player's plan, when it should.
+    std::string trouble(unsigned car) const;
+    // The troubles since the last call.
+    std::vector<std::string> news() { return std::exchange(news_, {}); }
 
 private:
-    std::map<unsigned, bool> delegated_;
-    // Per car the game has not changed yet: the seconds since it was asked.
-    std::map<unsigned, unsigned> asked_;
+    struct Car {
+        bool delegated = false;
+        race_plan::Plan plan;
+        // The tyres the car was on when its strategist got the plan: after a stop it needs what is left anew.
+        std::optional<uint8_t> given;
+        std::string trouble;
+    };
+    std::map<unsigned, Car> cars_;
+    std::vector<std::string> news_;
 };
 
 // Shows on a guest's screen what the host's game did with its orders: the values its own block holds for its own cars,

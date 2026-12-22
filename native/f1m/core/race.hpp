@@ -11,6 +11,7 @@
 
 #include "car_setup.hpp"
 #include "platform.hpp"
+#include "race_plan.hpp"
 
 // The race capabilities' own logic, apart from the hooks: who drives which car, the time-scale filter for modal
 // screens, the command table, the game's silent pit-release refusals and the race.read frame. Offsets from the RE
@@ -134,6 +135,8 @@ enum class CommandArgs {
     setup,
     // (car, everything its set-up screen decides): car_setup::Values, given and read back by car_setup::apply.
     car_setup,
+    // (car, stints): race_plan::Plan, for the strategist of another player's car.
+    plan,
     // Takes more than a byte, or is registered elsewhere: not mapped yet.
     unmapped,
 };
@@ -171,6 +174,7 @@ struct CommandParams {
     std::optional<float> fuel;
     std::optional<SetupArgs> setup;
     std::optional<car_setup::Values> car;
+    std::optional<race_plan::Plan> plan;
 };
 std::optional<CommandParams> command_params(const Command &c, std::string_view args, std::string *why);
 // The car's session setup (RaceSimCarSetup's CarSessionSetup, 0x20 bytes). Its block sits in the weekend strategy object

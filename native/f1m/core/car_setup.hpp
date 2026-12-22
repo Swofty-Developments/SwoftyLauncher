@@ -47,6 +47,8 @@ struct Values {
     bool submit = false;
 };
 
+// The compound of a tyre set of the car, from the race handlers' `this`.
+std::optional<uint8_t> tyre_type(Platform &p, uintptr_t handlers, unsigned car, uint8_t id);
 // Whether the running or coming session is a qualifying one, which the run plan is for.
 bool qualifying(Platform &p, uintptr_t sim);
 // What the game holds for the car now: the pre-session screen's values before a session, else the car's own with the
