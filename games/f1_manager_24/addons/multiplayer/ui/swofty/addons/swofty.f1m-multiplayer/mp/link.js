@@ -169,7 +169,12 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return p.host || "The host";
     }
 
-    // One line has no room for a long name, so it says who by their part instead.
+    function cut(name, most) {
+        var letters = Array.from(name || "");
+        return letters.length <= most ? letters.join("") : letters.slice(0, most - 3).join("").trim() + "...";
+    }
+
+    // There is one host, so their part says as much as a long name.
     function short(name, otherwise) {
         return name && name.length <= NAME_FITS ? name : otherwise;
     }
@@ -380,7 +385,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         },
         "paused": function (p) {
             return {
-                tone: "waiting", head: "Room paused", line: "Waiting for " + short(p.name, "a player"),
+                tone: "waiting", head: "Room paused", line: "Waiting for " + (cut(p.name, 16) || "a player"),
                 way: "It goes on when they are back",
                 title: "The room waits for " + them(p),
                 body: "Their game can't " + p.can + " yet, and nothing is lost. " +
@@ -389,7 +394,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         },
         "paused:band": function (p) {
             return {
-                tone: "waiting", head: "Room paused", line: "Waiting for " + short(p.name, "a player"),
+                tone: "waiting", head: "Room paused", line: "Waiting for " + (cut(p.name, 16) || "a player"),
                 title: "Go on without " + them(p) + "?",
                 body: "You can also wait until they have started their game again. Nothing is lost either way."
             };
@@ -420,7 +425,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         },
         "others": function (p) {
             return {
-                tone: "warning", head: "Not live", line: short(p.name, "One player") + "'s game can't show it",
+                tone: "warning", head: "Not live", line: (cut(p.name, NAME_FITS) || "One player") + "'s game can't show it",
                 way: p.own ? "They get your results after" : "You get the host's results"
             };
         },
