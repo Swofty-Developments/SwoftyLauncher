@@ -1,4 +1,4 @@
-define(["./deals", "./racecontrol", "require", "./mp/frame"], function (Deals, RC, load, Frame) {
+define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, RC, load, Frame) {
     "use strict";
 
     var POLL_MS = 2000;

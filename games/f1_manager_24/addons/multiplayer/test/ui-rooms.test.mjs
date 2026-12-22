@@ -113,7 +113,7 @@ function files() {
     };
 }
 
-const Frame = files()("mp/frame");
+const Frame = files()("mp/index");
 const rooms = fs.readdirSync(path.join(here, "rooms")).filter((f) => f.endsWith(".json"));
 
 test("there are rooms and screens to try", () => {
@@ -132,7 +132,7 @@ for (const entry of Frame.MODULES.filter((m) => m.on !== false)) {
             const logs = [];
             const store = load("mp/store").create(client, { log: (l) => logs.push(l) });
             const before = live.handles.size;
-            const frame = load("mp/frame").create({ std, store, act: store.act, modules: [entry], log: (l) => logs.push(l),
+            const frame = load("mp/index").create({ std, store, act: store.act, modules: [entry], log: (l) => logs.push(l),
                 load: (id, ok, bad) => { let m; try { m = load("mp/" + id.slice(5)); } catch (e) { return bad(e); } ok(m); } });
             frame.sync(true);
             await settle();

@@ -235,7 +235,14 @@ define([], function () {
     function create(deps) {
         var std = deps.std;
         var log = deps.log || function () {};
-        var defer = deps.defer || function (fn) { setTimeout(fn, 0); };
+        var timers = [];
+        var defer = deps.defer || function (fn) {
+            var timer = setTimeout(function () {
+                timers.splice(timers.indexOf(timer), 1);
+                fn();
+            }, 0);
+            timers.push(timer);
+        };
         var list = (deps.modules || MODULES).map(function (m) {
             return { id: m.id, css: m.css !== false, on: m.on !== false, covers: m.covers || [], when: m.when || ROOM,
                 state: "out", scope: null, undo: null, module: null, turn: 0 };
@@ -401,6 +408,8 @@ define([], function () {
             },
             stop: function () {
                 stopped = true;
+                timers.splice(0).forEach(function (timer) { clearTimeout(timer); });
+                list.forEach(function (m) { unmount(m, m.state === "failed" ? "failed" : "out"); });
                 sync();
             },
         };

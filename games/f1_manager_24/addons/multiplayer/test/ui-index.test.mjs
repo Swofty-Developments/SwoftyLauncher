@@ -10,7 +10,7 @@ const root = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer");
 
 function frameModule() {
     let out = null;
-    vm.runInNewContext(fs.readFileSync(path.join(root, "mp/frame.js"), "utf8"), { define: (_d, f) => { out = f(); }, setTimeout, WeakMap });
+    vm.runInNewContext(fs.readFileSync(path.join(root, "mp/index.js"), "utf8"), { define: (_d, f) => { out = f(); }, setTimeout, WeakMap });
     return out;
 }
 
@@ -222,7 +222,7 @@ function wholeAddon(module, covers) {
         vm.runInContext(fs.readFileSync(path.join(root, id + ".js"), "utf8"), context);
         return out;
     };
-    const frame = read("mp/frame")();
+    const frame = read("mp/index")();
     frame.MODULES.splice(0, frame.MODULES.length, { id: "test", css: false, covers });
     frame.SHARED.splice(0);
     const files = { "./mp/store": read("mp/store")(), "./mp/test": module };
@@ -274,7 +274,7 @@ test("no sheet of the addon animates forever", () => {
 
 test("every module of the table has its files, and every file in mp/ is known", () => {
     const files = fs.readdirSync(path.join(root, "mp"));
-    const shared = ["frame", "kit", "motion", "native", "store"];
+    const shared = ["index", "kit", "motion", "native", "store"];
     for (const m of Frame.MODULES) {
         assert.ok(files.includes(m.id + ".js"), m.id);
         if (m.css !== false) assert.ok(files.includes(m.id + ".css"), m.id + ".css");
