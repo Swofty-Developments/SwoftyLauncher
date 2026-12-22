@@ -3995,6 +3995,64 @@ static void game_state()
     finish(save);
     p.memory = 0;
     in_db = mine;
+    // A received career that does not get in: the player is told whether their own is whole.
+    const char *FAILED = "career.load_failed";
+    auto takes = p.fns[at(all, "career.import_step2")];
+    auto plays = [&](uintptr_t s) {
+        opens(mgmt);
+        w.put(handler + career::HANDLER_SAVE, s);
+        wait();
+        in_db = mine;
+        put_file(auto_file, own_auto);
+        ev.got.clear();
+    };
+    auto refuses = [&](bool own_too) {
+        p.fns[at(all, "career.import_step2")] = [&, own_too](uintptr_t d, uintptr_t img, uintptr_t e) {
+            uintptr_t arr = *reinterpret_cast<uintptr_t *>(img);
+            std::string now(*reinterpret_cast<char **>(arr), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
+            return now == mine && !own_too ? takes(d, img, e) : uintptr_t(0);
+        };
+    };
+    plays(fifth);
+    expect(autosave() == 1 && !ev.has(FAILED), "a career the player loaded has its autosaves");
+    refuses(false);
+    receive(db_image);
+    expect(a.called && a.status.code == Code::failed && in_db == mine && autosave() == 1 && ev.has(FAILED, "true"),
+           "an image the game refuses leaves the player's own career in, with its autosaves, and they are told");
+    refuses(true);
+    ev.got.clear();
+    receive(db_image);
+    expect(a.called && a.status.code == Code::failed && autosave() == 0 && ev.has(FAILED, "false"),
+           "when their own does not come back either, the game may not autosave and they are told not to save");
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    ev.got.clear();
+    l.on_engine_tick();
+    expect(autosave() == 0 && !ev.has(FAILED), "also when the game turns it on");
+    l.page_screen("hub", 11);
+    l.on_engine_tick();
+    expect(ev.has(FAILED, "false"), "a new page tells it again");
+    p.fns[at(all, "career.import_step2")] = takes;
+    plays(save);
+    l.page_screen("hub", 12);
+    l.on_engine_tick();
+    expect(autosave() == 1 && !ev.has(FAILED), "until the player loads a career");
+    refuses(true);
+    a = {};
+    l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done());
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::failed && autosave() == 0 && ev.has(FAILED, "false"),
+           "an import in place that loses the career is told and held the same way");
+    p.fns[at(all, "career.import_step2")] = takes;
+    plays(fifth);
+    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    l.set_settle(0, 0, 0, 60000, 0);
+    receive(db_image);
+    expect(!a.called && autosave() == 0, "a load that does not arrive");
+    wait();
+    expect(a.called && a.status.code == Code::failed && autosave() == 1 && ev.has(FAILED, "true"),
+           "ends with the player's own career, its autosaves and a word about it");
+    l.set_settle(0, 0);
+    p.fns[at(all, "career.slots.start_game")] = checked_start;
     auto export_stage = [&](uintptr_t mode, uint8_t may_save, int32_t bound) {
         w.put(viewport + state::VIEWPORT_WORLD, world);
         w.put(world + state::WORLD_GAME_MODE, mode);

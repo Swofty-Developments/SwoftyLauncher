@@ -38,6 +38,8 @@ constexpr const char *RELOAD_SLOT = "mp-reload";
 constexpr int64_t SAVE_TIMEOUT_MS = 60000, LOAD_TIMEOUT_MS = 180000, SLOT_POLL_MS = 250;
 // The core's own page tells the guest to stay on the hub while a received career waits: {"waiting": bool}.
 constexpr char LOAD_WAITS_EVENT[] = "career.load_waits";
+// A received career did not get in: {"restored": whether the career from before is whole}.
+constexpr char LOAD_FAILED_EVENT[] = "career.load_failed";
 
 constexpr uint32_t TRACK_GUARD_LOGGED = 4;
 constexpr int64_t MEMORY_LINE_MS = 60000;
@@ -375,6 +377,11 @@ void Live::on_engine_tick(float delta)
     game_queue().drain();
     if (p_ && autosave_.active() && autosave_.tick(*p_, current_save_handler(), loading()))
         puppet_.left();
+    if (lost_ && !autosave_.foreign())
+        lost_ = false;
+    // Every new page says it again, for as long as that career is in the game.
+    if (lost_ && !career_busy_ && page_conn_ && page_conn_ != failed_told_)
+        tell_failed(false);
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     check_hold();
@@ -2248,7 +2255,7 @@ void Live::finish_slot(const Status &s)
         return;
     career_busy_ = false;
     // A load that never took place leaves the player's own career in.
-    if (job->load && !job->own && !s.ok())
+    if (job->load && !job->own && !s.ok() && !lost_)
         autosave_.load_failed(*p_, current_save_handler());
     if (job->load && job->name == RELOAD_SLOT) {
         // A load that ran out of time can still write the autosave, so the copy stays for the next import or start.
@@ -2260,6 +2267,13 @@ void Live::finish_slot(const Status &s)
         if (s.ok() && job->own)
             give_autosave();
     }
+    if (job->load && s.ok())
+        lost_ = false;
+    else if (lost_)
+        tell_failed(false);
+    else if (job->load && job->name == RELOAD_SLOT && !job->own && !autosave_.foreign() &&
+             read_state(*p_, state_rows_, false).world == job->world)
+        tell_failed(true);
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
     if (job->load)
@@ -2314,8 +2328,13 @@ Status Live::career_import(std::string bytes, int mode, Done done, ImportAs as, 
                                                : Status::good();
         if (st.ok() && as.owned())
             st = autosave_copy().keep_old(as.career);
+        bool lost = false;
         if (st.ok())
-            st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career);
+            st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career, &lost);
+        if (lost)
+            lose_career(handler);
+        else if (st.ok())
+            lost_ = false;
         if (st.ok()) {
             see_world(read_state(*p_, state_rows_, false));
             changed_world_ = world_;
@@ -2566,6 +2585,7 @@ void Live::load_import(Import in)
     auto &[bytes, done, as, asked] = in;
     GameState g = read_state(*p_, state_rows_, false);
     std::string slot = slot_for(RELOAD_SLOT), file;
+    bool lost = false;
     uint8_t state = 0;
     if (g.save_handler)
         p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state);
@@ -2579,7 +2599,7 @@ void Live::load_import(Import in)
     else if (g.save_handler && g.screen != Screen::career && g.screen != Screen::race_weekend)
         st = Status::refused("no career is loaded");
     else
-        st = career_to_save(*p_, career_sites(), g.save_handler, bytes.data(), bytes.size(), &file, as.career);
+        st = career_to_save(*p_, career_sites(), g.save_handler, bytes.data(), bytes.size(), &file, as.career, &lost);
     if (st.ok() && !as.career.empty()) {
         auto id = read_save_id(file);
         if (!id || id->career != as.career)
@@ -2603,6 +2623,10 @@ void Live::load_import(Import in)
         if (copied)
             put_autosave_back(true);
         remove_slot(saved_dir_ / "SaveGames", slot);
+        if (lost)
+            lose_career(g.save_handler);
+        else if (st.code == Code::failed && !as.owned() && !autosave_.foreign())
+            tell_failed(true);
         career_busy_ = false;
         done(st, {});
         return;
@@ -2615,9 +2639,26 @@ void Live::load_import(Import in)
             g.world, g.save_handler, as.owned()};
     }
     log_memory("a load begins");
+    lost_ = lost_ || lost;
     // An earlier hold lasts until the player's own career is in: what runs until then may be a received one.
-    if (!as.owned())
+    if (!as.owned() || lost)
         autosave_.received(*p_, current_save_handler(), true);
+}
+
+void Live::lose_career(uintptr_t handler)
+{
+    lost_ = true;
+    autosave_.received(*p_, handler, false);
+    if (log_)
+        log_("career.live: the career from before did not come back; autosave stays off until a career is loaded");
+    tell_failed(false);
+}
+
+void Live::tell_failed(bool restored)
+{
+    failed_told_ = page_conn_;
+    if (emit_)
+        emit_(LOAD_FAILED_EVENT, restored ? "{\"restored\":true}" : "{\"restored\":false}");
 }
 
 void Live::give_autosave()

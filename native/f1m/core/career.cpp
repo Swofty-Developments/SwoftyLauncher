@@ -204,13 +204,15 @@ Status load_image(Platform &p, const CareerSites &s, uintptr_t dbm, ByteArray *i
 }
 
 // The career from before an import, or when even that does not load the game's own failure step.
-void put_back(Platform &p, const CareerSites &s, uintptr_t handler, uintptr_t dbm, ByteArray *before, Status *st)
+void put_back(Platform &p, const CareerSites &s, uintptr_t handler, uintptr_t dbm, ByteArray *before, Status *st, bool *lost)
 {
     if (load_image(p, s, dbm, before).ok()) {
         if (!st->ok())
             st->reason += "; the career is as it was";
         return;
     }
+    if (lost)
+        *lost = true;
     uintptr_t ret = 0;
     p.call(s.release_cache, dbm, 0, 0, &ret);
     p.call(s.on_load_failed, dbm, 0, 0, &ret);
@@ -260,7 +262,7 @@ void read_carried(Platform &p, uintptr_t handler, ExportStage *s)
 }
 
 Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size,
-                     const std::string &career_id)
+                     const std::string &career_id, bool *lost)
 {
     uintptr_t dbm = 0;
     if (Status st = check_image(bytes, size); !st.ok())
@@ -281,7 +283,7 @@ Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const
     if (st.ok()) {
         st = load_image(p, s, dbm, image);
         if (!st.ok())
-            put_back(p, s, handler, dbm, before, &st);
+            put_back(p, s, handler, dbm, before, &st, lost);
     }
     if (st.ok() && id.data && p.write(name + career::NAME_STRING, &id, sizeof id))
         id = old;
@@ -294,7 +296,7 @@ Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const
 }
 
 Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file,
-                      const std::string &career_id)
+                      const std::string &career_id, bool *lost)
 {
     uintptr_t dbm = 0, save = 0, name = 0, ret = 0;
     if (Status st = check_image(bytes, size); !st.ok())
@@ -341,7 +343,7 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
             p.call(s.free, reinterpret_cast<uintptr_t>(out.data), 0, 0, &ret);
         // A good save file replaces the running career whether or not that one came back.
         Status back = st;
-        put_back(p, s, handler, dbm, before, &back);
+        put_back(p, s, handler, dbm, before, &back, lost);
         refresh(running);
         if (!st.ok())
             st = back;

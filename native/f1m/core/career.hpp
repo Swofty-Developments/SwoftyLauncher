@@ -92,16 +92,17 @@ void read_carried(Platform &p, uintptr_t handler, ExportStage *s);
 // Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, with the
 // career it had put back (the game's own failure step loads the database of a new game instead). LoadImage keeps the
 // image in the database manager's file store, so it is handed over in FMemory and taken out again after. busy while the
-// game saves or loads. `career_id`, when given, becomes the running career's CareerID, which the image does not hold.
+// game saves or loads. `career_id`, when given, becomes the running career's CareerID, which the image does not hold. `lost`,
+// when given, is set once the career from before could not be put back: the database is then not the player's.
 Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size,
-                     const std::string &career_id = {});
+                     const std::string &career_id = {}, bool *lost = nullptr);
 
 // `bytes` as the save file the game would write for that career, in `file`; the running career is what it was after.
 // SaveSlot cannot make it: its delegate writes the running session into the image first. The image does go through the
 // database manager, for the save's description comes from there and the game picks the level to load by it. The save's
 // CareerID is `career_id`, or the running career's when that is empty: the image holds none.
 Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file,
-                      const std::string &career_id = {});
+                      const std::string &career_id = {}, bool *lost = nullptr);
 
 // 32 hex digits, as the game makes a CareerID.
 bool valid_career_id(std::string_view id);
@@ -136,6 +137,8 @@ class AutosaveHold {
 public:
     // Whether there is anything for tick() to do.
     bool active() const { return received_.on || live_.on || was_on_; }
+    // Whether the career in the game is held as one that is not the player's own.
+    bool foreign() const { return received_.on; }
     // The career that `loading` brings in, or that went in just now, is a received one.
     void received(Platform &p, uintptr_t handler, bool loading);
     // The session of the career that runs now shows the host's. False when there is no handler to hold.

@@ -479,6 +479,12 @@ private:
     AutosaveHold autosave_;
     // Whether a career load of this core's runs.
     bool loading();
+    // The database holds a career that is not the player's and that no import or load has replaced since. Autosaves are
+    // held for as long.
+    bool lost_ = false;
+    uint64_t failed_told_ = 0;
+    void lose_career(uintptr_t handler);
+    void tell_failed(bool restored);
     // The career in the game is the player's own.
     void give_autosave();
     AutosaveCopy autosave_copy() const;
