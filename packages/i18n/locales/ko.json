@@ -1797,5 +1797,7 @@
   "Your game was still open, so the room goes on with it.": "게임이 아직 열려 있어서 방이 그 게임으로 계속됩니다.",
   "F1 Manager 2024 is already open. Close it, then press Play.": "F1 Manager 2024가 이미 열려 있습니다. 게임을 닫은 다음 플레이를 누르세요.",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "플레이를 누르면 방의 커리어가 자동으로 열립니다: {team}, {date} 또는 그 이후 ({save}). 게임에서 직접 불러올 필요가 없습니다.",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "플레이를 누르면 방의 커리어가 자동으로 열립니다: {team} ({save}). 게임에서 직접 불러올 필요가 없습니다."
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "플레이를 누르면 방의 커리어가 자동으로 열립니다: {team} ({save}). 게임에서 직접 불러올 필요가 없습니다.",
+  "A game sound file is damaged": "게임 사운드 파일이 손상되었습니다",
+  "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "게임 폴더에서 손상된 파일(audio/2025/bundles): {files}. 이런 사운드 파일을 사용하는 차량을 불러오면 F1 25가 충돌합니다. Steam에서 게임 파일 무결성을 확인하거나 EA app에서 F1 25를 복구하세요."
 }

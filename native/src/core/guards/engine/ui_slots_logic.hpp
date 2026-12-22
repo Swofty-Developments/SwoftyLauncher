@@ -40,6 +40,18 @@ struct Notice {
     }
 };
 
+constexpr const char *TITLE = "Not everything is shown";
+
+inline std::string turn_off(const std::string &hud_editor)
+{
+    size_t from = hud_editor.find("Turn ");
+    size_t to = from == std::string::npos ? from : hud_editor.find(" off in this profile", from);
+    if (to == std::string::npos)
+        return "some add-ons";
+    std::string what = hud_editor.substr(from + 5, to - from - 5);
+    return what.rfind("some of ", 0) == 0 ? "some of them" : what;
+}
+
 inline std::string body(const std::string &hud_editor)
 {
     std::string names;
@@ -51,12 +63,10 @@ inline std::string body(const std::string &hud_editor)
         at = hud_editor.find(" makes ");
     if (at != std::string::npos)
         names = hud_editor.substr(0, at);
-    const std::string lead = "Some HUD parts aren't shown here: ";
-    if (names.empty())
-        return lead + "your add-ons make this menu too big. Turn some off in the launcher to edit them.";
-    if (several)
-        return lead + names + " together are too big for this menu. Turn one off in the launcher to edit them.";
-    return lead + names + " is too big for this menu. Turn it off in the launcher to edit them.";
+    const std::string lead = "Some parts of this screen aren't shown: ";
+    std::string why =
+        names.empty() ? "your add-ons make it too big" : names + (several ? " together are" : " is") + " too big for it";
+    return lead + why + ". Turn " + turn_off(hud_editor) + " off in the launcher to see them all.";
 }
 
 inline bool fits(uint32_t index) { return index <= LAST_INDEX; }

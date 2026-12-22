@@ -63,7 +63,7 @@ std::string hud_editor_text()
 void tell()
 {
     if (notice.due(GetTickCount64()))
-        runtime::popup_show("HUD customisation", slots::body(hud_editor_text()), "swofty_core (HUD)");
+        runtime::popup_show(slots::TITLE, slots::body(hud_editor_text()), "swofty_core (HUD)");
 }
 
 void next_child(safetyhook::Context &c)

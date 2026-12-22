@@ -28,6 +28,8 @@ pub struct Evidence {
     pub perf: Option<String>,
     /// The names of the files and folders in the game folder.
     pub game_files: Vec<String>,
+    /// The engine sound bundles in the game folder that are not bundles.
+    pub sound_bundles: Vec<String>,
     /// Addon names by id, for addons the rules name.
     pub names: BTreeMap<String, String>,
     /// The installed version of each addon, by id.
@@ -105,6 +107,10 @@ impl Evidence {
             report,
             perf,
             game_files,
+            sound_bundles: game
+                .zip(crate::games::def(swofty_addon::game::GameId::F1_25).build)
+                .map(|(dir, build)| build.damaged_sound_files(dir))
+                .unwrap_or_default(),
             names,
             code,
             game_version,
@@ -125,6 +131,9 @@ impl Evidence {
             .map(|(id, m)| (id.clone(), m.version.to_string()))
             .collect();
         let profile = store.active_profile();
+        if let Some(build) = crate::games::def(swofty_addon::game::GameId::F1_25).build {
+            build.drop_supplied_sound_files(&mut self.sound_bundles, store, &profile);
+        }
         if let Ok(p) = store.profile(&profile) {
             self.off = p
                 .addons

@@ -73,17 +73,23 @@ int main()
     notice.opened(60000);
     CHECK(notice.due(60001), "the next opening is told again");
 
-    CHECK(us::body("TV Timing Tower and Broadcast Eras together make the Track Position list too big for HUD customisation") ==
-              "Some HUD parts aren't shown here: TV Timing Tower and Broadcast Eras together are too big for this menu. Turn one "
-              "off in the launcher to edit them.",
-          "the add-ons on the board are named");
-    CHECK(us::body("TV Timing Tower makes the Track Position list too big") ==
-              "Some HUD parts aren't shown here: TV Timing Tower is too big for this menu. Turn it off in the launcher to edit "
-              "them.",
-          "one add-on is named alone");
-    CHECK(us::body("") ==
-              "Some HUD parts aren't shown here: your add-ons make this menu too big. Turn some off in the launcher to "
-              "edit them.",
+    const std::string two =
+        "TV Timing Tower and Broadcast Eras together make the Track Position list too big for HUD customisation. ";
+    CHECK(us::body(two + "Turn TV Timing Tower or Broadcast Eras off in this profile before you open it") ==
+              "Some parts of this screen aren't shown: TV Timing Tower and Broadcast Eras together are too big for it. Turn TV "
+              "Timing Tower or Broadcast Eras off in the launcher to see them all.",
+          "the add-ons and the ones to turn off are named");
+    CHECK(us::body(two + "Turn some of TV Timing Tower and Broadcast Eras off in this profile before you open it") ==
+              "Some parts of this screen aren't shown: TV Timing Tower and Broadcast Eras together are too big for it. Turn some "
+              "of them off in the launcher to see them all.",
+          "when turning one off is not enough it asks for some of them");
+    CHECK(
+        us::body("TV Timing Tower makes the Track Position list too big. Turn TV Timing Tower off in this profile") ==
+            "Some parts of this screen aren't shown: TV Timing Tower is too big for it. Turn TV Timing Tower off in the launcher "
+            "to see them all.",
+        "one add-on is named alone");
+    CHECK(us::body("") == "Some parts of this screen aren't shown: your add-ons make it too big. Turn some add-ons off in the "
+                          "launcher to see them all.",
           "without the build's text no add-on is named");
 
     printf("%s\n", failures ? "FAILED" : "all passed");
