@@ -12,9 +12,9 @@ def without(*names, on=('steam', 'ea')):
     return {b: KNOWN - set(names) if b in on else KNOWN for b in BOTH}
 
 
-def run(source, exports=BOTH, allow='', known=KNOWN):
+def run(source, exports=BOTH, allow='', known=KNOWN, warnings=None, why=None):
     named, scanned = c.references({'core/a.cpp': source}, known)
-    return c.check(named, scanned, c.parse_allow(allow), exports, lambda name, build: f'why {name}')
+    return c.check(named, scanned, c.parse_allow(allow), exports, why or (lambda name, build: f'why {name}'), warnings)
 
 
 class Names(unittest.TestCase):
@@ -48,7 +48,9 @@ class Names(unittest.TestCase):
         self.assertFails(run('resolve("Odd_Name");'), 'Odd_Name')
 
     def test_component_type_becomes_its_desc(self):
-        self.assertFails(run('component_of(e, "Bank");', without('k_Career_BankDesc')), 'k_Career_BankDesc')
+        for source in ('component_of(e, "Bank");', 'component("Bank");', 'career->component("Bank");',
+                       'career->component ("Bank");', 'x.component_of(a->b, "Bank");', 'component("k_Career_BankDesc");'):
+            self.assertFails(run(source, without('k_Career_BankDesc')), 'k_Career_BankDesc')
 
     def test_comments_do_not_ask(self):
         self.assertEqual(run('// "Game_Typo"\n/* "Game_Typo" */\nint n = 1\'000; s = "//"; resolve("Game_Load");'), [])
@@ -58,11 +60,41 @@ class Names(unittest.TestCase):
                        'Sig list[] = {{"Game_Scan", "41 ?? 41 56", 1}};'):
             self.assertEqual(run(source, without('Game_Scan')), [])
 
+    def test_plain_resolve_of_a_scanned_name_counts(self):
+        sig = 'const runtime::Sig S{"Game_Scan", PATTERN, 0x10};\n'
+        for use in ('resolve("Game_Scan");', 'constexpr const char *N = "Game_Scan";\nresolve(N);',
+                    '{{"Game_Scan", SWOFTY_MIXIN_WRAP, 1}}', 'resolve("Game_Scan"); find(OTHER, "a");'):
+            self.assertFails(run(sig + use, without('Game_Scan')), 'Game_Scan')
+        named, scanned = c.references({'a.cpp': sig, 'b.cpp': 'resolve("Game_Scan");'}, KNOWN)
+        self.assertNotIn('Game_Scan', scanned)
+
+    def test_resolve_with_a_pattern_fallback_is_exempt(self):
+        source = ('const runtime::Sig S{"Game_Scan", PATTERN, 0x10};\n'
+                  'uintptr_t at = swofty::api->resolve("Game_Scan");\nif (!at)\n    at = runtime::find(S, "a", "b");')
+        self.assertEqual(run(source, without('Game_Scan')), [])
+
+    def test_advice_matches_the_reason(self):
+        for reason, fix in (('no record in re/db holds this name', 'binding.py new'),
+                            ('functions: experimental but no signature', 'binding.py verify'),
+                            ('functions: L2 without an agree verify row', 'binding.py agree'),
+                            ('functions: L2 whose newest verify row is an agree made at L1', 'binding.py agree'),
+                            ('functions: L2 whose newest verify row is partial', 'settle the dispute'),
+                            ('functions: L1', 'raise the record to L2'),
+                            ('unresolvable on this build (x)', 'name@build')):
+            self.assertFails(run('resolve("Game_Load");', without('Game_Load'), why=lambda n, b: reason), fix)
+
     def test_listed_name_passes(self):
         self.assertEqual(run('resolve("Game_Load");', without('Game_Load'), 'Game_Load\tnot reviewed'), [])
 
     def test_listed_name_exported_again_fails(self):
         self.assertFails(run('resolve("Game_Load");', allow='Game_Load\tnot reviewed'), 'exported again on ea, steam')
+
+    def test_contribution_only_warns_on_exported_again(self):
+        warnings = []
+        self.assertEqual(run('resolve("Game_Load");', allow='Game_Load\tnot reviewed', warnings=warnings), [])
+        self.assertIn('exported again', warnings[0])
+        self.assertFails(run('resolve("Game_Load");', without('Game_Load'), warnings=[]), 'not exported')
+        self.assertFails(run('', allow='Game_Load\tnot reviewed', warnings=[]), 'no longer asked for')
 
     def test_listed_name_no_longer_asked_for_fails(self):
         self.assertFails(run('', without('Game_Load'), 'Game_Load\tnot reviewed'), 'no longer asked for')
