@@ -40,7 +40,7 @@ inline bool is_removal_hresult(uint64_t v)
     uint32_t h = uint32_t(v);
     if ((v >> 32) != 0 && (v >> 32) != 0xffffffffull)
         return false;
-    return h == 0x887a0001 || h == 0x887a0005 || h == 0x887a0006 || h == 0x887a0007 || h == 0x887a0020;
+    return h == 0x887a0001 || h == 0x887a0005 || h == 0x887a0006 || h == 0x887a0007 || h == 0x887a0020 || h == 0x887a002b;
 }
 
 inline const char *removal_name(uint32_t h)
@@ -56,6 +56,8 @@ inline const char *removal_name(uint32_t h)
         return "DXGI_ERROR_DEVICE_RESET";
     case 0x887a0020:
         return "DXGI_ERROR_DRIVER_INTERNAL_ERROR";
+    case 0x887a002b:
+        return "DXGI_ERROR_ACCESS_DENIED";
     default:
         return "unknown";
     }
@@ -242,7 +244,7 @@ inline std::string page_fault_line(uint64_t va)
 }
 
 constexpr int kMaxDebugMessages = 50;
-constexpr uint32_t kSdkLayersMissing = 0x887a002b;
+constexpr uint32_t kSdkLayersMissing = 0x887a002d;
 
 inline bool debug_requested(const char *env) { return env && env[0] == '1' && !env[1]; }
 
@@ -322,7 +324,7 @@ inline bool contains_nocase(std::string_view hay, std::string_view needle)
 
 inline bool report_shows_removal(std::string_view text)
 {
-    for (const char *h : {"887a0001", "887a0005", "887a0006", "887a0007", "887a0020"})
+    for (const char *h : {"887a0001", "887a0005", "887a0006", "887a0007", "887a0020", "887a002b"})
         if (contains_nocase(text, h))
             return true;
     return contains_nocase(text, "Ne_FatalAbort") && contains_nocase(text, "Render_Check_GfxResult");
