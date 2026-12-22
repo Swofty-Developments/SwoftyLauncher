@@ -38,7 +38,7 @@
   top: 8.3vh;
   right: 0;
   height: 3.4vh;
-  max-width: 64vh;
+  max-width: 90vh;
   padding: 0 2vh 0 5vh;
   display: flex;
   flex-direction: row;
@@ -50,7 +50,7 @@
 }
 .f1m-days-who { display: flex; flex-direction: row; align-items: center; margin-right: 1.4vh; }
 .f1m-days-edge { width: 0.4vh; height: 1.8vh; margin-right: 0.7vh; }
-.f1m-days-name { font-family: F1Font; font-size: 1.7vh; max-width: 18vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f1m-days-name { font-family: F1Font; font-size: 1.7vh; max-width: 14vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .f1m-days-off { opacity: 0.55; }
 .f1m-days-word { font-family: ParagraphFont; font-size: 1.7vh; white-space: nowrap; opacity: 0.8; }
 .f1m-days-go {
