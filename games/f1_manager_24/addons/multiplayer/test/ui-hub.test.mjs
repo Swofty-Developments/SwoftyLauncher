@@ -330,7 +330,7 @@ test("the line redraws only on a change and animates only the player who changed
     same(s.Motion.seen, []);
     s.push(room({ members: [ari, ready(jo), kim] }));
     assert.match(text(l.update()), /Ready.*Waiting for you and Kim/);
-    same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["mp-hub-state", "ready"], ["mp-hub-now", "swap"]]);
+    same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["StatusBar_label mp-tone-ready", "ready"], ["StatusBar_label mp-hub-now", "swap"]]);
     s.push({ asked: true, room: null });
     assert.equal(text(l.update()), "");
     l.c.componentWillUnmount();
