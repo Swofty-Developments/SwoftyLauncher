@@ -26,12 +26,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         pace: { group: "pace", kind: "value", prop: "tyreWearStrategy", title: "Pace" },
         lift_coast: { group: "fuel", kind: "value", prop: "liftAndCoastStrategy", title: "Fuel" },
         ers: { group: "ers", kind: "value", prop: "ersStrategy", title: "ERS" },
-        ers_overtake: { group: "battle", kind: "value", prop: "ersOvertakeAssist", title: "ERS battle assist" },
+        ers_overtake: { group: "battle", kind: "value", prop: "ersOvertakeAssist", title: "Battle assist" },
         clear_air: { group: "air", kind: "value", prop: "avoidDirtyAir", title: "Clear air" },
         kerbs: { group: "kerbs", kind: "value", prop: "avoidKerbs", title: "Avoid kerbs" },
         defend: { group: "defend", kind: "value", prop: "defenceStrategy", title: "Defending" },
         attack: { group: "attack", kind: "value", prop: "overtakeStrategy", title: "Overtaking" },
-        team_orders: { group: "team", kind: "value", prop: "allowTeamMatePast", title: "Let team mate past" },
+        team_orders: { group: "team", kind: "value", prop: "allowTeamMatePast", title: "Let past" },
         pit_request: { group: "pit", kind: "called", prop: "pitStopState", title: "Pit stop", say: "Box" },
         pit_call_in: { group: "pit", kind: "called", prop: "pitStopState", title: "Pit", say: "Come in" },
         pit_cancel: { group: "pit", kind: "uncalled", prop: "pitStopState", title: "Pit", say: "Stay out" },
@@ -39,7 +39,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         delay_pit: { group: "later", kind: "none", title: "Pit stop", say: "One lap later", onlyOn: true },
         delay_pit_if_infront: { group: "later", kind: "none", title: "Pit stop", say: "Wait if the car ahead stops", onlyOn: true },
         pit_on_sc: { group: "safety", kind: "none", title: "Pit stop", say: "On a safety car", onlyOn: true },
-        retire: { group: "retire", kind: "none", title: "Retire the car", say: "" },
+        retire: { group: "retire", kind: "none", title: "Retire", say: "" },
         auto_stop: { group: "plan", kind: "none", title: "Run plan", say: "Stop" },
         setup_submit: { group: "setup", kind: "none", title: "Set-up", say: "" },
         car_setup: { group: "setup", kind: "none", title: "Set-up", say: "", quiet: true },
@@ -61,28 +61,28 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     // What the core and the room answer, in the player's words. First match wins.
     var REASONS = [
-        [/retiring/, "This car is retiring."],
-        [/already in the pits/, "The car is already in the pits."],
-        [/no pit call to cancel/, "No stop was called."],
-        [/pit release block|release hold/, "The car can't leave the garage yet."],
-        [/race this weekend live/, "This weekend isn't raced together."],
-        [/session is over/, "That session is over."],
-        [/given in another session/, "It was meant for another session."],
-        [/has not started/, "The session hasn't started yet."],
-        [/had already started/, "The session had already started."],
-        [/went on to another session/, "The host already moved on."],
-        [/^car \d+ is not .+'s$/, "This is not your car."],
-        [/does not say whose/, "The host's game can't tell the cars apart yet."],
-        [/no race session/, "No session is running at the host."],
-        [/is not in this session|not a car index/, "This car isn't in the session."],
-        [/does not have that tyre set/, "The car doesn't have that tyre set."],
-        [/another compound/, "That tyre set is another compound at the host."],
-        [/do not change during a race/, "Fuel and set-up can't change in a race."],
-        [/still being fitted/, "The last set-up is still being fitted."],
-        [/not captured yet|not there yet|unavailable/, "The host's game isn't ready for orders."],
-        [/did not take/, "The host's game didn't take it for this car."]
+        [/retiring/, "Car is retiring"],
+        [/already in the pits/, "Already in the pits"],
+        [/no pit call to cancel/, "No stop to cancel"],
+        [/pit release block|release hold/, "Can't leave the garage yet"],
+        [/race this weekend live/, "Not raced together"],
+        [/session is over/, "Session is over"],
+        [/given in another session/, "Meant for another session"],
+        [/has not started/, "Session hasn't started"],
+        [/had already started/, "Session had already started"],
+        [/went on to another session/, "Host already moved on"],
+        [/^car \d+ is not .+'s$/, "Not your car"],
+        [/does not say whose/, "Host isn't ready yet"],
+        [/no race session/, "Host has no session running"],
+        [/is not in this session|not a car index/, "Car isn't in the session"],
+        [/does not have that tyre set/, "Car doesn't have that set"],
+        [/another compound/, "Set is another compound"],
+        [/do not change during a race/, "Fixed during a race"],
+        [/still being fitted/, "Last set-up still being fitted"],
+        [/not captured yet|not there yet|unavailable/, "Host isn't ready yet"],
+        [/did not take/, "Host's game didn't take it"]
     ];
-    var REFUSED = "The host's game refused it.";
+    var REFUSED = "Host's game said no";
     var NOTICE = /^The host's game refused your (\S*) order: ([\s\S]*)$/;
 
     function has(o, k) {
@@ -349,62 +349,48 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return order && failed(order) && order.before !== undefined && same(is, order.want) ? order.before : is;
     }
 
-    function possessive(name) {
-        return /s$/i.test(name) ? name + "'" : name + "'s";
-    }
-
+    // What the driver panel's name row says: `title: word` in its free room, and after a failure the reason where the
+    // driver's name stands.
     function lineOf(order, info) {
+        if (!order)
+            return null;
         var host = (info && info.host) || "The host";
         var label = (info && info.label) || function () { return ""; };
-        if (!order)
-            return { title: "", value: "", note: "Your orders go to " + possessive(host.replace(/^The/, "the")) + " game", word: "", tone: "idle" };
-        var out = { title: order.title, value: order.kind === "value" ? label(order.group, order.want) : order.say || "", note: "", word: "Sent", tone: "waiting" };
+        var out = { title: order.title, word: "sent", reason: "", tone: "waiting" };
         switch (order.state) {
             case "waiting":
-                out.word = "Waiting";
-                out.note = info && info.paused === true ? possessive(host) + " game is paused" : possessive(host) + " race stands still";
+                out.word = info && info.paused === true ? "host paused" : "waiting";
                 break;
             case "taken":
-                out.word = order.kind === "called" ? "Called" : "Done";
+                out.word = order.kind === "called" ? "called" : "done";
                 out.tone = "ready";
                 break;
             case "refused":
-                out.word = "Refused";
+                out.word = order.unsure ? "maybe refused" : "refused";
                 out.tone = "lost";
-                out.note = order.why + (order.unsure ? " It may be your other car." : "");
+                out.reason = order.why;
                 break;
             case "returned":
                 var back = order.kind === "value" && order.before !== undefined ? label(order.group, order.before) : "";
-                out.word = "Refused";
+                out.word = "refused";
                 out.tone = "lost";
-                out.note = back ? "The car stays on " + back : "The car didn't take it. Try again.";
+                out.reason = back ? "Stays on " + back : "Car didn't take it";
                 break;
             case "noanswer":
-                out.word = "No answer";
+                out.word = "no answer";
                 out.tone = "warning";
-                out.note = "Still in the garage. Send it out again.";
+                out.reason = "Still in the garage";
                 break;
             case "lost":
-                out.word = "Not sent";
+                out.word = "not sent";
                 out.tone = "lost";
-                out.note = host + " is away";
+                out.reason = host + " is away";
                 break;
             case "unconfirmed":
-                out.tone = "idle";
-                out.note = "No confirmation comes for this one";
+                out.tone = "plain";
                 break;
         }
-        if (order.state === "refused" || order.state === "returned")
-            out.value = "";
         return out;
-    }
-
-    // Whose car the camera is on, when it is not the player's own.
-    function watched(live, ownTeam, driver) {
-        if (!live || !driver || typeof driver.team !== "number" || driver.team === ownTeam)
-            return null;
-        var member = (live.members || []).filter(function (m) { return !m.spectator && m.team === driver.team; })[0];
-        return { driver: driver.name || "This car", text: member ? possessive(member.name) + " car. Only " + member.name + " gives it orders." : "The game runs this car. It takes no orders." };
     }
 
     function guestIn(live) {
@@ -434,7 +420,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             var name = String(Class.name);
             if (/ \(DataStoreComponent\)$/.test(name))
                 Class = Object.getPrototypeOf(Class);
-            else if (/ \(Focusable\)$/.test(name)) {
+            else if (/ \((Focusable|TutorialComponent)\)$/.test(name)) {
                 var v = Class.prototype.render.call({ state: {}, props: {} }, {}, {});
                 if (!v || typeof v.nodeName !== "function")
                     return null;
@@ -459,7 +445,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var on = null;
         var labels = null;
         var release = Kit.use(std);
-        var watching = std.ui.mount("weekend.bottom", Watching, {}, { every: 500 });
         std.game.require("common/core/Localisation").then(function (m) { labels = m; }, function () { return null; });
 
         function live() {
@@ -513,19 +498,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return s.kind === "race" || s.kind === "sprint" ? s.raceTime : s.timeRemaining;
         }
 
-        function Watching() {
-            var l = live();
-            var s = std.race.session;
-            if (!l || !s.inSession || s.focusedCar === null)
-                return null;
-            var at = ["DriverData", String(s.focusedCar)];
-            var who = watched(l, s.playerTeamId, { team: data.get(at, "teamID", null), name: text(data.get(at, "driverLastName", "")) });
-            return who ? Kit.h("div", { className: "f1m-orders-watching" },
-                Kit.h("div", { className: "f1m-orders-watching-name" }, who.driver),
-                Kit.h("div", { className: "f1m-orders-watching-text" }, who.text)) : null;
-        }
-
-        class OrderLine extends std.preact.Component {
+        class OrderStatus extends std.preact.Component {
             componentDidMount() {
                 if (on)
                     on.lines.push(this);
@@ -560,18 +533,16 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             render(props) {
-                if (!on)
-                    return null;
-                var car = indexOf(props.slot);
-                this.order = on.tracker.view(car);
-                var line = lineOf(this.order, { host: hostName(), paused: pausedByRoom(), label: labelOf });
-                return h("div", { className: "f1m-orders-line f1m-orders-" + line.tone },
-                    h("div", { className: "f1m-orders-title" }, line.title),
-                    h("div", { className: "f1m-orders-value" }, line.value),
-                    h("div", { className: "f1m-orders-note" }, line.note),
-                    h("div", { className: "f1m-orders-word" }, line.word),
-                    h("div", { className: "f1m-orders-rule" }));
+                var line = on ? lineFor(props.slot) : null;
+                this.order = on ? on.tracker.view(indexOf(props.slot)) : null;
+                return h("div", { className: "f1m-orders-status" + (line ? " " + line.tone : "") + (props.focused ? " focused" : "") },
+                    h("div", { className: "f1m-orders-title" }, line ? line.title + ":" : ""),
+                    h("div", { className: "f1m-orders-word" }, line ? line.word : ""));
             }
+        }
+
+        function lineFor(slot) {
+            return lineOf(on.tracker.view(indexOf(slot)), { host: hostName(), paused: pausedByRoom(), label: labelOf });
         }
 
         // The game's Native helper asks std for modules; it gets the drawing classes instead of the decorated ones.
@@ -579,7 +550,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return Object.create(std, { game: { value: { require: function (id) {
                 return std.game.require(id).then(function (m) {
                     var out = {};
-                    ["DriverPanel", "DriverCommandPit", "PaceOverview", "FuelOverview", "ErsOverview"].forEach(function (name) {
+                    ["DriverPanelTopBar", "DriverCommandPit", "PaceOverview", "FuelOverview", "ErsOverview"].forEach(function (name) {
                         if (m && m[name])
                             out[name] = drawing(m[name]);
                     });
@@ -595,10 +566,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var order = car === null ? null : on.tracker.order(car, group);
                 var is = car === null ? undefined : read(car, prop);
                 var pick = chosen(order, is);
-                return mapRows(vnode, attr, function (value, a) {
-                    var mark = order && same(value, order.want) ? " f1m-orders-row-" + (failed(order) ? "refused" : order.state) : "";
-                    var root = String(a.rootClassName || "") + mark;
-                    return pick === is ? { rootClassName: root } : { rootClassName: root, selected: same(value, pick) };
+                return pick === is ? vnode : mapRows(vnode, attr, function (value) {
+                    return { selected: same(value, pick) };
                 });
             };
         }
@@ -624,6 +593,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     if (on !== me)
                         return;
                     me.lines.slice().forEach(function (l) { l.enqueueForceUpdate(); });
+                    me.bar.redraw();
                     if (list.some(function (o) { return o.group === "pace" || o.group === "fuel" || o.group === "ers"; }))
                         me.lists.forEach(function (w) { w.redraw(); });
                     // The game takes the button away on the press; a car that stays in the garage gets it back.
@@ -636,13 +606,22 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 }
             });
 
-            native.wrap(RW + "DriverPanel", "DriverPanel", {
-                when: function (props) { return on === me && carIn(props.context) !== null; },
+            me.bar = native.wrap(RW + "driverPanel/DriverPanelTopBar", "DriverPanelTopBar", {
+                when: function () { return on === me; },
                 render: function (vnode, it) {
-                    return Native.inside(vnode, "DriverPanel_lowerPanel", function (panel) {
-                        var list = Array.prototype.slice.call(panel.children || []);
-                        list.splice(1, 0, h(OrderLine, { key: "f1m-orders", slot: carIn(it.props.context) }));
-                        return Object.assign({}, panel, { children: list });
+                    var slot = Number(it.props.playerCar);
+                    var line = lineFor(slot);
+                    var next = line && line.reason ? Native.inside(vnode, "DriverPanelTopBar_label", function (name) {
+                        return Object.assign({}, name, {
+                            attributes: Object.assign({}, name.attributes, { className: name.attributes.className + " f1m-orders-reason" }), children: [line.reason]
+                        });
+                    }) : vnode;
+                    return Native.inside(next, "DriverPanelTopBar_spacer", function (room) {
+                        var focused = / focused\b/.test(room.attributes.className);
+                        return Object.assign({}, room, {
+                            attributes: Object.assign({}, room.attributes, { className: room.attributes.className + " f1m-orders-room" }),
+                            children: [h(OrderStatus, { key: "f1m-orders", slot: slot, focused: focused })]
+                        });
                     });
                 }
             });
@@ -727,7 +706,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             removed = true;
             unwatch.forEach(function (fn) { fn(); });
             stop();
-            watching.remove();
             release();
         };
     }
@@ -736,7 +714,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         id: "orders",
         model: {
             ORDERS: ORDERS, createTracker: createTracker, plainReason: plainReason, refusalOf: refusalOf, lineOf: lineOf,
-            chosen: chosen, watched: watched, guestIn: guestIn, mapRows: mapRows, drawing: drawing, carIn: carIn
+            chosen: chosen, guestIn: guestIn, mapRows: mapRows, drawing: drawing, carIn: carIn
         },
         mount: mount
     };
