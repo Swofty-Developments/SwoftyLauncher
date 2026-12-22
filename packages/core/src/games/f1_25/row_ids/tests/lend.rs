@@ -401,3 +401,110 @@ fn only_cars_the_finished_game_files_number_otherwise_are_missed() {
     );
     assert!(host.cars_missed(&[], &built(1, 2)).is_empty());
 }
+
+#[test]
+fn a_hosts_id_another_row_sets_stays_with_that_row() {
+    let data = data_dir("lend-set-id-taken");
+    let first: &[(&str, &[&str])] = &[("other", &["held@844"]), ("season", &["car_b@703"])];
+    let last: &[(&str, &[&str])] = &[("season", &["car_b@703"]), ("other", &["held@844"])];
+    for addons in [first, last] {
+        let (mut store, _) = Store::load(&data, None, "default", None);
+        let host = host_ids(&[("season", "car_b", 844)]);
+        assert_eq!(store.lend(&host, &order(&["season", "other"])), Ok(1));
+        let built = build(VEHICLES, 10, addons, store);
+        assert_eq!(built.ids["held"], 844, "{:?}", built.lines);
+        assert_eq!(built.ids["car_b"], 703, "{:?}", built.lines);
+        assert_eq!(built.store.lent_missed(), None);
+    }
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn a_row_that_moves_off_an_id_the_host_lends_keeps_every_link() {
+    let data = data_dir("lend-set-id-links");
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    let host = host_ids(&[("season", "car_a", 844), ("season", "car_b", 845)]);
+    assert_eq!(store.lend(&host, &order(&["season"])), Ok(2));
+    let mut gvdb = db(VEHICLES, 10);
+    let features = Features::default();
+    let opt_in = BTreeSet::new();
+    let mut p = Planner::new(&features, &opt_in);
+    p.add_fields(
+        "season",
+        BTreeMap::from([(
+            "entrants.vehicles.vehicle".to_owned(),
+            vec!["_metadata_".to_owned(), "stat_id".to_owned()],
+        )]),
+    );
+    for json in [
+        r#"{"op":"db.add-row","table":"entrants.vehicles","from":"entrants.vehicles.vehicle_0","set":{"_metadata_":"car_a","stat_id":"703"}}"#,
+        r#"{"op":"db.add-row","table":"entrants.vehicles","from":"entrants.vehicles.vehicle_0","set":{"_metadata_":"car_b","stat_id":"844"}}"#,
+        r#"{"op":"db.set","select":"entrants.vehicles.vehicle[stat_id=703]","field":"_metadata_","value":"a_found"}"#,
+        r#"{"op":"db.set","select":"entrants.vehicles.vehicle[stat_id=844]","field":"_metadata_","value":"b_found"}"#,
+    ] {
+        p.push(Op {
+            op: serde_json::from_str(json).unwrap(),
+            origin: Origin {
+                addon: "season".to_owned(),
+                item: None,
+            },
+        });
+    }
+    p.keep_row_ids(store);
+    let stock = gvdb.records.iter().map(|r| r.key).collect();
+    p.apply_db_report(&mut gvdb, &stock, &HashSet::new(), &mut DbReport::default())
+        .unwrap();
+    let row = |i: usize| {
+        let field = |f: &str| {
+            gvdb.get_text(&format!("entrants.vehicles.vehicle_{i}.{f}"))
+                .unwrap()
+        };
+        (field("_metadata_"), field("stat_id"))
+    };
+    assert_eq!(row(1), ("a_found".to_owned(), "844".to_owned()));
+    assert_eq!(row(2), ("b_found".to_owned(), "845".to_owned()));
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn a_career_made_with_the_ids_an_addon_sets_keeps_them_on_the_host_and_the_partner() {
+    let data = data_dir("lend-set-id-career");
+    let rows: &[(&str, &[&str])] = &[("season", &["car_b@703", "car_c@704"])];
+    let career = host_ids(&[("season", "car_b", 703), ("season", "car_c", 704)]);
+    for other_season in [false, true] {
+        let (mut store, _) = Store::load(&data, None, "default", None);
+        if other_season {
+            store.pinned.insert(
+                "entrants.vehicles.vehicle".into(),
+                HashMap::from([(703, "z.other/car".to_owned())]),
+            );
+        }
+        assert_eq!(store.lend(&career, &order(&["season"])), Ok(2));
+        let built = build(VEHICLES, 10, rows, store);
+        assert_eq!(
+            (built.ids["car_b"], built.ids["car_c"]),
+            (703, 704),
+            "{:?}",
+            built.lines
+        );
+        assert_eq!(built.store.lent_missed(), None);
+    }
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn a_driver_that_sets_its_own_id_takes_the_hosts() {
+    let data = data_dir("lend-set-id-driver");
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    let host = Overrides {
+        rows: BTreeMap::from([(
+            "classic".to_owned(),
+            BTreeMap::from([("entrants.drivers.driver/nasr".to_owned(), 464)]),
+        )]),
+        ..Default::default()
+    };
+    assert_eq!(store.lend(&host, &order(&["classic"])), Ok(1));
+    let built = build(DRIVERS, 100, &[("classic", &["nasr@225"])], store);
+    assert_eq!(built.ids["nasr"], 464, "{:?}", built.lines);
+    std::fs::remove_dir_all(&data).ok();
+}

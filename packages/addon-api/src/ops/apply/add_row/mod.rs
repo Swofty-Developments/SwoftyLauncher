@@ -251,7 +251,7 @@ pub(crate) fn add_row(db: &mut Db, names: &dyn FieldNames, cx: &mut Cx, op: AddR
             let lent = kept
                 .zip(label.as_deref())
                 .and_then(|(k, label)| k.lent(&path, row, label))
-                .filter(|id| *id != old && ids.held(*id).is_none());
+                .filter(|id| *id != old && !ids.later(*id) && ids.held(*id).is_none());
             added_holder(db, names, &path, row, n, old)
                 .map(|holder| {
                     let label = db.text(fnv1a64(format!("{holder}._metadata_")));
