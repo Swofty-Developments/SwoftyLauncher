@@ -283,12 +283,12 @@ inline size_t load_summary(const LoadState &s, const LoadWait &w, const Seen &ti
         else if (n)
             o.put("waiting for %s", why);
         else if (w.tasks.read && w.tasks.total)
-            o.put("what it waits for is unknown (every loader field is met; the %zu +0x1d8 sub-task(s) were not asked whether "
-                  "they are load-ready)",
-                  w.tasks.total);
+            o.put("what it waits for is unknown (%severy loader field is met; the %zu +0x1d8 sub-task(s) were not asked "
+                  "whether they are load-ready)",
+                  stopped ? "the loader is not ticking; " : "", w.tasks.total);
         else
-            o.put("what it waits for is unknown (every loader field is met and the +0x1d8 sub-task list is %s)",
-                  w.tasks.read ? "empty" : "not readable");
+            o.put("what it waits for is unknown (%severy loader field is met and the +0x1d8 sub-task list is %s)",
+                  stopped ? "the loader is not ticking; " : "", w.tasks.read ? "empty" : "not readable");
     }
     if (proven)
         tick_text(o, tick, w.at, now);
