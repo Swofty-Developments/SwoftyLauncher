@@ -1,13 +1,10 @@
-// Who runs which team: the players as a starting grid for the room page, a moment on the career hub when a team changes
-// hands, and a reason on the game's own "Switch team" button. Teams are picked in the launcher; nothing here picks one.
+// Who runs which team: the players with their drivers, what changed and its words for the screens that tell it, and a
+// reason on the game's own "Switch team" button. Teams are picked in the launcher; nothing here picks one.
 define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var CUSTOM_TEAM = 32;
     var F1_TEAMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    var SHOW_MS = 3600;
-    var SKIP_AFTER_MS = 700;
-    var QUEUE = 3;
     var LOCALISATION = "common/core/Localisation";
     var NAMES = "project/utils/LocalisationUtil";
     var NEW_SEASON = "project/modules/fanfareModule/components/fanfares/FanfareNewSeasonTarget";
@@ -87,12 +84,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             out.push({ kind: "freed", id: m.id, name: m.name, me: m.id === after.me, team: m.team, from: null, left: !now, had: null });
         });
         return out;
-    }
-
-    // Whether a change that waited to be shown is still how the room is.
-    function holds(room, change) {
-        var now = room && holder(room, change.team);
-        return change.kind === "freed" ? !!room && !now : !!now && now.id === change.id;
     }
 
     function wording(change, team) {
@@ -353,24 +344,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return TeamsGrid;
     }
 
-    function Moment(props) {
-        var h = props.std.h;
-        var c = props.change;
-        return h("div", { className: "mp-teams-moment", ref: props.hold },
-            h("div", { className: "mp-teams-wash", style: { backgroundImage: wash(c.team) } }),
-            h("div", { className: "mp-teams-block", style: { backgroundColor: Kit.teamVar(c.team) } },
-                h(Kit.TeamMark, { team: c.team, size: "l", onTeam: true })),
-            h(Kit.Title, { size: "l", text: props.words.title, sub: props.words.sub || undefined }));
-    }
-
     function mount(std, store) {
         var release = Kit.use(std);
         var native = Native.create(std);
         var target = null;
         var words = gameWords(std, function () { if (target) target.redraw(); });
         var room = seats(store.get());
-        var queue = [];
-        var showing = null;
         var over = false;
 
         var name = function (team) { return teamName(room.names, team, words); };
@@ -379,92 +358,18 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 render: function (vnode) { return lockSwitch(vnode, fixed(room, name)); }
             });
 
-        function free() {
-            return !!(std.screen && std.screen.is && std.screen.is("hub")) && !(std.menu && std.menu.isOpen) && !native.dialogOpen();
-        }
-
-        function next() {
-            if (over || showing)
-                return;
-            if (!free()) {
-                queue = [];
-                return;
-            }
-            queue = queue.filter(function (c) { return holds(room, c); });
-            if (queue.length)
-                show(queue.shift());
-        }
-
-        function show(change) {
-            var el = null;
-            var began = Date.now();
-            var it = { timer: null, handle: null, leaving: false, end: null };
-            var skip = function () { if (Date.now() - began >= SKIP_AFTER_MS) leave(); };
-            var leave = function () {
-                if (it.leaving || showing !== it)
-                    return;
-                it.leaving = true;
-                clearTimeout(it.timer);
-                var done = function () {
-                    if (showing === it) {
-                        it.end();
-                        next();
-                    }
-                };
-                Promise.resolve(Motion.leave(el, "left")).then(done, done);
-            };
-            it.end = function () {
-                clearTimeout(it.timer);
-                window.removeEventListener("keydown", skip, true);
-                window.removeEventListener("mousedown", skip, true);
-                if (el)
-                    Motion.stop(el);
-                if (it.handle)
-                    it.handle.remove();
-                if (showing === it)
-                    showing = null;
-            };
-            showing = it;
-            window.addEventListener("keydown", skip, true);
-            window.addEventListener("mousedown", skip, true);
-            it.timer = setTimeout(leave, SHOW_MS);
-            it.handle = std.ui.mount("hub", Moment, {
-                std: std, change: change,
-                words: wording(change, name),
-                hold: function (node) { if (node) el = node; }
-            }, { live: false });
-            Kit.ready().then(function () { if (showing === it) it.handle.update({}); }, function () { return null; });
-            Motion.enter(el, change.kind === "freed" ? "left" : "join", { colour: Kit.teamColour(change.team).fill });
-        }
-
         var off = store.watch(seats, function (now) {
             if (!now)
                 return;
-            if (room && room.code !== now.code)
-                queue = [];
-            queue = queue.concat(changes(room, now)).slice(-QUEUE);
             room = now;
             if (target)
                 target.redraw();
-            next();
         });
-        var screen = std.events && std.events.on ? std.events.on("screen", function () {
-            if (showing && !free()) {
-                queue = [];
-                showing.end();
-            }
-        }) : null;
-
         return function () {
             if (over)
                 return;
             over = true;
-            queue = [];
             off();
-            if (screen && typeof screen.remove === "function")
-                screen.remove();
-            if (showing)
-                showing.end();
             native.remove();
             release();
         };
@@ -473,7 +378,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "teams",
         model: {
-            seats: seats, grid: grid, changes: changes, holds: holds, wording: wording, teamName: teamName,
+            seats: seats, grid: grid, changes: changes, words: gameWords, wording: wording, teamName: teamName,
             fixed: fixed, lockSwitch: lockSwitch, join: join, lineups: lineups
         },
         view: view,

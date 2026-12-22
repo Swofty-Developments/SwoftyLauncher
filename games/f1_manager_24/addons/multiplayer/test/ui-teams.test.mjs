@@ -174,75 +174,26 @@ test("a team has the game's name, not the career database's older one", () => {
     assert.equal(model.teamName(null, 5, null), "Team 5");
 });
 
-test("the moment shows once on the hub, ends by itself and leaves nothing", async () => {
+test("a change of team draws nothing over the game, and stopping leaves nothing", async () => {
     const w = world();
     w.store.state = room([ana]);
     const stop = w.teams.mount(w.std, w.store);
     await tick();
-    assert.equal(w.mounts.length, 0, "the teams already held are no news");
     w.store.set(room([ana, ben]));
-    assert.equal(w.mounts.length, 1);
-    assert.equal(w.mounts[0].area, "hub");
-    assert.equal(w.mounts[0].options.live, false, "no redraw loop");
-    assert.equal(w.mounts[0].props.words.title, "Ben runs Haas");
-    w.store.set({ ...room([]), live: null });
-    w.store.set(room([ana, ben]));
-    assert.equal(w.mounts.length, 1, "a lost link is no change");
-    w.runTimer();
-    await tick();
-    assert.equal(w.mounts.length, 0);
-    assert.equal(w.timers.size, 0);
-    stop();
-    assert.equal(w.kit, 0);
-    assert.equal(w.watchers.length, 0);
-    assert.equal(w.listeners.length, 0);
-});
-
-test("a press skips the moment, but not one made as it arrives", async () => {
-    const w = world();
-    w.store.state = room([ana]);
-    w.teams.mount(w.std, w.store);
-    w.store.set(room([ana, ben]));
-    w.fire("mousedown");
-    await tick();
-    assert.equal(w.mounts.length, 1);
-    w.now += 800;
-    w.fire("mousedown");
-    await tick();
-    assert.equal(w.mounts.length, 0);
-});
-
-test("moments come one after another, and one that is no longer true is dropped", async () => {
-    const w = world();
-    w.store.state = room([ana]);
-    w.teams.mount(w.std, w.store);
-    w.store.set(room([ana, ben]));
-    w.store.set(room([ana, ben, man("c", "Cal", 9)]));
-    w.store.set(room([ana, ben, man("c", "Cal", 8)]));
-    assert.equal(w.mounts.length, 1);
-    await tick();
-    w.runTimer();
-    await tick();
-    assert.equal(w.mounts.length, 1);
-    assert.equal(w.mounts[0].props.words.title, "Cal runs RB");
-});
-
-test("no moment off the hub or over the menu, and stopping mid-moment removes it", () => {
-    for (const set of [(w) => { w.screen = "mainmenu"; }, (w) => { w.menu = true; }, (w) => { w.dialog = true; }]) {
-        const w = world();
-        set(w);
-        w.store.state = room([ana]);
-        w.teams.mount(w.std, w.store);
-        w.store.set(room([ana, ben]));
-        assert.equal(w.mounts.length, 0);
-    }
-    const w = world();
-    w.store.state = room([ana]);
-    const stop = w.teams.mount(w.std, w.store);
-    w.store.set(room([ana, ben]));
+    assert.equal(w.mounts.length + w.timers.size + w.listeners.length, 0);
     stop();
     stop();
-    assert.equal(w.mounts.length + w.timers.size + w.listeners.length + w.watchers.length + w.wraps.length + w.kit, 0);
+    assert.equal(w.watchers.length + w.wraps.length + w.kit, 0);
+});
+
+test("other screens get the game's team names", async () => {
+    const w = world();
+    let ready = 0;
+    const words = w.teams.model.words(w.std, () => { ready += 1; });
+    assert.equal(words.team(8), null, "not known yet");
+    await tick();
+    assert.equal(ready, 1);
+    assert.equal(w.teams.model.teamName({ 8: "AlphaTauri" }, 8, words), "RB");
 });
 
 test("before the career plays, the room's own list says who picked what", () => {
