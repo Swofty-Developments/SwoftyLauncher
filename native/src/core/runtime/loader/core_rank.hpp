@@ -26,6 +26,7 @@ enum class CoreRank : uint8_t {
     team_move_sort,
     myteam_partrates,
     pit_garage_state,
+    cutscene_wait,
     session_job_probe,
     car_live,
     session_points,
