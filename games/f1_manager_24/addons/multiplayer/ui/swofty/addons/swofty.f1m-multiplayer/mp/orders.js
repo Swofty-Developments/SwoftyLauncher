@@ -78,11 +78,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/does not have that tyre set/, "Car doesn't have that set"],
         [/another compound/, "Set is another compound"],
         [/do not change during a race/, "Fixed during a race"],
+        [/set-up during a session/, "Set-up only before a session"],
         [/still being fitted/, "Last set-up still being fitted"],
         [/not captured yet|not there yet|unavailable/, "Host isn't ready yet"],
         [/did not take/, "Host's game didn't take it"]
     ];
     var REFUSED = "Host's game said no";
+    // The core keeps the confirm of a set-up in a guest's game: the host's game can't take one during a session.
+    var NO_SET_UP = "You can't change the set-up during a session yet. Set the car up before the session starts.";
     var NOTICE = /^The host's game refused your (\S*) order: ([\s\S]*)$/;
 
     function has(o, k) {
@@ -134,7 +137,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     // opts: read(car, prop) the car's value on this screen, clock() the host's session second or null, paused() whether the
-    // room says the host's game is paused (true, false, or null when it doesn't say), changed(orders that changed).
+    // room says the host's game is paused (true, false, or null when it doesn't say), changed(orders that changed), fixed()
+    // whether a set-up can't change in this session.
     function createTracker(opts) {
         var orders = [];
         var values = {};
@@ -263,7 +267,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 orders = orders.filter(function (o) { return o !== old; }).concat([order]);
                 if (clock === null)
                     advance(now);
-                if (gone)
+                if (order.group === "setup" && !order.quiet && opts.fixed && opts.fixed())
+                    refuse(order, NO_SET_UP, now);
+                else if (gone)
                     put(order, "lost", now);
                 else if (still(now))
                     put(order, "waiting", now);
@@ -593,7 +599,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             me.tracker = createTracker({
-                read: read, clock: clock, paused: pausedByRoom,
+                read: read, clock: clock, paused: pausedByRoom, fixed: function () { return true; },
                 changed: function (list) {
                     if (on !== me)
                         return;
@@ -638,7 +644,20 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     var slot = carIn(props.context);
                     if (slot)
                         me.pits[slot] = self;
-                    return false;
+                    return on === me && !!slot;
+                },
+                // Says why at once, in place of a screen whose confirm would go nowhere.
+                render: function (vnode, it) {
+                    return mapRows(vnode, "outcome", function (outcome) {
+                        return outcome !== "Reconfigure" ? {} : { onSelect: function () {
+                            var car = indexOf(carIn(it.props.context));
+                            if (on !== me || car === null)
+                                return;
+                            if (Kit.toast)
+                                Kit.toast("Set-up", { text: NO_SET_UP, tone: "waiting" });
+                            me.tracker.press({ car: car, command: "setup_submit", args: {}, at: Date.now() }, Date.now());
+                        } };
+                    });
                 }
             });
             [["pace/PaceOverview", "PaceOverview", "tyreWearStrategy", "pace", "tyreWearStrategy"],

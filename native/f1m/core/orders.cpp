@@ -69,7 +69,7 @@ std::optional<std::string> pit_cancel(Platform &p, uintptr_t sim, unsigned car)
     if (!p.get(sim + sim::CARS + car * sim::CAR_STRIDE + CAR_PIT_RUN, &run) || !p.get(at + PIT, &changed) ||
         !p.get(at + PIT_ON, &on))
         return "the car's pit state does not read";
-    if (run == 2)
+    if (run >= IN_PITS)
         return "the car is already in the pits";
     if (!run && !(changed && on))
         return "the car has no pit call to cancel";
@@ -155,6 +155,24 @@ unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<int64_t, Contr
     return changed;
 }
 
+bool Echo::end_release(Platform &p, uintptr_t sim, unsigned car)
+{
+    const uintptr_t at = block(sim, car);
+    const auto key = std::make_pair(car, RELEASED);
+    uint8_t run = 0, released = 0;
+    if (!p.get(sim + sim::CARS + car * sim::CAR_STRIDE + CAR_PIT_RUN, &run) || !p.get(at + RELEASED, &released))
+        return false;
+    if (!released) {
+        asked_.erase(key);
+        return false;
+    }
+    // As the game's own step ends it (rva 0x229824b), which a guest's game does not run.
+    if (run >= IN_PITS && (run != IN_GARAGE || ++asked_[key] < RELEASE_PATIENCE))
+        return false;
+    asked_.erase(key);
+    return p.put(at + RELEASE, uint8_t(0)) && p.put(at + RELEASED, uint8_t(0));
+}
+
 unsigned Echo::show(Platform &p, uintptr_t sim, std::string_view frame_json)
 {
     swofty::json::Error err;
@@ -170,6 +188,7 @@ unsigned Echo::show(Platform &p, uintptr_t sim, std::string_view frame_json)
         const auto &commands = c["driver_commands"];
         if (car >= car_count(p, sim) || !own_car(p, sim, car) || !commands.is_object())
             continue;
+        wrote += end_release(p, sim, car);
         for (const auto &b : sim::DRIVER_BYTES) {
             const auto &host = commands[b.name];
             uint8_t changed = 0, mine = 0;

@@ -1411,7 +1411,7 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                                       : "the race plan of another player's car is kept in that player's game";
         else if (name == "delegation" && !orders::own_car(*p_, s, u_car))
             refusal = "another player's car stays with that player while its game is in the room";
-        else if ((name == "tyre_select" || name == "fuel_load") && !orders::own_car(*p_, s, u_car))
+        else if ((name == "tyre_select" || name == "fuel_load" || name == "setup_submit") && !orders::own_car(*p_, s, u_car))
             refusal = "the game changes these only for its own player's cars; car_setup gives another player's";
         if (refusal) {
             done(Status::refused(*refusal), {});
@@ -1545,6 +1545,10 @@ Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::str
     return game_queue().post([this, car, submit, done = std::move(done)] {
         uintptr_t s = sim();
         if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
+            return done("");
+        // The host's game takes a confirmed set-up through the records of its own player's two cars. Another player's car
+        // has none, and the game reads and writes past them (rva 0x2288160), so a guest's confirm in a session stays here.
+        if (submit && puppeted() && !orders::before_session(*p_, s))
             return done("");
         auto v = car_setup::read(*p_, s, command_handlers(), static_cast<unsigned>(car));
         if (v)

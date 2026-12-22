@@ -36,9 +36,10 @@ void submit_with_depth(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList 
     std::lock_guard lock(depth_submit_locks[key % depth_submit_locks.size()]);
     if (depth)
         depth_writer_submit(queue, count, lists);
-    if (lighting)
-        scene_lighting::submit(queue, count, lists);
+    const bool baked_copy = lighting && scene_lighting::submit(queue, count, lists);
     submit();
+    if (baked_copy)
+        scene_lighting::baked_copy_submitted(queue);
 }
 
 // The device set: the queue's ExecuteCommandLists, the list's ResourceBarrier, OMSetRenderTargets, CopyTextureRegion
@@ -195,6 +196,8 @@ void barrier_original(ID3D12GraphicsCommandList *list, UINT n, const D3D12_RESOU
     else
         list->ResourceBarrier(n, b);
 }
+
+bool texture_copy_hooks_armed() { return hooks.texture_copy && hooks.resource_copy; }
 
 bool arm_device()
 {

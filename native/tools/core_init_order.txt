@@ -18,6 +18,7 @@ init
   src/core/guards/career/leverage_event_guard.cpp
   src/core/guards/session/compound_notice_guard.cpp
   src/core/guards/session/results_points_guard.cpp
+  src/core/guards/engine/ui_slots_guard.cpp
   src/core/guards/engine/ui_walk_guard.cpp
   src/core/guards/ai/ai_behaviour_cell_guard.cpp
   src/core/guards/session/camera_target_key_guard.cpp
@@ -474,6 +475,7 @@ exit
   src/core/guards/session/camera_target_key_guard.cpp
   src/core/guards/ai/ai_behaviour_cell_guard.cpp
   src/core/guards/engine/ui_walk_guard.cpp
+  src/core/guards/engine/ui_slots_guard.cpp
   src/core/guards/session/results_points_guard.cpp
   src/core/guards/session/compound_notice_guard.cpp
   src/core/guards/career/leverage_event_guard.cpp
