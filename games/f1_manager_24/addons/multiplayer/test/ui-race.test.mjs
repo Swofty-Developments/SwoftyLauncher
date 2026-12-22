@@ -234,7 +234,7 @@ function world(view = "RaceWeekend") {
     };
     const parts = {};
     ["Title", "Text", "Row", "Button", "PlayerName", "TeamMark", "Panel", "Tile", "IconButton"].forEach((k) => { parts[k] = k; });
-    const Kit = { ...parts, use: () => { live.kit = 1; return () => { live.kit = 0; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: () => "", teamColour: () => ({ fill: "#FF8000", ink: "#15151E" }) };
+    const Kit = { ...parts, h: std.h, ready: () => Promise.resolve(true), use: () => { live.kit = 1; return () => { live.kit = 0; }; }, cls: (...a) => a.filter(Boolean).join(" "), teamVar: () => "", teamColour: () => ({ fill: "#FF8000", ink: "#15151E" }) };
     const document = { querySelector: () => null };
     const mod = load({ document }, Kit, { enter() {}, stop() {} });
     return { live, handlers, missing, sent, std, store, mounted, topics, cancel, mod, set(s) { state = s; watchers.slice().forEach((w) => w()); } };
