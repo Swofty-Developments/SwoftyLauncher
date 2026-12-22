@@ -36,7 +36,8 @@
 // the heap, ACCESS_VIOLATION at F1_25.exe+0x2f6e14d (+0xa8 past rbx). It takes a car that kept racing under the red flag,
 // such as a guest's in a room whose game never suspended, and the host unlapping it once the guest leaves. At
 // site_Sess_RedFlag_UnlapLapCount rbp holds the number: a negative one becomes 0, the game's own count for a car with
-// nothing to simulate, and one above the history becomes the history's length.
+// nothing to simulate, and one above the history becomes the history's length. The hook writes rbp, so the site has to lie
+// in Sess_RedFlag_SimulateUnlapLaps, or this part stays off.
 //
 // site_Sess_VirtualSession_SimulateLapEntry is the first instruction of the function that simulates one lap, with the
 // lap's index in r8d. All its callers, the red flag loop, the race finish and the qualifying steps, go through it. An
@@ -51,6 +52,7 @@ constexpr const char *QUERY = "site_Sess_VirtualSession_EstimateTyreQuery";
 constexpr const char *TAIL = "site_Sess_VirtualSession_EstimateTail";
 constexpr const char *LAPS_MIXIN = "swofty_core.dll (virtual session lap guard)";
 constexpr const char *UNLAP_COUNT = "site_Sess_RedFlag_UnlapLapCount";
+constexpr const char *UNLAP_LAPS = "Sess_RedFlag_SimulateUnlapLaps";
 constexpr const char *LAP_ENTRY = "site_Sess_VirtualSession_SimulateLapEntry";
 
 namespace el = runtime::estimate_laptime;
@@ -113,7 +115,8 @@ guards::SiteGuard guard{guards::CoreSetId::estimate_laptime,
                             .parts = {{
                                 .set = LAPS_MIXIN,
                                 .name = "[session] virtual session lap guard",
-                                .needs = {UNLAP_COUNT, LAP_ENTRY},
+                                .needs = {UNLAP_COUNT, UNLAP_LAPS, LAP_ENTRY},
+                                .within = {{UNLAP_COUNT, UNLAP_LAPS}},
                                 .mixins = {{UNLAP_COUNT, SWOFTY_MIXIN_SITE, 100, (void *)&unlap_count, nullptr},
                                            {LAP_ENTRY, SWOFTY_MIXIN_SITE, 100, (void *)&lap_entry, nullptr}},
                                 .armed = "a lap number outside the lap history is not simulated from it",

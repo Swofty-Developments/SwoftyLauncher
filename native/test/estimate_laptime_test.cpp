@@ -3,6 +3,7 @@
 
 #include "core/guards/session/estimate_laptime_logic.hpp"
 #include "core/guards/skips.hpp"
+#include "core/guards/within.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -38,6 +39,20 @@ int main()
     expect(el::history_lap(200) == -1, "the first lap past the history has no recorded lap");
     expect(el::history_lap(32767) == -1, "the highest lap index has no recorded lap");
     expect(el::history_lap(-1) == -1, "the game's own index for no recorded lap is kept");
+
+    using swofty_core::guards::Extent;
+    using swofty_core::guards::within;
+    constexpr uintptr_t FUNCTION = 0x142f68280, END = 0x142f69280;
+    constexpr Extent WHOLE{FUNCTION, END};
+    expect(within(0x142f68989, FUNCTION, WHOLE), "the count site inside its function is taken");
+    expect(within(FUNCTION, FUNCTION, WHOLE) && within(END - 1, FUNCTION, WHOLE), "a function's first and last byte are inside");
+    expect(!within(END, FUNCTION, WHOLE), "the byte after the function is outside");
+    expect(!within(FUNCTION - 1, FUNCTION, WHOLE), "the byte before the function is outside");
+    expect(!within(0x141000000, FUNCTION, WHOLE), "a match in other code is outside");
+    expect(!within(0, FUNCTION, WHOLE), "a site that did not resolve is outside");
+    expect(!within(0x142f68989, 0, WHOLE), "a function that did not resolve holds no site");
+    expect(!within(0x142f68989, FUNCTION, {}), "a function with no .pdata entry holds no site");
+    expect(!within(0x142f68989, FUNCTION, {FUNCTION - 0x40, END}), "an address in the middle of a function is not its start");
 
     swofty_core::guards::LogFirst<el::LOG_FIRST> s{"skips"};
     int lines = 0, last = 0;

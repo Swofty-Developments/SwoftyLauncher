@@ -96,7 +96,8 @@ off [session] estimate lap time guard off (SWOFTY_ESTIMATE_LAPTIME_GUARD=%s)
 unresolved [session] estimate lap time guard off: needs site_Sess_VirtualSession_EstimateTyreQuery and site_Sess_VirtualSession_EstimateTail, which this build does not resolve
 armed [session] estimate lap time guard armed: a lap estimate without a tyre object returns the lap time unchanged
 not_installed [session] estimate lap time guard did not install (see the [core] lines)
-part_unresolved [session] virtual session lap guard off: needs site_Sess_RedFlag_UnlapLapCount and site_Sess_VirtualSession_SimulateLapEntry, which this build does not resolve
+part_unresolved [session] virtual session lap guard off: needs site_Sess_RedFlag_UnlapLapCount, Sess_RedFlag_SimulateUnlapLaps and site_Sess_VirtualSession_SimulateLapEntry, which this build does not resolve
+part_outside [session] virtual session lap guard off: site_Sess_RedFlag_UnlapLapCount is not inside Sess_RedFlag_SimulateUnlapLaps on this build
 part_armed [session] virtual session lap guard armed: a lap number outside the lap history is not simulated from it
 part_not_installed [session] virtual session lap guard did not install (see the [core] lines)
 

@@ -14,7 +14,7 @@
  "signature": {
   "id": "session.red_flag_unlap_lap_count",
   "section": ".xtls",
-  "pattern": "4C 89 BC 24 90 00 00 00 85 ED 0F 84",
+  "pattern": "4C 89 BC 24 90 00 00 00 85 ED 0F 84 ?? ?? ?? ?? 45 31 FF 4C 8D AC 24 CC 00 00 00 C5 C0 57 FF C4 41 38 57 C0 4C 8D A4 24 AC 00 00 00 80 3D ?? ?? ?? ?? 01",
   "match": "0x142f663f9",
   "anchor": "0x0",
   "resolve": {
@@ -61,7 +61,7 @@
     "target": "0x142f68989"
    },
    "sigcheck": "skipped (not the KB build)",
-   "digest": "f2e74d67e9323bcd24dcfbce1803d15568723680b688a81a1121ad9d648e243b"
+   "digest": "06ba9b0d065a7d0fb09c858c93d1b5bd21da23d1fd3265b91bc1cce77eb748ca"
   }
  ]
 }
