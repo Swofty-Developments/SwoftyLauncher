@@ -1446,6 +1446,8 @@
   "Open in room {code}": "Abierta en la sala {code}",
   "Only the host can open it": "Solo el anfitrión puede abrirla",
   "last played {ago}": "última partida {ago}",
+  "The career's last days, up to {day}, didn't reach the server. They are only on this PC, in {slot}.": "Los últimos días de la trayectoria, hasta {day}, no llegaron al servidor. Solo están en este PC, en {slot}.",
+  "The career's last days, up to {day}, didn't reach the server. Save in the game now to keep them.": "Los últimos días de la trayectoria, hasta {day}, no llegaron al servidor. Guarda ahora en el juego para conservarlos.",
   "The career stays on the server; you can open it again under Your careers.": "La trayectoria se queda en el servidor; puedes volver a abrirla en Tus trayectorias.",
   "The career stays on the server; once the host opens it again, you can join it under Your careers.": "La trayectoria se queda en el servidor; cuando el anfitrión la vuelva a abrir, podrás unirte en Tus trayectorias.",
   "You host this career": "Eres el anfitrión de esta trayectoria",

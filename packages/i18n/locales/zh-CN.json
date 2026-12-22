@@ -1446,6 +1446,8 @@
   "Open in room {code}": "已在房间 {code} 中打开",
   "Only the host can open it": "只有房主可以打开",
   "last played {ago}": "上次游玩：{ago}",
+  "The career's last days, up to {day}, didn't reach the server. They are only on this PC, in {slot}.": "生涯的最后几天（截至 {day}）没有传到服务器，只保存在这台电脑的 {slot} 中。",
+  "The career's last days, up to {day}, didn't reach the server. Save in the game now to keep them.": "生涯的最后几天（截至 {day}）没有传到服务器。请立即在游戏中存档以保留它们。",
   "The career stays on the server; you can open it again under Your careers.": "生涯会保留在服务器上；你可以在“你的生涯”中再次打开它。",
   "The career stays on the server; once the host opens it again, you can join it under Your careers.": "生涯会保留在服务器上；房主再次打开后，你可以在“你的生涯”中加入。",
   "You host this career": "你是此生涯的房主",

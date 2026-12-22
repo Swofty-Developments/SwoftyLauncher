@@ -7,7 +7,7 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::*;
 use swofty_core::games::f1_manager_24::career::names;
-use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Career, Room, Source};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Career, LastDays, Room, Source};
 use swofty_i18n::{tr, trf};
 
 use super::manager::Work;
@@ -103,6 +103,22 @@ pub(super) fn stays_line(room: &Room) -> Option<&'static str> {
             "The career stays on the server; once the host opens it again, you can join it under Your careers.",
         ),
     })
+}
+
+/// Where the host's last days are when the server didn't get them.
+pub(super) fn behind_line(last: &LastDays) -> String {
+    let day = names::shown(last.day);
+    match &last.slot {
+        Some(slot) => trf!(
+            "The career's last days, up to {day}, didn't reach the server. They are only on this PC, in {slot}.",
+            day = day,
+            slot = slot
+        ),
+        None => trf!(
+            "The career's last days, up to {day}, didn't reach the server. Save in the game now to keep them.",
+            day = day
+        ),
+    }
 }
 
 impl Shell {
@@ -234,7 +250,7 @@ impl Shell {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{Career, Room, Way, detail, stays_line, title, way};
+    use super::{Career, LastDays, Room, Way, behind_line, detail, stays_line, title, way};
 
     fn career(owned: bool, room: Value) -> Career {
         serde_json::from_value(json!({
@@ -269,6 +285,22 @@ mod tests {
         assert_eq!(title(&career(false, Value::Null)), "Hosted by Alex");
         let bare: Career = serde_json::from_value(json!({"career_id": "1", "owned": true})).unwrap();
         assert_eq!((title(&bare).as_str(), detail(&bare).as_str()), ("Career", ""));
+    }
+
+    #[test]
+    fn leaving_says_where_days_are_that_the_server_did_not_get() {
+        let mut last = LastDays {
+            day: 45_354,
+            slot: Some("save4".into()),
+            ..LastDays::default()
+        };
+        let line = behind_line(&last);
+        assert!(
+            line.contains("3 Mar, 2024") && line.contains("in save4"),
+            "{line}"
+        );
+        last.slot = None;
+        assert!(behind_line(&last).contains("Save in the game now"));
     }
 
     #[test]

@@ -987,10 +987,19 @@ impl Shell {
         self.manager_run(
             Work::Leave,
             |ask, client| client.leave(&ask.token).map_err(|e| sentence(&e)),
-            move |this, left: Result<(), String>, cx| match left {
-                Ok(()) => {
+            move |this, left: Result<Option<mp::LastDays>, String>, cx| match left {
+                Ok(last) => {
                     this.manager.kept.look_again();
-                    if let Some(line) = stays {
+                    if let Some(last) = last.filter(|l| !l.saved) {
+                        note(&format!(
+                            "F1 Manager 2024: multiplayer: left without the last days: {}",
+                            last.why.as_deref().unwrap_or("no reason given")
+                        ));
+                        post(
+                            Notification::warning(super::manager_careers::behind_line(&last)),
+                            cx,
+                        );
+                    } else if let Some(line) = stays {
                         post(Notification::info(line), cx);
                     }
                 }
@@ -1124,7 +1133,7 @@ impl Shell {
     }
 
     /// The game the launcher started for the room closed: the bridge stops, the career's newest save goes into the
-    /// room's slot and is synced, and the player's own autosave comes back, off the UI thread.
+    /// room's slot, and the player's own autosave comes back, off the UI thread.
     pub(crate) fn manager_game_closed(&mut self, cx: &mut Context<Self>) {
         self.manager_born_closed(cx);
         let relaunch = self.manager.relaunch.take();

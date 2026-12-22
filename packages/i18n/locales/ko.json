@@ -1520,6 +1520,8 @@
   "Open in room {code}": "{code} 방에서 열려 있음",
   "Only the host can open it": "호스트만 열 수 있습니다",
   "last played {ago}": "마지막 플레이 {ago}",
+  "The career's last days, up to {day}, didn't reach the server. They are only on this PC, in {slot}.": "커리어의 마지막 며칠({day}까지)이 서버에 저장되지 않았습니다. 이 PC의 {slot}에만 있습니다.",
+  "The career's last days, up to {day}, didn't reach the server. Save in the game now to keep them.": "커리어의 마지막 며칠({day}까지)이 서버에 저장되지 않았습니다. 유지하려면 지금 게임에서 저장하세요.",
   "The career stays on the server; you can open it again under Your careers.": "커리어는 서버에 남아 있으며, 내 커리어에서 다시 열 수 있습니다.",
   "The career stays on the server; once the host opens it again, you can join it under Your careers.": "커리어는 서버에 남아 있으며, 호스트가 다시 열면 내 커리어에서 참여할 수 있습니다.",
   "You host this career": "이 커리어의 호스트입니다",

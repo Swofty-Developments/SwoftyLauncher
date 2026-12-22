@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use super::host::{ADDON_ID, FILES, answer, install, set_bridge};
 use super::{
-    AddonAt, Career, Here, Link, Listed, ListedCareer, Live, Look, MissingAddon, OpenSeat, Refusal, Room,
-    RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, Standing, edit_summary, get_room_addons,
+    AddonAt, Career, Here, LastDays, Link, Listed, ListedCareer, Live, Look, MissingAddon, OpenSeat, Refusal,
+    Room, RoomAddons, RoomCareer, START_GRACE, SUMMARY_MAX, Standing, edit_summary, get_room_addons,
     missing_room_addons, play_own, play_room_set,
 };
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
@@ -947,4 +947,21 @@ fn a_kept_career_reads_its_players_and_room_with_and_without_when_it_changed() {
     .unwrap();
     assert_eq!(later.room.as_deref(), Some("F1-ABC123"));
     assert_eq!(later.updated_at, 1_766_000_000);
+}
+
+#[test]
+fn leaving_reads_the_days_that_stay_on_this_computer_and_an_older_modules_answer() {
+    let of = |last: Value| LastDays::of(json!({ "last_days": last }));
+    let behind =
+        of(json!({ "day": 45357, "saved": false, "server_day": 45354, "slot": "save4", "why": "busy" }));
+    let behind = behind.unwrap();
+    assert!(!behind.saved && behind.day == 45357 && behind.slot.as_deref() == Some("save4"));
+    assert_eq!(behind.why.as_deref(), Some("busy"));
+    assert!(
+        of(json!({ "day": 45357, "saved": true, "slot": null, "why": null }))
+            .unwrap()
+            .saved
+    );
+    assert_eq!(of(Value::Null), None);
+    assert_eq!(LastDays::of(Value::Null), None);
 }

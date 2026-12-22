@@ -1446,6 +1446,8 @@
   "Open in room {code}": "Открыта в комнате {code}",
   "Only the host can open it": "Открыть её может только хост",
   "last played {ago}": "последняя игра {ago}",
+  "The career's last days, up to {day}, didn't reach the server. They are only on this PC, in {slot}.": "Последние дни карьеры (до {day}) не попали на сервер. Они есть только на этом ПК, в {slot}.",
+  "The career's last days, up to {day}, didn't reach the server. Save in the game now to keep them.": "Последние дни карьеры (до {day}) не попали на сервер. Сохранитесь сейчас в игре, чтобы не потерять их.",
   "The career stays on the server; you can open it again under Your careers.": "Карьера остаётся на сервере; её можно снова открыть в разделе «Ваши карьеры».",
   "The career stays on the server; once the host opens it again, you can join it under Your careers.": "Карьера остаётся на сервере; когда хост снова откроет её, вы сможете присоединиться в разделе «Ваши карьеры».",
   "You host this career": "Вы хост этой карьеры",
