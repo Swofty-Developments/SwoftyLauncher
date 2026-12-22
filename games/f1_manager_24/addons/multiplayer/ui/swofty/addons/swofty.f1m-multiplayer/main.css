@@ -81,6 +81,7 @@
 .f1m-mp-tags { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
 .f1m-mp-tag { position: fixed; padding: 0 0.4rem; font-size: 1.2vh; line-height: 1.6vh; font-weight: bold; letter-spacing: 0.05vh; color: #000000; background-color: #ffffff; white-space: nowrap; }
 .f1m-mp-tag-off { opacity: 0.45; }
+.f1m-mp-stopline { position: fixed; margin-top: -1.8vh; font-size: 1.4vh; line-height: 1.6vh; color: #ffc400; white-space: nowrap; }
 .f1m-mp-recap { display: flex; flex-direction: column; gap: 0.7vh; padding: 1.4vh 1.8vh; color: #ffffff; font-size: 2vh; background-color: rgba(10, 10, 14, 0.94); border-left: 0.35vh solid #3fa9f5; pointer-events: auto; }
 .f1m-mp-pchip { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 1.9rem; height: 1.9rem; border-radius: 50%; border-style: solid; border-width: 0.12rem; border-color: #ffffff; background-color: rgba(255, 255, 255, 0.1); font-size: 0.7rem; font-weight: bold; letter-spacing: 0.02rem; color: #ffffff; }
 .f1m-mp-pchip-seat { width: 1.6rem; height: 1.6rem; }

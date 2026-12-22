@@ -1269,6 +1269,23 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         return !!(live && live.race && me && !me.host);
     }
 
+    var NO_AUTO_STOP = "Your cars don't make their planned stops by themselves. Order each stop.";
+
+    // Above the first car's strategy, on every screen that shows one. The game's own race screens have no way to hand a
+    // car to its driver, so this holds for every guest.
+    function paintStopLine(live, me) {
+        var at = racesAsGuest(live, me) ? document.querySelector(".StrategyDriverContent_root") : null;
+        var box = at && at.getBoundingClientRect ? at.getBoundingClientRect() : null;
+        if (!box || !box.height)
+            return;
+        var line = document.createElement("div");
+        line.className = "f1m-mp-stopline";
+        line.textContent = NO_AUTO_STOP;
+        line.style.left = Math.round(box.left) + "px";
+        line.style.top = Math.round(box.top) + "px";
+        tagLayer().appendChild(line);
+    }
+
     Client.prototype.tick = function () {
         var live = this.live();
         if (document.body)
@@ -1284,8 +1301,10 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
             this.sessionOn = null;
             this.snap = null;
         }
-        if (live)
+        if (document.body) {
             paintTags(this);
+            paintStopLine(live, this.me());
+        }
     };
 
     function recapCards(h, c) {
@@ -1499,6 +1518,7 @@ define(["./deals", "./racecontrol"], function (Deals, RC) {
         createLaunch: createLaunch,
         createToasts: createToasts,
         racesAsGuest: racesAsGuest,
+        paintStopLine: paintStopLine,
         noticeKind: function (kind) { return NOTICE_KIND[kind] || "info"; },
         dayLabel: dayLabel,
         playerState: playerState,
