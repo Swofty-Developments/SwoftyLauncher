@@ -738,6 +738,14 @@
   "string.guard.variant_fstring": {
    "match": "0x144b0bc00",
    "target": "0x144b0bc00"
+  },
+  "race.puppet.knowledge": {
+   "match": "0x1422bfa10",
+   "target": "0x1422bfa10"
+  },
+  "race.puppet.knowledge_parts": {
+   "match": "0x1422b4450",
+   "target": "0x1422b4450"
   }
  },
  "unresolvable": {},
@@ -764,6 +772,7 @@
   "string.guard": true,
   "race.puppet.writes": true,
   "race.control.no_pause": true,
-  "race.control.practice_drivers": true
+  "race.control.practice_drivers": true,
+  "race.puppet.knowledge": true
  }
 }

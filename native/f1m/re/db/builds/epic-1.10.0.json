@@ -332,6 +332,14 @@
   "career.save_to_memory": {
    "match": "0x144256092",
    "target": "0x144255fd0"
+  },
+  "race.puppet.knowledge": {
+   "match": "0x1422991f0",
+   "target": "0x1422991f0"
+  },
+  "race.puppet.knowledge_parts": {
+   "match": "0x14228dc60",
+   "target": "0x14228dc60"
   }
  },
  "unresolvable": {
@@ -450,6 +458,7 @@
   "string.guard": false,
   "race.puppet.writes": false,
   "race.control.no_pause": false,
-  "race.control.practice_drivers": false
+  "race.control.practice_drivers": false,
+  "race.puppet.knowledge": false
  }
 }

@@ -29,6 +29,7 @@
 #include "car_setup.hpp"
 #include "career.hpp"
 #include "core.hpp"
+#include "knowledge.hpp"
 #include "live.hpp"
 #include "log.hpp"
 #include "queue.hpp"
@@ -358,11 +359,12 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 23, "twenty-three capabilities, with career.import_file, race.control.no_pause, "
-                                           "race.control.practice_drivers, race.puppet.writes, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 24,
+           "twenty-four capabilities, with career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.puppet.writes, race.puppet.knowledge, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -383,6 +385,9 @@ static void database()
     expect(t.status("race.control.practice_drivers").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.practice_drivers").ok(),
            "race.control.practice_drivers is told with race.control, and only with it");
+    expect(t.status("race.puppet.knowledge").ok() && table(arm_of({"race.puppet"})).status("race.puppet.knowledge").ok() &&
+               !table(arm_of({"race.control"})).status("race.puppet.knowledge").ok(),
+           "race.puppet.knowledge is told with race.puppet, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -5532,6 +5537,129 @@ static void whole_session(const Layout &host_build, const Layout &guest_build)
     ok(again, "the next session shows too");
 }
 
+// What practice taught the cars, from the host's game to the guest's. Cars 2 and 3 are the guest's.
+static void practice_knowledge(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ": ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    std::array<uint8_t, 0x40> asset{};
+    const float weights[2] = {0.25f, 0.5f};
+    std::memcpy(asset.data() + knowledge::TRACK_WEIGHT, weights, sizeof weights);
+    RoomGame host(host_build), guest(guest_build);
+    auto block = [](const RoomGame &g, unsigned car) { return setup::block(g.weekend, car) - setup::IN_BLOCK; };
+    auto teach = [&](RoomGame &g, unsigned car, float track, float part) {
+        g.r.world.put(block(g, car) + knowledge::TRACK, track);
+        for (size_t i = 0; i < knowledge::PART_COUNT; i++)
+            g.r.world.put(block(g, car) + knowledge::PARTS + i * knowledge::PART_STRIDE, part * float(i + 1));
+    };
+    auto value = [&](const RoomGame &g, unsigned car, uintptr_t off) {
+        float v = -1;
+        std::memcpy(&v, reinterpret_cast<const void *>(block(g, car) + off), sizeof v);
+        return v;
+    };
+    auto changed = [&](unsigned car) { return *reinterpret_cast<uint8_t *>(block(guest, car) + knowledge::CHANGED); };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 0.0001f; };
+    auto shows = [&](unsigned car, float track, float part) {
+        bool same = near(value(guest, car, knowledge::TRACK), track);
+        for (size_t i = 0; i < knowledge::PART_COUNT; i++)
+            same = same && near(value(guest, car, knowledge::PARTS + i * knowledge::PART_STRIDE), part * float(i + 1));
+        return same;
+    };
+    for (RoomGame *g : {&host, &guest}) {
+        g->r.p.allow(asset.data(), asset.size());
+        std::memcpy(g->screen.data() + setup::WEEKEND, &g->weekend, sizeof g->weekend);
+        g->own.session[sim::TEAM_COUNT] = 10;
+        for (unsigned i = 0; i < 20; i++) {
+            g->own.put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+            g->r.world.put(block(*g, i) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+        }
+        for (unsigned team = 0; team < 10; team++) {
+            const int64_t id = team == 1 ? 4 : 20 + team;
+            std::memcpy(g->own.session.data() + sim::TEAMS + team * sim::TEAM_STRIDE, &id, sizeof id);
+        }
+    }
+    const int64_t host_team = 20, guest_team = 4;
+    std::memcpy(host.own.session.data() + sim::PLAYER_TEAM_ID, &host_team, sizeof host_team);
+    std::memcpy(guest.own.session.data() + sim::PLAYER_TEAM_ID, &guest_team, sizeof guest_team);
+    guest.own.put(sim::PLAYER_TEAM, uint8_t(1));
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    teach(host, 0, 0.9f, 0.1f);
+    teach(host, 2, 0.42f, 0.1f);
+    teach(host, 3, 1.0f, 0.05f);
+    teach(host, 4, 0.8f, 0.1f);
+
+    auto second = [&](unsigned n) {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        return host.finished();
+    };
+    const std::string first = second(2);
+    swofty::json::Error err;
+    const auto sent = swofty::json::parse(first, &err)["knowledge"];
+    ok(err.ok() && sent.if_array() && sent.if_array()->size() == 2 && (*sent.if_array())[0]["car"].as_int() == 2 &&
+           (*sent.if_array())[1]["car"].as_int() == 3 && (*sent.if_array())[0]["track"].as_int() == 4200,
+       "the host sends what practice taught the other players' cars, and no other car");
+    ok(swofty::json::dump(sent).size() < 160, "in under 80 bytes a car");
+    ok(!has(second(3), "\"knowledge\"") && !has(second(4), "\"knowledge\""), "not with every second");
+
+    ok(guest.r.apply(first).ok() && shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && changed(2) == 1,
+       "the guest's game shows it for its own two cars, and fills their screen again");
+    ok(near(value(guest, 2, knowledge::TRACK_SHARE), 0.105f) && near(value(guest, 2, knowledge::PARTS_SHARE), 0.175f),
+       "with the shares of the set-up confidence the game would work out");
+    ok(value(guest, 0, knowledge::TRACK) == 0 && value(guest, 4, knowledge::TRACK) == 0, "no other car is written");
+
+    unsigned n = 5;
+    auto give = [&](const std::string &known) {
+        std::string frame = second(n++);
+        ok(!has(frame, "\"knowledge\""), "none is due yet");
+        if (!known.empty())
+            frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
+        return guest.r.apply(frame).ok();
+    };
+    auto one = [](const std::string &car, const std::string &track, const std::string &last) {
+        return "[{\"car\":" + car + ",\"track\":" + track + ",\"parts\":[1,2,3,4,5," + last + "]}]";
+    };
+    ok(give("") && shows(2, 0.42f, 0.1f), "a host with an older core sends none, and what is there stays");
+    for (const std::string &bad : {one("2", "10001", "6"), one("2", "-1", "6"), one("2", "0.5", "6"), one("2", "\"1\"", "6"),
+                                   one("2", "1", "10001"), one("2", "1", "null"), one("2", "1", "6,7"), one("20", "1", "6"),
+                                   one("-1", "1", "6"), one("4", "1", "6"), std::string("{}"), std::string("[3]")})
+        ok(give(bad) && shows(2, 0.42f, 0.1f) && shows(3, 1.0f, 0.05f) && value(guest, 4, knowledge::TRACK) == 0,
+           "a value out of range, a car that is not there or another team's writes nothing, and the second still goes in");
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    guest.r.world.put(block(guest, 3) + knowledge::TRACK, nan);
+    ok(give(one("3", "5", "6")) && std::isnan(value(guest, 3, knowledge::TRACK)),
+       "a game whose own values are not what is expected there is left alone");
+    guest.r.world.put(block(guest, 2) + knowledge::DATA, uintptr_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nor is one without the weights written by half");
+    guest.r.world.put(block(guest, 2) + knowledge::DATA, reinterpret_cast<uintptr_t>(asset.data()));
+    guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "nothing is written before a session");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or after it");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(2));
+    guest.r.world.put(guest.weekend + WEEKEND_SIM, uintptr_t(0));
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "or into the weekend of another session");
+    guest.r.world.put(guest.weekend + WEEKEND_SIM, guest.own.at());
+
+    guest.r.l.knowledge(false, 4);
+    ok(give(one("2", "5", "6")) && shows(2, 0.42f, 0.1f), "turned off, a guest's game takes none");
+    guest.r.l.knowledge(true, 4);
+    ok(give(one("2", "5", "6")) && near(value(guest, 2, knowledge::TRACK), 0.0005f), "and turned on again it does");
+
+    teach(host, 2, nan, 0.1f);
+    host.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    const std::string last = second(n++);
+    ok(has(last, "\"knowledge\":[{\"car\":3,"), "the last second has them at once, without a car whose own do not read");
+    host.r.l.knowledge(false, 9);
+    ok(!has(second(n++), "\"knowledge\""), "turned off, a host sends none");
+    host.r.l.closed(9);
+    ok(has(second(n++), "\"knowledge\""), "until the connection that turned it off is gone");
+}
+
 // What a room leaves behind in the game when its connection goes.
 static void room_gone()
 {
@@ -5919,8 +6047,10 @@ int main()
     }
     game = STEAM;
     for (const Layout &host : {STEAM, EPIC})
-        for (const Layout &guest : {STEAM, EPIC})
+        for (const Layout &guest : {STEAM, EPIC}) {
             whole_session(host, guest);
+            practice_knowledge(host, guest);
+        }
     career();
     career_file();
     autosave_copy();

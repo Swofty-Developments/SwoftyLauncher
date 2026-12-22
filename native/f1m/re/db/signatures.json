@@ -4370,6 +4370,60 @@
    "expect": "F3 0F 10 97"
   },
   {
+   "id": "race.puppet.knowledge",
+   "section": ".udata",
+   "pattern": "40 53 48 83 EC 20 83 B9 C0 0B 00 00 00 48 8B D9 F3 0F 10 81 E0 00 00 00 F3 0F 58 81 D0 00 00 00 48 8B 81 18 21 00 00 F3 0F 58 81 F0 00 00 00 F3 0F 58 81 00 01 00 00 F3 0F 58 81 10 01 00 00 F3 0F 58 81 20 01 00 00 F3 0F 59 40 3C F3 0F 59 05 ?? ?? ?? ?? F3 0F 11 81 B0 00 00 00 F3 0F 10 40 38 F3 0F 59 81 30 01 00 00 F3 0F 11 81 AC 00 00 00",
+   "match": "0x142266990",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142266990",
+   "kind": "func_start",
+   "names": [
+    "RaceCarSetup_UpdateConfidence"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.knowledge",
+   "match_count": 1,
+   "expect": "40 53 48 83"
+  },
+  {
+   "id": "race.puppet.knowledge_parts",
+   "section": ".udata",
+   "pattern": "48 63 C2 48 03 C0 44 0F B6 C2 41 8B C8 48 03 C9 F3 41 0F 10 84 C1 D0 00 00 00 F3 0F 58 D0 F3 0F 58 C1 F3 0F 5D C4 F3 41 0F 11 84 C1 D0 00 00 00 F3 0F 58 D8 49 8B 84 C1 C8 00 00 00 49 39 84 CA D0 00 00 00 75 0E 49 8D 40 0D 48 03 C0 F3 41 0F 11 44 C2 08 FF C2 83 FA 06 72 A5 F3 0F 59 1D ?? ?? ?? ?? F3 0F 59 15 ?? ?? ?? ?? F3 0F 58 DB F3 0F 58 D2 F3 0F 58 1D ?? ?? ?? ?? F3 0F 58 15 ?? ?? ?? ?? F3 0F 2D C3 F3 0F 2D CA 83 E0 FE 83 E1 FE 3B C1 7E 10 41 C6 81 48 0D 00 00 01",
+   "match": "0x14225b3d0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x14225b3d0",
+   "kind": "mid",
+   "names": [
+    "site_RaceCarSetup_CountPartsKnowledge"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.knowledge",
+   "match_count": 1,
+   "expect": "48 63 C2 48"
+  },
+  {
    "id": "race.puppet.finish",
    "section": ".udata",
    "pattern": "80 BF 4F 0B 00 00 03 75 ?? 4A 8B 04 3F 80 B8 C0 45 A0 00 05 75 ?? 80 BF 08 01 00 00 02 75 ?? 48 8B CE E8 ?? ?? ?? ?? 0F B6 D0 45 33 C9 45 33 C0 48 8B CF E8 ?? ?? ?? ?? C6 87 4D 0B 00 00 02",
