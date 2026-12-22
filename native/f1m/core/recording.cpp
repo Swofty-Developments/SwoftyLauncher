@@ -23,7 +23,7 @@ constexpr int32_t MIN_LAP = -100, MAX_LAP = 1000, MAX_SEGMENTS = 4096;
 // WeekendTyreType, over the place in RECORD_PLACE; the game finds no row for a higher one and reads through null.
 constexpr int TYRE_TYPE_SHIFT = 5, TYRE_TYPES = 5;
 constexpr uint8_t RUN_STATES = 0xc, PIT_STATES = 0x10;
-constexpr float MAX_RATE = 16;
+constexpr float MAX_RATE = 16, MAX_BEST_LAP = 3600, MAX_HOST_RATE = 64;
 constexpr unsigned KEY_STEP = 3;
 constexpr unsigned RPM_BITS = 0x3fff, SPEED_SHIFT = 4, SPEED_BITS = 0x1ff;
 constexpr unsigned COMPOUNDS = 8;
@@ -502,6 +502,8 @@ std::string Recorder::frame(Platform &p, uintptr_t sim, std::optional<int64_t> s
     o["segments"] = static_cast<int64_t>(track->segments);
     o["stage"] = stage ? swofty::json::Value(*stage) : swofty::json::Value();
     o["clock"] = static_cast<double>(clock);
+    if (float rate = 0; p.get(sim + RATE, &rate) && std::isfinite(rate))
+        o["rate"] = static_cast<double>(rate);
     o["seconds"] = std::move(seconds);
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
@@ -552,6 +554,7 @@ std::optional<std::vector<Times>> frame_times(const swofty::json::Value &frame, 
 
 // EWeekendStage: the race and the sprint.
 bool race_stage(int64_t stage) { return stage == 9 || stage == 12; }
+bool qualifying_stage(int64_t stage) { return (stage >= 5 && stage <= 7) || (stage >= 14 && stage <= 16); }
 
 } // namespace
 
@@ -622,6 +625,9 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
         host_stage_ = now;
     host_state_ = frame["session_type"].is_int() ? std::optional(frame["session_type"].as_int()) : std::nullopt;
     newest_ = std::max(newest_, last);
+    // 0 is a pause, which is this game's own affair.
+    if (float rate = 0; number(rec->find("rate"), &rate) && rate > 0 && rate <= MAX_HOST_RATE)
+        host_rate_ = rate;
     Taken t;
     for (auto &s : seconds) {
         unsigned n = s.number;
@@ -672,6 +678,8 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
         // Nothing of the host's went in, so the guest's own race goes on.
         return !attached_;
     }
+    if (finish_ != Finish::none)
+        return false;
     // What came before an end still goes in. Seconds of the host's next session wait for this game's.
     if (!next_ && idle(p, sim))
         write_buffered(p, sim);
@@ -696,6 +704,8 @@ void Puppet::write_buffered(Platform &p, uintptr_t sim)
     }
 }
 
+float Puppet::rate_wanted() const { return attached_ && finish_ == Finish::none && host_rate_ != rate_ ? host_rate_ : 0; }
+
 std::string Puppet::problem() { return std::exchange(problem_, {}); }
 
 void Puppet::attach(uintptr_t sim, unsigned stands)
@@ -715,6 +725,8 @@ void Puppet::drop(const char *why)
 {
     attached_ = ticked_ = 0;
     stands_ = written_ = 0;
+    finish_ = Finish::none;
+    rate_ = 0;
     last_poses_.clear();
     times_.clear();
     dropped_ = why;
@@ -760,7 +772,16 @@ Puppet::Feed Puppet::feed() const
         f.why = skip_ ? dropped_ : "";
         return f;
     }
-    if (next_) {
+    if (finish_ == Finish::ending) {
+        f.state = "ending";
+        f.why = "the host's result is in, and the game is to end the session";
+    } else if (finish_ == Finish::ended) {
+        f.state = "ended";
+        f.why = "the game ended the session with the host's result";
+    } else if (finish_ == Finish::failed) {
+        f.state = "failed";
+        f.why = "the game did not end the session";
+    } else if (next_) {
         f.state = "holding";
         f.why = "the host is in its next session";
     } else if (host_state_ == STATE_OVER && buffer_.empty()) {
@@ -967,6 +988,130 @@ std::string Puppet::write(Platform &p, uintptr_t sim, const Buffered &b, unsigne
     times_ = b.times;
     times_clock_ = b.clock;
     return {};
+}
+
+Status Puppet::finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::optional<int64_t> stage, int64_t host_stage,
+                      const std::vector<Result> &cars, int64_t now_ms)
+{
+    if (!on_)
+        return Status::refused("race.puppet finish needs race.puppet begin first");
+    if (finish_ != Finish::none && !replaced(p, sim))
+        return Status::refused("this session was finished already");
+    if (!weekend || !sim || sim != ticked_ || replaced(p, sim))
+        return Status::refused("no session runs on this game");
+    if (!stage || *stage != host_stage)
+        return Status::refused("this game is in stage " + (stage ? std::to_string(*stage) : "none") +
+                               ", the host's result is of " + std::to_string(host_stage));
+    uintptr_t own = 0;
+    uint8_t state = 0, phase = 0, waits = 0, end = 0, session = 0, over = 0;
+    if (!p.get(weekend + WEEKEND_SIM, &own) || own != sim || !p.get(weekend + WEEKEND_STATE, &state) ||
+        !p.get(weekend + WEEKEND_PHASE, &phase) || !p.get(weekend + WEEKEND_WAITS, &waits) ||
+        !p.get(weekend + WEEKEND_END, &end) || !p.get(weekend + WEEKEND_SESSION, &session) ||
+        !p.get(sim + sim::SESSION_TYPE, &over))
+        return Status::refused("the race weekend does not read");
+    if (end || over == STATE_OVER)
+        return Status::refused("this session is ending already");
+    if (state != STATE_RUNS || phase != PHASE_RUNS || session != SESSION_RUNS)
+        return Status::refused("this game's session is not running");
+    if (waits || !idle(p, sim))
+        return Status::busy("the game is computing");
+    if (next_)
+        return Status::refused("the host is in its next session");
+    if (!buffer_.empty() && (attached_ || ready(stage)))
+        return Status::busy("the host's last seconds are not in yet");
+
+    const unsigned count = car_count(p, sim);
+    int32_t ordered = 0;
+    if (!count || cars.size() != count || !layout_problem(p, sim).empty() || !p.get(sim + ORDER_NUM, &ordered) ||
+        ordered != int32_t(count))
+        return Status::refused("the result is not of this session's cars (" + std::to_string(count) + ")");
+    std::vector<uint8_t> order(count, 0xff);
+    for (unsigned i = 0; i < count; i++) {
+        unsigned place = cars[i].place;
+        if (place < 1 || place > count || order[place - 1] != 0xff)
+            return Status::refused("the result's places are not one for each car");
+        if (!(cars[i].best_lap >= 0 && cars[i].best_lap <= MAX_BEST_LAP))
+            return Status::refused("a best lap of the result is out of range");
+        order[place - 1] = static_cast<uint8_t>(i);
+    }
+    auto ms_of = [&](unsigned car) { return static_cast<uint32_t>(std::lround(cars[car].best_lap * 1000)); };
+    const bool timed = qualifying_stage(host_stage);
+    std::vector<uint8_t> cars_at;
+    Writes out;
+    for (unsigned at = 0; at < count; at++) {
+        unsigned car = order[at];
+        // The game sorts by the time, those without one last; its result cannot be made another order.
+        if (timed && at && ms_of(car) - 1 < ms_of(order[at - 1]) - 1)
+            return Status::refused("the result's places do not follow its best laps");
+        for (uint8_t byte : bytes_of(car_block(sim, car)))
+            cars_at.push_back(byte);
+        out.emplace_back(car_block(sim, car) + CAR_PLACE, bytes_of(int32_t(at + 1)));
+    }
+    out.emplace_back(sim + ORDER, order);
+    out.emplace_back(sim + ORDER_CARS, std::move(cars_at));
+    out.emplace_back(sim + CLASSIFIED_NUM, bytes_of(int32_t(0)));
+    for (unsigned at = 0; timed && at < count; at++) {
+        unsigned car = order[at];
+        uintptr_t laps = sim + LAP_STORE + car * LAP_STORE_STRIDE + LAPS;
+        Records list;
+        if (!p.get(laps, &list) || list.num < 0 || list.num > list.max || list.max > MAX_CAPACITY || (list.max && !list.data))
+            return Status::refused("the lap times do not read");
+        const uint32_t ms = ms_of(car);
+        if (ms && !list.max) {
+            // The game's resize makes room for the count it finds in the array.
+            uintptr_t ret = 0;
+            bool grown = grow_laps_ && p.put(laps + 8, int32_t(1)) && p.call(grow_laps_, laps, 0, 0, &ret);
+            p.put(laps + 8, int32_t(0));
+            if (!grown || !p.get(laps, &list) || list.max < 1 || !list.data)
+                return Status::refused("the lap times could not grow");
+        }
+        if (ms) {
+            std::vector<uint8_t> lap(LAP_SIZE);
+            // Before any clock, and in the host's order where two times are the same.
+            store(lap.data(), float(at) - float(2 * SLOTS));
+            store(lap.data() + 4, ms);
+            lap[8] = static_cast<uint8_t>(car);
+            out.emplace_back(list.data, std::move(lap));
+        }
+        out.emplace_back(laps + 8, bytes_of(int32_t(ms ? 1 : 0)));
+    }
+    std::vector<uint8_t> probe;
+    for (const auto &[at, bytes] : out) {
+        probe.resize(bytes.size());
+        if (!p.read(at, probe.data(), probe.size()))
+            return Status::refused("the result's place in the game does not read");
+    }
+    // From here on this sim never computes again, whether or not it has shown a second.
+    buffer_.clear();
+    attach(sim, published(p, sim));
+    finish_ = Finish::failed;
+    for (const auto &[at, bytes] : out)
+        if (!p.write(at, bytes.data(), bytes.size()))
+            return Status::failed("the result did not take a write");
+    if (!p.put(sim + sim::SESSION_TYPE, static_cast<uint8_t>(STATE_OVER)))
+        return Status::failed("the session's state did not take the write");
+    state_before_ = over;
+    finish_weekend_ = weekend;
+    finish_ms_ = now_ms;
+    finish_ = Finish::ending;
+    return Status::good();
+}
+
+void Puppet::follow_finish(Platform &p, uintptr_t weekend, int64_t now_ms)
+{
+    if (finish_ != Finish::ending)
+        return;
+    uint8_t end = 0;
+    if (weekend != finish_weekend_ || !p.get(weekend + WEEKEND_END, &end) || end) {
+        finish_ = Finish::ended;
+        return;
+    }
+    if (now_ms - finish_ms_ < FINISH_MS)
+        return;
+    // The room falls back now, so the game must not end the session later on its own.
+    if (!replaced(p, attached_))
+        p.put(attached_ + sim::SESSION_TYPE, state_before_);
+    finish_ = Finish::failed;
 }
 
 void Puppet::car_updated(Platform &p, uintptr_t actor)

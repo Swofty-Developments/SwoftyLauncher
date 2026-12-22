@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "platform.hpp"
+#include "status.hpp"
 
 // The race sim's recording and the puppet that writes a host's seconds into it.
 //
@@ -51,6 +52,16 @@ inline constexpr uintptr_t TRACK = 0x238, TRACK_SEGMENTS = 0x538, TRACK_SEGMENT_
 inline constexpr uintptr_t ROW_SEGMENT = 0x1, ROW_SEGMENT_DISTANCE = 0x30;
 // sim::SESSION_TYPE once the session is over.
 inline constexpr int64_t STATE_OVER = 5;
+// The classification the race's result is made from: kept once built, so a count of 0 has the game build it again.
+inline constexpr uintptr_t CLASSIFIED_NUM = 0x972f90;
+// Each car's lap times, by its sim index: a TArray of LAP_SIZE {float set at, uint32 ms, uint8 car}, best last. The
+// qualifying result is sorted by them.
+inline constexpr uintptr_t LAP_STORE = 0x9e3718, LAP_STORE_STRIDE = 0x17c8, LAPS = 0x15f8, LAP_SIZE = 0xc;
+// URaceWeekendManager: what its tick looks at before it ends a session whose sim is in STATE_OVER, and where it stands
+// with the end (0: not begun).
+inline constexpr uintptr_t WEEKEND_STATE = 0x108, WEEKEND_PHASE = 0xb49, WEEKEND_WAITS = 0xb4b, WEEKEND_END = 0xb4d,
+                           WEEKEND_SESSION = 0xb4f, WEEKEND_SIM = 0x2e8b8;
+inline constexpr uint8_t STATE_RUNS = 2, PHASE_RUNS = 0x12, SESSION_RUNS = 3;
 
 inline constexpr int WIRE_VERSION = 2;
 
@@ -122,7 +133,7 @@ public:
     // new, and says whether there is one no frame has carried.
     bool see(Platform &p, uintptr_t sim);
     unsigned last() const { return kept_.empty() ? 0 : kept_.back().number; }
-    // What a frame of race.read carries: {"v", "build", "track", "segments", "stage", "clock", "seconds": [{"second",
+    // What a frame of race.read carries: {"v", "build", "track", "segments", "stage", "clock", "rate", "seconds": [{"second",
     // "data": base64}]}; empty when no second is new.
     std::string frame(Platform &p, uintptr_t sim, std::optional<int64_t> stage, const std::string &build);
 
@@ -145,6 +156,8 @@ public:
     static constexpr unsigned MAX_BEHIND = 4, MAX_BUFFERED = 64;
     // In a race the guest's own start runs until a host car is this far into a lap.
     static constexpr float START_METRES = 300;
+    // How long the game has to begin a session's end after finish.
+    static constexpr int64_t FINISH_MS = 5000;
 
     enum class End { ended, closed };
     void set_on(bool on, End end = End::ended);
@@ -167,13 +180,30 @@ public:
     void ticked(Platform &p, uintptr_t sim);
     // The game is in its menu or career: the session that was shown is gone.
     void left();
+    // One car of the host's result; best_lap 0 is no time.
+    struct Result {
+        unsigned place = 0;
+        float best_lap = 0;
+    };
+    // Writes the host's result, a car per entry, into the session `weekend` (URaceWeekendManager) runs in `sim`, and
+    // leaves the sim over, which has the game's own weekend tick end it. Once a session.
+    Status finish(Platform &p, uintptr_t sim, uintptr_t weekend, std::optional<int64_t> stage, int64_t host_stage,
+                  const std::vector<Result> &cars, int64_t now_ms);
+    // Follows a finish; `weekend` is 0 once the game has left it. One the game did not act on is taken back.
+    void follow_finish(Platform &p, uintptr_t weekend, int64_t now_ms);
+    // The host's playback rate when this session does not have it yet, else 0: the game puts the rate back to 1 at the
+    // start and the end of a session, so one set earlier is lost.
+    float rate_wanted() const;
+    void rate_set(float rate) { rate_ = rate; }
+    bool finishing() const { return finish_ == Finish::ending; }
+    void set_grow_laps(uintptr_t fn) { grow_laps_ = fn; }
     // Why a second did not go in, once for each reason.
     std::string problem();
     // After the game refreshed `actor`'s FCarData.
     void car_updated(Platform &p, uintptr_t actor);
 
     struct Feed {
-        // off, waiting, showing, finished, holding, dropped.
+        // off, waiting, showing, finished, holding, dropped, ending, ended, failed.
         const char *state = "off", *why = "";
         unsigned second = 0;
         std::optional<int64_t> host_state;
@@ -195,6 +225,7 @@ private:
     bool replaced(Platform &p, uintptr_t sim) const;
     void drop(const char *why);
 
+    enum class Finish { none, ending, ended, failed };
     std::atomic<bool> on_{false};
     // Nothing is taken of a host session that was dropped, until a begin or the host's next session.
     std::atomic<bool> skip_{false};
@@ -203,7 +234,12 @@ private:
     std::atomic<End> end_{End::ended};
     std::string build_;
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
-    uintptr_t grow_ = 0, attached_ = 0, ticked_ = 0;
+    uintptr_t grow_ = 0, grow_laps_ = 0, attached_ = 0, ticked_ = 0;
+    Finish finish_ = Finish::none;
+    uintptr_t finish_weekend_ = 0;
+    int64_t finish_ms_ = 0;
+    float host_rate_ = 0, rate_ = 0;
+    uint8_t state_before_ = 0;
     unsigned stands_ = 0;
     std::map<unsigned, Buffered> buffer_;
     // The host's session: its stage, its state, the newest second it sent and the last one written.

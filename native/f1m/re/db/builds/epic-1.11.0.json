@@ -684,6 +684,26 @@
   "race.puppet.order_cars": {
    "match": "0x1422f74d0",
    "target": "0x1422f74d0"
+  },
+  "race.puppet.finish": {
+   "match": "0x142352d63",
+   "target": "0x142352d63"
+  },
+  "race.puppet.classification": {
+   "match": "0x1422d5daf",
+   "target": "0x1422d5daf"
+  },
+  "race.puppet.best_laps": {
+   "match": "0x142321eb0",
+   "target": "0x142321eb0"
+  },
+  "race.puppet.best_lap_order": {
+   "match": "0x1422c8f35",
+   "target": "0x1422c8f35"
+  },
+  "race.puppet.laps_grow": {
+   "match": "0x14232acd0",
+   "target": "0x140b8b890"
   }
  },
  "unresolvable": {

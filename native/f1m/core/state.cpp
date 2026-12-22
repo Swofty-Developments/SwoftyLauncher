@@ -110,7 +110,7 @@ GameState read_state(Platform &p, const StateRows &rows, bool ask_day)
         events = r.member(r.member(mode, state::MANAGEMENT_AI_TEAMS, "AITeamsManager"), state::AI_TEAMS_EVENT_MANAGER,
                           "GameEventManager");
     } else if (s.screen == Screen::race_weekend) {
-        weekend = r.member(mode, state::SIM_MODE_WEEKEND, "RaceWeekendManager");
+        weekend = s.weekend = r.member(mode, state::SIM_MODE_WEEKEND, "RaceWeekendManager");
         events = r.member(weekend, state::WEEKEND_EVENT_MANAGER, "GameEventManager");
         uintptr_t sim = r.member(mode, state::SIM_MODE_SIM, "RaceSimManager");
         uint8_t session = 0;
