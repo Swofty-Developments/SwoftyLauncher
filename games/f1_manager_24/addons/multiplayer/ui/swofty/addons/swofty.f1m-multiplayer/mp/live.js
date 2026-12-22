@@ -14,7 +14,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var STALE_MS = 6000;
     var FASTEST_AGAIN_MS = 20000;
     var FAST_RATE = 8;
-    var NAMES_MS = 5000;
+    var CAMERA_MS = 2600;
     var PEOPLE_MS = 8000;
     var RANK = { places: 1, pit: 2, fastest: 3, out: 4 };
     var OVER = ["chequered", "finishing", "finished"];
@@ -232,15 +232,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return { step: step, reset: reset };
     }
 
-    function rowMarks(owner, how) {
-        if (!owner)
-            return null;
-        return { edge: !owner.me, name: how.now || how.names || how.hover ? "on" : how.camera ? "brief" : null };
+    // Who runs a car, told in the line: the tower has no free room for a name.
+    function whoRuns(owner, teamId, code) {
+        return owner && !owner.me ? { teamId: teamId, name: owner.name, text: "manages " + (code || "this car") } : null;
     }
 
     function mapCss(teams) {
         return teams.map(function (t) {
-            return ".MinimapDot_dot.small.team" + t + " { width: 1.1111111111rem; height: 1.1111111111rem; border-width: 0.1666666667rem; }";
+            return ".MinimapDot_dot.small.team" + t + " { border-width: 0.1666666667rem; }";
         }).join("\n");
     }
 
@@ -257,8 +256,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             paint("");
         };
     }
-
-    // Wraps the tower's row: one or two children more on a player's car, the game's own row when anything goes wrong.
 
     function buildLine(std) {
         var h = std.h;
@@ -280,7 +277,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
             moved() {
                 var view = this.props.view;
-                var what = !view.shown ? null : view.moment || "status";
+                var what = !view.shown ? null : view.moment || (view.who ? view.who.name + view.who.text : "status");
                 var rate = view.status && view.status.rate;
                 if (what !== this.what && what && this.root)
                     Motion.enter(this.root, view.moment ? "rise" : "fade", { sound: false });
@@ -294,21 +291,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var self = this;
                 var view = self.props.view;
                 var s = view.status;
-                var m = view.moment;
+                var m = view.moment || view.who;
+                var people = view.people && s && s.sees.on && s.people;
                 if (!view.shown || !s)
                     return null;
                 return h("div", { className: Kit.cls("mp-live-line", view.raised && "mp-live-line-raised") },
-                    h("div", { className: "mp-live-body", ref: function (el) { self.root = el; } },
-                        m ? h("div", { key: "moment", className: "mp-live-moment" },
-                            h("div", { className: "mp-live-mark", style: { backgroundColor: Kit.teamVar(m.teamId) } }),
-                            h("div", { className: "mp-live-player" }, m.name),
-                            h("div", { className: "mp-live-text" }, m.text))
-                            : h("div", { key: "status", className: "mp-live-status" },
-                                h("div", { className: "mp-live-title" }, s.title),
-                                s.rate ? h("div", { className: "mp-live-rate", ref: function (el) { self.rateEl = el; } }, s.rate) : null,
-                                s.by ? h("div", { className: "mp-live-by" }, s.by) : null,
-                                h("div", { className: Kit.cls("mp-live-sees", s.sees.tone && "mp-tone-" + s.sees.tone) }, s.sees.text)),
-                        !m && view.people && s.people ? h("div", { key: "people", className: "mp-live-people" }, s.people) : null));
+                    h("div", { className: "ControlPanel_content_glassBorder" }),
+                    h("div", { className: "ControlPanel_content_glassBorderInner" }),
+                    h("div", { className: "mp-live-body" },
+                        h("div", { className: "mp-live-row", ref: function (el) { self.root = el; } },
+                            m ? [h("div", { key: "mark", className: "mp-live-mark", style: { backgroundColor: Kit.teamVar(m.teamId) } }),
+                                h("div", { key: "player", className: "mp-live-player" }, m.name),
+                                h("div", { key: "text", className: "mp-live-text" }, m.text)]
+                                : [h("div", { key: "title", className: "mp-live-title" }, s.title),
+                                    people ? h("div", { key: "people", className: "mp-live-people" }, s.people) : null,
+                                    !people && s.rate ? h("div", { key: "rate", className: "mp-live-rate", ref: function (el) { self.rateEl = el; } }, s.rate) : null,
+                                    !people && s.by ? h("div", { key: "by", className: "mp-live-by" }, s.by) : null,
+                                    !people ? h("div", { key: "sees", className: Kit.cls("mp-live-sees", s.sees.tone && "mp-tone-" + s.sees.tone) }, s.sees.text) : null])));
             }
         };
     }
@@ -321,31 +320,38 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var rows = null;
         var teams = {};
         var stage = null;
-        var namesUntil = 0;
-        var namesOn = false;
+        var hovered = null;
+        var camera = null;
+        var cameraUntil = 0;
         var peopleUntil = 0;
-        var view = { shown: false, raised: false, people: false, moment: null, status: null };
+        var view = { shown: false, raised: false, people: false, moment: null, who: null, status: null };
         var line = std.ui.mount(AREA, buildLine(std), { view: view }, { live: false });
-
-        function warn(e) {
-            std.log.error("live tower: " + ((e && e.message) || e));
-        }
 
         function marks(row) {
             var owner = teams[row.state.teamID];
-            var standing = row.props.standing;
-            var now = !!view.moment && view.moment.carId === standing.carID;
-            var camera = row.props.selectedDriverID === standing.driverID;
-            var mark = rowMarks(owner, { now: now, names: namesOn, hover: !!row.state.hover, camera: camera });
-            var out = [];
-            if (!mark)
-                return out;
-            if (mark.edge)
-                out.push(h("div", { key: "mp-live-edge", className: Kit.cls("mp-live-edge", now && "mp-live-edge-now"), style: { backgroundColor: Kit.teamVar(row.state.teamID) } }));
-            if (mark.name)
-                out.push(h("div", { key: "mp-live-who", className: Kit.cls("mp-live-who", "mp-live-who-" + mark.name, camera && "mp-live-who-camera", owner.away && "mp-live-who-away") },
-                    h("div", { className: "mp-live-who-name" }, owner.me ? "You" : owner.name)));
-            return out;
+            var id = row.props.standing.carID;
+            if (row.state.hover)
+                hovered = row;
+            if (!owner || owner.me)
+                return [];
+            var now = !!view.moment && view.moment.carId === id;
+            return [h("div", { key: "mp-live-edge", className: Kit.cls("mp-live-edge", now && "mp-live-edge-now"), style: { backgroundColor: Kit.teamVar(row.state.teamID) } })];
+        }
+
+        function follow(row) {
+            if (row.props.selectedDriverID !== row.props.standing.driverID || camera === row.props.standing.carID)
+                return;
+            cameraUntil = camera === null ? 0 : Date.now() + CAMERA_MS;
+            camera = row.props.standing.carID;
+        }
+
+        function asked(now) {
+            if (hovered && (!hovered.state.hover || hovered._disable))
+                hovered = null;
+            var id = hovered ? hovered.props.standing.carID : now < cameraUntil ? camera : null;
+            var car = id === null ? null : list(std.race.cars).filter(function (c) { return c.carId === id; })[0];
+            var next = car ? whoRuns(teams[car.teamId], car.teamId, car.driver && car.driver.code) : null;
+            return next && view.who && next.name === view.who.name && next.text === view.who.text ? view.who : next;
         }
 
         function draw(next) {
@@ -373,22 +379,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         function poll() {
             if (!std.screen.is("weekend"))
-                return draw({ shown: false, moment: null });
+                return draw({ shown: false, moment: null, who: null });
             var now = Date.now();
             var s = std.race.session;
             if (s.stageName !== stage) {
                 stage = s.stageName;
                 restate(s.kind);
-                if (s.inSession) {
-                    namesUntil = now + NAMES_MS;
+                if (s.inSession)
                     peopleUntil = now + PEOPLE_MS;
-                }
-            }
-            var names = now < namesUntil;
-            if (names !== namesOn) {
-                namesOn = names;
-                if (rows)
-                    rows.redraw();
             }
             var shared = !!view.status && view.status.sees.on;
             var moment = null;
@@ -396,7 +394,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 moment = moments.step(now, { session: s, cars: std.race.cars, owners: teams, rate: store.get().live.race.rate });
             else
                 moments.reset();
-            draw({ shown: !!view.status && s.inSession && onScreen(), raised: !!s.paused, people: now < peopleUntil, moment: moment });
+            draw({ shown: !!view.status && s.inSession && onScreen(), raised: !!s.paused, people: now < peopleUntil, moment: moment, who: asked(now) });
         }
 
         var offTeams = store.watch(owners, function (next) {
@@ -408,7 +406,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var sub = std.events.on("poll", poll);
 
         rows = native.wrap(ROW, "RaceStandingsRow", {
-            render: function (tree, at) { return marks(at.self).reduce(Native.append, tree); }
+            render: function (tree, at) { follow(at.self); return marks(at.self).reduce(Native.append, tree); }
         });
 
         return function () {
@@ -426,7 +424,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         id: "live",
         model: {
             owners: owners, names: names, speed: speed, status: status, lapTime: lapTime, momentText: momentText,
-            createMoments: createMoments, rowMarks: rowMarks, mapCss: mapCss
+            createMoments: createMoments, whoRuns: whoRuns, mapCss: mapCss
         },
         mount: function (std, store) {
             var where = std.screen.view;
