@@ -3,7 +3,7 @@ name: F1M trial build
 # A throwaway build of this branch, packed as release.yml packs a release. It makes no tag and no release.
 on:
   push:
-    branches: [trial/f1m-two-player]
+    branches: [trial/f1m-epic-steam]
 
 permissions:
   contents: read
