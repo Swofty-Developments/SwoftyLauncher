@@ -197,7 +197,10 @@ int stall_sample()
             }
             if (ctx.Rsp >= lo && ctx.Rsp < hi && !(ctx.Rsp & 7)) {
                 s.stack_qwords = int(std::min<uint64_t>((hi - ctx.Rsp) / 8, runtime::stall_locks::kStackQwords));
-                memcpy(s.stack, reinterpret_cast<const void *>(ctx.Rsp), size_t(s.stack_qwords) * 8);
+                SIZE_T got = 0, want = size_t(s.stack_qwords) * 8;
+                if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void *>(ctx.Rsp), s.stack, want, &got) ||
+                    got != want)
+                    s.stack_qwords = 0;
             }
             stall_walk::Kept kept;
             kept.lo = process.exe_base;
@@ -507,10 +510,11 @@ bool stall_report(int index, int max, const char *why, const char *state)
             t.put("  -%9.3f s [%5lu] %-9s %s\n", double(ms - c.ms) / 1000, (unsigned long)c.tid, c.kind, c.text);
         }))
         t.put("  none\n");
+    // Names only: a module's folder can hold the player's Windows name, and Send Logs sends this file as it is.
     t.put("\n== Loaded modules (%d)\n", modules.nmods);
     for (int i = 0; i < modules.nmods; i++)
         t.put("  %016llx %10llx  %s\n", (unsigned long long)modules.mods[i].base, (unsigned long long)modules.mods[i].size,
-              modules.mods[i].path[0] ? modules.mods[i].path : modules.mods[i].name);
+              modules.mods[i].name);
     wchar_t path[MAX_PATH] = {};
     HANDLE f = INVALID_HANDLE_VALUE;
     std::wstring dir = process.swofty_dir;

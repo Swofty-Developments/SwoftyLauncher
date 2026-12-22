@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 namespace sf = runtime::session_freeze;
 
@@ -225,6 +226,115 @@ static void text()
     CHECK(g.w.describe(g.l, nullptr, 0) == 0);
 }
 
+// The core's own path without a game: the hooks' beats, the flow feed and the foreground window's process, through
+// sf::look, into the watch.
+struct Wired {
+    static constexpr uint32_t kGame = 4242;
+    sf::Beats b;
+    sf::Watch w;
+    uint64_t now = 1000;
+    uint32_t front = kGame;
+    int reports = 0;
+    sf::Due last;
+
+    void to(uint32_t status, const char *name) { sf::flow(w, b, status, name, now); }
+
+    void load()
+    {
+        to(sf::Entering, "StateLoadSession");
+        to(sf::None, "StateLoadSession");
+        to(sf::Updating, "StateSession");
+    }
+
+    void run(int seconds, bool frames, bool steps)
+    {
+        for (int i = 0; i < seconds; i++) {
+            now += 1000;
+            if (frames)
+                b.frame(now);
+            if (steps) {
+                b.enter(now);
+                b.leave(now);
+            }
+            sf::Due d = w.poll(sf::look(b, now, front, kGame));
+            if (d.what) {
+                reports++;
+                last = d;
+            }
+        }
+    }
+};
+
+static void wired_beats()
+{
+    Wired g;
+    g.b.frame(700);
+    g.b.enter(800);
+    g.b.enter(810);
+    sf::Look l = sf::look(g.b, 900, Wired::kGame, Wired::kGame);
+    CHECK(l.now == 900 && l.frame_at == 700 && l.frames == 1);
+    CHECK(l.step_at == 810 && l.steps == 0 && l.steps_inside == 2);
+    g.b.leave(820);
+    g.b.leave(830);
+    g.b.leave(840);
+    l = sf::look(g.b, 900, Wired::kGame, Wired::kGame);
+    CHECK(l.step_at == 840 && l.steps == 3 && l.steps_inside == 0);
+}
+
+static void wired_freezes()
+{
+    Wired g;
+    g.run(30, false, false);
+    CHECK(g.reports == 0);
+    g.load();
+    g.run(20, true, true);
+    CHECK(g.reports == 0);
+    g.run(60, false, false);
+    CHECK(g.reports == 1 && g.last.what == sf::Frame);
+    g.run(20, true, true);
+    CHECK(g.reports == 1);
+    g.b.enter(g.now);
+    g.run(60, true, false);
+    CHECK(g.reports == 2 && g.last.what == sf::Step);
+}
+
+static void wired_flow_reset()
+{
+    Wired g;
+    g.load();
+    g.run(5, true, true);
+    g.b.enter(g.now);
+    g.to(sf::None, "StateSession");
+    CHECK(g.b.inside.load() == 1);
+    g.load();
+    CHECK(g.b.inside.load() == 0);
+    g.run(5, true, true);
+    g.run(60, true, false);
+    CHECK(g.reports == 0);
+    g.b.leave(g.now);
+    CHECK(g.b.inside.load() == 0);
+}
+
+static void wired_foreground()
+{
+    for (uint32_t other : {0u, 77u}) {
+        Wired g;
+        g.load();
+        g.run(5, true, true);
+        g.front = other;
+        CHECK(sf::look(g.b, g.now, g.front, Wired::kGame).away);
+        g.run(60, false, false);
+        CHECK(g.reports == 0);
+        g.front = Wired::kGame;
+        CHECK(!sf::look(g.b, g.now, g.front, Wired::kGame).away);
+        g.run(3, false, false);
+        g.run(5, true, true);
+        CHECK(g.reports == 0);
+        g.run(10, false, false);
+        CHECK(g.reports == 1);
+    }
+}
+
 int main()
 {
     frames_stop();
@@ -237,6 +347,10 @@ int main()
     alt_tab();
     stopped_process();
     text();
+    wired_beats();
+    wired_freezes();
+    wired_flow_reset();
+    wired_foreground();
     std::printf(g_fail ? "%d check(s) failed\n" : "session freeze: all checks passed\n", g_fail);
     return g_fail != 0;
 }

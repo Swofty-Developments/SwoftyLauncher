@@ -30,8 +30,29 @@ int main()
     s.lock_count = -1;
     CHECK(!sl::held(s, 100, tids, 3));
     s = good;
-    s.lock_count = 6;
+    s.lock_count = -5;
     CHECK(!sl::held(s, 100, tids, 3));
+
+    const sl::Section wine{~0ull, 1, 1, 200, 0, 0};
+    CHECK(sl::held(wine, 100, tids, 3));
+    CHECK(!sl::held(wine, 200, tids, 3));
+    s = wine;
+    s.lock_count = 4;
+    s.recursion = 3;
+    CHECK(sl::held(s, 100, tids, 3));
+    s.lock_count = 2;
+    CHECK(!sl::held(s, 100, tids, 3));
+    s = wine;
+    s.lock_count = 0;
+    CHECK(!sl::held(s, 100, tids, 3));
+    s = wine;
+    s.lock_count = 0x10000;
+    CHECK(!sl::held(s, 100, tids, 3));
+    const sl::Section wine_free{~0ull, -1, 0, 0, 0, 0}, wine_leaving{~0ull, 1, 0, 0, 0, 0}, zeroed{};
+    CHECK(!sl::held(wine_free, 100, tids, 3));
+    CHECK(!sl::held(wine_leaving, 100, tids, 3));
+    CHECK(!sl::held(zeroed, 100, tids, 3));
+
     s = good;
     s.recursion = 0;
     CHECK(!sl::held(s, 100, tids, 3));

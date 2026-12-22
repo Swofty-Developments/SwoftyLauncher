@@ -25,11 +25,19 @@ static_assert(sizeof(Section) == 40);
 
 inline bool address(uint64_t p) { return p >= 0x10000 && p < 0x7fffffff0000 && !(p & 7); }
 
-// Since Vista bit 0 of the lock count is clear while the section is locked, and -1 is a free one.
+// A free section's lock count is -1 on Windows and on Wine. Locked, Windows (since Vista) keeps it below -1 with bit 0
+// clear. Wine (dlls/ntdll/sync.c) counts up from -1, one for each entry of the owner and one for each waiter, so with a
+// thread waiting it is at least the recursion count; its owner clears the recursion count and the owner before it
+// counts down.
+inline bool locked(const Section &s)
+{
+    return s.lock_count < 0 ? !(s.lock_count & 1) : s.lock_count >= s.recursion && s.lock_count <= 0xffff;
+}
+
 inline bool held(const Section &s, uint32_t waiter, const uint32_t *tids, int n)
 {
-    if (s.lock_count >= 0 || (s.lock_count & 1) || s.recursion < 1 || s.recursion > 0xffff || s.owner > 0xffffffffull ||
-        s.owner == waiter || !(s.debug == ~0ull || s.debug == 0 || address(s.debug)))
+    if (!locked(s) || s.recursion < 1 || s.recursion > 0xffff || s.owner > 0xffffffffull || s.owner == waiter ||
+        !(s.debug == ~0ull || s.debug == 0 || address(s.debug)))
         return false;
     for (int i = 0; i < n; i++)
         if (tids[i] == s.owner)

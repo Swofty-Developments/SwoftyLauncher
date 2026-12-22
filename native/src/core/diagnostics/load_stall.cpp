@@ -93,27 +93,21 @@ __attribute__((noinline)) void load_stall_test_hold(uint64_t ms)
 
 HANDLE test_report_done;
 
-bool window_away()
+DWORD front_process()
 {
     HWND front = GetForegroundWindow();
     DWORD pid = 0;
     if (front)
         GetWindowThreadProcessId(front, &pid);
-    return pid != GetCurrentProcessId();
+    return pid;
 }
 
 sf::Look look_at_session()
 {
-    sf::Look l;
-    l.frame_at = sf::beats.frame_at.load(std::memory_order_relaxed);
-    l.frames = sf::beats.frames.load(std::memory_order_relaxed);
-    l.steps_inside = sf::beats.inside.load(std::memory_order_acquire);
-    l.step_at = sf::beats.step_at.load(std::memory_order_relaxed);
-    l.steps = sf::beats.steps.load(std::memory_order_relaxed);
+    DWORD front = front_process();
+    sf::Look l = sf::look(sf::beats, GetTickCount64(), front, GetCurrentProcessId());
     l.paused = frontend::view::pause_reasons() != 0;
-    l.away = window_away();
     l.debugger = IsDebuggerPresent() != FALSE;
-    l.now = GetTickCount64();
     exit_logic::Exit e{};
     e.now_ms = l.now;
     e.close_ms = crash::capture.close_ms;
@@ -198,9 +192,9 @@ constinit session_freeze::Beats session_freeze::beats{};
 
 void session_freeze::frame()
 {
-    beats.frame_at.store(GetTickCount64(), std::memory_order_relaxed);
-    beats.frames.fetch_add(1, std::memory_order_relaxed);
-    if (!beats.hold.load(std::memory_order_relaxed) || GetTickCount64() < freeze_hold_at.load() || !beats.hold.exchange(false))
+    uint64_t now = GetTickCount64();
+    beats.frame(now);
+    if (!beats.hold.load(std::memory_order_relaxed) || now < freeze_hold_at.load() || !beats.hold.exchange(false))
         return;
     uint64_t ms = freeze_hold_ms;
     freeze_hold_ms = 0;
@@ -209,20 +203,9 @@ void session_freeze::frame()
     load_stall_test_hold(ms);
 }
 
-void session_freeze::step_enter()
-{
-    beats.step_at.store(GetTickCount64(), std::memory_order_relaxed);
-    beats.inside.fetch_add(1, std::memory_order_release);
-}
+void session_freeze::step_enter() { beats.enter(GetTickCount64()); }
 
-void session_freeze::step_leave()
-{
-    beats.step_at.store(GetTickCount64(), std::memory_order_relaxed);
-    beats.steps.fetch_add(1, std::memory_order_relaxed);
-    uint32_t n = beats.inside.load(std::memory_order_relaxed);
-    while (n && !beats.inside.compare_exchange_weak(n, n - 1, std::memory_order_release, std::memory_order_relaxed)) {
-    }
-}
+void session_freeze::step_leave() { beats.leave(GetTickCount64()); }
 
 void load_stall_signal(uint32_t trigger, uint64_t detail_ms)
 {
@@ -249,8 +232,7 @@ void load_stall_flow(uint32_t hash, uint32_t to, const char *name)
         std::lock_guard<std::mutex> g(lock);
         watch.flow(hash, to, name, GetTickCount64());
         boot_front.flow(hash, to, name, GetTickCount64());
-        if (freeze.flow(to, name, GetTickCount64()))
-            sf::beats.inside.store(0, std::memory_order_relaxed);
+        sf::flow(freeze, sf::beats, to, name, GetTickCount64());
         if (freeze_hold_ms && freeze.running() && to == ls::Updating && name && !std::strcmp(name, "StateSession")) {
             freeze_hold_at.store(GetTickCount64() + 20000);
             sf::beats.hold.store(true);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/diagnostics/session_freeze.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -180,6 +182,26 @@ private:
             seen_ -= kSamples * 999;
     }
 };
+
+// front_pid is the process of the foreground window, 0 when no window has the focus.
+inline Look look(const Beats &b, uint64_t now, uint32_t front_pid, uint32_t own_pid)
+{
+    Look l;
+    l.now = now;
+    l.frame_at = b.frame_at.load(std::memory_order_relaxed);
+    l.frames = b.frames.load(std::memory_order_relaxed);
+    l.steps_inside = b.inside.load(std::memory_order_acquire);
+    l.step_at = b.step_at.load(std::memory_order_relaxed);
+    l.steps = b.steps.load(std::memory_order_relaxed);
+    l.away = front_pid != own_pid;
+    return l;
+}
+
+inline void flow(Watch &w, Beats &b, uint32_t to, const char *name, uint64_t now)
+{
+    if (w.flow(to, name, now))
+        b.inside.store(0, std::memory_order_relaxed);
+}
 
 inline size_t headline(const Due &d, char *out, size_t cap)
 {
