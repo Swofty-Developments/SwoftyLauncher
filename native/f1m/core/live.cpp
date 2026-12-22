@@ -63,11 +63,15 @@ const std::vector<Need> &needs()
         {Hook::engine_tick, "ue.game_engine_tick", {}},
         {Hook::race_tick,
          "race.manager_tick",
-         {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes", "race.puppet.knowledge"}},
-        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge"}},
-        {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge"}},
+         {"race.read", "race.control", "race.control.no_pause", "race.puppet.writes", "race.puppet.knowledge",
+          "race.puppet.events"}},
+        {Hook::sim_step, "race.sim_step", {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events"}},
+        {Hook::car_update,
+         "race.read.car_actor_update",
+         {"race.puppet", "race.puppet.writes", "race.puppet.knowledge", "race.puppet.events"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
+        {Hook::race_event, "race.puppet.events", {"race.puppet.events"}},
         {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
         {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause", "race.puppet.knowledge"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
@@ -111,6 +115,8 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
+    case Hook::race_event:
+        return "RaceSimNotificationsManager::ProcessRaceSimEvent";
     case Hook::practice_pick:
         return "the weekend manager's practice driver pick";
     case Hook::registrar:
@@ -398,6 +404,7 @@ void Live::on_engine_tick(float delta)
     if (puppet_.finishing())
         puppet_.follow_finish(*p_, read_state(*p_, state_rows_, false).weekend, now_ms());
     hold_guest_save();
+    hand_out_events();
     follow_host_rate();
     report_feed();
     if (prune_pending_)
@@ -497,18 +504,61 @@ void Live::on_race_tick(uintptr_t sim)
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
-    std::string recorded, known;
+    std::string recorded, known, happened;
     const auto who = driving(sim);
     if (fresh) {
         recorded = recorder_.frame(*p_, sim, weekend_stage(), version_);
         if (shares_knowledge())
             known = knowledge_.due(*p_, sim, command_handlers(), who, now_ms());
+        if (shares_events())
+            happened = events_out_.due(*p_, sim);
     }
     std::string frame = frame_json(*p_, sim, who, fields_missing(), recorded);
     if (!known.empty())
         frame.insert(frame.size() - 1, ",\"knowledge\":" + known);
+    if (!happened.empty())
+        frame.insert(frame.size() - 1, ",\"events\":" + happened);
     emit_(SWOFTY_F1M_EVENT_RACE_TICK, frame);
 }
+
+bool Live::shares_events() const { return table_ && table_->status("race.puppet.events").ok(); }
+
+void Live::on_race_event(uintptr_t event)
+{
+    if (!p_ || (game_thread_ && p_->thread_id() != game_thread_) || !writes_ok_ || !controlled_ || puppeted() || !shares_events())
+        return;
+    const uintptr_t at = sim();
+    if (!at)
+        return;
+    events_out_.saw(*p_, at, event, [&](uint8_t car) {
+        const auto who = driving(at);
+        const auto it = who.find(car);
+        return it != who.end() && it->second != Controller::ai && !orders::own_car(*p_, at, car);
+    });
+}
+
+void Live::take_events(const std::string &frame, int64_t shown)
+{
+    if (!shares_events())
+        return;
+    std::string why;
+    events_in_.take(*p_, sim(), frame, shown, &why);
+    if (!why.empty() && why != events_why_ && log_)
+        log_("race.puppet: what happened in the host's race is not taken: " + why);
+    if (!why.empty())
+        events_why_ = why;
+}
+
+void Live::hand_out_events()
+{
+    if (!events_in_.waiting() || !puppet_.on() || !puppet_.attached())
+        return;
+    for (const auto &e : events_in_.reached(puppet_.feed().second))
+        for (const auto &use : event_uses_)
+            use(e);
+}
+
+void Live::on_host_event(std::function<void(const events::Event &)> use) { event_uses_.push_back(std::move(use)); }
 
 bool Live::shares_knowledge() const { return !knowledge_off_ && table_ && table_->status("race.puppet.knowledge").ok(); }
 
@@ -2963,6 +3013,7 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
                 echo_.show(*p_, sim(), frame);
                 show_knowledge(frame);
             }
+            take_events(frame, t->second);
         }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);

@@ -4505,6 +4505,60 @@
    "expect": "F3 41 0F 10"
   },
   {
+   "id": "race.puppet.events",
+   "section": ".udata",
+   "pattern": "4C 8B DC 55 57 41 56 49 8D 6B A1 48 81 EC C0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 17 49 89 5B 18 48 8B F9 49 89 73 E0 48 8B F2 E8 ?? ?? ?? ?? 0F 10 06 41 B8 FF FF FF FF 48 8D 55 C7 48 8B CF 0F 29 45 C7 E8 ?? ?? ?? ??",
+   "match": "0x1422b7d30",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422b7d30",
+   "kind": "func_start",
+   "names": [
+    "RaceSimNotificationsManager_ProcessRaceSimEvent"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.events",
+   "match_count": 1,
+   "expect": "4C 8B DC 55"
+  },
+  {
+   "id": "race.puppet.events_level",
+   "section": ".udata",
+   "pattern": "0F B6 CA E8 ?? ?? ?? ?? 0F B6 C0 0F B6 84 18 C8 09 00 00 48 83 C4 20 5B C3",
+   "match": "0x142259dee",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x142259dee",
+   "kind": "mid",
+   "names": [
+    "site_RaceSimCar_DamageLevel_Body"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-writes",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.puppet.events",
+   "match_count": 1,
+   "expect": "0F B6 CA E8"
+  },
+  {
    "id": "race.puppet.finish",
    "section": ".udata",
    "pattern": "80 BF 4F 0B 00 00 03 75 ?? 4A 8B 04 3F 80 B8 C0 45 A0 00 05 75 ?? 80 BF 08 01 00 00 02 75 ?? 48 8B CE E8 ?? ?? ?? ?? 0F B6 D0 45 33 C9 45 33 C0 48 8B CF E8 ?? ?? ?? ?? C6 87 4D 0B 00 00 02",

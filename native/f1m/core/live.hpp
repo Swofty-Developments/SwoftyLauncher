@@ -26,6 +26,7 @@
 #include "race_rules.hpp"
 #include "orders.hpp"
 #include "platform.hpp"
+#include "events.hpp"
 #include "knowledge.hpp"
 #include "practice.hpp"
 #include "race.hpp"
@@ -67,6 +68,10 @@ public:
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
+    // The game hands the event at `event` on to its messages.
+    void on_race_event(uintptr_t event);
+    // `use` gets what happened in the host's race, each event once and in its second, on the game thread of a guest.
+    void on_host_event(std::function<void(const events::Event &)> use);
     // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
     practice::Held practice_begin(uintptr_t manager, uint8_t team);
     void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
@@ -285,6 +290,13 @@ private:
     bool knowledge_told_ = false;
     std::atomic<bool> knowledge_off_{false};
     std::atomic<uint64_t> knowledge_conn_{0};
+    events::Sender events_out_;
+    events::Receiver events_in_;
+    std::vector<std::function<void(const events::Event &)>> event_uses_;
+    std::string events_why_;
+    bool shares_events() const;
+    void take_events(const std::string &frame, int64_t shown);
+    void hand_out_events();
     bool shares_knowledge() const;
     void show_knowledge(const std::string &frame);
     recording::Recorder recorder_;

@@ -352,6 +352,14 @@
   "race.puppet.knowledge_confidence": {
    "match": "0x142298c25",
    "target": "0x142298c25"
+  },
+  "race.puppet.events": {
+   "match": "0x1422ea800",
+   "target": "0x1422ea800"
+  },
+  "race.puppet.events_level": {
+   "match": "0x14228c67e",
+   "target": "0x14228c67e"
   }
  },
  "unresolvable": {
@@ -471,6 +479,7 @@
   "race.puppet.writes": false,
   "race.control.no_pause": false,
   "race.control.practice_drivers": false,
-  "race.puppet.knowledge": false
+  "race.puppet.knowledge": false,
+  "race.puppet.events": false
  }
 }

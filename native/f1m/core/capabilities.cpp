@@ -80,7 +80,7 @@ bool file_guard(std::string_view capability)
 // The capability an addon asks for to have this one, which is only reported.
 static std::string_view armed_with(std::string_view capability)
 {
-    if (capability == "race.puppet.writes" || capability == "race.puppet.knowledge")
+    if (capability == "race.puppet.writes" || capability == "race.puppet.knowledge" || capability == "race.puppet.events")
         return "race.puppet";
     if (capability == "race.control.no_pause" || capability == "race.control.practice_drivers")
         return "race.control";
