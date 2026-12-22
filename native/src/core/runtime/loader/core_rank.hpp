@@ -14,6 +14,7 @@
 namespace runtime::loader {
 
 enum class CoreRank : uint8_t {
+    replay_page,
     ai_speed_walk,
     race_strategy_plan,
     leverage_event,

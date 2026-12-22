@@ -171,6 +171,7 @@ core/guards/session/track_probe_guard.cpp: const swofty_core::guards::MidHookSpe
 core/guards/session/compound_notice_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_MODE
 core/guards/career/leverage_event_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KEY_TEST
 core/guards/ai/ai_ers_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_READ
+core/guards/session/replay_page_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_WRITE
 core/guards/ai/ai_speed_walk_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/ai/ai_speed_walk_guard.cpp: if (arm(h_start, start, S_START.what, walk_start) && arm(h_test, test, S_TEST.what, walk_test)) { => mid sig S_START S_TEST
 core/guards/career/activity_resume_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, skip); => via
