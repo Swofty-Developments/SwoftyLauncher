@@ -1,8 +1,8 @@
 .mp-teams { display: flex; flex-direction: column; width: 100%; }
 .mp-teams-grid { display: flex; flex-direction: row; flex-wrap: wrap; padding-bottom: 3.2vh; }
-.mp-teams-slot { width: 50%; padding-right: 2vh; margin-bottom: 1.6vh; }
-.mp-teams-slot:nth-child(even) { transform: translateY(3.2vh); }
-.mp-teams-seat { position: relative; display: flex; flex-direction: row; align-items: stretch; height: 10.4vh; overflow: hidden; }
+.mp-teams-slot { width: 50%; margin-bottom: 1.6vh; }
+.mp-teams-low { transform: translateY(3.2vh); }
+.mp-teams-seat { position: relative; display: flex; flex-direction: row; align-items: stretch; height: 10.4vh; margin-right: 2vh; overflow: hidden; }
 .mp-teams-wash { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 .mp-teams-block { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 10.4vh; }
 .mp-teams-who { position: relative; display: flex; flex-direction: column; justify-content: center; flex: 1 1 0; min-width: 0; padding-left: 2vh; }
