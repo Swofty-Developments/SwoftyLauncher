@@ -57,7 +57,7 @@ private:
     std::optional<int64_t> sent_ms_;
 };
 
-// Writes a host frame's "knowledge" into this game's own cars while a session runs, and nothing of a car it has a bad
+// Writes a host frame's "knowledge" into this game's own cars from a session's start on, and nothing of a car it has a bad
 // value for or whose driver is another one here. How many cars changed; `why` says what kept one out.
 unsigned show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view frame_json, std::string *why);
 

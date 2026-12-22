@@ -67,6 +67,10 @@ std::optional<Values> parse(const swofty::json::Value &o)
     return v;
 }
 
+// sim::SESSION_TYPE before a session. Once it is over the values stand as long as the weekend does, and what the host counted
+// last may only come then.
+constexpr uint8_t NOT_STARTED = 0;
+
 float share(int64_t v) { return static_cast<float>(double(v) / double(WHOLE)); }
 
 // Where the car's team keeps the track's value of the driver in the car; 0 when the block does not read as expected.
@@ -164,7 +168,8 @@ unsigned show(Platform &p, uintptr_t sim, uintptr_t handlers, std::string_view f
     swofty::json::Error err;
     const auto frame = swofty::json::parse(frame_json, &err);
     const auto *cars = err.ok() ? frame["knowledge"].if_array() : nullptr;
-    if (!cars || !sim || orders::before_session(p, sim))
+    uint8_t state = 0;
+    if (!cars || !sim || !p.get(sim + sim::SESSION_TYPE, &state) || state == NOT_STARTED)
         return 0;
     unsigned changed = 0;
     for (const auto &c : *cars) {

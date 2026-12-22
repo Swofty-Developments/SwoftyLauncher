@@ -5706,6 +5706,12 @@ static void practice_knowledge(const Layout &host_build, const Layout &guest_bui
     guest.r.l.knowledge(true, 4);
     ok(give(one("2", "5", "6")) && near(value(guest, 2, knowledge::TRACK), 0.0005f), "and turned on again it does");
 
+    guest.own.put(sim::SESSION_TYPE, uint8_t(0));
+    ok(give(known(2, 5000, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.0005f), "before a session it takes none");
+    guest.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    ok(give(known(2, 5000, 5000)) && near(value(guest, 2, knowledge::TRACK), 0.5f) && near(kept(2, 0), 0.5f),
+       "what the host counted last goes in although the guest's session is over already");
+
     teach(host, 2, nan, 0.1f);
     host.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
     const std::string last = second(n++);
