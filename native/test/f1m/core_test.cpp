@@ -828,6 +828,10 @@ static void relay()
     auto a = call(page, 2, "swofty.mp", "", "local_command", "{\"car\": 1, \"command\": \"pace\", \"args\": {\"value\": 2}}");
     expect(a["status"].as_string() == "unavailable" && a["reason"].as_string() == "ue.guobjectarray",
            "local_command is a core method that answers race.control's status");
+    a = call(page, 2, "swofty.core", "", "screen", "{\"id\": \"hub\"}");
+    expect(a["status"].as_string() == "ok", "the page tells which screen it shows");
+    a = call(page, 2, "swofty.core", "", "screen", "{}");
+    expect(a["status"].as_string() == "refused", "a screen needs its name");
     a = call(module, 1, "", "", "serve", "{\"name\": \"swofty.mp\", \"nonce\": \"wrong\"}");
     expect(a["status"].as_string() == "refused" && has(a["reason"].as_string(), "nonce"), "serve needs the session's nonce");
     a = call(module, 2, "", "", "serve", "{\"name\": \"race.mp\", \"nonce\": \"" + NONCE + "\"}");

@@ -107,6 +107,8 @@ public:
     virtual void unlock(uintptr_t cs) = 0;
     // The calling thread's id (GetCurrentThreadId), to compare with the thread a game object says owns it.
     virtual uint32_t thread_id() = 0;
+    // The bytes the game's process has committed; 0 when that does not read.
+    virtual uint64_t committed() { return 0; }
     // Puts a hook in at `at` (a function, or for controller_for, ai_team_filter, team_data_build, team_row_copy and car_da_load the instruction's site with
     // `target` the function it reaches, or for track_guard the instruction it guards); "" once it is in, else why not.
     virtual std::string hook(Hook which, uintptr_t at, uintptr_t target, bool thunk) = 0;

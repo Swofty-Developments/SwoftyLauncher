@@ -10,6 +10,7 @@
 
 #include "career.hpp"
 #include "crash.hpp"
+#include "database.hpp"
 #include "queue.hpp"
 #include "ue.hpp"
 #include "ws.hpp"
@@ -36,6 +37,7 @@ constexpr const char *RELOAD_SLOT = "mp-reload";
 constexpr int64_t SAVE_TIMEOUT_MS = 60000, LOAD_TIMEOUT_MS = 180000, SLOT_POLL_MS = 250;
 
 constexpr uint32_t TRACK_GUARD_LOGGED = 4;
+constexpr int64_t MEMORY_LINE_MS = 60000;
 
 int64_t now_ms()
 {
@@ -380,7 +382,10 @@ void Live::on_engine_tick(float delta)
     report_feed();
     if (prune_pending_)
         prune_ai_list();
+    poll_import();
     poll_slot();
+    if (now_ms() - memory_at_ms_ >= MEMORY_LINE_MS)
+        log_memory("running");
     if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
         looks_->tick(now_ms());
     if (rules_)
@@ -2137,6 +2142,8 @@ Status Live::start_slot(bool load, std::string_view name, Done done)
         }
         if (log_)
             log_(std::string(load ? "career.live: loading slot " : "career.live: saving slot ") + slot);
+        if (load)
+            log_memory("a load begins");
         std::lock_guard<std::mutex> lock(m_);
         slot_job_ = SlotJob{load, std::move(name), std::move(slot), std::move(done), now_ms(), g.world, g.save_handler};
     });
@@ -2217,6 +2224,8 @@ void Live::finish_slot(const Status &s)
     }
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
+    if (job->load)
+        log_memory("a load is over");
     swofty::json::Object o;
     o["name"] = job->name;
     o["slot"] = job->slot;
@@ -2269,6 +2278,10 @@ Status Live::career_import(std::string bytes, int mode, Done done, ImportAs as)
             st = autosave_copy().keep_old(as.career);
         if (st.ok())
             st = import_career(*p_, career_sites(), handler, bytes.data(), bytes.size(), as.career);
+        if (st.ok()) {
+            see_world(read_state(*p_, state_rows_, false));
+            changed_world_ = world_;
+        }
         if (st.ok() && as.owned())
             give_autosave();
         else if (st.ok())
@@ -2315,62 +2328,176 @@ Status Live::import_file(std::string bytes, Done done, ImportAs as)
         return Status::refused("a career is its CareerID, 32 hex digits");
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
-    Status s = game_queue().post([this, bytes = std::move(bytes), done = std::move(done), as = std::move(as)]() mutable {
+    Status s = game_queue().post([this, in = Import{std::move(bytes), std::move(done), std::move(as)}]() mutable {
         GameState g = read_state(*p_, state_rows_, false);
-        std::string slot = slot_for(RELOAD_SLOT), file;
-        uint8_t state = 0;
-        if (g.save_handler)
-            p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state);
-        Status st = Status::good();
-        if (state != 0)
-            st = Status::busy(state > career::STATE_LAST_SAVE ? "the game is loading" : "the game is saving");
-        else if (g.advancing.value_or(false) || advancing(event_manager()))
-            st = Status::busy("days are advancing");
-        else if (!sim_idle())
-            st = Status::busy("the race is computing a second");
-        else if (g.save_handler && g.screen != Screen::career && g.screen != Screen::race_weekend)
-            st = Status::refused("no career is loaded");
-        else
-            st = career_to_save(*p_, career_sites(), g.save_handler, bytes.data(), bytes.size(), &file, as.career);
-        if (st.ok() && !as.career.empty()) {
-            auto id = read_save_id(file);
-            if (!id || id->career != as.career)
-                st = Status::failed("the received career's save file did not take its CareerID");
-        }
-        if (st.ok())
-            st = write_slot(saved_dir_ / "SaveGames", slot, file);
-        bool copied = false;
-        if (st.ok() && as.owned())
-            st = autosave_copy().keep_old(as.career);
-        else if (st.ok()) {
-            st = autosave_copy().take(file);
-            copied = st.ok();
-        }
-        if (st.ok())
-            st = start_load(*p_, slot_sites(), g.world, slot);
-        if (log_)
-            log_("career.live: loading a received career of " + std::to_string(bytes.size()) + " bytes from slot " + slot +
-                 (as.owned() ? ", the player's own" : "") + (st.ok() ? std::string() : ": " + text(st)));
-        if (!st.ok()) {
-            if (copied)
-                put_autosave_back(true);
-            remove_slot(saved_dir_ / "SaveGames", slot);
+        see_world(g);
+        if (holds_already(g, in)) {
+            autosave_.received(*p_, g.save_handler, false);
             career_busy_ = false;
-            done(st, {});
+            in.done(Status::good(), "{\"name\":\"" + std::string(RELOAD_SLOT) + "\",\"loaded\":false}");
             return;
         }
-        {
-            std::lock_guard<std::mutex> lock(m_);
-            slot_job_ =
-                SlotJob{true, RELOAD_SLOT, std::move(slot), std::move(done), now_ms(), g.world, g.save_handler, as.owned()};
+        if (hub_waits(g)) {
+            if (log_)
+                log_("career.live: a received career waits until the career's hub is up");
+            import_ = std::move(in);
+            return;
         }
-        // An earlier hold lasts until the player's own career is in: what runs until then may be a received one.
-        if (!as.owned())
-            autosave_.received(*p_, current_save_handler(), true);
+        load_import(std::move(in));
     });
     if (!s.ok())
         career_busy_ = false;
     return s;
+}
+
+void Live::see_world(const GameState &g)
+{
+    world_look_ms_ = now_ms();
+    if (g.world != world_) {
+        world_ = g.world;
+        world_at_ms_ = world_look_ms_;
+        hub_world_ = changed_world_ = 0;
+        if (g.screen == Screen::career)
+            log_memory("a career opened");
+    }
+    if (int seen = page_seen_.exchange(0)) {
+        page_speaks_ = true;
+        if (seen == 2 && g.screen == Screen::career && hub_world_ != g.world) {
+            hub_world_ = g.world;
+            hub_at_ms_ = world_look_ms_;
+        }
+    }
+}
+
+void Live::page_screen(std::string_view id)
+{
+    int nothing = 0;
+    if (id == "hub")
+        page_seen_ = 2;
+    else
+        page_seen_.compare_exchange_strong(nothing, 1);
+}
+
+bool Live::hub_waits(const GameState &g) const
+{
+    if (g.screen != Screen::career || !page_speaks_ || now_ms() - world_at_ms_ >= hub_limit_ms_)
+        return false;
+    return hub_world_ != g.world || now_ms() - hub_at_ms_ < hub_quiet_ms_;
+}
+
+bool Live::holds_already(const GameState &g, const Import &in)
+{
+    // What an import in place put into the database is not yet what the game shows: only a load makes it that.
+    if (g.screen != Screen::career || in.as.owned() || !g.save_handler || changed_world_ == g.world)
+        return false;
+    uint8_t state = 1;
+    if (!p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state) || state || g.advancing.value_or(false) ||
+        advancing(event_manager()))
+        return false;
+    TablesDiffer d;
+    std::string running;
+    const int64_t began = now_ms();
+    if (!in.as.career.empty() && running_career_id(*p_, g.save_handler) != in.as.career)
+        d.why = "another CareerID";
+    else if (Status st = export_career(*p_, career_sites(), g.save_handler, &running); !st.ok())
+        d.why = text(st);
+    else
+        d = compare_tables(running, in.bytes);
+    if (log_)
+        log_((d.same ? "career.live: the received career is the one the game has loaded: it is not loaded again"
+                     : "career.live: the received career is not the one the game has loaded (" + d.why + ")") +
+             "; compared in " + std::to_string(now_ms() - began) + " ms");
+    return d.same;
+}
+
+void Live::poll_import()
+{
+    if (!p_ || (!page_seen_ && now_ms() - world_look_ms_ < SLOT_POLL_MS))
+        return;
+    GameState g = read_state(*p_, state_rows_, false);
+    see_world(g);
+    if (!import_ || hub_waits(g))
+        return;
+    if (log_)
+        log_("career.live: the received career goes in " + std::to_string((now_ms() - world_at_ms_) / 1000) +
+             " s after the career opened; " + (hub_world_ == g.world ? "its hub is up" : "its hub was not seen"));
+    Import in = std::move(*import_);
+    import_.reset();
+    load_import(std::move(in));
+}
+
+void Live::log_memory(const char *when)
+{
+    const int64_t now = now_ms();
+    const uint64_t bytes = p_ ? p_->committed() : 0;
+    const int64_t mb = static_cast<int64_t>(bytes >> 20);
+    if (log_ && bytes) {
+        std::string line = "memory: the game has " + std::to_string(mb) + " MB committed (" + when;
+        if (memory_mb_)
+            line += "; " + std::string(mb >= memory_mb_ ? "+" : "") + std::to_string(mb - memory_mb_) + " MB and " +
+                    std::to_string(ticks_ - memory_ticks_) + " ticks in " + std::to_string((now - memory_at_ms_ + 500) / 1000) +
+                    " s";
+        log_(line + ")");
+    }
+    memory_at_ms_ = now;
+    memory_mb_ = mb;
+    memory_ticks_ = ticks_;
+}
+
+void Live::load_import(Import in)
+{
+    auto &[bytes, done, as] = in;
+    GameState g = read_state(*p_, state_rows_, false);
+    std::string slot = slot_for(RELOAD_SLOT), file;
+    uint8_t state = 0;
+    if (g.save_handler)
+        p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state);
+    Status st = Status::good();
+    if (state != 0)
+        st = Status::busy(state > career::STATE_LAST_SAVE ? "the game is loading" : "the game is saving");
+    else if (g.advancing.value_or(false) || advancing(event_manager()))
+        st = Status::busy("days are advancing");
+    else if (!sim_idle())
+        st = Status::busy("the race is computing a second");
+    else if (g.save_handler && g.screen != Screen::career && g.screen != Screen::race_weekend)
+        st = Status::refused("no career is loaded");
+    else
+        st = career_to_save(*p_, career_sites(), g.save_handler, bytes.data(), bytes.size(), &file, as.career);
+    if (st.ok() && !as.career.empty()) {
+        auto id = read_save_id(file);
+        if (!id || id->career != as.career)
+            st = Status::failed("the received career's save file did not take its CareerID");
+    }
+    if (st.ok())
+        st = write_slot(saved_dir_ / "SaveGames", slot, file);
+    bool copied = false;
+    if (st.ok() && as.owned())
+        st = autosave_copy().keep_old(as.career);
+    else if (st.ok()) {
+        st = autosave_copy().take(file);
+        copied = st.ok();
+    }
+    if (st.ok())
+        st = start_load(*p_, slot_sites(), g.world, slot);
+    if (log_)
+        log_("career.live: loading a received career of " + std::to_string(bytes.size()) + " bytes from slot " + slot +
+             (as.owned() ? ", the player's own" : "") + (st.ok() ? std::string() : ": " + text(st)));
+    if (!st.ok()) {
+        if (copied)
+            put_autosave_back(true);
+        remove_slot(saved_dir_ / "SaveGames", slot);
+        career_busy_ = false;
+        done(st, {});
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        slot_job_ = SlotJob{true, RELOAD_SLOT, std::move(slot), std::move(done), now_ms(), g.world, g.save_handler, as.owned()};
+    }
+    log_memory("a load begins");
+    // An earlier hold lasts until the player's own career is in: what runs until then may be a received one.
+    if (!as.owned())
+        autosave_.received(*p_, current_save_handler(), true);
 }
 
 void Live::give_autosave()

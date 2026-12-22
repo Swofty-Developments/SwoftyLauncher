@@ -67,6 +67,8 @@ struct Fake final : f1m::Platform {
     bool held_elsewhere = false;
     int locks = 0, unlocks = 0;
     uint32_t thread = 7;
+    uint64_t memory = 0;
+    uint64_t committed() override { return memory; }
     // The memory the fake game has; anything else does not read, as a bad pointer would not under SEH.
     std::vector<std::pair<uintptr_t, size_t>> mem{{reinterpret_cast<uintptr_t>(&rate_operand), sizeof rate_operand},
                                                   {reinterpret_cast<uintptr_t>(&operand), sizeof operand}};
@@ -3687,6 +3689,99 @@ static void game_state()
         expect(a.called && a.status.ok() && autosave() == 0, "own without a career changes nothing: autosaves are held");
         in_db = mine;
     }
+    // The page names its screens from here on: a received career waits for the hub, unless the game has it already.
+    put_file(auto_file, own_auto);
+    p.memory = uint64_t{5000} << 20;
+    std::string game_db(512, '\0');
+    game_db.replace(0, 18, std::string("SQLite format 3\0\2\0", 18));
+    uintptr_t fifth = w.obj(0x290, 0, "CareerSaveGame_5");
+    p.allow(reinterpret_cast<void *>(fifth), 0x290);
+    auto logged = [&](std::string_view part) {
+        return std::any_of(lines.begin(), lines.end(), [&](const std::string &x) { return has(x, part); });
+    };
+    auto receive = [&](const std::string &image, ImportAs as = {}) {
+        order.clear();
+        lines.clear();
+        a = {};
+        l.import_file(image, a.done(), std::move(as));
+        game_queue().drain();
+    };
+    auto finish = [&](uintptr_t s) {
+        arrives(s, mgmt);
+        wait();
+        expect(a.called && a.status.ok(), "and the load ends as ever");
+    };
+    l.set_hub_wait(300, 60000);
+    l.page_screen("mainmenu");
+    arrives(save, mgmt);
+    receive(db_image);
+    expect(!a.called && order.empty() && logged("waits until the career's hub is up"),
+           "a received career is not loaded over a career whose hub is not up");
+    expect(logged("memory: the game has 5000 MB committed (a career opened"), "the game's memory is logged when a career opens");
+    wait();
+    expect(!a.called && order.empty(), "however often the game ticks");
+    a = {};
+    expect(l.import_file(db_image, a.done()).code == Code::busy, "another career call is busy meanwhile");
+    l.page_screen("hub");
+    l.page_screen("other");
+    l.on_engine_tick();
+    expect(order.empty(), "nor in the moment the hub comes up");
+    wait();
+    expect(order.size() == 1 && logged("its hub is up") && logged("(a load begins"),
+           "it is loaded once the hub was up for a while, and the log says so and what memory the game had");
+    arrives(fifth, mgmt);
+    wait();
+    receive(db_image);
+    expect(order.empty() && logged("waits until"), "the hub of the career before does not count for the next one");
+    l.page_screen("hub");
+    l.on_engine_tick();
+    wait();
+    l.page_screen("other");
+    l.page_screen("hub");
+    finish(save);
+    l.page_screen("hub");
+    l.on_engine_tick();
+    wait();
+    l.page_screen("hub");
+    receive(db_image);
+    expect(order.size() == 1 && !logged("waits until"), "a hub that was up long ago is not waited for again");
+    finish(fifth);
+    l.set_hub_wait(300, 0);
+    receive(db_image);
+    expect(order.size() == 1, "past the limit it is loaded without a hub");
+    finish(save);
+    l.set_hub_wait(300, 60000);
+    in_db = game_db;
+    receive(game_db);
+    expect(a.called && a.status.ok() && order.empty() && has(a.result, "\"loaded\":false") && logged("it is not loaded again") &&
+               logged("compared in") && autosave() == 0,
+           "the career the game has loaded already is not loaded a second time, hub or not, and its autosaves are held");
+    receive(game_db, {std::string(32, 'F'), false});
+    expect(!a.called && order.empty() && logged("another CareerID") && logged("waits until"),
+           "the same tables under another CareerID are another career");
+    l.set_hub_wait(300, 0);
+    l.on_engine_tick();
+    expect(order.size() == 1 && logged("its hub was not seen"), "and that one goes in at the limit");
+    finish(fifth);
+    std::string other_db = game_db;
+    other_db[400] = 1;
+    receive(other_db);
+    expect(order.size() == 1 && logged("is not the one the game has loaded"), "a career that differs is loaded");
+    finish(save);
+    in_db = mine;
+    a = {};
+    l.career_import(game_db, SWOFTY_F1M_IMPORT_LIVE, a.done());
+    game_queue().drain();
+    receive(game_db);
+    expect(order.size() == 1, "nor is an import in place taken for a load: the game still shows what it had before");
+    finish(fifth);
+    in_db = game_db;
+    receive(game_db, {own_id, true});
+    expect(order.size() == 1, "the player's own career is loaded whenever that is asked for");
+    put_file(auto_file, own_auto);
+    finish(save);
+    p.memory = 0;
+    in_db = mine;
     auto export_stage = [&](uintptr_t mode, uint8_t may_save, int32_t bound) {
         w.put(viewport + state::VIEWPORT_WORLD, world);
         w.put(world + state::WORLD_GAME_MODE, mode);
