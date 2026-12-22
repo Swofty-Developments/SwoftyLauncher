@@ -136,7 +136,7 @@ def main():
     bad += [f'{n}: a *_TARGET the core resolves by name is not an exported address binding' for n in sorted(targets - bound)]
     if bad:
         print('\n'.join(bad))
-        print('\nThe guard that asks for a missing name turns itself off in game. To fix it, have a second contributor '
+        print('\nThe guard that asks for a missing name turns itself off in game. To fix it, have a different verifier '
               'check the record and write an agree row at its level (python3 re/tools/binding.py agree <name>), then run '
               're/tools/bindgen.py. A name that has to stay unexported goes in native/test/core_sites_unexported.txt '
               'with a reason.')
