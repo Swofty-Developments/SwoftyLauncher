@@ -156,8 +156,19 @@ static void completion_case()
            "a current weekend past the end has no state");
 }
 
+static void team_hq_exit_is_found_once()
+{
+    std::vector<uint8_t> code(tl::TEAM_HQ_EXIT_SPAN, 0x90);
+    expect(tl::team_hq_exit_back(code.data(), code.size()) == 0, "no Team HQ branch before the weekend read");
+    std::copy(std::begin(tl::TEAM_HQ_EXIT), std::end(tl::TEAM_HQ_EXIT), code.begin() + 0x100);
+    expect(tl::team_hq_exit_back(code.data(), code.size()) == code.size() - 0x100, "the branch's distance from the read");
+    std::copy(std::begin(tl::TEAM_HQ_EXIT), std::end(tl::TEAM_HQ_EXIT), code.begin() + 0x200);
+    expect(tl::team_hq_exit_back(code.data(), code.size()) == 0, "two matches are not trusted");
+}
+
 int main()
 {
+    team_hq_exit_is_found_once();
     mismatch_case();
     completion_case();
     std::vector<uint8_t> stock;
