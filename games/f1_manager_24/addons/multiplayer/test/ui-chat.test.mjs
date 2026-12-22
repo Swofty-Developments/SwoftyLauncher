@@ -338,6 +338,9 @@ test("in a session T, arrow down and Enter answer with a phrase and give the key
     p.key("keydown", 40);
     p.key("keydown", 13);
     assert.equal(p.document.activeElement, null);
+    assert.equal(p.blocks("UI_Select"), true, "the game sees the same Enter a frame later");
+    await p.wait(300);
+    assert.equal(p.blocks("UI_Select"), true, "and while it is held");
     p.key("keyup", 13);
     await p.wait(130);
     assert.equal(p.blocks("UI_Select"), false);

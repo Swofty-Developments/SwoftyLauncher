@@ -19,7 +19,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var CLOSE_HOLD_MS = 500;
     var UP_HOLD_MS = 120;
     var MUTED_MAX = 40;
-    var KEY = { enter: 13, escape: 27, up: 38, down: 40, t: 84 };
+    var KEY = { enter: 13, escape: 27, up: 38, down: 40, tab: 9, t: 84 };
     var INPUT = "common/core/Input";
     var INPUT_TYPES = "common/core/InputTypes";
     var RACE_VIEW = "project/modules/raceWeekend/RaceView";
@@ -397,6 +397,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 e.stopImmediatePropagation();
                 e.preventDefault();
                 enter();
+            } else if (code === KEY.tab) {
+                e.preventDefault();
             } else if (code === KEY.up || code === KEY.down) {
                 e.preventDefault();
                 ui.phrase = input.value ? -1 : pickPhrase(ui.phrase, code === KEY.down ? 1 : -1, phrases().length);
