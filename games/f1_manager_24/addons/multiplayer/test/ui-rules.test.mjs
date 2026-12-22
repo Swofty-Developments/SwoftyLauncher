@@ -13,8 +13,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = process.env.UI_RULES_ROOT || path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer");
 const mp = path.join(root, "mp");
 
-const SHARED = ["kit", "motion", "store", "native", "index", "frame"];
-const LANES = ["chat", "days", "deals", "finish", "here", "hub", "inbox", "link", "live", "menu", "orders", "race", "season", "sound", "teams", "waiting", "without"];
+const SHARED = ["kit", "motion", "store", "native", "index", "frame", "teams"];
+const LANES = ["chat", "days", "deals", "finish", "here", "hub", "inbox", "keepteam", "link", "live", "menu", "orders", "race", "season", "sound", "waiting", "without"];
 const PREFIX = "games/f1_manager_24/addons/multiplayer/";
 const ADDON = PREFIX + "ui/swofty/addons/swofty.f1m-multiplayer/";
 
@@ -193,7 +193,8 @@ export function lintCss(source) {
             const [, property, value] = m;
             if (/^display$/.test(property) && /grid/.test(value) || /^grid|^(?:place)-/.test(property))
                 add(line, "flex", property + ": " + value);
-            if (/radius/.test(property) && !/^0\w*(?:\s+0\w*)*(?:\s*!important)?$/.test(value) && !(value === "50%" && /-lights?-/.test(b.head)))
+            // The game's own frames have small corners in rem; anything rounder is ours alone.
+            if (/radius/.test(property) && !/^(?:0\.[0-7]\d*rem\s*)+$/.test(value) && !/^0\w*(?:\s+0\w*)*(?:\s*!important)?$/.test(value) && !(value === "50%" && /-lights?-/.test(b.head)))
                 add(line, "corners", property + ": " + value);
             if (/^(?:font-size|font|line-height|letter-spacing)$/.test(property) && /[\d.]+p[xt]\b/.test(value))
                 add(line, "type", property + ": " + value);
