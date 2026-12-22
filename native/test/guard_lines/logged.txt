@@ -544,9 +544,13 @@
 %s
 
 [log session/grid_reveal_guard.cpp]
-[session] grid reveal: %llu teams, the scene has names for %llu; the teams past them are left out of the lineup instead of faulting
+[session] grid reveal: %llu teams, the scene has layouts for up to %llu; only %llu places are lined up, so some teams, perhaps the player's, are not shown
 [session] grid reveal team guard off: needs %s, which this build does not resolve
 
 [log session/humans_first_guard.cpp]
 [cap] humans first: this session is a %s room, so its %zu cars keep the game's order and a human may get a vehicle id past %zu%s
 [cap] humans first: %zu cars, %zu of %zu humans moved to the front of the participant order (position old->new, the vehicle id when every entry before it resolves): %s%s
+
+[log session/track_probe_guard.cpp]
+[session] track probe set: no entry at index %llu (the set has %llu); the track loads without that asset group
+[session] track probe set guard off: needs %s, which this build does not resolve
