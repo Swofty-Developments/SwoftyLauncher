@@ -14,7 +14,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
     var LINE_MAX = 4;
     var LINE_NAMES = 2;
     var PAGE_NAMES = 3;
-    var HERO_MAX = 22;
     var EVENTS = 6;
     var EVENTS_BESIDE = 3;
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -389,14 +388,15 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
         }
 
         // Behind the page: the game's fine grid, the player's team colour and the next race's track.
-        class Ground extends Component {
+        class Ground extends Watching {
             constructor(props) {
-                super(props);
-                this.state = { track: null, tracks: null, Texture: null };
+                super(props, function (state) { var me = S.me(state); return me && S.hasTeam(me) ? me.team : null; });
+                Object.assign(this.state, { track: null, tracks: null, Texture: null });
             }
 
             componentDidMount() {
                 var self = this;
+                super.componentDidMount();
                 self.here = true;
                 self.race = self.track = null;
                 var data = std.game && std.game.data;
@@ -422,6 +422,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
             }
 
             componentWillUnmount() {
+                super.componentWillUnmount();
                 this.here = false;
                 if (this.race)
                     this.race.remove();
@@ -434,11 +435,11 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 var on = T && state.track !== null;
                 var photo = on && state.Texture && typeof T.getTextureURLForLargeTrackImage === "function" ? T.getTextureURLForLargeTrackImage(state.track) : null;
                 var shape = on && T.TrackImage && typeof T.getTrackImage === "function" ? T.getTrackImage(state.track, T.TrackImage.Background) : null;
-                var fill = Kit.teamColour(props.team).fill;
+                var fill = Kit.teamColour(state.view).fill;
                 return h("div", { className: "mp-hub-ground" },
                     photo ? h("div", { key: "photo", className: "mp-hub-photo" }, h(state.Texture, { rootClassName: "mp-hub-texture", loadingScreenTrackImage: true, src: photo })) : null,
                     photo ? h("div", { key: "shade", className: "mp-hub-shade" }) : null,
-                    props.team ? h("div", { key: "wash", className: "mp-hub-wash", style: { backgroundImage: "linear-gradient(75deg, " + fill + "73, " + fill + "00 62%)" } }) : null,
+                    state.view ? h("div", { key: "wash", className: "mp-hub-wash", style: { backgroundImage: "linear-gradient(75deg, " + fill + "73, " + fill + "00 62%)" } }) : null,
                     h("div", { key: "grid", className: "mp-hub-grid", style: { backgroundImage: "url(img/icons/schematicPattern.svg)" } }),
                     shape ? h("div", { key: "shape", className: "mp-hub-shape", style: { backgroundImage: "url(" + shape + ")" } }) : null);
             }
@@ -544,7 +545,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                     view.goOn ? h(Kit.Button, { key: "goon", kind: "quiet", label: view.goOn.label, disabled: view.busy, focus: true, onSelect: function () { self.goOn(view.goOn.without); } }) : null
                 ].filter(Boolean);
                 var top = h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
-                    h(Kit.Title, { size: !beside && view.now.title.length <= HERO_MAX ? "hero" : "xl", over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
+                    h(Kit.Title, { size: !beside && size === "l" ? "hero" : "xl", width: beside ? 80 : 118, over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
                 var side = [
                     place("hub.compare"),
                     events.length ? h("div", { key: "events", className: "mp-hub-events" },
@@ -557,7 +558,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                     place("hub.chat")
                 ].filter(Boolean);
                 return h("div", { className: Kit.cls("mp-hub-page", beside && "mp-hub-beside") },
-                    h(Ground, { key: "ground", team: mine ? mine.team : null }),
                     mine && mine.team && !beside ? h("div", { key: "own", className: "mp-hub-own" }, h(Kit.TeamMark, { team: mine.team, size: "full" })) : null,
                     h("div", { key: "main", className: "mp-hub-main" },
                         top,
@@ -589,8 +589,9 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                 render() {
                     try {
                         return h("div", { className: "mp-hub-screen" },
-                            h(Header, { breadcrumbs: [{ label: TITLE, descr: "" }], modifiers: "whiteText" }),
-                            h(RoomPage, {}));
+                            h(Ground, { key: "ground" }),
+                            h(Header, { key: "header", breadcrumbs: [{ label: TITLE, descr: "" }], modifiers: "whiteText" }),
+                            h(RoomPage, { key: "page" }));
                     } catch (e) {
                         fail("page", e);
                         return h("div", null);

@@ -341,9 +341,9 @@ test("the page draws now, players and events, and says why the room refused", as
     await settle();
     const Screen = g.data.screensLUT[s.hub.SCREEN].component;
     const screen = new Screen({}).render();
-    assert.equal(screen.children[0].nodeName, g.TeamManagementHeader);
+    assert.equal(screen.children[1].nodeName, g.TeamManagementHeader, "the ground lies under the header");
     s.push(room({ members: [ready(ari), jo], day: { date: "2026-02-23", waiting_for: ["b"], can_advance_without: true } }, { notices: [{ id: 1, text: "Jo joined.", at: 10 }] }));
-    const p = draw(screen.children[1]);
+    const p = draw(screen.children[2]);
     assert.match(text(p.update()), /Room TEST01, 23 Feb 2026.*Waiting for Jo.*Go on without Jo.*Red Bull.*Ferrari.*Berg.*Larsen.*Latest.*Jo joined\./);
     p.c.goOn(["b"]);
     await settle();
@@ -365,8 +365,7 @@ test("the ground follows the next race's track and lets go of it", async () => {
     const track = { getTextureURLForLargeTrackImage: (t) => "Tracks/" + t, getTrackImage: (t) => "map" + t, TrackImage: { Background: 8 } };
     const s = start(g, { data: { watch }, modules: { "project/utils/TrackUtil": track, "project/components/Texture": { Texture: "texture" } } });
     await settle();
-    const page = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[1]);
-    const ground = draw(page.tree.children.find((n) => n.attributes.key === "ground"));
+    const ground = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[0]);
     await settle();
     const names = (n) => n.children.map((c) => c.attributes.key);
     same(names(ground.update()), ["wash", "grid"], "no race known: the team's colour alone");
@@ -377,7 +376,7 @@ test("the ground follows the next race's track and lets go of it", async () => {
     say("nextRaceID", -1);
     assert.equal([...live].filter((w) => w.prop === "trackID").length, 0);
     ground.c.componentWillUnmount();
-    page.c.componentWillUnmount();
+    assert.equal(s.watchers.length, 0);
     assert.equal(live.size, 0);
     same(s.errors, []);
 });
@@ -386,7 +385,7 @@ test("another lane fills a named place, once per opening", async () => {
     const g = game();
     const s = start(g);
     await settle();
-    const p = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[1]);
+    const p = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[2]);
     const places = (n) => (typeof n !== "object" ? [] : (n.attributes.draw ? [n] : []).concat(...n.children.map(places)));
     assert.equal(places(p.tree).length, 0);
     const log = [];
