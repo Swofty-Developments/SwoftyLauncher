@@ -23,7 +23,7 @@ use super::room_dialog::dialog_card;
 use crate::app::app_log::note;
 use crate::shell::Shell;
 use crate::shell::notices::{Notification, post};
-use crate::ui::scale::{Hit, fixed, px};
+use crate::ui::scale::{Hit, fixed, font_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Callout, Field, SeatCard, Segmented, badge, rail_card, rail_note};
 
@@ -411,7 +411,7 @@ impl Shell {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(font_px(13.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(match r.name.trim().is_empty() {
                                     true => tr("Room").to_owned(),
@@ -421,7 +421,7 @@ impl Shell {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(font_px(12.))
                                 .text_color(p.text_muted)
                                 .child(r.code.clone()),
                         ),
@@ -536,7 +536,7 @@ impl Shell {
             )
             .child(
                 div()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_muted)
                     .child(match c.public {
                         true => tr("Listed for every F1 Manager 2024 player."),
@@ -607,7 +607,7 @@ impl Shell {
                     )))
                     .child(column(Field::new(tr("Who can join"), who))),
             )
-            .child(div().text_size(px(12.)).text_color(p.text_muted).child(tr(
+            .child(div().text_size(font_px(12.)).text_color(p.text_muted).child(tr(
                 "The room plays with the addons you have on now. Players get them before they play.",
             )))
             .children(self.manager.error.clone().map(Callout::error));

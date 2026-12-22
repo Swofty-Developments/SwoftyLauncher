@@ -16,7 +16,7 @@ use super::state::{Conversation, Load};
 use crate::shell::{Page, Shell};
 use crate::ui::kit::{Btn, DisplayText, Look, count_badge, find, surface, tab};
 use crate::ui::motion::{self, Enter, Motion};
-use crate::ui::scale::px;
+use crate::ui::scale::{font_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::{Segmented, tokens::radius};
 
@@ -322,11 +322,11 @@ impl Shell {
                 .flex_col()
                 .child(
                     div()
-                        .text_size(px(15.))
+                        .text_size(font_px(15.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(title.to_owned()),
                 )
-                .children(body.map(|b| div().text_size(px(13.)).text_color(p.text_muted).child(b)))
+                .children(body.map(|b| div().text_size(font_px(13.)).text_color(p.text_muted).child(b)))
                 .children(action.map(|a| div().mt(px(10.)).child(a))),
         )
     }
@@ -466,7 +466,7 @@ impl Shell {
                 .items_center()
                 .gap(px(6.))
                 .min_w_0()
-                .text_size(px(12.))
+                .text_size(font_px(12.))
                 .text_color(p.text_muted)
                 .child(face)
                 .child(div().max_w_full().truncate().child(label))
@@ -567,7 +567,7 @@ impl Shell {
                         .justify_center()
                         .rounded_full()
                         .bg(p.hover)
-                        .text_size(px(14.))
+                        .text_size(font_px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                         .child(format!("+{}", n - show))
@@ -644,7 +644,7 @@ impl Shell {
                 .mx(px(6.))
                 .mt(px(10.))
                 .mb(px(4.))
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(p.text_placeholder)
                 .child(text)
         };
@@ -701,7 +701,7 @@ impl Shell {
                     div()
                         .px(px(6.))
                         .py(px(12.))
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text_muted)
                         .child(tr("No friends yet. Add someone by their username.")),
                 )
@@ -711,7 +711,7 @@ impl Shell {
                     div()
                         .px(px(6.))
                         .py(px(12.))
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_color(p.text_muted)
                         .child(tr("Nobody matches that search.")),
                 )
@@ -1023,14 +1023,14 @@ impl Shell {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(14.))
+                            .text_size(font_px(14.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(trf!("{name} room", name = lobby.name)),
                     )
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(13.))
+                            .text_size(font_px(13.))
                             .text_color(p.text_muted)
                             .child(line),
                     ),
@@ -1167,7 +1167,7 @@ impl Shell {
                     div()
                         .w_full()
                         .pt(px(6.))
-                        .text_size(px(13.))
+                        .text_size(font_px(13.))
                         .text_center()
                         .text_color(p.text_placeholder)
                         .child(label.clone())
@@ -1177,7 +1177,7 @@ impl Shell {
                     let mine = message.from == me;
                     let body = match message.removed {
                         true => div()
-                            .text_size(px(14.))
+                            .text_size(font_px(14.))
                             .italic()
                             .text_color(p.text_placeholder)
                             .child(tr("Message removed by staff"))
@@ -1204,7 +1204,7 @@ impl Shell {
                         rows.push(
                             div()
                                 .self_end()
-                                .text_size(px(11.))
+                                .text_size(font_px(11.))
                                 .text_color(p.text_placeholder)
                                 .child(tr("Seen"))
                                 .into_any_element(),
@@ -1237,7 +1237,7 @@ impl Shell {
                         d.child(
                             h_flex()
                                 .gap(px(6.))
-                                .text_size(px(12.))
+                                .text_size(font_px(12.))
                                 .text_color(p.error)
                                 .child(tr("Couldn't send"))
                                 .child(
@@ -1301,7 +1301,7 @@ impl Shell {
                         d.child(
                             div()
                                 .py(px(12.))
-                                .text_size(px(13.))
+                                .text_size(font_px(13.))
                                 .text_center()
                                 .text_color(p.text_placeholder)
                                 .child(tr("No messages yet. Say hello.")),
@@ -1364,7 +1364,7 @@ impl Shell {
                     .p(px(10.))
                     .rounded(px(8.))
                     .bg(p.background)
-                    .text_size(px(13.))
+                    .text_size(font_px(13.))
                     .text_color(p.text_muted)
                     .child(line)
                     .into_any_element(),
@@ -1376,12 +1376,12 @@ impl Shell {
                     .as_ref()
                     .filter(|b| allowed && b.conversation == id)
                     .map(|b| b.message.clone()),
-                |d, message| d.child(div().text_size(px(12.)).text_color(p.error).child(message)),
+                |d, message| d.child(div().text_size(font_px(12.)).text_color(p.error).child(message)),
             )
             .when(count > 900, |d| {
                 d.child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(font_px(11.))
                         .text_color(if over { p.error } else { p.text_placeholder })
                         .child(format!("{count}/{}", super::chat::MAX_BODY)),
                 )
@@ -1403,14 +1403,14 @@ fn name_lines(name: &str, line: &str, green: bool, p: Palette) -> Div {
         .min_w_0()
         .child(
             div()
-                .text_size(px(14.))
+                .text_size(font_px(14.))
                 .font_weight(FontWeight::MEDIUM)
                 .truncate()
                 .child(name.to_owned()),
         )
         .child(
             div()
-                .text_size(px(13.))
+                .text_size(font_px(13.))
                 .text_color(if green { p.success } else { p.text_muted })
                 .truncate()
                 .child(line.to_owned()),

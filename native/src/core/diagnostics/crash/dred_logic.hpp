@@ -348,6 +348,39 @@ inline bool should_arm_from(std::string_view checked_name, std::string_view newe
     return report_shows_removal(text) || log_shows_removal(text);
 }
 
+// What the removal markers say about the last session. `once` is false when the marker that said so could not be
+// cleared or saved, so the next launch reads the same removal again.
+struct Prior {
+    bool removed = false;
+    bool once = false;
+    const char *how = "";
+};
+
+inline std::string marker_text(std::string s)
+{
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+        s.pop_back();
+    return s;
+}
+
+// `files` reads and writes the markers: take_flag(cleared) removes dred.flag and says whether there was one,
+// read_checked and write_checked are dred.checked, newest_name and read_report the newest crash report.
+template <class Files> Prior prior_removal_from(Files &files)
+{
+    bool cleared = true;
+    if (files.take_flag(cleared))
+        return {true, cleared, "dred.flag"};
+    std::string checked = marker_text(files.read_checked());
+    std::string newest = files.newest_name();
+    if (newest.empty() || newest == checked)
+        return {};
+    files.write_checked(newest + "\n");
+    bool saved = marker_text(files.read_checked()) == newest;
+    if (!should_arm_from(checked, newest, files.read_report()))
+        return {};
+    return {true, saved, "the newest crash report"};
+}
+
 // %LOCALAPPDATA%\\Swofty\\state\\, where the loader log and crash reports go when the game folder refuses a write.
 inline std::wstring state_dir(const std::wstring &local_app_data)
 {

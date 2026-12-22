@@ -7,6 +7,8 @@
   "{count} minute ago": ["{count} минуту назад", "{count} минуты назад", "{count} минут назад"],
   "{count} hour ago": ["{count} час назад", "{count} часа назад", "{count} часов назад"],
   "{count} day ago": ["{count} день назад", "{count} дня назад", "{count} дней назад"],
+  "Waiting for F1 Manager's files to finish…": "Ожидание готовности файлов F1 Manager…",
+  "Waiting…": "Ожидание…",
   "just now": "только что",
   "{count} s": "{count} с",
   "{count} min": "{count} мин",

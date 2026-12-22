@@ -125,6 +125,12 @@
 [career] resume screen: row %zu: the wizard data group was %s, set to %s (suffix %s)
 [career] resume screen: probe: card 0 slot id %llu rewritten to %llu; calling PressSlot (base+0x%llx) on vm %p
 [career] resume screen: probe: PressSlot returned; pending action vm+0x1368 = %u (2 means the career loads when the screen finishes its transition out)
+[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; the wizard data group is not written early
+[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) as it lists its saves; the wizard data group is not written early
+[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would crash
+[career] resume screen: row %zu: the wizard data group for the continue screen's listing is %s
+[career] resume screen: no game mode matches the continue screen's wizard data group %s; its saves are not listed, which would crash
+[career] resume screen: leaving the continue screen: no game mode matches its wizard data group, so no card on it can be pressed
 [career] resume screen: row %zu: not pressed: %s
 [career] resume screen: row %zu: not pressed: %s. No save cards, taking Back
 [career] resume screen: row %zu: not pressed: %s; the continue screen stays open and says to pick the career on it
@@ -137,10 +143,6 @@
 [career] resume screen: row %zu: card 0 slot id %llu rewritten to %llu on the %s continue screen
 [career] resume screen: row %zu: the Load Anyway / Back confirm could not be raised; Back is taken
 [career] resume screen: row %zu: asking Load Anyway / Back (%s)
-[career] resume screen: row %zu: the continue screen's mode lookup is not the code this was checked on; the wizard data group is not written early
-[career] resume screen: row %zu: the continue screen's wizard state is NOT BOUND (vm+0x1370 = 0x%llx) as it lists its saves; the wizard data group is not written early
-[career] resume screen: row %zu: no game mode matches wizard data group %s, so listing its saves would crash
-[career] resume screen: row %zu: the continue screen lists its saves next, under wizard data group %s
 [career] resume gate: slot %u key %s: %s%s
 [career] resume gate off (SWOFTY_RESUME_GATE=%s)
 [career] resume gate off: needs %s and %s, which this build does not resolve
@@ -151,6 +153,7 @@
 [career] resume screen: SWOFTY_RESUME_LIST=0: the list screen is off
 [career] resume screen: armed; Resume Career opens the list screen when the content select hooks are live
 [career] resume screen: not armed (the gate or the direct load is not available on this build)
+[career] resume screen: the no game mode protection of the continue screens: Driver Career %s, My Team %s
 [career] resume gate %s; a career that needs add-ons this profile lacks asks before it loads (%s)
 [career] resume screen: row %zu: no running career wizard state to set the data group on; the continue screen's own state takes it before the screen lists its saves
 [career] resume screen: row %zu: before the continue screen opens, the wizard data group was %s, set to %s (suffix %s); the screen's save lookup reads it
@@ -306,6 +309,13 @@
 [audio] reflection delay guard off: this build does not resolve both delay sites
 [audio] reflection delay guard off: the listener update could not be guarded
 [audio] reflection delay: %llu update(s) of a too distant reflection muted in this session, the longest %u m behind the direct sound
+
+[log engine/ui_root_children_guard.cpp]
+[ui] root children: cleared the slot pointer of %llu element(s) before tree %d was freed (root %llx, %llu children under one element, past the 255 the game counts)
+[ui] root children guard off (SWOFTY_UI_ROOT_CHILDREN_GUARD=%s)
+[ui] root children guard off: %s is not found on this build
+[ui] root children guard: the hook failed: %s
+[ui] root children guard armed: removing a UI tree also releases the elements past the 255 children its slots count
 
 [log engine/ui_walk_guard.cpp]
 [ui] walk guard: a UI tree's walk filled its stack of 256 entries, which ends the game; it stops walking that tree instead (stop %llu). A tree of more than 65536 slots does this: turn off the add-ons that add boards to the standings, such as TV Timing Tower or Project Halo
@@ -553,11 +563,15 @@
 [log tracks/track_list_guard.cpp]
 %s
 %s
+%s
+%s
 [saves] career calendar track list guard off (SWOFTY_TRACK_LIST_GUARD=%s); the custom_track_list count lines stay
 [saves] career calendar track list guard off: needs %s and %s, which this build does not resolve
 [saves] custom_track_list count lines off: needs %s or %s, which this build does not resolve
+[saves] career season completion log off: needs %s, which this build does not resolve
 [saves] career calendar track list guard %s
 [saves] custom_track_list count lines %s
+[saves] career season completion log %s
 
 [log tracks/track_select.cpp]
 [tracks] track data lookup guard: %s%s

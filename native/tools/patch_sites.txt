@@ -231,6 +231,7 @@ core/guards/guard.cpp: ::runtime::loader::Installed r = ::runtime::loader::insta
 core/guards/on_demand.hpp: std::call_once(once_, [this] { armed_.store(install(), std::memory_order_release); }); => none
 core/guards/on_demand.hpp: virtual bool install() = 0; => none
 core/guards/session/race_retirement_guard.cpp: const guards::MidHookSpec spec{ => mid binding SITE
+core/guards/engine/ui_root_children_guard.cpp: auto hooked = runtime::loader::install(h_remove, at, S_REMOVE.what, remove_root); => mid sig S_REMOVE
 core/guards/session/option_condition_guard.cpp: const swofty_core::guards::MidHookSpec spec{ => mid sig S_KIND
 core/guards/session/replay_grid_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot_hook, at, s.what, fn); => via
 core/guards/session/replay_grid_guard.cpp: runtime::loader::install(h_reset, at, S_RESET_READ.what, reinterpret_cast<void *>(&reset_read)); => inline sig S_RESET_READ
@@ -302,7 +303,7 @@ core/render/d3d12/depth_writer_probe.cpp: install(hooks.signature, d[41], reinte
 core/render/d3d12/depth_writer_probe.cpp: install(hooks.clear, l[47], reinterpret_cast<void *>(&clear), "depth writer ClearDepthStencilView"); => outside d3d12
 core/render/d3d12/device_hooks.cpp: ok = install(hooks.setname, (*reinterpret_cast<void ***>(buffer))[SETNAME_SLOT], => outside d3d12
 core/render/d3d12/device_hooks.cpp: install(hooks.barrier, (*reinterpret_cast<void ***>(list))[BARRIER_SLOT], => outside d3d12
-core/render/d3d12/device_hooks.cpp: install(hooks.exec, (*reinterpret_cast<void ***>(q))[EXEC_SLOT], reinterpret_cast<void *>(&exec_hook), => outside d3d12
+core/render/d3d12/device_hooks.cpp: return hooks.exec || install(hooks.exec, (*reinterpret_cast<void ***>(q))[EXEC_SLOT], reinterpret_cast<void *>(&exec_hook), => outside d3d12
 core/render/d3d12/device_hooks.cpp: install(hooks.texture_copy, (*reinterpret_cast<void ***>(list))[TEXTURE_COPY_SLOT], => outside d3d12
 core/render/d3d12/device_hooks.cpp: install(hooks.resource_copy, (*reinterpret_cast<void ***>(list))[RESOURCE_COPY_SLOT], => outside d3d12
 core/render/d3d12/device_hooks.cpp: install(hooks.rtv, (*reinterpret_cast<void ***>(dev))[RTV_SLOT], reinterpret_cast<void *>(&rtv_hook), => outside d3d12
@@ -311,6 +312,16 @@ core/render/d3d12/hooking.cpp: bool install(safetyhook::InlineHook &h, void *tar
 core/render/d3d12/hooking.cpp: if (!runtime::loader::install(h, reinterpret_cast<uintptr_t>(target), what, detour, safetyhook::InlineHook::StartDisabled)) { => outside d3d12
 core/render/d3d12/hooking.hpp: bool install(safetyhook::InlineHook &h, void *target, void *detour, const char *what); => none
 core/render/d3d12/list_state.cpp: ok = install(*w.h, (w.slot == PSO1_SLOT ? vt4 : vt)[w.slot], w.detour, "ID3D12GraphicsCommandList state"); => outside d3d12
+core/render/d3d12/removal_trace.cpp: install(hooks.tiles, vt[TILES_SLOT], reinterpret_cast<void *>(&tiles_hook), "ID3D12CommandQueue::UpdateTileMappings"); => outside d3d12
+core/render/d3d12/removal_trace.cpp: bool signal = install(hooks.signal, vt[SIGNAL_SLOT], reinterpret_cast<void *>(&signal_hook), "ID3D12CommandQueue::Signal"); => outside d3d12
+core/render/d3d12/removal_trace.cpp: bool wait = install(hooks.wait, vt[WAIT_SLOT], reinterpret_cast<void *>(&wait_hook), "ID3D12CommandQueue::Wait"); => outside d3d12
+core/render/d3d12/removal_trace.cpp: ok = install(hooks.close, (*reinterpret_cast<void ***>(list))[CLOSE_SLOT], reinterpret_cast<void *>(&close_hook), => outside d3d12
+core/render/d3d12/removal_trace.cpp: bool committed = install(hooks.committed, vt[COMMITTED_SLOT], reinterpret_cast<void *>(&committed_hook), => outside d3d12
+core/render/d3d12/removal_trace.cpp: bool heap = install(hooks.heap, vt[HEAP_SLOT], reinterpret_cast<void *>(&heap_hook), "ID3D12Device::CreateHeap"); => outside d3d12
+core/render/d3d12/removal_trace.cpp: install(hooks.placed, vt[PLACED_SLOT], reinterpret_cast<void *>(&placed_hook), "ID3D12Device::CreatePlacedResource"); => outside d3d12
+core/render/d3d12/removal_trace.cpp: bool graphics = install(hooks.graphics, vt[GRAPHICS_PSO_SLOT], reinterpret_cast<void *>(&graphics_hook), => outside d3d12
+core/render/d3d12/removal_trace.cpp: bool compute = install(hooks.compute, vt[COMPUTE_PSO_SLOT], reinterpret_cast<void *>(&compute_hook), => outside d3d12
+core/render/d3d12/removal_trace.cpp: stream = install(hooks.stream, (*reinterpret_cast<void ***>(dev2))[STREAM_PSO_SLOT], => outside d3d12
 core/render/d3d12/rtas_guard.cpp: ok = install(hook, target, reinterpret_cast<void *>(&build_rtas_hook), => outside d3d12
 core/render/d3d12/srv_clamp.cpp: bool ok = install(hooks.create_srv, target, detour, "ID3D12Device::CreateShaderResourceView"); => outside d3d12
 core/render/d3d12/stock_lens.cpp: install(create_graphics, slot(device, 10), reinterpret_cast<void *>(&graphics_hook), "stock lens graphics PSO") && => outside d3d12
