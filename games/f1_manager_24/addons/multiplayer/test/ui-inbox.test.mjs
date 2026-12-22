@@ -19,7 +19,8 @@ function amd(text, deps, globals = {}) {
 
 const Teams = amd(read("teams.js"), []);
 const RealNative = amd(read("native.js"), []);
-const m = amd(source, [RealNative, Teams]).model;
+const kitFor = (std, log) => ({ h: (...a) => std.h(...a), use: () => { log.kit = "in"; return () => { log.kit = "out"; }; }, model: { gameText: (x) => "literal " + x } });
+const m = amd(source, [{}, RealNative, Teams]).model;
 const room = (members, extra) => ({ room: { code: "R", team_names: { 2: "McLaren", 4: "Mercedes" } }, live: Object.assign({ me: "me", members }, extra) });
 const jo = (extra) => Object.assign({ id: "jo", name: "Jo", team: null, connected: true }, extra);
 const nameOf = (t) => ({ 2: "McLaren", 4: "Mercedes" })[t];
@@ -232,7 +233,7 @@ function world(viewName) {
         watch(select, fn) { const w = { select, fn, v: select(state) }; watchers.add(w); return () => watchers.delete(w); },
         set(next) { state = Object.assign({}, state, next); for (const w of watchers) { const v = w.select(state); if (v !== w.v) { w.v = v; w.fn(v); } } },
     };
-    const lane = amd(source, [native, Teams], { Date: { now: () => now } });
+    const lane = amd(source, [kitFor(std, log), native, Teams], { Date: { now: () => now } });
     const run = (ms) => {
         const end = now + ms;
         for (;;) {
@@ -292,7 +293,7 @@ test("room mail is a row of the game's list and opens in its mail panel, the car
     assert.equal(kinds(box.rows()), "room career career career");
     const row = box.rows()[0];
     assert.equal(row.nodeName, w.mods["project/modules/inbox/InboxItem"].InboxItemSkin);
-    assert.deepEqual([row.attributes.label, row.attributes.sublabel, row.attributes.dateLabel, row.attributes.senderStaffID], ["Host", "Your career changed", "[TODAY]", 4]);
+    assert.deepEqual([row.attributes.label, row.attributes.sublabel, row.attributes.dateLabel, row.attributes.senderStaffID], ["literal Host", "literal Your career changed", "[TODAY]", 4]);
     assert.match(row.attributes.modifiers, /unread/);
     assert.equal(box.get("Inbox_mailContent").nodeName, "content");
     row.attributes.onSelect();
@@ -305,6 +306,20 @@ test("room mail is a row of the game's list and opens in its mail panel, the car
     assert.equal(box.get("Inbox_mailContent").nodeName, "content");
     assert.deepEqual(box.did, ["open 0"], "only the click on the career's own row reached the game");
     assert.deepEqual(w.log.errors, []);
+    stop();
+});
+
+test("names in other scripts have fonts on our mail only", async () => {
+    const { stop, box } = await hubWithMail(1);
+    box.rows()[0].attributes.onSelect();
+    assert.match(box.rows()[0].attributes.rootClassName, /f1m-inbox-row/);
+    assert.match(box.get("Inbox_mailContent").attributes.rootClassName, /f1m-inbox-mail/);
+    assert.doesNotMatch(String(box.rows()[1].attributes.rootClassName), /f1m-/);
+    const rules = read("inbox.css").split("\n").filter(Boolean);
+    for (const rule of rules) {
+        rule.split("{")[0].split(",").forEach((s) => assert.match(s.trim(), /^\.f1m-inbox-(row|mail)\b/));
+        assert.match(rule, /font-family: (F1|Display|Paragraph)Font, Mp\1Ru, Mp\1Jp;/);
+    }
     stop();
 });
 
@@ -377,12 +392,12 @@ test("a mail the game opens closes ours", async () => {
 test("a mail with a question has the game's buttons and its answer mark", async () => {
     const { w, stop, box } = await hubWithMail(1);
     w.lane.showMail({ id: "q", subject: "Shorter weekends?", from: "Jo", lines: ["Skip practice."], actions: [{ id: "yes", label: "Agree" }, { id: "no", label: "Disagree" }], onAction: () => ({ ok: true }) });
-    const row = box.rows().find((r) => r.attributes.sublabel === "Shorter weekends?");
+    const row = box.rows().find((r) => r.attributes.sublabel === "literal Shorter weekends?");
     assert.match(row.attributes.modifiers, /mustRespond/);
     row.attributes.onSelect();
     const Button = w.mods["project/modules/inbox/inboxActions/InboxActionButton"].InboxActionButton;
     const buttons = () => box.get("InboxActionsRoot_section")?.children.filter((b) => b.nodeName === Button) || [];
-    assert.deepEqual(plain(buttons().map((b) => b.attributes.label)), ["Agree", "Disagree"]);
+    assert.deepEqual(plain(buttons().map((b) => b.attributes.label)), ["literal Agree", "literal Disagree"]);
     w.log.pad = true;
     box.press("Select");
     assert.equal(w.log.focus[0], buttons()[0].attributes.manualFocusKey);
@@ -454,6 +469,7 @@ test("leaving the room or the inbox takes everything away", async () => {
     stop();
     assert.equal(w.log.timers.length + w.watchers.size, 0);
     assert.equal(w.removed.wraps, 1);
+    assert.equal(w.log.kit, "out");
     const early = world("TeamManagement");
     early.lane.mount(early.std, early.store)();
     await settle();

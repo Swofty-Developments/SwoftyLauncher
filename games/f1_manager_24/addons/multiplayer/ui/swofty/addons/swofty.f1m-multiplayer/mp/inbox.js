@@ -1,6 +1,6 @@
 // Room events told by the game's own parts: its toast, or a row in its inbox that opens in its mail panel. Room mail
 // lives in memory and is only drawn there: the game's mail data, its lists and its events never see it.
-define(["./native", "./teams"], function (Native, Teams) {
+define(["./kit", "./native", "./teams"], function (Kit, Native, Teams) {
     "use strict";
 
     var NOTE = "note";
@@ -465,13 +465,18 @@ define(["./native", "./teams"], function (Native, Teams) {
     });
 
     // Draws our rows and the opened room mail inside the game's own inbox. `view` is what is selected and scrolled.
-    function buildDrawing(std, parts, view) {
-        var h = std.h;
+    function buildDrawing(parts, view) {
+        var h = Kit.h;
         var actionsKey = Symbol("f1m-inbox-actions");
 
         // A name or text of a player is no key of the game's texts.
         function plain(v) {
             return text(v).replace(/[\[\]]/g, "");
+        }
+
+        // For the texts the game's components translate themselves.
+        function literal(v) {
+            return Kit.model.gameText(plain(v));
         }
 
         function date(m) {
@@ -489,8 +494,8 @@ define(["./native", "./teams"], function (Native, Teams) {
             var focused = on && pad() && state.mailListFocused;
             var modifiers = [scrollBar && "useScrollBar", on && "toggled", focused && "focused", ask && "mustRespond", m.read ? "read" : "unread"].filter(Boolean).join(" ");
             return h(parts.row, {
-                key: "f1m-" + m.id, rootClassName: "Inbox_item", modifiers: modifiers, focusable: !pad(), toggled: on, showInputIcon: focused,
-                senderStaffID: m.team || -1, label: plain(m.from), sublabel: plain(m.subject), dateLabel: date(m),
+                key: "f1m-" + m.id, rootClassName: "Inbox_item f1m-inbox-row", modifiers: modifiers, focusable: !pad(), toggled: on, showInputIcon: focused,
+                senderStaffID: m.team || -1, label: literal(m.from), sublabel: literal(m.subject), dateLabel: date(m),
                 icon: "../../../img/icons/team.svg", stateIcon: ask ? "../../../img/icons/dilemma.svg" : undefined,
                 onSelect: function () { view.select(m.id); }
             });
@@ -514,7 +519,7 @@ define(["./native", "./teams"], function (Native, Teams) {
         function mail(m) {
             var ask = mails.open(m);
             var must = ask ? " mustRespond" : "";
-            return h(parts.panel, { key: "f1m-" + m.id, rootClassName: "InboxContent_root Inbox_mailContent fadeIn" + must, focusableIfEmpty: false },
+            return h(parts.panel, { key: "f1m-" + m.id, rootClassName: "InboxContent_root Inbox_mailContent f1m-inbox-mail fadeIn" + must, focusableIfEmpty: false },
                 h("div", { className: "InboxContent_banner" + must },
                     h("div", { className: "InboxContent_bannerInfo" + must },
                         h("div", { className: "InboxContent_senderImageContainer" + must },
@@ -540,7 +545,7 @@ define(["./native", "./teams"], function (Native, Teams) {
                     ask ? h("div", { className: "InboxActionsRoot_root" }, h("div", { className: "InboxActionsRoot_section" }, m.actions.map(function (a, i) {
                         return h(parts.button, {
                             key: a.id, manualFocusKey: i === 0 ? actionsKey : undefined, disabled: a.disabled || m.busy,
-                            label: plain(m.armed === a.id ? a.confirm : a.label), onSelect: function () { mails.press(m.id, a.id); }
+                            label: literal(m.armed === a.id ? a.confirm : a.label), onSelect: function () { mails.press(m.id, a.id); }
                         });
                     }))) : null));
         }
@@ -640,6 +645,7 @@ define(["./native", "./teams"], function (Native, Teams) {
         var stopped = false;
         var native = Native.create(std);
         var hub = !!(std.screen && std.screen.view === "TeamManagement");
+        var kitOff = hub ? Kit.use(std) : null;
         var queue = createQueue();
         var parts = null;
         var service = null;
@@ -775,7 +781,7 @@ define(["./native", "./teams"], function (Native, Teams) {
         }
 
         function wrapInbox() {
-            var drawing = buildDrawing(std, parts, view);
+            var drawing = buildDrawing(parts, view);
             boxWrap = native.wrap(INBOX, "Inbox", {
                 inner: true,
                 render: function (stock, at) {
@@ -846,6 +852,8 @@ define(["./native", "./teams"], function (Native, Teams) {
             release();
             native.remove();
             mails.clear();
+            if (kitOff)
+                kitOff();
         };
     }
 
