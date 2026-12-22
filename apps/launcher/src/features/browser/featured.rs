@@ -20,7 +20,6 @@ use crate::ui::scale::px;
 use crate::ui::theme::Palette;
 
 const ROW_LEN: usize = 12;
-const ROW_CARD_W: f32 = 330.;
 
 /// A sideways row of addons on Discover's landing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,7 +121,7 @@ impl Shell {
         let card_w = if wide {
             ((width - 1. - GAP * (per - 1.)) / per).floor()
         } else {
-            ROW_CARD_W
+            CARD_W
         };
         let row = h_flex()
             .id(strip.id())

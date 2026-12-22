@@ -417,11 +417,11 @@ impl Shell {
             )
             .child(
                 div()
-                    .h(px(42.))
+                    .h(px(63.))
                     .text_size(px(14.))
                     .line_height(px(21.))
                     .text_color(p.text_muted)
-                    .line_clamp(2)
+                    .line_clamp(3)
                     .text_ellipsis()
                     .child(a.summary.clone()),
             )
