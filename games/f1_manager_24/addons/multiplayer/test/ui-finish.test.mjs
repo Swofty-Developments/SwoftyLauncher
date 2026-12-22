@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { nativeModule } from "./native-module.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer");
@@ -40,7 +41,7 @@ function setup(globals = {}) {
     };
     let factory;
     vm.runInNewContext(source, { define: (_d, f) => { factory = f; }, Promise, setTimeout, clearTimeout, ...globals });
-    return { mod: factory(kit, Motion), kit, motion };
+    return { mod: factory(kit, Motion, nativeModule()), kit, motion };
 }
 
 const { model } = setup().mod;

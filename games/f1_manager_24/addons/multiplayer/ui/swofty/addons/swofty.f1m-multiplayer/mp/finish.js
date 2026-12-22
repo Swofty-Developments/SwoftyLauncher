@@ -1,4 +1,4 @@
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var TABLE = "project/modules/raceWeekend/postRaceSummary/PostRaceTable";
@@ -368,6 +368,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function mount(std, store) {
         var h = Kit.h;
         var release = Kit.use(std);
+        var native = Native.create(std);
         var on = true;
         var undo = [];
         var boards = [];
@@ -558,28 +559,18 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         // The table of the game's own practice, qualifying and race results. The overview before a session uses it too
         // (qualifyTitle): that one stays the game's.
-        function patch(module) {
-            var proto = on && module && module.PostRaceTable && module.PostRaceTable.prototype;
-            if (!proto || typeof proto.render !== "function")
-                return;
-            var original = proto.render;
-            var wrapped = function (props, state) {
-                var self = this;
-                var game = function () { return original.call(self, self.props, self.state); };
-                try {
-                    var room = on && me(store.get());
-                    var type = props && props.tableType;
-                    var ours = room && (TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final"));
-                    if (ours && !/qualifyTitle/.test(String(props.modifiers || "")))
-                        return h(Board, { type: type, items: props.tableItems, rootClassName: props.rootClassName, game: game });
+        function wrapTable() {
+            native.wrap(TABLE, "PostRaceTable", {
+                when: function (props) {
+                    var type = props.tableType;
+                    return on && !/qualifyTitle/.test(String(props.modifiers || "")) && !!me(store.get()) &&
+                        !!(TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final"));
+                },
+                render: function (tree, at) {
+                    var props = at.props;
+                    return h(Board, { type: props.tableType, items: props.tableItems, rootClassName: props.rootClassName, game: function () { return tree; } });
                 }
-                catch (e) {
-                    std.log.error("room result: " + ((e && e.stack) || e));
-                }
-                return original.call(self, props, state);
-            };
-            proto.render = wrapped;
-            undo.push(function () { if (proto.render === wrapped) proto.render = original; });
+            });
         }
 
         class Moment extends std.preact.Component {
@@ -711,7 +702,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         if (std.screen.view === "RaceWeekend") {
-            std.game.require(TABLE).then(patch, function () { return null; });
+            wrapTable();
             var poll = std.events.on("poll", look);
             undo.push(function () { poll.remove(); });
             undo.push(store.watch(function (s) {
@@ -732,6 +723,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return function () {
             on = false;
             undo.forEach(function (f) { f(); });
+            native.remove();
             clear();
             clearTimeout(holdTimer);
             line = null;
