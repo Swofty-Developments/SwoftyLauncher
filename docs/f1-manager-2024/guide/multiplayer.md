@@ -25,9 +25,21 @@ Once the career is made, the launcher closes the game and starts it again for th
 
 Close the game first. **Join with code** takes the host's invite code. **Find room** shows the room; pick a team marked **Free**. **Join room** takes the seat. A friend's room is listed under **Friends in rooms** with a **Join** button.
 
+Keep your team for the whole career, and don't pick a team someone else has. If you leave and come back on a different team, what you do with the new team can get lost.
+
 A room that needs addons you don't have says **Your game can't play this career**. **Get room addons** installs them.
 
 The launcher then starts the game. Always start the game from the launcher while you are in a room, and keep the launcher open while you play.
+
+## Open a room again
+
+A room closes when the host's launcher has been closed for more than five minutes, for example after an update. The career stays.
+
+1. The host opens the **Multiplayer** page, where the room is shown as closed, and presses **Open again**.
+2. The room gets a new invite code. Send it to the other players.
+3. They press **Join new room** and enter the code. Everyone keeps their team.
+
+Don't press **Leave** if you want to go on with the career. After that, the launcher can't open it again yet.
 
 ## How the room's career loads
 
@@ -108,6 +120,7 @@ If the host drops, the room waits for them. After five minutes **Continue** work
 The game has only one autosave, and it writes the room's career into it. So:
 
 - Save your own career to a normal save slot before you play in a room.
+- Close the game after a room before you go on with your own career. Otherwise the game may not autosave it until you restart.
 - While the game is open, **Continue** on the main menu can open the room's career, even after you left the room. Use **Load Career** to open your own.
 - The launcher keeps a copy of your own autosave and puts it back once the game is closed. If the launcher wasn't open then, it does so the next time you open it.
 
