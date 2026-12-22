@@ -126,6 +126,8 @@ export function lintJs(source, name) {
     return out;
 }
 
+// The corners of the game's own panels, buttons and tiles, in rem as its style sheets have them.
+const GAME_CORNERS = /^(?:(?:0(?:rem|vh|px)?|0\.(?:1{9}|12{9}|16{8}7|2{10}|3{10}|4{10}|5|5{9}6|6{9}7|7{9}8|8{9}9)rem)(?:\s+|$))+(?:!important)?$/;
 const KEPT_STILL = /^(?:width|height|(?:min|max)-(?:width|height)|top|left|right|bottom|margin.*|padding.*|flex.*|font-size|line-height|letter-spacing|border(?:-(?:top|left|right|bottom))?(?:-width)?|box-shadow|text-shadow|all)$/;
 const GAME_PROPERTIES = new Set(("display opacity flex-direction width background-color height position color filter font-size justify-content align-items top margin-top background-image right left margin-left margin-bottom bottom flex background-size font-family padding transform margin-right text-transform animation-name animation-duration padding-top mask-image animation-timing-function padding-left background-repeat background-position pointer-events line-height margin text-shadow max-width animation-fill-mode overflow padding-right align-self animation-delay white-space min-width box-shadow text-align padding-bottom min-height max-height text-overflow transition animation align-content animation-iteration-count background-position-x background-position-y clip-path font-weight flex-wrap z-index transform-origin animation-direction visibility mask-size mask-repeat animation-play-state flex-shrink flex-grow flex-basis letter-spacing word-wrap overflow-wrap transition-timing-function transition-property transition-duration transition-delay text-decoration background cursor user-select box-sizing overflow-x overflow-y src unicode-range font-style border border-width border-style border-color border-radius").split(" "));
 
@@ -193,7 +195,7 @@ export function lintCss(source) {
             const [, property, value] = m;
             if (/^display$/.test(property) && /grid/.test(value) || /^grid|^(?:place)-/.test(property))
                 add(line, "flex", property + ": " + value);
-            if (/radius/.test(property) && !/^0\w*(?:\s+0\w*)*(?:\s*!important)?$/.test(value) && !(value === "50%" && /-lights?-/.test(b.head)))
+            if (/radius/.test(property) && !GAME_CORNERS.test(value) && !(value === "50%" && /-lights?-/.test(b.head)))
                 add(line, "corners", property + ": " + value);
             if (/^(?:font-size|font|line-height|letter-spacing)$/.test(property) && /[\d.]+p[xt]\b/.test(value))
                 add(line, "type", property + ": " + value);
@@ -291,6 +293,9 @@ test("the checks see what they should and leave good code alone", () => {
     sheet(".mp-a { display: grid; }", "flex");
     sheet(".mp-a { border-top-left-radius: 1vh; }", "corners");
     sheet(".mp-a { border-radius: 50%; }", "corners");
+    sheet(".mp-a { border-radius: 2rem; }", "corners");
+    sheet(".mp-a { border-radius: 0.3rem; }", "corners");
+    assert.deepEqual(lintCss(".mp-a { border-radius: 0.3333333333rem; }\n.mp-b { border-radius: 0.6666666667rem 0.6666666667rem 0 0; }\n.mp-c { border-top-left-radius: 0.1222222222rem; border-bottom-left-radius: 0; }"), []);
     assert.deepEqual(lintCss(".mp-lights-one { border-radius: 50%; }"), []);
     sheet(".mp-a { animation: x 1s linear infinite; }", "endless");
     sheet(".mp-a { animation: x 4s; }", "long");
