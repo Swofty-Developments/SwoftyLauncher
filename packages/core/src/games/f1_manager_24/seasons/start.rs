@@ -543,6 +543,7 @@ fn repair_feeder_noted(
             Ok(n) => {
                 ran.push(history::PREVIOUS_STANDINGS);
                 mended += n;
+                facts.extend(history::summary(&db.conn)?);
             }
             Err(e) => skipped.push(format!("{}: {e}", history::PREVIOUS_STANDINGS)),
         }

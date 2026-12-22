@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use super::history::repair;
+use super::history::{repair, summary};
 use super::shift::{previous_season, standings};
 
 const STANDINGS: &str = "\
@@ -94,11 +94,11 @@ fn a_2026_start_keeps_the_2025_champions() {
 }
 
 #[test]
-fn a_start_with_no_year_before_it_names_no_champion() {
+fn a_start_with_no_year_before_it_still_gets_rows_with_no_points() {
     for year in [2020, 2025] {
         let c = career("");
         start(&c, year);
-        assert_eq!(champions(&c, year - 1), (vec![], vec![]));
+        assert_eq!(champions(&c, year - 1), (vec![(10, 0)], vec![(1, 0)]));
     }
 }
 
@@ -152,6 +152,13 @@ fn a_running_career_gets_its_real_champions_once() {
         assert_eq!(repair(&c, &packs).unwrap(), 4);
         assert_eq!(champions(&c, year - 1), (vec![(20, 400)], vec![(2, 600)]));
         assert_eq!(repair(&c, &packs).unwrap(), 0);
+        assert_eq!(
+            summary(&c).unwrap().unwrap(),
+            format!(
+                "previous_standings: {} from the season pack, champion driver 20, champion team 2",
+                year - 1
+            )
+        );
     }
 }
 

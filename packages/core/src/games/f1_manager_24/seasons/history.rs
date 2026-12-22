@@ -43,6 +43,39 @@ pub(super) fn fill(conn: &Connection, pack: &str, from: i64, to: i64) -> Result<
     Ok(changed)
 }
 
+pub(super) fn line(conn: &Connection, year: i64) -> Result<String> {
+    let before = year - 1;
+    let mut leaders = Vec::new();
+    let mut points = 0;
+    for (table, id, ..) in TABLES {
+        let first = conn
+            .query_row(
+                &format!(
+                    "SELECT {id}, Points FROM main.{table} WHERE SeasonID = ?1 AND RaceFormula = 1 AND Position = 1"
+                ),
+                [before],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .optional()
+            .map_err(sql)?;
+        points += first.map_or(0, |f| f.1);
+        leaders.push(first.map_or_else(|| "none".to_owned(), |f| f.0.to_string()));
+    }
+    let source = if points > 0 {
+        "from the season pack"
+    } else {
+        "zero-point fallback"
+    };
+    Ok(format!(
+        "{PREVIOUS_STANDINGS}: {before} {source}, champion driver {}, champion team {}",
+        leaders[0], leaders[1]
+    ))
+}
+
+pub(super) fn summary(conn: &Connection) -> Result<Option<String>> {
+    started(conn)?.map(|year| line(conn, year)).transpose()
+}
+
 fn started(conn: &Connection) -> Result<Option<i64>> {
     if !exists(conn, "main", MARKER)? || exists(conn, "main", SHARED)? {
         return Ok(None);

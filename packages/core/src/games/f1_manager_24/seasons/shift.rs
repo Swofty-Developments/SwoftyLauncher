@@ -513,6 +513,7 @@ fn body(
     drop_orphans(conn, "Seasons", "SeasonID")?;
     let mut repairs = kept;
     repairs.extend(validate(conn, year)?);
+    repairs.push(history::line(conn, year)?);
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
          INSERT INTO {MARKER} (Key, Value) SELECT Key, Value FROM s.{MARKER} WHERE Key <> 'created';"
@@ -1254,10 +1255,10 @@ pub(super) fn previous_season(conn: &Connection, year: i64) -> Result<()> {
          INSERT INTO main.Board_Confidence (Season, Confidence) SELECT {before}, Confidence FROM main.Board_Confidence \
          WHERE Season = {year} AND NOT EXISTS (SELECT 1 FROM main.Board_Confidence WHERE Season = {before});\
          INSERT INTO main.Races_TeamStandings (SeasonID, TeamID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
-         SELECT {before}, TeamID, Points, Position, 0, 0, RaceFormula FROM main.Races_TeamStandings c WHERE c.SeasonID = {year} AND c.RaceFormula <> 1 \
+         SELECT {before}, TeamID, Points, Position, 0, 0, RaceFormula FROM main.Races_TeamStandings c WHERE c.SeasonID = {year} \
          AND NOT EXISTS (SELECT 1 FROM main.Races_TeamStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);\
          INSERT INTO main.Races_DriverStandings (SeasonID, DriverID, Points, Position, LastPointsChange, LastPositionChange, RaceFormula) \
-         SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} AND c.RaceFormula <> 1 \
+         SELECT {before}, DriverID, Points, Position, 0, 0, RaceFormula FROM main.Races_DriverStandings c WHERE c.SeasonID = {year} \
          AND NOT EXISTS (SELECT 1 FROM main.Races_DriverStandings p WHERE p.SeasonID = {before} AND p.RaceFormula = c.RaceFormula);"
     ))
     .map_err(sql)
