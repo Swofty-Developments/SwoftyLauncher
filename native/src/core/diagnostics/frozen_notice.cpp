@@ -25,8 +25,9 @@ namespace {
 namespace fn = runtime::frozen_notice;
 
 constexpr const wchar_t *CLASS_NAME = L"SwoftyFrozenNotice";
-constexpr const wchar_t *TEXT = L"F1 25 has frozen. You can close it.";
-constexpr const wchar_t *ROOM_TEXT = L"F1 25 has frozen. You can close it; the room stays open.";
+constexpr const wchar_t *TEXT = L"F1 25 seems to have frozen. If nothing happens for another minute, you can close it.";
+constexpr const wchar_t *ROOM_TEXT =
+    L"F1 25 seems to have frozen. If nothing happens for another minute, you can close it. The room stays open.";
 constexpr UINT TICK_MS = 250;
 
 fn::Judge judge;

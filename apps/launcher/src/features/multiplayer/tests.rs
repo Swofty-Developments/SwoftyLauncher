@@ -266,8 +266,11 @@ fn a_frozen_game_is_named_to_the_others_until_it_draws_again() {
         "this player's own game has its own line"
     );
     s.members[1].frozen = true;
-    assert_eq!(frozen_members(&s).as_deref(), Some("Max's game has frozen"));
-    assert_eq!(member_word(&s.members[1]).0, "Game has frozen");
+    assert_eq!(
+        frozen_members(&s).as_deref(),
+        Some("Max's game seems to have frozen")
+    );
+    assert_eq!(member_word(&s.members[1]).0, "Game seems to have frozen");
     s.members[1].connected = false;
     assert_eq!(frozen_members(&s), None);
     assert_eq!(member_word(&s.members[1]).0, "Disconnected");

@@ -694,7 +694,7 @@ pub(crate) fn member_word(m: &MemberState) -> (&'static str, Tone) {
         return ("Disconnected", Tone::Blocked);
     }
     if m.frozen {
-        return ("Game has frozen", Tone::Blocked);
+        return ("Game seems to have frozen", Tone::Blocked);
     }
     match m.stage {
         Some(MemberStage::InLobby) => (MemberStage::InLobby.word(), Tone::Good),
@@ -709,7 +709,7 @@ pub(crate) fn frozen_members(state: &SessionState) -> Option<String> {
         .members
         .iter()
         .filter(|m| !m.me && m.connected && m.frozen)
-        .map(|m| trf!("{name}'s game has frozen", name = m.name))
+        .map(|m| trf!("{name}'s game seems to have frozen", name = m.name))
         .collect();
     (!lines.is_empty() && !state.phase.is_over()).then(|| lines.join(" · "))
 }

@@ -2,6 +2,7 @@
 
 use crate::ui::scale::{font_px, px};
 use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -18,9 +19,11 @@ use swofty_core::install::Source;
 /// `room` is that the player is in a room that stays open when their game closes.
 fn frozen_line(room: bool) -> &'static str {
     if room {
-        tr("F1 25 has frozen. You can close it; the room stays open.")
+        tr(
+            "F1 25 seems to have frozen. If nothing happens for another minute, you can close it. The room stays open.",
+        )
     } else {
-        tr("F1 25 has frozen. You can close it.")
+        tr("F1 25 seems to have frozen. If nothing happens for another minute, you can close it.")
     }
 }
 
@@ -37,9 +40,20 @@ impl Shell {
         let dot = |c: Hsla| div().size(px(7.)).rounded_full().bg(c).flex_shrink_0();
         let row = status_row();
         if let Some(text) = self.frozen_words(state) {
-            return row
-                .child(dot(p.warning))
-                .child(div().min_w_0().truncate().child(text));
+            let text = SharedString::from(text);
+            let tip = text.clone();
+            return row.child(dot(p.warning)).child(
+                div()
+                    .id("frozen")
+                    .min_w_0()
+                    .truncate()
+                    .child(text)
+                    .tooltip(move |window, cx| {
+                        let tip = tip.clone();
+                        Tooltip::element(move |_, _| div().max_w(px(480.)).child(tip.clone()))
+                            .build(window, cx)
+                    }),
+            );
         }
         if self.launching.game_edited.is_some() {
             return row
