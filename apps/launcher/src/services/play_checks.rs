@@ -487,7 +487,11 @@ fn short_textures(
         .collect();
     let lines = places
         .iter()
-        .map(|place| format!("[play] incomplete texture: {place}"))
+        .map(|place| {
+            let mut line = String::new();
+            let _ = write!(line, "[play] incomplete texture: {place}");
+            line
+        })
         .collect();
     ((!places.is_empty()).then(|| short_texture_note(&places)), lines)
 }
