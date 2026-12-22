@@ -129,5 +129,17 @@ int main()
     for (auto &w : workers)
         w.join();
     CHECK(logged == 1, "threads log one line between them");
+
+    CHECK(rg::reset_items(0, 0) == 0, "a component that never made its array has no items");
+    CHECK(rg::reset_items(0x1000, 0x1000) == 0 && rg::reset_items(0x1000, 0x10c0) == 24, "items are the array's pointers");
+    CHECK(rg::reset_overruns(24, 0) && rg::reset_overruns(24, 22), "more records than items would write past the array");
+    CHECK(!rg::reset_overruns(24, 24) && !rg::reset_overruns(22, 24) && !rg::reset_overruns(0, 0),
+          "records the array holds are read by the game");
+    CHECK(rg::reset_cursor_after(0x5000, 24) == 0x5000 + 8 + 24 * 11, "the stream ends where the game's loop leaves it");
+    CHECK(rg::reset_cursor_after(0x5000, 0) == 0x5008, "an empty state is its count alone");
+    rg::ResetSeen reset;
+    CHECK(reset.fresh(0x1000, 24, 0), "a component's first short read is logged");
+    CHECK(!reset.fresh(0x1000, 24, 0), "its later frames are not");
+    CHECK(reset.fresh(0x2000, 24, 0) && reset.fresh(0x2000, 22, 0), "another component or count is logged again");
     return failures ? 1 : 0;
 }
