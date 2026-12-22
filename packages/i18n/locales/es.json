@@ -1656,5 +1656,15 @@
   "Turn it on": "Activar",
   "{count} save": ["{count} partida", "{count} partidas"],
   "No saves of this type yet": "Aún no hay partidas de este tipo",
-  "Turn on the addon of that season first.": "Activa primero el addon de esa temporada."
+  "Turn on the addon of that season first.": "Activa primero el addon de esa temporada.",
+  "{count} career save uses add-on tracks and will crash the game without Swofty's files.": ["{count} partida de carrera usa circuitos de addons y hará que el juego se cierre sin los archivos de Swofty.", "{count} partidas de carrera usan circuitos de addons y harán que el juego se cierre sin los archivos de Swofty."],
+  "To play them, switch to a profile with their track add-ons on.": "Para jugarlas, cambia a un perfil que tenga activados sus addons de circuitos.",
+  "Start anyway": "Iniciar de todos modos",
+  "Some careers need add-on tracks": "Algunas carreras necesitan circuitos de addons",
+  "Your newest career, {career}, has races at {tracks}. The community multiplayer mod disables the custom-track loader. Use the warning above to move the mod aside, or back up this career.": "Tu carrera más reciente, {career}, tiene carreras en {tracks}. El mod multijugador de la comunidad desactiva el cargador de circuitos personalizados. Usa el aviso de arriba para apartar el mod, o haz una copia de esta carrera.",
+  "Your newest career, {career}, has races at {tracks}, which this copy of the game can't load, and the game crashes at start with it. Moving it aside keeps it in the launcher's backups; you can put it back.": "Tu carrera más reciente, {career}, tiene carreras en {tracks}, que esta copia del juego no puede cargar, y el juego se cierra al iniciar con ella. Si la apartas, se conserva en las copias de seguridad del launcher; puedes devolverla.",
+  "Move this career aside": "Apartar esta carrera",
+  "Career moved aside": "Carrera apartada",
+  "{career} is out of the game's saves now. Its copy is in the launcher's backups, and Put it back returns it.": "{career} ya no está entre las partidas del juego. Su copia está en las copias de seguridad del launcher, y «Devolver» la recupera.",
+  "Couldn't move the career": "No se pudo apartar la carrera"
 }
