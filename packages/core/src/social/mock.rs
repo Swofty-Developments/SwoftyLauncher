@@ -128,18 +128,6 @@ fn playing_in(game: &str, text: &str) -> Option<Activity> {
     })
 }
 
-fn race_room(code: &str, members: u32, seats: u32) -> RoomRef {
-    RoomRef {
-        code: Some(code.into()),
-        mode: "race".into(),
-        host: Some("Jordi".into()),
-        members,
-        seats,
-        joinable: true,
-        game: None,
-    }
-}
-
 /// Everyone's presence and the friend list: online, away, do not disturb, in a room, in a career, in F1 25 and in
 /// Overcooked 2 (from launchers that name the game and from older ones that don't), offline.
 pub fn friends(now: i64) -> Friends {
