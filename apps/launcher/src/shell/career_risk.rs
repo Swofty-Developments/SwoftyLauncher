@@ -106,6 +106,9 @@ impl Shell {
                         );
                     }
                 }
+                if let Some(side) = this.games.side_mut() {
+                    side.unloadable.found = None;
+                }
                 this.reload_side(cx);
             })
             .ok();

@@ -59,6 +59,52 @@ pub(crate) enum Opening {
     Editor(Option<PathBuf>),
 }
 
+/// A value of a [`Side`] that is slow to find, so it is looked for off the UI thread. Only the answer to the latest
+/// ask is kept, and the last one found stays until then.
+pub(crate) struct Lookup<T> {
+    pub(crate) found: Option<T>,
+    asked: u64,
+    due: bool,
+}
+
+impl<T> Default for Lookup<T> {
+    fn default() -> Self {
+        Self {
+            found: None,
+            asked: 0,
+            due: false,
+        }
+    }
+}
+
+impl<T> Lookup<T> {
+    fn ask(&mut self) {
+        self.asked += 1;
+        self.due = true;
+    }
+
+    /// Forgets the value and every look still running.
+    fn clear(&mut self) {
+        self.asked += 1;
+        self.due = false;
+        self.found = None;
+    }
+
+    /// The number of the ask to look for now, once.
+    fn take(&mut self) -> Option<u64> {
+        std::mem::take(&mut self.due).then_some(self.asked)
+    }
+
+    /// Keeps `found` if nothing was asked since `ask`, and says whether it did.
+    fn answer(&mut self, ask: u64, found: Option<T>) -> bool {
+        let latest = ask == self.asked;
+        if latest {
+            self.found = found;
+        }
+        latest
+    }
+}
+
 /// Where Play stands for a [`Side`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SideState {
@@ -121,7 +167,9 @@ pub(crate) struct Side {
     /// The careers moved aside, which can be put back.
     pub(crate) asides: Vec<swofty_core::games::AsideCareer>,
     /// The newest career save, when it names tracks the copy can't load.
-    pub(crate) unloadable: Option<swofty_core::games::UnloadableCareer>,
+    pub(crate) unloadable: Lookup<swofty_core::games::UnloadableCareer>,
+    /// Every career save is being read before the player is asked to take the game's files out.
+    pub(crate) checking_undo: bool,
     /// Why no native files are placed in the copy, for Settings.
     pub(crate) native_note: Option<String>,
     /// When the Play that gave up waiting for the game was pressed, while the launcher looks for the game starting
@@ -162,7 +210,8 @@ impl Side {
             mod_warning: None,
             mod_asides: 0,
             asides: Vec::new(),
-            unloadable: None,
+            unloadable: Lookup::default(),
+            checking_undo: false,
             native_note: None,
             gave_up: None,
             following: false,
@@ -202,17 +251,17 @@ impl Side {
     pub(crate) fn refresh_copy(&mut self, root: &Path) {
         let (launch, dir) = (self.def.launch, self.copy().map(|c| c.dir.clone()));
         self.asides = launch.map(|l| l.careers_aside(root)).unwrap_or_default();
-        self.unloadable = None;
         self.mod_asides = launch.map_or(0, |l| l.mod_asides(root));
         match (launch, dir) {
             (Some(l), Some(dir)) => {
                 self.mod_conflict = l.mod_conflict(&dir);
                 self.mod_warning = l.mod_warning(root, &dir);
                 self.needs_steam = l.needs_steam_copy(root, &dir);
-                self.unloadable = l.career_unloadable(root, &dir);
+                self.unloadable.ask();
                 self.native_note = l.native_note(&dir);
             }
             _ => {
+                self.unloadable.clear();
                 self.mod_conflict = None;
                 self.mod_warning = None;
                 self.needs_steam.clear();
@@ -873,6 +922,34 @@ impl Shell {
         .detach();
     }
 
+    /// Looks for the careers the copies can't load where a side asked, off the UI thread: unpacking a save is too slow
+    /// for it.
+    pub(crate) fn look_for_unloadable(&mut self, cx: &mut Context<Self>) {
+        for side in &mut self.games.sides {
+            let Some(ask) = side.unloadable.take() else {
+                continue;
+            };
+            let (Some(launch), Some(dir)) = (side.def.launch, side.copy().map(|c| c.dir.clone())) else {
+                continue;
+            };
+            let (game, root) = (side.game(), self.store.root.clone());
+            cx.spawn(async move |this, cx| {
+                let found = cx
+                    .background_executor()
+                    .spawn(async move { launch.career_unloadable(&root, &dir) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    let side = this.games.sides.iter_mut().find(|s| s.game() == game);
+                    if side.is_some_and(|s| s.unloadable.answer(ask, found)) {
+                        cx.notify();
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
+    }
+
     /// Follows the games the launcher started and looks for copies now and then.
     pub(crate) fn watch_games(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
@@ -1304,22 +1381,34 @@ impl Shell {
         ) else {
             return;
         };
+        if side.checking_undo {
+            return;
+        }
         if !matches!(setup, Setup::KeptFiles { .. }) {
             self.confirm_undo_setup(game, launch, copy, setup, 0, window, cx);
             return;
         }
         let root = self.store.root.clone();
+        self.set_checking_undo(game, true, cx);
         cx.spawn_in(window, async move |this, cx| {
             let (careers, copy) = cx
                 .background_executor()
                 .spawn(async move { (launch.careers_needing_files(&root, Some(&copy)), copy) })
                 .await;
             this.update_in(cx, |this, window, cx| {
+                this.set_checking_undo(game, false, cx);
                 this.confirm_undo_setup(game, launch, copy, setup, careers, window, cx)
             })
             .ok();
         })
         .detach();
+    }
+
+    fn set_checking_undo(&mut self, game: GameId, checking: bool, cx: &mut Context<Self>) {
+        if let Some(side) = self.games.sides.iter_mut().find(|s| s.game() == game) {
+            side.checking_undo = checking;
+            cx.notify();
+        }
     }
 
     /// The dialog of [`Shell::undo_side_setup`], with a warning when `careers` career saves need the files it takes
@@ -1793,11 +1882,32 @@ fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
 
 #[cfg(test)]
 mod tests {
+    use super::Lookup;
     use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
     use swofty_core::game::{GameId, StoreId};
     use swofty_core::session::Config;
+
+    #[test]
+    fn a_lookup_keeps_only_the_latest_answer() {
+        let mut lookup = Lookup::<u8>::default();
+        assert_eq!(lookup.take(), None);
+        lookup.ask();
+        let first = lookup.take().unwrap();
+        assert_eq!(lookup.take(), None);
+        lookup.ask();
+        let second = lookup.take().unwrap();
+        assert!(!lookup.answer(first, Some(1)));
+        assert_eq!(lookup.found, None);
+        assert!(lookup.answer(second, Some(2)));
+        lookup.ask();
+        assert_eq!(lookup.found, Some(2));
+        let third = lookup.take().unwrap();
+        lookup.clear();
+        assert!(!lookup.answer(third, Some(3)));
+        assert_eq!(lookup.found, None);
+    }
 
     #[test]
     fn f1_25_keeps_every_tab_and_page() {

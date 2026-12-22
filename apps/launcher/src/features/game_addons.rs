@@ -161,7 +161,7 @@ impl Shell {
     /// The notice for the newest career save that names tracks this copy can't load, with Move this career aside. Not
     /// a dialog: Play never waits on it.
     fn side_unloadable_career(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(c) = self.games.side().and_then(|s| s.unloadable.clone()) else {
+        let Some(c) = self.games.side().and_then(|s| s.unloadable.found.clone()) else {
             return Vec::new();
         };
         let text = if c.blocked_by_community_mod {
