@@ -1008,6 +1008,9 @@ Status Live::set_controllers(std::string_view json, std::string *result)
 
 Status Live::command(int32_t car, std::string_view name, std::string_view args, Done done)
 {
+    if (name == "pit_call_in" && swofty::json::parse(args.empty() ? "null" : args)["value"].is_bool() &&
+        !swofty::json::parse(args)["value"].as_bool())
+        name = PIT_CANCEL;
     const Command *c = f1m::command(name);
     if (!c)
         return Status::refused("unknown command " + std::string(name));
@@ -1049,6 +1052,23 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                 done(Status::refused(*refusal), {});
                 return;
             }
+        }
+        auto u_car = static_cast<unsigned>(car);
+        std::string_view name(c->name);
+        std::optional<std::string> refusal;
+        if (name == PIT_CANCEL) {
+            refusal = orders::pit_cancel(*p_, s, u_car);
+            done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"sim\"}");
+            return;
+        }
+        if (name == "pit_call_in" || name == "pit_request")
+            refusal = orders::pit_refusal(*p_, s, u_car);
+        else if ((name == "strategy" || name == "radio") && !orders::own_car(*p_, s, u_car))
+            refusal = name == "radio" ? "only the player's own team can answer this game's team radio"
+                                      : "the race plan of another player's car is kept in that player's game";
+        if (refusal) {
+            done(Status::refused(*refusal), {});
+            return;
         }
         uintptr_t ret = 0;
         uintptr_t handlers = handlers_;
@@ -1095,6 +1115,10 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         }
         if (!ran) {
             done(Status::failed(std::string("the game's ") + c->name + " faulted"), {});
+            return;
+        }
+        if (auto why = orders::not_taken(*p_, s, u_car, name, static_cast<uint8_t>(c->fixed >= 0 ? c->fixed : v))) {
+            done(Status::refused(*why), {});
             return;
         }
         done(Status::good(), std::string("{\"via\":\"") + via + "\"}");
@@ -1162,6 +1186,18 @@ void Live::setup_command(uintptr_t handlers, uintptr_t fn, int32_t car, const Se
     done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
 }
 
+Status Live::plan_changed(int32_t car, std::function<void(std::optional<uint8_t>)> done)
+{
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, car, done = std::move(done)] {
+        uintptr_t s = sim();
+        if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || !orders::before_session(*p_, s))
+            return done(std::nullopt);
+        done(orders::start_tyre(*p_, handlers_, static_cast<unsigned>(car)));
+    });
+}
+
 Status Live::rate_command(const Command &c, int32_t car, std::string_view args, Done done)
 {
     if (car != NO_CAR)
@@ -1206,8 +1242,12 @@ Status Live::puppet(bool on, uint64_t conn)
 {
     puppet_conn_ = on ? conn : 0;
     puppet_.set_on(on);
-    if (!on && p_)
-        game_queue().post([this] { restore_incidents(); });
+    if (p_)
+        game_queue().post([this, on] {
+            echo_.clear();
+            if (!on)
+                restore_incidents();
+        });
     return Status::good();
 }
 
@@ -1894,8 +1934,10 @@ Status Live::apply(std::string frame, Done done)
             done(Status::refused(why), {});
             return;
         }
-        if (t->seconds)
+        if (t->seconds) {
             second_at_ms_ = now_ms();
+            echo_.show(*p_, sim(), frame);
+        }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);
         o["seconds"] = static_cast<int64_t>(t->seconds);

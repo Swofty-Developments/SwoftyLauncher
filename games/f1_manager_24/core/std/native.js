@@ -42,9 +42,12 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         DriverCommandERSOvertakeAssistChange: "ers_overtake",
         DriverCommandAllowTeamMatePast: "team_orders",
         StrategySetActiveStrategy: "strategy",
+        StrategyUpdateStrategy: "strategy_update",
+        StrategyDeleteStrategy: "strategy_delete",
         DriverCommandDelegationChange: "delegation",
         PitStopCallInCar: "pit_call_in",
-        PitStopCancelCallInCar: "pit_call_in",
+        PitStopCancelCallInCar: "pit_cancel",
+        CancelPitStopRequest: "pit_cancel",
         DriverCommandDelayPitByOneLap: "delay_pit",
         DriverCommandDelayPitByOneLapIfCarInfrontPits: "delay_pit_if_infront",
         DriverCommandPitOnSafetyCar: "pit_on_sc",
@@ -368,7 +371,9 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         const rest = args.slice(NO_CAR.indexOf(name) >= 0 ? 0 : 1);
         switch (name) {
             case "PitStopCallInCar": return { value: true, reason: rest.length ? rest[0] : null };
-            case "PitStopCancelCallInCar": return { value: false };
+            case "PitStopCancelCallInCar":
+            case "CancelPitStopRequest":
+            case "StrategyUpdateStrategy":
             case "DriverCommandRetireCar":
             case "PitStopReleaseRequested": return { value: true };
             case "CommsResponse": return { accept: !!rest[0], dilemma: rest.length > 1 ? rest[1] : null };

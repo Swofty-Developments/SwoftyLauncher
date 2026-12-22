@@ -700,10 +700,24 @@ static void race()
             return uintptr_t(0);
         };
     };
-    for (const char *r : {"race.cmd.pace", "race.cmd.pit_release", "race.sim.retire", "race.cmd.retire", "race.cmd.tyre_select",
-                          "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.pit_request", "race.cmd.fuel_load",
+    for (const char *r : {"race.cmd.pit_release", "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.fuel_load",
                           "race.cmd.quali_replace_part"})
         record(r);
+    // These write the car's pending order, as the game's own do.
+    auto writes = [&](const char *row, uintptr_t value_at, int fixed = -1) {
+        p.fns[at(rows, row)] = [&calls, &put, value_at, fixed](uintptr_t a, uintptr_t b, uintptr_t c) {
+            calls.push_back({a, b, c});
+            put(sim::DRIVER_COMMANDS + b * sim::COMMAND_STRIDE + value_at - 1, uint8_t(1));
+            put(sim::DRIVER_COMMANDS + b * sim::COMMAND_STRIDE + value_at, uint8_t(fixed < 0 ? c : unsigned(fixed)));
+            return uintptr_t(0);
+        };
+    };
+    writes("race.cmd.pace", 0x3);
+    writes("race.sim.retire", 0x11);
+    writes("race.cmd.retire", 0x11, 1);
+    writes("race.cmd.tyre_select", 0x35);
+    writes("race.cmd.pit_request", 0x49, 1);
+    put(sim::SESSION_TYPE, uint8_t(1));
     Answer a;
     expect(l.command(1, "pace", "{\"value\": 2}", a.done()).ok() && !a.called, "a command is queued");
     l.on_engine_tick();
@@ -714,6 +728,7 @@ static void race()
     l.on_engine_tick();
     expect(a.status.ok() && has(a.result, "\"via\":\"sim\"") && calls.back() == std::vector<uintptr_t>{s, 2, 1},
            "retire goes to the sim's own method with the value its handler passes");
+    put(sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE + 0x10, uint16_t(0));
     uintptr_t handlers = 0x5000;
     l.on_registrar(handlers);
     a = {};
@@ -2009,6 +2024,8 @@ static void radio()
     auto s = reinterpret_cast<uintptr_t>(sim.data()), sess = reinterpret_cast<uintptr_t>(session.data());
     std::memcpy(sim.data() + sim::SESSION, &sess, 8);
     session[sim::COUNT] = 3;
+    sim[sim::PLAYER_TEAM] = 1;
+    sim[sim::CARS + 1 * sim::CAR_STRIDE + sim::CAR_TEAM] = sim[sim::CARS + 2 * sim::CAR_STRIDE + sim::CAR_TEAM] = 1;
     std::vector<std::vector<uintptr_t>> calls;
     p.fns[at(rows, "race.cmd.comms_response")] = [&calls](uintptr_t a, uintptr_t b, uintptr_t c) {
         calls.push_back({a, b, c});
@@ -2036,12 +2053,131 @@ static void radio()
                l.command(1, "radio", "{\"accept\": true, \"dilemma\": 8}", a.done()).code == Code::refused &&
                l.command(1, "radio", "{\"accept\": 1, \"dilemma\": 2}", a.done()).code == Code::refused,
            "radio needs accept true or false and an ECommsDilemma 1..7");
+    a = {};
+    l.command(0, "radio", "{\"accept\": true, \"dilemma\": 1}", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && calls.size() == 2, "another team's car never answers this player's radio");
     w.put(mode + state::SIM_MODE_COMMS, other);
     a = {};
     l.command(1, "radio", "{\"accept\": true, \"dilemma\": 3}", a.done());
     l.on_engine_tick();
     expect(a.status.code == Code::refused && has(a.status.reason, "notifications manager") && calls.size() == 2,
            "without a notifications manager of its class, radio is refused and nothing is called");
+}
+
+static void guest_orders()
+{
+    using namespace f1m;
+    Fake p;
+    Live l;
+    Events ev;
+    auto rows = all_rows();
+    auto t = table();
+    l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
+    std::vector<uint8_t> sim(sim::OBJECT_SIZE, 0), session(0x5d610, 0), handlers(0x100, 0),
+        weekend(setup::block(0, 3) + setup::SIZE, 0);
+    for (auto *v : {&sim, &session, &handlers, &weekend})
+        p.allow(v->data(), v->size());
+    auto s = reinterpret_cast<uintptr_t>(sim.data()), h = reinterpret_cast<uintptr_t>(handlers.data());
+    auto put = [&](uintptr_t off, auto v) { std::memcpy(sim.data() + off, &v, sizeof v); };
+    put(sim::SESSION, reinterpret_cast<uintptr_t>(session.data()));
+    auto strategies = reinterpret_cast<uintptr_t>(weekend.data());
+    std::memcpy(handlers.data() + setup::WEEKEND, &strategies, 8);
+    session[sim::COUNT] = 4;
+    put(sim::SESSION_TYPE, uint8_t(3));
+    put(sim::PLAYER_TEAM, uint8_t(0));
+    for (unsigned i = 0; i < 4; i++) {
+        put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_INDEX, uint8_t(i));
+        put(sim::CARS + i * sim::CAR_STRIDE + sim::CAR_TEAM, uint8_t(i >> 1));
+    }
+    l.on_race_tick(s);
+    l.on_registrar(h);
+    auto order = [&](unsigned car, uintptr_t at) -> uint8_t & {
+        return sim[sim::DRIVER_COMMANDS + car * sim::COMMAND_STRIDE + at];
+    };
+    auto run = [&](unsigned car) -> uint8_t & { return sim[sim::CARS + car * sim::CAR_STRIDE + orders::CAR_PIT_RUN]; };
+    std::vector<uintptr_t> reasons;
+    p.fns[at(rows, "race.cmd.pit_call_in")] = [&](uintptr_t, uintptr_t car, uintptr_t reason) {
+        reasons.push_back(reason);
+        order(static_cast<unsigned>(car), orders::PIT) = order(static_cast<unsigned>(car), orders::PIT_ON) = 1;
+        return uintptr_t(0);
+    };
+    Answer a;
+    auto give = [&](int car, const char *name, const char *args) {
+        a = {};
+        Status queued = l.command(car, name, args, a.done());
+        if (!queued.ok())
+            return queued;
+        l.on_engine_tick();
+        return a.status;
+    };
+    expect(give(2, "pit_call_in", "{\"value\": true, \"reason\": 7}").ok() && reasons == std::vector<uintptr_t>{7},
+           "a call-in keeps the reason the player's screen gave it");
+    expect(give(2, "pit_call_in", "{\"value\": true, \"reason\": 9}").code == Code::refused, "a reason is a PitLaneReason");
+    order(2, orders::PIT_PENALTY) = 1;
+    expect(give(2, "pit_cancel", "{}").ok() && order(2, orders::PIT) == 1 && order(2, orders::PIT_ON) == 0 &&
+               order(2, orders::PIT_PENALTY) == 0 && reasons.size() == 1,
+           "a cancel takes the call back and calls no car in");
+    run(2) = 1;
+    order(2, orders::PIT) = 0;
+    order(2, orders::PIT_ON) = 1;
+    expect(give(2, "pit_call_in", "{\"value\": false}").ok() && order(2, orders::PIT) == 1 && order(2, orders::PIT_ON) == 0 &&
+               reasons.size() == 1,
+           "a call-in taken back with value false cancels too");
+    run(2) = 2;
+    expect(give(2, "pit_cancel", "{}").code == Code::refused && has(a.status.reason, "in the pits"),
+           "a car in the pits has nothing left to cancel");
+    run(2) = 0;
+    order(2, orders::PIT) = 0;
+    expect(give(2, "pit_cancel", "{}").code == Code::refused, "no call, no cancel");
+    order(2, orders::RETIRE) = 1;
+    expect(give(2, "pit_request", "{\"tyre\": 3}").code == Code::refused && has(a.status.reason, "retiring"),
+           "a retiring car is refused a stop, which the game ignores");
+    order(2, orders::RETIRE) = 0;
+    p.fns[at(rows, "race.cmd.pace")] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
+    expect(give(2, "pace", "{\"value\": 2}").code == Code::refused, "an order the game did not take is never ok");
+    bool plan = false;
+    p.fns[at(rows, "race.cmd.strategy_set_active")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        plan = true;
+        return uintptr_t(0);
+    };
+    expect(give(2, "strategy", "{\"value\": 1}").code == Code::refused && !plan,
+           "another player's plan is not the host's game's to switch");
+    expect(give(1, "strategy", "{\"value\": 1}").ok() && plan, "the player's own is");
+
+    std::optional<uint8_t> tyre = 99;
+    auto told = [&](std::optional<uint8_t> v) { tyre = v; };
+    weekend[setup::block(0, 1) + setup::TYRE_ID] = 6;
+    l.plan_changed(1, told);
+    l.on_engine_tick();
+    expect(!tyre, "in a session a plan changes nothing on the car");
+    put(sim::SESSION_TYPE, uint8_t(0));
+    l.plan_changed(1, told);
+    l.on_engine_tick();
+    expect(tyre == 6, "before one it says the tyres the plan starts on");
+
+    orders::Echo echo;
+    auto host = [&](int pace, int called) {
+        std::string one = "{\"cars\": [";
+        for (int i : {1, 2})
+            one += std::string(i == 2 ? ", " : "") + "{\"index\": " + std::to_string(i) + ", \"driver_commands\": {\"pace\": " +
+                   std::to_string(pace) + ", \"pit_called\": " + std::to_string(called) + "}}";
+        return one + "]}";
+    };
+    std::memset(sim.data() + sim::DRIVER_COMMANDS, 0, 4 * sim::COMMAND_STRIDE);
+    order(1, 0x2) = 1;
+    order(1, 0x3) = 4;
+    echo.show(p, s, host(2, 1));
+    expect(order(1, 0x3) == 4 && order(1, orders::PIT_ON) == 1 && order(2, 0x3) == 0,
+           "the host's values show on the guest's own cars, and one just asked for waits");
+    echo.show(p, s, host(4, 1));
+    expect(order(1, 0x3) == 4 && order(1, 0x2) == 0, "the host's game took it: nothing is left to fire later");
+    order(1, 0x2) = 1;
+    order(1, 0x3) = 1;
+    for (unsigned i = 0; i < orders::Echo::PATIENCE; i++)
+        echo.show(p, s, host(4, 0));
+    expect(order(1, 0x3) == 4 && order(1, 0x2) == 0 && order(1, orders::PIT_ON) == 0,
+           "one the host's game never took goes back to what the car does");
 }
 
 static void race_incidents()
@@ -2896,6 +3032,7 @@ int main()
     reflection();
     game_state();
     radio();
+    guest_orders();
     race_incidents();
     flow();
     ai_base();

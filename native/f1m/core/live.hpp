@@ -20,6 +20,7 @@
 #include "looks.hpp"
 #include "looks_guard.hpp"
 #include "race_rules.hpp"
+#include "orders.hpp"
 #include "platform.hpp"
 #include "race.hpp"
 #include "recording.hpp"
@@ -126,6 +127,9 @@ public:
     // race.control
     Status set_controllers(std::string_view json, std::string *result);
     Status command(int32_t car, std::string_view name, std::string_view args, Done done);
+    // After the player changed a car's race plan: the tyre set its plan now starts the coming session on, or nothing
+    // while a session runs, when a plan changes nothing on the car.
+    Status plan_changed(int32_t car, std::function<void(std::optional<uint8_t>)> done);
     Status no_pause_layers(std::string_view json);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
@@ -220,6 +224,7 @@ private:
     std::atomic<uintptr_t> sim_{0}, handlers_{0}, save_handler_{0};
     std::atomic<bool> career_busy_{false}, writes_ok_{false};
     recording::Puppet puppet_;
+    orders::Echo echo_;
     recording::Recorder recorder_;
     std::atomic<uint64_t> puppet_conn_{0};
     // When the last new second of the host's came, and the last feed that was reported.

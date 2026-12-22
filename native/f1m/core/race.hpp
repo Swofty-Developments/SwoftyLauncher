@@ -40,7 +40,7 @@ struct DriverByte {
     const char *name;
     uintptr_t offset;
 };
-inline constexpr std::array<DriverByte, 9> DRIVER_BYTES = {{{"lift_coast", 0x1},
+inline constexpr std::array<DriverByte, 14> DRIVER_BYTES = {{{"lift_coast", 0x1},
                                                             {"pace", 0x3},
                                                             {"ers", 0x5},
                                                             {"attack", 0x7},
@@ -48,7 +48,12 @@ inline constexpr std::array<DriverByte, 9> DRIVER_BYTES = {{{"lift_coast", 0x1},
                                                             {"clear_air", 0xb},
                                                             {"kerbs", 0xd},
                                                             {"ers_overtake", 0xf},
-                                                            {"team_mate_past", 0x19}}};
+                                                            {"team_mate_past", 0x19},
+                                                            {"retire", 0x11},
+                                                            {"pit_on_sc", 0x13},
+                                                            {"delay_pit", 0x15},
+                                                            {"delay_pit_if_infront", 0x17},
+                                                            {"pit_called", 0x49}}};
 } // namespace sim
 
 // FCarData (/Script/RaceSim.CarData) at ACarActor + CAR_DATA, refreshed from the sim every frame; the actors are at
@@ -111,6 +116,8 @@ enum class CommandArgs {
     car_toggle,
     // (car): the handler reads only the car; args are ignored.
     car_only,
+    // (car, PitLaneReason): PitStopCallInCar; {value?, reason?}, where value false takes the call back.
+    call_in,
     // Session-wide, car null: {"value": rate}, the handler's float (SetPlaybackRate(this, rate)).
     session_rate,
     // (car, change_tyres, tyre, change_parts, serve_penalty): PitStopRequested; {tyre?, parts?, penalty?}.
@@ -140,6 +147,8 @@ struct Command {
 };
 
 const std::vector<Command> &commands();
+// The command that takes back a pit call or stop; it has no handler of its own to call.
+inline constexpr std::string_view PIT_CANCEL = "pit_cancel";
 const Command *command(std::string_view name);
 // The value of a command's args: {"value": n}, a bare number, or nothing for a switch.
 std::optional<uint8_t> command_value(const Command &c, std::string_view args, std::string *why);
@@ -161,11 +170,11 @@ struct CommandParams {
 };
 std::optional<CommandParams> command_params(const Command &c, std::string_view args, std::string *why);
 // The car's session setup (RaceSimCarSetup's CarSessionSetup, 0x20 bytes). Its block sits in the weekend strategy object
-// (the race handlers' this+0x38) at +0xb68 + (car >> 1) * 0x4280 + (car & 1) * 0x2120; the handler UpdateCarSetup copies
+// (the race handlers' this+0x38) at +0xb68 + (car >> 1) * 0x4280 + (car & 1) * 0x2120, +0x1d3c in (rva 0x225a0f0); the handler UpdateCarSetup copies
 // its setup argument there and applies it to the sim car. Offsets from the game's ObjectDump (CarSessionSetup) and the
 // handler's disassembly (scratch/mp/re/out/setup_dis*.txt).
 namespace setup {
-inline constexpr uintptr_t WEEKEND = 0x38, BLOCK = 0xb68, TEAM_STRIDE = 0x4280, CAR_STRIDE = 0x2120;
+inline constexpr uintptr_t WEEKEND = 0x38, BLOCK = 0xb68, TEAM_STRIDE = 0x4280, CAR_STRIDE = 0x2120, IN_BLOCK = 0x1d3c;
 inline constexpr size_t SIZE = 0x20;
 inline constexpr uintptr_t FUEL = 0x0, TYRE_TYPE = 0x4, TYRE_ID = 0x5, TOE = 0x8, CAMBER = 0xc, ANTI_ROLL = 0x10,
                            FRONT_WING = 0x14, REAR_WING = 0x18, DRIVER = 0x1c;

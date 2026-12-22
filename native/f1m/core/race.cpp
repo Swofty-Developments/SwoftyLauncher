@@ -1,5 +1,7 @@
 #include "race.hpp"
 
+#include "orders.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -154,7 +156,8 @@ const std::vector<Command> &commands()
         {"team_orders", "race.cmd.team_orders", CommandArgs::car_toggle, nullptr},
         {"strategy", "race.cmd.strategy_set_active", CommandArgs::car_value, nullptr},
         {"delegation", "race.cmd.delegation", CommandArgs::car_toggle, "race.sim.delegation"},
-        {"pit_call_in", "race.cmd.pit_call_in", CommandArgs::car_toggle, "race.sim.pit_call_in"},
+        {"pit_call_in", "race.cmd.pit_call_in", CommandArgs::call_in, "race.sim.pit_call_in"},
+        {"pit_cancel", "race.cmd.pit_call_in", CommandArgs::car_only, nullptr},
         {"delay_pit", "race.cmd.delay_pit", CommandArgs::car_toggle, "race.sim.delay_pit"},
         {"delay_pit_if_infront", "race.cmd.delay_pit_if_infront", CommandArgs::car_toggle, "race.sim.delay_pit_if_infront"},
         {"pit_on_sc", "race.cmd.pit_on_sc", CommandArgs::car_toggle, "race.sim.pit_on_sc"},
@@ -246,7 +249,7 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
 {
     CommandParams out;
     if (c.args != CommandArgs::pit_stop && c.args != CommandArgs::fuel_load && c.args != CommandArgs::part_toggle &&
-        c.args != CommandArgs::radio && c.args != CommandArgs::setup) {
+        c.args != CommandArgs::radio && c.args != CommandArgs::setup && c.args != CommandArgs::call_in) {
         auto v = command_value(c, args, why);
         if (!v)
             return std::nullopt;
@@ -258,6 +261,17 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
     if (!err.ok() || !v.is_object()) {
         *why = std::string(c.name) + " takes an object of args";
         return std::nullopt;
+    }
+    if (c.args == CommandArgs::call_in) {
+        auto reason = byte_field(v, "reason", 0, c.name, why);
+        if (!reason)
+            return std::nullopt;
+        if (*reason > orders::MAX_PIT_REASON) {
+            *why = "pit_call_in: \"reason\" is a PitLaneReason, 0..8";
+            return std::nullopt;
+        }
+        out.rest[0] = *reason;
+        return out;
     }
     if (c.args == CommandArgs::pit_stop) {
         auto tyre = byte_field(v, "tyre", 0, c.name, why);
@@ -352,7 +366,8 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
 
 uintptr_t setup::block(uintptr_t weekend, unsigned car)
 {
-    return weekend + BLOCK + static_cast<uintptr_t>(car >> 1) * TEAM_STRIDE + static_cast<uintptr_t>(car & 1) * CAR_STRIDE;
+    return weekend + BLOCK + static_cast<uintptr_t>(car >> 1) * TEAM_STRIDE + static_cast<uintptr_t>(car & 1) * CAR_STRIDE +
+           IN_BLOCK;
 }
 
 std::optional<std::array<uint8_t, setup::SIZE>> apply_setup(const std::array<uint8_t, setup::SIZE> &current,

@@ -485,6 +485,18 @@ void Core::core_method(const Call &call, Reply reply)
         const auto *car = args.find("car");
         if (s.ok() && (!args["command"].is_string() || !car || !(car->is_int() || car->is_null())))
             s = Status::refused("local_command takes {\"car\": n | null, \"command\": \"<name>\", \"args\": ...}");
+        if (s.ok() && car->is_int() && args["command"].as_string().starts_with("strategy")) {
+            int64_t n = car->as_int();
+            s = live().plan_changed(static_cast<int32_t>(n), [this, n, conn = call.conn](std::optional<uint8_t> tyre) {
+                if (tyre)
+                    emit("race.local_command",
+                         "{\"car\":" + std::to_string(n) + ",\"command\":\"tyre_select\",\"args\":{\"value\":" +
+                             std::to_string(*tyre) + "}}",
+                         conn);
+            });
+            reply(s, {});
+            return;
+        }
         reply(s.ok() ? emit("race.local_command", call.args, call.conn) : s, {});
         return;
     }
