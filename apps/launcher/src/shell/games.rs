@@ -1339,7 +1339,7 @@ impl Shell {
         let asked = opening.clone();
         let pressed = SystemTime::now();
         cx.spawn_in(window, async move |this, cx| {
-            let (started, report, room, fixed, asks) = cx
+            let (started, report, room, fixed, warned, asks) = cx
                 .background_executor()
                 .spawn(async move {
                     let mut warned: Vec<String> = Vec::new();
@@ -1392,12 +1392,6 @@ impl Shell {
                             launch, &root, &copy, opening, set_up, accepted, &mut asks, how, &mut note,
                         )
                     });
-                    let mut fixed = fixed;
-                    fixed.extend(
-                        warned
-                            .into_iter()
-                            .map(|line| (tr("An addon needs an update"), line)),
-                    );
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
                         _ => None,
@@ -1413,7 +1407,7 @@ impl Shell {
                     if let Ok(mut s) = stage.lock() {
                         *s = None;
                     }
-                    (started, report, room, fixed, asks)
+                    (started, report, room, fixed, warned, asks)
                 })
                 .await;
             this.update_in(cx, |this, window, cx| {
@@ -1423,6 +1417,12 @@ impl Shell {
                 side.starting = false;
                 for (title, line) in fixed {
                     window.notify(Notification::info(line).title(title), cx);
+                }
+                for line in warned {
+                    let note = Notification::warning(line)
+                        .title(tr("An addon needs an update"))
+                        .autohide(false);
+                    window.notify(note, cx);
                 }
                 if let Some(still) = asks.settled_stranded() {
                     this.remember_stranded(asks.key.clone(), still);

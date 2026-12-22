@@ -266,6 +266,7 @@ fn addon(options: &[(&str, &str)], saved: &[(&str, &str)]) -> OnAddon {
         paks: Vec::new(),
         career_look: None,
         custom_team: false,
+        requires: Vec::new(),
     }
 }
 

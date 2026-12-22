@@ -226,7 +226,7 @@ fn a_pack_with_the_broken_trigger_goes_in_with_the_one_the_game_can_read() {
 }
 
 #[test]
-fn a_part_the_game_cannot_read_is_left_out_without_stopping_the_other_packs() {
+fn only_the_part_the_game_cannot_read_counts_as_unreadable() {
     let d = Dir::new("refused");
     let stock = std::fs::read(career(&d, "stock.db", "")).unwrap();
     let unreadable = "CREATE TABLE Extra (n); CREATE TRIGGER X AFTER UPDATE OF Day ON Player_State \
@@ -235,7 +235,7 @@ fn a_part_the_game_cannot_read_is_left_out_without_stopping_the_other_packs() {
         &stock,
         &[
             change("a.pack/bad", unreadable.into()),
-            change("a.pack/needs-it", "INSERT INTO Extra VALUES (1)".into()),
+            change("a.pack/wrong", "INSERT INTO Extra VALUES (1)".into()),
             change("b.pack/good", "INSERT INTO Teams VALUES (77, 1)".into()),
             change("c.pack/wrong", "INSERT INTO Nowhere VALUES (1)".into()),
         ],
@@ -244,8 +244,8 @@ fn a_part_the_game_cannot_read_is_left_out_without_stopping_the_other_packs() {
     .unwrap();
     let ids = |list: &[volta::Failed]| list.iter().map(|f| f.id.clone()).collect::<Vec<_>>();
     assert_eq!(built.applied, ["b.pack/good"]);
-    assert_eq!(ids(&built.unreadable), ["a.pack/bad", "a.pack/needs-it"]);
-    assert_eq!(ids(&built.failed), ["c.pack/wrong"]);
+    assert_eq!(ids(&built.unreadable), ["a.pack/bad"]);
+    assert_eq!(ids(&built.failed), ["a.pack/wrong", "c.pack/wrong"]);
     let why = &built.unreadable[0].error;
     assert!(
         why.contains("trigger X") && why.contains("DELETE FROM Extra AS"),

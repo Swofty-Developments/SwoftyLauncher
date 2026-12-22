@@ -13,6 +13,7 @@ pub mod careers;
 pub mod container;
 pub mod core_dir;
 pub mod database;
+pub mod held;
 pub mod hook;
 pub mod mount;
 pub mod paks;
@@ -80,7 +81,8 @@ pub struct Built {
     /// [`records::COSMETIC`] registries were left out for a reason other than their addon being off.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
-    /// For the player: the addons that are on with a part the game can't read, which the build leaves out.
+    /// For the player: the addons that are on whose database changes and career types the build leaves out, because
+    /// the game can't read one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<String>,
     /// The names past the game's stock track ids the build's tracks need, which `arm.json` carries for the
@@ -314,30 +316,6 @@ pub fn refusal(problems: &[Problem], summary: &Path) -> String {
         "the addons' build for F1 Manager 2024 isn't whole, so nothing was placed in the game: {}{more}{way_out}",
         named.join("; ")
     )
-}
-
-/// One line for each of the addons `on` that has one of the changes `unreadable` (`<addon>/<key>`).
-fn left_out(on: &[OnAddon], unreadable: &[String]) -> Vec<String> {
-    on.iter()
-        .filter_map(|a| {
-            let mut parts: Vec<&str> = unreadable
-                .iter()
-                .filter_map(|id| id.strip_prefix(a.id.as_str())?.strip_prefix('/'))
-                .collect();
-            parts.sort_unstable();
-            parts.dedup();
-            (!parts.is_empty()).then(|| {
-                format!(
-                    "{} {} has a mistake in its database part {} that F1 Manager 2024 can't read. This start leaves \
-                     that part out, so new careers don't have it; everything else works. Update {}.",
-                    a.name,
-                    a.version,
-                    parts.join(", "),
-                    a.name
-                )
-            })
-        })
-        .collect()
 }
 
 /// `problems` as the game's Swofty card lists them: each one, then the [`way_out`].
@@ -649,21 +627,39 @@ pub fn build(
     for applier in &std_lib.appliers {
         applier.apply(resolved.of(applier.registry()), &cx, &mut out);
     }
-    let unscoped: Vec<_> = resolved
-        .of("db")
-        .iter()
-        .filter(|r| r.careers().is_empty())
-        .cloned()
-        .collect();
-    let (db_changes, unread) = database::changes(&unscoped, &on);
+    clear(dir)?;
+    let mut held = held::Held::default();
+    let (merged, unread, made) = loop {
+        let records = held.records(&resolved);
+        let shared = held.changes(&out.db);
+        let unscoped: Vec<_> = records
+            .of("db")
+            .iter()
+            .filter(|r| r.careers().is_empty())
+            .cloned()
+            .collect();
+        let (db_changes, unread) = database::changes(&unscoped, &on);
+        let mut changes = shared.clone();
+        changes.extend(db_changes);
+        super::play::give_way()?;
+        crate::now_doing("editing the game database");
+        let merged = database::merge(stock, changes, &work);
+        super::play::give_way()?;
+        crate::now_doing("building the career databases");
+        let made = careers::build(dir, stock, &on, &records, &shared, versions.std.as_deref(), &work)?;
+        let unreadable = [merged.unreadable.as_slice(), made.unreadable.as_slice()].concat();
+        for f in &unreadable {
+            let text = format!("{}: the game can't read its database change: {}", f.id, f.error);
+            if !built.warnings.contains(&text) {
+                built.warnings.push(text);
+            }
+        }
+        if !held.add(&on, &resolved, &unreadable) {
+            break (merged, unread, made);
+        }
+    };
+    built.left_out = held.lines(&on);
     built.warnings.extend(unread.iter().map(|d| d.text.clone()));
-    let shared = std::mem::take(&mut out.db);
-    let mut changes = shared.clone();
-    changes.extend(db_changes);
-    super::play::give_way()?;
-    crate::now_doing("editing the game database");
-    let mut merged = database::merge(stock, changes, &work);
-    let mut unreadable = std::mem::take(&mut merged.unreadable);
     built.problems.extend(
         out.dropped
             .iter()
@@ -735,7 +731,7 @@ pub fn build(
     let registry = registry::Registry {
         bridge: bridge.map(registry::Bridge::at),
         home: home.map(|h| h.json(|p| format!("{}/{}", super::home::DIR, p.name))),
-        careers: careers::list(&on, &resolved, &mut tree, &mut built.warnings),
+        careers: careers::list(&on, &resolved, &held, &mut tree, &mut built.warnings),
         look: built.look.clone(),
         look_sets: on
             .iter()
@@ -784,26 +780,12 @@ pub fn build(
     for (rel, bytes) in out.files.drain(..) {
         writer.add(rel, bytes);
     }
-    clear(dir)?;
-    super::play::give_way()?;
-    crate::now_doing("building the career databases");
-    let made = careers::build(
-        dir,
-        stock,
-        &on,
-        &resolved,
-        &shared,
-        versions.std.as_deref(),
-        &work,
-    )?;
     built.lines.extend(made.lines);
     built.warnings.extend(made.warnings);
     built
         .problems
         .extend(made.dropped.iter().map(|d| Problem::of(&on, d, true)));
     built.careers = made.dbs;
-    unreadable.extend(made.unreadable);
-    built.left_out = left_out(&on, &unreadable);
     super::play::give_way()?;
     crate::now_doing("writing the pak sets");
     let mut written = Vec::new();

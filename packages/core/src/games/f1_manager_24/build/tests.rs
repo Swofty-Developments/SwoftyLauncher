@@ -2147,38 +2147,100 @@ fn container_volta(built: &Built, dir: &Path) -> (Vec<(i64, String, i64)>, Store
     )
 }
 
+/// SQL that adds a trigger the game's SQLite can't read.
+const UNREADABLE: &str = "CREATE TRIGGER X AFTER INSERT ON Races_Tracks BEGIN \
+                          DELETE FROM Races_Tracks AS r WHERE r.Laps = 0; END";
+
 #[test]
 fn an_addon_with_sql_the_game_cannot_read_stops_neither_the_build_nor_the_other_addons() {
     let t = Tree::new("unreadable");
     let stock = volta_stock(&t);
-    for (id, sql) in [
+    let laps = |laps: u32| format!("UPDATE Races_Tracks SET Laps = {laps} WHERE TrackID = 16");
+    for (id, requires, parts) in [
         (
             "a.old",
-            "CREATE TRIGGER X AFTER INSERT ON Races_Tracks BEGIN DELETE FROM Races_Tracks AS r WHERE r.Laps = 0; END",
+            json!([]),
+            vec![
+                ("before", laps(1)),
+                ("bad", UNREADABLE.into()),
+                ("after", "INSERT INTO Nowhere VALUES (1)".into()),
+            ],
         ),
-        ("b.good", "UPDATE Races_Tracks SET Laps = 50 WHERE TrackID = 16"),
+        ("b.good", json!([]), vec![("laps", laps(50))]),
+        (
+            "c.needs",
+            json!([{ "id": "a.old", "version": "*" }]),
+            vec![("laps", laps(2))],
+        ),
     ] {
-        t.addon(id, "ui".into(), Value::Null);
-        record_file(
-            &t,
-            id,
-            "db.json",
-            json!([{ "registry": "db", "key": "laps", "data": { "sql": [sql] } }]),
-        );
+        t.addon(id, "ui".into(), json!({ "requires": requires }));
+        let records: Vec<Value> = parts
+            .iter()
+            .map(|(key, sql)| json!({ "registry": "db", "key": key, "data": { "sql": [sql] } }))
+            .collect();
+        record_file(&t, id, "db.json", Value::Array(records));
     }
-    t.enable(&["a.old", "b.good"]);
+    t.enable(&["a.old", "b.good", "c.needs"]);
     let built = run(&t, &stock, None);
     assert!(built.problems.is_empty(), "{:?}", built.problems);
     has(&built.lines, "database: 1 change(s) from b.good");
-    has(&built.warnings, "a.old/laps: its database change is left out");
-    assert_eq!(built.left_out.len(), 1, "{:?}", built.left_out);
+    has(
+        &built.warnings,
+        "a.old/bad: the game can't read its database change",
+    );
+    assert_eq!(built.left_out.len(), 2, "{:?}", built.left_out);
     let line = &built.left_out[0];
     assert!(
-        line.starts_with("Addon a.old ") && line.contains("part laps "),
+        line.starts_with("Addon a.old ") && line.contains("part bad ") && line.contains("won't have them"),
         "{line}"
     );
+    let line = &built.left_out[1];
+    assert!(line.starts_with("Addon c.needs needs Addon a.old,"), "{line}");
     t.enable(&["b.good"]);
     assert!(run(&t, &stock, None).left_out.is_empty());
+}
+
+#[test]
+fn a_season_with_sql_the_game_cannot_read_starts_no_new_career_but_keeps_what_its_saved_ones_need() {
+    let t = Tree::new("closedseason");
+    let (stock, std_lib) = season_fixture(&t, true);
+    record_file(
+        &t,
+        "s.season",
+        "bad.json",
+        json!([{ "registry": "db", "key": "bad", "when": { "career": "2021" }, "data": { "sql": [UNREADABLE] } }]),
+    );
+    let built = run_std(&t, &stock, &std_lib);
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+    assert!(built.careers.is_empty(), "{:?}", built.careers);
+    assert!(!build_dir(&t.data()).join("careers/s.season").exists());
+    assert_eq!(built.left_out.len(), 1, "{:?}", built.left_out);
+    assert!(
+        built.left_out[0].contains("no new career of it can be started"),
+        "{:?}",
+        built.left_out
+    );
+    has(&built.lines, "database: 1 change(s) from t.track");
+
+    let pak = read_pak(&built.files[0].src);
+    let registry: registry::Registry = serde_json::from_slice(&pak[&ui_path(registry::PATH)]).unwrap();
+    let types: Vec<_> = registry
+        .careers
+        .iter()
+        .map(|c| (c.id.as_str(), c.closed))
+        .collect();
+    assert_eq!(types, [("s.season/2020", true), ("s.season/2021", true)]);
+    assert!(
+        registry.records["string"]
+            .iter()
+            .any(|r| r.data["when"] == json!({ "career": "2021" }))
+    );
+    assert!(pak.contains_key(&ui_path("swofty/addons/s.season/career/2020/card.png")));
+
+    std::fs::remove_file(t.0.join("data/games/f1_manager_24/addons/s.season/registry/bad.json")).unwrap();
+    let fixed = run_std(&t, &stock, &std_lib);
+    assert_eq!(fixed.careers.len(), 2);
+    assert!(fixed.left_out.is_empty());
 }
 
 #[test]

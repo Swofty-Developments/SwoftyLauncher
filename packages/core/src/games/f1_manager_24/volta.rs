@@ -149,8 +149,8 @@ pub struct Applied {
     /// The ids of the changes that went in.
     pub applied: Vec<String>,
     pub failed: Vec<Failed>,
-    /// The changes left out because the game's SQLite can't read what they add, and the ones of the same addon that
-    /// then failed without them. The rest of the database works, so they don't stop Play.
+    /// The changes left out because the game's SQLite can't read what they add. A build with one is made again without
+    /// its addon's changes ([`super::build::held::Held`]).
     pub unreadable: Vec<Failed>,
     /// Lines for the log: changes that went in corrected, or that the game may not run.
     pub notes: Vec<String>,
@@ -206,9 +206,7 @@ pub fn apply(db: &[u8], changes: &[Named], work: &Path) -> Result<Applied> {
                 Err(e) => {
                     conn.execute_batch("ROLLBACK TO swofty_change; RELEASE swofty_change")
                         .map_err(sql_err(&path))?;
-                    let addon = |id: &str| id.split('/').next().map(str::to_owned);
-                    let follows = unreadable.iter().any(|f| addon(&f.id) == addon(&named.id));
-                    let list = match refused || follows {
+                    let list = match refused {
                         true => &mut unreadable,
                         false => &mut failed,
                     };

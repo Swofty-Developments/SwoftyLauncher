@@ -12,7 +12,7 @@ use super::addons::OnAddon;
 use super::container::Package;
 use super::records::{Dropped, Record};
 use super::stock::Stock;
-use crate::games::f1_manager_24::volta::{self, Change, Named};
+use crate::games::f1_manager_24::volta::{self, Change, Failed, Named};
 use crate::games::store::inside;
 
 /// The legacy folder of database changes.
@@ -27,8 +27,8 @@ pub struct Merged {
     pub warnings: Vec<String>,
     /// The changes left out, which Play won't start the game without; warnings too.
     pub dropped: Vec<Dropped>,
-    /// The ids of the changes the game's SQLite can't read, left out without stopping Play.
-    pub unreadable: Vec<String>,
+    /// The changes the game's SQLite can't read.
+    pub unreadable: Vec<Failed>,
 }
 
 impl Merged {
@@ -187,7 +187,7 @@ pub fn changes(records: &[Record], on: &[OnAddon]) -> (Vec<Named>, Vec<Dropped>)
 }
 
 /// The addon of the change `id`, `<addon>/<key>`.
-fn addon_of(id: &str) -> &str {
+pub(super) fn addon_of(id: &str) -> &str {
     id.split('/').next().unwrap_or(id)
 }
 
@@ -239,12 +239,7 @@ pub fn merge(stock: &dyn Stock, changes: Vec<Named>, work: &Path) -> Merged {
                 let text = format!("{}: its database change is left out: {}", f.id, f.error);
                 merged.left_out(vec![addon_of(&f.id).to_owned()], text);
             }
-            for f in &applied.unreadable {
-                merged
-                    .warnings
-                    .push(format!("{}: its database change is left out: {}", f.id, f.error));
-                merged.unreadable.push(f.id.clone());
-            }
+            merged.unreadable = applied.unreadable;
             merged.lines.extend(applied.notes);
             if !applied.applied.is_empty() {
                 merged.lines.push(format!(
