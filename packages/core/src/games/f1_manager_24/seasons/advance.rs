@@ -207,13 +207,17 @@ fn feeder_raced(conn: &Connection, year: i64) -> Result<bool> {
     Ok(false)
 }
 
-pub(super) fn align(conn: &Connection) -> Result<()> {
+pub(super) fn align(conn: &Connection) -> Result<Vec<(i64, i64)>> {
     for schema in ["main", "s", "v"] {
         if !exists(conn, schema, "Staff_BasicData")? {
-            return Ok(());
+            return Ok(Vec::new());
         }
     }
     conn.execute_batch(ALIGN).map_err(sql)?;
+    let moved = conn
+        .prepare("SELECT old, new FROM temp._renum WHERE old IN (SELECT StaffID FROM main.Staff_BasicData) ORDER BY old")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(sql)?;
     for (schema, map) in [("s", "temp._renum"), ("v", "temp._renum_v")] {
         for table in tables(conn, schema)? {
             for (column, _) in columns(conn, schema, &table)? {
@@ -230,7 +234,8 @@ pub(super) fn align(conn: &Connection) -> Result<()> {
         }
     }
     conn.execute_batch("DROP TABLE temp._renum; DROP TABLE temp._renum_v")
-        .map_err(sql)
+        .map_err(sql)?;
+    Ok(moved)
 }
 
 pub fn policy(conn: &Connection, due: &Due) -> Result<Vec<&'static str>> {

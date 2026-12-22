@@ -188,7 +188,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 log.core.warn("career: the launcher gave no answer for " + path + " after " + LOOKUP_TRIES + " tries, so the career is taken as stock");
             const id = answer && typeof answer.career === "string" ? answer.career : "stock";
             const had = String(loadedMarker && loadedMarker.has);
-            loadedMarker = answer && find(id) && !find(id).stock ? { year: Number(answer.year) || 0, progressive: progressiveOf(answer), has: Array.isArray(answer.has) ? answer.has : [] } : null;
+            loadedMarker = answer && find(id) && !find(id).stock ? { year: Number(answer.year) || 0, progressive: progressiveOf(answer), has: Array.isArray(answer.has) ? answer.has : [], moved: Array.isArray(answer.moved) ? answer.moved : [] } : null;
             set(find(id) ? id : "stock", false, had !== String(loadedMarker && loadedMarker.has));
         });
     }
@@ -1269,6 +1269,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.STUCK_TITLE = STUCK_TITLE;
     exports.STUCK_MESSAGE = STUCK_MESSAGE;
     exports.lookup = lookup;
+    exports.movedStaff = () => (loadedMarker ? loadedMarker.moved : null);
     exports.progressive = () => (loadedMarker && loadedMarker.progressive ? Object.assign({ year: loadedMarker.year }, loadedMarker.progressive) : null);
     exports.cached = cached;
     exports.forget = forget;
