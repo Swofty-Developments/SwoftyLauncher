@@ -196,11 +196,11 @@ test("back in the room is said once the link is live, not while it is trying", (
 test("a long drop takes the screen once, and the line stays after OK", () => {
     const w = watch();
     w.at(0, down());
-    assert.equal(w.at(59000, down()).dialog, null);
-    const d = w.at(60000, down()).dialog;
+    assert.equal(w.at(29000, down()).dialog, null);
+    const d = w.at(30000, down()).dialog;
     assert.equal(d.title, "No connection to the room");
-    w.ok(61000, d.key);
-    const after = w.at(61000, down());
+    w.ok(31000, d.key);
+    const after = w.at(31000, down());
     assert.equal(after.dialog, null);
     assert.equal(after.line.key, "lost:");
     w.at(70000, room());

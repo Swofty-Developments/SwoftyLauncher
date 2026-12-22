@@ -33,7 +33,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var RULES = {
         closed: { rank: 1, show: 400, hide: 3000, screen: 400 },
         launcher: { rank: 2, show: 6000, hide: 1500, screen: 15000, back: "launcher" },
-        lost: { rank: 3, show: 2500, hide: 1500, screen: 60000, back: "room" },
+        lost: { rank: 3, show: 2500, hide: 1500, screen: 30000, back: "room" },
         launch: { rank: 4, show: 500, hide: 1500, screen: 500 },
         addons: { rank: 5, show: 1500, hide: 1500, screen: 1500 },
         blocked: { rank: 6, show: 3000, hide: 2000, screen: 3000 },
@@ -247,9 +247,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         "lost": function (p) {
             return {
                 tone: "waiting", head: "Reconnecting", line: "Nothing is lost",
-                way: "Check your internet",
+                way: "Both close it, press Play again",
                 title: "No connection to the room",
-                body: "Your save is safe and your game keeps trying by itself. Check your internet connection, or restart the launcher."
+                body: "Your game keeps trying by itself. If it doesn't come back, both close the game and press Play again; the room and the career stay."
             };
         },
         "launch:create": {
