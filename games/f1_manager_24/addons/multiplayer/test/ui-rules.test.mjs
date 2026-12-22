@@ -193,7 +193,7 @@ export function lintCss(source) {
             const [, property, value] = m;
             if (/^display$/.test(property) && /grid/.test(value) || /^grid|^(?:place)-/.test(property))
                 add(line, "flex", property + ": " + value);
-            if (/radius/.test(property) && !/^0\w*(?:\s+0\w*)*(?:\s*!important)?$/.test(value))
+            if (/radius/.test(property) && !/^0\w*(?:\s+0\w*)*(?:\s*!important)?$/.test(value) && !(value === "50%" && /-lights?-/.test(b.head)))
                 add(line, "corners", property + ": " + value);
             if (/^(?:font-size|font|line-height|letter-spacing)$/.test(property) && /[\d.]+p[xt]\b/.test(value))
                 add(line, "type", property + ": " + value);
@@ -290,6 +290,8 @@ test("the checks see what they should and leave good code alone", () => {
     sheet(".mp-a { color: var(--f1Red, red); }", "var");
     sheet(".mp-a { display: grid; }", "flex");
     sheet(".mp-a { border-top-left-radius: 1vh; }", "corners");
+    sheet(".mp-a { border-radius: 50%; }", "corners");
+    assert.deepEqual(lintCss(".mp-lights-one { border-radius: 50%; }"), []);
     sheet(".mp-a { animation: x 1s linear infinite; }", "endless");
     sheet(".mp-a { animation: x 4s; }", "long");
     sheet(".mp-a { animation: x 2s; } @keyframes x { 0% { transform: none; } }", "long");
