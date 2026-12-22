@@ -894,6 +894,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 h(Question, null));
         }
 
+        if (std.wayOut)
+            std.wayOut(function () { return ui.open && !(game.FDiv && game.inputs); }, back);
         peekGame("ModalLayer", "common/components/ModalLayer", "ModalLayer");
         peekGame("FDiv", "common/components/FDiv", "FDiv");
         peekGame("inputs", "common/core/InputTypes", "InputName");

@@ -839,11 +839,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             signal.add(seen);
             off(function () { signal.remove(seen); });
         });
+        var heard = false;
+        if (std.wayOut)
+            std.wayOut(function () { return !!page && !heard; }, close);
         late(["common/core/Input", "common/core/InputTypes"], function (input, types) {
             var signal = input.onShouldBlockInput;
             var cancel = types.InputName && types.InputName.Cancel;
             if (!signal || cancel === undefined)
                 return;
+            heard = true;
             var back = function (e) {
                 if (!page || !e || e.inputName !== cancel)
                     return false;

@@ -11,7 +11,7 @@ const root = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer");
 const PRESS = { inputName: "UI_Cancel", button: { isPressed: () => true } };
 
 // One screen inside the product's frame, whether its switch is on or not.
-async function screen(id, room) {
+async function screen(id, room, { deaf = false } = {}) {
     const stage = createStage({ room: JSON.parse(fs.readFileSync(path.join(here, "rooms", room + ".json"), "utf8")) });
     const made = {};
     const load = (n) => {
@@ -35,6 +35,8 @@ async function screen(id, room) {
             render(props) { return stage.std.h("div", { className: props.rootClassName }, props.children); }
         } },
     };
+    if (deaf)
+        ["common/core/Input", "common/core/InputTypes"].forEach((n) => { parts[n] = {}; });
     const state = { broken: false };
     const h = (...a) => { if (state.broken) throw new Error("drawing failed"); return stage.std.h(...a); };
     const game = Object.assign({}, stage.std.game, { require: (n) => (parts[n] ? Promise.resolve(parts[n]) : stage.std.game.require(n)), peek: (n) => parts[n] || stage.std.game.peek(n) });
@@ -57,6 +59,7 @@ async function screen(id, room) {
         return null;
     };
     return {
+        escape() { stage.context.window.dispatchEvent({ type: "keydown", keyCode: 27, preventDefault() { }, stopPropagation() { }, stopImmediatePropagation() { } }); },
         stage, frame, find, state, before, blockers,
         cancel() {
             if ([...blockers].map((f) => f(PRESS)).some(Boolean))
@@ -100,3 +103,17 @@ for (const p of PAGES) {
         assert.deepEqual(s.stage.left(), s.before);
     });
 }
+
+for (const p of PAGES)
+    test(p.id + ": Escape closes the page in a game version without the input module we know", async () => {
+        const s = await screen(p.id, p.room, { deaf: true });
+        s.find(p.open).click();
+        await s.stage.run(1000);
+        assert.ok(s.find(p.page), "it is open");
+        for (let i = 0; i < 3 && s.find(p.page); i++) {
+            s.escape();
+            await s.stage.run(1000);
+        }
+        assert.equal(s.find(p.page), null);
+        s.frame.stop();
+    });
