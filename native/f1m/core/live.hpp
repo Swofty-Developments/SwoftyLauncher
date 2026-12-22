@@ -154,6 +154,7 @@ public:
     static constexpr int64_t GONE_MS = 60000;
     // For the tests.
     void set_gone_after(int64_t ms) { gone_ms_ = ms; }
+    void set_doubt_for(int64_t ms) { doubt_ms_ = ms; }
     // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet, left}, which also goes out
     // as race.puppet_feed when state, why, quiet or left changes. left: the room is gone and this session stands still.
     Status puppet_feed(Done done);
@@ -278,6 +279,13 @@ private:
     uintptr_t checked_sim_ = 0;
     unsigned checked_second_ = 0, checked_drops_ = 0;
     bool checked_ok_ = false;
+    // A session that does not fit, the second and the time that was first seen, and how long it may go on.
+    static constexpr unsigned DOUBT_SECONDS = 3;
+    static constexpr int64_t DOUBT_MS = 5000;
+    bool doubt_ = false;
+    unsigned doubt_second_ = 0;
+    int64_t doubt_since_ms_ = 0;
+    std::atomic<int64_t> doubt_ms_{DOUBT_MS};
     bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;

@@ -316,7 +316,6 @@ void Live::poll_state()
     if (s.screen == Screen::main_menu || s.screen == Screen::career) {
         puppet_.left();
         handlers_ = checked_sim_ = 0;
-        checked_ok_ = false;
     }
     std::string json = state_json(s, build_);
     if (log_)
@@ -396,24 +395,41 @@ void Live::on_engine_tick(float delta)
 }
 
 // Whether the host's may be written into the session `sim` runs. Each session is checked once it has a finished second and
-// computes nothing; the game runs the next one in the same sim, from second 0.
+// computes nothing; the game runs the next one in the same sim, from second 0. What does not fit may be a session the game
+// is still setting up or taking down: nothing goes in until it fits, and live goes off only when the session has run on and
+// still does not. One that shows the host's never runs on by itself, so there it is time that counts.
 bool Live::check_session(uintptr_t sim)
 {
-    if (!p_ || !sim || !writes_ok_)
+    if (!p_ || !sim || !writes_ok_ || puppet_.barred())
         return false;
     unsigned second = recording::published(*p_, sim);
-    if (sim != checked_sim_ || second < checked_second_ || !second || puppet_.drops() != checked_drops_)
-        checked_ok_ = false;
+    if (sim != checked_sim_ || second < checked_second_ || !second || puppet_.drops() != checked_drops_) {
+        checked_ok_ = doubt_ = false;
+        puppet_.hold(false);
+    }
     checked_drops_ = puppet_.drops();
     checked_sim_ = sim;
     checked_second_ = second;
     if (checked_ok_ || !second || !recording::idle(*p_, sim))
         return checked_ok_;
     std::string why = recording::session_problem(*p_, sim, rate_at_);
+    puppet_.hold(!why.empty());
     if (why.empty())
         return checked_ok_ = true;
-    writes_ok_ = false;
     why += " of the running session is not laid out as expected";
+    if (uint8_t state = 0; !p_->get(sim + sim::SESSION_TYPE, &state) || state == recording::STATE_OVER) {
+        doubt_ = false;
+        return false;
+    }
+    if (!std::exchange(doubt_, true)) {
+        doubt_second_ = second;
+        doubt_since_ms_ = now_ms();
+        if (log_)
+            log_("race.puppet: nothing is written yet, " + why);
+    }
+    if (puppet_.attached() ? now_ms() - doubt_since_ms_ < doubt_ms_ : second < doubt_second_ + DOUBT_SECONDS)
+        return false;
+    writes_ok_ = false;
     puppet_.bar("live is off until the game starts again: " + why);
     table_mut_->set_unavailable("race.puppet.writes", why);
     if (log_)

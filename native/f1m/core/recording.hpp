@@ -175,6 +175,9 @@ public:
     bool attached() const { return attached_ != 0; }
     // A session failed its check: nothing more goes in, and the feed says why. One that shows the host's stands still.
     void bar(std::string why) { barred_ = std::move(why); }
+    bool barred() const { return !barred_.empty(); }
+    // The session is not one to write into right now; what the host sends waits.
+    void hold(bool held) { held_ = held; }
     // How many attached sessions the game left or replaced.
     unsigned drops() const { return drops_; }
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
@@ -251,6 +254,8 @@ private:
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
     std::string barred_;
+    bool held_ = false;
+    bool quiet() const { return held_ || barred(); }
     unsigned drops_ = 0;
     Finish finish_ = Finish::none;
     uintptr_t finish_weekend_ = 0;
