@@ -2187,3 +2187,105 @@ fn a_track_in_a_stock_tracks_place_keeps_its_own_ai_data_over_another_addons_sto
         .collect();
     assert_eq!(targets, [other.as_str(), main.as_str(), main.as_str()]);
 }
+
+#[test]
+fn team_edits_follow_the_track_archive_through_a_build_that_edits_it() {
+    use swofty_formats::erp::ErpFile;
+
+    use super::archives::install_ops;
+    use crate::addons::builtin::LoaderPin;
+    use crate::planner::Target;
+
+    let root = std::env::temp_dir().join(format!("swofty-build-team-edits-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let loader = root.join("loader");
+    std::fs::create_dir_all(loader.join("swofty/addons/core")).unwrap();
+    std::fs::write(loader.join("dinput8.dll"), "proxy").unwrap();
+    std::fs::write(loader.join("swofty/addons/core/swofty_core.dll"), "core").unwrap();
+    std::fs::write(loader.join("features.json"), r#"{"features":{"group":"stable"}}"#).unwrap();
+    let _pin = LoaderPin::to(loader);
+    let game = record_track_game(&root);
+    let store = Store::new(root.join("data"));
+
+    let code = "testring";
+    let main = crate::activation::place::track_file(code);
+    let teams = "2025_asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package";
+    let lotus = format!("{teams}/lotus/lotus.erp");
+    let mclaren = format!("{teams}/mclaren/mclaren.erp");
+    let ai = "eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package";
+    let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
+    let lotus_data = format!("{ai}/lotus/lotus.vp_times");
+    let mclaren_data = format!("{ai}/mclaren/mclaren.vp_times");
+    let copied = "eaid://environment_package/tracks/testring/wep/testring_copy.wep";
+    let whole = archive_of("WEP", &[world, &lotus_data, &mclaren_data], 0);
+    record_addon_with_video(&store, &root, "mod.track", code, None);
+    std::fs::write(store.addons_dir().join("mod.track/track/testring.erp"), &whole).unwrap();
+
+    let replace = |erp: &str, resource: &str, source: &str| {
+        format!(
+            r#"{{"op":"erp.replace-resource","erp":"{erp}","resource":"{resource}","source":"{source}"}}"#
+        )
+    };
+    let copy = format!(
+        r#"{{"op":"erp.copy-resource","from_erp":"{lotus}","erp":"{main}","resource":"{lotus_data}","as":"{copied}"}}"#
+    );
+    install_ops(
+        &store,
+        &root,
+        "mod.tune",
+        "Tune",
+        &[replace(&mclaren, &mclaren_data, "tune.bin"), copy].join(","),
+        &[("tune.bin", vec![7; 5])],
+    );
+    install_ops(
+        &store,
+        &root,
+        "mod.main",
+        "Main",
+        &replace(&main, &mclaren_data, "main.bin"),
+        &[("main.bin", vec![9; 5])],
+    );
+
+    let held = |built: &Built, rel: &str| {
+        let src = built
+            .plan
+            .added
+            .get(rel)
+            .or_else(|| built.plan.data.get(rel))
+            .unwrap_or_else(|| panic!("{rel}: {:?}", built.warnings));
+        let file = ErpFile::open(src).unwrap();
+        file.erp
+            .resources
+            .iter()
+            .map(|r| (r.name.clone(), file.load(r).unwrap().fragments[0].data().unwrap()))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let built = build(&store, "default", &game).unwrap();
+    assert_eq!(held(&built, &mclaren)[&mclaren_data], [9; 5]);
+    let kept = held(&built, &main);
+    assert_eq!(kept[copied], held(&built, &lotus)[&lotus_data]);
+    assert!(!kept.contains_key(&mclaren_data), "{:?}", kept.keys());
+    let conflict = built
+        .conflicts
+        .iter()
+        .find(|c| matches!(&c.target, Target::Resource { erp, uri } if *erp == main && *uri == mclaren_data))
+        .unwrap_or_else(|| panic!("{:?}", built.conflicts));
+    assert_eq!(conflict.winner.addon, "mod.main");
+    assert_eq!(conflict.overridden[0].addon, "mod.tune");
+
+    let put = format!(r#"{{"op":"file.put","source":"whole.erp","target":"{main}"}}"#);
+    install_ops(&store, &root, "mod.put", "Put", &put, &[("whole.erp", whole)]);
+    let built = build(&store, "default", &game).unwrap();
+    assert!(
+        built.warnings.iter().any(|w| w
+            == "Tune: its change to the AI data of mclaren at testring is lost; Put puts the whole \
+                track archive later in load order"),
+        "{:?}",
+        built.warnings
+    );
+    assert_eq!(
+        held(&built, &mclaren)[&mclaren_data],
+        held(&built, &lotus)[&lotus_data]
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

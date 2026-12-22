@@ -502,6 +502,29 @@ pub(super) fn keep_track_ai(
     }
 }
 
+/// Moves the changes to the track's team files to its whole archive, which the split takes them out of.
+fn move_team_edits(
+    built: &mut Built,
+    planner: &mut Planner,
+    code: &str,
+    files: &BTreeMap<String, String>,
+    main: &str,
+    addons: &BTreeMap<String, AddonManifest>,
+) {
+    let name = |id: &str| addons.get(id).map_or_else(|| id.to_owned(), |m| m.name.clone());
+    for (folder, rel) in files {
+        let team = folder.rsplit('/').next().unwrap_or(folder);
+        for (addon, by) in planner.retarget_archive_edits(rel, main) {
+            built.warnings.push(format!(
+                "{}: its change to the AI data of {team} at {code} is lost; {} puts the whole track archive \
+                 later in load order",
+                name(&addon),
+                name(&by)
+            ));
+        }
+    }
+}
+
 pub(super) fn split_into_plan(
     built: &mut Built,
     planner: &mut Planner,
@@ -634,9 +657,8 @@ impl Pipeline<'_, '_> {
                 keep_track_ai(built, planner, code, files, &origin.addon, run.addons);
             }
             if !split_ai {
-                for rel in placement.ai_files.values() {
-                    planner.retarget_archive_edits(rel, &main);
-                }
+                let (code, files) = (&pkg.track_code, &placement.ai_files);
+                move_team_edits(built, planner, code, files, &main, run.addons);
             }
             let at = match slot {
                 Some(slot) => format!("slot {slot}"),
