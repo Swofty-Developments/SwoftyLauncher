@@ -1,4 +1,5 @@
 #include "core/diagnostics/perf.hpp"
+#include "core/guards/guard.hpp"
 #include "core/hud/arm_policy.hpp"
 #include "core/render/d3d12/hooking.hpp"
 #include "core/render/d3d12/subscribers.hpp"
@@ -168,7 +169,59 @@ constinit window_wait::Presents presents;
 std::atomic<WaitFn> wait_original;
 std::atomic<DWORD> window_thread;
 std::atomic<IDXGISwapChain3 *> window_chain;
+std::atomic<HWND> window_handle;
 std::atomic<int> waits_helped;
+
+// The game window's procedure from the first stuck Present on. It passes everything on, but what window_wait holds back
+// during a wait goes to the next procedure once the game's message loop runs again.
+struct WindowGate {
+    HWND window = nullptr;
+    WNDPROC next = nullptr;
+    UINT replay = 0;
+    window_wait::Held held;
+
+    bool ready();
+    void handle_sent();
+    static LRESULT CALLBACK proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp);
+};
+
+constinit WindowGate gate;
+
+bool WindowGate::ready()
+{
+    HWND wnd = window_handle.load();
+    if (window)
+        return window == wnd;
+    replay = RegisterWindowMessageW(L"SwoftyWindowWaitReplay");
+    next = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(wnd, GWLP_WNDPROC));
+    if (!replay || !next || !SetWindowLongPtrW(wnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&proc)))
+        return false;
+    window = wnd;
+    return true;
+}
+
+void WindowGate::handle_sent()
+{
+    held.waiting = true;
+    MSG m;
+    PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+    held.waiting = false;
+}
+
+LRESULT CALLBACK WindowGate::proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == gate.replay) {
+        swofty::log("[d3d12] window wait: %d message(s) held back during the wait are handled now", int(gate.held.size()));
+        gate.held.replay([&](const window_wait::Message &m) { CallWindowProcW(gate.next, wnd, m.id, m.wide, m.data); });
+        return 0;
+    }
+    if (gate.held.keep({msg, wp, lp})) {
+        if (gate.held.size() == 1)
+            PostMessageW(wnd, gate.replay, 0, 0);
+        return 0;
+    }
+    return CallWindowProcW(gate.next, wnd, msg, wp, lp);
+}
 
 struct WindowWait {
     HANDLE object;
@@ -179,15 +232,14 @@ struct WindowWait {
     {
         return MsgWaitForMultipleObjectsEx(1, &object, ms, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
     }
-    bool present_stuck() { return presents.stuck(GetCurrentThreadId(), GetTickCount64()); }
+    bool present_stuck() { return presents.stuck(GetCurrentThreadId(), GetTickCount64()) && gate.ready(); }
     void handle_sent()
     {
         if (!told && waits_helped.fetch_add(1) < 10)
             swofty::log("[d3d12] a Present on another thread waits for the game window while its thread waits for the GPU; "
                         "the window's messages are handled during the wait");
         told = true;
-        MSG m;
-        PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        gate.handle_sent();
     }
 };
 
@@ -199,12 +251,12 @@ DWORD WINAPI wait_hook(HANDLE object, DWORD ms)
     return window_wait::wait(os);
 }
 
-// Hooks the game's own import of WaitForSingleObject. SWOFTY_WINDOW_WAIT=0 leaves it alone.
+// Hooks the game's own import of WaitForSingleObject. SWOFTY_WINDOW_WAIT=0 or off leaves it alone.
 void hook_window_wait()
 {
-    char v[4] = {};
-    if (GetEnvironmentVariableA("SWOFTY_WINDOW_WAIT", v, sizeof v) == 1 && v[0] == '0') {
-        swofty::log("[d3d12] window wait off (SWOFTY_WINDOW_WAIT=0)");
+    char v[16];
+    if (swofty_core::guards::env_off("SWOFTY_WINDOW_WAIT", v)) {
+        swofty::log("[d3d12] window wait off (SWOFTY_WINDOW_WAIT=%s)", v);
         return;
     }
     HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
@@ -232,8 +284,10 @@ void follow_window(IDXGISwapChain3 *sc)
     if (window_chain.load(std::memory_order_relaxed) == sc)
         return;
     HWND wnd = nullptr;
-    if (SUCCEEDED(sc->GetHwnd(&wnd)) && wnd)
+    if (SUCCEEDED(sc->GetHwnd(&wnd)) && wnd) {
+        window_handle.store(wnd);
         window_thread.store(GetWindowThreadProcessId(wnd, nullptr));
+    }
     window_chain.store(sc);
 }
 

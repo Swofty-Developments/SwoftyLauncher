@@ -1,6 +1,7 @@
 #include "core/render/d3d12/window_wait_logic.hpp"
 
 #include <cstdio>
+#include <vector>
 
 namespace ww = render::window_wait;
 
@@ -104,6 +105,43 @@ int main()
         int none = p.enter(20, 1);
         p.leave(none);
         check(none == -1, "a fifth thread is not followed");
+    }
+    {
+        constexpr uint32_t SIZE = 0x05, ACTIVATE = 0x06, GETMINMAXINFO = 0x24, STYLECHANGING = 0x7c, STYLECHANGED = 0x7d,
+                           SHOW = 0x18;
+        ww::Held h;
+        std::vector<uint32_t> seen;
+        check(!h.keep({ACTIVATE, 1, 0}), "outside a wait every message goes straight on");
+        h.waiting = true;
+        check(!h.keep({STYLECHANGING, 0, 0}) && !h.keep({STYLECHANGED, 0, 0}) && !h.keep({GETMINMAXINFO, 0, 0}),
+              "what the stuck Present sends is handled in the wait");
+        check(h.keep({ACTIVATE, 0, 7}) && h.keep({SHOW, 1, 0}) && h.size() == 2, "a mode change is held back in the wait");
+        h.replay([&](const ww::Message &) { seen.push_back(0); });
+        check(seen.empty() && h.size() == 2, "nothing held is handled during the wait");
+        h.waiting = false;
+        check(h.keep({ACTIVATE, 1, 0}) && !h.keep({STYLECHANGED, 0, 0}), "a later one queues behind the held ones");
+        bool nested = true, data = false;
+        h.replay([&](const ww::Message &m) {
+            seen.push_back(m.id * 16 + uint32_t(m.wide));
+            data = data || m.data == 7;
+            nested = nested && !h.keep({SIZE, 0, 0});
+        });
+        check(seen == std::vector<uint32_t>{ACTIVATE * 16, SHOW * 16 + 1, ACTIVATE * 16 + 1} && data,
+              "the held messages are handled in order, as they were sent");
+        check(nested, "a size the mode change sends during the replay goes straight on");
+        check(h.size() == 0 && !h.keep({ACTIVATE, 1, 0}), "nothing is held afterwards");
+        h.waiting = true;
+        h.keep({ACTIVATE, 0, 0});
+        h.waiting = false;
+        int handled = 0;
+        h.replay([&](const ww::Message &) {
+            if (handled++ == 0) {
+                h.waiting = true;
+                h.keep({SIZE, 0, 0});
+                h.waiting = false;
+            }
+        });
+        check(handled == 2 && h.size() == 0, "one held by a wait inside the replay is handled in the same replay");
     }
     return failures != 0;
 }

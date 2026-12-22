@@ -2,12 +2,14 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // Frame generation presents from its own thread. When exclusive fullscreen changes, DXGI's Present sends messages to
 // the game window and returns once the window's thread has handled them. The game waits for the GPU on that same thread
 // without handling messages, and the GPU can be waiting for the Present, so neither ends. While a Present on another
-// thread is stuck, the window thread's wait handles the messages sent to it.
+// thread is stuck, the window thread's wait handles the messages sent to it, apart from the ones held back below.
 namespace render::window_wait {
 
 constexpr uint32_t SIGNALLED = 0, MESSAGE = 1, TIMED_OUT = 258, FAILED = 0xffffffff, FOREVER = 0xffffffff;
@@ -54,6 +56,64 @@ private:
         std::atomic<uint64_t> since{0};
     };
     std::array<Slot, 4> slots{};
+};
+
+struct Message {
+    uint32_t id;
+    uintptr_t wide;
+    intptr_t data;
+};
+
+// The messages on which the game changes its display mode, size or focus, or closes. The wait can be the one a buffer
+// resize starts with: a mode change there would replace the sizes that resize has already read, and a new size would be
+// lost, because the resize clears it at its end. Present needs none of these, and none carries a pointer or a reply.
+constexpr bool holds(uint32_t id)
+{
+    switch (id) {
+    case 0x0005: // WM_SIZE
+    case 0x0006: // WM_ACTIVATE
+    case 0x0007: // WM_SETFOCUS
+    case 0x0008: // WM_KILLFOCUS
+    case 0x0010: // WM_CLOSE
+    case 0x0018: // WM_SHOWWINDOW
+    case 0x0112: // WM_SYSCOMMAND
+        return true;
+    }
+    return false;
+}
+
+// Messages held back during a wait, for the window's own message loop to handle in order. While some are left, later
+// ones queue behind them. The window's thread only.
+class Held {
+public:
+    bool waiting = false;
+
+    bool keep(const Message &m)
+    {
+        if (!holds(m.id) || (!waiting && (running || list.empty())))
+            return false;
+        list.push_back(m);
+        return true;
+    }
+
+    size_t size() const { return list.size(); }
+
+    template <class Handle> void replay(Handle handle)
+    {
+        if (waiting || running)
+            return;
+        running = true;
+        for (size_t i = 0; i < list.size(); i++) {
+            Message m = list[i];
+            handle(m);
+        }
+        list.clear();
+        running = false;
+    }
+
+private:
+    bool running = false;
+    std::vector<Message> list;
 };
 
 // A wait without a time limit on the window's thread. `os` waits for the object, waits for it or a sent message,
