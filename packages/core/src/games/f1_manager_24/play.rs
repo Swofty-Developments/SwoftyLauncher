@@ -13,6 +13,7 @@ use super::addons::{self, Store};
 use super::applied::{self, Applied, Wanted};
 use super::native;
 use super::{bridge, build, tracks};
+use crate::diagnostics::long_work;
 use crate::game_folder::baseline::{sha256_file, sha256_opt};
 use crate::games::detect::{EpicApp, epic_app_in, epic_dirs};
 use crate::games::heroic::{self, HeroicApp};
@@ -505,6 +506,7 @@ fn apply_unless(
     dir: &Path,
     busy: &dyn Fn() -> bool,
 ) -> Result<Option<Vec<String>>> {
+    let _watched = long_work::watch(root, "f1m add-on apply");
     let store = Store::new(root);
     let inputs = addons::inputs(&store, game_dir, dir, &launcher());
     if store.vanilla_active() {
@@ -581,6 +583,7 @@ fn apply_unless(
     if busy() {
         return Ok(None);
     }
+    crate::now_doing("placing files");
     lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
     Ok(Some(lines))
 }

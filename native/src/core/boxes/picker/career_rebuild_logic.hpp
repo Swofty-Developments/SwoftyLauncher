@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace era_picker::career_rebuild {
 
@@ -31,6 +32,7 @@ struct Season {
     int year = 0;
     uintptr_t mode = 0;
     bool safety_car = false;
+    uint64_t records = 0;
     bool operator==(const Season &) const = default;
 };
 
@@ -38,12 +40,16 @@ class Lookups {
 public:
     template <class Find> const std::string &key(const Season &s, Find &&find)
     {
-        if (!held_ || !(season_ == s)) {
-            key_ = find();
-            season_ = s;
-            held_ = true;
-        }
+        if (!held_ || !(season_ == s))
+            keep(s, find());
         return key_;
+    }
+
+    void keep(const Season &s, std::string key)
+    {
+        season_ = s;
+        key_ = std::move(key);
+        held_ = true;
     }
 
     void forget() { held_ = false; }
@@ -52,6 +58,10 @@ private:
     Season season_;
     std::string key_;
     bool held_ = false;
+};
+
+struct Gate {
+    bool career = false, off = false;
 };
 
 inline std::string line(Step s, const std::string &what)
@@ -71,5 +81,85 @@ inline std::string line(Step s, const std::string &what)
     }
     return std::string();
 }
+
+// The career season's rules of one game. Plan has `bool career` and `std::string key` (empty: nothing to put in). Host:
+// gate(), season() (cheap), look_up() (the plan, expensive), write(plan), nothing(plan) and say(line).
+template <class Plan> class Rules {
+public:
+    bool hold(Plan plan)
+    {
+        pending_ = std::move(plan);
+        return pending_.career && !pending_.key.empty() && pending_.key == applied_;
+    }
+
+    template <class Host> void session_load(Host &host)
+    {
+        lookups_.forget();
+        put_in(host);
+    }
+
+    template <class Host> Step rebuild(Host &host, bool lock_free, bool season_changed, const std::string &what)
+    {
+        Facts f;
+        f.lock_free = lock_free;
+        if (lock_free && season_changed)
+            lookups_.forget();
+        const Gate gate = host.gate();
+        f.career = gate.career;
+        f.off = gate.off;
+        bool looked_up = false;
+        auto look_up = [&] {
+            pending_ = host.look_up();
+            looked_up = true;
+            return pending_.key;
+        };
+        if (f.career && !f.off && lock_free) {
+            const std::string &key = lookups_.key(host.season(), look_up);
+            f.season_known = !key.empty();
+            f.applied = f.season_known && key == applied_;
+        }
+        const Step s = step(f);
+        if (runs(s) && !looked_up)
+            look_up();
+        if (std::string said = line(s, what); !said.empty())
+            host.say(said);
+        if (runs(s)) {
+            put_in(host);
+            lookups_.keep(host.season(), applied_);
+        } else if (lock_free) {
+            pending_ = {};
+        }
+        return s;
+    }
+
+    bool unload()
+    {
+        pending_ = {};
+        lookups_.forget();
+        return !applied_.empty();
+    }
+
+    void dropped() { applied_.clear(); }
+
+private:
+    template <class Host> void put_in(Host &host)
+    {
+        Plan plan = std::move(pending_);
+        pending_ = {};
+        if (!plan.career || (!plan.key.empty() && plan.key == applied_))
+            return;
+        applied_.clear();
+        if (plan.key.empty()) {
+            host.nothing(plan);
+            return;
+        }
+        host.write(plan);
+        applied_ = plan.key;
+    }
+
+    Plan pending_;
+    std::string applied_;
+    Lookups lookups_;
+};
 
 }

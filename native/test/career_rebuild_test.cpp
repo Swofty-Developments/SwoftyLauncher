@@ -14,9 +14,95 @@ static int failures;
         }                                                                                                                        \
     } while (0)
 
+namespace {
+
+using namespace era_picker::career_rebuild;
+
+struct Plan {
+    bool career = false;
+    std::string key;
+};
+
+struct Game {
+    Rules<Plan> rules;
+    Season now{"dc-1", "f1_career_x", 2008, 0x1000, false, 1};
+    std::string record = "box";
+    bool write_adds_records = false;
+    int looked_up = 0, written = 0;
+
+    Gate gate() const { return {true, false}; }
+    Season season() const { return now; }
+    Plan look_up()
+    {
+        looked_up++;
+        return {true, record};
+    }
+    void write(const Plan &)
+    {
+        written++;
+        now.records += write_adds_records;
+    }
+    void nothing(const Plan &) {}
+    void say(const std::string &) {}
+
+    Step rebuild(bool season_changed = false) { return rules.rebuild(*this, true, season_changed, "x"); }
+    void rebuilds()
+    {
+        for (int i = 0; i < 60; i++)
+            rebuild();
+    }
+};
+
+void run_of_rebuilds()
+{
+    Game g;
+    g.write_adds_records = true;
+    CHECK(g.rebuild(true) == Step::apply, "a season's start puts its rules in");
+    g.rebuilds();
+    CHECK(g.looked_up == 1 && g.written == 1, "and 60 rebuilds after it neither look the season up nor write it again");
+
+    Game none;
+    none.record.clear();
+    none.rebuilds();
+    CHECK(none.looked_up == 1 && !none.written, "a season with nothing to put in is looked up once");
+
+    g.rules.dropped();
+    g.rebuilds();
+    CHECK(g.looked_up == 2 && g.written == 2, "rules the game dropped go back in with one lookup");
+
+    g.record = "changed";
+    g.now.records++;
+    g.rebuilds();
+    CHECK(g.looked_up == 3 && g.written == 3, "a season record an add-on changed is read again, once");
+
+    g.now.year = 2009;
+    g.record = "next";
+    g.rebuilds();
+    CHECK(g.looked_up == 4 && g.written == 4, "another year is another lookup");
+
+    Game load;
+    load.rules.hold(load.look_up());
+    load.rules.session_load(load);
+    load.rebuilds();
+    CHECK(load.looked_up == 2 && load.written == 1, "after a session load the rebuilds look once and keep its rules");
+
+    load.rules.hold(load.look_up());
+    CHECK(load.rules.rebuild(load, false, true, "x") == Step::busy, "a rebuild during a session load leaves it alone");
+    load.record = "after";
+    load.rules.session_load(load);
+    CHECK(load.written == 1, "and the load still has its own plan");
+
+    CHECK(load.rules.unload(), "an unload has rules to put back");
+    load.rules.dropped();
+    const int before = load.looked_up;
+    load.rebuilds();
+    CHECK(load.looked_up == before + 1 && load.written == 2, "a career loaded again looks its season up again");
+}
+
+}
+
 int main()
 {
-    using namespace era_picker::career_rebuild;
     Facts f;
     CHECK(step(f) == Step::not_career && !runs(step(f)), "a rebuild outside a career puts nothing in");
     f.career = true;
@@ -35,28 +121,6 @@ int main()
     f.off = true;
     CHECK(step(f) == Step::off && line(step(f), "x").empty(), "SWOFTY_CAREER_RULES=0 puts nothing in and says nothing");
 
-    Lookups lookups;
-    int found = 0;
-    std::string answer;
-    auto find = [&] {
-        found++;
-        return answer;
-    };
-    Season season{"dc-1", "f1_career_x", 2008, 0x1000, false};
-    for (int i = 0; i < 60; i++)
-        lookups.key(season, find);
-    CHECK(found == 1, "a run of rebuilds looks the season up once, even when it has no rules to put in");
-    answer = "box|host|mode";
-    CHECK(lookups.key(season, find).empty(), "and keeps that answer");
-    lookups.forget();
-    CHECK(lookups.key(season, find) == answer && found == 2, "a season change or a put back looks it up again");
-    Season next = season;
-    next.year = 2009;
-    lookups.key(next, find);
-    next.mode = 0x2000;
-    lookups.key(next, find);
-    next.career = "dc-2";
-    lookups.key(next, find);
-    CHECK(found == 5, "another year, setup mode or career is another lookup");
+    run_of_rebuilds();
     return failures ? 1 : 0;
 }

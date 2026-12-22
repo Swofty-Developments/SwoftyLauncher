@@ -439,6 +439,7 @@ pub fn build(
     game: &Game,
     std_lib: &Std,
 ) -> Result<Built> {
+    crate::now_doing("reading the addons");
     let (mut on, left) = source.on();
     let mut off_lines = Vec::new();
     if let Some(why) = std_lib.own_ids_off.as_deref() {
@@ -623,6 +624,7 @@ pub fn build(
     let shared = std::mem::take(&mut out.db);
     let mut changes = shared.clone();
     changes.extend(db_changes);
+    crate::now_doing("editing the game database");
     let merged = database::merge(stock, changes, &work);
     built.problems.extend(
         out.dropped
@@ -745,6 +747,7 @@ pub fn build(
         writer.add(rel, bytes);
     }
     clear(dir)?;
+    crate::now_doing("building the career databases");
     let made = careers::build(
         dir,
         stock,
@@ -760,6 +763,7 @@ pub fn build(
         .problems
         .extend(made.dropped.iter().map(|d| Problem::of(&on, d, true)));
     built.careers = made.dbs;
+    crate::now_doing("writing the pak sets");
     let mut written = Vec::new();
     if !packages.is_empty() {
         match container::write(dir, &packages, &writer) {

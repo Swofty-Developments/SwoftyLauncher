@@ -380,6 +380,7 @@ impl Shell {
             let confirming = confirming.clone();
             cx.spawn(async move |cx| {
                 if answer.await.ok() == Some(1) {
+                    crate::app::app_log::note(&format!("closing with {pending} download(s) unfinished"));
                     handle.update(cx, |_, window, _| window.remove_window()).ok();
                 }
                 confirming.set(false);
