@@ -3,6 +3,7 @@ use std::cell::Cell;
 use rusqlite::Connection;
 
 use super::figures::{fit, relation, repair};
+use super::shift::chassis;
 use super::start::{repair_before_share, repair_before_share_while};
 use crate::games::f1_manager_24::saves;
 use crate::games::f1_manager_24::saves::tests::career_file;
@@ -135,4 +136,46 @@ fn the_save_a_room_takes_is_repaired_before_and_left_alone_once_shared() {
     assert!(!repair_before_share(&dir, &slot).unwrap());
     assert_eq!(saves::read(&slot).unwrap().db, shared);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_new_careers_chassis_designs_take_the_packs_targets() {
+    let c = Connection::open_in_memory().unwrap();
+    c.execute_batch(
+        "ATTACH ':memory:' AS s; ATTACH ':memory:' AS v;
+         CREATE TABLE main.Parts_Designs (DesignID INTEGER PRIMARY KEY, TeamID INTEGER, PartType INTEGER);
+         CREATE TABLE main.Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, Value REAL, UnitValue REAL,
+           ExpertiseEffect REAL);
+         CREATE TABLE v.Parts_Designs (DesignID INTEGER PRIMARY KEY);
+         CREATE TABLE s.Parts_TeamExpertise (TeamID INTEGER, PartType INTEGER, PartStat INTEGER, Expertise REAL);
+         CREATE TABLE v.Parts_TeamExpertise (TeamID INTEGER, PartType INTEGER, PartStat INTEGER, Expertise REAL);
+         INSERT INTO v.Parts_Designs VALUES (10);
+         INSERT INTO main.Parts_Designs VALUES (10, 1, 4), (11, 1, 4), (12, 2, 4);
+         INSERT INTO main.Parts_Designs_StatValues VALUES (10, 7, 400, 3.8, 0.4), (11, 4, 500, 50, 0.5),
+           (11, 7, 400, 3.8, 0.4), (12, 7, 400, 3.8, 0.4);
+         INSERT INTO v.Parts_TeamExpertise VALUES (1, 4, 4, 550), (1, 4, 7, 450), (2, 4, 7, 450);
+         INSERT INTO s.Parts_TeamExpertise VALUES (1, 4, 4, 550), (1, 4, 7, 600), (2, 4, 7, 450);",
+    )
+    .unwrap();
+    chassis(&c).unwrap();
+    let got: Vec<(f64, f64, f64)> = c
+        .prepare("SELECT Value, UnitValue, ExpertiseEffect FROM main.Parts_Designs_StatValues ORDER BY DesignID, PartStat")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let want = [
+        (400.0, 3.8, 0.4),
+        (550.0, 55.0, 0.55),
+        (600.0, 4.2, 0.6),
+        (400.0, 3.8, 0.4),
+    ];
+    for (g, w) in got.iter().zip(want) {
+        assert!(
+            (g.0 - w.0).abs() < 1e-9 && (g.1 - w.1).abs() < 1e-9 && (g.2 - w.2).abs() < 1e-9,
+            "{got:?}"
+        );
+    }
+    assert_eq!(got.len(), want.len());
 }
