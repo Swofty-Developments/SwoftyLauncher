@@ -312,10 +312,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 return teamName(this.state.room.names, team, this.words);
             }
 
-            seat(m, me) {
+            seat(m, me, low) {
                 var self = this;
                 var cars = self.drivers ? self.drivers.of(m.team) : [];
-                return h("div", { key: m.id, className: "mp-teams-slot" },
+                return h("div", { key: m.id, className: "mp-teams-slot" + (low ? " mp-teams-low" : "") },
                     h("div", { className: "mp-teams-seat", ref: self.hold(m.id) },
                         h("div", { className: "mp-teams-wash", style: { backgroundImage: wash(m.team) } }),
                         h("div", { className: "mp-teams-block", style: { backgroundColor: Kit.teamVar(m.team) } },
@@ -341,7 +341,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var people = function (all) { return join(all.map(function (m) { return m.id === room.me ? "You" : m.name; })); };
                 var one = function (all) { return all.length === 1 && all[0].id !== room.me; };
                 return h("div", { className: "mp-teams" },
-                    h("div", { className: "mp-teams-grid" }, g.seated.map(function (m) { return self.seat(m, room.me); })),
+                    h("div", { className: "mp-teams-grid" }, g.seated.map(function (m, i) { return self.seat(m, room.me, i % 2 === 1); })),
                     g.unseated.length ? h(Kit.Text, { size: "m" }, people(g.unseated) + (one(g.unseated) ? " has" : " have") + " no team yet.") : null,
                     g.watching.length ? h(Kit.Text, { size: "m" }, people(g.watching) + (one(g.watching) ? " is" : " are") + " watching.") : null,
                     g.free.length && g.seated.length ? h("div", { className: "mp-teams-free" },
