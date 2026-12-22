@@ -282,7 +282,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (deal.status === "offered" && pending) {
             var word = { accept: "Sending your yes", decline: "Sending your no", withdraw: "Taking it back", counter: "Sending your terms" }[pending.answer];
             return { key: "sending", word: word, tone: "waiting",
-                line: pending.late ? "The room hasn't confirmed it yet. You can try again." : "Waiting for the room to confirm it." };
+                line: pending.late ? "The room has it but hasn't confirmed it yet. You can send it again." : "Waiting for the room to confirm it." };
         }
         switch (deal.status) {
         case "offered":
@@ -349,7 +349,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function view(deal, state, c, pending, now) {
         var p = phase(deal, c, pending);
-        var waits = !pending || pending.late;
+        var waits = !pending || !!pending.late;
         return {
             id: deal.id, kind: KINDS[deal.kind] || "Deal", subject: subject(deal, c), lines: lines(deal, c), phase: p,
             left: side(deal, c.me, c), right: side(deal, otherOf(deal, c.me), c),
@@ -451,7 +451,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         function driverName(staff) {
             var data = std.game && std.game.data;
-            return data && staff ? data.get(["Staff", String(staff)], "fullName", "") : "";
+            var name = data && staff ? data.get(["Staff", String(staff)], "fullName", "") : "";
+            return typeof name === "string" ? name : "";
         }
 
         function money(value) {
@@ -512,6 +513,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var revision = num(deal.revision);
             var mark = { answer: answer, revision: revision, late: false };
             pending[deal.id] = mark;
+            if (answer === "decline" || answer === "withdraw")
+                closers[deal.id] = "me";
             ui.error = null;
             ui.edit = null;
             redraw();
@@ -523,6 +526,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 if (!mounted || pending[deal.id] !== mark)
                     return;
                 delete pending[deal.id];
+                delete closers[deal.id];
                 ui.error = { id: deal.id, text: clean(reason) || "The room refused it." };
                 redraw();
             };
@@ -540,8 +544,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     fail(r && r.reason);
                     return;
                 }
-                if (answer === "decline" || answer === "withdraw")
-                    closers[deal.id] = "me";
                 if (answer === "counter")
                     sentAt[deal.id] = { at: Date.now(), revision: revision + 1 };
                 update();
@@ -549,8 +551,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     if (pending[deal.id] !== mark)
                         return;
                     mark.late = true;
-                    if (closers[deal.id])
-                        delete closers[deal.id];
                     redraw();
                 });
             }, function (e) { fail(e && e.message); });
