@@ -172,6 +172,7 @@ UNITS = [
     Unit('voice', 'Voice commands unit test', 'zig'),
     Unit('race_retirement', 'Race retirement driver guard unit test'),
     Unit('red_flag_recompute', 'Red flag recompute guard unit test'),
+    Unit('empty_stints', 'Empty stint list guard unit test'),
     Unit('replay_grid', 'Replay recorder grid guard unit test'),
     Unit('rnd_suppliers', 'R&D supplier budget unit test'),
     Unit('rules', 'Shader rules engine unit test', args=['../../packages/shaders/tests/rules_vectors.json']),
