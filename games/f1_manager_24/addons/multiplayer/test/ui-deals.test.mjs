@@ -281,6 +281,20 @@ test("the list has open and past deals, and a result shows on the hub once", () 
     s.undo();
 });
 
+test("without the room's book the topics alone bring an offer and its yes", async () => {
+    const offer = { id: 1, topic: "deals.offer", at: 5, body: deal() };
+    const s = stage(room(undefined, [offer]));
+    s.env.mod.open(1);
+    s.draw("hub").buttons.Accept();
+    s.draw("hub").buttons.Confirm();
+    await settle();
+    s.draw("hub").buttons.Close();
+    assert.equal(s.draw("hub.right"), null, "an answer on its way is not asked for again");
+    s.set(room(undefined, [offer, { id: 2, topic: "deals.agreed", at: 6, body: deal({ status: "ready" }) }]));
+    assert.match(s.draw("hub.right").text, /Accepted/);
+    s.undo();
+});
+
 test("a lost link stops every answer", () => {
     const state = room([deal()]);
     state.link = { state: "down" };

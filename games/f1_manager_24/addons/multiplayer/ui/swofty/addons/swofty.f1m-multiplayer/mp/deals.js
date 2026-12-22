@@ -648,7 +648,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (!mounted)
                 return;
             redrawTable();
-            var head = ui.open ? null : headline(deals(), ctx().me, news, ctx());
+            var waiting = function (d) { return !pending[d.id] || pending[d.id].late; };
+            var head = ui.open ? null : headline(deals().filter(waiting), ctx().me, news, ctx());
             if (head && !line)
                 line = std.ui.mount("hub.right", Line, { head: head }, { live: false });
             else if (head)
