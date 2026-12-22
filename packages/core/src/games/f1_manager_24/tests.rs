@@ -3592,6 +3592,22 @@ fn a_restart_counts_only_when_it_runs_from_the_game_folder() {
 }
 
 #[test]
+fn a_rebuild_names_which_of_its_inputs_changed() {
+    let parts = |lines: &[&str]| lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+    let old = "launcher 1.13.6\npicks 1\na.one 1.0.0 5 0\na.two 1.0.0 5 0";
+    let same = parts(&["launcher 1.13.6", "picks 1", "a.one 1.0.0 5 0", "a.two 1.0.0 5 0"]);
+    assert_eq!(addons::changed_inputs(old, &same), "nothing");
+    let order = parts(&["launcher 1.13.6", "picks 1", "a.two 1.0.0 5 0", "a.one 1.0.0 5 0"]);
+    assert_eq!(addons::changed_inputs(old, &order), "load order");
+    let new = parts(&["launcher 1.13.8", "picks 1", "a.one 1.0.1 6 0", "a.new 1.0.0 5 0"]);
+    assert_eq!(
+        addons::changed_inputs(old, &new),
+        "launcher version, version of a.one, manifest of a.one, enabled add-ons (a.new on), \
+         enabled add-ons (a.two off)"
+    );
+}
+
+#[test]
 fn paks_that_replace_the_database_are_named_and_others_are_not() {
     let players: Vec<String> = [
         "Saved/Paks/F1 Manager 2026 [Modular]/DataBase/Lite Version/Sector33DatabaseLite_P.pak",

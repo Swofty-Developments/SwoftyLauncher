@@ -45,6 +45,8 @@ pub const IGNORE_PROCESSES_ENV: &str = "SWOFTY_F1M_IGNORE_PROCESSES";
 pub const WAITS: &str =
     "F1 Manager 2024 started while the addons were being built; they apply when it closes";
 
+const LAST_INPUTS_FILE: &str = "last-build-inputs.txt";
+
 /// One apply at a time in this process: the launcher's tidy, Play and a restore all change the journal and `~mods/`.
 static APPLYING: Mutex<()> = Mutex::new(());
 
@@ -554,23 +556,48 @@ fn apply_unless(
 ) -> Result<Option<Vec<String>>> {
     let _watched = long_work::watch(root, "f1m add-on apply");
     let store = Store::new(root);
-    let inputs = addons::inputs(&store, game_dir, dir, &launcher());
-    if let Some(why) = super::stand_in::broken(&store, game_dir) {
+    let parts = addons::input_parts(&store, game_dir, dir, &launcher());
+    let last = store.picks_path().with_file_name(LAST_INPUTS_FILE);
+    let changed = std::fs::read_to_string(&last).map_or_else(
+        |_| "no record of the last build".to_owned(),
+        |old| addons::changed_inputs(&old, &parts),
+    );
+    crate::catalog::log(
+        root,
+        &format!("f1m add-on apply: changed since the last build: {changed}"),
+    );
+    let done = apply_parts(&store, root, game_dir, dir, &addons::hash_inputs(&parts), busy)?;
+    if done.is_some() {
+        std::fs::write(&last, parts.join("\n")).ok();
+    }
+    Ok(done)
+}
+
+fn apply_parts(
+    store: &Store,
+    root: &Path,
+    game_dir: &Path,
+    dir: &Path,
+    inputs: &str,
+    busy: &dyn Fn() -> bool,
+) -> Result<Option<Vec<String>>> {
+    let inputs = inputs.to_owned();
+    if let Some(why) = super::stand_in::broken(store, game_dir) {
         return Err(Error::Other(why));
     }
     if store.vanilla_active() {
-        let before = Applied::read(&store);
+        let before = Applied::read(store);
         let placed = before.as_ref().is_some_and(|b| !b.files.is_empty());
         if placed && busy() {
             return Ok(None);
         }
         let lines = match before {
-            Some(_) => applied::restore(&store, &inputs)?,
+            Some(_) => applied::restore(store, &inputs)?,
             None => Vec::new(),
         };
         let mut lines = lines;
-        lines.extend(super::stand_in::take_out(&store, !running().is_empty()));
-        let kept = Applied::read(&store).unwrap_or_default();
+        lines.extend(super::stand_in::take_out(store, !running().is_empty()));
+        let kept = Applied::read(store).unwrap_or_default();
         if kept.files.is_empty() {
             Applied {
                 game_dir: game_dir.to_path_buf(),
@@ -579,7 +606,7 @@ fn apply_unless(
                 inputs,
                 past: kept.past,
             }
-            .write(&store)?;
+            .write(store)?;
         }
         return Ok(Some(lines));
     }
@@ -606,7 +633,7 @@ fn apply_unless(
         .filter(|w| native::is_native(&w.name))
         .cloned()
         .collect();
-    let blocked = applied::foreign(&store, game_dir, dir, &natives)?;
+    let blocked = applied::foreign(store, game_dir, dir, &natives)?;
     if !blocked.is_empty() && build::room_armed(game_dir, crate::catalog::now_secs()).is_some() {
         return Err(Error::Other(format!(
             "the multiplayer room plays live through Swofty Std native, and {} in the game's exe folder belongs to \
@@ -635,13 +662,13 @@ fn apply_unless(
         return Ok(None);
     }
     lines.extend(super::stand_in::select(
-        &store,
+        store,
         game_dir,
         &mut wanted,
         !running().is_empty(),
     ));
     crate::now_doing("placing files");
-    lines.extend(applied::apply(&store, game_dir, dir, &wanted, &inputs)?);
+    lines.extend(applied::apply(store, game_dir, dir, &wanted, &inputs)?);
     Ok(Some(lines))
 }
 
