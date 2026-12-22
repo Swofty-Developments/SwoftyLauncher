@@ -1,6 +1,6 @@
 .f1m-finish-bar { display: flex; flex-direction: row; align-items: center; justify-content: flex-end; position: absolute; right: 0; top: 3.2222222222rem; height: 2.1111111111rem; }
 .f1m-finish-text { font-family: F1Font; font-size: var(--fontSize16); color: rgba(var(--whiteColor-triplet), 0.5); white-space: nowrap; }
-.f1m-finish-warn { color: var(--caution); }
+.f1m-finish-warn { max-width: 34rem; line-height: 1.2; text-align: right; white-space: normal; color: var(--caution); }
 .f1m-finish-note { margin-top: 0.8888888889rem; margin-left: 0.7777777778rem; }
 .f1m-finish-button { margin-left: 1.1111111111rem; }
 
