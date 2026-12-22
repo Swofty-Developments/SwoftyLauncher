@@ -715,7 +715,7 @@ impl Shell {
             let (got, no_module) = cx
                 .background_executor()
                 .spawn(async move {
-                    match mp::load(&root, &token) {
+                    match mp::load_unasked(&root, &token) {
                         Ok(client) => (client.rooms(&token), None),
                         Err(e) => (Err(Refusal::of(&e)), Some(sentence(&e.why))),
                     }

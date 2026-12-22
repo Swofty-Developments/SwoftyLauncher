@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ureq::RequestBuilder;
 use ureq::typestate::WithoutBody;
@@ -15,7 +15,7 @@ use super::fetch::{Retry, retryable};
 use crate::game_folder::baseline::sha256_bytes;
 use crate::online::server::api::{ApiError, no_way};
 
-/// The most requests one download makes, however far each gets: the server counts them.
+/// The most requests one download makes while each goes on from where the last one stopped.
 const TRIES: usize = 8;
 const SAY_EVERY: Duration = Duration::from_secs(5);
 const REFUSAL_MAX: u64 = 64 * 1024;
@@ -27,6 +27,9 @@ pub(crate) struct Limits {
     pub idle: Duration,
     /// All tries together, the waits between them included.
     pub total: Duration,
+    /// The waits before the file is asked for again from its start, because the server cannot send the rest: one per
+    /// time that is done, each up to twice as long as said here so that not everybody comes back at once.
+    pub restarts: [Duration; 2],
 }
 
 impl Limits {
@@ -36,10 +39,11 @@ impl Limits {
             connect: Duration::from_secs(10),
             idle: Duration::from_secs(20),
             total: Duration::from_secs(10 * 60),
+            restarts: [Duration::from_secs(5), Duration::from_secs(20)],
         }
     }
 
-    /// For a file whose cached copy does as well.
+    /// For a file a cached copy can stand in for, also an older one: enough for 6.8 MB at 0.5 Mbit/s.
     pub(crate) const fn spare() -> Self {
         Self {
             total: Duration::from_secs(2 * 60),
@@ -87,6 +91,8 @@ pub(crate) struct Download<'a> {
     pub size: u64,
     pub sha256: &'a str,
     pub limits: Limits,
+    /// Whether the server said it can send the rest of a file.
+    resumes: bool,
     started: Instant,
     said: Instant,
     out: &'a dyn Fn(&str),
@@ -112,6 +118,7 @@ impl<'a> Download<'a> {
             size,
             sha256,
             limits,
+            resumes: false,
             started: now,
             said: now,
             out,
@@ -146,7 +153,8 @@ impl<'a> Download<'a> {
     }
 
     /// The file from the requests `ask` makes. A failed one is followed by another after the waits of `retry`: as
-    /// many in a row as it has waits when they bring nothing new, and at most [`TRIES`] in all.
+    /// many in a row as it has waits when they bring nothing new, and at most [`TRIES`] in all. Bytes of a server
+    /// that cannot send the rest are lost with the request: the file starts over once per [`Limits::restarts`].
     pub(crate) fn tried(
         &mut self,
         retry: &Retry,
@@ -154,8 +162,9 @@ impl<'a> Download<'a> {
     ) -> Result<Vec<u8>, ApiError> {
         let mut have = Vec::new();
         let (mut most, mut fruitless) = (0, 0);
+        let mut restarts = self.limits.restarts.into_iter();
         for n in 1.. {
-            let e = match ask().and_then(|request| self.once(request, &mut have)) {
+            let e = match ask().and_then(|request| self.once(request, &mut have, self.limits.total)) {
                 Ok(()) => return Ok(have),
                 Err(e) => e,
             };
@@ -164,14 +173,16 @@ impl<'a> Download<'a> {
             } else {
                 fruitless += 1;
             }
-            let wait = retry
-                .backoff
-                .get(fruitless.clamp(1, retry.backoff.len().max(1)) - 1)
-                .copied()
-                .filter(|_| retryable(&e) && !(retry.online_only && e.offline));
-            let wait = match wait {
-                Some(wait) if n < TRIES && fruitless <= retry.backoff.len() && self.left() > wait => wait,
-                _ => return Err(self.told(e, most as u64)),
+            let again =
+                !retry.backoff.is_empty() && retryable(&e) && !(retry.online_only && e.offline) && n < TRIES;
+            let lost = !have.is_empty() && !self.resumes;
+            let wait = match (again, lost) {
+                (false, _) => None,
+                (true, true) => restarts.next().map(spread),
+                (true, false) => retry.backoff.get(fruitless.max(1) - 1).copied(),
+            };
+            let Some(wait) = wait.filter(|wait| self.left() > *wait) else {
+                return Err(self.told(e, most as u64));
             };
             (self.out)(&format!(
                 "{}: downloading it failed at {} ({}); trying again in {} s",
@@ -183,6 +194,9 @@ impl<'a> Download<'a> {
                 e.message,
                 wait.as_millis() as f64 / 1000.0,
             ));
+            if lost {
+                have.clear();
+            }
             std::thread::sleep(wait);
         }
         unreachable!("the loop returns")
@@ -199,21 +213,29 @@ impl<'a> Download<'a> {
         };
         ApiError {
             message: format!(
-                "the download stopped at {at} ({}); check your internet connection and try again",
+                "the download stopped at {at} ({}); check your internet connection",
                 e.message
             ),
             ..e
         }
     }
 
-    /// One request, for the bytes after the ones in `have`. What arrives is added to them, also when the request
-    /// fails; an answer with the whole file, or bytes that do not go together, start `have` over.
-    pub(crate) fn once(
+    /// The file from one request to another place than the server, which gets a quarter of the time at most.
+    pub(crate) fn elsewhere(&mut self, request: RequestBuilder<WithoutBody>) -> Result<Vec<u8>, ApiError> {
+        let mut have = Vec::new();
+        self.once(request, &mut have, self.limits.total / 4)?;
+        Ok(have)
+    }
+
+    /// One request of at most `most`, for the bytes after the ones in `have`. What arrives is added to them, also when
+    /// the request fails; an answer with the whole file, or bytes that do not go together, start `have` over.
+    fn once(
         &mut self,
         request: RequestBuilder<WithoutBody>,
         have: &mut Vec<u8>,
+        most: Duration,
     ) -> Result<(), ApiError> {
-        let left = self.left();
+        let left = self.left().min(most);
         if left.is_zero() {
             return Err(self.overdue());
         }
@@ -247,6 +269,9 @@ impl<'a> Download<'a> {
                 .and_then(|v| v.to_str().ok())
                 .map(|v| v.trim().to_owned())
         };
+        if matches!(status, 200 | 206) {
+            self.resumes = status == 206 || header("accept-ranges").is_some_and(|v| v == "bytes");
+        }
         let continues =
             status == 206 && from > 0 && header("content-range").is_some_and(|v| v == self.range_from(from));
         if status == 200 {
@@ -308,6 +333,15 @@ impl<'a> Download<'a> {
             e => format!("{otherwise}: {e}"),
         }
     }
+}
+
+/// `wait` and up to as much again.
+fn spread(wait: Duration) -> Duration {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let mixed = now.wrapping_mul(2_654_435_761) ^ std::process::id().wrapping_mul(40_503);
+    wait + wait.mul_f64(f64::from(mixed % 1_000) / 1_000.0)
 }
 
 fn span(time: Duration) -> String {

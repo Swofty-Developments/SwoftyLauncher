@@ -232,10 +232,22 @@ impl Shell {
             return list_loading(downloading(at), p);
         }
         if let Some(why) = &self.rooms.refused {
-            return div()
+            return v_flex()
+                .items_start()
+                .gap(px(10.))
                 .text_size(font_px(13.))
                 .text_color(p.text_muted)
                 .child(refusal_text(why))
+                .when(client::broke_off(), |d| {
+                    d.child(
+                        Btn::new("mp-load-again", tr("Try again"), p).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.rooms.load_again();
+                                cx.notify();
+                            },
+                        )),
+                    )
+                })
                 .into_any_element();
         }
         if !lobby.rooms_loaded && lobby.rooms_error.is_none() {

@@ -10,6 +10,9 @@ use crate::online::server::api::Api;
 const SLOW: usize = 125_000;
 const TICK: Duration = Duration::from_millis(50);
 
+/// The wait before a file starts over.
+const RESTART: Duration = Duration::from_millis(40);
+
 /// What the server does with one request.
 #[derive(Clone, Copy)]
 enum Act {
@@ -28,7 +31,7 @@ fn bytes(n: usize) -> Vec<u8> {
         .collect()
 }
 
-fn answer(c: &mut TcpStream, act: Act, file: &[u8], from: usize) -> std::io::Result<()> {
+fn answer(c: &mut TcpStream, act: Act, file: &[u8], from: usize, ranges: bool) -> std::io::Result<()> {
     if let Act::Status(status) = act {
         return write!(
             c,
@@ -36,6 +39,7 @@ fn answer(c: &mut TcpStream, act: Act, file: &[u8], from: usize) -> std::io::Res
         );
     }
     let (status, range) = match from {
+        0 if ranges => ("200 OK", "Accept-Ranges: bytes\r\n".to_owned()),
         0 => ("200 OK", String::new()),
         _ => (
             "206 Partial Content",
@@ -92,7 +96,7 @@ fn serve(file: Vec<u8>, ranges: bool, acts: Vec<Act>) -> (Api, Receiver<usize>) 
                 .last()
                 .unwrap_or(0);
             asked.send(from).ok();
-            answer(&mut c, act, &file, if ranges { from } else { 0 }).ok();
+            answer(&mut c, act, &file, if ranges { from } else { 0 }, ranges).ok();
             if matches!(act, Act::Stall(_)) {
                 held.push(c);
             }
@@ -113,6 +117,7 @@ fn limits(idle: u64, total: u64) -> Limits {
         connect: Duration::from_secs(5),
         idle: Duration::from_millis(idle),
         total: Duration::from_millis(total),
+        restarts: [RESTART; 2],
     }
 }
 
@@ -185,7 +190,55 @@ fn a_server_without_ranges_sends_the_whole_file_again() {
     let (api, starts) = serve(file.clone(), false, vec![Act::Stall(90_000), Act::Send(SLOW * 8)]);
     let (got, _) = get("whole", &api, &file, limits(400, 60_000), 2);
     assert!(got.unwrap() == file);
-    assert_eq!(starts.iter().collect::<Vec<_>>(), [0, 90_000]);
+    assert_eq!(starts.iter().collect::<Vec<_>>(), [0, 0]);
+}
+
+#[test]
+fn a_server_without_ranges_is_asked_for_the_whole_file_three_times_at_most() {
+    let file = bytes(200_000);
+    let cut = |n| Act::Cut(n * 40_000);
+    let (api, starts) = serve(file.clone(), false, vec![cut(1), cut(2), cut(3), cut(4)]);
+    let started = Instant::now();
+    let (got, lines) = get("restarts", &api, &file, limits(2_000, 60_000), 3);
+    let why = got.unwrap_err().message;
+    assert!(
+        why.starts_with("the download stopped at 0.1 of 0.2 MB (the connection was lost"),
+        "{why}"
+    );
+    assert!(why.ends_with("check your internet connection"), "{why}");
+    assert_eq!(starts.try_iter().collect::<Vec<_>>(), [0, 0, 0]);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(started.elapsed() >= RESTART * 2);
+}
+
+#[test]
+fn a_server_with_ranges_is_asked_up_to_eight_times_while_each_brings_new_bytes() {
+    let file = bytes(200_000);
+    let (api, starts) = serve(file.clone(), true, vec![Act::Cut(20_000); 9]);
+    let (got, _) = get("resumes", &api, &file, limits(2_000, 60_000), 3);
+    assert!(
+        got.unwrap_err()
+            .message
+            .starts_with("the download stopped at 0.2 of 0.2 MB")
+    );
+    let expected: Vec<_> = (0..8).map(|n| n * 20_000).collect();
+    assert_eq!(starts.try_iter().collect::<Vec<_>>(), expected);
+
+    let mut acts = vec![Act::Cut(20_000); 7];
+    acts.push(Act::Send(SLOW * 8));
+    let (api, _starts) = serve(file.clone(), true, acts);
+    let (got, _) = get("resumed", &api, &file, limits(2_000, 60_000), 3);
+    assert!(got.unwrap() == file);
+}
+
+#[test]
+fn the_waits_before_a_restart_grow_and_are_spread() {
+    let [first, second] = Limits::needed().restarts;
+    assert_eq!((first, second), (Duration::from_secs(5), Duration::from_secs(20)));
+    for wait in [first, second] {
+        let spread = spread(wait);
+        assert!(spread >= wait && spread < wait * 2, "{spread:?}");
+    }
 }
 
 #[test]
@@ -225,7 +278,7 @@ fn a_line_that_stays_dead_ends_after_the_tries_and_says_how_far_it_got() {
     let (got, _) = get("dead", &api, &file, limits(200, 60_000), 3);
     assert_eq!(
         got.unwrap_err().message,
-        "the download stopped at 0.1 of 0.2 MB (nothing arrived for 200 ms); check your internet connection and try again"
+        "the download stopped at 0.1 of 0.2 MB (nothing arrived for 200 ms); check your internet connection"
     );
     drop(api);
     assert_eq!(starts.try_iter().count(), 4);
@@ -243,6 +296,20 @@ fn the_whole_download_has_an_end_even_while_bytes_trickle() {
             .contains("did not finish within 1 seconds")
     );
     assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn another_place_that_only_trickles_leaves_the_server_most_of_the_time() {
+    let file = bytes(100_000);
+    let sha256 = sha256_bytes(&file);
+    let (elsewhere, _trickle) = serve(file.clone(), true, vec![Act::Send(2_000)]);
+    let (api, starts) = serve(file.clone(), true, vec![Act::Send(SLOW * 8)]);
+    let mut download = Download::new("cdn", file.len() as u64, &sha256, limits(5_000, 8_000), &|_| {});
+    let started = Instant::now();
+    assert!(download.elsewhere(elsewhere.file("/file").unwrap()).is_err());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(download.tried(&quick(1), || api.file("/file")).unwrap() == file);
+    assert_eq!(starts.iter().collect::<Vec<_>>(), [0]);
 }
 
 #[test]

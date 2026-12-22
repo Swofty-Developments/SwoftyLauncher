@@ -169,6 +169,9 @@ pub struct Unavailable {
     pub kind: Kind,
     /// The status of the server's refusal; 0 when the server did not answer one.
     pub status: u16,
+    /// The file was offered and its download broke off with every try used, so nothing asks again by itself for a
+    /// while.
+    pub broke_off: bool,
 }
 
 /// What kept a signed file from the session.
@@ -189,6 +192,7 @@ impl Unavailable {
             why: why.into(),
             kind: Kind::Invalid,
             status: 0,
+            broke_off: false,
         }
     }
 
@@ -317,7 +321,8 @@ fn local_at(name: &str, path: &Path) -> Result<Module, Unavailable> {
 /// be reached or the download is refused as busy, the newest cached copy of that abi that still verifies.
 /// The listing and the download are asked for again as [`Retry::default`] allows, for [`ROOM_SOFTWARE`] as
 /// [`Retry::patient`] does; `out` gets a line for each try again and for a cached copy used in place of the
-/// server's. A download may take ten minutes in all ([`transfer::Limits`]); [`progress`] tells how far it is.
+/// server's. A download may take ten minutes in all, two with a cached copy
+/// ([`transfer::Limits`]); [`progress`] tells how far it is.
 pub fn ensure(
     data: &Path,
     api: &Api,

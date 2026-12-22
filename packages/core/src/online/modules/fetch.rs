@@ -271,8 +271,8 @@ pub(crate) fn ensure<S: Source>(
     if !matches(&path, &offer) {
         origin = Origin::Cdn;
         let limits = match &kept {
-            Some(_) if !retry.with_copy => Limits::spare(),
-            _ => Limits::needed(),
+            Some(_) => Limits::spare(),
+            None => Limits::needed(),
         };
         let mut download = Download::new(what, offer.size(), offer.sha256(), limits, out);
         let bytes = match from_cdn(&offer, &mut download) {
@@ -282,7 +282,9 @@ pub(crate) fn ensure<S: Source>(
                     origin = Origin::Server;
                     bytes
                 }
-                Err(e) if unreachable(&e) => return offline(e),
+                Err(e) if unreachable(&e) => {
+                    return offline(e).map_err(|e| Unavailable { broke_off: true, ..e });
+                }
                 Err(e) => return Err(Unavailable::answered(e)),
             },
         };
@@ -397,8 +399,7 @@ pub(crate) fn plain(version: &str, sha256: &str, size: u64, max: u64) -> Result<
 /// the offered size and sha256. No sign-in is sent. `None` sends the launcher to the server instead.
 fn from_cdn<O: Signed>(offer: &O, download: &mut Download<'_>) -> Option<Vec<u8>> {
     let url = offer.cdn_url().filter(|url| cdn_link(url))?;
-    let mut bytes = Vec::new();
-    download.once(ureq::get(url), &mut bytes).ok()?;
+    let bytes = download.elsewhere(ureq::get(url)).ok()?;
     (bytes.len() as u64 == offer.size() && sha256_bytes(&bytes) == offer.sha256()).then_some(bytes)
 }
 

@@ -1276,6 +1276,7 @@ pub(crate) mod tests {
             why: "couldn't reach the server".into(),
             kind: Kind::Unreachable,
             status: 0,
+            broke_off: false,
         };
         write_session(&game, None).unwrap();
         assert!(!file.exists());
@@ -1294,6 +1295,7 @@ pub(crate) mod tests {
             why: "no module".into(),
             kind: Kind::Refused,
             status: 404,
+            broke_off: false,
         };
         let state = State::of(&Err(refused), false);
         assert_eq!(state.blocked(), Some("no module"));
