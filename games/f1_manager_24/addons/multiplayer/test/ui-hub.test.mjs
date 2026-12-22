@@ -66,10 +66,13 @@ function text(node) {
     return [a.over, a.sub, a.stateText, a.label, a.name, a.note].filter((x) => typeof x === "string").concat([a.title].filter(Boolean).map(text), node.children.map(text)).join("|");
 }
 
+const realNames = amd("kit.js", []).names;
+const lineups = { followed: [], stopped: 0 };
+const teams = { model: { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) } };
 const kit = () => {
     const calls = { used: 0, released: 0 };
     const named = (n) => Object.defineProperty(() => null, "name", { value: n });
-    return { calls, h, use: () => { calls.used++; return () => { calls.released++; }; }, ready: () => Promise.resolve(true), cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")", Title: named("Title"), Text: named("Text"), Row: named("Row"), PlayerName: named("PlayerName"), Button: named("Button") };
+    return { calls, h, use: () => { calls.used++; return () => { calls.released++; }; }, ready: () => Promise.resolve(true), cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")", teamColour: () => ({ fill: "#112233", text: "#FFFFFF" }), names: realNames, TeamMark: named("TeamMark"), Title: named("Title"), Text: named("Text"), Row: named("Row"), PlayerName: named("PlayerName"), Button: named("Button") };
 };
 const motion = () => {
     const seen = [];
@@ -93,7 +96,7 @@ const native = (missing) => {
     };
 };
 
-const model = amd("hub.js", [kit(), motion(), { model: storeModel() }, native()]).model;
+const model = amd("hub.js", [kit(), motion(), { model: storeModel() }, native(), teams]).model;
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
 
 const ari = { id: "a", name: "Ari", team: 1, host: true, connected: true, ready: false };
@@ -111,20 +114,22 @@ const ready = (m) => Object.assign({}, m, { ready: true });
 test("the room has one state in a few words", () => {
     const title = (s) => model.now(s).title;
     assert.equal(model.now({ asked: true, room: null }), null);
-    assert.equal(title(room({})), "0 of 3 ready");
-    assert.equal(title(room({ members: [ari, ready(jo), kim] })), "1 of 3 ready");
+    assert.equal(title(room({})), "Waiting for you, Jo and Kim");
+    assert.equal(model.line(room({})).title, "Waiting for you and 2 more");
+    assert.equal(title(room({ members: [ari, ready(jo), kim] })), "Waiting for you and Kim");
     assert.equal(title(room({ members: [ari, ready(jo), ready(kim)] })), "Waiting for you");
     assert.equal(title(room({ members: [ari] })), "Only you are here");
     assert.equal(title(room({ members: [ready(ari), jo, ready(kim)], day: { waiting_for: ["b"] } })), "Waiting for Jo");
     assert.equal(title(room({ members: [ready(ari), jo, kim], day: { waiting_for: ["b", "c"] } })), "Waiting for Jo and Kim");
     assert.equal(title(room({ members: [ready(ari), ready(jo)], day: { waiting_for: [] } })), "Everyone is ready");
     assert.equal(title(room({ day: { advancing: true, next: "2026-03-03", waiting_for: [] } })), "Moving to 3 Mar");
-    assert.equal(title(room({ host_left: true })), "The host left");
-    assert.equal(title(room({ me: "b", not_live: "why" })), "Waiting for the host");
-    assert.equal(title(room({ paused: { member: "b", name: "Jo", capability: "x" } })), "Paused for Jo");
+    assert.equal(title(room({ host_left: true })), "Host away");
+    assert.equal(title(room({ me: "b", not_live: "why" })), "Not live");
+    assert.equal(title(room({ paused: { member: "b", name: "Jo", capability: "x" } })), "Paused");
     assert.equal(title(room({ race: { session: "Practice 1" } })), "Practice 1 is on");
     assert.equal(title(room({ race: { gate: { waiting_for: ["b"] } } })), "Waiting for Jo");
     assert.equal(title(room({}, { link: { state: "down" } })), "Reconnecting");
+    [{ host_left: true }, { not_live: "why" }, { paused: { member: "b" } }].forEach((l) => assert.equal(model.now(room(l)).note, "", "the link screen explains it"));
     assert.equal(title(room({ me: "b", members: [ari, Object.assign({}, jo, { spectator: true })], day: { waiting_for: ["a"] } })), "Waiting for Ari");
 });
 
@@ -135,8 +140,8 @@ test("a player's state is a word, and where they are only when the room says so"
     assert.equal(st(Object.assign({}, jo, { where: "toString" })), "Working", "an unknown place is not shown");
     assert.equal(st(Object.assign(ready(jo), { where: "inbox" })), "Ready");
     assert.equal(st(Object.assign({}, jo, { connected: false })), "Away");
-    assert.equal(st(Object.assign({}, jo, { live: { missing: ["x"] } })), "Can't play yet");
-    assert.equal(st(jo, { race: { gate: { waiting_for: ["b"] } } }), "Preparing");
+    assert.equal(st(Object.assign({}, jo, { live: { missing: ["x"] } })), "Can't play");
+    assert.equal(st(jo, { race: { gate: { waiting_for: ["b"] } } }), "Setting up");
     assert.equal(st(ready(jo), { race: { session: "Practice 1" } }), "In the session");
     assert.equal(st(jo, { race: { gate: { waiting_for: ["b"], parts: [{ member: "b" }] } } }), "Needs parts");
     assert.equal(st(kim, { me: "b", race: { gate: { waiting_for: ["b"] } } }), "", "a guest is not told about the others");
@@ -171,7 +176,7 @@ test("only the host can go on, with the ids the room allows", () => {
     assert.equal(model.goOn(room(Object.assign({}, waiting, { me: "b" }))), null);
     assert.equal(model.goOn(room({ members: [ready(ari), jo], day: { waiting_for: ["b"], can_advance_without: false } })), null);
     same(model.goOn(room({ race: { gate: { waiting_for: ["b"], can_start_without: ["b"] } } })), { label: "Start without Jo", without: ["b"] });
-    same(model.goOn(room({ paused: { member: "b", name: "Jo" } })).without, ["b"]);
+    assert.equal(model.goOn(room({ paused: { member: "b", name: "Jo" } })), null, "without.js asks that");
 });
 
 test("events are newest first and show a time, or a date for another day", () => {
@@ -203,7 +208,7 @@ function start(g, options) {
     const Kit = kit();
     const Motion = motion();
     const Native = native(o.noStatusBar);
-    const hub = amd("hub.js", [Kit, Motion, { model: storeModel() }, Native]);
+    const hub = amd("hub.js", [Kit, Motion, { model: storeModel() }, Native, teams]);
     const state = { value: room({}) };
     const watchers = [];
     const errors = [];
@@ -212,7 +217,7 @@ function start(g, options) {
     const std = {
         h, preact: { Component }, screen: { view: o.view || "TeamManagement" }, log: { error: (e) => errors.push(e) },
         ui: { mount: (area) => { mounts.push(area); return { remove: () => mounts.splice(mounts.indexOf(area), 1) }; } },
-        game: { require: (id) => (id.endsWith("Header") ? (o.noHeader ? Promise.reject(new Error("gone")) : Promise.resolve(g)) : Promise.resolve(id.endsWith("Navigation") ? g.nav : g.data)) },
+        game: { data: o.data, require: (id) => (o.modules && o.modules[id] ? Promise.resolve(o.modules[id]) : id.endsWith("Header") ? (o.noHeader ? Promise.reject(new Error("gone")) : Promise.resolve(g)) : Promise.resolve(id.endsWith("Navigation") ? g.nav : g.data)) },
     };
     const sent = [];
     const act = { advance: (a) => { sent.push(a); return Promise.resolve(o.answer || { ok: true }); } };
@@ -309,7 +314,7 @@ function draw(vnode, base) {
     };
     let tree = paint();
     c.componentDidMount();
-    return { c, get tree() { return tree; }, update() { tree = paint(); c.componentDidUpdate(); return tree; } };
+    return { c, get tree() { return tree; }, update() { tree = paint(); if (c.componentDidUpdate) c.componentDidUpdate(); return tree; } };
 }
 
 test("the line redraws only on a change and animates only the player who changed", async () => {
@@ -317,12 +322,12 @@ test("the line redraws only on a change and animates only the player who changed
     const s = start(g);
     await settle();
     const l = draw(statusBar(s)[1]);
-    assert.match(text(l.tree), /Ari.*Jo.*Kim.*0 of 3 ready/);
+    assert.match(text(l.tree), /Ari.*Jo.*Kim.*Waiting for you and 2 more/);
     s.Motion.seen.length = 0;
     l.update();
     same(s.Motion.seen, []);
     s.push(room({ members: [ari, ready(jo), kim] }));
-    assert.match(text(l.update()), /Ready.*1 of 3 ready/);
+    assert.match(text(l.update()), /Ready.*Waiting for you and Kim/);
     same(s.Motion.seen.map((m) => [m[0].of, m[1]]), [["mp-hub-state", "ready"], ["mp-hub-now", "swap"]]);
     s.push({ asked: true, room: null });
     assert.equal(text(l.update()), "");
@@ -339,12 +344,42 @@ test("the page draws now, players and events, and says why the room refused", as
     assert.equal(screen.children[0].nodeName, g.TeamManagementHeader);
     s.push(room({ members: [ready(ari), jo], day: { date: "2026-02-23", waiting_for: ["b"], can_advance_without: true } }, { notices: [{ id: 1, text: "Jo joined.", at: 10 }] }));
     const p = draw(screen.children[1]);
-    assert.match(text(p.tree), /Room TEST01, 23 Feb 2026.*Waiting for Jo.*Go on without Jo.*Players.*Ferrari.*Red Bull.*Latest.*Jo joined\./);
+    assert.match(text(p.update()), /Room TEST01, 23 Feb 2026.*Waiting for Jo.*Go on without Jo.*Red Bull.*Ferrari.*Berg.*Larsen.*Latest.*Jo joined\./);
     p.c.goOn(["b"]);
     await settle();
     same(s.sent, [{ without: ["b"] }]);
     assert.match(text(p.update()), /Too early\./);
+    same(lineups.followed, [3, 1]);
+    s.push(room({}));
+    const plain = text(p.update());
+    assert.doesNotMatch(plain, /Latest/, "no events, no column");
+    assert.match(plain, /Press Continue, top right/);
     p.c.componentWillUnmount();
+    assert.equal(lineups.stopped > 0, true);
+});
+
+test("the ground follows the next race's track and lets go of it", async () => {
+    const g = game();
+    const live = new Set();
+    const watch = (context, prop, fn) => { const w = { prop, fn }; live.add(w); return { remove: () => live.delete(w) }; };
+    const track = { getTextureURLForLargeTrackImage: (t) => "Tracks/" + t, getTrackImage: (t) => "map" + t, TrackImage: { Background: 8 } };
+    const s = start(g, { data: { watch }, modules: { "project/utils/TrackUtil": track, "project/components/Texture": { Texture: "texture" } } });
+    await settle();
+    const page = draw(new g.data.screensLUT[s.hub.SCREEN].component({}).render().children[1]);
+    const ground = draw(page.tree.children.find((n) => n.attributes.key === "ground"));
+    await settle();
+    const names = (n) => n.children.map((c) => c.attributes.key);
+    same(names(ground.update()), ["wash", "grid"], "no race known: the team's colour alone");
+    const say = (prop, v) => [...live].filter((w) => w.prop === prop).forEach((w) => w.fn(v));
+    say("nextRaceID", 7);
+    say("trackID", 2);
+    same(names(ground.update()), ["photo", "shade", "wash", "grid", "shape"]);
+    say("nextRaceID", -1);
+    assert.equal([...live].filter((w) => w.prop === "trackID").length, 0);
+    ground.c.componentWillUnmount();
+    page.c.componentWillUnmount();
+    assert.equal(live.size, 0);
+    same(s.errors, []);
 });
 
 test("another lane fills a named place, once per opening", async () => {

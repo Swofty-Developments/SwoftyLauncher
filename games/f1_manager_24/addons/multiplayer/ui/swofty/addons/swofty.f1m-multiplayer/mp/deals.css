@@ -12,9 +12,13 @@
 .mp-deals-who { position: absolute; left: 3.2vh; right: 3.2vh; bottom: 6vh; display: flex; flex-direction: column; }
 .mp-deals-side-right .mp-deals-who { align-items: flex-end; text-align: right; }
 .mp-deals-side-right .mp-title { align-items: flex-end; }
-.mp-deals-player { display: flex; margin-top: var(--mp-space-2); }
+.mp-deals-player { display: flex; margin-top: var(--mp-space-1); }
+.mp-deals-gives { display: flex; flex-direction: column; min-height: 11vh; margin-top: var(--mp-space-3); }
+.mp-deals-side-right .mp-deals-gives { align-items: flex-end; }
+.mp-deals-gives-word { font-family: ParagraphFont; font-size: var(--mp-text-s); color: var(--lightGrayColor); }
+.mp-deals-gives-what { margin-top: 0.3vh; font-family: F1Font; font-size: var(--mp-text-l); line-height: 1.25; }
 
-.mp-deals-middle { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; height: 100%; padding: 7vh 5vh 6vh 5vh; }
+.mp-deals-middle { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; box-sizing: border-box; height: 100%; padding: 7vh 5vh 6vh 5vh; }
 .mp-deals-head, .mp-deals-result, .mp-deals-stage, .mp-deals-note, .mp-deals-error { display: flex; flex-direction: column; align-items: center; text-align: center; flex-shrink: 0; }
 .mp-deals-result { position: relative; margin-top: var(--mp-space-4); }
 .mp-deals-terms { display: flex; flex-direction: column; flex-shrink: 0; margin-top: var(--mp-space-4); border-top: 0.15vh solid var(--mp-line); }
@@ -34,14 +38,20 @@
 .mp-deals-button { display: flex; margin-left: var(--mp-space-2); margin-right: var(--mp-space-2); }
 .mp-deals-buttons-left .mp-deals-button { margin-left: 0; margin-right: var(--mp-space-4); }
 
-.mp-deals-list, .mp-deals-empty { flex-direction: column; padding: 9vh 9vh 6vh 9vh; }
+.mp-deals-list, .mp-deals-empty { flex-direction: column; box-sizing: border-box; padding: 9vh 9vh 6vh 9vh; }
 .mp-deals-empty { align-items: center; justify-content: center; }
 .mp-deals-columns { display: flex; flex-direction: row; flex: 1 1 0; min-height: 0; margin-top: var(--mp-space-4); }
 .mp-deals-column { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; margin-right: 6vh; }
 .mp-deals-column-head { display: flex; flex-direction: row; align-items: flex-end; justify-content: space-between; margin-bottom: var(--mp-space-1); }
 .mp-deals-none { margin-top: var(--mp-space-3); }
 
-.mp-deals-line { position: relative; display: flex; flex-direction: column; max-width: 46vh; margin-right: -2vh; padding: 1.8vh 3.2vh 1.8vh 3.2vh; background-color: rgba(var(--blackColor-triplet), 0.92); pointer-events: auto; cursor: pointer; }
-.mp-deals-line:hover { background-color: var(--blackColor); }
-.mp-deals-line-quiet { padding: 1vh 3.2vh 1vh 2vh; }
-.mp-deals-line-edge { position: absolute; left: 0; top: 0; width: 0.5vh; height: 100%; }
+.mp-deals-line { position: relative; display: flex; flex-direction: row; align-items: center; height: 3.9vh; max-width: 74vh; margin-right: -2vh; margin-bottom: 5.9vh; padding: 0 2vh; background-color: var(--blackColor); font-size: var(--mp-text-m); white-space: nowrap; pointer-events: auto; cursor: pointer; }
+.mp-deals-line:hover { background-color: var(--interactive); }
+.mp-deals-line-over { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: F1Font; color: var(--lightGrayColor); }
+.mp-deals-line-title { flex-shrink: 0; margin-left: var(--mp-space-2); font-family: DisplayFont; text-transform: uppercase; }
+.mp-deals-line-quiet .mp-deals-line-title { font-family: F1Font; text-transform: none; }
+.mp-deals-line-edge { position: absolute; left: 0; top: 0; width: 0.4vh; height: 100%; }
+
+.mp-deals .SimpleButton_root.mp-button.mp-button-quiet { padding: 0.6vh 0; border-bottom: 0.3vh solid var(--grayColor); cursor: pointer; }
+.mp-deals .SimpleButton_root.mp-button.mp-button-quiet.hover, .mp-deals .SimpleButton_root.mp-button.mp-button-quiet.focused { border-bottom-color: var(--whiteColor); }
+.mp-deals .SimpleButton_root.mp-button.mp-button-main { border-bottom: 0.3vh solid var(--whiteColor); font-family: DisplayFont; cursor: pointer; }

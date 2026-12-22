@@ -1,6 +1,7 @@
 .mp-chat { font-family: ParagraphFont; font-size: 2vh; line-height: 1.35; color: var(--whiteColor); }
 
-.mp-chat-panel { position: absolute; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; width: 54vh; padding: 3.4vh 3.2vh 2.4vh 3.2vh; background-color: rgba(var(--background-triplet), 0.97); pointer-events: auto; }
+.mp-chat-panel { position: absolute; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; width: 54vh; padding: 3.4vh 3.2vh 2.4vh 3.2vh; background-color: var(--background); pointer-events: auto; }
+.mp-chat-top .mp-title { white-space: nowrap; }
 .mp-chat-top { display: flex; flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; margin-bottom: 1.6vh; }
 .mp-chat-tabs { display: flex; flex-direction: row; flex-shrink: 0; }
 .mp-chat-tab { flex: 1 1 0; padding: 1vh 0 1vh 0; font-family: F1Font; font-size: 2.2vh; color: var(--grayColor); cursor: pointer; pointer-events: auto; }
@@ -44,5 +45,6 @@
 .mp-chat-entry-count { margin-left: 0.8vh; font-family: DisplayFont; }
 .mp-chat-entry-key { margin-left: 1vh; font-size: 1.6vh; opacity: 0.6; }
 .mp-chat-entry:hover .mp-chat-entry-key { opacity: 1; }
-.mp-chat-entry-hub { position: absolute; left: 51rem; bottom: 0; height: 3.3rem; color: var(--background); }
-.mp-chat-entry-race { position: absolute; right: 22rem; top: 2.2rem; height: 3rem; text-shadow: 0 0 0.6vh rgba(var(--blackColor-triplet), 0.9); }
+.mp-chat-entry-hub { position: absolute; left: 54.5rem; bottom: 0; height: 3.3rem; color: var(--background); }
+.mp-chat-entry-race { position: absolute; right: 22rem; top: 2.2rem; height: 3rem; padding: 0 1rem 0 1rem; background-color: var(--background); }
+.mp-chat-entry-race .mp-chat-entry-key { opacity: 1; }

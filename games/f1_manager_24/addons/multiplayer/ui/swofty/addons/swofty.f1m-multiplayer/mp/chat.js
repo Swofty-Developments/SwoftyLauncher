@@ -15,6 +15,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var FRESH_MS = 30000;
     var FEED_MAX = 2;
     var FEED_TEXT = 140;
+    var FEED_CUT_TEXT = 54;
+    var COG = ".MainNavigationBar_footerBar .MainNavigationBar_settingsButton";
+    var COG_GAP = 0.45;
     var OPEN_HOLD_MS = 300;
     var CLOSE_HOLD_MS = 500;
     var UP_HOLD_MS = 120;
@@ -242,7 +245,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var gone = false;
         var now = function () { return Date.now(); };
         var keys = createKeys(now);
-        var undo = [];
+        var undo = [typeof Kit.use === "function" ? Kit.use(std) : function () { }];
         var input = null;
         var box = null;
         var gameInput = null;
@@ -265,8 +268,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var ui = {
             tab: "chat", quick: false, focus: false, want: false, draft: "", phrase: -1, sending: false, error: null,
             away: false, feed: [], hidden: false,
-            live: !(std.option && std.option("chat_live", true) === false)
+            live: !(std.option && std.option("chat_live", true) === false),
+            send: !!(std.option && std.option("chat_send", false) === true)
         };
+        var hubEl = null;
+        var hubLeft = null;
+
+        function canType() {
+            return !!gameInput && ui.send;
+        }
 
         function state() {
             return store.get();
@@ -326,7 +336,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         // ---- typing
 
         function takeKeys() {
-            if (!gameInput)
+            if (!canType())
                 return;
             keys.opening();
             ui.want = true;
@@ -433,7 +443,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function mayOpen() {
-            if (!gameInput || typing() || ui.hidden || !(state() && state().room))
+            if (!canType() || typing() || ui.hidden || !(state() && state().room))
                 return false;
             if (gameInput.isTextInputOccurring && gameInput.isTextInputOccurring())
                 return false;
@@ -463,7 +473,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function send(text, fromField) {
-            if (ui.sending)
+            if (ui.sending || !ui.send)
                 return;
             ui.sending = true;
             ui.error = null;
@@ -554,6 +564,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function composer(field) {
+            if (!ui.send)
+                return h("div", { key: "reading", className: "mp-chat-composer" },
+                    h("div", { key: "note", className: "mp-chat-note" }, "You can read here. Write from the launcher."));
             var left = BODY_MAX - ui.draft.length;
             return h("div", { key: "composer", className: "mp-chat-composer" },
                 h("div", { key: "phrases", className: "mp-chat-phrases" }, phrases().map(function (p, i) {
@@ -695,13 +708,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function mutes() {
             var all = people();
             return h("div", { key: "mutes", className: "mp-chat-main" },
-                h(Kit.Row, { key: "live", title: "Messages during sessions", end: ui.live ? "On" : "Off", dim: !ui.live, onSelect: switchLive }),
+                h(Kit.Row, { key: "live", title: "Messages during sessions", stateText: ui.live ? "On" : "Off", state: "text", dim: !ui.live, onSelect: switchLive }),
                 all.map(function (p) {
                     var off = muted.some(function (m) { return samePerson(m, p.id, p.name); });
                     return h(Kit.Row, {
                         key: "p" + (p.id === null ? p.name : p.id), team: p.team, dim: off, userData: p, onSelect: mute,
                         title: h(Kit.PlayerName, { name: clean(p.name, NAME_MAX) || "Player", team: p.team, tinted: true, away: !p.here }),
-                        end: off ? "Muted" : "On"
+                        stateText: off ? "Muted" : "Shown", state: "text"
                     });
                 }),
                 h("div", { key: "note", className: "mp-chat-note" }, all.length
@@ -828,7 +841,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function show(line, error) {
             var row = rowOf(state(), line, now());
             row.error = !!error;
-            row.text = clean(row.text, FEED_TEXT);
+            row.text = clean(row.text, pieces(row.text) ? FEED_CUT_TEXT : FEED_TEXT);
             var item = { line: line, row: row, until: now() + stay(row.text), el: null, out: false, ref: null };
             item.ref = function (el) {
                 if (el && !item.el)
@@ -865,14 +878,32 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (gone || ui.hidden)
                 return null;
             var count = unread(state(), seen, muted);
-            return h("div", { className: Kit.cls("mp-chat mp-chat-entry", props && props.className), onClick: function () { toggle(); } },
+            return h("div", { className: Kit.cls("mp-chat mp-chat-entry", props && props.className), style: props && props.style, ref: props && props.elRef, onClick: function () { toggle(); } },
                 h("div", { key: "word", className: "mp-chat-entry-word" }, "Chat"),
                 count ? h("div", { key: "count", className: "mp-chat-entry-count", ref: setCount }, String(count)) : null,
-                gameInput ? h("div", { key: "key", className: "mp-chat-entry-key" }, "T") : null);
+                canType() ? h("div", { key: "key", className: "mp-chat-entry-key" }, "T") : null);
+        }
+
+        function setHub(el) {
+            hubEl = el;
         }
 
         function HubEntry() {
-            return placed ? null : h(Entry, { className: "mp-chat-entry-hub" });
+            return placed ? null : h(Entry, { className: "mp-chat-entry-hub", elRef: setHub, style: hubLeft === null ? undefined : { left: hubLeft + "px" } });
+        }
+
+        // The cog moves when a tab is added to the bar, so the entry follows it.
+        function followCog() {
+            var cog = document.querySelector && document.querySelector(COG);
+            var at = cog && hubEl ? cog.getBoundingClientRect() : null;
+            if (at && at.width > 0) {
+                var off = Math.round(at.right + at.width * COG_GAP - hubEl.getBoundingClientRect().left);
+                if (Math.abs(off) > 1) {
+                    hubLeft = (hubLeft === null ? hubEl.offsetLeft : hubLeft) + off;
+                    draw();
+                }
+            }
+            later(400, followCog);
         }
 
         function RaceEntry() {
@@ -979,6 +1010,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             undo.push(function () { window.removeEventListener(name_, fn, true); });
         }
 
+        function hear(event, fn) {
+            var on = std.events.on(event, fn);
+            undo.push(function () { on.remove(); });
+        }
+
         listen("keydown", onKeyDown);
         listen("keyup", onKeyUp);
         listen("mousedown", onMouseDown);
@@ -990,24 +1026,33 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         undo.push(store.watch(function (s) { return s && s.live && s.live.members; }, draw));
         if (typeof store.openChat === "function")
             undo.push(store.openChat());
-        std.events.on("screen", function (e) {
+        hear("screen", function (e) {
             if (!e || e.id !== e.previous || e.covered)
                 closeAll();
         });
-        std.events.on("option", function (e) {
+        hear("option", function (e) {
             if (!e || (e.addon && std.addon && e.addon !== std.addon.id))
                 return;
             if (e.key === "chat_muted")
                 muted = parseMuted(e.value);
             else if (e.key === "chat_live")
                 ui.live = e.value !== false;
-            else if (e.key === "chat_seen")
+            else if (e.key === "chat_send") {
+                ui.send = e.value === true;
+                if (!ui.send) {
+                    if (typing() || ui.want)
+                        giveKeysBack(null);
+                    closeQuick();
+                }
+            } else if (e.key === "chat_seen")
                 seen = seen || seenIn(e.value, state());
             else
                 return;
             draw();
         });
         changed();
+        if (!std.screen || std.screen.view !== "RaceWeekend")
+            followCog();
 
         var mine = {
             open: function (which) { openPanel(which, false); },

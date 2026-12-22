@@ -86,6 +86,20 @@ test("every kind has its terms in words, with who pays", () => {
     assert.equal(look(deal({ kind: "new_kind", terms: {} })).kind, "Deal");
 });
 
+test("both sides say what they give, and the list says which way it goes", () => {
+    const v = look(deal());
+    assert.equal(v.right.gives, "Oliver Bearman");
+    assert.equal(v.left.gives, "$2,000,000 and 60% of the salary");
+    const s = look(deal({ kind: "swap", terms: { give: 7, get: 8, cash: -5 } }));
+    assert.equal(s.left.gives, "Lando Norris and $5");
+    assert.equal(s.right.gives, "Oliver Bearman");
+    const d = deal({ kind: "design", terms: { design: 12, fee: 0 } });
+    assert.equal(look(d).left.gives, "Nothing");
+    const state = room([d]);
+    assert.equal(m.listNote(d, ctx(state)), "Design copy with Alex, Ferrari to McLaren");
+    assert.equal(m.subject(d, ctx(state)).title, "Part design 12");
+});
+
 test("only the side that was asked can answer, the other can take it back", () => {
     assert.deepEqual(plain(look(deal()).can), { accept: true, decline: true, counter: true, withdraw: false });
     assert.deepEqual(plain(look(deal(), [], "a").can), { accept: false, decline: false, counter: false, withdraw: true });
@@ -192,9 +206,9 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 
 test("accepting asks first, waits for the room and only then says accepted", async () => {
     const s = stage(room([deal()]));
-    assert.match(s.draw("hub.right").text, /Alex has an offer/);
-    s.draw("hub.right").clicks[0]();
-    assert.equal(s.draw("hub.right"), null);
+    assert.match(s.draw("hub.bottom-right").text, /Alex has an offer/);
+    s.draw("hub.bottom-right").clicks[0]();
+    assert.equal(s.draw("hub.bottom-right"), null);
     s.draw("hub").buttons.Accept();
     assert.equal(s.sent.length, 0);
     assert.match(s.draw("hub").text, /Accept this deal\?/);
@@ -272,12 +286,12 @@ test("the list has open and past deals, and a result shows on the hub once", () 
     assert.match(text, /Open \| 1/);
     assert.match(text, /Past \| 1/);
     s.draw("hub").buttons.Close();
-    assert.match(s.draw("hub.right").text, /1 open/);
+    assert.match(s.draw("hub.bottom-right").text, /1 open/);
     s.set(room([deal({ by: "b", status: "applied" }), deal({ id: 2, status: "expired" })]));
-    assert.match(s.draw("hub.right").text, /Deal done/);
-    s.draw("hub.right").clicks[0]();
+    assert.match(s.draw("hub.bottom-right").text, /Deal done/);
+    s.draw("hub.bottom-right").clicks[0]();
     s.draw("hub").buttons.Close();
-    assert.equal(s.draw("hub.right"), null);
+    assert.equal(s.draw("hub.bottom-right"), null);
     s.undo();
 });
 
@@ -289,9 +303,9 @@ test("without the room's book the topics alone bring an offer and its yes", asyn
     s.draw("hub").buttons.Confirm();
     await settle();
     s.draw("hub").buttons.Close();
-    assert.equal(s.draw("hub.right"), null, "an answer on its way is not asked for again");
+    assert.equal(s.draw("hub.bottom-right"), null, "an answer on its way is not asked for again");
     s.set(room(undefined, [offer, { id: 2, topic: "deals.agreed", at: 6, body: deal({ status: "ready" }) }]));
-    assert.match(s.draw("hub.right").text, /Accepted/);
+    assert.match(s.draw("hub.bottom-right").text, /Accepted/);
     s.undo();
 });
 

@@ -1273,18 +1273,31 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return "Waiting for the host's game to play the room live" + why + ". Continue waits until it does.";
     }
 
-    function stripText(c) {
-        var live = c.live();
-        if (!live)
-            return null;
-        var linked = covered("strip.link");
-        var dayTold = covered("strip.day");
-        if (live.host_left && linked || live.not_live && linked)
-            return null;
+    function inTrouble(live) {
+        return !!live && !!(live.host_left || live.not_live || live.paused);
+    }
+
+    // The link line explains these, or the waiting band while it is up. Only without both does the strip do it.
+    function troubleTold() {
+        var waiting = UI ? UI.part("waiting") : null;
+        return covered("strip.link") || !!(waiting && waiting.band && waiting.band.up);
+    }
+
+    function troubleText(live) {
         if (live.host_left)
             return { text: "The host left: the room waits for them to come back.", kind: "host" };
         if (live.not_live)
             return { text: notLiveLine(live), kind: "host" };
+        return { text: pausedText(live), kind: "paused" };
+    }
+
+    function stripText(c) {
+        var live = c.live();
+        if (!live)
+            return null;
+        if (inTrouble(live))
+            return troubleTold() ? null : troubleText(live);
+        var dayTold = covered("strip.day");
         var fresh = covered("strip.notice") ? [] : c.fresh();
         if (fresh.length)
             return { text: fresh[0].text, kind: fresh[0].kind };
@@ -1435,15 +1448,13 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var h = std.h;
         var c = client;
         var live0 = c ? c.live() : null;
-        if (live0 && live0.race && live0.race.gate && covered("gate"))
+        if (live0 && live0.race && live0.race.gate && covered("gate") && !inTrouble(live0))
             return null;
-        if (live0 && live0.race && live0.race.gate)
+        if (live0 && live0.race && live0.race.gate && !covered("gate"))
             return h("div", { className: "f1m-mp-gatecard" }, gateBlock(h, c, live0));
         var s = c ? stripText(c) : null;
         var live = c ? c.live() : null;
-        if (!s && live && live.phase === 2 && live.paused && !covered("strip.link"))
-            s = { text: pausedText(live), kind: "paused" };
-        if (!s && live && live.phase === 2 && c.me() && c.me().ready && !covered("strip.day"))
+        if (!s && live && !inTrouble(live) && live.phase === 2 && c.me() && c.me().ready && !covered("strip.day"))
             s = { text: "Your game is set. Nothing to do until the room moves on.", kind: "ready" };
         if (!s)
             return null;

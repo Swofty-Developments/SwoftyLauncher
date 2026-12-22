@@ -70,7 +70,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/given in another session/, "It was meant for another session."],
         [/has not started/, "The session hasn't started yet."],
         [/had already started/, "The session had already started."],
-        [/went on to another session/, "The host went on to another session."],
+        [/went on to another session/, "The host already moved on."],
         [/^car \d+ is not .+'s$/, "This is not your car."],
         [/does not say whose/, "The host's game can't tell the cars apart yet."],
         [/no race session/, "No session is running at the host."],
@@ -365,17 +365,17 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 out.note = info && info.paused === true ? possessive(host) + " game is paused" : possessive(host) + " race stands still";
                 break;
             case "taken":
-                out.word = "Car has it";
+                out.word = order.kind === "called" ? "Called" : "Done";
                 out.tone = "ready";
                 break;
             case "refused":
                 out.word = "Refused";
                 out.tone = "lost";
-                out.note = (order.unsure ? "One of your cars: " : "") + order.why;
+                out.note = order.why + (order.unsure ? " It may be your other car." : "");
                 break;
             case "returned":
                 var back = order.kind === "value" && order.before !== undefined ? label(order.group, order.before) : "";
-                out.word = "Not taken";
+                out.word = "Refused";
                 out.tone = "lost";
                 out.note = back ? "The car stays on " + back : "The car didn't take it. Try again.";
                 break;
@@ -481,7 +481,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function text(key) {
-            return labels && typeof labels.translate === "function" ? labels.translate(key) : "";
+            return typeof key === "string" && labels && typeof labels.translate === "function" ? labels.translate(key) : "";
         }
 
         function labelOf(group, value) {

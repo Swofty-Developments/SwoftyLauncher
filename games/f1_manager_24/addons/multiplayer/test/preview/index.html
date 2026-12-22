@@ -22,7 +22,8 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background-
 /* The game sets 18 px at 1080 lines on both, scaled with the screen. */
 html, body { font-size: 1.66667vh; }
 body { background-size: cover; background-position: center; }
-#preview-problems { position: absolute; left: 0; bottom: 0; z-index: 99999; margin: 0; padding: 1vh; max-width: 100%; white-space: pre-wrap; font: 1.6vh/1.3 monospace; color: #ffffff; background-color: #a00000; }
+/* Only a mark: the texts are in the console, which uishot.sh writes next to the picture. */
+#preview-problems { position: absolute; left: 0; bottom: 0; z-index: 99999; margin: 0; width: 1.4vh; height: 1.4vh; overflow: hidden; font-size: 0; background-color: #ff0000; }
 </style>
 </head>
 <body>
@@ -74,10 +75,13 @@ body { background-size: cover; background-position: center; }
         });
     }
 
+    var sheets = [];
     function style(url) {
         var l = document.createElement("link");
         l.rel = "stylesheet";
         l.href = url;
+        // A file that isn't there holds nothing up.
+        sheets.push(new Promise(function (ok) { l.onload = l.onerror = ok; }));
         document.head.appendChild(l);
         return { remove: function () { l.remove(); } };
     }
@@ -111,7 +115,8 @@ body { background-size: cover; background-position: center; }
         };
     });
 
-    // The game's own scripts as they run outside the game: no engine behind them, texts stay as their keys.
+    // The game's own scripts as they run outside the game: no engine behind them. Texts stay as their keys unless
+    // the server has the game's.
     async function wake() {
         var engine = window.engine;
         engine.SendMessage = function (name, id) {
@@ -201,6 +206,29 @@ body { background-size: cover; background-position: center; }
         return std;
     }
 
+    // Mounts the module the way the product does it, with mp/index.js: its stylesheet, kit and motion first, then the module
+    // inside its own scope. A tree without that file yet gets the same steps from here.
+    async function bring(std, store, module) {
+        var Index = await need(["mp/index"]).then(function (m) { return m[0]; }, function () { window.requirejs.undef("mp/index"); return null; });
+        if (!Index) {
+            std.css("mp/motion.css");
+            std.css("mp/" + lane + ".css");
+            return module.mount(std, store, store.act);
+        }
+        var known = Index.MODULES.filter(function (m) { return m.id === lane; })[0];
+        var product = Index.create({
+            std: std, store: store, act: store.act, log: function (line) { problem("module", line); },
+            modules: [Object.assign({ id: lane }, known, { on: true, when: "always" })],
+            load: function (path, done, failed) { need([path.replace(/^\.\//, "")]).then(function (m) { done(m[0]); }, failed); }
+        });
+        product.sync(true);
+        for (var i = 0; i < 100 && ["out", "loading"].indexOf(product.states()[lane]) >= 0; i++)
+            await new Promise(function (r) { setTimeout(r, 20); });
+        if (product.states()[lane] !== "in")
+            throw new Error("the product's own loader left mp/" + lane + " " + product.states()[lane]);
+        return function () { product.stop(); };
+    }
+
     async function run() {
         if (q.get("picture"))
             document.body.style.backgroundImage = "url(\"" + q.get("picture") + "\")";
@@ -246,7 +274,9 @@ body { background-size: cover; background-position: center; }
             await store.act.entrants();
         if (typeof module.mount !== "function")
             throw new Error("mp/" + lane + ".js has no mount to show");
-        window.preview = { std: std, store: store, client: client, sent: opened.sent, module: module, unmount: module.mount(std, store, store.act) };
+        var unmount = await bring(std, store, module);
+        await Promise.all(sheets);
+        window.preview = { std: std, store: store, client: client, sent: opened.sent, module: module, unmount: unmount };
         std.say("screen", { id: room.screen, view: room.view });
         console.log("PREVIEW mounted " + lane + " with " + (q.get("room") || "alone"));
     }

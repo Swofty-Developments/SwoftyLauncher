@@ -163,11 +163,38 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         case "loan": return { title: c.driver(t.staff), sub: "On loan to " + to + " for " + plural(num(t.weeks), "race weekend", "race weekends") };
         case "reserve_loan": return { title: c.driver(t.staff), sub: "Races one weekend for " + to };
         case "swap": return { title: c.driver(t.give) + " for " + c.driver(t.get), sub: "The two drivers change teams" };
-        case "design": return { title: "Part design", sub: c.teamName(deal.from) + " gives " + to + " a copy" };
+        case "design": return { title: designName(deal), sub: c.teamName(deal.from) + " gives " + to + " a copy" };
         case "engine_supply": return { title: c.teamName(deal.from) + " engines", sub: "For " + to + " in season " + num(t.season) };
         case "hire": return { title: c.driver(t.staff), sub: "Leaves for " + to };
         default: return { title: "Deal", sub: c.teamName(deal.from) + " and " + to };
         }
+    }
+
+    function designName(deal) {
+        return clean(deal.design_name) || "Part design " + num(deal.terms.design);
+    }
+
+    // What one side puts on the table, in a few words.
+    function gives(deal, id, c) {
+        var t = deal.terms;
+        var giver = id === deal.from;
+        var pays = function (v, tail) { return num(v) ? c.money(num(v)) + (tail || "") : ""; };
+        switch (deal.kind) {
+        case "swap":
+            var cash = pays(giver ? Math.max(0, num(t.cash)) : Math.max(0, -num(t.cash)));
+            return c.driver(giver ? t.give : t.get) + (cash ? " and " + cash : "");
+        case "design": return giver ? "A copy of " + designName(deal) : pays(t.fee) || "Nothing";
+        case "engine_supply": return giver ? "Engines for season " + num(t.season) : pays(t.fee_per_race, " a race weekend") || "Nothing";
+        case "hire": return giver ? c.driver(t.staff) : "A seat for good";
+        case "loan": return giver ? c.driver(t.staff) : [pays(t.fee), num(t.wage_share) ? num(t.wage_share) + "% of the salary" : ""].filter(Boolean).join(" and ") || "Nothing";
+        case "reserve_loan": return giver ? c.driver(t.staff) : (num(t.fee) ? pays(t.fee) + " and the salary" : "The salary");
+        default: return "";
+        }
+    }
+
+    function listNote(deal, c) {
+        return (KINDS[deal.kind] || "Deal") + " with " + c.name(otherOf(deal, c.me)) +
+            (deal.kind === "swap" ? "" : ", " + c.teamName(deal.from) + " to " + c.teamName(deal.to));
     }
 
     function term(key, label, value, note, edit) {
@@ -209,7 +236,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             ];
         case "design":
             return [
-                term("design", "Design", clean(deal.design_name) || "Number " + num(t.design), giver + " keeps its own"),
+                term("design", "Design", designName(deal), giver + " keeps its own"),
                 cost("fee", "Price", taker + " pays " + giver + " once")
             ];
         case "engine_supply":
@@ -287,7 +314,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         switch (deal.status) {
         case "offered":
             return mine(deal, c.me)
-                ? { key: "yours", word: "Your answer", tone: "text", line: other + (num(deal.revision) ? " changed the terms." : " made this offer.") }
+                ? { key: "yours", short: "Your answer", word: other + " is waiting for your answer", tone: "text", line: num(deal.revision) ? "They changed the terms." : null }
                 : { key: "theirs", word: "Waiting for " + other, tone: "waiting", line: "They have your offer." };
         case "ready":
             return { key: "accepted", word: "Accepted", tone: "ready", line: "Both managers said yes. " + startText(deal) };
@@ -339,7 +366,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function side(deal, id, c) {
         var staff = faces(deal)[id] || null;
         return { id: id, me: id === c.me, team: c.team(id), teamName: c.teamName(id), player: c.name(id),
-            staff: staff, driver: staff ? c.driver(staff) : null };
+            staff: staff, driver: staff ? c.driver(staff) : null, gives: gives(deal, id, c) };
     }
 
     function linkProblem(state) {
@@ -376,19 +403,19 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var d = asks[0];
             return { key: "ask-" + d.id + "-" + num(d.revision), id: asks.length > 1 ? null : d.id, team: c.team(otherOf(d, me)), tone: null,
                 over: asks.length > 1 ? asks.length + " offers to answer" : c.name(otherOf(d, me)) + (num(d.revision) ? " has new terms" : " has an offer"),
-                title: asks.length > 1 ? "Deals" : KINDS[d.kind] || "Deal", sub: asks.length > 1 ? null : subject(d, c).title, loud: true };
+                title: asks.length > 1 ? "Deals" : KINDS[d.kind] || "Deal", loud: true };
         }
         var fresh = deals.filter(function (x) { return news[x.id] && x.status !== "offered"; })[0];
         if (fresh) {
             var p = phase(fresh, c, null);
             return { key: "news-" + fresh.id + "-" + p.key, id: fresh.id, team: c.team(otherOf(fresh, me)), tone: p.tone,
-                over: (KINDS[fresh.kind] || "Deal") + " with " + c.name(otherOf(fresh, me)), title: p.word, sub: p.line, loud: true };
+                over: (KINDS[fresh.kind] || "Deal") + " with " + c.name(otherOf(fresh, me)), title: p.word, loud: true };
         }
         var open = deals.filter(isOpen);
         if (!open.length)
             return null;
         return { key: "open", id: open.length > 1 ? null : open[0].id, team: null, tone: null, over: "Deals",
-            title: open.length + " open", sub: null, loud: false };
+            title: open.length + " open", loud: false };
     }
 
     // Deals whose standing changed since the last look, without the ones this player closed.
@@ -632,11 +659,22 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return true;
         }
 
-        // The hub can go away under an open table: the screen's own removal closes it.
+        function onPage() {
+            return typeof document === "undefined" || !!document.querySelector(".mp-deals-root");
+        }
+
+        // The page can be redrawn into the game's layer (it is back at once), the layer can fail to draw (then it is
+        // drawn without one), or the hub is gone (then the table closes).
         function rootRef(el) {
-            if (!el && ui.open && mounted)
-                later(0, function () { if (ui.open && !(rootRef.el && rootRef.el.parentNode)) hide(); });
-            rootRef.el = el;
+            if (el || !ui.open || !mounted)
+                return;
+            later(0, function () {
+                if (!ui.open || onPage())
+                    return;
+                game.ModalLayer = null;
+                redrawTable();
+                later(100, function () { if (ui.open && !onPage()) hide(); });
+            });
         }
 
         function redrawTable() {
@@ -651,7 +689,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var waiting = function (d) { return !pending[d.id] || pending[d.id].late; };
             var head = ui.open ? null : headline(deals().filter(waiting), ctx().me, news, ctx());
             if (head && !line)
-                line = std.ui.mount("hub.right", Line, { head: head }, { live: false });
+                line = std.ui.mount("hub.bottom-right", Line, { head: head }, { live: false });
             else if (head)
                 line.update({ head: head });
             else if (line) {
@@ -686,7 +724,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return h("div", { key: head.key, className: cls("mp-deals-line", !head.loud && "mp-deals-line-quiet"),
                 ref: once("line-" + head.key, head.loud ? "right" : "fade"), onClick: function () { show(head.id); } },
                 head.loud ? h("div", { className: "mp-deals-line-edge", style: { backgroundColor: Kit.teamVar(head.team) } }) : null,
-                h(Kit.Title, { size: head.loud ? "m" : "s", over: head.over, tone: head.tone, sub: head.sub }, head.title));
+                h("div", { className: "mp-deals-line-over" }, head.over),
+                h("div", { className: cls("mp-deals-line-title", head.tone && "mp-tone-" + head.tone) }, head.title));
         }
 
         function Side(props) {
@@ -699,8 +738,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     : h("div", { className: "mp-deals-logo" }, h(Kit.TeamMark, { team: s.team, size: "xl", onTeam: true })),
                 h("div", { className: "mp-deals-shade" }),
                 h("div", { className: "mp-deals-who" },
-                    s.driver ? h(Kit.Title, { size: "l", sub: s.teamName }, s.driver) : h(Kit.Title, { size: "l" }, s.teamName),
-                    h("div", { className: "mp-deals-player" }, h(Kit.PlayerName, { name: s.player, me: s.me, size: "s" }))));
+                    h(Kit.Title, { size: "l" }, s.teamName),
+                    h("div", { className: "mp-deals-player" }, h(Kit.PlayerName, { name: s.player, me: s.me, size: "s" })),
+                    s.gives ? h("div", { className: "mp-deals-gives" }, h("div", { className: "mp-deals-gives-word" }, "Gives"),
+                        h("div", { className: "mp-deals-gives-what" }, s.gives)) : null));
         }
 
         function Term(props) {
@@ -812,7 +853,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                         var p = phase(d, c, pending[d.id]);
                         var other = otherOf(d, c.me);
                         return h(Kit.Row, { key: "deal-" + d.id, size: "l", team: c.team(other), title: subject(d, c).title,
-                            note: (KINDS[d.kind] || "Deal") + " with " + c.name(other), state: p.tone === "text" ? "live" : p.tone, stateText: p.word,
+                            note: listNote(d, c), state: p.tone === "text" ? "live" : p.tone, stateText: p.short || p.word,
                             selected: mine(d, c.me), elRef: once("row-" + key + "-" + d.id, "rise", { order: i }),
                             onSelect: function () { show(d.id, "list"); } });
                     }) : h("div", { className: "mp-deals-none" }, h(Kit.Text, { size: "m", dim: true }, empty)));
@@ -853,6 +894,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 h(Question, null));
         }
 
+        if (std.wayOut)
+            std.wayOut(function () { return ui.open && !(game.FDiv && game.inputs); }, back);
         peekGame("ModalLayer", "common/components/ModalLayer", "ModalLayer");
         peekGame("FDiv", "common/components/FDiv", "FDiv");
         peekGame("inputs", "common/core/InputTypes", "InputName");
@@ -899,7 +942,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         id: "deals",
         model: {
             KINDS: KINDS, REASONS: REASONS, TTL_MS: TTL_MS,
-            book: book, ctxOf: ctxOf, subject: subject, lines: lines, nudge: nudge, sameTerms: sameTerms, timeLeft: timeLeft,
+            book: book, ctxOf: ctxOf, subject: subject, lines: lines, nudge: nudge, sameTerms: sameTerms, timeLeft: timeLeft, gives: gives, listNote: listNote,
             phase: phase, reasonText: reasonText, view: view, pendingGone: pendingGone, headline: headline, changes: changes,
             standing: standing, questionText: questionText, plainMoney: plainMoney
         },

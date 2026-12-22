@@ -507,8 +507,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         if (!props.on)
             return null;
         return h("div", { className: "mp-rc-entry", onClick: props.open },
-            h("div", { className: "mp-rc-entry-text" }, "Race control"),
-            props.count ? h("div", { className: "mp-rc-entry-count" }, String(props.count)) : null,
+            h("div", { className: "mp-rc-entry-text" }, props.count ? "Race control, " + props.count + " open" : "Race control"),
             h("div", { className: "mp-rc-entry-line" }));
     }
 
@@ -585,7 +584,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     h(Kit.Title, { size: "m" }, "Players"),
                     m.players.map(function (p) {
                         return h(Kit.Row, { key: p.id, team: p.team, title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.tone === "lost" }),
-                            state: p.tone, stateText: p.text, note: p.ask ? "Asks for " + p.ask + "x" : null,
+                            state: p.tone, stateText: p.ask && m.canRate || m.paused && p.tone === "live" ? null : p.text, note: p.ask ? "Asks for " + p.ask + "x" : null,
                             end: p.ask && m.canRate ? h(Kit.Button, { label: "Set " + p.ask + "x", disabled: busy, onSelect: function () { self.send("rate", act.rate({ rate: p.ask })); } }) : null });
                     }),
                     m.without.length ? h("div", { className: "mp-rc-without" },
@@ -609,17 +608,19 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                         h(Kit.Title, { size: "m" }, "Decisions"),
                         h(Kit.Text, { dim: true }, "You can decide on incidents while a session runs."));
                 return h("div", { className: "mp-rc-stewards" },
-                    h(Kit.Title, { size: "m" }, "Decisions"),
+                    h(Kit.Title, { key: "title", size: "m" }, "Decisions"),
+                    cases.length ? h("div", { key: "reports", className: "mp-rc-label" }, "Reports") : null,
                     cases.map(function (c) {
                         return h(Kit.Row, { key: c.key, size: "l", title: c.text + (c.lap ? ", lap " + c.lap : ""), note: c.note || null, selected: !!target && target.key === c.key,
                             onSelect: function () { self.chooseCase(c, cars); } });
                     }),
-                    h("div", { className: "mp-rc-cars" }, cars.map(function (c) {
+                    h("div", { key: "choose", className: "mp-rc-label" }, "Choose a driver"),
+                    h("div", { key: "cars", className: "mp-rc-cars" }, cars.map(function (c) {
                         return h("div", { key: c.key, className: Kit.cls("mp-rc-car", target && target.car === c.car && "mp-rc-car-on"), onClick: function () { self.choose(c); } },
                             h("div", { className: "mp-rc-car-edge", style: { backgroundColor: Kit.teamVar(c.team) } }),
                             h("div", { className: "mp-rc-car-code" }, c.code));
                     })),
-                    target ? h("div", { className: "mp-rc-ruling" },
+                    target ? h("div", { key: "ruling", className: "mp-rc-ruling" },
                         h(Kit.Title, { size: "l", team: target.team }, target.name || target.code),
                         h("div", { className: "mp-rc-choices" }, rulings.map(function (r) {
                             return h("div", { key: r.id, className: Kit.cls("mp-rc-choice", chosen === r && "mp-rc-choice-on"), onClick: function () { self.setState({ ruling: r.id, said: null }); } }, r.label);
@@ -633,7 +634,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                             gone[target.key] = true;
                             self.setState({ dismissed: gone, target: null, ruling: null });
                         } }) : null,
-                        chosen && chosen.career ? h(Kit.Text, { size: "s", dim: true }, "Everyone sees it now. The results change when the room goes to the next day.") : null) : h(Kit.Text, { dim: true }, "Choose a driver."));
+                        chosen && chosen.career ? h(Kit.Text, { size: "s", dim: true }, "Everyone sees it now. The results change when the room goes to the next day.") : null) : null);
             }
 
             render() {
@@ -642,8 +643,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 var m = pageModel(state, session);
                 return h("div", { className: "mp-rc-page" },
                     h("div", { className: "mp-rc-head" },
-                        h("div", { className: "mp-rc-head-mark" }, tools.Texture() ? h(tools.Texture(), { rootClassName: "mp-rc-head-logo", src: "Logos/FIA" }) : null),
                         h("div", { className: "mp-rc-head-text" }, "Race control"),
+                        h("div", { className: "mp-rc-head-mark" }, tools.Texture() ? h(tools.Texture(), { rootClassName: "mp-rc-head-logo", src: "Logos/FIA" }) : null),
                         h("div", { className: "mp-rc-head-close" }, h(Kit.Button, { kind: "quiet", label: "Back to the race", onSelect: tools.close }))),
                     h("div", { className: "mp-rc-body" },
                         h("div", { className: "mp-rc-side" }, this.controls(m), this.players(m)),
@@ -681,9 +682,26 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             });
         }
 
-        function late(path, fn) {
-            if (std.game && typeof std.game.require === "function")
-                std.game.require(path).then(function (m) { if (alive && m) fn(m); }).then(null, function (e) { std.log.warn("race control: " + path + ": " + e); });
+        // Only game scripts that are already loaded. Asking for one that isn't, such as RaceView, loads hundreds more, and when one of
+        // them is missing the game's require.js sends the error around its circular imports until the stack is full.
+        var wanted = [];
+        function late(paths, fn) {
+            wanted.push({ paths: [].concat(paths), fn: fn });
+        }
+
+        function meet() {
+            if (!wanted.length || !std.game || typeof std.game.peek !== "function")
+                return;
+            wanted = wanted.filter(function (w) {
+                try {
+                    var got = w.paths.map(function (path) { return std.game.peek(path); });
+                    if (!got.every(Boolean))
+                        return true;
+                    w.fn.apply(null, got);
+                }
+                catch (e) { std.log.warn("race control: " + w.paths[0] + ": " + e); }
+                return false;
+            });
         }
 
         // The game draws an empty div while it has nothing to say.
@@ -781,6 +799,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             looks += 1;
             if (looks % 4)
                 return;
+            meet();
             var s = std.race && std.race.session;
             var on = !!(s && s.inSession);
             if (page && !on && !(before && before.gate))
@@ -820,11 +839,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             signal.add(seen);
             off(function () { signal.remove(seen); });
         });
-        Promise.all(["common/core/Input", "common/core/InputTypes"].map(function (p) { return std.game.require(p); })).then(function (ms) {
-            var signal = ms[0] && ms[0].onShouldBlockInput;
-            var cancel = ms[1] && ms[1].InputName && ms[1].InputName.Cancel;
-            if (!alive || !signal || cancel === undefined)
+        var heard = false;
+        if (std.wayOut)
+            std.wayOut(function () { return !!page && !heard; }, close);
+        late(["common/core/Input", "common/core/InputTypes"], function (input, types) {
+            var signal = input.onShouldBlockInput;
+            var cancel = types.InputName && types.InputName.Cancel;
+            if (!signal || cancel === undefined)
                 return;
+            heard = true;
             var back = function (e) {
                 if (!page || !e || e.inputName !== cancel)
                     return false;
@@ -834,7 +857,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             };
             signal.add(back);
             off(function () { signal.remove(back); });
-        }).then(null, function (e) { std.log.warn("race control: input: " + e); });
+        });
 
         function pause(on) {
             if (!events || typeof events.SimPauseChange !== "function")
@@ -850,6 +873,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 Page = buildPage(std, store, act, { pause: pause, close: close, Texture: function () { return Texture; } });
             if (act.entrants)
                 Promise.resolve(act.entrants()).then(null, function () { return null; });
+            meet();
             page = std.ui.mount("raceweekend", Page, {}, { every: 500 });
             entry.update(entryProps());
         }
@@ -871,6 +895,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
         off(entry);
+        meet();
 
         function remove() {
             if (!alive)
