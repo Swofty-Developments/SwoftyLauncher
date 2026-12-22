@@ -513,9 +513,10 @@ bool swofty_diffuse_irradiance(float3 position, float3 normals[6], uint normal_c
         directions[j] = 0;
         if (j < normal_count) {
             float length_squared = dot(normals[j], normals[j]);
-            if (!isfinite(length_squared) || length_squared <= 0)
+            bool valid_normal = isfinite(length_squared) && length_squared > 0;
+            directions[j] = normalize(valid_normal ? normals[j] : float3(0, 0, 1));
+            if (!valid_normal)
                 return false;
-            directions[j] = normalize(normals[j]);
         }
     }
     uint valid = swofty_scene_lighting_valid();
