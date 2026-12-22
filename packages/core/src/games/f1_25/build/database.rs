@@ -443,6 +443,16 @@ impl Pipeline<'_, '_> {
             .warnings
             .extend(season_limits(&db.db, &db.shipped_db, &copies, planner, run));
         built.row_ids = added_row_ids(&db.db, &copies);
+        for (addon, n) in inputs
+            .lent_ids
+            .iter()
+            .flat_map(|lent| lent.cars_missed(run.order, &built.row_ids))
+        {
+            built.warnings.push(format!(
+                "{}: {n} car(s) have other numbers in your F1 25 than in the room host's. The game can crash in a race with them; pick another season in this room",
+                run.name(&addon)
+            ));
+        }
         let ai_teams = ai_teams(
             &db.db,
             &db.shipped_db,

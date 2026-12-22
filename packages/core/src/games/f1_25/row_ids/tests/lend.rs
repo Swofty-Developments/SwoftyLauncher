@@ -304,3 +304,100 @@ fn overrides_round_trip_through_their_file() {
     );
     std::fs::remove_dir_all(&data).ok();
 }
+
+#[test]
+fn a_row_that_sets_its_own_id_takes_the_hosts() {
+    let data = data_dir("lend-set-id");
+    let rows: &[(&str, &[&str])] = &[("season", &["car_a@700", "car_b@703", "car_c@704"])];
+    let (own, _) = Store::load(&data, None, "default", None);
+    let own = build(VEHICLES, 10, rows, own);
+    assert_eq!(
+        own.ids,
+        BTreeMap::from([
+            ("car_a".into(), 700),
+            ("car_b".into(), 703),
+            ("car_c".into(), 704)
+        ])
+    );
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    let host = host_ids(&[
+        ("season", "car_a", 700),
+        ("season", "car_b", 844),
+        ("season", "car_c", 845),
+    ]);
+    assert_eq!(store.lend(&host, &order(&["season"])), Ok(3));
+    let lent = build(VEHICLES, 10, rows, store);
+    assert_eq!(
+        lent.ids,
+        BTreeMap::from([
+            ("car_a".into(), 700),
+            ("car_b".into(), 844),
+            ("car_c".into(), 845)
+        ]),
+        "{:?}",
+        lent.lines
+    );
+    assert!(
+        lent.lines
+            .iter()
+            .any(|l| l.contains("stat_id 703 is 844 at the room's host; stat_id 844")),
+        "{:?}",
+        lent.lines
+    );
+    assert_eq!(lent.store.lent_missed(), None);
+    lent.store.save(&data).unwrap();
+    let (again, _) = Store::load(&data, None, "default", None);
+    assert_eq!(build(VEHICLES, 10, rows, again).ids, own.ids);
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn a_row_keeps_the_id_it_sets_where_the_host_kept_it_and_the_player_moved_it() {
+    let data = data_dir("lend-set-id-host-kept");
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    let pin = HashMap::from([(703, "z.other/car".to_owned())]);
+    store
+        .pinned
+        .insert("entrants.vehicles.vehicle".into(), pin.clone());
+    let rows: &[(&str, &[&str])] = &[("season", &["car_b@703"])];
+    let own = build(VEHICLES, 10, rows, store);
+    assert_ne!(own.ids["car_b"], 703, "another season installed here holds 703");
+    let (mut store, _) = Store::load(&data, None, "default", None);
+    store.pinned.insert("entrants.vehicles.vehicle".into(), pin);
+    assert_eq!(
+        store.lend(&host_ids(&[("season", "car_b", 703)]), &order(&["season"])),
+        Ok(1)
+    );
+    assert_eq!(build(VEHICLES, 10, rows, store).ids["car_b"], 703);
+    std::fs::remove_dir_all(&data).ok();
+}
+
+#[test]
+fn only_cars_the_finished_game_files_number_otherwise_are_missed() {
+    let mut host = host_ids(&[
+        ("season", "car_a", 844),
+        ("season", "car_b", 845),
+        ("off", "car", 9),
+    ]);
+    host.rows
+        .get_mut("season")
+        .unwrap()
+        .insert("entrants.teams.team/team_a".into(), 700);
+    let built = |a: i64, b: i64| {
+        BTreeMap::from([(
+            "season".to_owned(),
+            BTreeMap::from([
+                ("entrants.vehicles.vehicle/car_a".to_owned(), a),
+                ("entrants.vehicles.vehicle/car_b".to_owned(), b),
+                ("entrants.teams.team/team_a".to_owned(), 1),
+            ]),
+        )])
+    };
+    let order = order(&["season", "off"]);
+    assert!(host.cars_missed(&order, &built(844, 845)).is_empty());
+    assert_eq!(
+        host.cars_missed(&order, &built(844, 703)),
+        BTreeMap::from([("season".to_owned(), 1)])
+    );
+    assert!(host.cars_missed(&[], &built(1, 2)).is_empty());
+}
