@@ -740,6 +740,33 @@ pub fn mark_looks_fault(saved: &Path, exit_code: Option<i32>) -> bool {
     meta.len() > 0 || std::fs::write(&flag, LOOKS_FAULT_UNSEEN).is_ok()
 }
 
+/// native.log's line for exit hooks that are in, and what starts the line they write (native/f1m/core/exit_record.hpp).
+const EXIT_RECORD_ON: &str = " exit record: on";
+const EXIT_LINE: &str = " exit: ";
+
+/// What the launcher says of a game that ended with no line from its own exit hooks.
+pub const ENDED_OUTSIDE: &str = "ended from outside, no exit recorded by the game";
+
+/// [`ENDED_OUTSIDE`] for a session that ended on `exit_code` while the core's exit hooks were in and wrote nothing,
+/// noted in its `session.json` too. A code with the top bit set is Windows ending the process for a fault, which the
+/// hooks do not see either.
+pub fn note_outside_end(session: &Path, exit_code: Option<i32>) -> Option<&'static str> {
+    exit_code.filter(|c| *c > 0)?;
+    let log = std::fs::read(session.join(NATIVE_LOG)).ok()?;
+    let log = String::from_utf8_lossy(&log);
+    if !log.contains(EXIT_RECORD_ON) || log.contains(EXIT_LINE) {
+        return None;
+    }
+    let file = session.join(super::play::SESSION_FILE);
+    if let Ok(mut info) = crate::read_json::<serde_json::Value>(&file)
+        && let Some(fields) = info.as_object_mut()
+    {
+        fields.insert("ended".into(), ENDED_OUTSIDE.into());
+        let _ = crate::write_json(&file, &info);
+    }
+    Some(ENDED_OUTSIDE)
+}
+
 const CODE_INTEGRITY_POLICY: &str = r"HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy";
 const SMART_APP_CONTROL: &str = "VerifiedAndReputablePolicyState";
 
@@ -1444,6 +1471,29 @@ mod not_loaded_tests {
             "a fault the core saw stays seen"
         );
         std::fs::remove_dir_all(&saved).ok();
+    }
+
+    #[test]
+    fn an_end_with_no_exit_line_from_the_game_is_named_as_from_outside() {
+        let dir = std::env::temp_dir().join(format!("swofty-f1m-outside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let session = dir.join(super::super::play::SESSION_FILE);
+        std::fs::write(&session, r#"{"launcher":"1.0.0"}"#).unwrap();
+        assert!(super::note_outside_end(&dir, Some(1)).is_none());
+        std::fs::write(dir.join("native.log"), "19:50:50.585 exit record: on\n").unwrap();
+        assert!(super::note_outside_end(&dir, Some(0)).is_none());
+        assert!(super::note_outside_end(&dir, Some(0xC000_0409_u32 as i32)).is_none());
+        assert_eq!(super::note_outside_end(&dir, Some(1)), Some(super::ENDED_OUTSIDE));
+        let info: serde_json::Value = crate::read_json(&session).unwrap();
+        assert_eq!(info["ended"], super::ENDED_OUTSIDE);
+        assert_eq!(info["launcher"], "1.0.0");
+        std::fs::write(
+            dir.join("native.log"),
+            "19:50:50.585 exit record: on\n20:41:19.000 exit: code 1 (0x1) by TerminateProcess\n",
+        )
+        .unwrap();
+        assert!(super::note_outside_end(&dir, Some(1)).is_none());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
