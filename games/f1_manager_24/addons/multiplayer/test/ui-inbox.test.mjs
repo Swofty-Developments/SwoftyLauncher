@@ -54,6 +54,16 @@ test("the old offer messages are left to deals, with or without buttons", async 
     stop();
 });
 
+test("a name the game's toast has no letters for is left out, every other name stays", () => {
+    const say = (e) => plain(m.toastOf(e));
+    for (const name of ["P\u00e9rez", "Pe\u0301rez", "\u00c7a\u011flar", "\u0141ukasz", "H\u00fclkenberg \u2013 1"])
+        assert.deepEqual(say({ who: [name], verb: "joined the room" }), { title: name.normalize("NFC") + " joined the room", text: "" });
+    for (const name of ["\u0418\u0432\u0430\u043d", "\u3086\u304d", "Jo\ud83c\udfce", "\u0108"])
+        assert.deepEqual(say({ who: ["Alex", name], verb: "joined the room" }), { title: "New room message", text: "" });
+    assert.deepEqual(say({ title: "McLaren is free", text: "\u0418\u0432\u0430\u043d left the room." }), { title: "McLaren is free", text: "" });
+    assert.deepEqual(say({ title: "The room", text: "\u0418\u0432\u0430\u043d is back." }), { title: "New room message", text: "" });
+});
+
 test("a mail about the career comes from the host", () => {
     const e = m.fromNotice({ id: 1, kind: "host_edit", text: "Budget raised.", at: 5 }, room([jo({ host: true, team: 4 })]), true);
     assert.deepEqual([e.from, e.team], ["Jo", 4]);

@@ -56,6 +56,9 @@ define(["./kit", "./native", "./teams"], function (Kit, Native, Teams) {
         fia: { title: "FIA", tone: "lost", icon: "FIA" },
         warn: { title: "Room", tone: "waiting", icon: "warningTriangle" }
     };
+    // The letters the game's toast has in all three of its fonts.
+    var TOAST_LETTERS = /^(?:(?![\u00ac\u00ad\u00b5\u00be\u0108\u0109\u011c\u011d\u0124\u0125\u0132-\u0135\u0138\u013f\u0140\u0149\u015c\u015d\u017f])[\u0020-\u007e\u00a0-\u017f\u2013\u2014\u2018-\u201a\u201c-\u201e\u2022\u2026\u20ac])*$/;
+    var UNNAMED = "New room message";
     var STATUS = { waiting: 0, live: 1, ready: 2, lost: 3 };
 
     function list(v) {
@@ -166,6 +169,15 @@ define(["./kit", "./native", "./teams"], function (Kit, Native, Teams) {
 
     function noteText(e) {
         return text((e.text || "") + (e.more ? " And " + e.more + " more." : ""));
+    }
+
+    // What the toast says. A name it has no letters for is left out, or it would show boxes.
+    function toastOf(e) {
+        var title = noteTitle(e).normalize("NFC");
+        var body = noteText(e).normalize("NFC");
+        if (TOAST_LETTERS.test(title + body))
+            return { title: title, text: body };
+        return { title: TOAST_LETTERS.test(title) && title !== "The room" ? title : UNNAMED, text: "" };
     }
 
     function noteMs(e) {
@@ -704,9 +716,10 @@ define(["./kit", "./native", "./teams"], function (Kit, Native, Teams) {
             if (step.event) {
                 var e = step.event;
                 var ms = noteMs(e);
+                var say = toastOf(e);
                 wait = ms + TOAST_OUT_MS;
                 try {
-                    service.show(noteTitle(e), STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, { description: noteText(e) }, { duration: ms });
+                    service.show(say.title, STATUS[e.tone], "img/icons/" + e.icon + ".svg", undefined, { description: say.text }, { duration: ms });
                 } catch (x) {
                     std.log.warn("room inbox: the game's toast failed", x);
                     return;
@@ -862,7 +875,7 @@ define(["./kit", "./native", "./teams"], function (Kit, Native, Teams) {
         covers: ["toasts"],
         model: {
             KINDS: KINDS, fromNotice: fromNotice, fromNotify: fromNotify, changes: changes, happened: happened, createQueue: createQueue,
-            createMails: createMails, badge: badge, shown: shown, rowsOf: rowsOf, wheel: wheel, noteTitle: noteTitle, noteText: noteText, noteMs: noteMs, names: names
+            createMails: createMails, badge: badge, shown: shown, rowsOf: rowsOf, wheel: wheel, noteTitle: noteTitle, noteText: noteText, noteMs: noteMs, toastOf: toastOf, names: names
         },
         showMail: showMail,
         notify: notify,
