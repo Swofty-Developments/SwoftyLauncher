@@ -200,6 +200,7 @@ const std::vector<Command> &commands()
         {"quali_replace_part", "race.cmd.quali_replace_part", CommandArgs::part_toggle, nullptr},
         {"radio", "race.cmd.comms_response", CommandArgs::radio, nullptr},
         {"playback_rate", "race.cmd.set_playback_rate", CommandArgs::session_rate, nullptr},
+        {"pause", "race.cmd.sim_pause", CommandArgs::session_pause, nullptr},
     };
     return list;
 }
@@ -222,6 +223,52 @@ std::optional<float> command_rate(std::string_view args, std::string *why)
         return std::nullopt;
     }
     return static_cast<float>(value->as_double());
+}
+
+std::optional<bool> command_pause(std::string_view args, std::string *why)
+{
+    swofty::json::Error err;
+    auto v = swofty::json::parse(args.empty() ? std::string_view("null") : args, &err);
+    const swofty::json::Value *value = v.is_object() ? &v["value"] : &v;
+    if (!err.ok() || !value->is_bool()) {
+        *why = "pause takes {\"value\": true | false}";
+        return std::nullopt;
+    }
+    return value->as_bool();
+}
+
+std::optional<bool> layer_pauses(Platform &p, uintptr_t map, uint8_t layer)
+{
+    constexpr uintptr_t NUM = 0x8, FREE = 0x34, INLINE_HASH = 0x38, HASH = 0x40, HASH_SIZE = 0x48;
+    constexpr uintptr_t ELEMENT = 0x14, SCALE = 0x4, NEXT_ID = 0xc;
+    constexpr int32_t MAX_LAYERS = 256;
+    uintptr_t elements = 0, hash = 0;
+    int32_t num = 0, unused = 0, buckets = 0, id = -1;
+    if (!p.get(map, &elements) || !p.get(map + NUM, &num) || !p.get(map + FREE, &unused) || num < 0 || num > MAX_LAYERS ||
+        unused < 0 || unused > num)
+        return std::nullopt;
+    if (num == unused)
+        return false;
+    if (!p.get(map + HASH, &hash) || !p.get(map + HASH_SIZE, &buckets) || buckets < 1 || buckets > MAX_LAYERS * 2 ||
+        (buckets & (buckets - 1)))
+        return std::nullopt;
+    if (!p.get((hash ? hash : map + INLINE_HASH) + static_cast<uintptr_t>(layer & (buckets - 1)) * sizeof id, &id))
+        return std::nullopt;
+    for (int32_t seen = 0; id != -1; seen++) {
+        uint8_t key = 0;
+        const uintptr_t at = elements + static_cast<uintptr_t>(id) * ELEMENT;
+        if (seen == num || id < 0 || id >= num || !p.get(at, &key))
+            return std::nullopt;
+        if (key == layer) {
+            float scale = 0;
+            if (!p.get(at + SCALE, &scale))
+                return std::nullopt;
+            return scale == 0.0f;
+        }
+        if (!p.get(at + NEXT_ID, &id))
+            return std::nullopt;
+    }
+    return false;
 }
 
 std::optional<uint8_t> command_value(const Command &c, std::string_view args, std::string *why)

@@ -66,6 +66,7 @@ const std::vector<Need> &needs()
         {Hook::car_update, "race.read.car_actor_update", {"race.puppet", "race.puppet.writes"}},
         {Hook::controller_for, "race.control.controller_for", {"race.control", "race.control.no_pause"}},
         {Hook::time_scale_push, "race.time_scale_push", {"race.control", "race.control.no_pause"}},
+        {Hook::practice_pick, "race.practice.pick", {"race.control.practice_drivers"}},
         {Hook::registrar, "race.cmd_registrar", {"race.control", "race.control.no_pause"}},
         {Hook::advance_handler, "career.flow.advance_handler", {"career.flow"}},
         {Hook::advance_days, "career.flow.advance_days", {"career.flow"}},
@@ -108,6 +109,8 @@ const char *hook_name(Hook h)
         return "RaceSim_ControllerForCar";
     case Hook::time_scale_push:
         return "RaceSimManager::SetLayerTimeScale";
+    case Hook::practice_pick:
+        return "the weekend manager's practice driver pick";
     case Hook::registrar:
         return "RaceGUIEvents::RegisterEvents";
     case Hook::advance_handler:
@@ -588,7 +591,33 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
     return controller_value(it->second, car);
 }
 
-bool Live::on_time_scale_push(uint8_t layer, bool on, float scale) { return pause_.push(layer, on, scale); }
+bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
+{
+    if (layer == USER_PAUSE && !ordering_pause_)
+        ordered_pause_ = 0;
+    return pause_.push(layer, on, scale);
+}
+
+practice::Held Live::practice_begin(uintptr_t manager, uint8_t team)
+{
+    std::optional<practice::Choice> choice;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        choice = practice_;
+    }
+    return choice && p_ ? practice::begin(*p_, manager, team, *choice) : practice::Held{};
+}
+
+void Live::practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2)
+{
+    if (!p_ || held.team < 0)
+        return;
+    practice::finish(*p_, held);
+    if (log_)
+        log_("race.practice_drivers: team " + std::to_string(held.team) + (held.kept ? ", a player's: " : ": ") +
+             std::to_string(practice::driver(*p_, manager, car1)) + " and " +
+             std::to_string(practice::driver(*p_, manager, car2)));
+}
 
 void Live::on_registrar(uintptr_t handlers) { handlers_ = handlers; }
 
@@ -1310,7 +1339,7 @@ Status Live::set_controllers(std::string_view json, std::string *result, uint64_
     return Status::good();
 }
 
-Status Live::command(int32_t car, std::string_view name, std::string_view args, Done done)
+Status Live::command(int32_t car, std::string_view name, std::string_view args, Done done, uint64_t conn)
 {
     if (name == "pit_call_in" && swofty::json::parse(args.empty() ? "null" : args)["value"].is_bool() &&
         !swofty::json::parse(args)["value"].as_bool())
@@ -1322,6 +1351,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         return Status::unavailable(c->row);
     if (c->args == CommandArgs::session_rate)
         return rate_command(*c, car, args, std::move(done));
+    if (c->args == CommandArgs::session_pause)
+        return pause_command(*c, car, args, std::move(done), conn);
     if (car == NO_CAR)
         return Status::refused(std::string(c->name) + " is a car's order: car is the sim index");
     std::string why;
@@ -1380,7 +1411,7 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
                                       : "the race plan of another player's car is kept in that player's game";
         else if (name == "delegation" && !orders::own_car(*p_, s, u_car))
             refusal = "another player's car stays with that player while its game is in the room";
-        else if ((name == "tyre_select" || name == "fuel_load") && !orders::own_car(*p_, s, u_car))
+        else if ((name == "tyre_select" || name == "fuel_load" || name == "setup_submit") && !orders::own_car(*p_, s, u_car))
             refusal = "the game changes these only for its own player's cars; car_setup gives another player's";
         if (refusal) {
             done(Status::refused(*refusal), {});
@@ -1515,6 +1546,10 @@ Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::str
         uintptr_t s = sim();
         if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
             return done("");
+        // The host's game takes a confirmed set-up through the records of its own player's two cars. Another player's car
+        // has none, and the game reads and writes past them (rva 0x2288160), so a guest's confirm in a session stays here.
+        if (submit && puppeted() && !orders::before_session(*p_, s))
+            return done("");
         auto v = car_setup::read(*p_, s, command_handlers(), static_cast<unsigned>(car));
         if (v)
             v->submit = submit;
@@ -1552,6 +1587,67 @@ Status Live::rate_command(const Command &c, int32_t car, std::string_view args, 
     });
 }
 
+std::optional<bool> Live::user_paused(uintptr_t s)
+{
+    return s && rate_at_ ? layer_pauses(*p_, s + rate_at_ - LAYERS_BEFORE_RATE, USER_PAUSE) : std::nullopt;
+}
+
+bool Live::pause_is_of(uint64_t conn, uintptr_t s)
+{
+    return s && ordered_pause_ == s && ordered_pause_conn_ == conn && user_paused(s).value_or(false);
+}
+
+bool Live::order_pause(uintptr_t handlers, bool on)
+{
+    uintptr_t ret = 0;
+    ordering_pause_ = true;
+    const bool ran = p_->call(row("race.cmd.sim_pause"), handlers, on ? 1 : 0, USER_PAUSE, &ret);
+    ordering_pause_ = false;
+    return ran;
+}
+
+Status Live::pause_command(const Command &c, int32_t car, std::string_view args, Done done, uint64_t conn)
+{
+    if (car != NO_CAR)
+        return Status::refused(std::string(c.name) + " is session-wide: car is null");
+    std::string why;
+    auto on = command_pause(args, &why);
+    if (!on)
+        return Status::refused(why);
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, on = *on, conn, done = std::move(done)] {
+        if (puppeted()) {
+            done(Status::refused("this game shows the host's session, and only the host's game pauses it"), {});
+            return;
+        }
+        const uintptr_t handlers = command_handlers(), s = sim();
+        if (!s || !handlers) {
+            done(Status::unavailable("no race weekend session is loaded"), {});
+            return;
+        }
+        const auto before = user_paused(s);
+        if (!before) {
+            done(Status::failed("the session's pauses do not read"), {});
+            return;
+        }
+        // A pause that is on already stays whose it is, and only its own connection's order ends one.
+        if (on ? !*before : pause_is_of(conn, s)) {
+            if (!order_pause(handlers, on)) {
+                done(Status::failed("the game's SimPauseChange faulted"), {});
+                return;
+            }
+            ordered_pause_conn_ = conn;
+            ordered_pause_ = on ? s : 0;
+        }
+        swofty::json::Object o;
+        o["via"] = std::string("handler");
+        o["paused"] = user_paused(s).value_or(on);
+        o["own"] = pause_is_of(conn, s);
+        done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
+    });
+}
+
 Status Live::no_pause_layers(std::string_view json, uint64_t conn)
 {
     std::string why;
@@ -1561,6 +1657,18 @@ Status Live::no_pause_layers(std::string_view json, uint64_t conn)
     std::lock_guard<std::mutex> lock(m_);
     pause_.set(*layers);
     pause_conn_ = conn;
+    return Status::good();
+}
+
+Status Live::practice_drivers(std::string_view json, uint64_t conn)
+{
+    std::string why;
+    auto choice = practice::parse(json, &why);
+    if (!choice)
+        return Status::refused(why);
+    std::lock_guard<std::mutex> lock(m_);
+    practice_ = std::move(*choice);
+    practice_conn_ = practice_ ? conn : 0;
     return Status::good();
 }
 
@@ -1617,6 +1725,10 @@ void Live::closed(uint64_t conn)
         if (pause_conn_ == conn) {
             pause_.set({});
             pause_conn_ = 0;
+        }
+        if (practice_conn_ == conn) {
+            practice_.reset();
+            practice_conn_ = 0;
         }
     }
     if (p_)
@@ -2486,6 +2598,13 @@ void Live::cancel_wait(const std::string &why)
 
 void Live::connection_over(uint64_t conn)
 {
+    if (const uintptr_t handlers = command_handlers(); handlers && pause_is_of(conn, sim())) {
+        const bool ended = order_pause(handlers, false);
+        ordered_pause_ = 0;
+        if (log_)
+            log_(std::string("race.control: the connection that paused the session closed; its pause ") +
+                 (ended ? "is off" : "did not come off"));
+    }
     uint64_t page = conn;
     const bool was_page = page_conn_.compare_exchange_strong(page, 0);
     if (was_page) {

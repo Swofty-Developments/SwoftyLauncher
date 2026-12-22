@@ -86,8 +86,16 @@ struct Load {
     int prev_id = -1;
     size_t stored = 0, season = 0, weekends = 0, limit = 0;
     bool blown = false;
-    size_t kept = 0, dropped = 0, reused = 0, extra = 0;
+    size_t kept = 0, dropped = 0, reused = 0, extra = 0, moved = 0;
+    int64_t last_date = 0;
+    std::vector<uint16_t> unraced;
     std::unordered_set<uintptr_t> rows;
+};
+
+struct Candidate {
+    uintptr_t row = 0;
+    uint16_t activity = 0;
+    int64_t date = 0;
 };
 
 inline size_t entries(uintptr_t begin, uintptr_t end) { return end > begin ? (end - begin) / ENTRY : 0; }
@@ -162,24 +170,37 @@ inline bool enter(Load &load, uint64_t entry, uint8_t id)
     return true;
 }
 
-inline uintptr_t choose(Load &load, const std::vector<uintptr_t> &matches)
+inline uintptr_t choose(Load &load, const std::vector<Candidate> &matches)
 {
     if (matches.empty())
         return 0;
-    uintptr_t pick = 0;
-    for (uintptr_t row : matches)
-        if (!load.rows.count(row)) {
-            pick = row;
-            break;
-        }
-    if (!pick) {
-        pick = matches.front();
-        ++load.reused;
+    const Candidate *first = nullptr, *raced = nullptr, *later = nullptr;
+    for (const Candidate &c : matches) {
+        if (load.rows.count(c.row))
+            continue;
+        if (!first)
+            first = &c;
+        if (!later && c.date >= load.last_date)
+            later = &c;
+        if (!raced && std::find(load.unraced.begin(), load.unraced.end(), c.activity) != load.unraced.end())
+            raced = &c;
     }
-    load.rows.insert(pick);
+    const Candidate *pick = raced ? raced : load.moved && later ? later : first;
+    if (!pick) {
+        pick = &matches.front();
+        ++load.reused;
+    } else {
+        if (pick != first)
+            ++load.moved;
+        load.last_date = pick->date;
+    }
+    auto weekend = std::find(load.unraced.begin(), load.unraced.end(), pick->activity);
+    if (weekend != load.unraced.end())
+        load.unraced.erase(weekend);
+    load.rows.insert(pick->row);
     load.extra += matches.size() - 1;
     ++load.kept;
-    return pick;
+    return pick->row;
 }
 
 inline bool last_entry(uint64_t index, uint64_t stored) { return index + 1 >= stored; }
@@ -219,6 +240,11 @@ inline std::string load_line(uintptr_t component, size_t stored, size_t loaded, 
     if (guard->extra) {
         snprintf(buf, sizeof buf, "; %zu more matching event%s the game would also have loaded skipped", guard->extra,
                  guard->extra == 1 ? "" : "s");
+        s += buf;
+    }
+    if (guard->moved) {
+        snprintf(buf, sizeof buf, "; %zu entr%s took a later event with the same id to match the career calendar", guard->moved,
+                 guard->moved == 1 ? "y" : "ies");
         s += buf;
     }
     if (guard->reused) {

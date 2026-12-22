@@ -660,6 +660,9 @@ void Core::run(const Call &call, Reply reply)
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "no_pause_layers") {
         s = live().no_pause_layers(call.args, call.conn);
+    } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "practice_drivers") {
+        const Status on = table_.status("race.control.practice_drivers");
+        s = on.ok() ? live().practice_drivers(call.args, call.conn) : on;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "frame_limit") {
         const auto *on = args.find("on");
         if (!on || !on->is_bool()) {
@@ -677,7 +680,7 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         s = live().command(car->is_null() ? NO_CAR : static_cast<int32_t>(car->as_int()), args["command"].as_string(),
-                           swofty::json::dump(args["args"]), queued);
+                           swofty::json::dump(args["args"]), queued, call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && (m == "begin" || m == "end")) {

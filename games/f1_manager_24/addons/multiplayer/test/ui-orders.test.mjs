@@ -28,6 +28,7 @@ function game(over) {
         read: (car, prop) => g.is[prop],
         clock: () => g.second,
         paused: () => g.paused,
+        fixed: () => !!g.fixed,
         changed: (list) => g.told.push(...list.map((o) => o.state)),
     });
     g.t.value(4, "pace", g.is.tyreWearStrategy, 0);
@@ -173,6 +174,15 @@ test("the close of the set-up screen does not replace the set-up just confirmed"
     assert.equal(g.t.view(4).why, "Last set-up still being fitted");
 });
 
+test("a set-up that can't change in this session is refused at once", () => {
+    const g = game({ fixed: true });
+    g.press("setup_submit", {});
+    assert.equal(g.state(), "refused");
+    assert.equal(g.t.view(4).why, "Set-up only before a session");
+    g.press("pit_release", { value: true });
+    assert.equal(g.t.order(4, "out").state, "sent", "a car can still be sent out");
+});
+
 test("a failed order stays in view over a newer one on its way", () => {
     const g = game();
     g.press("pit_request", {});
@@ -285,7 +295,8 @@ test("mount follows the room, and leaves nothing behind", async () => {
     const all = { what: "native" };
     const enters = [];
     const read = [];
-    const kit = { h: node, model: { gameText: (t) => { read.push(t); return t; } }, use: () => { const k = handle("kit"); return () => k.remove(); } };
+    const toasts = [];
+    const kit = { h: node, toast: (title, o) => toasts.push(o.text), model: { gameText: (t) => { read.push(t); return t; } }, use: () => { const k = handle("kit"); return () => k.remove(); } };
     const mod = load(kit, { enter: (_el, kind) => enters.push(kind), stop() { } }, { ...native, create: (std) => { open.add(all); return native.create(std); } });
     const guest = { room: { code: "A" }, notices: [], live: { me: "b", race: { session: "Race" }, members: [{ id: "a", name: "Ari", host: true, team: 2 }, { id: "b", name: "Bea", team: 3 }] } };
     let state = { ...guest, live: null };
@@ -353,7 +364,14 @@ test("mount follows the room, and leaves nothing behind", async () => {
     assert.equal(stock.children[0].children[0], "VERSTAPPEN");
 
     const pit = { base: {}, set: null, setState(s) { this.set = s; } };
-    assert.equal(wraps.DriverCommandPit.when({ context: ["RaceSim", "PlayerCar1"] }, pit), false);
+    assert.equal(wraps.DriverCommandPit.when({ context: ["RaceSim", "PlayerCar1"] }, pit), true);
+    const pressed = [];
+    const garage = wraps.DriverCommandPit.render(node("div", {}, ["SendOut", "Reconfigure"].map((outcome) => node("Button", { outcome, onSelect: () => pressed.push(outcome) }))),
+        { props: { context: ["RaceSim", "PlayerCar1"] } });
+    garage.children.forEach((b) => b.attributes.onSelect());
+    assert.deepEqual(pressed, ["SendOut"], "the set-up screen stays shut");
+    assert.deepEqual(toasts, ["You can't change the set-up during a session yet. Set the car up before the session starts."]);
+    assert.equal(bar().children[0].children[0], "VER: Set-up only before a session");
     order({ car: 4, command: "pit_release", args: { value: true }, at: now });
     set({ ...state, notices: [{ id: 10, kind: "order_refused", text: "The host's game refused your pit_release order: the car's own release hold is on (x)" }, ...state.notices] });
     assert.deepEqual(plain(pit.set), { pitStopState: 6 }, "the send out button comes back");

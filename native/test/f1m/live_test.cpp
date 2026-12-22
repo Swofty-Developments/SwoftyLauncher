@@ -26,6 +26,7 @@
 #include <swofty/json.hpp>
 
 #include "capabilities.hpp"
+#include "car_setup.hpp"
 #include "career.hpp"
 #include "core.hpp"
 #include "live.hpp"
@@ -357,11 +358,11 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 22,
-           "twenty-two capabilities, with career.import_file, race.control.no_pause, race.puppet.writes, career.humans, "
-           "career.looks, career.guard, track.slots, "
-           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 23, "twenty-three capabilities, with career.import_file, race.control.no_pause, "
+                                           "race.control.practice_drivers, race.puppet.writes, career.humans, "
+                                           "career.looks, career.guard, track.slots, "
+                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+                                           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -379,6 +380,9 @@ static void database()
     expect(t.status("race.control.no_pause").ok() && table(arm_of({"race.control"})).status("race.control.no_pause").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.no_pause").ok(),
            "race.control.no_pause is told with race.control, and only with it");
+    expect(t.status("race.control.practice_drivers").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.practice_drivers").ok(),
+           "race.control.practice_drivers is told with race.control, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -842,7 +846,7 @@ static void race()
     World w;
     w.race(p, rows);
     l.start(&p, rows, t, ev.emit(), [](const std::string &) {});
-    std::vector<uint8_t> sim(0xa04600, 0), session(0x5d610, 0);
+    std::vector<uint8_t> sim(p.layout.size, 0), session(0x5d610, 0);
     auto s = reinterpret_cast<uintptr_t>(sim.data());
     p.allow(sim.data(), sim.size());
     p.allow(session.data(), session.size());
@@ -881,8 +885,8 @@ static void race()
             return uintptr_t(0);
         };
     };
-    for (const char *r : {"race.cmd.pit_release", "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.fuel_load",
-                          "race.cmd.quali_replace_part"})
+    for (const char *r : {"race.cmd.pit_release", "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.sim_pause",
+                          "race.cmd.fuel_load", "race.cmd.quali_replace_part"})
         record(r);
     // These write the car's pending order, as the game's own do.
     auto writes = [&](const char *row, uintptr_t value_at, int fixed = -1) {
@@ -949,10 +953,15 @@ static void race()
            "tyre_select passes the car and the tyre set, as SelectedTyreChanged(carID, tyreID)");
     expect(l.command(2, "tyre_select", "null", a.done()).code == Code::refused, "tyre_select needs a tyre set");
     a = {};
-    l.command(1, "setup_submit", "{\"value\": 9}", a.done());
+    l.command(2, "setup_submit", "{\"value\": 9}", a.done());
     l.on_engine_tick();
-    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 1, 0},
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 2, 0},
            "setup_submit passes only the car, as SubmitActiveSessionSetup(carID)");
+    const size_t submitted = calls.size();
+    a = {};
+    l.command(1, "setup_submit", "null", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && calls.size() == submitted, "and only for the player's own cars");
     a = {};
     l.command(2, "pit_request", "{\"tyre\": 3, \"penalty\": true}", a.done());
     l.on_engine_tick();
@@ -1006,6 +1015,94 @@ static void race()
     expect(a.status.ok() && p.last_float == 0.5f && has(a.result, "\"puppeted\":true"),
            "while puppeted a member applies the host's rate to its own game, and says it is puppeted");
     l.puppet(false);
+    // The game's time-scale map, holding the player's pause or nothing, and its SimPauseChange, which both the pause
+    // button and an order end in.
+    struct {
+        uint8_t layer = USER_PAUSE;
+        float scale = 0;
+        uint32_t on = 1;
+        int32_t next = -1, bucket = 0;
+    } layer;
+    static_assert(sizeof layer == 0x14);
+    p.allow(&layer, sizeof layer);
+    const uintptr_t layers = p.layout.rate - LAYERS_BEFORE_RATE;
+    put(layers, reinterpret_cast<uintptr_t>(&layer));
+    put(layers + 0x48, int32_t(1));
+    auto paused = [&] { return layer_pauses(p, s + layers, USER_PAUSE) == true; };
+    auto press_pause = [&](bool on) {
+        if (!on || l.on_time_scale_push(USER_PAUSE, true, 0))
+            put(layers + 0x8, int32_t(on));
+    };
+    p.fns[at(rows, "race.cmd.sim_pause")] = [&](uintptr_t h, uintptr_t on, uintptr_t which) {
+        calls.push_back({h, on, which});
+        press_pause(on != 0);
+        return uintptr_t(0);
+    };
+    a = {};
+    expect(l.command(NO_CAR, "pause", "{\"value\": true}", a.done()).ok(), "pause with car null is queued");
+    l.on_engine_tick();
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 1, 2} && has(a.result, "\"paused\":true"),
+           "pause sets the pause of the player's own button, so the player can end it");
+    a = {};
+    l.command(NO_CAR, "pause", "{\"value\": false}", a.done());
+    l.on_engine_tick();
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 0, 2} && has(a.result, "\"paused\":false"),
+           "pause with false ends it");
+    auto order_pause = [&](bool on, uint64_t conn) {
+        a = {};
+        l.command(NO_CAR, "pause", on ? "{\"value\": true}" : "{\"value\": false}", a.done(), conn);
+        l.on_engine_tick();
+    };
+    auto close = [&](uint64_t conn) {
+        l.closed(conn);
+        l.on_engine_tick();
+    };
+    order_pause(true, 7);
+    expect(paused() && has(a.result, "\"own\":true"), "a connection's pause is its own");
+    close(8);
+    expect(paused(), "another connection that closes leaves it on");
+    close(7);
+    expect(!paused(), "the pause ends with the connection that ordered it");
+    order_pause(true, 7);
+    press_pause(false);
+    press_pause(true);
+    close(7);
+    expect(paused(), "a pause the player set after ending the ordered one outlives the connection");
+
+    order_pause(false, 7);
+    expect(a.status.ok() && paused() && has(a.result, "\"own\":false") && has(a.result, "\"paused\":true"),
+           "an order does not end the player's own pause, and says the session is still paused");
+    order_pause(true, 7);
+    expect(paused() && has(a.result, "\"own\":false"), "a pause ordered over the player's stays the player's");
+    order_pause(false, 7);
+    expect(paused(), "so the order that takes it back leaves it on");
+    press_pause(false);
+    order_pause(true, 7);
+    press_pause(false);
+    press_pause(true);
+    order_pause(false, 7);
+    expect(paused(), "nor does it end one the player set after ending the ordered one");
+    press_pause(false);
+    order_pause(true, 7);
+    order_pause(false, 8);
+    expect(paused(), "nor another connection's");
+    order_pause(false, 7);
+    expect(!paused() && has(a.result, "\"paused\":false"), "its own it ends");
+    put(layers + 0x8, int32_t(-1));
+    order_pause(true, 7);
+    expect(a.status.code == Code::failed, "a session whose pauses do not read is not paused");
+    put(layers + 0x8, int32_t(0));
+    expect(l.command(1, "pause", "{\"value\": true}", a.done()).code == Code::refused, "pause with a car is refused");
+    expect(l.command(NO_CAR, "pause", "{}", a.done()).code == Code::refused &&
+               l.command(NO_CAR, "pause", "{\"value\": 1}", a.done()).code == Code::refused,
+           "pause takes true or false only");
+    l.puppet(true);
+    a = {};
+    auto before_pause = calls.size();
+    l.command(NO_CAR, "pause", "{\"value\": true}", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && calls.size() == before_pause, "a game that shows the host's session is not paused");
+    l.puppet(false);
     expect(l.command(1, "pace", "null", a.done()).code == Code::refused, "pace needs a value");
     expect(l.command(1, "warp", "null", a.done()).code == Code::refused, "an unknown command is refused");
     expect(l.command(-1, "pace", "3", a.done()).code == Code::refused, "a negative car is refused");
@@ -1042,6 +1139,78 @@ static void race()
     l.on_engine_tick();
     expect(l.frame_limit(false).ok(), "a frame limit nobody asked for can be let go");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
+}
+
+static void practice_drivers()
+{
+    using namespace f1m;
+    constexpr size_t STATE_SIZE = 0x5e000;
+    Fake p;
+    auto t = table();
+    auto rows = all_rows();
+    Live l;
+    l.start(&p, rows, t, nullptr, [](const std::string &) {});
+    std::vector<uint8_t> manager(0x200), state(STATE_SIZE), car(0x10d8);
+    std::array<uint32_t, 2> dice{11, 22};
+    for (auto *v : {&manager, &state, &car})
+        p.allow(v->data(), v->size());
+    p.allow(dice.data(), sizeof dice);
+    const auto at = [](auto &v) { return reinterpret_cast<uintptr_t>(v.data()); };
+    const auto put = [](std::vector<uint8_t> &v, size_t where, auto value) {
+        std::memcpy(v.data() + where, &value, sizeof value);
+    };
+    put(manager, practice::MANAGER_STATE, at(state));
+    put(manager, practice::MANAGER_DICE, at(dice));
+    put(manager, practice::MANAGER_OWN_TEAM, uint8_t{0});
+    put(state, sim::TEAM_COUNT, uint8_t{3});
+    put(state, recording::SESSION_TRACK_ID, uint8_t{7});
+    for (int64_t i = 0; i < 3; i++)
+        put(state, sim::TEAMS + i * sim::TEAM_STRIDE, i + 1);
+    put(state, practice::STATE_DRIVER_COUNT, int32_t{2});
+    put(state, practice::STATE_DRIVERS + practice::DRIVER_ROW, int64_t{398});
+    put(car, practice::CAR_DRIVER, uint8_t{1});
+    const auto own = [&] { return manager[practice::MANAGER_OWN_TEAM]; };
+    const uintptr_t m = at(manager);
+
+    expect(l.practice_begin(m, 1).team == -1 && dice[1] == 22 && own() == 0, "without a room the game picks as it does alone");
+    for (const char *bad : {"[1]", "{\"teams\":[1]}", "{\"teams\":[1],\"seed\":\"\"}", "{\"teams\":[\"a\"],\"seed\":\"x\"}"})
+        expect(l.practice_drivers(bad).code == Code::refused, "practice_drivers needs team ids and a seed");
+    expect(l.practice_drivers("{\"teams\":[1,3],\"seed\":\"career 2026 5\"}", 4).ok(), "the room gives its teams and seed");
+
+    auto held = l.practice_begin(m, 2);
+    expect(held.team == 3 && held.kept && own() == 2 && dice[1] == 22,
+           "another player's team is one the game leaves alone, and rolls nothing");
+    l.practice_end(held, m, at(car), at(car));
+    expect(own() == 0, "and the game's own player's team is back after it");
+
+    held = l.practice_begin(m, 1);
+    const uint32_t rolled = dice[1];
+    expect(held.team == 2 && !held.kept && rolled != 22 && dice[0] == 11 && own() == 0, "an AI team rolls the room's dice");
+    dice[1] = 99;
+    l.practice_end(held, m, at(car), at(car));
+    expect(dice[1] == 22, "and the game's dice go on as if nothing was rolled");
+    dice[1] = 5;
+    held = l.practice_begin(m, 1);
+    expect(dice[1] == rolled, "a game whose dice stand elsewhere rolls the same for the team");
+    l.practice_end(held, m, at(car), at(car));
+    expect(practice::driver(p, m, at(car)) == 398, "the driver of a car is read for the log");
+    expect(practice::dice("a", 7, 2) != practice::dice("b", 7, 2) && practice::dice("a", 7, 2) != practice::dice("a", 8, 2) &&
+               practice::dice("a", 7, 2) != practice::dice("a", 7, 3),
+           "another career or race, track or team has its own dice");
+
+    put(state, car_setup::STAGE, uint8_t{1});
+    expect(l.practice_begin(m, 1).team == -1 && l.practice_begin(m, 2).team == -1, "only the first practice is the room's");
+    put(state, car_setup::STAGE, uint8_t{0});
+    expect(l.practice_begin(m, 3).team == -1 && l.practice_begin(0, 1).team == -1,
+           "a team or manager that doesn't read is the game's");
+    l.closed(3);
+    expect(l.practice_begin(m, 2).kept, "another connection's end leaves the room's say");
+    put(manager, practice::MANAGER_OWN_TEAM, uint8_t{0});
+    l.closed(4);
+    expect(l.practice_begin(m, 2).team == -1, "it ends with the connection that gave it");
+    expect(l.practice_drivers("{\"teams\":[],\"seed\":\"x\"}", 5).ok() && l.practice_drivers("null", 5).ok() &&
+               l.practice_begin(m, 1).team == -1,
+           "null gives the pick back to the game");
 }
 
 static void race_fields()
@@ -2746,6 +2915,8 @@ static void guest_orders()
     run(2) = 2;
     expect(give(2, "pit_cancel", "{}").code == Code::refused && has(a.status.reason, "in the pits"),
            "a car in the pits has nothing left to cancel");
+    run(2) = orders::IN_GARAGE;
+    expect(give(2, "pit_cancel", "{}").code == Code::refused, "nor has one in its garage");
     run(2) = 0;
     order(2, orders::PIT) = 0;
     expect(give(2, "pit_cancel", "{}").code == Code::refused, "no call, no cancel");
@@ -2809,6 +2980,44 @@ static void guest_orders()
         echo.show(p, s, host(4, 0));
     expect(order(1, 0x3) == 4 && order(1, 0x2) == 0 && order(1, orders::PIT_ON) == 0,
            "one the host's game never took goes back to what the car does");
+
+    auto released = [&](unsigned car) { return order(car, orders::RELEASED) == 1; };
+    for (unsigned car : {1u, 2u}) {
+        order(car, orders::RELEASE) = order(car, orders::RELEASED) = 1;
+        run(car) = orders::IN_GARAGE;
+    }
+    for (unsigned i = 0; i < orders::Echo::PATIENCE * 2; i++)
+        echo.show(p, s, host(4, 0));
+    expect(released(1), "a car just sent out keeps its release while the host's game still has it in the garage");
+    for (uint8_t leaving : {uint8_t(9), uint8_t(8), uint8_t(5)}) {
+        run(1) = leaving;
+        for (unsigned i = 0; i < orders::Echo::RELEASE_PATIENCE; i++)
+            echo.show(p, s, host(4, 0));
+        expect(released(1), "and all the way out of the pit lane");
+    }
+    run(1) = run(2) = 0;
+    echo.show(p, s, host(4, 0));
+    expect(!released(1) && order(1, orders::RELEASE) == 0,
+           "it ends once the car is out on the track, so the next time in the garage it can be sent out again");
+    expect(released(2), "another team's car keeps its own");
+    run(1) = orders::IN_GARAGE;
+    order(1, orders::RELEASE) = order(1, orders::RELEASED) = 1;
+    for (unsigned i = 1; i < orders::Echo::RELEASE_PATIENCE; i++)
+        echo.show(p, s, host(4, 0));
+    expect(released(1), "a car that waits for its gap stays sent out");
+    echo.show(p, s, host(4, 0));
+    expect(!released(1), "one the host's game never let out can be sent out again");
+
+    order(1, orders::PIT) = order(1, orders::PIT_ON) = 1;
+    echo.show(p, s, host(4, 0));
+    expect(order(1, orders::PIT_ON) == 1, "a call-in just given stays while the host's game has not taken it");
+    echo.show(p, s, host(4, 1));
+    run(1) = orders::IN_PITS;
+    echo.show(p, s, host(4, 1));
+    expect(order(1, orders::PIT_ON) == 1 && order(1, orders::PIT) == 0, "it stays through the stop");
+    run(1) = 0;
+    echo.show(p, s, host(4, 0));
+    expect(order(1, orders::PIT_ON) == 0, "and ends with it");
 }
 
 static void car_setups()
@@ -2906,21 +3115,42 @@ static void car_setups()
     v->parts[1] = 3.1f;
     expect(give(car_setup::dump(*v)).code == Code::refused, "degrees are refused");
     v->parts[1] = 0.5f;
+    l.puppet(true);
+    auto early = car_setup::parse(ask(true), &why);
+    expect(early && early->submit, "a guest's confirm before a session leaves its game, also while it shows the host's");
+    l.puppet(false);
+    takes = true;
+    v->submit = true;
+    expect(give(car_setup::dump(*v)).ok(), "and the host's game takes a confirmed one before a session");
+    v->submit = false;
 
     put(sim::SESSION_TYPE, uint8_t(2));
     expect(ask(false).empty(), "in a session only the confirm changes the car");
     expect(give(car_setup::dump(*v)).code == Code::refused, "a set-up for the start is late once it runs");
     v->submit = true;
     uint8_t *block = sim.data() + sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE;
+    unsigned submits = 0;
     p.fns[at(rows, "race.cmd.setup_submit")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        submits++;
         block[car_setup::SUBMITTED] = 1;
         return uintptr_t(0);
     };
+    expect(has(give(car_setup::dump(*v)).reason, "another player's car") && !block[car_setup::FUEL_ON],
+           "in a session another player's car is not set up, whatever its game sends");
+    a = {};
+    l.command(2, "setup_submit", "null", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && submits == 0, "nor confirmed by the plain order");
+    put(sim::PLAYER_TEAM, uint8_t(1));
     expect(give(car_setup::dump(*v)).ok() && block[car_setup::FUEL_ON] && block[car_setup::TYRE_ID] == 3 &&
                block[car_setup::PARTS_ON],
            "between runs it waits on the car for its crew");
     auto read = car_setup::parse(ask(true), &why);
     expect(read && read->submit && read->fuel == 31 && read->parts == v->parts, "a confirm says what waits on the car");
+    l.puppet(true);
+    expect(ask(true).empty(), "a guest's confirm never leaves its game");
+    l.puppet(false);
+    expect(!ask(true).empty(), "the player's own game keeps its confirm");
     expect(has(give(car_setup::dump(*v)).reason, "being fitted"), "one at a time");
     block[car_setup::SUBMITTED] = 0;
     session[car_setup::STAGE] = car_setup::RACE;
@@ -5675,6 +5905,7 @@ int main()
     time_scale();
     time_scale_clears();
     race();
+    practice_drivers();
     race_fields();
     recording_wire();
     for (const Layout &layout : {STEAM, EPIC}) {

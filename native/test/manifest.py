@@ -263,6 +263,8 @@ UNITS = [
     Unit('phys_list', 'Physics body list guard unit test'),
     Unit('option_condition', 'Restriction condition guard unit test'),
     Unit('ui_root_children', 'UI root children guard unit test'),
+    Unit('mfd_pip', 'MFD page pip guard unit test'),
+    Unit('ui_slots', 'UI tree size guard unit test'),
     Unit('car_contacts', 'Car contacts unit test'),
     Unit('physics_tuning', 'Physics tuning unit test'),
     Unit('tyre_models', 'Tyre model check unit test'),
@@ -397,11 +399,12 @@ JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullabil
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
 F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'database', 'frame_limit', 'gui', 'guard', 'humans', 'live', 'load',
-                                             'looks', 'looks_guard', 'log', 'net', 'orders', 'queue', 'race', 'race_rules', 'recording', 'sites', 'state', 'status', 'ue', 'ws')]
+                                             'looks', 'looks_guard', 'log', 'net', 'orders', 'practice', 'queue', 'race', 'race_rules', 'recording', 'sites', 'state', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
     Program('f1m_track_guard_test', [Objects(['test/f1m/track_guard_test.cpp'], F1M_FLAGS)]),
+    Program('f1m_draw_guard_test', [Objects(['test/f1m/draw_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_string_guard_test', [Objects(['test/f1m/string_guard_test.cpp'], F1M_FLAGS)]),
     Program('f1m_reentry_test', [Objects(['test/f1m/reentry_test.cpp'], F1M_FLAGS)]),
     Program('f1m_track_fallback_test', [Objects(['test/f1m/track_fallback_test.cpp'], F1M_FLAGS)]),
@@ -539,6 +542,7 @@ SCRIPTS = [
     Script('guard', 'Handler guard Wine test', ['bash', 'native/test/run_guard_test.sh'], wine=True),
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),
+    Script('vq_answer', 'Short VirtualQuery answers Wine test', ['bash', 'native/test/run_vq_answer_test.sh'], wine=True),
     Script('phys_nonfinite_wine', "Physics non-finite log on the game's own code (each game image on disk; perf)",
            ['bash', 'native/test/run_phys_nonfinite_test.sh'], wine=True),
     Script('pe_imports_wine', 'Import table walk Wine test (rewritten entries skipped, valid slots patched)',

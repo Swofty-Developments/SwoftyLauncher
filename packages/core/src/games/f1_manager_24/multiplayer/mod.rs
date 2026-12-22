@@ -701,6 +701,25 @@ pub struct ListedHost {
     pub name: String,
 }
 
+/// Days of the room's career that the room server didn't have when its host left.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct LastDays {
+    pub day: i64,
+    /// Whether the room server has them now.
+    pub saved: bool,
+    /// The save on this computer that has them, such as `save4`. None when only the open game does.
+    pub slot: Option<String>,
+    /// Why they weren't saved.
+    pub why: Option<String>,
+}
+
+impl LastDays {
+    fn of(answer: Value) -> Option<Self> {
+        serde_json::from_value(answer.get("last_days")?.clone()).ok()?
+    }
+}
+
 /// A shared career the server keeps for this player.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -709,7 +728,22 @@ pub struct Career {
     /// Whether this player owns it, which lets them host it.
     pub owned: bool,
     pub version: u64,
+    /// When it last changed, in Unix seconds; 0 from a module that doesn't say.
+    pub updated_at: i64,
     pub meta: Value,
+    /// The players in it, its host first.
+    pub members: Vec<CareerPlayer>,
+    /// The invite code of the open room that plays it.
+    pub room: Option<String>,
+}
+
+/// A player in a career the server keeps.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CareerPlayer {
+    pub user_id: String,
+    pub name: String,
+    pub owner: bool,
 }
 
 /// A refusal from the room server, or no answer at all (`status` 0).
@@ -916,9 +950,10 @@ impl Client {
             .map(drop)
     }
 
-    /// Leaves the room this launcher is in. The career's save stays in its slot.
-    pub fn leave(&self, token: &str) -> Result<(), String> {
-        self.call("leave", json!({ "token": token })).map(drop)
+    /// Leaves the room this launcher is in. The career's save stays in its slot. Gives what became of the host's days
+    /// that the room server didn't have; None when there were none or the module doesn't say.
+    pub fn leave(&self, token: &str) -> Result<Option<LastDays>, String> {
+        self.call("leave", json!({ "token": token })).map(LastDays::of)
     }
 
     /// Opens the room again for its career after it closed, as its host.
@@ -1117,7 +1152,7 @@ impl Client {
     }
 
     /// After the game the launcher started for the room closed, or a start that didn't start it: the bridge stops,
-    /// the career's newest save goes into the room's slot and is synced, and the player's own autosave comes back.
+    /// the career's newest save goes into the room's slot, and the player's own autosave comes back.
     pub fn session_exited(&self) -> Vec<String> {
         let mut lines = self
             .read::<Lines>("session.exited", Value::Null)
