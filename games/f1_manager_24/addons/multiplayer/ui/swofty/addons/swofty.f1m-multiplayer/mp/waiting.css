@@ -1,4 +1,4 @@
-.f1m-wait { position: absolute; left: 0; right: 0; bottom: 4.4vh; display: flex; flex-direction: column; background-color: rgba(var(--background-triplet), 0.96); pointer-events: none; }
+.f1m-wait { position: absolute; left: 0; right: 0; bottom: 4.4vh; display: flex; flex-direction: column; background-color: var(--background); pointer-events: none; }
 .f1m-wait-content { display: flex; flex-direction: row; align-items: center; padding: 1.8vh 4vh; }
 .f1m-wait-say { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; margin-right: 4vh; }
 .f1m-wait-lines { display: flex; flex-direction: column; margin-top: 1vh; }
@@ -8,6 +8,7 @@
 .f1m-wait-rest { display: flex; align-items: center; padding-left: 2vh; }
 .f1m-wait-do { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; max-width: 40vh; margin-left: 2vh; }
 .f1m-wait-clock { margin-bottom: 1vh; font-family: F1Font; font-size: 1.8vh; text-align: right; color: var(--whiteColor); }
+.f1m-wait-hub { bottom: 8.2vh; }
 .f1m-wait-slim .f1m-wait-content { padding: 1vh 4vh; }
 .f1m-wait-slim .f1m-wait-say { flex-direction: row; align-items: center; }
 .f1m-wait-slim .f1m-wait-lines { margin-top: 0; margin-left: 4vh; flex: 1 1 0; min-width: 0; }
