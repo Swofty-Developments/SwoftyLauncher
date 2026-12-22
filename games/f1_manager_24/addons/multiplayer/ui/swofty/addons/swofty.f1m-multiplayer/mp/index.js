@@ -14,7 +14,7 @@ define([], function () {
         { id: "waiting", inside: true },
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
         { id: "link", deny: ["dialogsModule", "DialogsModule"].map(function (m) { return "project/modules/" + m + "/components/HorizontalDialogBox"; }) },
-        { id: "without", on: false },
+        { id: "without" },
         { id: "chat", on: false },
         { id: "live", on: false },
         { id: "finish", on: false },

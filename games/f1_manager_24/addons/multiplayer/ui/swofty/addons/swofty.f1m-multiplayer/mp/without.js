@@ -140,8 +140,9 @@ define(["./kit", "./race"], function (Kit, Race) {
             // The box stays while it closes, so it keeps the words it was opened with.
             if (props.waits)
                 last = wording(props.waits);
+            // One outer element from the first draw on: the core takes a mount down by it, with an open box in it too.
             if (!last)
-                return null;
+                return h("div", null);
             var words = last;
             return h("div", { className: Kit.cls("f1m-without", props.low && "f1m-without-low") },
                 !props.waits ? null : h("div", { key: "do", className: "f1m-without-do" },

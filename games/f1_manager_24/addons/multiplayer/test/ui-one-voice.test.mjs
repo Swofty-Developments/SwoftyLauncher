@@ -127,11 +127,28 @@ for (const name of ["session-start-host", "session-start-guest", "session-start-
 for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
     test("as released, " + f.replace(".json", "") + ": nothing but one line lies over the game, and nothing takes its keys", async () => {
         for (const setup of [false, true]) {
-            const p = await page(f.replace(".json", ""), { setup });
+            const p = await page(f.replace(".json", ""), { setup, off: "without" });
             assert.deepEqual(p.errors, []);
             assert.ok(p.ours.length <= 1 && p.ours.every((c) => /^f1m-link/.test(c)), p.ours.join(" | "));
             assert.equal(p.listeners, 0);
             assert.ok(p.speakers.length <= 1);
+        }
+    });
+
+// The one thing that comes on top: the host's way past a player the room waits for.
+for (const f of fs.readdirSync(path.join(here, "rooms")).sort())
+    test("as released, " + f.replace(".json", "") + ": only a host the room lets go on gets a button for it, and no question opens by itself", async () => {
+        const live = (JSON.parse(fs.readFileSync(path.join(here, "rooms", f), "utf8")).doc || {}).live;
+        const me = live && (live.members || []).find((m) => m.id === live.me);
+        for (const setup of [false, true]) {
+            const p = await page(f.replace(".json", ""), { setup });
+            assert.deepEqual(p.errors, []);
+            assert.ok(p.ours.every((c) => /^f1m-(?:link|without)/.test(c)), p.ours.join(" | "));
+            const button = p.ours.some((c) => /^f1m-without/.test(c));
+            assert.ok(!button || (me && me.host), "a guest has no such button");
+            if (/^(?:host-can-go-on|paused-player)\.json$/.test(f))
+                assert.ok(button, "the host is never stuck");
+            assert.equal(p.box, "");
         }
     });
 
