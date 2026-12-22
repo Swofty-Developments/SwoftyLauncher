@@ -65,8 +65,7 @@ static void run(const uint8_t *image, std::vector<uint64_t> textures, const char
             begun = again;
         }
     }
-    bool any_later = !textures.empty() && textures.front() != 0;
-    expect(drawn == wanted && batch.empty() && (!begun || !any_later), what);
+    expect(drawn == wanted && batch.empty() && (wanted.empty() || !begun), what);
 }
 
 int main()
