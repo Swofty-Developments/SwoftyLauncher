@@ -79,7 +79,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function drives(m) {
-        return !m.spectator && typeof m.team === "number";
+        return !m.spectator && typeof m.team === "number" && m.team > 0;
     }
 
     // Start places of the whole field, counted from 1. The game counts them from 0 in some lists and from 1 in others:
@@ -368,7 +368,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     function mount(std, store) {
         var h = Kit.h;
         var release = Kit.use(std);
-        var native = Native.create(std);
         var on = true;
         var undo = [];
         var boards = [];
@@ -385,6 +384,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var played = false;
         var layer = null;
         var momentEl = null;
+        var native = Native.create(std);
+        var retable = null;
 
         function stageNow() {
             var from = std.race.carsFrom;
@@ -392,6 +393,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function redraw() {
+            if (retable)
+                retable();
             boards.slice().forEach(function (b) { b.setState({ turn: (b.state.turn || 0) + 1 }); });
         }
 
@@ -469,14 +472,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             render(props) {
                 this.view = "game";
                 if (!on || this.broken)
-                    return props.game();
+                    return props.game;
                 try {
-                    return this.draw(props) || props.game();
+                    return this.draw(props) || props.game;
                 }
                 catch (e) {
                     this.fail(e);
                     this.view = "game";
-                    return props.game();
+                    return props.game;
                 }
             }
 
@@ -499,7 +502,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                             h("div", { className: "f1m-finish-bar" },
                                 h(Kit.State, { tone: "waiting", icon: true, text: "This game's own order, not the final one" }),
                                 h(Kit.Button, { key: "back", kind: "quiet", label: "Back", focus: true, onSelect: turn(false) })),
-                            props.game());
+                            props.game);
                     this.view = "held";
                     return h("div", { className: root + " f1m-finish-held" },
                         h(Kit.Title, { size: "l", tone: v === "missing" ? "lost" : "waiting" }, HELD[v][0]),
@@ -514,7 +517,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (showCars[stage] === true)
                     return h("div", { className: root },
                         h("div", { className: "f1m-finish-bar" }, h(Kit.Button, { key: "players", kind: "quiet", label: "Show the players", focus: true, onSelect: turn(false) })),
-                        props.game());
+                        props.game);
                 this.view = "players";
                 this.fresh = String(props.type);
                 var roomy = r.players.length <= ROOMY;
@@ -559,18 +562,15 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         // The table of the game's own practice, qualifying and race results. The overview before a session uses it too
         // (qualifyTitle): that one stays the game's.
-        function wrapTable() {
-            native.wrap(TABLE, "PostRaceTable", {
-                when: function (props) {
-                    var type = props.tableType;
-                    return on && !/qualifyTitle/.test(String(props.modifiers || "")) && !!me(store.get()) &&
-                        !!(TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final"));
-                },
-                render: function (tree, at) {
-                    var props = at.props;
-                    return h(Board, { type: props.tableType, items: props.tableItems, rootClassName: props.rootClassName, game: function () { return tree; } });
-                }
-            });
+        function takesTable(props) {
+            if (!on || !me(store.get()) || /qualifyTitle/.test(String(props.modifiers || "")))
+                return false;
+            var type = props.tableType;
+            return !!TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final");
+        }
+
+        function drawTable(vnode, c) {
+            return h(Board, { type: c.props.tableType, items: c.props.tableItems, rootClassName: c.props.rootClassName, game: vnode });
         }
 
         class Moment extends std.preact.Component {
@@ -637,6 +637,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             clearTimeout(holdTimer);
             holdTimer = null;
             var had = !!current;
+            if (queue.length && native.dialogOpen())
+                queue = [];
             current = queue.shift() || null;
             if (current) {
                 if (!had)
@@ -702,7 +704,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         if (std.screen.view === "RaceWeekend") {
-            wrapTable();
+            var table = native.wrap(TABLE, "PostRaceTable", { when: takesTable, render: drawTable });
+            retable = table.redraw;
             var poll = std.events.on("poll", look);
             undo.push(function () { poll.remove(); });
             undo.push(store.watch(function (s) {
@@ -722,6 +725,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         return function () {
             on = false;
+            retable = null;
             undo.forEach(function (f) { f(); });
             native.remove();
             clear();
