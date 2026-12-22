@@ -565,6 +565,42 @@ fn a_retired_flag_is_never_added_up() {
 }
 
 #[test]
+fn a_season_adds_only_its_feeder_drivers_while_the_market_is_the_games() {
+    let d = Season::new("onlyfeeder");
+    d.lists([201, 102, 103, 104, 105, 106, 107]);
+    driver(&d.pack(), 300);
+    d.advance("game");
+    assert_eq!(
+        d.numbers("SELECT StaffID FROM Staff_GameData WHERE StaffID IN (201, 300)"),
+        [201]
+    );
+}
+
+#[test]
+fn a_released_junior_the_player_had_signed_is_never_hidden() {
+    let d = Season::new("released");
+    d.pack()
+        .execute_batch("INSERT INTO Custom_SW_Juniors VALUES (101, 2030), (102, 2030)")
+        .unwrap();
+    sign(&d.c, 101, PLAYER, 3, 0);
+    let release = format!(
+        "DELETE FROM main.Staff_Contracts WHERE StaffID IN (101, 102) AND TeamID IN ({PLAYER}, 11);\
+         UPDATE main.Staff_GameData SET Retired = 1 WHERE StaffID = 101;"
+    );
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: Default::default(),
+    };
+    let steps = [CTX_STEP, LISTED, release.as_str(), REHIDE, MARKER_STEP];
+    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID"),
+        [0, 1]
+    );
+}
+
+#[test]
 fn drivers_the_player_signed_keep_what_they_have_and_their_seats_are_filled() {
     let d = Season::new("signed");
     sign(&d.c, 101, PLAYER, 3, 0);

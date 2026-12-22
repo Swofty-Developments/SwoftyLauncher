@@ -1,6 +1,7 @@
--- market=real or a season with junior line-ups: everyone the season adds is copied, with all their rows.
+-- Everyone the season adds is copied, with all their rows; with market=game only its feeder drivers.
 DROP TABLE IF EXISTS temp._new_staff;
-CREATE TEMP TABLE _new_staff AS SELECT StaffID FROM s.Staff_GameData WHERE StaffID NOT IN (SELECT StaffID FROM main.Staff_GameData);
+CREATE TEMP TABLE _new_staff AS SELECT StaffID FROM s.Staff_GameData WHERE StaffID NOT IN (SELECT StaffID FROM main.Staff_GameData)
+  AND ((SELECT v FROM temp._p WHERE k = 'market') = 'real' OR StaffID IN (SELECT StaffID FROM temp._junior));
 INSERT OR IGNORE INTO main."Staff_BasicData" ("StaffID", "FirstName", "LastName", "CountryID", "DOB", "DOB_ISO", "Gender", "IsGeneratedStaff", "PhotoDay", "FaceType", "FaceIndex", "AgeType", "IsGeneratedForCustomTeam") SELECT "StaffID", "FirstName", "LastName", "CountryID", "DOB", "DOB_ISO", "Gender", "IsGeneratedStaff", "PhotoDay", "FaceType", "FaceIndex", "AgeType", "IsGeneratedForCustomTeam" FROM s."Staff_BasicData" WHERE StaffID IN (SELECT StaffID FROM temp._new_staff);
 INSERT OR IGNORE INTO main."Staff_GameData" ("StaffID", "StaffType", "RetirementAge", "Retired", "PermaTraitSpawnBoost", "BestTeamFormula", "BestF1PosInTeamSinceGameStart", "DevelopmentPlan", "ExpectedRankForTeam", "AchievementScore", "ExpectedQualityScore", "ExpectedTimeScore") SELECT "StaffID", "StaffType", "RetirementAge", "Retired", "PermaTraitSpawnBoost", "BestTeamFormula", "BestF1PosInTeamSinceGameStart", "DevelopmentPlan", "ExpectedRankForTeam", "AchievementScore", "ExpectedQualityScore", "ExpectedTimeScore" FROM s."Staff_GameData" WHERE StaffID IN (SELECT StaffID FROM temp._new_staff);
 INSERT OR IGNORE INTO main.Staff_DriverNumbers (Number, CurrentHolder) SELECT DISTINCT d.LastKnownDriverNumber, NULL FROM s.Staff_DriverData d

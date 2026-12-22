@@ -12,3 +12,5 @@ INSERT OR REPLACE INTO main.Custom_SW_Juniors (StaffID, ReturnSeason)
   SELECT StaffID, ReturnSeason FROM s.Custom_SW_Juniors WHERE StaffID IN (SELECT StaffID FROM temp._hide)
   AND StaffID IN (SELECT StaffID FROM main.Staff_GameData);
 DROP TABLE temp._hide;
+UPDATE main.Staff_GameData SET Retired = 0 WHERE StaffType = 0 AND StaffID IN (SELECT StaffID FROM temp._yours);
+DROP TABLE temp._yours;
