@@ -59,10 +59,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var showing = live.race.showing;
         if (me && me.host)
             return { on: true, text: "Your game runs it", tone: null };
-        if (live.not_live || (showing && showing.shows === false))
-            return { on: false, text: "Your game doesn't show the host's " + noun + " right now", tone: "warning" };
         if (showing && showing.shows === true && live.race.frames_stale === true)
             return { on: true, text: "Waiting for the host's game", tone: "waiting" };
+        if (live.not_live || (showing && showing.shows === false))
+            return { on: false, text: "Your game doesn't show the host's " + noun + " right now", tone: "warning" };
         if (showing && showing.shows === true)
             return { on: true, text: short ? "Live" : "You see the host's " + noun + " live", tone: "live" };
         return { on: true, text: "The host's game runs it", tone: null };

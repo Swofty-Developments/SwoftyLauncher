@@ -86,6 +86,7 @@ test("what the room doesn't send is left out instead of guessed", () => {
 test("a game that isn't showing the host's race says so and gets no moments", () => {
     assert.equal(model.status(room({}, { not_live: "why" }), "race").sees.on, false);
     assert.equal(model.status(room({ showing: { shows: false } }), "race").sees.on, false);
+    assert.equal(model.status(room({ showing: { shows: true }, frames_stale: true }, { not_live: "the host has not finished the race yet" }), "race").sees.text, "Waiting for the host's game", "it keeps the last picture");
 });
 
 test("a place counts once it has settled, and other cars never count", () => {
