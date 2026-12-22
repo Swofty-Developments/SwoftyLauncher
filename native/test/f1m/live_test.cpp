@@ -3528,6 +3528,11 @@ static void game_state()
         p.allow(reinterpret_cast<void *>(next_save), 0x290);
         put_file(auto_file, career_save("ROOM", 90, "the received career, saved by the game's load"));
         arrives(next_save, mode);
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
+        wait();
+        expect(!a.called && check::read(keep_file) == own_auto, "the copy stays while the game still saves after the load");
+        put_file(auto_file, career_save("ROOM", 90, "the received career, saved late"));
+        w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
         wait();
         expect(check::read(auto_file) == own_auto && std::filesystem::last_write_time(auto_file) == own_time,
                "the player's own autosave is back after the game's load wrote over it");

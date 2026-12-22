@@ -2013,8 +2013,11 @@ void Live::poll_slot()
     int64_t waited = now_ms() - started;
     if (load) {
         GameState g = read_state(*p_, state_rows_, false);
-        if (g.world && g.world != world && (g.screen == Screen::career || g.screen == Screen::race_weekend) &&
-            !g.saving.value_or(false)) {
+        bool in = g.world && g.world != world && (g.screen == Screen::career || g.screen == Screen::race_weekend);
+        uint8_t state = 1;
+        // The load's own autosave may still be on its way to the disk.
+        bool idle = g.save_handler && p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state) && state == 0;
+        if (in && idle && !g.saving.value_or(false)) {
             GameState d = read_state(*p_, state_rows_, true);
             last_day_ = d.day ? int64_t{*d.day} - 1 : -1;
             if (resolved("career.image_take") && resolved("ue.fmemory_free"))
@@ -2025,7 +2028,9 @@ void Live::poll_slot()
             }
             finish_slot(Status::good());
         } else if (waited > LOAD_TIMEOUT_MS)
-            finish_slot(Status::failed("the load did not reach the career in " + std::to_string(LOAD_TIMEOUT_MS / 1000) + " s"));
+            finish_slot(Status::failed(
+                (in ? "the career is loaded but the game did not finish saving in " : "the load did not reach the career in ") +
+                std::to_string(LOAD_TIMEOUT_MS / 1000) + " s"));
         return;
     }
     uint8_t state = 1;

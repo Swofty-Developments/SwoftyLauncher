@@ -682,9 +682,9 @@ Status AutosaveCopy::put_back(bool over, bool *changed) const
     }
     if (!newer && kept) {
         auto time = std::filesystem::last_write_time(copy, ec);
-        if (over && !ec)
-            std::filesystem::rename(copy, autosave, ec);
-        Status st = ec ? Status::failed(ec.message()) : over ? Status::good() : write_whole(autosave, *own, &time);
+        Status st = ec ? Status::failed(ec.message()) : write_whole(autosave, *own, &time);
+        if (st.ok() && read_file(autosave, MAX_SAVE) != own)
+            st = Status::failed("it does not read back as it was written");
         if (!st.ok())
             return Status::failed("the player's autosave did not go back: " + st.reason + "; it is kept in " + COPY_FILE);
         *changed = now != own;
