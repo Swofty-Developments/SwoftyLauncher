@@ -1,4 +1,4 @@
-define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Store, Native) {
+define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, Motion, Store, Native, Teams) {
     "use strict";
 
     var S = Store.model;
@@ -8,10 +8,15 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
     var HEADER = "project/modules/teamManagement/TeamManagementHeader";
     var NAV = "project/utils/TeamManagementNavigation";
     var SCREENS = "project/data/TeamManagementData";
+    var TRACKS = "project/utils/TrackUtil";
+    var TEXTURE = "project/components/Texture";
     var TITLE = "Multiplayer Career";
     var LINE_MAX = 4;
-    var ROWS_LARGE = 5;
-    var EVENTS = 8;
+    var LINE_NAMES = 2;
+    var PAGE_NAMES = 3;
+    var HERO_MAX = 22;
+    var EVENTS = 6;
+    var EVENTS_BESIDE = 3;
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     var WHERE = {
         home: "Home", inbox: "Inbox", calendar: "Calendar", circuits: "Circuits", factory: "Factory", drivers: "Drivers",
@@ -48,12 +53,6 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
         return m ? Number(m[3]) + " " + MONTHS[Number(m[2]) - 1] : String(date || "");
     }
 
-    function crowd(names) {
-        if (names.length > 2)
-            return names[0] + " and " + (names.length - 1) + " others";
-        return names.join(" and ");
-    }
-
     function has(list, id) {
         return Array.isArray(list) && list.indexOf(id) >= 0;
     }
@@ -68,17 +67,17 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
         if (!m.connected)
             return { text: "Away", tone: "idle", ready: false };
         if (m.blocked || (m.live && Array.isArray(m.live.missing) && m.live.missing.length))
-            return { text: "Can't play yet", tone: "warning", ready: false };
+            return { text: "Can't play", tone: "warning", ready: false };
         if (m.spectator)
             return { text: "Watching", tone: "idle", ready: false };
         if (gate) {
             if (asksForParts(gate, m.id))
                 return { text: "Needs parts", tone: "waiting", ready: false };
             if (has(gate.waiting_for, m.id))
-                return { text: "Preparing", tone: "waiting", ready: false };
+                return { text: "Setting up", tone: "waiting", ready: false };
             var own = S.live(state).me === m.id;
             if (own && gate.ready === false)
-                return { text: "Preparing", tone: "waiting", ready: false };
+                return { text: "Setting up", tone: "waiting", ready: false };
             // Only the host is told about everyone, so a guest reads nothing here for the others.
             return own || S.isHost(state) ? { text: "Ready", tone: "ready", ready: true } : { text: "", tone: "idle", ready: false };
         }
@@ -93,59 +92,49 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
         return S.byIds(state, ids).map(function (m) { return m.name || "A player"; });
     }
 
-    // The room's one state: title fits the status bar's line, note says what to do.
-    function now(state) {
-        var live = S.live(state);
+    // The room's one state, with at most max names. What is wrong with the link or the host's game stays two words
+    // here: the link screen explains it. The game's Continue stays at the top right of the page.
+    function now(state, max) {
         var me = S.me(state);
-        var waiting = S.waitingFor(state).filter(function (m) { return !me || m.id !== me.id; });
-        var names = waiting.map(function (m) { return m.name || "A player"; });
-        var host = S.isHost(state);
+        var names = S.waitingFor(state).filter(function (m) { return !me || m.id !== me.id; }).map(function (m) { return m.name || "A player"; });
+        var waiting = function (list, note) {
+            return { title: "Waiting for " + Kit.names(list, max || PAGE_NAMES), note: note, tone: "text" };
+        };
         switch (S.situation(state)) {
             case "no_launcher":
             case "asking":
             case "no_room":
                 return null;
             case "closed":
-                return { title: "The room is gone", note: "Open or join it again in the launcher.", tone: "lost" };
+                return { title: "Room closed", note: "", tone: "lost" };
             case "reconnecting":
-                return { title: "Reconnecting", note: "The connection to the room dropped. It comes back by itself.", tone: "warning" };
+                return { title: "Reconnecting", note: "", tone: "warning" };
             case "no_career":
                 return { title: "Waiting for the career", note: "It starts when the career is in the room.", tone: "text" };
             case "host_left":
-                return { title: "The host left", note: "The room waits. Their game picks up where it was when they come back.", tone: "warning" };
+                return { title: "Host away", note: "", tone: "warning" };
             case "not_live":
-                return host
-                    ? { title: "Not live yet", note: "Close the game and press Play on the room page.", tone: "warning" }
-                    : { title: "Waiting for the host", note: "Continue works when the host's game plays the room live.", tone: "text" };
+                return { title: "Not live", note: "", tone: "warning" };
             case "paused":
-                var who = live.paused.name || S.playerName(state, live.paused.member);
-                return live.paused.member === live.me
-                    ? { title: "Paused for you", note: "Your game can't play this yet. Restart it from the launcher.", tone: "warning" }
-                    : { title: "Paused for " + who, note: "Their game can't play this yet. The room waits.", tone: "warning" };
+                return { title: "Paused", note: "", tone: "warning" };
             case "session_start":
-                if (S.gate(state).waiting_for && has(S.gate(state).waiting_for, live.me))
-                    return { title: "Waiting for you", note: "Finish your preparations to start the session.", tone: "text" };
-                return names.length
-                    ? { title: "Waiting for " + crowd(names), note: "The session starts when everyone is ready.", tone: "text" }
-                    : { title: "Session starting", note: "", tone: "live" };
+                if (has(S.gate(state).waiting_for, S.live(state).me))
+                    names.unshift("you");
+                return names.length ? waiting(names, "The session starts when everyone is ready.") : { title: "Session starting", note: "", tone: "live" };
             case "session":
                 return { title: S.race(state).session + " is on", note: "The session runs in the host's game.", tone: "live" };
             case "advancing":
                 return { title: "Moving to " + (S.day(state).next ? dayText(S.day(state).next) : "the next day"), note: "", tone: "live" };
             case "ready":
-                return names.length
-                    ? { title: "Waiting for " + crowd(names), note: "You're ready. The day moves when everyone is.", tone: "text" }
-                    : { title: "Everyone is ready", note: "The day moves on.", tone: "ready", all: true };
+                return names.length ? waiting(names, "You're ready. The day moves on when everyone is.") : { title: "Everyone is ready", note: "The day moves on.", tone: "ready", all: true };
             case "working":
                 if (me && me.spectator)
-                    return { title: names.length ? "Waiting for " + crowd(names) : "Everyone is ready", note: "You're watching. Your team plays on the host's side.", tone: "text" };
+                    return names.length ? waiting(names, "You're watching. You don't need to do anything.") : { title: "Everyone is ready", note: "The day moves on.", tone: "text" };
                 var others = S.members(state).filter(function (m) { return m.connected && !m.spectator && (!me || m.id !== me.id); });
-                if (others.length && others.every(function (m) { return m.ready; }))
-                    return { title: "Waiting for you", note: "Everyone else is ready. Press Continue when you're done.", tone: "text" };
                 if (!others.length)
-                    return { title: "Only you are here", note: "Press Continue when you're done.", tone: "text" };
-                var playing = others.length + (me ? 1 : 0);
-                return { title: others.filter(function (m) { return m.ready; }).length + " of " + playing + " ready", note: "Press Continue when you're done.", tone: "text" };
+                    return { title: "Only you are here", note: "Press Continue, top right, when you're done.", tone: "text" };
+                var busy = others.filter(function (m) { return !m.ready; }).map(function (m) { return m.name || "A player"; });
+                return waiting(["you"].concat(busy), (busy.length ? "" : "Everyone else is ready. ") + "Press Continue, top right, when you're done.");
             default:
                 return { title: "In the room", note: "", tone: "text" };
         }
@@ -170,25 +159,27 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
     }
 
     function line(state) {
-        var at = now(state);
+        var at = now(state, LINE_NAMES);
         if (!at)
             return null;
         var f = fold(S.members(state).map(function (m) { return player(state, m); }), LINE_MAX);
         return { players: f.shown, more: f.more, title: at.title, tone: at.tone, all: !!at.all };
     }
 
-    // The host's one way on while the room waits for others.
+    // The host's one way on while the room waits for others. A paused player is the link screen's question.
     function goOn(state) {
         var live = S.live(state);
-        if (!live || !S.isHost(state) || live.not_live || live.host_left)
+        if (!live || !S.isHost(state) || live.not_live || live.host_left || live.paused)
             return null;
-        var ids = live.paused ? (live.paused.member !== live.me ? [live.paused.member] : []) : S.goOnWithout(state);
-        if (!ids.length)
-            return null;
-        var names = live.paused && live.paused.name ? [live.paused.name] : named(state, ids);
-        if (!names.length)
-            return null;
-        return { label: (S.gate(state) && !live.paused ? "Start without " : "Go on without ") + crowd(names), without: ids };
+        var ids = S.goOnWithout(state);
+        var names = named(state, ids);
+        return names.length ? { label: (S.gate(state) ? "Start without " : "Go on without ") + Kit.names(names, PAGE_NAMES), without: ids } : null;
+    }
+
+    // Those the room waits for stand first, those who are away last.
+    function order(players) {
+        var rank = function (p) { return p.away ? 2 : p.awaited ? 0 : 1; };
+        return [0, 1, 2].reduce(function (all, n) { return all.concat(players.filter(function (p) { return rank(p) === n; })); }, []);
     }
 
     function clock(at, today) {
@@ -210,7 +201,7 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
         return {
             now: at,
             over: ["Room " + state.room.code, day && day.date ? dayText(day.date) + " " + String(day.date).slice(0, 4) : null].filter(Boolean).join(", "),
-            players: S.members(state).map(function (m) { return player(state, m); }),
+            players: order(S.members(state).map(function (m) { return player(state, m); })),
             goOn: goOn(state),
             busy: !!state.busy,
             events: notices.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, EVENTS).map(function (n) {
@@ -397,6 +388,62 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
             }
         }
 
+        // Behind the page: the game's fine grid, the player's team colour and the next race's track.
+        class Ground extends Component {
+            constructor(props) {
+                super(props);
+                this.state = { track: null, tracks: null, Texture: null };
+            }
+
+            componentDidMount() {
+                var self = this;
+                self.here = true;
+                self.race = self.track = null;
+                var data = std.game && std.game.data;
+                var valid = function (id) { return typeof id === "number" && id > 0; };
+                var peek = function (id) { return std.game.require(id).then(null, function () { return null; }); };
+                if (!std.game || typeof std.game.require !== "function" || !data || typeof data.watch !== "function")
+                    return;
+                Promise.all([peek(TRACKS), peek(TEXTURE)]).then(function (m) {
+                    if (self.here)
+                        self.setState({ tracks: m[0], Texture: (m[1] && m[1].Texture) || null });
+                });
+                self.race = data.watch(["Races"], "nextRaceID", function (id) {
+                    if (self.track)
+                        self.track.remove();
+                    self.track = null;
+                    if (!self.here || !valid(id))
+                        return;
+                    self.track = data.watch(["Races", String(id)], "trackID", function (track) {
+                        if (self.here && valid(track) && track !== self.state.track)
+                            self.setState({ track: track });
+                    });
+                });
+            }
+
+            componentWillUnmount() {
+                this.here = false;
+                if (this.race)
+                    this.race.remove();
+                if (this.track)
+                    this.track.remove();
+            }
+
+            render(props, state) {
+                var T = state.tracks;
+                var on = T && state.track !== null;
+                var photo = on && state.Texture && typeof T.getTextureURLForLargeTrackImage === "function" ? T.getTextureURLForLargeTrackImage(state.track) : null;
+                var shape = on && T.TrackImage && typeof T.getTrackImage === "function" ? T.getTrackImage(state.track, T.TrackImage.Background) : null;
+                var fill = Kit.teamColour(props.team).fill;
+                return h("div", { className: "mp-hub-ground" },
+                    photo ? h("div", { key: "photo", className: "mp-hub-photo" }, h(state.Texture, { rootClassName: "mp-hub-texture", loadingScreenTrackImage: true, src: photo })) : null,
+                    photo ? h("div", { key: "shade", className: "mp-hub-shade" }) : null,
+                    props.team ? h("div", { key: "wash", className: "mp-hub-wash", style: { backgroundImage: "linear-gradient(75deg, " + fill + "73, " + fill + "00 62%)" } }) : null,
+                    h("div", { key: "grid", className: "mp-hub-grid", style: { backgroundImage: "url(img/icons/schematicPattern.svg)" } }),
+                    shape ? h("div", { key: "shape", className: "mp-hub-shape", style: { backgroundImage: "url(" + shape + ")" } }) : null);
+            }
+        }
+
         function place(name) {
             return fills[name] ? h(Place, { key: name, name: name, draw: fills[name] }) : null;
         }
@@ -412,9 +459,11 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
                 var self = this;
                 super.componentDidMount();
                 self.last = self.state.view;
-                self.redraw = function () { self.forceUpdate(); };
+                self.redraw = function () { if (self.off) self.forceUpdate(); };
+                self.drivers = Teams.model.lineups(std, self.redraw);
+                self.follow();
                 fillWatchers.push(self.redraw);
-                Kit.ready().then(function () { if (self.off) self.forceUpdate(); });
+                Kit.ready().then(self.redraw);
                 if (self.els.now)
                     Motion.enter(self.els.now, "left", { sound: false });
                 if (self.els.players)
@@ -428,6 +477,15 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
                 if (i >= 0)
                     fillWatchers.splice(i, 1);
                 super.componentWillUnmount();
+                if (this.drivers)
+                    this.drivers.stop();
+                this.drivers = null;
+            }
+
+            follow() {
+                var view = this.state.view;
+                if (this.drivers)
+                    this.drivers.follow(view ? view.players.filter(function (p) { return p.team; }).map(function (p) { return p.team; }) : []);
             }
 
             componentDidUpdate() {
@@ -436,6 +494,7 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
                 if (view === before)
                     return;
                 this.last = view;
+                this.follow();
                 if (!before || !view)
                     return;
                 if (before.now.title !== view.now.title && this.els.now)
@@ -454,40 +513,59 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
                 });
             }
 
+            seat(p, size) {
+                var cars = p.team && this.drivers ? this.drivers.of(p.team) : [];
+                var large = size !== "s";
+                return h("div", { key: p.id, className: Kit.cls("mp-hub-seat", "mp-hub-seat-" + size, p.away && "mp-hub-gone") },
+                    h("div", { className: "mp-hub-block", style: { backgroundColor: Kit.teamVar(p.team) } },
+                        p.team ? h(Kit.TeamMark, { team: p.team, size: large ? "l" : "m", onTeam: true }) : null),
+                    h("div", { className: "mp-hub-who" },
+                        h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: size === "l" ? "l" : large ? "m" : "s" }),
+                        p.teamName ? h("div", { className: "mp-hub-team", style: { color: Kit.teamColour(p.team).text } }, p.teamName) : null),
+                    h("div", { className: "mp-hub-cars" }, cars.map(function (name, i) {
+                        return name ? h("div", { key: i, className: "mp-hub-car" }, name) : null;
+                    })),
+                    h("div", { className: Kit.cls("mp-hub-does", p.awaited && "mp-hub-does-awaited", p.tone !== "idle" && "mp-tone-" + p.tone) }, p.text));
+            }
+
             render(props, state) {
                 var self = this;
                 var els = self.els;
                 var view = state.view;
                 if (!view)
                     return h("div", { className: "mp-hub-page" }, h(Kit.Title, { size: "xl" }, "You are in no room"));
-                var large = view.players.length <= ROWS_LARGE;
-                return h("div", { className: "mp-hub-page" },
-                    h("div", { className: "mp-hub-main" },
-                        h("div", { className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
-                            h(Kit.Title, { size: "xl", over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title)),
-                        h("div", { className: "mp-hub-actions" },
-                            place("hub.continue"),
-                            view.goOn ? h(Kit.Button, { key: "goon", kind: "quiet", label: view.goOn.label, disabled: view.busy, focus: true, onSelect: function () { self.goOn(view.goOn.without); } }) : null),
-                        state.refused ? h(Kit.Text, { size: "s", tone: "lost" }, state.refused) : null,
-                        h("div", { className: "mp-hub-list", ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
-                            h("div", { className: "mp-hub-head" }, "Players"),
-                            view.players.map(function (p) {
-                                return h(Kit.Row, {
-                                    key: p.id, team: p.team, size: large ? "l" : "s", state: p.tone, stateText: p.text || null, dim: p.away,
-                                    title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: large ? "m" : "s" }),
-                                    note: large ? p.teamName : null, end: large ? null : p.teamName
-                                });
-                            })),
-                        place("hub.compare")),
-                    h("div", { className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) },
-                        h("div", { className: "mp-hub-events" },
-                            h("div", { className: "mp-hub-head" }, "Latest"),
-                            view.events.length ? view.events.slice(0, fills["hub.chat"] ? EVENTS / 2 : EVENTS).map(function (e, i) {
-                                return h("div", { key: e.id, className: Kit.cls("mp-hub-event", i === 0 && "mp-hub-event-first"), ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
-                                    h("div", { className: "mp-hub-when" }, clock(e.at)),
-                                    h("div", { className: "mp-hub-what" }, e.text));
-                            }) : h(Kit.Text, { size: "s", dim: true }, "Nothing has happened yet.")),
-                        place("hub.chat")));
+                var count = view.players.length;
+                var size = count <= 4 ? "l" : count <= 6 ? "m" : "s";
+                var beside = !!fills["hub.compare"];
+                var mine = view.players.filter(function (p) { return p.me; })[0];
+                var events = view.events.slice(0, beside || fills["hub.chat"] ? EVENTS_BESIDE : EVENTS);
+                var acts = [
+                    place("hub.continue"),
+                    view.goOn ? h(Kit.Button, { key: "goon", kind: "quiet", label: view.goOn.label, disabled: view.busy, focus: true, onSelect: function () { self.goOn(view.goOn.without); } }) : null
+                ].filter(Boolean);
+                var top = h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
+                    h(Kit.Title, { size: !beside && view.now.title.length <= HERO_MAX ? "hero" : "xl", over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
+                var side = [
+                    place("hub.compare"),
+                    events.length ? h("div", { key: "events", className: "mp-hub-events" },
+                        h("div", { className: "mp-hub-head" }, "Latest"),
+                        events.map(function (e, i) {
+                            return h("div", { key: e.id, className: Kit.cls("mp-hub-event", i === 0 && "mp-hub-event-first"), ref: i === 0 ? function (el) { if (el) els.newest = el; } : undefined },
+                                h("div", { className: "mp-hub-when" }, clock(e.at)),
+                                h("div", { className: "mp-hub-what" }, e.text));
+                        })) : null,
+                    place("hub.chat")
+                ].filter(Boolean);
+                return h("div", { className: Kit.cls("mp-hub-page", beside && "mp-hub-beside") },
+                    h(Ground, { key: "ground", team: mine ? mine.team : null }),
+                    mine && mine.team && !beside ? h("div", { key: "own", className: "mp-hub-own" }, h(Kit.TeamMark, { team: mine.team, size: "full" })) : null,
+                    h("div", { key: "main", className: "mp-hub-main" },
+                        top,
+                        acts.length ? h("div", { key: "acts", className: "mp-hub-actions" }, acts) : null,
+                        state.refused ? h(Kit.Text, { key: "refused", size: "s", tone: "lost" }, state.refused) : null,
+                        h("div", { key: "list", className: "mp-hub-list", ref: self.playersRef || (self.playersRef = function (el) { els.players = el; }) },
+                            view.players.map(function (p) { return self.seat(p, size); }))),
+                    side.length ? h("div", { key: "side", className: "mp-hub-side", ref: self.sideRef || (self.sideRef = function (el) { els.side = el; }) }, side) : null);
             }
         }
 
@@ -600,7 +678,7 @@ define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Stor
 
     return {
         id: "hub",
-        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, goOn: goOn, changes: changes, clock: clock },
+        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, order: order, goOn: goOn, changes: changes, clock: clock },
         SCREEN: SCREEN,
         PLACES: PLACES,
         fill: fill,
