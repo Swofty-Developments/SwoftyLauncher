@@ -478,6 +478,15 @@ fn follow_rating(db: &Db, edit: &Edit) -> Result<Vec<Edit>> {
     }])
 }
 
+/// Whether a cell already holds `value`: the same value, or the same number as an integer or a real.
+fn same(cell: &Cell, value: &Cell) -> bool {
+    cell == value
+        || matches!(
+            (cell, value),
+            (Cell::Int(_) | Cell::Real(_), Cell::Int(_) | Cell::Real(_)) if cell.real() == value.real()
+        )
+}
+
 fn broken_rules(db: &Db) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for (_, query) in TABLE_RULES {
