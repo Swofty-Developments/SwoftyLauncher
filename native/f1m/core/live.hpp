@@ -153,7 +153,8 @@ public:
     Status incident_rows_apply(std::string json, Done done);
     bool puppeted() const { return puppet_; }
     // career.live; the export answers the image's bytes, raw.
-    Status career_export(Done done);
+    // `stage`, when given, is filled before the answer: whether the image carries the weekend's stage.
+    Status career_export(Done done, std::shared_ptr<ExportStage> stage = nullptr);
     Status career_import(std::string bytes, int mode, Done done, ImportAs as = {});
     // career.import_file: the image as a save file in a std-owned slot, then the game's own load of it; answers
     // {name, slot} once the career is in. The reload mode of career_import is the same.

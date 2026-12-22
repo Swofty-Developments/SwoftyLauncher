@@ -1981,6 +1981,27 @@ static void game_state()
         expect(a.called && a.status.ok() && autosave() == 0, "own without a career changes nothing: autosaves are held");
         in_db = mine;
     }
+    auto export_stage = [&](uintptr_t mode, uint8_t may_save, int32_t bound) {
+        w.put(viewport + state::VIEWPORT_WORLD, world);
+        w.put(world + state::WORLD_GAME_MODE, mode);
+        w.put(handler + career::HANDLER_MAY_SAVE, may_save);
+        w.put(handler + career::HANDLER_SAVE_STEP, uintptr_t(0));
+        w.put(handler + career::HANDLER_SAVE_STEP + 8, bound);
+        auto stage = std::make_shared<ExportStage>();
+        a = {};
+        l.career_export(a.done(), stage);
+        game_queue().drain();
+        expect(a.called && a.status.ok() && a.result == in_db, "an export goes out whatever stage it carries");
+        return stage_json(*stage);
+    };
+    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
+    expect(export_stage(sim_mode, 1, 1) == "{\"stage\":9,\"carried\":true}",
+           "an export the game would let the player save carries the weekend's stage");
+    expect(export_stage(sim_mode, 0, 1) == "{\"stage\":9,\"carried\":false}",
+           "on another screen it says it does not, and which stage the game is in");
+    expect(has(export_stage(sim_mode, 1, 0), "\"carried\":false"), "nor without the game's step before a save");
+    expect(export_stage(mgmt, 1, 1) == "null", "in the career there is no stage");
+    expect(stage_json({}).empty(), "a game whose state does not read says nothing");
     expect(l.import_file(db_image, a.done(), {"..", false}).code == Code::refused &&
                l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"..", false}).code == Code::refused,
            "a career that is not an id is refused");

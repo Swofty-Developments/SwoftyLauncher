@@ -1721,14 +1721,20 @@ Status Live::looks_status(Done done)
     });
 }
 
-Status Live::career_export(Done done)
+Status Live::career_export(Done done, std::shared_ptr<ExportStage> stage)
 {
     if (!p_)
         return Status::unavailable("hooks");
     if (career_busy_.exchange(true))
         return Status::busy("another career call is running");
-    Status s = game_queue().post([this, done = std::move(done)] {
+    Status s = game_queue().post([this, done = std::move(done), stage = std::move(stage)] {
         std::string bytes;
+        if (GameState g; stage && state_on_ && (g = read_state(*p_, state_rows_, false)).save_handler) {
+            stage->weekend = g.screen == Screen::race_weekend;
+            stage->stage = g.weekend_stage;
+            read_carried(*p_, g.save_handler, stage.get());
+            stage->known = stage->known && (stage->weekend || g.screen == Screen::career);
+        }
         Status st = advancing(event_manager()) ? Status::busy("days are advancing")
                     : !sim_idle()              ? Status::busy("the race is computing a second")
                                                : export_career(*p_, career_sites(), save_handler(), &bytes);

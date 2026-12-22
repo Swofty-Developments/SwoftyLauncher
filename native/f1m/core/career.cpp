@@ -241,6 +241,24 @@ Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::
     return st;
 }
 
+std::string stage_json(const ExportStage &s)
+{
+    if (!s.known)
+        return {};
+    if (!s.weekend)
+        return "null";
+    return "{\"stage\":" + (s.stage ? std::to_string(*s.stage) : std::string("null")) +
+           ",\"carried\":" + (s.carried ? "true}" : "false}");
+}
+
+void read_carried(Platform &p, uintptr_t handler, ExportStage *s)
+{
+    uint8_t may = 0;
+    int32_t bound = 0;
+    s->known = p.get(handler + career::HANDLER_MAY_SAVE, &may) && p.get(handler + career::HANDLER_SAVE_STEP + 8, &bound);
+    s->carried = s->known && s->weekend && s->stage && may != 0 && bound != 0;
+}
+
 Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size,
                      const std::string &career_id)
 {

@@ -29,6 +29,9 @@ inline constexpr uintptr_t HANDLER_SAVE_STATE = 0x230;
 // exports (its instance, then its size) and whether the game may write "autosave".
 inline constexpr uintptr_t HANDLER_SAVE = 0x38, HANDLER_NAME = 0x78, NAME_STRING = 0x38, HANDLER_SAVE_STEP = 0x148,
                            HANDLER_AUTOSAVE = 0x24e;
+// Whether the game lets the player save. In a race weekend 0x22fa110 sets it by the test the step before a save makes
+// itself: with it 0 the step writes no Save_Weekend row.
+inline constexpr uintptr_t HANDLER_MAY_SAVE = 0x24d;
 // The delegate instance's ExecuteIfSafe in its vtable.
 inline constexpr uintptr_t DELEGATE_EXECUTE = 0x50;
 // The database manager's in-memory file store: its TMap of TSharedPtr<TArray<uint8>> by name.
@@ -71,6 +74,20 @@ struct CareerSites {
 // copied, its data first; with no `free` it is left allocated. The delegate SaveSlot runs first runs here too: in a race
 // weekend it writes the session into the Save_ tables, in the career it clears them. busy while the game saves or loads.
 Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::string *bytes);
+
+// What an export in a race weekend says of it. Not `known` when the game's state does not read.
+struct ExportStage {
+    bool known = false, weekend = false;
+    // The stage the game is in (EWeekendStage), and whether the exported Save_Weekend row is of it.
+    std::optional<int64_t> stage;
+    bool carried = false;
+};
+
+// "" when not known, "null" outside a weekend, else {"stage", "carried"}.
+std::string stage_json(const ExportStage &s);
+
+// Reads `s.carried` for an export about to be made on `handler`.
+void read_carried(Platform &p, uintptr_t handler, ExportStage *s);
 
 // Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, with the
 // career it had put back (the game's own failure step loads the database of a new game instead). LoadImage keeps the
