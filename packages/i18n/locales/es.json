@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "Añade amigos por su nombre de usuario para chatear y ver quién está dirigiendo un equipo.",
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "Actualiza también los complementos desactivados en tu perfil cuando Jugar actualiza complementos. Desactivado, solo se actualizan los complementos activados.",
+  "Cancel build was pressed on this PC": "Se pulsó Cancelar compilación en este PC",
+  "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "F1 25 se está compilando para la sala en la que estás. Si cancelas, no se inicia y la sala espera hasta que pulses Reintentar en su página.",
+  "Stop F1 25 from starting for the room?": "¿Impedir que F1 25 se inicie para la sala?",
   "Update turned-off addons": "Actualizar complementos desactivados",
   "{count} addon": ["{count} complemento", "{count} complementos"],
   "{count} changed setting": ["{count} ajuste cambiado", "{count} ajustes cambiados"],

@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "사용자 이름으로 친구를 추가해서 채팅하고 누가 팀을 운영 중인지 확인하세요.",
   "_language": "한국어",
+  "Cancel build was pressed on this PC": "이 PC에서 빌드 취소 버튼을 눌렀습니다",
+  "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "지금 참여한 방을 위해 F1 25를 빌드하고 있습니다. 취소하면 게임이 시작되지 않으며, 방 페이지에서 다시 시도 버튼을 누를 때까지 방이 기다립니다.",
+  "Stop F1 25 from starting for the room?": "방을 위한 F1 25 시작을 중지할까요?",
   "Switch games here": "여기서 게임을 바꿔요",
   "Click to change which game you're playing. Each game has its own library, addons and Play.": "클릭해서 플레이할 게임을 바꾸세요. 게임마다 라이브러리, 애드온, 플레이가 따로 있어요.",
   "The tours show again in a moment.": "잠시 후 둘러보기가 다시 표시돼요.",

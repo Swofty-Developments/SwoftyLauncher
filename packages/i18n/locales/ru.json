@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "Добавьте друзей по имени пользователя, чтобы общаться и видеть, кто сейчас руководит командой.",
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "Обновлять и аддоны, выключенные в профиле, когда «Играть» обновляет аддоны. Если выключено, обновляются только включённые аддоны.",
+  "Cancel build was pressed on this PC": "На этом ПК нажали «Отменить сборку»",
+  "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "F1 25 собирается для комнаты, в которой вы находитесь. Если отменить, игра не запустится, и комната будет ждать, пока вы не нажмёте «Повторить» на её странице.",
+  "Stop F1 25 from starting for the room?": "Не запускать F1 25 для комнаты?",
   "Update turned-off addons": "Обновлять выключенные аддоны",
   "{count} addon": ["{count} аддон", "{count} аддона", "{count} аддонов"],
   "{count} changed setting": ["{count} изменённая настройка", "{count} изменённые настройки", "{count} изменённых настроек"],

@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "Adicione amigos pelo nome de usuário para conversar e ver quem está comandando uma equipe.",
   "_language": "Português (Brasil)",
+  "Cancel build was pressed on this PC": "Cancelar compilação foi apertado neste PC",
+  "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "O F1 25 está sendo compilado para a sala em que você está. Se você cancelar, ele não inicia, e a sala espera até você apertar Tentar de novo na página dela.",
+  "Stop F1 25 from starting for the room?": "Impedir que o F1 25 inicie para a sala?",
   "Switch games here": "Troque de jogo aqui",
   "Click to change which game you're playing. Each game has its own library, addons and Play.": "Clique para trocar o jogo que você está jogando. Cada jogo tem sua própria biblioteca, seus complementos e seu Jogar.",
   "The tours show again in a moment.": "Os tours aparecem de novo em instantes.",

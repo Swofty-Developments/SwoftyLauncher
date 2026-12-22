@@ -1,6 +1,9 @@
 {
   "Add friends by their username to chat and see who's managing a team.": "通过用户名添加好友，和他们聊天，看看谁正在管理车队。",
   "Also update the addons that are off in your profile when Play updates addons. Turned off, only the addons that are on are updated.": "当“开始游戏”更新插件时，也更新配置中已关闭的插件。关闭后，只更新已开启的插件。",
+  "Cancel build was pressed on this PC": "在这台电脑上按下了“取消构建”",
+  "F1 25 is being built for the room you are in. If you cancel, it doesn't start, and the room waits until you press Retry on its page.": "正在为你所在的房间构建 F1 25。如果取消，游戏不会启动，房间会一直等到你在房间页面按下“重试”。",
+  "Stop F1 25 from starting for the room?": "不再为房间启动 F1 25？",
   "Update turned-off addons": "更新已关闭的插件",
   "{count} addon": ["{count} 个插件"],
   "{count} changed setting": ["{count} 项已更改的设置"],
