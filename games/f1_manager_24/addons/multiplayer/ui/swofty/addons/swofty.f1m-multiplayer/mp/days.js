@@ -451,6 +451,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     a.icon = ICON + "continueCheckmark.svg";
                     a.disabled = false;
                 }
+                if (d.mode === "run")
+                    a.icon = ICON + "continueCalendar.svg";
                 if (d.press === "none")
                     a.disabled = true;
                 a.modifiers = Kit.cls(a.modifiers, "f1m-days-" + d.mode);
