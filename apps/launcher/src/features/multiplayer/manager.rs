@@ -143,6 +143,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) tools_open: Vec<&'static str>,
     /// The live-ready check this launcher last reported to the room.
     pub(crate) reported: Option<mp::report::Report>,
+    /// Whether this computer's copy can go into a room.
+    pub(crate) copy_check: super::copy_check::CopyCheck,
 }
 
 impl ManagerRooms {
@@ -179,6 +181,7 @@ impl ManagerRooms {
             trading: Default::default(),
             tools_open: Vec::new(),
             reported: None,
+            copy_check: Default::default(),
         }
     }
 }
@@ -206,6 +209,13 @@ impl Ask {
         let saves = saves_folder()?;
         let here = Here::read(&self.root, &saves, self.copy.as_deref());
         f(&here).map_err(|e| sentence(&e))
+    }
+
+    /// Refuses a copy of the game that can't go into a room.
+    fn copy_fits(&self) -> Result<(), String> {
+        self.copy
+            .as_deref()
+            .map_or(Ok(()), |copy| super::copy_check::check(&self.root, copy))
     }
 }
 
@@ -359,16 +369,26 @@ impl Shell {
         (s.allowed_in(GAME) != Some(false)).then(|| s.token.clone())
     }
 
-    fn manager_copy(&self) -> Option<PathBuf> {
+    pub(super) fn manager_copy(&self) -> Option<PathBuf> {
         self.games
             .side_of(GameId::F1Manager24)
             .and_then(|s| s.copy())
             .map(|c| c.dir.clone())
     }
 
-    /// Why this computer's game can't manage a team in a live room, from its live-ready check.
+    /// Why this computer's game can't manage a team in a live room, from the look at its copy and its live-ready check.
     pub(crate) fn manager_live_refusal(&self) -> Option<String> {
-        mp::report::of(&self.store.root, self.manager_copy().as_deref()).and_then(|r| r.refusal())
+        if let Some(block) = self.manager.copy_check.block() {
+            return Some(super::copy_check::block_text(block).to_owned());
+        }
+        mp::report::of(&self.store.root, self.manager_copy().as_deref())
+            .and_then(|r| r.unfit())
+            .map(|u| {
+                note(&format!(
+                    "multiplayer: F1 Manager 2024: this copy can't manage a team: {u:?}"
+                ));
+                super::copy_check::unfit_text(&u)
+            })
     }
 
     pub(crate) fn manager_access(&self) -> Access {
@@ -507,6 +527,7 @@ impl Shell {
         self.career_lease(cx);
         self.manager_trades_poll(cx);
         self.manager_born_tick(cx);
+        self.manager_look_at_copy(cx);
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown {
             self.manager_read_logos(cx);
@@ -635,6 +656,7 @@ impl Shell {
     /// Opens the section: the open rooms read again.
     pub(crate) fn enter_manager_rooms(&mut self, cx: &mut Context<Self>) {
         self.manager.rooms_read = None;
+        self.manager.copy_check.look_again();
         self.manager_read_shown(cx);
         self.manager_tick(cx);
     }
@@ -771,7 +793,10 @@ impl Shell {
         self.manager.dialog = Some(Dialog::Join(Join::default()));
         self.manager_run(
             Work::Look,
-            move |ask, client| ask.with(|here| client.look(&ask.token, here, &code)),
+            move |ask, client| {
+                ask.copy_fits()?;
+                ask.with(|here| client.look(&ask.token, here, &code))
+            },
             |this, got: Result<Look, String>, _| {
                 let Some(Dialog::Join(j)) = this.manager.dialog.as_mut() else {
                     if let Ok(look) = got {
@@ -871,6 +896,7 @@ impl Shell {
         self.manager_run(
             Work::Join,
             move |ask, client| {
+                ask.copy_fits()?;
                 ask.with(|here| client.join(&ask.token, &ask.user, &ask.display, here, &code, team))
             },
             move |this, joined: Result<Room, String>, cx| match joined {
@@ -934,7 +960,10 @@ impl Shell {
     pub(crate) fn manager_reopen(&mut self, cx: &mut Context<Self>) {
         self.manager_run(
             Work::Reopen,
-            |ask, client| ask.with(|here| client.reopen(&ask.token, here)),
+            |ask, client| {
+                ask.copy_fits()?;
+                ask.with(|here| client.reopen(&ask.token, here))
+            },
             |this, got: Result<Room, String>, _| {
                 if let Err(e) = got {
                     this.manager.error = Some(e);
@@ -1027,7 +1056,10 @@ impl Shell {
         }
         self.manager_run(
             Work::Rejoin,
-            move |ask, client| ask.with(|here| client.rejoin(&ask.token, here, &code)),
+            move |ask, client| {
+                ask.copy_fits()?;
+                ask.with(|here| client.rejoin(&ask.token, here, &code))
+            },
             |this, got: Result<Room, String>, _| match got {
                 Ok(_) => this.manager.dialog = None,
                 Err(e) => this.manager.error = Some(e),
@@ -1087,14 +1119,16 @@ pub(crate) fn before_start(
     if saves::game_running() {
         return Err(tr("F1 Manager 2024 is already open. Close it, then press Play.").to_owned());
     }
+    super::copy_check::check(root, copy)?;
     let client = mp::loaded();
     if let Some(c) = client
         .as_ref()
         .filter(|c| c.room().is_some_and(|r| r.team.is_some()))
         && let Some(report) = mp::report::of(root, Some(copy))
     {
-        if let Some(why) = report.refusal() {
-            return Err(why);
+        if let Some(unfit) = report.unfit() {
+            note(&format!("play: F1 Manager 2024: multiplayer: refused: {unfit:?}"));
+            return Err(super::copy_check::unfit_text(&unfit));
         }
         // The room's start waits for every seated game's report, this one's too: it goes now, so a start right
         // after a room opens doesn't race the page's own report.
