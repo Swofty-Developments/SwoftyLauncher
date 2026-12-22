@@ -56,9 +56,13 @@ body {
 .mp-text.mp-tone-lost { color: var(--mp-lost); }
 .mp-text.mp-tone-idle { color: var(--mp-idle); }
 
-.mp-title { display: flex; flex-direction: column; align-items: flex-start; color: var(--whiteColor); }
+.mp-title { max-width: 100%; display: flex; flex-direction: column; align-items: flex-start; color: var(--whiteColor); }
 .mp-title-center { align-items: center; text-align: center; }
-.mp-title-text { font-family: DisplayFont; line-height: 1.05; text-transform: uppercase; }
+.mp-title-text { max-width: 100%; font-family: DisplayFont; line-height: 1.05; text-transform: uppercase; overflow-wrap: break-word; }
+.mp-title-parts { display: flex; flex-direction: row; flex-wrap: wrap; }
+.mp-title-center .mp-title-parts { justify-content: center; }
+.mp-title-part { max-width: 100%; margin-right: 0.26em; overflow-wrap: break-word; }
+.mp-title-part:last-child { margin-right: 0; }
 .mp-title-hero .mp-title-text { font-size: var(--mp-size-hero); line-height: 0.95; }
 .mp-title-xl .mp-title-text { font-size: var(--mp-size-xl); }
 .mp-title-l .mp-title-text { font-size: var(--mp-size-l); }

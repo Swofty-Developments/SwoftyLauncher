@@ -169,6 +169,31 @@ test("a row that can be picked is the game's own pressable, focusable only when 
     assert.equal(Kit.h(Kit.Row, { title: "Alex" }).type, "div");
 });
 
+test("a title wraps by word, with the last name or the count kept with its and", () => {
+    const { Kit, std } = kit();
+    Kit.use(std);
+    const drawn = (t) => find(Kit.h(Kit.Title, {}, t), has("mp-title-text")).children.map(words);
+    assert.deepEqual(drawn("Waiting for you, Quinn and Sky"), ["Waiting", "for", "you,", "Quinn", "and Sky"]);
+    assert.deepEqual(drawn("Waiting for Alex, Sam and 4 more"), ["Waiting", "for", "Alex,", "Sam", "and 4 more"]);
+    assert.deepEqual(drawn("Waiting for Alex"), ["Waiting for Alex"]);
+    assert.deepEqual(drawn("You and Sam, wait"), ["You and Sam, wait"]);
+    assert.match(css, /\.mp-title-part \{ max-width: 100%;[^}]*overflow-wrap: break-word; \}/, "a very long name can still break");
+});
+
+test("a title with a width takes the largest size that needs at most two lines", () => {
+    const { Kit, std } = kit();
+    Kit.use(std);
+    const fit = Kit.model.fitTitle;
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l", 52), "l");
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l", 36), "m");
+    assert.equal(fit("Waiting for Alexandria Featherstonehaugh and WWWWWWWWWWWWWWWWWWWWWWWW", "l", 52), "s");
+    assert.equal(fit("Race day", "hero", 118), "hero");
+    assert.equal(fit("Waiting for Ash, Quinn and 4 more", "xl", 70), "l", "a line that only just fits takes the smaller size");
+    assert.equal(fit("Waiting for Ash, Quinn and Sky", "l"), "l", "no width, no change");
+    const title = Kit.h(Kit.Title, { size: "l", width: 36 }, "Waiting for Ash, Quinn and Sky");
+    assert.ok(has("mp-title-m")(title));
+});
+
 test("names read as a sentence at every count", () => {
     const { Kit } = kit();
     const all = ["Alex", "Sam", "Kim", "Jo", "Pat"];
