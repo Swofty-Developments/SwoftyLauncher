@@ -52,6 +52,9 @@ pub enum Cause {
     ClosedEarly { after: f64 },
     /// Windows refused to start one of Swofty's programs.
     Blocked(Block),
+    /// Offline play's file left the F1 25 folder while the session waited
+    /// for the game, with nothing on record naming what removed it.
+    Removed { program: PathBuf },
     /// An EA app repair replaced offline play's file, so the game started
     /// without mods; the session put the file back.
     EaRepaired,
@@ -105,6 +108,7 @@ impl Failure {
             Cause::SecondCopy { .. } => "F1 25 was opened twice",
             Cause::ClosedEarly { .. } => "F1 25 closed as it started",
             Cause::Blocked(b) => b.title(),
+            Cause::Removed { .. } => "Your antivirus may have removed a Swofty program",
             Cause::EaRepaired => "The EA app repaired F1 25",
             Cause::RunAsAdmin(_) => crate::platform::run_as_admin::RunAsAdmin::TITLE,
             Cause::Failed { .. } => "The launch through Steam failed",
@@ -120,6 +124,10 @@ impl Failure {
             Cause::SecondCopy { .. } => "another copy of F1 25 was running, so the modded copy closed".into(),
             Cause::ClosedEarly { .. } => "F1 25 closed itself before its window opened".into(),
             Cause::Blocked(b) => b.headline(),
+            Cause::Removed { .. } => {
+                "offline play's file disappeared from the F1 25 folder, most likely removed by an antivirus"
+                    .into()
+            }
             Cause::EaRepaired => {
                 "the EA app's repair replaced offline play's file, so F1 25 started without mods".into()
             }
@@ -152,6 +160,19 @@ impl Failure {
                  Send Logs to Developers right after it happens."
             ),
             Cause::Blocked(b) => b.text(),
+            Cause::Removed { program } => {
+                let path = program.to_string_lossy();
+                let (folder, name) = path.rsplit_once(['/', '\\']).unwrap_or(("", &path[..]));
+                format!(
+                    "{name} disappeared from {folder} before F1 25 started, so the launch stopped and EA's file \
+                     is back. An antivirus such as Windows Defender is the most likely cause. An EA app repair \
+                     or update, or a cleanup or security program, can also remove it. Open Windows Security > \
+                     Virus & threat protection > Protection history and restore the file if it is listed, add \
+                     exclusions for the game folder and the launcher folder \
+                     (%LOCALAPPDATA%\\Programs\\SwoftyLauncher), then press Play again. If the EA app says \
+                     F1 25 is damaged, repair it there once."
+                )
+            }
             Cause::EaRepaired => {
                 "The EA app's repair replaced offline play's file in the F1 25 folder, so F1 25 \
                  started without mods. The launcher put the file back. Close F1 25, then press Play in the \
@@ -456,6 +477,24 @@ mod tests {
         assert!(text.contains("\"kind\": \"blocked\""), "{text}");
         assert!(text.contains("\"code\": 4551"), "{text}");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_file_that_vanished_names_an_antivirus_as_likely_not_certain() {
+        let f = Failure {
+            at: 1.0,
+            cause: Cause::Removed {
+                program: PathBuf::from(r"W:\F1 25\EAAntiCheat.GameServiceLauncher.exe"),
+            },
+        };
+        assert_eq!(f.title(), "Your antivirus may have removed a Swofty program");
+        let text = f.text();
+        assert!(
+            text.starts_with(r"EAAntiCheat.GameServiceLauncher.exe disappeared from W:\F1 25 before"),
+            "{text}"
+        );
+        assert!(text.contains("most likely cause"), "{text}");
+        assert!(text.contains("Protection history"), "{text}");
     }
 
     #[test]

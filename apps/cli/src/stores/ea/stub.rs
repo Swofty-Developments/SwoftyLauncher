@@ -11,6 +11,7 @@ use swofty_core::session::{LOADER_LOG, LogMark};
 use swofty_core::store::Store;
 
 use crate::console::output::say;
+use crate::time::stamp;
 
 const STUB_LOG_WINDOW: i64 = 6 * 3600;
 
@@ -18,6 +19,10 @@ const STUB_LOG_WINDOW: i64 = 6 * 3600;
 // written, so the slot is checked this long after staging, before the link.
 pub(super) const STUB_SETTLE: Duration = Duration::from_secs(2);
 
+const VANISH_POLL: Duration = Duration::from_secs(1);
+// An EA app repair writes EA's file where offline play's was, so a file gone
+// only this long is not yet taken as removed.
+pub(super) const VANISH_GRACE: Duration = Duration::from_secs(10);
 const STUB_POLL: Duration = Duration::from_secs(5);
 const ELEVATION_POLL: Duration = Duration::from_secs(1);
 const STUB_LOG_READ: u64 = 64 << 10;
@@ -66,6 +71,65 @@ pub(super) fn removed_after_link<'a>(store: &'a Store, game: &'a Path) -> impl F
             }
             None => Ok(()),
         }
+    }
+}
+
+/// How long offline play's file has been gone from the game folder.
+#[derive(Default)]
+pub(super) struct Gone(Option<(Instant, String)>);
+
+impl Gone {
+    /// The time it was first missed, once it has stayed gone for the grace.
+    pub(super) fn seen(&mut self, present: bool, now: Instant) -> Option<&str> {
+        if present {
+            self.0 = None;
+            return None;
+        }
+        let (since, at) = self.0.get_or_insert_with(|| (now, stamp()));
+        (now.duration_since(*since) >= VANISH_GRACE).then_some(at.as_str())
+    }
+}
+
+/// While the session waits for F1 25: offline play's file leaving the game
+/// folder makes the EA app call F1 25 damaged. EA's file is put back at once
+/// and the wait ends, whether or not anything logged what removed it.
+pub(super) fn vanished_after_link<'a>(store: &'a Store, game: &'a Path) -> impl FnMut() -> Result<()> + 'a {
+    let journal = offline::journal_path(&store.root);
+    let program = offline::stub_removed(game).program;
+    let placed = offline::staged_at(&journal).is_some();
+    let mut gone = Gone::default();
+    let mut next = Instant::now();
+    move || {
+        if !placed || Instant::now() < next {
+            return Ok(());
+        }
+        next = Instant::now() + VANISH_POLL;
+        let present = !matches!(program.try_exists(), Ok(false));
+        let Some(at) = gone.seen(present, Instant::now()) else {
+            return Ok(());
+        };
+        say(
+            "ea app",
+            &format!(
+                "offline play's file vanished from the game folder at {at} UTC, before F1 25 started; putting \
+                 EA's file back"
+            ),
+        );
+        match offline::restore_pending(&store.root, game) {
+            Ok(notes) => {
+                for note in notes.into_iter().flatten() {
+                    say("ea app", &note);
+                }
+            }
+            Err(e) => say("ea app", &format!("could not put EA's file back yet: {e}")),
+        }
+        let failure = record(
+            store,
+            launch::Cause::Removed {
+                program: program.clone(),
+            },
+        );
+        Err(anyhow!("{}", failure.text()))
     }
 }
 

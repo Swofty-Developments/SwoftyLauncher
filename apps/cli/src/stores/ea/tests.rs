@@ -17,6 +17,7 @@ use super::setup::{handoff_failed, refused_elevation};
 use super::stub::STUB_SETTLE;
 use super::stub::waiting;
 use super::stub::written_after;
+use super::stub::{Gone, VANISH_GRACE};
 use super::*;
 
 #[test]
@@ -154,6 +155,63 @@ fn a_stub_in_place_after_staging_lets_the_link_go() {
     check_stub(&store, &game).unwrap();
     assert!(since.elapsed() < Duration::from_secs(1));
     assert_eq!(launch::Failure::read(&store.root), None);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn only_a_file_that_stays_gone_counts_as_removed() {
+    let start = Instant::now();
+    let mut gone = Gone::default();
+    assert_eq!(gone.seen(true, start), None);
+    assert_eq!(gone.seen(false, start), None);
+    assert_eq!(gone.seen(false, start + VANISH_GRACE / 2), None);
+    assert_eq!(
+        gone.seen(true, start + VANISH_GRACE),
+        None,
+        "an EA app repair put a file there"
+    );
+    assert_eq!(gone.seen(false, start + VANISH_GRACE * 2), None);
+    assert!(gone.seen(false, start + VANISH_GRACE * 3).is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stub_that_vanishes_during_the_wait_ends_it_with_eas_file_back() {
+    let (root, game, store, _) = ea_copy("stub-vanishes");
+    let slot = game.join("EAAntiCheat.GameServiceLauncher.exe");
+    let parked = game.join("EAAntiCheat.GameServiceLauncher.exe.bak");
+    std::fs::write(&slot, "stub").unwrap();
+    std::fs::write(&parked, "EA's file").unwrap();
+    let sha = swofty_core::game_folder::baseline::sha256_file(&slot).unwrap();
+    let journal = offline::journal_path(&store.root);
+    std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+    let rename = serde_json::json!({
+        "op": "rename", "from": slot.display().to_string(), "to": parked.display().to_string(),
+        "source": "", "sha256": "",
+    });
+    let copy = serde_json::json!({
+        "op": "copy", "from": "", "to": slot.display().to_string(), "source": "stub", "sha256": sha,
+    });
+    std::fs::write(&journal, format!("{rename}\n{copy}\n")).unwrap();
+    let mut config = store.config();
+    config.launch.ea_launch_command = Some(format!(": {{url}}; sleep 0.5; rm '{}'", slot.display()));
+    store.save_config(&config).unwrap();
+    let session = root.join("session");
+    std::fs::create_dir_all(&session).unwrap();
+    let before: Vec<u32> = game_processes().iter().map(|g| g.pid).collect();
+    let since = Instant::now();
+    let err = start(&store, &game, &[], &session, &before).err().unwrap();
+    assert!(since.elapsed() < VANISH_GRACE * 3, "{:?}", since.elapsed());
+    assert!(err.to_string().contains("most likely cause"), "{err}");
+    assert_eq!(
+        launch::Failure::read(&store.root).map(|f| f.cause),
+        Some(launch::Cause::Removed {
+            program: slot.clone()
+        })
+    );
+    assert_eq!(std::fs::read_to_string(&slot).unwrap(), "EA's file");
+    assert!(!parked.exists());
+    assert!(!journal.exists());
     std::fs::remove_dir_all(&root).ok();
 }
 
