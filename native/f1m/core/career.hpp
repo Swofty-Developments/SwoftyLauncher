@@ -105,6 +105,8 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
 
 // 32 hex digits, as the game makes a CareerID.
 bool valid_career_id(std::string_view id);
+// The CareerID of the career `handler` holds; empty when it does not read.
+std::string running_career_id(Platform &p, uintptr_t handler);
 
 // What the caller of an import says about its career: its CareerID, and whether this player owns it, so that the game
 // autosaves it as their own. `own` counts only with a career.

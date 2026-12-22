@@ -130,7 +130,10 @@ public:
     // race.read
     Status frame(std::string *json);
     // race.control
-    Status set_controllers(std::string_view json, std::string *result);
+    // The map holds until the bridge connection `conn` (0: none) that gave it closes, or another career is loaded; the
+    // cars are the game's again then. While there is one a room wants this game's seconds, and only then are they
+    // recorded.
+    Status set_controllers(std::string_view json, std::string *result, uint64_t conn = 0);
     Status command(int32_t car, std::string_view name, std::string_view args, Done done);
     // After the player changed something on a car's set-up screen or its race plan: the car_setup args that say all of it,
     // or nothing while a session runs, where only the screen's confirm (`submit`) changes the car.
@@ -145,10 +148,14 @@ public:
     // race.puppet begin and end, from the bridge connection `conn` (0: none). A game that shows the host's race already
     // does not go back to its own: after an end it stands still until its session is left.
     Status puppet(bool on, uint64_t conn = 0);
-    // A bridge connection closed: a puppet it began is ended.
+    // A bridge connection closed: a puppet it began is ended, its controller map is dropped, and what it held of Continue
+    // goes on for GONE_MS, for a launcher that starts again.
     void closed(uint64_t conn);
-    // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet}, which also goes out as
-    // race.puppet_feed when state, why or quiet changes.
+    static constexpr int64_t GONE_MS = 60000;
+    // For the tests.
+    void set_gone_after(int64_t ms) { gone_ms_ = ms; }
+    // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet, left}, which also goes out
+    // as race.puppet_feed when state, why, quiet or left changes. left: the room is gone and this session stands still.
     Status puppet_feed(Done done);
     // race.puppet finish: the host's result ends this game's session; race.puppet_feed says whether it did.
     Status puppet_finish(std::string_view json, Done done);
@@ -160,7 +167,7 @@ public:
     Status debug_read(std::string_view json, std::string *result);
     // race.puppet apply: the host's frame, whose recorded seconds the sim's step writes in place of its own; answers
     // {cars, seconds (new ones taken), buffered, second (the last written), attached (whether this game shows them)}.
-    Status apply(std::string frame, Done done);
+    Status apply(std::string frame, Done done, uint64_t conn = 0);
     // race.puppet incidents rows: the local race control's response rows (read), and the host's written onto them.
     Status incident_rows_json(std::string *json);
     Status incident_rows_apply(std::string json, Done done);
@@ -203,13 +210,15 @@ public:
     // career.flow.views: the GUI views the inbox and fanfare closes will use, read only.
     Status flow_views(Done done);
     // career.flow; advance_to answers {day, target, stopped_by} and advance {day, stopped_by} once the run stops.
-    Status flow_hold(std::string reason);
-    Status flow_release();
+    // Released by itself GONE_MS after the last connection that asked for it closed.
+    Status flow_hold(std::string reason, uint64_t conn = 0);
+    Status flow_release(uint64_t conn = 0);
     Status flow_advance_to(int64_t day, Done done);
     // Days as the player's Continue runs them, until the game stops by itself.
     Status flow_advance(Done done);
 
-    // The sim the core knows: the one the race tick saw, else the command handlers', else the object array's.
+    // The sim of the game mode that runs now, 0 without one: a pointer kept from an earlier tick may be of a level that is
+    // gone.
     uintptr_t sim();
 
 private:
@@ -238,12 +247,20 @@ private:
     std::function<void(const std::string &)> log_;
     bool race_read_ = false;
 
-    std::atomic<uintptr_t> sim_{0}, handlers_{0}, save_handler_{0};
+    std::atomic<uintptr_t> handlers_{0}, save_handler_{0};
+    // The race's command handlers, when they are those of the sim that runs now.
+    uintptr_t command_handlers();
     std::atomic<bool> career_busy_{false}, writes_ok_{false};
     recording::Puppet puppet_;
     orders::Echo echo_;
     recording::Recorder recorder_;
     std::atomic<uint64_t> puppet_conn_{0};
+    // The connection that began the puppet, also after its end; the last one that released Continue and has not asked for
+    // anything of a session since, as a room does when it is left; and when a guest counts as having left (0: has not).
+    std::atomic<uint64_t> puppet_owner_{0}, bye_conn_{0};
+    std::atomic<int64_t> left_at_ms_{0}, gone_ms_{GONE_MS};
+    bool guest_left(const recording::Puppet::Feed &f) const;
+    void stays(uint64_t conn);
     bool guest_save_logged_ = false;
     void hold_guest_save();
     void follow_host_rate();
@@ -274,6 +291,12 @@ private:
     std::atomic<uint32_t> lock_inserts_{0};
     TrackFallback fallback_;
     Controllers controllers_;
+    uint64_t controllers_conn_ = 0;
+    // The career the map was given in, once it read.
+    std::string controllers_career_;
+    std::atomic<bool> controlled_{false};
+    void drop_controllers(const char *why);
+    void watch_career(uintptr_t handler);
     std::map<uint8_t, Controller> applied_;
     // Who drives each car of the session, for the frame.
     std::map<uint8_t, Controller> driving(uintptr_t sim);
@@ -303,6 +326,10 @@ private:
     void gate_log(const std::string &text);
     void release_gate_now(std::string_view why, bool disarm);
     std::string hold_reason_;
+    std::set<uint64_t> hold_conns_;
+    int64_t hold_lost_ms_ = 0;
+    void check_hold();
+    Status run_kept_step();
     std::atomic<int64_t> last_day_{-1};
     struct Advance {
         // open: no target day, the game alone stops the run.

@@ -1109,7 +1109,7 @@ void Puppet::follow_finish(Platform &p, uintptr_t weekend, int64_t now_ms)
     if (now_ms - finish_ms_ < FINISH_MS)
         return;
     // The room falls back now, so the game must not end the session later on its own.
-    if (!replaced(p, attached_))
+    if (uintptr_t own = 0; p.get(weekend + WEEKEND_SIM, &own) && own == attached_ && !replaced(p, attached_))
         p.put(attached_ + sim::SESSION_TYPE, state_before_);
     finish_ = Finish::failed;
 }

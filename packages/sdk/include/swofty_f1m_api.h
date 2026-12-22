@@ -149,6 +149,7 @@ typedef struct SwoftyF1mCareer {
    (playback_rate, args {"value": rate}).
    no_pause_layers: [layers] whose modal screens stop pausing the sim while set; a layer is the game's pause layer id or
    a name: pit_options, strategy, notifications, car_modals.
+   A race.tick has a "recording" only while a controller map is set.
    puppet_apply: frame_json is the host's race.tick event with its "recording"; poses_json is unused. Needs
    race.puppet.writes to be ok too.
    puppet_end: a race that shows the host's already stands still from then on; this game never computes the rest of it.
