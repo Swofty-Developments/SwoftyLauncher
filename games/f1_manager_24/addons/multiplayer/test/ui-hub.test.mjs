@@ -137,9 +137,9 @@ test("the room has one state in a few words", () => {
 
 test("a player's state is a word, and where they are only when the room says so", () => {
     const st = (m, live) => model.playerState(room(live || {}), m).text;
-    assert.equal(st(jo), "Working");
+    assert.equal(st(jo), "Not ready");
     assert.equal(st(Object.assign({}, jo, { where: "inbox" })), "Inbox");
-    assert.equal(st(Object.assign({}, jo, { where: "toString" })), "Working", "an unknown place is not shown");
+    assert.equal(st(Object.assign({}, jo, { where: "toString" })), "Not ready", "an unknown place is not shown");
     assert.equal(st(Object.assign(ready(jo), { where: "inbox" })), "Ready");
     assert.equal(st(Object.assign({}, jo, { connected: false })), "Away");
     assert.equal(st(Object.assign({}, jo, { live: { missing: ["x"] } })), "Can't play");
@@ -157,8 +157,8 @@ test("the game's screens map to places", () => {
 test("a full room keeps the players it waits for in the line", () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ id: "p" + i, name: "P" + i, team: i + 1, connected: true, ready: i !== 8, host: i === 0 }));
     const v = model.line(room({ me: "p0", members: many, day: { waiting_for: ["p8"] } }));
-    same(v.players.map((p) => p.id), ["p0", "p1", "p8"]);
-    assert.equal(v.more, 7);
+    same(v.players.map((p) => p.id), ["p0", "p8"]);
+    assert.equal(v.more, 8);
 });
 
 test("only what changed moves", () => {
@@ -254,15 +254,28 @@ test("nothing is changed when the room is left before the game's modules arrive,
     assert.equal(s.Kit.calls.used, 0);
 });
 
-test("without the game's status bar the line stands in the corner, without its header there is no tab", async () => {
+test("without the game's status bar there is no line, without its header there is no tab", async () => {
     const g = game();
     const s = start(g, { noStatusBar: true, noHeader: true });
     await settle();
-    same(s.mounts, ["hub.bottom-right"]);
+    same(s.mounts, []);
     assert.equal(g.data.screens.length, 2);
     assert.equal(s.errors.length, 1);
     s.stop();
     same(s.mounts, []);
+});
+
+test("the line is drawn only where the game leaves its corner free", async () => {
+    const g = game();
+    const s = start(g);
+    assert.equal(statusBar(s).length, 1, "nothing before the screen is known");
+    await settle();
+    assert.equal(statusBar(s).length, 2);
+    g.nav.set(73);
+    assert.equal(statusBar(s).length, 2);
+    g.nav.set(3);
+    assert.equal(statusBar(s).length, 1);
+    s.stop();
 });
 
 test("the page opens as a screen, the game keeps its own place, and every way back works", async () => {
@@ -274,7 +287,7 @@ test("the page opens as a screen, the game keeps its own place, and every way ba
     g.nav.set(s.hub.SCREEN);
     same(g.heard, [s.hub.SCREEN]);
     assert.equal(statusBar(s).length, 1, "the page says it all, so the line is gone there");
-    assert.equal(s.Native.calls.redraws, 1);
+    assert.equal(s.Native.calls.redraws, 2, "once for the first screen, once for the page");
     assert.equal(g.nav.get(), 1, "the game's code never sees the page's id");
     g.nav.set(1);
     assert.equal(statusBar(s).length, 2);
@@ -335,7 +348,7 @@ test("the page draws now, players and events", async () => {
     assert.equal(screen.children[0].nodeName, g.TeamManagementHeader);
     s.push(room({ members: [ready(ari), jo], day: { date: "2026-02-23", waiting_for: ["b"], can_advance_without: true } }, { notices: [{ id: 1, text: "Jo joined.", at: 10 }] }));
     const p = draw(screen.children[1]);
-    assert.match(text(p.update()), /Waiting for Jo.*3\|.*Jo.*Working.*1\|.*Ari.*Berg, Larsen.*Ready.*Room TEST01, 23 Feb 2026.*Free teams.*Latest.*Jo joined\./);
+    assert.match(text(p.update()), /Waiting for Jo.*3\|.*Jo.*Not ready.*1\|.*Ari.*\(you\) · Host.*Berg, Larsen.*Ready.*Room TEST01, 23 Feb 2026.*Free teams.*Latest.*Jo joined\./);
     assert.doesNotMatch(text(p.tree), /without Jo/, "going on without someone is offered in one other place");
     same(lineups.followed, [3, 1]);
     s.push(room({}));
