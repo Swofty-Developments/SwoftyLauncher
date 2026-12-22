@@ -25,6 +25,7 @@ CREATE TEMP TABLE _pool AS SELECT StaffID, row_number() OVER (ORDER BY pos IS NU
    WHERE g.StaffType = 0 AND g.Retired = 0
    AND NOT EXISTS (SELECT 1 FROM main.Staff_Contracts c WHERE c.StaffID = g.StaffID AND c.ContractType = 0)
    AND g.StaffID NOT IN (SELECT StaffID FROM temp._junior) AND g.StaffID NOT IN (SELECT StaffID FROM temp._hidden)
+   AND g.StaffID NOT IN (SELECT StaffID FROM s.Staff_GameData WHERE Retired = 1)
    AND g.StaffID IN (SELECT StaffID FROM main.Staff_DriverData WHERE HasSuperLicense = 1));
 INSERT INTO main.Staff_Contracts (StaffID, ContractType, TeamID, PosInTeam, StartDay, EndSeason, Salary, StartingBonus, RaceBonus, RaceBonusTargetPos, BreakoutClause, AffiliateDualRoleClause)
   SELECT p.StaffID, 0, g.TeamID, g.pos,
@@ -44,6 +45,12 @@ UPDATE main."Staff_DriverNumbers" AS m SET "CurrentHolder" = CASE WHEN m."Curren
 UPDATE main."Staff_GameData" AS m SET "Retired" = CASE WHEN m."Retired" IS vv."Retired" THEN ss."Retired" ELSE m."Retired" END FROM v."Staff_GameData" AS vv, s."Staff_GameData" AS ss WHERE m."StaffID" = ss."StaffID" AND vv."StaffID" = ss."StaffID" AND ss."Retired" IS NOT vv."Retired" AND ss.StaffID NOT IN (SELECT StaffID FROM temp._mine);
 UPDATE main."Staff_DriverData" AS m SET "HasSuperLicense" = CASE WHEN m."HasSuperLicense" IS vv."HasSuperLicense" THEN ss."HasSuperLicense" ELSE m."HasSuperLicense" END FROM v."Staff_DriverData" AS vv, s."Staff_DriverData" AS ss WHERE m."StaffID" = ss."StaffID" AND vv."StaffID" = ss."StaffID" AND ss."HasSuperLicense" IS NOT vv."HasSuperLicense" AND ss.StaffID NOT IN (SELECT StaffID FROM temp._mine);
 UPDATE main."Staff_DriverData" AS m SET "HasRacedEnoughToJoinF1" = CASE WHEN m."HasRacedEnoughToJoinF1" IS vv."HasRacedEnoughToJoinF1" THEN ss."HasRacedEnoughToJoinF1" ELSE m."HasRacedEnoughToJoinF1" END FROM v."Staff_DriverData" AS vv, s."Staff_DriverData" AS ss WHERE m."StaffID" = ss."StaffID" AND vv."StaffID" = ss."StaffID" AND ss."HasRacedEnoughToJoinF1" IS NOT vv."HasRacedEnoughToJoinF1" AND ss.StaffID NOT IN (SELECT StaffID FROM temp._mine);
+-- whoever the season signs and lists as active is not retired, even if the save had retired them
+UPDATE main.Staff_GameData SET Retired = 0 WHERE Retired = 1
+  AND StaffID IN (SELECT StaffID FROM s.Staff_GameData WHERE Retired = 0)
+  AND EXISTS (SELECT 1 FROM main.Staff_Contracts k JOIN s.Staff_Contracts n
+    ON n.StaffID = k.StaffID AND n.TeamID = k.TeamID AND n.ContractType = k.ContractType
+    WHERE k.StaffID = Staff_GameData.StaffID AND k.ContractType = 0 AND k.TeamID IN (SELECT TeamID FROM temp._ai));
 DROP TABLE IF EXISTS temp._pairs;
 CREATE TEMP TABLE _pairs AS
   WITH seats AS (

@@ -305,7 +305,10 @@ const FEEDER_SCHEMA: &str = "CREATE TABLE Swofty_Career (Key TEXT PRIMARY KEY NO
        LastPointsChange INTEGER, LastPositionChange INTEGER, RaceFormula INTEGER, PRIMARY KEY (SeasonID, TeamID));\
      CREATE TABLE Races_FeatureRaceResults (SeasonID INTEGER, RaceFormula INTEGER);\
      CREATE TABLE Races_Tracks (TrackID INTEGER PRIMARY KEY, IsF2Race INTEGER, IsF3Race INTEGER);\
-     CREATE TABLE Races_FeederSeries_RaceLength (TrackID INTEGER, RaceFormula INTEGER, SprintLength INTEGER, FeatureLength INTEGER);";
+     CREATE TABLE Races_FeederSeries_RaceLength (TrackID INTEGER, RaceFormula INTEGER, SprintLength INTEGER, FeatureLength INTEGER);\
+     CREATE TABLE Scouting (TeamID INTEGER, StaffID INTEGER);\
+     CREATE TABLE Scouting_Staff_Bookmark (TeamID INTEGER, StaffID INTEGER);\
+     CREATE TABLE Scouting_Staff_CommonData (TeamID INTEGER, StaffID INTEGER);";
 
 const JUNIOR_LIST: &str =
     "CREATE TABLE Custom_SW_Juniors (StaffID INTEGER PRIMARY KEY, ReturnSeason INTEGER NOT NULL)";
@@ -578,7 +581,7 @@ fn a_season_adds_only_its_feeder_drivers_while_the_market_is_the_games() {
 }
 
 #[test]
-fn a_released_junior_the_player_had_signed_is_never_hidden() {
+fn a_released_junior_stays_out_for_that_season_and_is_hidden_again_unless_scouted() {
     let d = Season::new("released");
     d.pack()
         .execute_batch("INSERT INTO Custom_SW_Juniors VALUES (101, 2030), (102, 2030)")
@@ -593,21 +596,91 @@ fn a_released_junior_the_player_had_signed_is_never_hidden() {
         from: 2022,
         settings: Default::default(),
     };
+    let retired = "SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID";
+    let listed = "SELECT StaffID FROM Custom_SW_Juniors ORDER BY 1";
     let steps = [CTX_STEP, LISTED, DUE, release.as_str(), REHIDE, MARKER_STEP];
     apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
-    assert_eq!(
-        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID"),
-        [0, 1]
-    );
-    for _ in 0..2 {
-        let steps = [CTX_STEP, LISTED, DUE, REHIDE, MARKER_STEP];
-        apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
-        assert_eq!(
-            d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 102) ORDER BY StaffID"),
-            [0, 1]
-        );
-        assert_eq!(d.numbers("SELECT StaffID FROM Custom_SW_Juniors"), [102]);
+    assert_eq!(d.numbers(retired), [0, 1]);
+    assert_eq!(d.numbers(listed), [102]);
+    let steps = [CTX_STEP, LISTED, DUE, REHIDE, MARKER_STEP];
+    d.c.execute_batch(&format!(
+        "INSERT INTO Scouting_Staff_Bookmark VALUES ({PLAYER}, 101)"
+    ))
+    .unwrap();
+    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+    assert_eq!(d.numbers(retired), [0, 1]);
+    d.c.execute_batch("DELETE FROM Scouting_Staff_Bookmark").unwrap();
+    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+    assert_eq!(d.numbers(retired), [1, 1]);
+    assert_eq!(d.numbers(listed), [101, 102]);
+}
+
+#[test]
+fn the_new_season_decides_who_is_still_too_young() {
+    let d = Season::new("early");
+    let ids = [401, 402, 403, 404, 405];
+    for id in ids {
+        driver(&d.c, id);
+        driver(&d.pack(), id);
     }
+    d.c.execute_batch(&format!(
+        "{JUNIOR_LIST}; INSERT INTO Custom_SW_Juniors VALUES (405, 2023);\
+         INSERT INTO Scouting VALUES ({PLAYER}, 402), ({RIVAL}, 403);"
+    ))
+    .unwrap();
+    hide(&d.c, "405");
+    sign(&d.c, 404, RIVAL, 5, 0);
+    d.pack()
+        .execute_batch(
+            "INSERT INTO Custom_SW_Juniors VALUES (401, 2027), (402, 2027), (403, 2027), (404, 2027), (405, 2027)",
+        )
+        .unwrap();
+    hide(&d.pack(), "401, 402, 403, 404, 405");
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: Default::default(),
+    };
+    let steps = [CTX_STEP, STAFF_STEP, LISTED, DUE, REHIDE, MARKER_STEP];
+    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID BETWEEN 401 AND 405 ORDER BY StaffID"),
+        [1, 0, 1, 0, 1]
+    );
+    assert_eq!(
+        d.numbers("SELECT StaffID * 10000 + ReturnSeason FROM Custom_SW_Juniors ORDER BY 1"),
+        [4_012_027, 4_032_027, 4_052_027]
+    );
+}
+
+#[test]
+fn an_f1_seat_never_goes_to_someone_retired() {
+    let d = Season::new("f1-retired");
+    for id in [200, 201, 202, 300] {
+        driver(&d.c, id);
+        driver(&d.pack(), id);
+    }
+    d.c.execute_batch("UPDATE Staff_DriverData SET HasSuperLicense = 1 WHERE StaffID IN (201, 300)")
+        .unwrap();
+    hide(&d.c, "200");
+    hide(&d.pack(), "201");
+    sign(&d.c, 202, PLAYER, 1, 0);
+    sign(&d.pack(), 200, RIVAL, 1, 0);
+    sign(&d.pack(), 202, RIVAL, 2, 0);
+    let due = Due {
+        year: 2023,
+        from: 2022,
+        settings: Default::default(),
+    };
+    let steps = [CTX_STEP, MARKET, MARKER_STEP];
+    apply(&d.c, &due, &d.s, &d.v, Some(&steps)).unwrap();
+    assert_eq!(d.contracts(200), [110]);
+    assert_eq!(d.contracts(300), [120]);
+    assert!(d.contracts(201).is_empty());
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID IN (200, 201) ORDER BY StaffID"),
+        [0, 0]
+    );
 }
 
 const FLAGS: &str = "SELECT d.HasSuperLicense * 100 + d.HasRacedEnoughToJoinF1 * 10 + g.Retired FROM Staff_DriverData d \
@@ -856,11 +929,11 @@ fn juniors_the_season_still_keeps_back_stay_hidden_unless_the_save_uses_them() {
         d.numbers(
             "SELECT Retired FROM Staff_GameData WHERE StaffID IN (101, 401, 402, 403) ORDER BY StaffID"
         ),
-        [0, 0, 1, 0]
+        [1, 0, 1, 0]
     );
     assert_eq!(
         d.numbers("SELECT StaffID * 10000 + ReturnSeason FROM Custom_SW_Juniors ORDER BY 1"),
-        [4_022_025]
+        [1_012_030, 4_022_025]
     );
     assert_eq!(
         d.numbers("SELECT count(*) FROM sqlite_master WHERE name = 'SW_Juniors_Return_OnDay'"),
@@ -953,6 +1026,36 @@ fn a_new_person_whose_id_the_save_has_given_away_gets_another_and_keeps_it() {
         .query_row("SELECT StaffID FROM s.Staff_BasicData", [], |r| r.get(0))
         .unwrap();
     assert_eq!(found, 101);
+}
+
+#[test]
+fn a_name_written_another_way_is_the_same_person_and_a_namesake_is_not() {
+    let d = Season::new("names");
+    let other = d.dir.0.join("t.db");
+    world(&Connection::open(&other).unwrap());
+    let c = &d.c;
+    c.execute_batch(&format!("ATTACH DATABASE '{}' AS s", other.display()))
+        .unwrap();
+    c.execute_batch(&format!("ATTACH DATABASE '{}' AS v", d.v.display()))
+        .unwrap();
+    let plain = "'[STRING_LITERAL:Value=|Will|]', '[STRING_LITERAL:Value=|Stevens|]'";
+    let key = "'[StaffName_Forename_Male_Will_sw]', '[StaffName_Surname_Stevens_sw]'";
+    c.execute_batch(&format!(
+        "INSERT INTO main.Staff_BasicData (StaffID, FirstName, LastName, DOB_ISO, CountryID, IsGeneratedStaff) VALUES \
+           (30000, {plain}, '1991-06-28', 1, 1), (2038, 'G', 'Generated', '1970-01-01', 1, 1);\
+         INSERT INTO s.Staff_BasicData (StaffID, FirstName, LastName, DOB_ISO, CountryID, IsGeneratedStaff) VALUES \
+           (2038, {key}, '1991-06-28', 1, 0), (600, {key}, '1980-01-01', 1, 0), (601, {key}, NULL, 2, 0);"
+    ))
+    .unwrap();
+    align(c).unwrap();
+    let ids: Vec<i64> = c
+        .prepare("SELECT StaffID FROM s.Staff_BasicData ORDER BY StaffID")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(ids, [600, 601, 30000]);
 }
 
 #[test]
