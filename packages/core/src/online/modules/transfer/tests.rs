@@ -196,7 +196,7 @@ fn a_server_without_ranges_sends_the_whole_file_again() {
 #[test]
 fn a_server_without_ranges_is_asked_for_the_whole_file_three_times_at_most() {
     let file = bytes(200_000);
-    let cut = |n| Act::Cut(n * 40_000);
+    let cut = |n: usize| Act::Cut(n * 40_000);
     let (api, starts) = serve(file.clone(), false, vec![cut(1), cut(2), cut(3), cut(4)]);
     let started = Instant::now();
     let (got, lines) = get("restarts", &api, &file, limits(2_000, 60_000), 3);
