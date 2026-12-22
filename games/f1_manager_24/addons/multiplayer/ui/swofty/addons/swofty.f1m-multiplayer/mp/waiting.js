@@ -226,16 +226,20 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             { help: r.isHost ? "" : "This takes long. Ask " + r.hostName + " to press Play on the room page." });
     }
 
+    function pauseReason(r) {
+        return (r.live.paused.name || "A player") + "'s game can't do something this room needs.";
+    }
+
     function paused(r) {
         var p = r.live.paused;
         var mine = p.member === r.me.id;
         var who = p.name || "A player";
         return say("paused", "warning", mine ? "Waiting for your game" : "Waiting for " + who,
-            (mine ? "Your" : who + "'s") + " game can't do something this room needs.",
+            mine ? "Your game can't do something this room needs." : pauseReason(r),
             mine ? "Close the game and press Play on the room page." : r.isHost ? "Go on without " + who + ", or wait until they are back."
                 : "You don't need to do anything. " + (r.members.some(function (m) { return m.host && m.id === p.member; })
                     ? "It goes on when they are back." : r.hostName + " can go on without " + who + "."),
-            { actions: r.isHost && !mine ? [{ id: "without", ids: [p.member], label: "Go on without " + who }] : [] });
+            { actions: [] });
     }
 
     function cannotLive(r, who) {
@@ -344,14 +348,21 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 { help: "Ask " + r.hostName + " to press Play on the room page." });
         if (r.live.not_live && !(r.race && (r.gate || r.ahead > 0) && !NEVER.test(r.live.not_live)))
             return notLive(r);
-        if (r.live.paused)
+        // A session start doesn't wait for the pause, so while one is open it is shown and the pause is only named.
+        if (r.live.paused && (!r.gate || r.live.paused.member === r.me.id))
             return paused(r);
         if (!r.gate && !r.others.length)
             return null;
         if (r.kind === "choice")
             return never.length ? null : choice(r);
-        if (r.gate)
-            return atGate(r);
+        if (r.gate) {
+            var start = atGate(r);
+            if (r.live.paused && start.kind !== "starts") {
+                start.reason = (start.reason + " " + pauseReason(r)).trim();
+                start.explains = true;
+            }
+            return start;
+        }
         if (never.length)
             return cannotLive(r, never);
         if (!r.isHost && r.ahead !== null && r.ahead >= 0)
@@ -537,7 +548,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             componentDidMount() {
                 Motion.enter(this.base, "rise");
                 this.remember();
-                explains(has(EXPLAINS, this.props.view.kind));
+                explains(has(EXPLAINS, this.props.view.kind) || !!this.props.view.explains);
             }
 
             shouldComponentUpdate(next) {
@@ -553,7 +564,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                         Motion.enter(self.rows[p.id], "ready");
                 });
                 this.remember();
-                explains(has(EXPLAINS, this.props.view.kind));
+                explains(has(EXPLAINS, this.props.view.kind) || !!this.props.view.explains);
             }
 
             componentWillUnmount() {

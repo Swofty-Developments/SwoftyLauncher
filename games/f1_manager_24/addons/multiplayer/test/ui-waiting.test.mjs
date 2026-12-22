@@ -213,6 +213,19 @@ test("what the room link explains never opens the band, but a band that is up sa
     w.stop();
 });
 
+test("while a session start is open it is shown, and a pause is named with it", () => {
+    const p = { ...gate(["b"], { can_start_without: ["b"] }), paused: { member: "a", name: "Ari" } };
+    const v = see(state("h", p), { up: false });
+    assert.equal(v.kind, "gate");
+    assert.match(v.reason, /Ari's game can't do something/);
+    assert.equal(v.explains, true);
+    assert.deepEqual(plain(v.actions.map((a) => a.label)), ["Start without Bo"]);
+    const turn = see(state("b", p));
+    assert.equal(turn.kind, "yourturn", "a guest still hears that the host waits for them");
+    assert.equal(turn.explains, true);
+    assert.match(see(state("a", p)).next, /press Play/);
+});
+
 test("the flag for the room link is up only while the drawn band explains one of its events", () => {
     const w = run(state("a", {}));
     const flag = w.lane.band;
@@ -254,7 +267,7 @@ test("a silent launcher, a closed room and a blocked game are the room link's to
 test("a host who left and a paused room name the next step", () => {
     assert.match(words(see(state("a", { host_left: true }))), /Jo left.*goes on when they are back/);
     const p = { paused: { member: "a", name: "Ari", capability: "race.control" } };
-    assert.deepEqual(see(state("h", p)).actions, [{ id: "without", ids: ["a"], label: "Go on without Ari" }]);
+    assert.deepEqual(plain(see(state("h", p)).actions), [], "without.js asks that");
     assert.match(see(state("a", p)).next, /press Play/);
 });
 
