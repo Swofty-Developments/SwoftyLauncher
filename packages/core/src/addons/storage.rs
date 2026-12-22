@@ -127,31 +127,64 @@ pub fn unrecorded_dir(data: &Path) -> PathBuf {
     crate::game_folder::recovery::set_aside_dir(data).join("unrecorded")
 }
 
-/// Move every file left in the loader folder to [`unrecorded_dir`]. A file
-/// set aside earlier at the same path goes to a folder of its own.
-pub(crate) fn set_aside_loader(data: &Path, game: &Path) -> Result<Vec<PathBuf>> {
+/// The folders of `swofty/` the core builds again when they are gone: the team
+/// logo, garage art and overlay archive caches.
+const REBUILT: [&str; 3] = ["addons/swofty.logos/", "addons/swofty.garage/", "cache/"];
+
+/// Move every file left in the loader folder, but for what is in [`REBUILT`],
+/// to the folder `root` at its game path, and return where those `root` did
+/// not already hold went. A different file set aside earlier at the same path
+/// goes to a folder of its own, unless one there already holds the same bytes.
+pub(crate) fn set_aside_loader(data: &Path, game: &Path, root: &Path) -> Result<Vec<PathBuf>> {
     let loader = game.join(LOADER_DIR);
+    let all = crate::game_folder::recovery::set_aside_dir(data);
     let mut moved = Vec::new();
     for rel in files(&loader)? {
-        let at = format!("{LOADER_DIR}/{rel}");
-        let to = unrecorded_dir(data).join(&at);
-        if to.is_file() {
-            let mut stamp = crate::updates::release::now_secs();
-            let older = loop {
-                let older = crate::game_folder::recovery::set_aside_dir(data)
-                    .join(stamp.to_string())
-                    .join(&at);
-                if !older.exists() {
-                    break older;
-                }
-                stamp += 1;
-            };
-            move_over(&to, &older)?;
+        if REBUILT.iter().any(|dir| rel.starts_with(dir)) {
+            continue;
         }
-        move_over(&loader.join(&rel), &to)?;
+        let at = format!("{LOADER_DIR}/{rel}");
+        let (from, to) = (loader.join(&rel), root.join(&at));
+        if to.is_file() {
+            if same_content(&from, &to)? {
+                remove_file(&from)?;
+                continue;
+            }
+            // `from` is stored next, so an older copy of its bytes goes.
+            for copy in copies(&all, root, &at, &from)? {
+                remove_file(&copy)?;
+            }
+            if !copies(&all, root, &at, &to)?.is_empty() {
+                remove_file(&to)?;
+            } else {
+                let mut stamp = crate::updates::release::now_secs();
+                while all.join(stamp.to_string()).join(&at).exists() {
+                    stamp += 1;
+                }
+                move_over(&to, &all.join(stamp.to_string()).join(&at))?;
+            }
+        }
+        move_over(&from, &to)?;
         moved.push(to);
     }
     Ok(moved)
+}
+
+fn same_content(a: &Path, b: &Path) -> Result<bool> {
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).map_err(io_err(p));
+    Ok(len(a)? == len(b)? && std::fs::read(a).map_err(io_err(a))? == std::fs::read(b).map_err(io_err(b))?)
+}
+
+/// The files at `at`, in a folder of `all` other than `root`, that hold the bytes of `file`.
+fn copies(all: &Path, root: &Path, at: &str, file: &Path) -> Result<Vec<PathBuf>> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(all).map_err(io_err(all))? {
+        let dir = e.map_err(io_err(all))?.path();
+        if dir != root && dir.join(at).is_file() && same_content(&dir.join(at), file)? {
+            out.push(dir.join(at));
+        }
+    }
+    Ok(out)
 }
 
 /// Give the addon's storage what a restore set aside for it, where the

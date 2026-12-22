@@ -57,12 +57,18 @@ impl<'a> Installer<'a> {
                     crate::move_file(&e.path(), &logs.join(e.file_name()))?;
                 }
             }
-            let moved = addon_storage::set_aside_loader(self.data, &self.game.dir)?;
+            // What another data folder's install left is kept apart: no install here takes it.
+            let into = if recovery::foreign_owner(self.data, &self.game.dir).is_some() {
+                recovery::set_aside_dir(self.data).join("other-data")
+            } else {
+                addon_storage::unrecorded_dir(self.data)
+            };
+            let moved = addon_storage::set_aside_loader(self.data, &self.game.dir, &into)?;
             if !moved.is_empty() {
                 eprintln!(
                     "restore: moved {} file(s) in swofty/ that this data folder has no record of placing to {}",
                     moved.len(),
-                    addon_storage::unrecorded_dir(self.data).display()
+                    into.display()
                 );
                 set_aside.extend(moved);
             }

@@ -526,6 +526,67 @@ fn a_restore_that_stops_halfway_loses_nothing_and_runs_again() {
 }
 
 #[test]
+fn a_restore_after_a_session_removes_the_caches_and_reports_nothing_moved() {
+    let f = Fixture::new("caches");
+    let original = f.snapshot();
+    f.session(&f.with_addon(), |f| {
+        builds_logos(f);
+        f.put("swofty/addons/swofty.garage/garage_1.erp", "garage");
+        f.put("swofty/cache/broadcast/track-intros.xml", "script");
+    });
+
+    let done = recovery::restore(&f.data, &f.game()).unwrap();
+    assert!(done.set_aside.is_empty(), "{:?}", done.set_aside);
+    assert!(!recovery::set_aside_dir(&f.data).exists());
+    assert_eq!(f.snapshot(), original);
+}
+
+#[test]
+fn set_aside_keeps_one_copy_of_the_same_content_and_every_different_one() {
+    let f = Fixture::new("set-aside-copies");
+    let restore = |body: &str| {
+        f.put(CAREERS, body);
+        recovery::restore(&f.data, &f.game()).unwrap().set_aside.len()
+    };
+    let copies = || {
+        let dir = recovery::set_aside_dir(&f.data);
+        let mut out: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| std::fs::read_to_string(e.path().join(CAREERS)).ok())
+            .collect();
+        out.sort();
+        out
+    };
+
+    assert_eq!(restore("one"), 1);
+    assert_eq!(restore("one"), 0);
+    assert_eq!(copies(), ["one"]);
+    assert_eq!(restore("two"), 1);
+    assert_eq!(restore("one"), 1);
+    assert_eq!(restore("two"), 1);
+    assert_eq!(copies(), ["one", "two"]);
+    assert_eq!(f.read(CAREERS), None);
+}
+
+#[test]
+fn what_an_idle_data_folder_left_is_never_taken_by_another() {
+    let f = Fixture::new("idle-owner");
+    let other = f.root.join("other-data");
+    let lock = f.start(&f.data, &f.with_addon());
+    plays(&f);
+    drop(lock);
+
+    recovery::restore(&other, &f.game()).unwrap();
+    let aside = recovery::set_aside_dir(&other).join("other-data");
+    assert_eq!(std::fs::read_to_string(aside.join(CAREERS)).unwrap(), "3 careers");
+    write(&f.game.join(GVDB), "db-v1");
+    let lock = f.start(&other, &f.with_addon());
+    assert_eq!(f.read(CAREERS), None);
+    f.end(&other, lock);
+}
+
+#[test]
 fn a_session_end_reports_what_it_kept() {
     let f = Fixture::new("report");
     let lock = f.start(&f.data, &f.with_addon());

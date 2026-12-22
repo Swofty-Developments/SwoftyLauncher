@@ -102,16 +102,19 @@ pub(crate) fn release_owner(data: &Path, game: &Path) -> Result<()> {
     }
 }
 
-/// Refused while another data folder, the one [`OWNER_FILE`] names, holds its session lock.
+/// The data folder [`OWNER_FILE`] names, when it is another one that is still there.
+pub(crate) fn foreign_owner(data: &Path, game: &Path) -> Option<PathBuf> {
+    owner(game).filter(|o| !same_dir(o, data) && lock_path(o).is_file())
+}
+
+/// Refused while [`foreign_owner`] holds its session lock.
 pub fn refuse_foreign_session(data: &Path, game: &Path) -> Result<()> {
-    match owner(game) {
-        Some(o) if !same_dir(&o, data) && lock_path(&o).is_file() && SessionLock::held_elsewhere(&o) => {
-            Err(Error::Other(format!(
-                "another Swofty data folder, {}, is playing this game folder; close F1 25, wait for that Play to \
+    match foreign_owner(data, game) {
+        Some(o) if SessionLock::held_elsewhere(&o) => Err(Error::Other(format!(
+            "another Swofty data folder, {}, is playing this game folder; close F1 25, wait for that Play to \
                  finish, then restore the game folder again",
-                o.display()
-            )))
-        }
+            o.display()
+        ))),
         _ => Ok(()),
     }
 }
