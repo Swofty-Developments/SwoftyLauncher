@@ -1166,3 +1166,18 @@ fn a_save_lists_its_custom_tables_unless_its_feeder_teams_are_old() {
     c.execute_batch(FEEDER_STALE).unwrap();
     assert!(tables().is_empty());
 }
+
+#[test]
+fn a_season_pack_with_the_broken_junior_trigger_gives_the_career_the_readable_one() {
+    use super::juniors::{NAME, broken, readable};
+    let d = Season::new("broken-trigger");
+    d.pack().execute_batch(&broken()).unwrap();
+    d.lists([101, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    let held: String =
+        d.c.query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [NAME], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(held, readable(broken()));
+}

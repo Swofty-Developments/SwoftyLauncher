@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::shift::{JUNIOR_TRIGGERS, columns, exists, fk_violations, one, sql, tables};
 use super::start::refresh;
-use super::{custom_team, dates};
+use super::{custom_team, dates, juniors};
 use crate::games::f1_manager_24::build::addons::{Folder, OnAddon, Source};
 use crate::games::f1_manager_24::build::{self, careers::TABLE as MARKER};
 use crate::games::f1_manager_24::career::db::{Db, quote};
@@ -304,6 +304,7 @@ fn carry_junior_triggers(conn: &Connection) -> Result<()> {
         .map_err(sql)?;
     for (name, text) in triggers {
         if name.starts_with(JUNIOR_TRIGGERS) {
+            let text = juniors::readable(text);
             conn.execute_batch(&format!("DROP TRIGGER IF EXISTS main.{}; {text}", quote(&name)))
                 .map_err(sql)?;
         }
