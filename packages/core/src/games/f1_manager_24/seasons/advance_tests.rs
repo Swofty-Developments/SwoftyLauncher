@@ -287,7 +287,9 @@ fn a_new_career_snapshots_the_addons_options_only_while_progressive_is_on() {
 const FEEDER_SCHEMA: &str = "CREATE TABLE Swofty_Career (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
      CREATE TABLE Player (TeamID INTEGER, CustomTeamEnabled INTEGER);\
      CREATE TABLE Player_State (CurrentSeason INTEGER, Day INTEGER);\
-     CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY, Formula INTEGER);\
+     CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY, Formula INTEGER, TeamName TEXT, TeamNameLocKey TEXT, Location TEXT,\
+       CountryID INTEGER, PredictedRanking INTEGER, FirstYearWithCurrentBranding INTEGER);\
+     CREATE TABLE Teams_Colours (ColourID INTEGER PRIMARY KEY, TeamID INTEGER, Colour INTEGER);\
      CREATE TABLE Staff_Contracts (StaffID INTEGER, ContractType INTEGER, TeamID INTEGER, PosInTeam INTEGER, StartDay INTEGER,\
        EndSeason INTEGER, Salary INTEGER, StartingBonus INTEGER, RaceBonus INTEGER, RaceBonusTargetPos INTEGER,\
        BreakoutClause REAL, AffiliateDualRoleClause INTEGER, PRIMARY KEY (StaffID, ContractType, TeamID));\
@@ -328,7 +330,7 @@ fn world(c: &Connection) {
     c.execute_batch(FEEDER_SCHEMA).unwrap();
     c.execute_batch(&staff_tables()).unwrap();
     c.execute_batch(
-        "INSERT INTO Teams VALUES (1, 1), (2, 1), (11, 2), (12, 2), (22, 3), (32, 1);\
+        "INSERT INTO Teams (TeamID, Formula) VALUES (1, 1), (2, 1), (11, 2), (12, 2), (22, 3), (32, 1);\
          INSERT INTO Races_Tracks VALUES (1, 1, 0);",
     )
     .unwrap();
@@ -496,6 +498,45 @@ fn every_feeder_seat_takes_the_seasons_driver_and_the_rest_are_free() {
     assert_eq!(
         d.numbers("SELECT Points FROM Races_DriverStandings WHERE SeasonID = 2022"),
         [25]
+    );
+}
+
+#[test]
+fn feeder_teams_take_the_seasons_name_ranking_and_colours_with_their_line_ups() {
+    let d = Season::new("teams");
+    d.c.execute_batch(
+        "UPDATE Teams SET TeamName = 'Old', PredictedRanking = 30, CountryID = 1 WHERE TeamID = 11;\
+         INSERT INTO Teams_Colours VALUES (7, 1, 5), (1011, 11, 5);",
+    )
+    .unwrap();
+    d.pack()
+        .execute_batch(
+            "UPDATE Teams SET TeamName = 'New', PredictedRanking = 12, CountryID = 2 WHERE TeamID = 11;\
+             INSERT INTO Teams_Colours VALUES (7, 1, 9), (1012, 12, 6);",
+        )
+        .unwrap();
+    d.advance("real");
+    assert_eq!(
+        d.numbers(
+            "SELECT PredictedRanking + CountryID * 100 FROM Teams WHERE TeamID = 11 AND TeamName = 'New'"
+        ),
+        [212]
+    );
+    assert_eq!(
+        d.numbers("SELECT ColourID FROM Teams_Colours ORDER BY 1"),
+        [7, 1011, 1012]
+    );
+}
+
+#[test]
+fn a_driver_who_only_loses_a_seat_is_a_free_agent() {
+    let d = Season::new("free");
+    d.lists([201, 102, 103, 104, 105, 106, 107]);
+    d.advance("real");
+    assert!(d.contracts(101).is_empty());
+    assert_eq!(
+        d.numbers("SELECT Retired FROM Staff_GameData WHERE StaffID = 101"),
+        [0]
     );
 }
 

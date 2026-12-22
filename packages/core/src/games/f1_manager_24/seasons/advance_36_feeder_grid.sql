@@ -8,6 +8,14 @@ DROP TABLE IF EXISTS temp._seat;
 DROP TABLE IF EXISTS temp._put;
 DROP TABLE IF EXISTS temp._left;
 DROP TABLE IF EXISTS temp._gone;
+-- the teams themselves go with their line-ups: the season's values outright, and its colour rows
+UPDATE main.Teams AS m SET TeamName = ss.TeamName, TeamNameLocKey = ss.TeamNameLocKey, Location = ss.Location,
+    CountryID = ss.CountryID, PredictedRanking = ss.PredictedRanking, FirstYearWithCurrentBranding = ss.FirstYearWithCurrentBranding
+  FROM s.Teams AS ss WHERE m.TeamID = ss.TeamID AND m.TeamID BETWEEN 11 AND 31;
+DELETE FROM main.Teams_Colours WHERE TeamID BETWEEN 11 AND 31 AND ColourID IN (
+  SELECT ColourID FROM v.Teams_Colours UNION SELECT ColourID FROM s.Teams_Colours);
+INSERT OR REPLACE INTO main.Teams_Colours (ColourID, TeamID, Colour)
+  SELECT ColourID, TeamID, Colour FROM s.Teams_Colours WHERE TeamID BETWEEN 11 AND 31;
 CREATE TEMP TABLE _signer AS SELECT TeamID FROM temp._keep;
 INSERT INTO _signer SELECT TeamID FROM main.Teams WHERE (TeamID BETWEEN 1 AND 10 OR TeamID = 32) AND (SELECT v FROM temp._p WHERE k = 'market') = 'game';
 CREATE TEMP TABLE _signed AS SELECT DISTINCT c.StaffID FROM main.Staff_Contracts c JOIN main.Staff_GameData g ON g.StaffID = c.StaffID
