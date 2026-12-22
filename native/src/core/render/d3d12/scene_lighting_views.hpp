@@ -62,10 +62,11 @@ inline bool valid_description(unsigned slot, const D3D12_RESOURCE_DESC &resource
                view.Texture2DArray.MostDetailedMip == 0 && view.Texture2DArray.MipLevels != 0 &&
                view.Texture2DArray.PlaneSlice == 0 && view.Texture2DArray.ResourceMinLODClamp == 0;
     if (slot == 8)
-        return resource.Flags == D3D12_RESOURCE_FLAG_NONE && resource.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && resource.DepthOrArraySize == 1 &&
-               resource.Width > 1 && resource.Height > 1 && resource.Format == DXGI_FORMAT_BC6H_UF16 && view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2D &&
-               view.Format == DXGI_FORMAT_BC6H_UF16 && view.Texture2D.MostDetailedMip == 0 &&
-               view.Texture2D.MipLevels != 0 && view.Texture2D.PlaneSlice == 0 && view.Texture2D.ResourceMinLODClamp == 0;
+        return resource.Flags == D3D12_RESOURCE_FLAG_NONE && resource.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
+               resource.DepthOrArraySize == 1 && resource.Width > 1 && resource.Height > 1 &&
+               resource.Format == DXGI_FORMAT_BC6H_UF16 && view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2D &&
+               view.Format == DXGI_FORMAT_BC6H_UF16 && view.Texture2D.MostDetailedMip == 0 && view.Texture2D.MipLevels != 0 &&
+               view.Texture2D.PlaneSlice == 0 && view.Texture2D.ResourceMinLODClamp == 0;
     return slot < std::size(buffer_counts) && buffer_counts[slot] != 0 && resource.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER &&
            view.ViewDimension == D3D12_SRV_DIMENSION_BUFFER && view.Format == DXGI_FORMAT_UNKNOWN &&
            view.Buffer.FirstElement == 0 && view.Buffer.Flags == D3D12_BUFFER_SRV_FLAG_NONE &&

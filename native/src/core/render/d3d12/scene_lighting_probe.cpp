@@ -138,7 +138,8 @@ struct Source {
             !std::equal(std::begin(data.sky_cascade), std::end(data.sky_cascade), std::begin(other.data.sky_cascade)))
             return false;
         if (resources[8].resource && other.resources[8].resource &&
-            (!std::equal(std::begin(data.baked_scale_bias), std::end(data.baked_scale_bias), std::begin(other.data.baked_scale_bias)) ||
+            (!std::equal(std::begin(data.baked_scale_bias), std::end(data.baked_scale_bias),
+                         std::begin(other.data.baked_scale_bias)) ||
              !std::equal(std::begin(data.baked_factors), std::end(data.baked_factors), std::begin(other.data.baked_factors))))
             return false;
         for (unsigned i = 0; i < resource_count; ++i)
@@ -227,8 +228,8 @@ State &state()
 std::atomic<bool> active = false;
 thread_local ID3D12GraphicsCommandList *target_list = nullptr;
 thread_local Kind target_kind = Kind::none;
-constexpr Kind expected[] = {Kind::volume, Kind::exposure, Kind::sky,    Kind::point,
-                             Kind::spot,   Kind::diffuse,  Kind::probes, Kind::shadow, Kind::baked};
+constexpr Kind expected[] = {Kind::volume,  Kind::exposure, Kind::sky,    Kind::point, Kind::spot,
+                             Kind::diffuse, Kind::probes,   Kind::shadow, Kind::baked};
 constexpr UINT registers[] = {48, 39, 77, 78, 79, 26, 81, 32, 38};
 bool is_scene_target(Kind kind) { return kind == Kind::primary || kind == Kind::tonemap; }
 Kind kind_of(State &s, ID3D12Resource *r)
@@ -283,22 +284,20 @@ void on_name(ID3D12Object *object, LPCWSTR name)
 }
 // Complete mip-zero uploads establish actual contents. Partial copies of an
 // already initialized map are allowed after their own completion.
-bool full_baked_copy(const D3D12_RESOURCE_DESC &dst, UINT x, UINT y, UINT z,
-                     const D3D12_TEXTURE_COPY_LOCATION *src, const D3D12_BOX *box)
+bool full_baked_copy(const D3D12_RESOURCE_DESC &dst, UINT x, UINT y, UINT z, const D3D12_TEXTURE_COPY_LOCATION *src,
+                     const D3D12_BOX *box)
 {
     if (x || y || z || !src || !src->pResource)
         return false;
     if (box)
         return box->right >= box->left && box->bottom >= box->top && box->back >= box->front &&
-               box->right - box->left == dst.Width && box->bottom - box->top == dst.Height &&
-               box->back - box->front == 1;
+               box->right - box->left == dst.Width && box->bottom - box->top == dst.Height && box->back - box->front == 1;
     if (src->Type == D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT) {
         const auto &footprint = src->PlacedFootprint.Footprint;
         return footprint.Width == dst.Width && footprint.Height == dst.Height && footprint.Depth == 1;
     }
     const auto desc = src->pResource->GetDesc();
-    return src->SubresourceIndex == 0 && desc.Width == dst.Width && desc.Height == dst.Height &&
-           desc.DepthOrArraySize == 1;
+    return src->SubresourceIndex == 0 && desc.Width == dst.Width && desc.Height == dst.Height && desc.DepthOrArraySize == 1;
 }
 void on_baked_copy(ID3D12GraphicsCommandList *list, const D3D12_TEXTURE_COPY_LOCATION *dst, UINT x, UINT y, UINT z,
                    const D3D12_TEXTURE_COPY_LOCATION *src, const D3D12_BOX *box)
@@ -406,7 +405,8 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
         const auto desc = t.pResource->GetDesc();
         // The shadow consumer binds slice zero only. Other array resources
         // are read as arrays and require a whole-resource state transition.
-        if ((kind == Kind::shadow || kind == Kind::baked) && t.Subresource != 0 && t.Subresource != D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)
+        if ((kind == Kind::shadow || kind == Kind::baked) && t.Subresource != 0 &&
+            t.Subresource != D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)
             continue;
         const bool whole =
             t.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES ||
@@ -417,7 +417,8 @@ void on_barriers(ID3D12GraphicsCommandList *list, UINT count, const D3D12_RESOUR
         const bool known = whole && b.Flags != D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY;
         if (s.trace && kind == Kind::baked)
             swofty::log("[scene-lighting] baked barrier resource=%p before=%u after=%u subresource=%u flags=%u",
-                        static_cast<void *>(t.pResource), unsigned(t.StateBefore), unsigned(t.StateAfter), t.Subresource, unsigned(b.Flags));
+                        static_cast<void *>(t.pResource), unsigned(t.StateBefore), unsigned(t.StateAfter), t.Subresource,
+                        unsigned(b.Flags));
         Event event{EventKind::barrier, {}, hold(t.pResource), t.StateAfter, known, {}};
         s.lists[list].events.push(std::move(event));
     }
@@ -481,12 +482,12 @@ std::optional<Source> source_of(State &s, const Bindings &h)
     if (!shadow_context)
         std::fill(std::begin(value.data.sky_cascade), std::end(value.data.sky_cascade), 0.0f);
     uint32_t feature_flags = 0;
-    const bool baked_context = read_bytes(s, camera_descriptor.address + 4896, &feature_flags, sizeof feature_flags) &&
-        (feature_flags & 0x800u) && read_bytes(s, camera_descriptor.address + 5264, value.data.baked_scale_bias, sizeof value.data.baked_scale_bias) &&
+    const bool baked_context =
+        read_bytes(s, camera_descriptor.address + 4896, &feature_flags, sizeof feature_flags) && (feature_flags & 0x800u) &&
+        read_bytes(s, camera_descriptor.address + 5264, value.data.baked_scale_bias, sizeof value.data.baked_scale_bias) &&
         read_bytes(s, camera_descriptor.address + 5280, value.data.baked_factors, sizeof value.data.baked_factors) &&
-        all_finite(value.data.baked_scale_bias) && all_finite(value.data.baked_factors) &&
-        value.data.baked_scale_bias[0] > 0 && value.data.baked_scale_bias[1] > 0 &&
-        value.data.baked_factors[0] > 0 && value.data.baked_factors[1] > 0;
+        all_finite(value.data.baked_scale_bias) && all_finite(value.data.baked_factors) && value.data.baked_scale_bias[0] > 0 &&
+        value.data.baked_scale_bias[1] > 0 && value.data.baked_factors[0] > 0 && value.data.baked_factors[1] > 0;
     for (unsigned i = 0; i < resource_count; ++i) {
         const auto *d = &h.views[i];
         if ((i == 0 && !grid_context) || (i == 7 && !shadow_context) || (i == 8 && !baked_context))
@@ -849,7 +850,8 @@ bool submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                             auto &tracked = s.baked_states[event.resource.get()];
                             tracked.retire(baked_fence_complete);
                             const bool copy_queue = queue->GetDesc().Type == D3D12_COMMAND_LIST_TYPE_COPY;
-                            baked_copy |= tracked.transition(reinterpret_cast<uintptr_t>(queue), copy_queue, event.state, event.known);
+                            baked_copy |=
+                                tracked.transition(reinterpret_cast<uintptr_t>(queue), copy_queue, event.state, event.known);
                             if (s.trace)
                                 swofty::log("[scene-lighting] baked transition resource=%p queue=%p type=%u state=%u known=%d",
                                             static_cast<void *>(event.resource.get()), static_cast<void *>(queue),
@@ -884,13 +886,13 @@ bool submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                     }
                     auto source = owner.sample;
                     *pending->upload = {};
-                    const uint32_t valid =
-                        source ? validity(source->data.light_counts, source->data.probe_count,
-                                          [&](unsigned slot) {
-                                              return slot == 8 ? baked_readable(s, queue, source->resources[slot])
-                                                               : shader_readable(s, queue, source->resources[slot]);
-                                          })
-                               : 0;
+                    const uint32_t valid = source ? validity(source->data.light_counts, source->data.probe_count,
+                                                             [&](unsigned slot) {
+                                                                 return slot == 8
+                                                                            ? baked_readable(s, queue, source->resources[slot])
+                                                                            : shader_readable(s, queue, source->resources[slot]);
+                                                             })
+                                                  : 0;
                     if (source) {
                         source->data.camera_valid = 1;
                         source->data.valid = valid;
@@ -901,9 +903,10 @@ bool submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lis
                         }
                     }
                     if (s.trace && source && source->resources[8].resource)
-                        swofty::log("[world-lightmap] available=%d scale=%g,%g bias=%g,%g factors=%g,%g",
-                            (valid & VALID_BAKED) != 0, source->data.baked_scale_bias[0], source->data.baked_scale_bias[1],
-                            source->data.baked_scale_bias[2], source->data.baked_scale_bias[3], source->data.baked_factors[0], source->data.baked_factors[1]);
+                        swofty::log(
+                            "[world-lightmap] available=%d scale=%g,%g bias=%g,%g factors=%g,%g", (valid & VALID_BAKED) != 0,
+                            source->data.baked_scale_bias[0], source->data.baked_scale_bias[1], source->data.baked_scale_bias[2],
+                            source->data.baked_scale_bias[3], source->data.baked_factors[0], source->data.baked_factors[1]);
                     if (s.trace || s.reports++ < 120)
                         swofty::log("[scene-lighting] sample valid=%u association=%s readable volume=%d exposure=%d probe=%d "
                                     "shadow=%d wildcard_aliases=%u cross_queue_resources=%u rejected_views=%u",

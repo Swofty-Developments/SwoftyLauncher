@@ -137,8 +137,8 @@ private:
 // exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow, baked illumination.
 inline constexpr uint32_t VALID_VOLUME = 1, VALID_EXPOSURE = 2, VALID_DIRECT = 4, VALID_PROBES = 8, VALID_SHADOW = 16;
 inline constexpr uint32_t VALID_BAKED = 32;
-inline constexpr uint32_t SLOT_GROUPS[] = {VALID_VOLUME, VALID_EXPOSURE, VALID_DIRECT, VALID_DIRECT,
-                                           VALID_DIRECT, VALID_PROBES,   VALID_PROBES, VALID_SHADOW, VALID_BAKED};
+inline constexpr uint32_t SLOT_GROUPS[] = {VALID_VOLUME, VALID_EXPOSURE, VALID_DIRECT, VALID_DIRECT, VALID_DIRECT,
+                                           VALID_PROBES, VALID_PROBES,   VALID_SHADOW, VALID_BAKED};
 inline constexpr uint32_t MAX_LIGHTS = 256, MAX_SKY_LIGHTS = 4, MAX_PROBES = 128;
 
 // A qualified forward draw must bind the named exposure used for matching the

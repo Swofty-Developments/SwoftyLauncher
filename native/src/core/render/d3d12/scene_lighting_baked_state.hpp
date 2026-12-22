@@ -21,8 +21,7 @@ template <class Fence> class BakedMapState {
 
     void pending(uintptr_t queue)
     {
-        auto it = std::find_if(uploads_.begin(), uploads_.end(),
-                               [queue](const Upload &upload) { return upload.queue == queue; });
+        auto it = std::find_if(uploads_.begin(), uploads_.end(), [queue](const Upload &upload) { return upload.queue == queue; });
         if (it == uploads_.end())
             uploads_.push_back({queue, {}});
         else
