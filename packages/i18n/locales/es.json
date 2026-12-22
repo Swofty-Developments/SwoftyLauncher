@@ -1679,5 +1679,7 @@
   "{saves} and {n} more": "{saves} y {n} más",
   "Hide saves": "Ocultar partidas",
   "Your careers from {count} season need a season that isn't installed.": ["Tus carreras de {count} temporada necesitan una temporada que no está instalada.", "Tus carreras de {count} temporadas necesitan temporadas que no están instaladas."],
-  "Your careers from {count} season need another profile or a season that isn't installed.": ["Tus carreras de {count} temporada necesitan otro perfil o una temporada que no está instalada.", "Tus carreras de {count} temporadas necesitan otro perfil, y algunas necesitan temporadas que no están instaladas."]
+  "Your careers from {count} season need another profile or a season that isn't installed.": ["Tus carreras de {count} temporada necesitan otro perfil o una temporada que no está instalada.", "Tus carreras de {count} temporadas necesitan otro perfil, y algunas necesitan temporadas que no están instaladas."],
+  "Seasons missing for your careers": "Faltan temporadas para tus carreras",
+  "Loaded without its season, a career counts as a stock one. Turn the season on first, or play anyway and leave that career alone.": "Si se carga sin su temporada, una carrera cuenta como la original. Activa antes la temporada, o juega de todos modos sin cargar esa carrera."
 }

@@ -12,7 +12,7 @@ use gpui_kit::*;
 use swofty_core::game::{GameId, StoreId};
 use swofty_core::games::overcooked_2::inbox::{self, Command};
 use swofty_core::games::{
-    self, Addons, CareerMigration, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
+    self, Addons, CareerMigration, CareerWarning, Exit, Found, GameDef, How, Launch, Listing, Setup, Started,
 };
 use swofty_core::online::server::usage;
 use swofty_core::platform::ClientNote;
@@ -103,6 +103,13 @@ impl<T> Lookup<T> {
         }
         latest
     }
+}
+
+/// The questions about careers the player has already answered with Play anyway.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) struct Accepted {
+    pub(crate) tracks: bool,
+    pub(crate) seasons: bool,
 }
 
 /// Where Play stands for a [`Side`].
@@ -1164,16 +1171,16 @@ impl Shell {
     /// Starts the side game for `opening`: its main menu, a custom level, or its level editor. A start that needs a
     /// change on this computer first, such as the game's Steam launch option, asks the player before it is made.
     pub(crate) fn start_side(&mut self, opening: Opening, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_side_with(opening, false, false, window, cx);
+        self.start_side_with(opening, false, Accepted::default(), window, cx);
     }
 
-    /// [`Shell::start_side`], making the change the start needs first when `set_up`, and without asking about the
-    /// careers at risk when `careers_ok` (the player chose to play anyway).
+    /// [`Shell::start_side`], making the change the start needs first when `set_up`, and without asking again about
+    /// the careers in `accepted` (the player chose to play anyway).
     pub(super) fn start_side_with(
         &mut self,
         opening: Opening,
         set_up: bool,
-        careers_ok: bool,
+        accepted: Accepted,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1184,7 +1191,7 @@ impl Shell {
         if manager && self.career_pending() {
             let asked = opening.clone();
             self.career_flushed(window, cx, move |this, window, cx| {
-                this.start_side_with(asked, set_up, careers_ok, window, cx)
+                this.start_side_with(asked, set_up, accepted, window, cx)
             });
             return;
         }
@@ -1207,7 +1214,9 @@ impl Shell {
         let stage = side.stage.clone();
         let game = side.game();
         let name = side.def.info.name;
+        let shelf = side.shelf;
         let room = game == GameId::F1Manager24 && self.manager_starting();
+        let check_seasons = asks_seasons(&opening, room, accepted);
         let intent = self.manager_intent().filter(|_| room);
         let token = self.manager_token();
         crate::app::app_log::note(&format!(
@@ -1253,8 +1262,14 @@ impl Shell {
                     for (_, line) in &fixed {
                         crate::app::app_log::note(&format!("play: {name}: {line}"));
                     }
+                    let seasons = match check_seasons && !set_up {
+                        true => shelf.careers(&root).warnings,
+                        false => Vec::new(),
+                    };
                     let started = ready.map_err(swofty_core::Error::Other).and_then(|()| {
-                        start_game(launch, &root, &copy, opening, set_up, careers_ok, how, &mut note)
+                        start_game(
+                            launch, &root, &copy, opening, set_up, accepted, seasons, how, &mut note,
+                        )
                     });
                     let report = match &started {
                         Ok(Begun::Started(_)) => usage::Session::start(&root, game, &copy, None),
@@ -1307,6 +1322,10 @@ impl Shell {
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
                     Ok(Begun::Stranded(found)) => this.ask_stranded(asked, found, window, cx),
                     Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
+                    Ok(Begun::Seasons(found)) => {
+                        this.reload_side(cx);
+                        this.ask_seasons(asked, accepted, found, window, cx);
+                    }
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
                         side.gave_up = side.gave_up.or(Some(pressed));
@@ -1361,7 +1380,13 @@ impl Shell {
                     window.close_dialog(cx);
                     let opening = opening.clone();
                     shell
-                        .update(cx, |s, cx| s.start_side_with(opening, true, true, window, cx))
+                        .update(cx, |s, cx| {
+                            let accepted = Accepted {
+                                tracks: true,
+                                seasons: true,
+                            };
+                            s.start_side_with(opening, true, accepted, window, cx)
+                        })
                         .ok();
                     false
                 })
@@ -1788,10 +1813,17 @@ enum Begun {
     Ask(Setup),
     Migrate(Vec<CareerMigration>),
     Stranded(usize),
+    Seasons(Vec<CareerWarning>),
+}
+
+/// Whether Play asks about saves whose season addon is off or missing. A room start doesn't: it loads the room's
+/// career, and a question would end its session.
+fn asks_seasons(opening: &Opening, room: bool, accepted: Accepted) -> bool {
+    *opening == Opening::Game && !room && !accepted.seasons
 }
 
 /// Starts the copy in `copy` with `launch` for `opening`, making the change it needs first when `set_up`, else
-/// handing that change back to be asked about. The careers at risk are handed back first unless `careers_ok` or
+/// handing that change back to be asked about. The careers at risk are handed back first unless `accepted` or
 /// `set_up`, which comes after the player saw them.
 #[allow(clippy::too_many_arguments)]
 fn start_game(
@@ -1800,12 +1832,13 @@ fn start_game(
     copy: &Path,
     opening: Opening,
     set_up: bool,
-    careers_ok: bool,
+    accepted: Accepted,
+    seasons: Vec<CareerWarning>,
     how: How,
     note: &mut dyn FnMut(ClientNote),
 ) -> swofty_core::Result<Begun> {
     if !set_up {
-        let stranded = match careers_ok {
+        let stranded = match accepted.tracks {
             true => 0,
             false => launch.stranded_careers(root, copy),
         };
@@ -1825,10 +1858,13 @@ fn start_game(
                 .into_iter()
                 .filter(CareerMigration::ask)
                 .collect();
-            if !ask.is_empty() && !careers_ok {
+            if !ask.is_empty() && !accepted.tracks {
                 return Ok(Begun::Migrate(ask));
             }
         }
+    }
+    if !seasons.is_empty() {
+        return Ok(Begun::Seasons(seasons));
     }
     match set_up {
         true => launch.set_up(root, copy, note)?,
@@ -1883,6 +1919,7 @@ fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::Lookup;
+    use super::{Accepted, Opening, asks_seasons};
     use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
@@ -1907,6 +1944,21 @@ mod tests {
         lookup.clear();
         assert!(!lookup.answer(third, Some(3)));
         assert_eq!(lookup.found, None);
+    }
+
+    #[test]
+    fn play_asks_about_seasons_once_and_never_for_a_room() {
+        let none = Accepted::default();
+        assert!(asks_seasons(&Opening::Game, false, none));
+        assert!(!asks_seasons(&Opening::Game, true, none));
+        assert!(!asks_seasons(&Opening::Editor(None), false, none));
+        let tracks = Accepted { tracks: true, ..none };
+        assert!(asks_seasons(&Opening::Game, false, tracks));
+        let seasons = Accepted {
+            seasons: true,
+            ..none
+        };
+        assert!(!asks_seasons(&Opening::Game, false, seasons));
     }
 
     #[test]

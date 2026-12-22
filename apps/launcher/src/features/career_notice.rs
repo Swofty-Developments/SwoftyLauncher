@@ -338,6 +338,14 @@ fn group_career_warnings(warnings: &[CareerWarning]) -> Vec<CareerGroup> {
     groups
 }
 
+/// One sentence for each season addon the saves in `warnings` miss.
+pub(crate) fn season_lines(warnings: &[CareerWarning]) -> Vec<String> {
+    group_career_warnings(warnings)
+        .iter()
+        .map(career_group_text)
+        .collect()
+}
+
 fn save_key(save: &str) -> (String, Option<u64>) {
     let digits = save.chars().rev().take_while(char::is_ascii_digit).count();
     let (prefix, number) = save.split_at(save.len() - digits);
@@ -431,7 +439,7 @@ fn career_group_text(g: &CareerGroup) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{CareerNotice, Dismissed, career_group_text, career_notice, compact_saves};
+    use super::{CareerNotice, Dismissed, career_group_text, career_notice, compact_saves, season_lines};
     use super::{dismissal_key, dismissal_of, forget_settled, saves_cut};
     use super::{group_career_warnings, summary_text, vanilla_text};
     use swofty_core::game::GameId;
@@ -622,6 +630,18 @@ mod tests {
         assert_eq!(compact_saves(&saves), "autosave, save1, save3, save5 and 3 more");
         assert!(saves_cut(&saves));
         assert!(!saves_cut(&saves[..4]));
+    }
+
+    #[test]
+    fn play_gets_a_sentence_per_season_and_none_without_warnings() {
+        assert!(season_lines(&[]).is_empty());
+        assert_eq!(
+            season_lines(&two()),
+            [
+                "Your 2009 Season careers (save1, save2; 2 saves) need Y09.",
+                "Your 2021 Season career in save3 needs Y21.",
+            ]
+        );
     }
 
     #[test]

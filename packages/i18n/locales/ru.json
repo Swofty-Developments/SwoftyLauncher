@@ -1679,5 +1679,7 @@
   "{saves} and {n} more": "{saves} и ещё {n}",
   "Hide saves": "Скрыть сохранения",
   "Your careers from {count} season need a season that isn't installed.": ["Для карьер из {count} сезона нужен сезон, который не установлен.", "Для карьер из {count} сезонов нужны сезоны, которые не установлены.", "Для карьер из {count} сезонов нужны сезоны, которые не установлены."],
-  "Your careers from {count} season need another profile or a season that isn't installed.": ["Для карьер из {count} сезона нужен другой профиль или неустановленный сезон.", "Для карьер из {count} сезонов нужен другой профиль, а для некоторых — неустановленные сезоны.", "Для карьер из {count} сезонов нужен другой профиль, а для некоторых — неустановленные сезоны."]
+  "Your careers from {count} season need another profile or a season that isn't installed.": ["Для карьер из {count} сезона нужен другой профиль или неустановленный сезон.", "Для карьер из {count} сезонов нужен другой профиль, а для некоторых — неустановленные сезоны.", "Для карьер из {count} сезонов нужен другой профиль, а для некоторых — неустановленные сезоны."],
+  "Seasons missing for your careers": "Для ваших карьер не хватает сезонов",
+  "Loaded without its season, a career counts as a stock one. Turn the season on first, or play anyway and leave that career alone.": "Карьера, загруженная без своего сезона, считается обычной. Сначала включите сезон или играйте так, но не загружайте эту карьеру."
 }

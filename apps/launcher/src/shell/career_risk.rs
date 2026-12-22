@@ -1,18 +1,22 @@
-//! What Play asks about careers before it starts the game: whether to start without the files some need, and which
-//! track the rounds at a stock slot a track addon of the old kind had were, when more than one addon on now claims
-//! the slot.
+//! What Play asks about careers before it starts the game: whether to start without the files some need, which track
+//! the rounds at a stock slot a track addon of the old kind had were, when more than one addon on now claims the slot,
+//! and whether to play with saves whose season addon is off or not installed.
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::v_flex;
 use gpui_kit::*;
-use swofty_core::games::{CareerMigration, Launch};
+use swofty_core::games::{CareerMigration, CareerWarning, Launch};
 use swofty_i18n::{tr, trf, trn};
 
 use super::Shell;
-use super::games::Opening;
+use super::games::{Accepted, Opening};
 use super::notices::{Notification, Notify};
+use crate::features::career_notice::season_lines;
 use crate::ui::scale::px;
+
+const SEASONS_MAX: f32 = 260.;
 
 impl Shell {
     /// Says how many careers the start would crash, and asks before starting `opening` anyway.
@@ -47,7 +51,13 @@ impl Shell {
                             window.close_dialog(cx);
                             let opening = opening.clone();
                             shell
-                                .update(cx, |s, cx| s.start_side_with(opening, false, true, window, cx))
+                                .update(cx, |s, cx| {
+                                    let tracks = Accepted {
+                                        tracks: true,
+                                        ..Accepted::default()
+                                    };
+                                    s.start_side_with(opening, false, tracks, window, cx)
+                                })
                                 .ok();
                         }),
                 )
@@ -174,7 +184,13 @@ impl Shell {
                             window.close_dialog(cx);
                             let opening = opening.clone();
                             anyway
-                                .update(cx, |s, cx| s.start_side_with(opening, false, true, window, cx))
+                                .update(cx, |s, cx| {
+                                    let tracks = Accepted {
+                                        tracks: true,
+                                        ..Accepted::default()
+                                    };
+                                    s.start_side_with(opening, false, tracks, window, cx)
+                                })
                                 .ok();
                         }),
                 )
@@ -188,6 +204,67 @@ impl Shell {
                 .width(px(560.))
                 .title(tr("Which track were these rounds?"))
                 .description(text.clone())
+                .footer(footer)
+        });
+    }
+
+    /// Says which saves need a season addon that is off or not installed before Play starts the side game for
+    /// `opening`: the game loads such a career as a stock one.
+    pub(super) fn ask_seasons(
+        &mut self,
+        opening: Opening,
+        accepted: Accepted,
+        found: Vec<CareerWarning>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lines = season_lines(&found);
+        crate::app::app_log::note(&format!("play: asking about seasons: {}", lines.join(" ")));
+        let shell = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (anyway, opening) = (shell.clone(), opening.clone());
+            let footer = DialogFooter::new()
+                .justify_end()
+                .flex_wrap()
+                .gap(px(8.))
+                .child(
+                    Button::new("seasons-play-anyway")
+                        .outline()
+                        .label(tr("Play anyway"))
+                        .on_click(move |_, window, cx| {
+                            window.close_dialog(cx);
+                            let opening = opening.clone();
+                            anyway
+                                .update(cx, |s, cx| {
+                                    let accepted = Accepted {
+                                        seasons: true,
+                                        ..accepted
+                                    };
+                                    s.start_side_with(opening, false, accepted, window, cx)
+                                })
+                                .ok();
+                        }),
+                )
+                .child(
+                    Button::new("seasons-cancel")
+                        .ghost()
+                        .label(tr("Cancel"))
+                        .on_click(|_, window, cx| window.close_dialog(cx)),
+                );
+            alert
+                .width(px(560.))
+                .title(tr("Seasons missing for your careers"))
+                .description(tr(
+                    "Loaded without its season, a career counts as a stock one. Turn the season on first, or play anyway and leave that career alone.",
+                ))
+                .child(
+                    v_flex()
+                        .id("seasons-list")
+                        .max_h(px(SEASONS_MAX))
+                        .overflow_y_scroll()
+                        .gap(px(8.))
+                        .children(lines.iter().map(|line| div().child(line.clone()))),
+                )
                 .footer(footer)
         });
     }
@@ -212,7 +289,7 @@ impl Shell {
                     lines
                         .iter()
                         .for_each(|l| crate::app::app_log::note(&format!("play: {l}")));
-                    this.start_side_with(opening, false, false, window, cx);
+                    this.start_side_with(opening, false, Accepted::default(), window, cx);
                 }
                 Err(e) => {
                     crate::app::app_log::action("move a career to its track's own id").failed(&e);
