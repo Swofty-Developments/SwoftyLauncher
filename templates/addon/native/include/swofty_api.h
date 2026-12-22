@@ -1509,14 +1509,19 @@ typedef struct SwoftyCareerSaves {
    lap adds and fastest_lap_limit the lowest finishing position that earns it (10), both 0 when the system has no
    fastest lap point. source is SWOFTY_POINTS_FROM_GAME for one of the game's own presets (preset is its index in the
    game's list, -1 when it is not known) and SWOFTY_POINTS_FROM_BOX for the preset a box's rules.points (session.points)
-   added (box holds the points rule's id). The table is that of the race; the sprint's is the sprint weekend's. */
-#define SWOFTY_STANDINGS_VERSION 2
+   added (box holds the points rule's id). The table is that of the race; the sprint's is the sprint weekend's.
+   Table version 3 adds driver_kind to SwoftyStandingsRow, in what was padding: the game's driver table the driver is in,
+   plus one. SWOFTY_STANDINGS_KIND_DATABASE is a driver of the game database; a higher value is a driver the game made at
+   runtime, who can have the same stat id as a database driver. A driver is (driver, driver_kind). A core with an older
+   table, and every constructors row, gives SWOFTY_STANDINGS_KIND_UNKNOWN. */
+#define SWOFTY_STANDINGS_VERSION 3
 #define SWOFTY_STANDINGS_MAX_ROUNDS 32
 #define SWOFTY_POINTS_MAX_PLACES 32
 #define SWOFTY_POINTS_BOX_MAX 64
 enum { SWOFTY_POINTS_FROM_GAME = 1, SWOFTY_POINTS_FROM_BOX = 2 };
 #define SWOFTY_STANDINGS_NONE 0xffffffffu
 enum { SWOFTY_STANDINGS_PLAYER = 1 };
+enum { SWOFTY_STANDINGS_KIND_UNKNOWN = 0, SWOFTY_STANDINGS_KIND_DATABASE = 1 };
 enum { SWOFTY_STANDINGS_COMPLETE = 1 };
 
 typedef struct SwoftyStandingsSeason {
@@ -1543,7 +1548,8 @@ typedef struct SwoftyStandingsRow {
     int32_t podiums;
     uint8_t race_number;
     uint8_t flags;
-    uint8_t pad[2];
+    uint8_t driver_kind; /* version 3 */
+    uint8_t pad[1];
     int32_t round_points[SWOFTY_STANDINGS_MAX_ROUNDS];
     uint32_t reserved[1];
 } SwoftyStandingsRow;
