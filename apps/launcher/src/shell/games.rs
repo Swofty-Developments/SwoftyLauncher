@@ -364,13 +364,41 @@ impl Side {
         if self.game() == GameId::F1Manager24 && !run.started.placed.is_empty() {
             let ran = (crate::services::game::now_secs() as u64).saturating_sub(run.at) as i64;
             let copy = self.copy().map(|c| c.dir.clone());
-            if let Some(why) =
+            if let Some(saved) = copy
+                .as_deref()
+                .and_then(swofty_core::games::f1_manager_24::saved_dir)
+            {
+                let line = swofty_core::games::f1_manager_24::stand_in::ran_line(&saved, ran);
+                crate::app::app_log::note(&format!("games: {line}"));
+            }
+            let exit_code = status.session_end(self.def.info.name, run.stopping).exit_code;
+            let gave_up = copy
+                .as_deref()
+                .and_then(swofty_core::games::f1_manager_24::saved_dir)
+                .and_then(|saved| {
+                    swofty_core::games::f1_manager_24::stand_in::after_session(
+                        &run.started.session,
+                        &saved,
+                        ran,
+                        exit_code,
+                        run.stopping,
+                    )
+                });
+            if let Some(why) = gave_up {
+                crate::app::app_log::note(&format!("games: {why}"));
+                self.notice = Some(why);
+            } else if let Some(why) =
                 swofty_core::games::f1_manager_24::modules::copy_notice_in(&run.started.session)
             {
                 crate::app::app_log::note(&format!("games: {why}"));
                 self.notice = Some(why);
             } else if let Some(why) = copy.and_then(|dir| {
-                swofty_core::games::f1_manager_24::native::not_loaded(&dir, &run.started.session, ran)
+                use swofty_core::games::f1_manager_24::{native, stand_in};
+                let mut why = native::not_loaded(&dir, &run.started.session, ran)?;
+                if let Some(note) = stand_in::next_start_note(&dir, &run.started.session) {
+                    why = format!("{why} {note}");
+                }
+                Some(why)
             }) {
                 crate::app::app_log::note(&format!("games: {why}"));
                 self.notice = Some(why);
