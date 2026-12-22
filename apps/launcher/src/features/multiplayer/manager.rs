@@ -20,7 +20,7 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
-use super::model::older_line;
+use super::model::{OwnFix, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -73,6 +73,8 @@ pub(crate) struct View {
     pub(crate) online: BTreeMap<String, bool>,
     /// The players whose module is older than another player's, by account id.
     pub(crate) outdated: Vec<String>,
+    /// What gets this player a newer module.
+    pub(crate) own_fix: OwnFix,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
 }
@@ -85,7 +87,10 @@ impl View {
         let others = room.members.iter().filter(|m| {
             m.user != room.user && self.outdated.contains(&m.user) && self.online.get(&m.user) == Some(&true)
         });
-        older_line(me.into_iter().chain(others.map(|m| (m.name.as_str(), false))))
+        older_line(
+            me.into_iter().chain(others.map(|m| (m.name.as_str(), false))),
+            self.own_fix,
+        )
     }
 }
 
@@ -531,6 +536,12 @@ impl Shell {
             .as_ref()
             .and_then(|_| watch_token(self.account.session.as_ref(), playing));
         let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
+        if let Some(t) = &token
+            && room.as_ref().is_some_and(|r| live.outdated.contains(&r.user))
+        {
+            mp::NEWER.ask(t);
+        }
+        let own_fix = OwnFix::of(self.updates.knows_newer_launcher(), mp::NEWER.newer());
         let m = &mut self.manager;
         if want.is_none()
             && m.watching.take().is_some()
@@ -555,6 +566,7 @@ impl Shell {
             link: live.link,
             online: live.online,
             outdated: live.outdated,
+            own_fix,
             live: live.live,
         };
         match (

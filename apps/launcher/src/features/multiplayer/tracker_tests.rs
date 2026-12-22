@@ -1,7 +1,8 @@
+use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::state_of;
 use swofty_core::online::multiplayer::types::SessionState;
 
-use super::model::{StepCard, closed_subtitle, room_status};
+use super::model::{OwnFix, StepCard, closed_subtitle, room_status};
 use super::preview::{FIXTURES, fixture, room};
 use super::tracker::{
     Act, Banner, Here, Mark, PlayWord, Tracker, banner, play_word, same_words, saved_copy_line, shows_closed,
@@ -702,7 +703,7 @@ fn the_room_says_who_runs_older_room_software() {
     state.members[other].outdated = true;
     assert_eq!(
         said(&state, here),
-        ["Older room software: Max. Restarting their launcher updates it."]
+        ["Older room software: Max. Restarting or updating their launcher may help."]
     );
     state.members[other].connected = false;
     assert!(said(&state, here).is_empty());
@@ -712,6 +713,23 @@ fn the_room_says_who_runs_older_room_software() {
         said(&state, here),
         ["Your room software is older than another player's. Restart the launcher to update it."]
     );
+    let with = |own_fix| Here { own_fix, ..here };
+    assert_eq!(
+        said(&state, with(OwnFix::UpdateLauncher)),
+        ["Your room software is older than another player's. Update the launcher."]
+    );
+    assert!(said(&state, with(OwnFix::Nothing)).is_empty());
+}
+
+#[test]
+fn an_older_module_is_only_blamed_on_what_can_be_updated() {
+    for newer in [Newer::Unasked, Newer::No, Newer::Yes, Newer::Unknown] {
+        assert_eq!(OwnFix::of(true, newer), OwnFix::UpdateLauncher);
+    }
+    assert_eq!(OwnFix::of(false, Newer::Yes), OwnFix::Restart);
+    assert_eq!(OwnFix::of(false, Newer::Unknown), OwnFix::Restart);
+    assert_eq!(OwnFix::of(false, Newer::No), OwnFix::Nothing);
+    assert_eq!(OwnFix::of(false, Newer::Unasked), OwnFix::Nothing);
 }
 
 #[test]

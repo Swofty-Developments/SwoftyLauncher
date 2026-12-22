@@ -786,6 +786,15 @@ impl Multiplayer {
             }
         }
         changed |= m.back_to_careers();
+        let outdated = m
+            .state
+            .as_ref()
+            .is_some_and(|s| s.members.iter().any(|p| p.me && p.outdated));
+        if let Some(token) = needs.token.filter(|_| outdated && m.session.is_some()) {
+            diag::NEWER.ask(token);
+        }
+        let newer = diag::NEWER.newer();
+        changed |= std::mem::replace(&mut m.newer_module, newer) != newer;
         if m.copied
             .is_some_and(|at| now.duration_since(at) > Duration::from_secs(2))
         {
