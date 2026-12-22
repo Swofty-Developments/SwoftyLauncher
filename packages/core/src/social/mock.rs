@@ -163,11 +163,7 @@ pub fn friends(now: i64) -> Friends {
             with(
                 JORDI,
                 Status::Online,
-                doing(
-                    ActivityKind::Room,
-                    "In a race room · 6/10",
-                    Some(race_room("F1-ABC123", 6, 10)),
-                ),
+                playing_in("f1_25", "In F1 25"),
                 at(25 * MIN),
             ),
             120,
@@ -262,10 +258,7 @@ pub fn friends(now: i64) -> Friends {
     };
     Friends {
         friends: list,
-        incoming: vec![
-            request("100000000000000015", "r_mock_1", 12 * MIN),
-            request("100000000000000016", "r_mock_2", 5 * HOUR),
-        ],
+        incoming: Vec::new(),
         outgoing: vec![request("100000000000000017", "r_mock_3", DAY)],
         blocked: vec![card("100000000000000018").unwrap_or_default()],
     }
