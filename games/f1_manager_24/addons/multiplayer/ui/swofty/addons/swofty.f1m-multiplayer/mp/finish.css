@@ -1,6 +1,8 @@
 .f1m-finish { display: flex; flex-direction: column; flex: 1; position: relative; color: var(--whiteColor); font-family: F1Font; }
+.f1m-finish-ground { padding: 2vh; background-color: var(--background); }
+.f1m-finish.f1m-finish-players, .f1m-finish.f1m-finish-held { flex: 0 0 auto; }
 .f1m-finish-bar { display: flex; flex-direction: row; justify-content: space-between; align-items: flex-end; margin-bottom: 1.6vh; }
-.f1m-finish-held { justify-content: center; align-items: flex-start; }
+.f1m-finish-held { align-items: flex-start; padding: 4vh; padding-bottom: 2vh; }
 .f1m-finish-held > * { margin-bottom: 2vh; }
 .f1m-finish-rows { display: flex; flex-direction: column; }
 
@@ -11,7 +13,7 @@
 .f1m-finish-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 0.5vh; }
 .f1m-finish-rank { width: 5%; font-family: DisplayFont; font-size: 3.4vh; }
 .f1m-finish-tight .f1m-finish-rank { font-size: 2.2vh; }
-.f1m-finish-who { width: 27%; overflow: hidden; }
+.f1m-finish-who { width: 27%; padding-right: 1.6vh; overflow: hidden; }
 
 .f1m-finish-car { display: flex; flex-direction: column; justify-content: center; width: 28%; overflow: hidden; }
 .f1m-finish-tight .f1m-finish-car { flex-direction: row; align-items: center; justify-content: flex-start; }
@@ -21,10 +23,13 @@
 .f1m-finish-place { width: 6.4vh; font-family: DisplayFont; font-size: 2.8vh; }
 .f1m-finish-tight .f1m-finish-place { width: 5vh; font-size: 2vh; }
 .f1m-finish-change { display: flex; flex-direction: row; align-items: center; width: 6vh; font-size: 1.8vh; }
-.f1m-finish-tight .f1m-finish-change { width: 5vh; }
+.f1m-finish-tight .f1m-finish-change { width: 7vh; }
 .f1m-finish-out { font-size: 1.8vh; opacity: 0.6; }
-.f1m-finish-lap { font-size: 1.7vh; opacity: 0.6; white-space: pre; }
-.f1m-finish-quickest { color: var(--mp-live); opacity: 1; }
+.f1m-finish-tight .f1m-finish-out { width: 12vh; font-size: 1.6vh; }
+.f1m-finish-lap { display: flex; flex-direction: row; font-size: 1.7vh; white-space: pre; color: rgba(var(--whiteColor-triplet), 0.65); }
+.f1m-finish-fastest { margin-left: 1vh; }
+.f1m-finish-gain { margin-left: 2.4vh; color: rgba(var(--whiteColor-triplet), 0.65); }
+.f1m-finish-quickest { color: var(--mp-live); }
 
 .f1m-finish-points { display: flex; flex-direction: row; align-items: baseline; justify-content: flex-end; width: 12%; padding-right: 1.6vh; }
 .f1m-finish-total { font-family: DisplayFont; font-size: 4vh; }

@@ -232,9 +232,9 @@ test("the host sees the players in the game's result table and can switch to all
     await tick();
     const { out, board, again } = g.draw(0);
     const seen = text(out);
-    assert.match(seen, /Result of the room/);
+    assert.match(seen, /Room result/);
     assert.ok(seen.indexOf("Alex") < seen.indexOf("Sam"), "best of the room first");
-    assert.match(seen, /1:20\.500 {2}best of the room/);
+    assert.match(seen, /1:20\.500\s*fastest/);
     assert.match(seen, /Kim: no car in this race\./);
     assert.match(seen, /Next: back to the team\./);
     find(out, (n) => n.props.label === "Show all cars").props.onSelect();
@@ -267,10 +267,10 @@ test("last weekend's order is not this weekend's", async () => {
     await tick();
     g.bus.poll();
     g.heard["race.puppet_feed"]({ state: "ended" });
-    assert.match(text(g.draw(0).out), /Result of the room/);
+    assert.match(text(g.draw(0).out), /Room result/);
     g.race.session.inSession = false;
     g.bus.poll();
-    assert.match(text(g.draw(0).out), /Result of the room/);
+    assert.match(text(g.draw(0).out), /Room result/);
     g.race.session.inSession = true;
     g.bus.poll();
     assert.match(text(g.draw(0).out), /isn't here yet/);
@@ -296,7 +296,7 @@ test("a guest sees no order before the host's, not in the championship either, a
 test("a view that opens after the host's order asks the core once and shows it", async () => {
     const g = fakeGame(room("g"), { feed: { state: "ended" } });
     await tick();
-    assert.match(text(g.draw(0).out), /Result of the room/);
+    assert.match(text(g.draw(0).out), /Room result/);
 });
 
 test("no room, the overview's table and broken data all give the game's own table", async () => {
