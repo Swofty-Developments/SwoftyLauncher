@@ -66,7 +66,7 @@ function gate(waiting, extra) {
     return { race: { session: null, gate: Object.assign({ session: { session_type: 1 }, waiting_for: waiting, parts: [], ready: true, can_start_without: [] }, extra) } };
 }
 
-const AT = { view: "RaceWeekend", screen: "PreSession", stage: 1, order: null, kept: false, silent: false, dismissed: [] };
+const AT = { view: "RaceWeekend", screen: "PreSession", stage: 1, order: null, kept: false, silent: false, up: true };
 const see = (s, ctx) => plain(model.view(s, Object.assign({}, AT, ctx)));
 const words = (v) => [v.title, v.reason, v.next, v.help].join(" ");
 const row = (v, id) => v.players.find((p) => p.id === id).text;
@@ -184,33 +184,75 @@ test("a skipped session keeps the room's own words and adds no second instructio
     assert.match(see(state("a", {}), { screen: "SessionOptions" }).next, /If you simulate it, you miss it/);
 });
 
-test("a game that can't show live sessions is named in the hub, before anyone waits, and the notice can be closed", () => {
+test("a game that can't show live sessions is named before the start, with where the results come from", () => {
     const old = { ...ARI, live: { missing: [], capabilities: { game: "ok", "race.read": "ok", "race.control": "ok" } } };
-    const s = state("h", { race: null, members: [JO, old, BO] });
-    const hub = { view: "TeamManagement", screen: null, stage: null };
-    const v = see(s, hub);
-    assert.equal(v.title, "The race weekend won't be live");
+    const v = see(state("h", { race: null, members: [JO, old, BO] }));
     assert.match(words(v), /Ari's game can't show live sessions.*Your game runs the weekend.*Steam version 1\.11\.0/);
-    assert.equal(v.helpNow, true);
-    assert.equal(see(s, { ...hub, dismissed: [v.dismiss] }), null);
-    assert.match(see(state("a", { race: null, members: [JO, old, BO] }), hub).reason, /^Your game can't/);
-    assert.equal(see(state("h", { race: null }), hub), null, "unknown is not a problem");
+    assert.match(see(state("a", { race: null, members: [JO, old, BO] })).reason, /^Your game can't/);
     const ok = { missing: [], capabilities: { "race.read": "ok", "race.control": "ok", "race.puppet": "ok" } };
     assert.equal(model.cannotRace({ live: ok }), false);
     assert.equal(model.cannotRace({ live: { missing: ["race.puppet"] } }), true);
     assert.equal(model.button(state("h", { members: [JO, old] }), AT), null);
+    assert.match(see(state("a", { not_live: "your version of F1 Manager 2024 can't show live sessions yet" })).next, /results open by themselves/);
 });
 
-test("a guest whose game can't show the weekend is told where the results come from", () => {
-    const v = see(state("a", { not_live: "your version of F1 Manager 2024 can't show live sessions yet" }), { view: "TeamManagement", screen: null });
-    assert.equal(v.title, "This weekend isn't live for you");
-    assert.match(v.next, /results open by themselves/);
+test("what the room link explains never opens the band, but a band that is up says it", () => {
+    const old = { ...ARI, live: { missing: ["race.puppet"], capabilities: {} } };
+    const told = [state("a", { host_left: true }), state("a", { paused: { member: "b", name: "Bo" } }), state("a", { not_live: "the host's game hasn't started" }),
+        state("a", { not_live: "the host is through with practice 1. Simulate it" }), state("a", { members: [JO, old, BO] })];
+    for (const s of told) {
+        assert.equal(see(s, { up: false }), null);
+        assert.ok(see(s));
+        assert.equal(see(s, { view: "TeamManagement", screen: null }), null, "nothing in the hub");
+    }
+    const w = run(state("a", { host_left: true }));
+    assert.equal(w.mounted.length, 0);
+    w.set(state("a", {}));
+    assert.equal(w.mounted.length, 1);
+    w.set(state("a", { host_left: true }));
+    assert.equal(w.mounted[0].props.view.title, "Jo left");
+    w.stop();
 });
 
-test("a silent launcher, a lost link, a closed room, a host who left and a paused room each name the next step", () => {
-    assert.match(words(see(state("a", {}), { silent: true })), /launcher doesn't answer.*Open the launcher/);
-    assert.match(words(see(state("a", {}, { link: { state: "down", why: "no answer" } }))), /No answer\..*don't need to do anything/);
-    assert.match(words(see(state("a", {}, { link: { state: "closed", why: "the host closed it" } }))), /join it again in the launcher/);
+test("the flag for the room link is up only while the drawn band explains one of its events", () => {
+    const w = run(state("a", {}));
+    const flag = w.lane.band;
+    const heard = [];
+    const undo = flag.watch((on) => heard.push(on));
+    flag.watch(() => { throw new Error("someone else's fault"); });
+    const { c } = w.draw();
+    c.base = {};
+    c.componentDidMount();
+    assert.equal(flag.up, false, "a plain wait is not an explanation");
+    const turn = () => { const before = c.props; c.props = w.mounted[0].props; c.componentDidUpdate(before); };
+    w.set(state("a", { host_left: true }));
+    turn();
+    assert.equal(flag.up, true);
+    assert.equal(c.render({ view: null }), null);
+    assert.equal(flag.up, false, "a drawing fault gives the room link its voice back");
+    turn();
+    w.set(state("a", {}));
+    turn();
+    assert.equal(flag.up, false);
+    w.set(state("a", { host_left: true }));
+    turn();
+    w.go("Race");
+    assert.equal(flag.up, false, "the band is gone");
+    c.componentDidMount();
+    w.stop();
+    assert.equal(flag.up, false);
+    assert.deepEqual(heard, [true, false, true, false, true, false, true, false]);
+    undo();
+});
+
+test("a silent launcher, a closed room and a blocked game are the room link's to say, so the band goes", () => {
+    assert.equal(see(state("a", {}), { silent: true }), null);
+    assert.equal(see(state("a", {}, { link: { state: "closed", why: "the host closed it" } })), null);
+    assert.equal(see(state("a", { members: [JO, { ...ARI, blocked: "x" }, BO] })), null);
+    assert.ok(see(state("a", {}, { link: { state: "connecting" } })), "a short reconnect doesn't blink the band");
+});
+
+test("a host who left and a paused room name the next step", () => {
     assert.match(words(see(state("a", { host_left: true }))), /Jo left.*goes on when they are back/);
     const p = { paused: { member: "a", name: "Ari", capability: "race.control" } };
     assert.deepEqual(see(state("h", p)).actions, [{ id: "without", ids: ["a"], label: "Go on without Ari" }]);
@@ -220,7 +262,7 @@ test("a silent launcher, a lost link, a closed room, a host who left and a pause
 test("every wait says why, says what to do, and says what helps when it takes long", () => {
     const waits = [
         see(state("a", {}), { kept: true }), see(state("h", gate(["a"]))), see(state("a", gate(["b"]))), see(state("a", { host_left: true })),
-        see(state("a", { not_live: "the host's game hasn't started" })), see(state("a", {}), { silent: true }), see(state("a", gate(["a"], { ready: false }))),
+        see(state("a", { not_live: "the host's game hasn't started" })), see(state("a", gate(["a"], { ready: false }))),
     ];
     for (const v of waits) {
         assert.ok(v.reason || /^Waiting for /.test(v.title), v.kind + " has a reason");
@@ -288,6 +330,7 @@ function run(first, opts) {
     const store = { get: () => now, watch: (sel, fn) => { watcher = () => fn(sel(now)); return () => { watcher = null; }; }, gateLeft: () => 30 };
     const act = { ready: (a) => { w.sent.push(["ready", a]); return Promise.resolve(w.answer || { ok: true }); }, advance: (a) => { w.sent.push(["advance", a]); return Promise.resolve({ ok: true }); } };
     w.std = std;
+    w.store = store;
     w.set = (s) => { now = s; if (watcher) watcher(); };
     w.go = (screen) => { std.screen.weekend = screen; onScreen(); };
     w.stop = w.lane.mount(std, store, act);
@@ -363,7 +406,7 @@ test("the lights are taken away after 1.5 s, or at once by any key, and never ca
     w.stop();
 });
 
-test("a launcher that misses a single answer is not reported, one that stays silent is", () => {
+test("a launcher that misses a single answer keeps the band, one that stays silent takes it away", () => {
     const quiet = state("a", {}, { error: "The launcher isn't answering. Keep it open while you play in a room." });
     const w = run(state("a", {}));
     const title = () => w.mounted[0].props.view.title;
@@ -374,7 +417,7 @@ test("a launcher that misses a single answer is not reported, one that stays sil
     assert.equal(title(), "Set up for Practice 1");
     w.set(quiet);
     w.pass(6000);
-    assert.equal(title(), "The launcher doesn't answer");
+    assert.equal(w.mounted.length, 0);
     w.set(state("a", {}));
     assert.equal(title(), "Set up for Practice 1");
     w.stop();

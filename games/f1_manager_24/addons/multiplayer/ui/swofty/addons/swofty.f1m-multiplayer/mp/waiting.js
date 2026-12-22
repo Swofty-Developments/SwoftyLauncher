@@ -14,7 +14,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var SCREENS = "project/data/RaceWeekendScreens";
     var CONTINUE = "project/components/ContinueButton";
     var WEEKEND_VIEW = "RaceWeekend";
-    var HUB_VIEW = "TeamManagement";
+    // The room link explains these too: the band says them only when it is already up, and never opens for them.
+    var LINKS = ["hostleft", "notlive", "skipped", "results", "paused", "before"];
+    // While the band says one of these, the room link's line stays quiet.
+    var EXPLAINS = LINKS.concat(["behind", "goingin"]);
     var RACE_NEEDS = ["race.read", "race.control", "race.puppet"];
     var OVERVIEW = ["SessionOverview", "SessionOverviewPostPractice", "SessionOverviewDriverGoals", "SessionOverviewPreRace"];
     var SETUP = ["PreSession"];
@@ -104,8 +107,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function screenKind(ctx) {
-        if (ctx.view === HUB_VIEW)
-            return "hub";
         if (ctx.view !== WEEKEND_VIEW || ctx.raceView)
             return null;
         return has(OVERVIEW, ctx.screen) ? "overview" : has(SETUP, ctx.screen) ? "setup" : has(INSIDE, ctx.screen) ? "inside"
@@ -207,18 +208,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             slim: false, people: true }, extra || {});
     }
 
-    function connection(state, ctx) {
-        if (ctx.silent)
-            return say("launcher", "lost", "The launcher doesn't answer", "The launcher runs the room, so no start can go out or come in.",
-                "Open the launcher and keep it open. This message goes away when it answers.",
-                { people: false, help: "Still nothing? Your game stays as it is. Tell the others in your voice chat that you're reconnecting." });
-        var link = state.link;
-        if (link && link.state === "closed")
-            return say("closed", "lost", "The room is closed", sentence(link.why), "Open it or join it again in the launcher.", { people: false });
-        if (link && (link.state === "down" || link.state === "connecting"))
-            return say("link", "warning", "Reconnecting to the room", link.why ? sentence(link.why) : "", "You don't need to do anything. Your set-up stays as it is.",
-                { people: false, help: "This takes long. Check your internet connection." });
-        return null;
+    // The room link says these alone, and what the band knows is no longer true then.
+    function linkOnly(state, ctx) {
+        return ctx.silent || !!(state.link && state.link.state === "closed") || !!(state.live && typeof (list(state.live.members).filter(function (m) { return m.id === state.live.me; })[0] || {}).blocked === "string");
     }
 
     function notLive(r) {
@@ -345,16 +337,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             return slim(say("inside", "waiting", r.hostName + " waits for you", "", "Finish here, go back, then press the start button."));
         }
         if (r.live.host_left)
-            return r.kind === "hub" ? null : say("hostleft", "lost", r.hostName + " left", "Their game runs the weekend, so the room waits for them.", "You don't need to do anything. It goes on when they are back.",
+            return say("hostleft", "lost", r.hostName + " left", "Their game runs the weekend, so the room waits for them.", "You don't need to do anything. It goes on when they are back.",
                 { help: "Ask " + r.hostName + " to press Play on the room page." });
-        if (r.kind !== "hub" && typeof r.me.blocked === "string")
-            return say("blocked", "lost", "Your game can't join in", sentence(r.me.blocked), "Close the game and press Play on the room page.");
-        if (r.kind === "hub") {
-            if (r.live.not_live)
-                return r.race ? notLive(r) : null;
-            return never.length && r.others.length && !r.race
-                ? Object.assign(slim(cannotLive(r, never)), { dismiss: "before:" + never.map(function (m) { return m.id; }).join(",") }) : null;
-        }
         if (r.live.not_live && !(r.race && (r.gate || r.ahead > 0) && !NEVER.test(r.live.not_live)))
             return notLive(r);
         if (r.live.paused)
@@ -373,13 +357,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     // What the band shows, or null. ctx: view, screen (the game's weekend screen), stage, order, kept (this game's start
-    // press is held), silent (the launcher has not answered for a while), dismissed (ids the player closed).
+    // press is held), silent (the launcher has not answered for a while), up (the band is on screen now).
     function view(state, ctx) {
-        if (!state || !state.room || !screenKind(ctx))
+        if (!state || !state.room || !screenKind(ctx) || linkOnly(state, ctx))
             return null;
         var r = read(state, ctx);
-        var v = (has(["overview", "setup"], screenKind(ctx)) && connection(state, ctx)) || (r && pick(r));
-        if (!v || (v.dismiss && has(ctx.dismissed, v.dismiss)))
+        var v = r && pick(r);
+        if (!v || (!ctx.up && has(LINKS, v.kind)))
             return null;
         v.key = v.kind + ":" + (r && r.stage !== null ? r.stage : "");
         v.over = r && r.stage !== null ? cap(stageName(r.stage)) : "Multiplayer Career";
@@ -452,6 +436,27 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         };
     }
 
+    var listeners = [];
+    var bandFlag = {
+        up: false,
+        watch: function (fn) {
+            listeners.push(fn);
+            return function () { listeners = listeners.filter(function (f) { return f !== fn; }); };
+        }
+    };
+
+    function explains(on) {
+        if (bandFlag.up === on)
+            return;
+        bandFlag.up = on;
+        listeners.slice().forEach(function (fn) {
+            try {
+                fn(on);
+            }
+            catch (e) { return; }
+        });
+    }
+
     function buildBand(std, api) {
         var h = Kit.h;
 
@@ -481,6 +486,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             componentDidMount() {
                 Motion.enter(this.base, "rise");
                 this.remember();
+                explains(has(EXPLAINS, this.props.view.kind));
             }
 
             shouldComponentUpdate(next) {
@@ -496,6 +502,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                         Motion.enter(self.rows[p.id], "ready");
                 });
                 this.remember();
+                explains(has(EXPLAINS, this.props.view.kind));
             }
 
             componentWillUnmount() {
@@ -505,15 +512,26 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     Motion.stop(this.head);
                 Motion.stop(this.base);
                 api.clock(null);
+                explains(false);
             }
 
             render(props) {
+                try {
+                    return this.draw(props);
+                }
+                catch (e) {
+                    explains(false);
+                    return null;
+                }
+            }
+
+            draw(props) {
                 var self = this;
                 var v = props.view;
                 var shown = v.players.slice(0, v.players.length > SHOWN ? SHOWN - 1 : SHOWN);
                 var rest = v.players.length - shown.length;
                 var help = v.help && (v.helpNow || props.long) ? v.help : "";
-                return h("div", { className: Kit.cls("f1m-wait", v.slim && "f1m-wait-slim", std.screen.view === HUB_VIEW && "f1m-wait-hub") },
+                return h("div", { className: Kit.cls("f1m-wait", v.slim && "f1m-wait-slim") },
                     h(Kit.Rule, v.fill === null ? { strong: true, tone: v.tone } : { strong: true, tone: "ready", value: v.fill }),
                     h("div", { className: "f1m-wait-content" },
                         h("div", { className: "f1m-wait-say", ref: this.setHead },
@@ -531,12 +549,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                                     state: p.tone, stateText: p.text || undefined }));
                         }),
                             rest > 0 ? h("div", { key: "rest", className: "f1m-wait-person f1m-wait-rest" }, h(Kit.Text, { size: "s", dim: true }, "and " + rest + " more")) : null) : null,
-                        v.actions.length || v.countdown || v.dismiss ? h("div", { className: "f1m-wait-do" },
+                        v.actions.length || v.countdown ? h("div", { className: "f1m-wait-do" },
                             v.countdown ? h("div", { className: "f1m-wait-clock", ref: api.clock }) : null,
                             v.actions.map(function (a) {
                                 return h(Kit.Button, { key: a.id, label: a.label, kind: a.quiet ? "quiet" : "main", disabled: props.busy, onSelect: function () { api.press(a); } });
-                            }),
-                            v.dismiss ? h(Kit.Button, { label: "OK", kind: "quiet", onSelect: function () { api.dismiss(v.dismiss); } }) : null) : null));
+                            })) : null));
             }
         }
 
@@ -584,7 +601,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var countdown = null;
         var busy = false;
         var error = null;
-        var dismissed = [];
         var native = Native.create(std);
         var patch = null;
         var words = null;
@@ -593,18 +609,17 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var nav = null;
         var navScreen = null;
         var weekend = std.screen.view === WEEKEND_VIEW;
-        var place = weekend ? "raceweekend" : std.screen.view === HUB_VIEW ? "hub" : null;
-        if (!place)
+        if (!weekend)
             return function () { };
         var releaseKit = typeof Kit.use === "function" ? Kit.use(std) : null;
         var data = weekend && std.game && std.game.data ? std.game.data : null;
         var stage = data ? data.get(["Weekend"], "currentStage", null) : null;
         var order = data ? data.get(["Weekend"], "weekendStageOrder", null) : null;
-        var Band = buildBand(std, { clock: setClock, press: press, dismiss: dismiss });
+        var Band = buildBand(std, { clock: setClock, press: press });
         var Lights = buildLights(std);
 
         function context() {
-            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent, dismissed: dismissed };
+            return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent, up: !!band };
         }
 
         function tick() {
@@ -655,13 +670,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 if (band)
                     band.remove();
                 band = null;
+                explains(false);
                 return;
             }
             var props = { view: v, long: long, busy: busy, error: error };
             if (band)
                 band.update(props);
             else
-                band = std.ui.mount(place, Band, props, { live: false });
+                band = std.ui.mount("raceweekend", Band, props, { live: false });
             tick();
         }
 
@@ -681,11 +697,6 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 error = "The room didn't take it. Try again.";
                 draw();
             });
-        }
-
-        function dismiss(id) {
-            dismissed = dismissed.concat([id]);
-            draw();
         }
 
         function lightsOut() {
@@ -782,6 +793,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 nav.change.remove(onNavigate);
             if (band)
                 band.remove();
+            explains(false);
             band = null;
             if (releaseKit)
                 releaseKit();
@@ -799,6 +811,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             view: view, button: button, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
             cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor
         },
+        band: bandFlag,
         mount: mount
     };
 });

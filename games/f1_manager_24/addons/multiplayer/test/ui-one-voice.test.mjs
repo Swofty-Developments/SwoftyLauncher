@@ -55,12 +55,17 @@ for (const name of ROOMS) {
         assert.deepEqual(p.errors, []);
         assert.deepEqual(p.speakers, ["link"], JSON.stringify(p.said));
     });
-    test(name + " on the set-up screen: the waiting band says it and the link line is quiet", async () => {
+    test(name + " on the set-up screen: one of them says it, not both", async () => {
         const p = await page(name, { setup: true });
         assert.deepEqual(p.errors, []);
-        assert.deepEqual(p.speakers, ["waiting"], JSON.stringify(p.said));
+        assert.equal(p.speakers.length, 1, JSON.stringify(p.said));
     });
     test(name + " with the waiting band off: the link line says it on the set-up screen too", async () => {
         assert.deepEqual((await page(name, { off: "waiting", setup: true })).speakers, ["link"]);
     });
 }
+
+for (const name of ["session-start-host", "session-start-guest", "session-start-parts"])
+    test(name + ": the waiting band says it alone", async () => {
+        assert.deepEqual((await page(name, { setup: true })).speakers, ["waiting"]);
+    });
