@@ -78,6 +78,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/does not have that tyre set/, "Car doesn't have that set"],
         [/another compound/, "Set is another compound"],
         [/do not change during a race/, "Fixed during a race"],
+        [/enough fuel left/, "Not enough fuel for a run"],
         [/set-up during a session/, "Set-up only before a session"],
         [/still being fitted/, "Last set-up still being fitted"],
         [/not captured yet|not there yet|unavailable/, "Host isn't ready yet"],

@@ -1129,6 +1129,43 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return h("div", { className: "f1m-mp-gate" }, rows);
     }
 
+    // What the page calls a player's orders. One that takes another's place shares its name.
+    var ORDER_NAMES = {
+        car_setup: "Set-up", setup_submit: "Set-up", setup_update: "Set-up", setup_preview: "Set-up", setup_cancel: "Set-up", setup_best: "Set-up",
+        run_plan: "Run plan", auto_stop: "Run plan", tyre_select: "Tyres", fuel_load: "Fuel load", quali_replace_part: "New parts",
+        pace: "Pace", lift_coast: "Fuel mode", ers: "ERS", ers_overtake: "Battle assist", clear_air: "Clear air", kerbs: "Kerbs",
+        defend: "Defending", attack: "Overtaking", team_orders: "Team order", pit_request: "Pit stop", pit_call_in: "Pit stop", pit_cancel: "Pit stop",
+        delay_pit: "Pit stop timing", delay_pit_if_infront: "Pit stop timing", pit_on_sc: "Pit stop timing", pit_release: "Send out", retire: "Retire"
+    };
+    var ORDER_ROWS = 6;
+
+    // This player's last orders and what became of them, the newest first: one row for each car and kind.
+    function orderRows(live) {
+        var list = live && live.race && Array.isArray(live.race.orders) ? live.race.orders : [];
+        var seen = {};
+        return list.slice().sort(function (a, b) { return b.id - a.id; }).filter(function (o) {
+            var name = Object.prototype.hasOwnProperty.call(ORDER_NAMES, o.command) ? ORDER_NAMES[o.command] : null;
+            var key = o.car + "|" + name;
+            if (!name || typeof o.car !== "number" || o.car < 0 || o.state === "replaced" || seen[key])
+                return false;
+            return (seen[key] = true);
+        }).slice(0, ORDER_ROWS).map(function (o) {
+            var refused = o.state === "refused";
+            var why = String(o.reason || "").replace(/^car \d+: /, "").replace(/\.$/, "");
+            var said = refused ? "refused" + (why ? ": " + why : "") : o.state === "ok" ? "the host's game has it"
+                : live.host_left ? "waiting for the host to come back" : "sent, no answer from the host's game yet";
+            return { at: seconds(o.at), refused: refused, text: "Car " + (o.car % 2 + 1) + ", " + ORDER_NAMES[o.command] + ": " + said + "." };
+        });
+    }
+
+    function ordersBlock(h, c, live) {
+        var me = c.me();
+        var rows = me && !me.host && !me.spectator ? orderRows(live) : [];
+        return rows.length ? h("div", null, h("div", { className: "f1m-mp-code-label" }, "YOUR ORDERS"), rows.map(function (r) {
+            return h("div", { className: "f1m-mp-notice" + (r.refused ? " f1m-mp-notice-order_refused" : "") }, h("span", { className: "f1m-mp-when" }, ago(r.at)), r.text);
+        })) : null;
+    }
+
     function racePanel(h, c, live) {
         var race = live.race;
         if (!race)
@@ -1282,6 +1319,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             playersPanel(h, c, room, live),
             waitBanner(h, c, live),
             racePanel(h, c, live),
+            ordersBlock(h, c, live),
             notices(h, c));
     }
 
@@ -1561,6 +1599,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         dayChoice: dayChoice,
         lineText: lineText,
         pausedBy: pausedBy,
+        orderRows: orderRows,
         aloneText: aloneText,
         Client: Client,
         dayChoiceBlock: dayChoiceBlock,
