@@ -27,6 +27,7 @@ use crate::game_folder::baseline::{Baseline, sha256_opt};
 use crate::game_folder::placed::Placed;
 use crate::install::Game;
 use crate::manifest::AddonManifest;
+use crate::online::server::usage::label;
 use crate::planner::{Planner, Route, Target};
 use crate::profile::Profile;
 use crate::stdlib::deps::Std;
@@ -51,10 +52,16 @@ pub fn track_packages(store: &Store, ops: Vec<Op>) -> Result<TrackPackages> {
                 continue;
             }
         };
-        if let Some((_, _, first)) = out.iter().find(|(_, p, _)| p.track_code == pkg.track_code) {
+        if let Some((_, other, first)) = out.iter().find(|(_, p, _)| p.track_code == pkg.track_code) {
+            let track = [&pkg.track_name, &other.track_name]
+                .into_iter()
+                .flatten()
+                .map(|n| label(n))
+                .find(|n| !n.is_empty())
+                .unwrap_or_else(|| label(&pkg.track_code));
             return Err(Error::TrackTwice(added_twice(
                 store,
-                &pkg.track_code,
+                &track,
                 &first.addon,
                 &op.origin.addon,
             )));
@@ -64,20 +71,27 @@ pub fn track_packages(store: &Store, ops: Vec<Op>) -> Result<TrackPackages> {
     Ok((out, left_out))
 }
 
-/// The addons that both add the track `code`, by the names the Library shows; two with one name also show
-/// their ids.
-fn added_twice(store: &Store, code: &str, first: &str, second: &str) -> String {
-    let name =
-        |id: &str| AddonManifest::load(&store.addon_dir(id)).map_or_else(|_| id.to_owned(), |m| m.name);
+/// The addons that both add `track`, by the names the Library shows; two with one name also show their ids.
+fn added_twice(store: &Store, track: &str, first: &str, second: &str) -> String {
+    let name = |id: &str| {
+        AddonManifest::load(&store.addon_dir(id))
+            .ok()
+            .map(|m| label(&m.name))
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| id.to_owned())
+    };
     let (one, two) = (name(first), name(second));
     if first == second {
-        return format!("Track {code} is added twice by {one}");
+        return format!(
+            "Track {track} is added twice by {one}; update it or turn it off in the Library. If it is up to date, \
+             its author has to fix it"
+        );
     }
     let (one, two) = match one == two {
         true => (format!("{one} ({first})"), format!("{two} ({second})")),
         false => (one, two),
     };
-    format!("Track {code} is added by both {one} and {two}; turn one of them off in the Library")
+    format!("Track {track} is added by both {one} and {two}; turn one of them off in the Library")
 }
 
 /// The build's track packages, fitted to the game's track lists.

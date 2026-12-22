@@ -211,7 +211,7 @@ impl UsedAddon {
 
 /// `text` on one line: control characters taken out, each run of whitespace as one space, trimmed, and at most
 /// [`MAX_LABEL_CHARS`] characters.
-fn label(text: &str) -> String {
+pub(crate) fn label(text: &str) -> String {
     let kept: String = text
         .chars()
         .filter(|c| c.is_whitespace() || !c.is_control())

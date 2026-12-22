@@ -589,16 +589,39 @@ mod tests {
         };
         assert_eq!(
             both(),
-            "Track sepang is added by both Track sepang and Igora Drive; turn one of them off in the Library"
+            "Track Test Ring is added by both Track sepang and Igora Drive; turn one of them off in the Library"
         );
         let installed = store.addon_dir("mod.sepang").join(MANIFEST_FILE);
         doc["name"] = "Track sepang".into();
         std::fs::write(installed, doc.to_string()).unwrap();
         assert_eq!(
             both(),
-            "Track sepang is added by both Track sepang (imported-mod.sepang) and Track sepang (mod.sepang); \
+            "Track Test Ring is added by both Track sepang (imported-mod.sepang) and Track sepang (mod.sepang); \
              turn one of them off in the Library"
         );
+        for id in ["imported-mod.sepang", "mod.sepang"] {
+            let at = store.addon_dir(id).join("track/manifest.json");
+            let mut pkg: serde_json::Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+            pkg.as_object_mut().unwrap().remove("track_name");
+            std::fs::write(at, pkg.to_string()).unwrap();
+        }
+        doc["name"] = format!("Igora\r\n\tDrive\u{7} {}", "x".repeat(200)).into();
+        std::fs::write(store.addon_dir("mod.sepang").join(MANIFEST_FILE), doc.to_string()).unwrap();
+        let long = both();
+        assert!(!long.chars().any(char::is_control), "{long}");
+        assert!(
+            long.starts_with("Track sepang is added by both Track sepang and Igora Drive x"),
+            "{long}"
+        );
+        assert!(long.len() < 200, "{long}");
+        let twice = crate::build::track_packages(&store, vec![add("mod.sepang"), add("mod.sepang")])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            twice.starts_with("Track sepang is added twice by Igora Drive x"),
+            "{twice}"
+        );
+        assert!(twice.ends_with("its author has to fix it"), "{twice}");
         let (one, _) = crate::build::track_packages(&store, vec![add("mod.sepang")]).unwrap();
         assert_eq!(one.len(), 1);
         std::fs::remove_dir_all(&root).ok();
