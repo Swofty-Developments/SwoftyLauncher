@@ -273,8 +273,12 @@ private:
     std::string feed_json(const recording::Puppet::Feed &f) const;
     void report_feed();
     std::optional<int64_t> weekend_stage();
-    // The sim whose recording was checked.
+    // The sim whose session was looked at last, its last finished second then, and whether the session passed its check.
+    // Game thread.
     uintptr_t checked_sim_ = 0;
+    unsigned checked_second_ = 0;
+    bool checked_ok_ = false;
+    bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;

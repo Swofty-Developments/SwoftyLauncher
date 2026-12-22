@@ -4023,6 +4023,45 @@ static void puppet_guards()
                                [](const std::string &s) { return has(s, "race.puppet.writes: off, the race order"); }),
                "a session that fails a check turns race.puppet.writes off and says which in the log");
     }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        constexpr uintptr_t PACE = sim::DRIVER_COMMANDS + 0x3;
+        host.put(PACE, uint8_t(4));
+        auto show = [&](unsigned second) {
+            host.commit(second, 0, 1);
+            return r.apply(recorded_frame(host)).ok();
+        };
+        r.tick(guest.at());
+        r.l.puppet(true);
+        const auto unborn = guest.sim;
+        expect(show(1) && guest.sim == unborn, "the host's orders do not show in a session that has not been checked");
+        guest.task[TASK_PENDING] = 1;
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        expect(show(2) && !guest.get<uint8_t>(PACE), "nor while the sim computes, which is no time to check it");
+        guest.task[TASK_PENDING] = 0;
+        r.tick(guest.at());
+        expect(show(3) && guest.get<uint8_t>(PACE) == 4, "once it passed they do");
+        guest.reset();
+        guest.put(PACE, uint8_t(0));
+        expect(show(4) && !guest.get<uint8_t>(PACE), "the next session in the same sim is checked anew");
+        guest.put(ORDER + 5, uint8_t(20));
+        guest.commit(1, 0, 1);
+        host.commit(5, 0, 1);
+        Answer a;
+        const auto spoilt = guest.sim;
+        expect(r.l.apply(recorded_frame(host), a.done()).ok(), "an apply is taken before the session's check");
+        r.tick(guest.at());
+        r.l.on_engine_tick();
+        expect(a.called && a.status.code == Code::unavailable && r.t.status("race.puppet.writes").code == Code::unavailable,
+               "and refused when the session failed it before the apply ran");
+        guest.put(ORDER + 5, uint8_t(5));
+        const auto sound = guest.sim;
+        expect(r.l.on_sim_step(guest.at()) && guest.sim == sound && sound != spoilt,
+               "seconds taken before the failure do not go in later, and the game's own race goes on");
+    }
     for (uint32_t operand : {0u, 0x1000u, 0xa129f9u, 0xa132e0u}) {
         rate_operand = operand;
         PuppetRig r;

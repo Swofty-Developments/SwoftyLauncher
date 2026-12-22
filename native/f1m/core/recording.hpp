@@ -115,8 +115,11 @@ std::string layout_problem(Platform &p, uintptr_t sim);
 // The playback rate the clock advances at. Past a pointer the builds do not all have, so its offset is read from the
 // game's own instruction, the operand the row race.puppet.rate names; 0 when it is not one inside the sim.
 uintptr_t rate_offset(Platform &p, uintptr_t operand);
+// Whether no step of the sim is computed or waits to be committed.
+bool idle(Platform &p, uintptr_t sim);
 // layout_problem, and the rest of what a second or a result is written over: the car blocks, the race order, the lap
-// times and the playback rate. Asked before the first write into a session.
+// times and the playback rate. Asked before the first of the host's seconds, orders or results goes into a session. The
+// orders and set-ups of race.control, who drives each car, and the incident rows have their own checks.
 std::string session_problem(Platform &p, uintptr_t sim, uintptr_t rate_at);
 // The last finished second, 0 when there is none.
 unsigned published(Platform &p, uintptr_t sim);
@@ -170,6 +173,8 @@ public:
     void set_on(bool on, End end = End::ended);
     bool on() const { return on_; }
     bool attached() const { return attached_ != 0; }
+    // The session failed its check: no more seconds go in. One that shows the host's already stands still.
+    void bar() { barred_ = true; }
     // The game's TArray resize for a car's records; 0 leaves an array at the size it has.
     void set_grow(uintptr_t fn) { grow_ = fn; }
     void set_rate_at(uintptr_t offset) { rate_at_ = offset; }
@@ -243,6 +248,7 @@ private:
     std::string build_;
     // stands_ is the attached sim's PUBLISHED, which only this class moves.
     uintptr_t grow_ = 0, grow_laps_ = 0, rate_at_ = 0, attached_ = 0, ticked_ = 0;
+    bool barred_ = false;
     Finish finish_ = Finish::none;
     uintptr_t finish_weekend_ = 0;
     int64_t finish_ms_ = 0;

@@ -181,14 +181,6 @@ bool read_records(Platform &p, uintptr_t sim, unsigned car, Records *r)
            (r->data || !r->max);
 }
 
-bool idle(Platform &p, uintptr_t sim)
-{
-    uintptr_t task = 0;
-    int32_t pending = 1, staged = 1;
-    return p.get(sim + TASK, &task) && task && p.get(task + TASK_PENDING, &pending) && !pending && p.get(sim + STAGED, &staged) &&
-           !staged;
-}
-
 bool in_session(float v) { return std::isfinite(v) && v >= 0 && v < float(MAX_SECOND + 1); }
 
 template <class T> std::vector<uint8_t> bytes_of(const T &v)
@@ -198,6 +190,14 @@ template <class T> std::vector<uint8_t> bytes_of(const T &v)
 }
 
 } // namespace
+
+bool idle(Platform &p, uintptr_t sim)
+{
+    uintptr_t task = 0;
+    int32_t pending = 1, staged = 1;
+    return p.get(sim + TASK, &task) && task && p.get(task + TASK_PENDING, &pending) && !pending && p.get(sim + STAGED, &staged) &&
+           !staged;
+}
 
 bool Track::has(int32_t segment) const
 {
@@ -713,6 +713,8 @@ bool Puppet::step(Platform &p, uintptr_t sim, std::optional<int64_t> stage)
 {
     if (replaced(p, sim))
         drop("the game started another session");
+    if (barred_)
+        return !attached_;
     if (!attached_) {
         // The session's own first step comes before its first tick, while its cars are still being set up.
         if (!on_ || sim != ticked_ || !ready(stage) || !idle(p, sim) || !session_problem(p, sim, rate_at_).empty())

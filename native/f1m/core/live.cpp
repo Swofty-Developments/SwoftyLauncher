@@ -316,6 +316,7 @@ void Live::poll_state()
     if (s.screen == Screen::main_menu || s.screen == Screen::career) {
         puppet_.left();
         handlers_ = checked_sim_ = 0;
+        checked_ok_ = false;
     }
     std::string json = state_json(s, build_);
     if (log_)
@@ -394,21 +395,37 @@ void Live::on_engine_tick(float delta)
         finish_advance(nullptr);
 }
 
+// Whether the host's may be written into the session `sim` runs. Each session is checked once it has a finished second and
+// computes nothing; the game runs the next one in the same sim, from second 0.
+bool Live::check_session(uintptr_t sim)
+{
+    if (!p_ || !sim || !writes_ok_)
+        return false;
+    unsigned second = recording::published(*p_, sim);
+    if (sim != checked_sim_ || second < checked_second_ || !second)
+        checked_ok_ = false;
+    checked_sim_ = sim;
+    checked_second_ = second;
+    if (checked_ok_ || !second || !recording::idle(*p_, sim))
+        return checked_ok_;
+    std::string why = recording::session_problem(*p_, sim, rate_at_);
+    if (why.empty())
+        return checked_ok_ = true;
+    writes_ok_ = false;
+    puppet_.bar();
+    why += " of the running session is not laid out as expected";
+    table_mut_->set_unavailable("race.puppet.writes", why);
+    if (log_)
+        log_("race.puppet.writes: off, " + why);
+    return false;
+}
+
 void Live::on_race_tick(uintptr_t sim)
 {
     last_tick_ms_ = now_ms();
     if (p_)
         puppet_.ticked(*p_, sim);
-    if (p_ && writes_ok_ && sim != checked_sim_ && recording::published(*p_, sim)) {
-        checked_sim_ = sim;
-        if (std::string why = recording::session_problem(*p_, sim, rate_at_); !why.empty()) {
-            writes_ok_ = false;
-            why = why + " of the running session is not laid out as expected";
-            table_mut_->set_unavailable("race.puppet.writes", why);
-            if (log_)
-                log_("race.puppet.writes: off, " + why);
-        }
-    }
+    check_session(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -439,6 +456,7 @@ bool Live::on_sim_step(uintptr_t sim)
     if (writes_ok_ && controlled_ && !puppeted())
         recorder_.see(*p_, sim);
     keep_drivers(sim);
+    check_session(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     if (std::string why = puppet_.problem(); !why.empty() && log_)
         log_("race.puppet: " + why);
@@ -2400,6 +2418,11 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             done(Status::refused("the puppet ended before the apply ran"), {});
             return;
         }
+        // The session may have failed its check since the call.
+        if (!writes_ok_) {
+            done(table_->status("race.puppet.writes"), {});
+            return;
+        }
         std::string why;
         auto t = puppet_.take(*p_, sim(), frame, &why);
         if (!t) {
@@ -2408,7 +2431,8 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
         }
         if (t->seconds) {
             second_at_ms_ = now_ms();
-            echo_.show(*p_, sim(), frame);
+            if (check_session(sim()))
+                echo_.show(*p_, sim(), frame);
         }
         swofty::json::Object o;
         o["cars"] = static_cast<int64_t>(t->cars);
@@ -2443,6 +2467,10 @@ Status Live::puppet_finish(std::string_view json, Done done)
         cars[static_cast<size_t>(car)] = {static_cast<unsigned>(place), static_cast<float>(c["best_lap"].as_double())};
     }
     return game_queue().post([this, stage = args["stage"].as_int(), cars = std::move(cars), done = std::move(done)] {
+        if (!writes_ok_) {
+            done(table_->status("race.puppet.writes"), {});
+            return;
+        }
         GameState g = read_state(*p_, state_rows_, false);
         Status s = puppet_.finish(*p_, sim(), g.weekend, g.weekend_stage, stage, cars, now_ms());
         // The game may save as soon as the session ends.
