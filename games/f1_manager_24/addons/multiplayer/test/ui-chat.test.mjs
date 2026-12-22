@@ -199,6 +199,7 @@ test("a mute follows the player, not their name, when the line says who wrote it
     const muted = model.parseMuted('[{"id":"b","name":"Old name"}]');
     assert.equal(model.isMuted(state, { name: "New name" }, muted), true);
     assert.equal(model.isMuted(state, { name: "Old name", member: "c" }, muted), false);
+    assert.equal(model.isMuted({ room: {}, live: { me: "a", members: [] } }, { name: "Third name", member: "b" }, muted), true, "renamed and gone");
     assert.equal(model.isMuted(state, { name: "New name", system: "joined" }, muted), false);
     assert.deepEqual(plain(model.toggleMuted(muted, { id: "b", name: "New name" })), []);
     assert.deepEqual(plain(model.parseMuted("not json")), []);
