@@ -68,7 +68,9 @@ fn first(c: &Connection, table: &str, id: &str, season: i64) -> Vec<(i64, i64)> 
     .unwrap()
 }
 
-fn champions(c: &Connection, season: i64) -> (Vec<(i64, i64)>, Vec<(i64, i64)>) {
+type Leaders = Vec<(i64, i64)>;
+
+fn champions(c: &Connection, season: i64) -> (Leaders, Leaders) {
     (
         first(c, "Races_DriverStandings", "DriverID", season),
         first(c, "Races_TeamStandings", "TeamID", season),
