@@ -50,4 +50,4 @@
 .mp-chat-entry { pointer-events: auto; }
 .mp-chat-entry-hub { position: absolute; left: 54.5rem; bottom: 0.4444rem; }
 .mp-chat-entry-hub .IconButton_root { box-sizing: border-box; width: 2.3333rem; height: 2.3333rem; border: 0.1111rem solid rgba(var(--whiteColor-triplet), 0.3); }
-.mp-chat-entry-race { position: absolute; right: 22rem; top: 2.2222rem; }
+.mp-chat-entry-race { position: absolute; right: 22rem; top: 2.3333rem; }

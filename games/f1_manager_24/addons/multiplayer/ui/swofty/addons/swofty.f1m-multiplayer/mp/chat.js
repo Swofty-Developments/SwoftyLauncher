@@ -14,6 +14,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var GROUP_MS = 5 * 60000;
     var FRESH_MS = 30000;
     var NOTHING = "0";
+    var RACE_BUTTON = "UtilityBar_button options darkBorder tabStyle fullOpacity border";
     var FEED_MAX = 1;
     var FEED_TEXT = 90;
     var FEED_CUT_TEXT = 36;
@@ -878,7 +879,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 return null;
             return h(Kit.IconButton, {
                 className: Kit.cls("mp-chat mp-chat-entry", props && props.className), style: props && props.style, elRef: props && props.elRef,
-                icon: "chat", count: unread(state(), seen, muted), selected: !!panel, view: inSession(), onSelect: toggle
+                icon: "chat", count: unread(state(), seen, muted), selected: !!panel, modifiers: inSession() ? RACE_BUTTON : undefined, onSelect: toggle
             });
         }
 
