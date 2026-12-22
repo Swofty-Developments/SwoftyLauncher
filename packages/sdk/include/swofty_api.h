@@ -3087,7 +3087,7 @@ typedef struct SwoftyLapHost {
 #define SWOFTY_LAP_MOTION_SLIP 32u
 #define SWOFTY_LAP_MOTION_DRS 64u
 
-/* Session host, from the core export SwoftyCoreSessionHost; not a SwoftyApi field. Table version 2. It serves
+/* Session host, from the core export SwoftyCoreSessionHost; not a SwoftyApi field. Table version 3. It serves
    one plugin that sets up an online session from outside the menus; each listener has one slot and a later call
    replaces it. root: the game's swofty folder, with a trailing backslash. on_ready: fn runs once the core's
    runtime setup is done, at once when it already is; the game's code is readable from then on. on_flow: every
@@ -3114,11 +3114,17 @@ typedef struct SwoftyLapHost {
    career's addon data (SwoftyCareerSaves data_set or data_import) there. room_terms: the room's terms as JSON,
    {"code": "<room code>", "addons": [{"id", ...}] or {"set": [...]} or null}, each key optional and kept until a later
    call names it; addons is the room career's addon set, which both games run. 1 when taken, 0 with the reason in why
-   (also outside a room). */
-#define SWOFTY_SESSION_HOST_VERSION 2
+   (also outside a room).
+   Version 3: on_track_missing: fn runs on the game's thread each time the session's season document names a track id
+   this game has no track for, with that id and the championship event's index. fn returns 1 when it ends the join: the
+   game then goes on with an empty record and the first track in its place until the session is left. It must leave from
+   another call, not from fn. On 0, or with no fn, an id past the end of the tracks goes on the same way with nobody
+   ending the join, and an id between them is left to the game, which faults. */
+#define SWOFTY_SESSION_HOST_VERSION 3
 typedef int (*SwoftySessionSetupFn)(void *user, char *why, size_t cap);
 typedef int (*SwoftySessionSignalFn)(void *user);
 typedef void (*SwoftySessionRestoreFn)(const char *career, const char *shared_id, void *user);
+typedef int (*SwoftySessionTrackFn)(uint32_t track, uint32_t event, void *user);
 typedef struct SwoftySessionHost {
     uint32_t size;
     uint32_t version;
@@ -3142,6 +3148,7 @@ typedef struct SwoftySessionHost {
     int (*online_career)(const char *shared_id, int role, char *why, size_t cap);
     void (*on_career_restore)(SwoftySessionRestoreFn fn, void *user);
     int (*room_terms)(const char *json, char *why, size_t cap);
+    void (*on_track_missing)(SwoftySessionTrackFn fn, void *user);
 } SwoftySessionHost;
 
 typedef int (*SwoftyCoreAttachFn)(SwoftyApi *api);

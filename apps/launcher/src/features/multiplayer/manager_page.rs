@@ -19,7 +19,7 @@ use super::room_dialog::dialog_card;
 use super::rooms::list_loading;
 use crate::features::social::people::{Person, host_then_friends};
 use crate::shell::{Page, Shell};
-use crate::ui::scale::{Hit, px};
+use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
 use crate::ui::{
@@ -52,8 +52,8 @@ pub(super) fn hint(text: &'static str, p: Palette) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .text_size(px(12.))
-                .line_height(px(18.))
+                .text_size(font_px(12.))
+                .line_height(line_px(18.))
                 .text_color(p.text_muted)
                 .child(text),
         )
@@ -102,7 +102,7 @@ impl Shell {
 
     fn manager_lobby_blocked(&self) -> bool {
         let m = &self.manager;
-        m.working.is_some() || self.manager_running() || m.refused.is_some()
+        m.working.is_some() || self.manager_running() || m.refused.is_some() || m.copy_check.block().is_some()
     }
 
     fn manager_join_button(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
@@ -180,6 +180,7 @@ impl Shell {
     fn manager_body(&mut self, room: Option<&Room>, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let running = self.manager_running();
+        let notices = self.manager_copy_notices(cx);
         let error = m.error.clone().filter(|_| m.dialog.is_none());
         let refused = m.refused.clone().filter(|_| room.is_none());
         let content = self.layout.content_width;
@@ -204,6 +205,7 @@ impl Shell {
                     .icon(IconName::Gamepad2),
                 )
             })
+            .children(notices)
             .children(refused.map(Callout::error))
             .children(error.map(Callout::error))
             .child(main);
@@ -334,7 +336,7 @@ impl Shell {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(font_px(13.))
                                 .text_color(p.text_muted)
                                 .child(trf!("Hosted by {host}", host = h.name)),
                         ),
@@ -352,7 +354,7 @@ impl Shell {
                 h_flex()
                     .gap(px(5.))
                     .items_center()
-                    .text_size(px(12.))
+                    .text_size(font_px(12.))
                     .text_color(p.text_muted)
                     .child(Icon::new(IconName::Package).size(px(13.)))
                     .child(addons),
@@ -464,14 +466,14 @@ impl Shell {
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(font_px(13.))
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(who.name.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
-                                .text_size(px(12.))
+                                .text_size(font_px(12.))
                                 .text_color(p.text_muted)
                                 .child(detail),
                         ),
@@ -611,13 +613,13 @@ impl Shell {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(13.))
+                                .text_size(font_px(13.))
                                 .child(a.id.clone()),
                         )
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(12.))
+                                .text_size(font_px(12.))
                                 .text_color(if missing.is_some() {
                                     p.warning
                                 } else {

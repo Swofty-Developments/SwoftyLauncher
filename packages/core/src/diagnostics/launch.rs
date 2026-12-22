@@ -34,6 +34,7 @@ const PID: &str = "attached, pid ";
 const UNHANDLED: &str = "[crash] unhandled ";
 const TOP_LEVEL: &str = "reached the top-level filter";
 const STUB_EXIT: &str = "[stub] [offline] game exited with code ";
+const CLOSE_ASKED: &str = "ends a close the game was asked for";
 /// The loader's line for F1 25's dialog when a drive it writes to is nearly full.
 pub const LOW_DISK: &str = "dialog shown: Insufficient Storage: ";
 
@@ -185,6 +186,8 @@ pub struct LoaderSeen {
     pub stub_exit: Option<u32>,
     /// The game showed its own Insufficient Storage dialog.
     pub low_disk: bool,
+    /// The latest game process's exit ended a close it was asked for.
+    pub close_asked: bool,
 }
 
 impl LoaderSeen {
@@ -193,6 +196,7 @@ impl LoaderSeen {
         for line in text.lines() {
             if line.contains(ATTACHED) {
                 seen.attached = true;
+                seen.close_asked = false;
                 seen.pid = line
                     .split_once(PID)
                     .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok());
@@ -200,6 +204,7 @@ impl LoaderSeen {
             seen.window |= WINDOW.iter().any(|w| line.contains(w));
             seen.second_copy |= line.contains(SECOND_COPY);
             seen.low_disk |= line.contains(LOW_DISK);
+            seen.close_asked |= line.contains("[crash] ") && line.contains(CLOSE_ASKED);
             if seen.unhandled.is_none() && line.contains(UNHANDLED) && line.contains(TOP_LEVEL) {
                 seen.unhandled = line.split_once("(0x").and_then(|(_, rest)| {
                     u32::from_str_radix(rest.split(|c: char| !c.is_ascii_hexdigit()).next()?, 16).ok()
@@ -273,6 +278,7 @@ mod tests {
                 fatal_zero_exit: false,
                 stub_exit: None,
                 low_disk: false,
+                close_asked: false,
             }
         );
         let window = format!(

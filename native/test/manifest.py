@@ -81,6 +81,7 @@ UNITS = [
     Unit('results_points', 'Session results points guard unit test'),
     Unit('ui_walk', 'UI walk guard unit test'),
     Unit('ai_corner', 'AI brake line guard unit test'),
+    Unit('ai_corner_marker', 'AI corner marker guard unit test'),
     Unit('ai_curves', 'AI team curves guard unit test'),
     Unit('ai_speed_walk', 'AI speed walk guard unit test'),
     Unit('replay_page', 'Replay page write guard unit test'),
@@ -164,6 +165,7 @@ UNITS = [
     Unit('mfd_rows', 'Race MFD addon rows unit test'),
     Unit('player_name', 'Player name sanitising unit test'),
     Unit('postfx', 'Post-process pass logic unit test'),
+    Unit('scene_lighting_logic', 'Scene lighting ownership and filtering unit test'),
     Unit('race_control', 'Race control events unit test', 'zig'),
     Unit('live_udp', 'Live state UDP source, race HUD visibility and broadcast race control events unit test', 'zig'),
     Unit('tyre_damage', 'Tyre damage events unit test', 'zig'),
@@ -202,7 +204,9 @@ UNITS = [
     Unit('srv_clamp', 'Shader resource view clamp unit test'),
     Unit('srv_hook', 'Shader resource view addon callbacks unit test'),
     Unit('rtas_guard', 'Ray tracing build guard unit test'),
+    Unit('removal_trace', 'GPU call trace arming, attribution and line wording unit test'),
     Unit('d3d12_probe', 'D3D12 probe device sharing unit test'),
+    Unit('window_wait', 'Window thread wait during a stuck Present unit test'),
     Unit('arm_gate', 'D3D12 arm gate unit test'),
     Unit('asset_template', 'Asset group template archives unit test'),
     Unit('fs_snapshot', 'Asset manifest file system snapshot unit test'),
@@ -255,6 +259,8 @@ UNITS = [
     Unit('phys_nonfinite', 'Physics non-finite log unit test'),
     Unit('race_end_probe', 'Race end probe unit test'),
     Unit('phys_list', 'Physics body list guard unit test'),
+    Unit('option_condition', 'Restriction condition guard unit test'),
+    Unit('ui_root_children', 'UI root children guard unit test'),
     Unit('car_contacts', 'Car contacts unit test'),
     Unit('physics_tuning', 'Physics tuning unit test'),
     Unit('tyre_models', 'Tyre model check unit test'),
@@ -388,8 +394,8 @@ SCHEMA = [
 JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK]
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
-F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'career', 'conflicts', 'core', 'crash', 'gui', 'guard', 'humans', 'live',
-                                             'looks', 'looks_guard', 'log', 'net', 'queue', 'race', 'race_rules', 'sites', 'state', 'status', 'ue', 'ws')]
+F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'car_setup', 'career', 'conflicts', 'core', 'crash', 'database', 'frame_limit', 'gui', 'guard', 'humans', 'live', 'load',
+                                             'looks', 'looks_guard', 'log', 'net', 'orders', 'queue', 'race', 'race_rules', 'recording', 'sites', 'state', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),
@@ -401,9 +407,11 @@ F1M = [
     Program('f1m_core_test', [Objects(['test/f1m/core_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_bridge_test', [Objects(['test/f1m/bridge_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_live_test', [Objects(['test/f1m/live_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_database_test', [Objects(['test/f1m/database_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_guard_test', [Objects(['test/f1m/guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_follow_slice_test', [Objects(['test/f1m/follow_slice_test.cpp'], F1M_FLAGS)]),
     Program('f1m_looks_test', [Objects(['test/f1m/looks_test.cpp'], F1M_FLAGS), F1M_CORE]),
+    Program('f1m_frame_limit_test', [Objects(['test/f1m/frame_limit_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_race_rules_test', [Objects(['test/f1m/race_rules_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_looks_guard_test', [Objects(['test/f1m/looks_guard_test.cpp'], F1M_FLAGS), F1M_CORE]),
     Program('f1m_crash_test', [Objects(['test/f1m/crash_test.cpp'], F1M_FLAGS), F1M_CORE]),
@@ -484,6 +492,11 @@ SCRIPTS = [
     Script('content', 'Content registries (row engine, Classic Seasons lowering, variants, stat-id pools)',
            ['bash', 'native/test/run_content_test.sh', '{out}'], programs=CONTENT),
     Script('bind', 'Binding resolver Wine test', ['bash', 'native/test/run_bind_test.sh'], wine=True),
+    Script('scene_lighting_context', 'Native scene lighting context reads',
+           ['wine', '{out}/scene_lighting_context_test.exe'], wine=True, programs=[
+               Program('scene_lighting_context_test.exe', [Objects(['test/scene_lighting_context_test.cpp'],
+                                                                      ['-std=c++23', '-Isrc', '-I../packages/sdk/include'],
+                                                                      WINDOWS)])]),
     Script('career_ops', 'Career operations planner and SDK calls host test', each(
         'lineup_plan_test', 'teams_plan_test', 'finalise_chunks_test', 'my_team_plan_test', 'power_units_test', 'sdk_ops_test', 'ops_logic_test', 'sdk_ops_v4_test', 'sdk_ops_v6_test',
         'sdk_ops_v7_test', 'sdk_ops_v8_test'), cwd='test', programs=CAREER_OPS),
@@ -559,7 +572,7 @@ SCRIPTS = [
            ['{out}/game_assets_test'], cwd='test',
            programs=[Program('game_assets_test', [Objects(['test/game_assets_test.cpp'], CONTENT_FLAGS + [SDK, '-Ithird_party/zstd']),
                                                   ZSTD])]),
-    Script('core_sites_exported', 'Core site names exported (host-only)', ['bash', 'native/test/run_core_sites_exported_test.sh']),
+    Script('core_sites_exported', 'Core function, global and site names exported (host-only)', ['bash', 'native/test/run_core_sites_exported_test.sh']),
     Script('garage_placement', 'Garage placement and crew poses', ['bash', 'native/test/run_garage_placement_test.sh']),
     Script('garage_crew_sites', 'Garage crew guard sites export test', ['bash', 'native/test/run_garage_crew_sites_test.sh']),
     Script('scan', 'Pattern scan and scan cache unit test', ['bash', 'native/test/run_scan_test.sh', '{out}'], programs=SCAN),

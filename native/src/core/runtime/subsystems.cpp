@@ -46,6 +46,7 @@ constexpr Subsystem SUBSYSTEMS[] = {
     {"postfx", Start::ready, postfx_setup},
     {"grade", Start::ready, grade_setup},
     {"srv clamp", Start::ready, srv_clamp_setup},
+    {"gpu call trace", Start::ready, removal_trace_setup},
     {"rtas guard", Start::ready, rtas_guard_setup, Probe::close},
     {"live", Start::ready, live_setup},
     {"telemetry", Start::ready, telemetry_setup},

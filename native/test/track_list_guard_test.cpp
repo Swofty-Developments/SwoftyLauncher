@@ -7,6 +7,7 @@
 #include "core/guards/env.hpp"
 #include "core/guards/tracks/track_list_guard_logic.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -66,8 +67,110 @@ static std::vector<uint8_t> save(const std::vector<uint8_t> &rows, const std::ve
     return out;
 }
 
+static std::vector<uint8_t> memory(0x40000);
+
+template <class T> static void put(uintptr_t at, T value) { std::memcpy(memory.data() + at, &value, sizeof value); }
+
+static bool peek(uintptr_t at, uint8_t *out, size_t size)
+{
+    if (!at || at + size > memory.size())
+        return false;
+    std::memcpy(out, memory.data() + at, size);
+    return true;
+}
+
+static auto reader = [](uintptr_t at, auto &out) { return peek(at, reinterpret_cast<uint8_t *>(&out), sizeof out); };
+
+static void mismatch_case()
+{
+    constexpr uintptr_t comp = 0x1000, record = 0x2000, calendar = 0x3000, slots = 0x4000, events = 0x5000, rows = 0x6000,
+                        defs = 0x8000, activities = 0x9000, career = 0xa000, data = 0xc000, list = 0xd000;
+    std::fill(memory.begin(), memory.end(), 0);
+    put<uint64_t>(comp + tl::SEASONS_BEGIN, record);
+    put<uint64_t>(comp + tl::SEASONS_END, record + tl::SEASON_RECORD);
+    put<uint64_t>(record + tl::DRIVER_CALENDARS_BEGIN, calendar);
+    put<uint64_t>(record + tl::DRIVER_CALENDARS_END, calendar + tl::DRIVER_CALENDAR);
+    put<uint64_t>(calendar + tl::ACTIVITIES_BEGIN, slots);
+    put<uint64_t>(calendar + tl::ACTIVITIES_END, slots + 2 * tl::ACTIVITY_SLOT);
+    put<uint64_t>(comp + tl::CALENDAR_BEGIN, events);
+    put<uint64_t>(comp + tl::CALENDAR_END, events + 3 * tl::ENTRY);
+    put<uint64_t>(comp + tl::COMPONENT_CAREER, career);
+    put<uint64_t>(career + tl::CAREER_DATA, data);
+    put<uint64_t>(data + tl::DATA_EVENT_LIST, list);
+    put<uint64_t>(list + tl::LIST_BEGIN, rows);
+    put<uint64_t>(list + tl::LIST_END, rows + 4 * tl::ENTRY);
+    for (size_t i = 0; i < 3; i++) {
+        uintptr_t def = defs + i * 0x100;
+        put<uint16_t>(def + tl::DEF_ID, uint16_t(800 + i));
+        put<uint8_t>(def + tl::DEF_TYPE, tl::RACE_WEEKEND);
+        put<uint8_t>(def + tl::DEF_TRACK, uint8_t(14 + i));
+        put<uint32_t>(def + tl::DEF_MODES, i == 2 ? 0 : 3);
+        for (uintptr_t at : {events + i * tl::ENTRY, rows + (i + 1) * tl::ENTRY}) {
+            put<uint8_t>(at + tl::ENTRY_ID, uint8_t(150 + i));
+            put<uint64_t>(at + tl::ENTRY_ACTIVITY, def);
+            put<uint32_t>(at + tl::ENTRY_MINUTES, uint32_t((100 + 7 * i) * tl::MINUTES_PER_DAY));
+            put<int64_t>(at + tl::ENTRY_DATE, 1795651200 + int64_t(i) * 86400);
+        }
+    }
+    put<uint8_t>(rows + tl::ENTRY_ID, 150);
+    for (size_t i = 0; i < 2; i++) {
+        uintptr_t activity = activities + i * 0x20;
+        put<uint64_t>(slots + i * tl::ACTIVITY_SLOT + tl::SLOT_ACTIVITY, activity);
+        put<uint64_t>(activity + tl::ACTIVITY_DEF, defs + i * 0x100);
+        put<uint16_t>(activity + tl::ACTIVITY_DAY, uint16_t(100 + 7 * i));
+    }
+    std::vector<std::string> lines = tl::mismatch_lines(comp, reader);
+    expect(lines.size() == 4, "a calendar with more events than race weekends logs a header and one line per event");
+    expect(lines.size() == 4 && lines[1].find("stat id 150, row 1 of 2 matching, date 2026-11-26, day 100, activity 800 "
+                                              "(type 10, modes 0x3, track 14): race weekend on day 100") != std::string::npos,
+           "an event line names its row, date, activity and race weekend");
+    expect(lines.size() == 4 && lines[3].find("(type 10, modes 0x0, track 16): no race weekend") != std::string::npos,
+           "the event without a race weekend says so");
+    put<uint64_t>(comp + tl::CALENDAR_END, events + 2 * tl::ENTRY);
+    expect(tl::mismatch_lines(comp, reader).empty(), "a calendar with a race weekend per event logs nothing");
+}
+
+static void completion_case()
+{
+    constexpr uintptr_t entity = 0x10000, champ = 0x12000, seasons = 0x13000, season = 0x14000, weekends = 0x15000,
+                        weekend = 0x16000;
+    std::fill(memory.begin(), memory.end(), 0);
+    put<uint64_t>(entity + tl::ENTITY_CHAMPIONSHIP, champ);
+    put<uint64_t>(champ + tl::CHAMPIONSHIP_SEASONS_BEGIN, seasons);
+    put<uint64_t>(champ + tl::CHAMPIONSHIP_SEASONS_END, seasons + tl::SEASON_ENTRY);
+    put<uint64_t>(seasons + tl::SEASON_ENTRY_SEASON, season);
+    put<uint64_t>(season + tl::SEASON_WEEKENDS_BEGIN, weekends);
+    put<uint64_t>(season + tl::SEASON_WEEKENDS_END, weekends + 19 * 8);
+    put<uint32_t>(season + tl::SEASON_CURRENT_WEEKEND, 16);
+    put<uint64_t>(weekends + 16 * 8, weekend);
+    put<uint32_t>(weekend + tl::WEEKEND_STATE, 2);
+    tl::CompletionLog log;
+    expect(log.line(entity, reader).empty(), "a season with weekends left logs no completion line");
+    put<uint64_t>(season + tl::SEASON_WEEKENDS_END, weekends + 17 * 8);
+    expect(log.line(entity, reader) == "[saves] career season completion: season index 0, round 17, 17 weekends, current "
+                                       "weekend index 16 (weekend state 2, season completion 0)",
+           "the season completion line names the season, round and weekends");
+    expect(log.line(entity, reader).empty(), "the season completion line is logged once");
+    put<uint32_t>(season + tl::SEASON_CURRENT_WEEKEND, 19);
+    expect(log.line(entity, reader).find("index 19 (weekend state -1") != std::string::npos,
+           "a current weekend past the end has no state");
+}
+
+static void team_hq_exit_is_found_once()
+{
+    std::vector<uint8_t> code(tl::TEAM_HQ_EXIT_SPAN, 0x90);
+    expect(tl::team_hq_exit_back(code.data(), code.size()) == 0, "no Team HQ branch before the weekend read");
+    std::copy(std::begin(tl::TEAM_HQ_EXIT), std::end(tl::TEAM_HQ_EXIT), code.begin() + 0x100);
+    expect(tl::team_hq_exit_back(code.data(), code.size()) == code.size() - 0x100, "the branch's distance from the read");
+    std::copy(std::begin(tl::TEAM_HQ_EXIT), std::end(tl::TEAM_HQ_EXIT), code.begin() + 0x200);
+    expect(tl::team_hq_exit_back(code.data(), code.size()) == 0, "two matches are not trusted");
+}
+
 int main()
 {
+    team_hq_exit_is_found_once();
+    mismatch_case();
+    completion_case();
     std::vector<uint8_t> stock;
     for (uint8_t id = 0; id < 24; id++)
         stock.push_back(id);

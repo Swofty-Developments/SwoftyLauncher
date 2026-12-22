@@ -212,6 +212,8 @@ std::string older_addon(const void *from);
 // Makes an entrant list count as the box the player pressed, for a session started without the picker (a replay of that box): the
 // session's car count follows the pressed box.
 void era_press(const char *entrant_list);
+// The player chose a route on the home screen: a replay read earlier does not name the next session.
+void era_home_route();
 void era_session_load();
 // Whether the Time Trial session being loaded holds a list no box names (its name in `list`): its laps get no board.
 bool era_session_unlisted(std::string &list);
@@ -359,6 +361,8 @@ void pit_stream_trace_setup();
 void part_pool_flow(uint32_t to, const char *name);
 // Logs, as a session ends, how many too distant reflections the reflection delay guard muted in it.
 void reflect_delay_flow(uint32_t to, const char *name);
+// Lets the UI root children guard log again as a session loads.
+void ui_root_children_flow(uint32_t to, const char *name);
 // Forgets the session's parsed barrier components as a session unloads or loads, and the material pair overrides as
 // it unloads; logs the parsed barrier components as a session starts and its barrier activity as it ends
 // (hooks/physics_ops.cpp).
@@ -386,6 +390,7 @@ void hud_fatal();
 void grade_setup();
 void srv_clamp_setup();
 void rtas_guard_setup();
+void removal_trace_setup();
 void postfx_setup();
 void telemetry_setup();
 void telemetry_tick();
@@ -447,6 +452,9 @@ bool session_host_message(const char *id, void *reply, void *ctx);
 void session_host_home(void *vm);
 void session_host_exit();
 int session_host_cover_signal();
+// The season document names a track this game has no record of, at the championship's event `event`. True when the
+// session plugin answers that it ends the join.
+bool session_host_track_missing(uint32_t track, uint32_t event);
 // The session plugin's restore of an online career's addon data before its career.loaded; false with no listener.
 bool session_host_career_restore(const char *career, const char *shared_id);
 void net_trace_setup();
