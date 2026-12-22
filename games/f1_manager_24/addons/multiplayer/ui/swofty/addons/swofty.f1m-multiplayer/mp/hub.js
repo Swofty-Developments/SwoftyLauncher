@@ -415,7 +415,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
             row(p) {
                 var words = this.words;
                 var cars = p.team && this.drivers ? this.drivers.of(p.team).filter(Boolean).map(function (name) { return words ? words.person(name) : name; }) : [];
-                var tail = [p.me ? "(you)" : "", p.host ? "\u00b7 Host" : ""].filter(Boolean).join(" ");
+                var tail = Kit.nameTail(p);
                 return {
                     id: p.id, mine: p.me, disabled: p.away, tones: { status: p.tone === "idle" ? undefined : p.tone },
                     cells: {

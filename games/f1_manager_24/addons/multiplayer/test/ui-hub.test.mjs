@@ -67,14 +67,15 @@ function text(node) {
     return cells.concat([a.text, a.over, a.sub, a.stateText, a.label, a.name, a.note].filter((x) => typeof x === "string")).concat([a.title].filter(Boolean).map(text), node.children.map(text)).join("|");
 }
 
-const realNames = amd("kit.js", []).names;
+const realKit = amd("kit.js", []);
+const realNames = realKit.names;
 const lineups = { followed: [], stopped: 0 };
 const teams = { model: Object.assign({}, amd("teams.js", []).model, { lineups: () => ({ follow: (t) => { lineups.followed = t; }, of: (t) => (t === 1 ? ["Berg", "Larsen"] : [undefined, null]), stop: () => { lineups.stopped++; } }) }) };
 const chat = { on: false, opened: 0, open: () => { chat.opened++; }, Entry: () => (chat.on ? {} : null) };
 const kit = () => {
     const calls = { used: 0, released: 0 };
     const named = (n) => Object.defineProperty(() => null, "name", { value: n });
-    return { calls, h, use: () => { calls.used++; return () => { calls.released++; }; }, ready: () => Promise.resolve(true), cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")", teamColour: () => ({ fill: "#112233", text: "#FFFFFF" }), names: realNames, TeamMark: named("TeamMark"), Title: named("Title"), Text: named("Text"), Row: named("Row"), Panel: named("Panel"), Table: named("Table"), InfoPanel: named("InfoPanel"), SubTitle: named("SubTitle"), PlayerName: named("PlayerName"), model: { gameText: (t) => t }, Button: named("Button") };
+    return { calls, h, use: () => { calls.used++; return () => { calls.released++; }; }, ready: () => Promise.resolve(true), cls: (...a) => a.filter(Boolean).join(" "), teamVar: (t) => "var(--team" + t + ")", teamColour: () => ({ fill: "#112233", text: "#FFFFFF" }), names: realNames, nameTail: realKit.nameTail, TeamMark: named("TeamMark"), Title: named("Title"), Text: named("Text"), Row: named("Row"), Panel: named("Panel"), Table: named("Table"), InfoPanel: named("InfoPanel"), SubTitle: named("SubTitle"), PlayerName: named("PlayerName"), model: { gameText: (t) => t }, Button: named("Button") };
 };
 const motion = () => {
     const seen = [];
