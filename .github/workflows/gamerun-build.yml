@@ -1,0 +1,59 @@
+name: Game run build
+
+# The CLI and the F1 25 loader of the two commits a game run compares. This branch is never merged.
+on:
+  push:
+    branches: ['gamerun/**']
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.side }} build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - side: before
+            ref: 048592de38cc9c2d3089fe26e0ef3e9165261283
+          - side: after
+            ref: af4cbfbfcf68c31cf49d2bc5c1d857da25f24e1a
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+
+      - uses: ./.github/actions/setup-rust
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+          use-cache: false
+          use-tool-cache: true
+
+      - uses: ./.github/actions/ninja
+
+      - name: Build the CLI
+        run: cargo build --release -p swofty-cli
+
+      - name: Build the F1 25 loader
+        run: native/build.sh
+
+      - name: Bundle
+        run: |
+          mkdir -p out/bin out/loader
+          cp target/release/swofty out/bin/
+          cp -r native/dist/. out/loader/
+          git rev-parse HEAD > out/COMMIT
+          (cd out && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          tar cf gamerun.tar -C out .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gamerun-${{ matrix.side }}
+          path: gamerun.tar
+          if-no-files-found: error
+          retention-days: 7
