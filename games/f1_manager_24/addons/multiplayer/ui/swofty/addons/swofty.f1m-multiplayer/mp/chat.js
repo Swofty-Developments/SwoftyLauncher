@@ -260,7 +260,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var known = null;
         var roomCode = store.get() && store.get().room ? store.get().room.code : null;
         var armed = false;
-        var countEl = null;
         var shownUnread = 0;
         var sentAt = 0;
         var lastSendError = null;
@@ -273,6 +272,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             send: !!(std.option && std.option("chat_send", false) === true)
         };
         var hubEl = null;
+        var raceEl = null;
         var hubLeft = null;
 
         function canType() {
@@ -717,7 +717,6 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function mutes() {
             var all = people();
             return h("div", { key: "players", className: "mp-chat-players" },
-                h("div", { key: "head", className: "mp-chat-list-head" }, "Players"),
                 h("div", { key: "list", className: "mp-chat-list", ref: setList, onWheel: onListWheel }, all.length ? all.map(function (p) {
                     var off = muted.some(function (m) { return samePerson(m, p.id, p.name); });
                     return h(Kit.Row, {
@@ -750,16 +749,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         function Panel() {
             var there = members(state()).length;
-            return h("div", { className: "mp-chat mp-chat-frame mp-chat-panel", ref: setPanel },
-                h("div", { key: "inner", className: "mp-chat-inner" }),
-                mutes(),
-                h("div", { key: "talk", className: "mp-chat-talk" },
-                    h("div", { key: "top", className: "mp-chat-top" },
-                        h("div", { key: "title", className: "mp-chat-title" },
-                            h("div", { key: "a" }, "Room chat"),
-                            h("div", { key: "b", className: "mp-chat-sub" }, there + (there === 1 ? " player" : " players") + " in the room")),
-                        h(Kit.Button, { key: "close", label: "Close", onSelect: closePanel, outcome: "cancel" })),
-                    messages()));
+            return h(Kit.Panel, {
+                className: "mp-chat mp-chat-panel", elRef: setPanel, title: "Room chat",
+                sub: there + (there === 1 ? " player" : " players") + " in the room", onClose: closePanel
+            }, h("div", { key: "split", className: "mp-chat-split" }, mutes(), h("div", { key: "talk", className: "mp-chat-talk" }, messages())));
         }
 
         function openPanel(write) {
@@ -868,33 +861,33 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return h("div", { className: "mp-chat mp-chat-live" },
                 ui.feed.map(function (f) {
                     var row = f.row;
-                    return h("div", { key: row.id, className: "mp-chat-frame mp-chat-radio", ref: f.ref },
+                    return h(Kit.Panel, { key: row.id, className: "mp-chat-radio", elRef: f.ref },
                         h(Kit.Rule, { key: "edge", upright: true, strong: true, team: row.team, tone: row.error ? "lost" : row.team ? undefined : "text", className: "mp-chat-edge" }),
                         h("div", { key: "head", className: "mp-chat-radio-head" },
                             row.error ? h("div", { className: "mp-chat-radio-label mp-tone-lost" }, "Not sent") : name(row, "s"),
                             row.error ? null : h("div", { className: "mp-chat-wave", style: WAVE })),
                         h("div", { key: "text", className: "mp-chat-radio-text" }, body(row)));
                 }),
-                ui.quick ? h("div", { key: "quick", className: "mp-chat-frame mp-chat-quick" }, composer(quickField)) : null);
+                ui.quick ? h(Kit.Panel, { key: "quick", className: "mp-chat-quick" }, composer(quickField)) : null);
         }
 
         // ---- the way in
 
-        function setCount(el) {
-            countEl = el;
-        }
-
         function Entry(props) {
             if (gone || ui.hidden)
                 return null;
-            var count = unread(state(), seen, muted);
-            return h("div", { className: Kit.cls("mp-chat mp-chat-entry", props && props.className), style: props && props.style, ref: props && props.elRef, onClick: function () { toggle(); } },
-                h(Kit.Icon, { key: "icon", name: "chat", size: "s" }),
-                count ? h("div", { key: "count", className: "mp-chat-entry-count", ref: setCount }, String(count)) : null);
+            return h(Kit.IconButton, {
+                className: Kit.cls("mp-chat mp-chat-entry", props && props.className), style: props && props.style, elRef: props && props.elRef,
+                icon: "chat", count: unread(state(), seen, muted), selected: !!panel, view: inSession(), onSelect: toggle
+            });
         }
 
         function setHub(el) {
             hubEl = el;
+        }
+
+        function setRace(el) {
+            raceEl = el;
         }
 
         function HubEntry() {
@@ -916,7 +909,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function RaceEntry() {
-            return placed ? null : h(Entry, { className: "mp-chat-entry-race" });
+            return placed ? null : h(Entry, { className: "mp-chat-entry-race", elRef: setRace });
         }
 
         function toggle() {
@@ -968,8 +961,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             draw();
             toEnd();
             var count = unread(s, seen, muted);
-            if (count > shownUnread && countEl)
-                Motion.enter(countEl, "pulse");
+            if (count > shownUnread && (inSession() ? raceEl : hubEl))
+                Motion.enter(inSession() ? raceEl : hubEl, "pulse");
             shownUnread = count;
         }
 
