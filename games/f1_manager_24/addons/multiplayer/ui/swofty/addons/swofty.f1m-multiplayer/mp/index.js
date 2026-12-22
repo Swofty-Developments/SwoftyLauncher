@@ -16,6 +16,8 @@ define([], function () {
         { id: "chat", on: false },
         { id: "live", on: false },
         { id: "finish", on: false },
+        { id: "race", on: false },
+        { id: "season", on: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {
