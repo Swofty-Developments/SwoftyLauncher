@@ -1241,6 +1241,7 @@ static void game_state()
     auto t = table(arm_of({"game"}));
     std::vector<std::string> lines;
     l.start(&p, all, t, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    l.set_settle(0, 0);
     expect(p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick) && game_queue().available() && p.hooks.size() == 1,
            "game alone puts in the engine tick and nothing else");
     l.on_engine_tick();
@@ -1404,6 +1405,198 @@ static void game_state()
     l.on_engine_tick();
     expect(a.called && a.status.ok() && has(a.result, "\"slot\":\"swofty_mp-reload\""),
            "the reload answers once the career is back");
+
+    // The page names its screens from here on: a load waits until they stand still.
+    int worlds = 3;
+    auto arrives = [&](uintptr_t mode) {
+        used = 0;
+        uintptr_t next = w.obj(0x200, 0, "World_" + std::to_string(worlds++));
+        p.allow(reinterpret_cast<void *>(next), 0x200);
+        w.put(next + state::WORLD_GAME_MODE, mode);
+        w.put(viewport + state::VIEWPORT_WORLD, next);
+    };
+    auto wait = [&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        l.on_engine_tick();
+        game_queue().drain();
+    };
+    auto shows = [&](const char *screen) {
+        l.page_screen(screen);
+        l.on_engine_tick();
+    };
+    auto load = [&] {
+        order.clear();
+        a = {};
+        l.load_slot("mp-base", a.done());
+        game_queue().drain();
+        return order.size() == 1;
+    };
+    l.set_settle(300, 60000);
+    for (uintptr_t mode : {mgmt, sim_mode}) {
+        arrives(mode);
+        expect(!load(), "with a page that names no screen, a career or a weekend that just opened is waited for");
+        wait();
+        expect(order.size() == 1, "until its world has stood for a while");
+        arrives(mgmt);
+        wait();
+        expect(a.called && a.status.ok(), "and the load ends as ever");
+    }
+    arrives(mgmt);
+    shows("mainmenu");
+    order.clear();
+    a = {};
+    l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done());
+    game_queue().drain();
+    wait();
+    expect(!a.called && order.empty(), "a reload does not touch a career whose hub is not up");
+    expect(l.load_slot("mp-base", a.done()).code == Code::busy, "another career call is busy meanwhile");
+    shows("hub");
+    expect(order.empty(), "nor in the moment the hub comes up");
+    wait();
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    wait();
+    expect(order == std::vector<std::string>{"release", "load", "rebuild", "save swofty_mp-reload", "start"},
+           "it imports, saves and loads once the hub stands still");
+    arrives(mgmt);
+    wait();
+    expect(a.called && a.status.ok(), "and ends as ever");
+    expect(!load(), "a later career is not loaded over in its first moment either");
+    wait();
+    expect(order.size() == 1, "but once it stands still");
+    arrives(mgmt);
+    wait();
+    wait();
+    expect(load(), "a screen that has stood still for long is not waited for");
+    arrives(sim_mode);
+    wait();
+    wait();
+    shows("weekend");
+    expect(!load(), "leaving the weekend's preparation is waited for as well");
+    wait();
+    expect(order.size() == 1, "until the race's screen stands still");
+    arrives(mgmt);
+    wait();
+    shows("other");
+    expect(!load(), "as is any other change of screen");
+    l.set_settle(300, 0);
+    l.on_engine_tick();
+    expect(order.empty(), "the limit alone does not start it while the screen changes");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
+    wait();
+    expect(order.empty() && std::any_of(lines.begin(), lines.end(), [](const std::string &x) { return has(x, "still waits"); }),
+           "nor while the game saves, and the log says it still waits");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    wait();
+    expect(order.size() == 1, "past the limit it goes over a screen that stands still without the hub");
+    arrives(mgmt);
+    wait();
+    expect(a.called && a.status.ok(), "and that load ends as ever");
+    l.set_settle(60000, 0, 0);
+    expect(!load(), "a load");
+    wait();
+    expect(a.called && a.status.code == Code::busy && order.empty(),
+           "whose screen never settles is given up as busy, and nothing is loaded");
+    auto asks = [&](uint64_t conn) {
+        order.clear();
+        a = {};
+        ev.got.clear();
+        l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done(), conn);
+        game_queue().drain();
+        shows("hub");
+        expect(!a.called && order.empty(), "a received career waits");
+    };
+    auto opens = [&](uintptr_t mode) { arrives(mode); };
+    auto loads = [&] { load(); };
+    auto never = [&](const char *what) {
+        expect(a.called && a.status.code == Code::busy, what);
+        wait();
+        wait();
+        expect(order.empty(), "and nothing is imported or loaded later");
+    };
+    const char *TOLD = "career.load_waits";
+    l.set_settle(300, 60000, 100000, 0);
+    opens(mgmt);
+    asks(7);
+    expect(ev.has(TOLD, "true"), "a guest whose career waits for long is told");
+    l.closed(8);
+    l.on_engine_tick();
+    expect(!a.called, "another connection's end changes nothing");
+    l.closed(7);
+    l.on_engine_tick();
+    expect(ev.has(TOLD, "false"), "and is told no longer once the wait is over");
+    never("left the room while waiting: the load is not made");
+    opens(mgmt);
+    asks(7);
+    opens(menu);
+    wait();
+    never("went to the main menu while waiting: the load is not made");
+    opens(mgmt);
+    wait();
+    asks(7);
+    opens(mgmt);
+    wait();
+    never("own career loaded while waiting: the load is not made");
+    opens(mgmt);
+    l.page_screen("hub", 9);
+    l.on_engine_tick();
+    order.clear();
+    a = {};
+    l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done(), 7);
+    game_queue().drain();
+    l.closed(9);
+    l.on_engine_tick();
+    never("the page went away while waiting: the load is not made");
+    opens(mgmt);
+    shows("hub");
+    wait();
+    wait();
+    l.set_settle(300, 60000, 100000, 60000, 0);
+    ev.got.clear();
+    loads();
+    expect(!a.called && !ev.has(TOLD), "a load that does not wait tells nobody");
+    wait();
+    expect(a.called && a.status.code == Code::failed, "one deadline holds for the whole job");
+    // An import ends in its load, whatever happens in between.
+    auto imports = [&] {
+        l.set_settle(0, 0);
+        shows("hub");
+        order.clear();
+        a = {};
+        l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done(), 7);
+        game_queue().drain();
+        expect(!a.called && order.size() == 4 && order.back() == "save swofty_mp-reload", "an import is saved at once");
+        l.set_settle(60000, 0, 0);
+    };
+    opens(mgmt);
+    shows("hub");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
+    l.set_settle(0, 0);
+    order.clear();
+    a = {};
+    l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done(), 7);
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::busy && order.empty(),
+           "no import without load: one that could not be saved now is not begun");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    imports();
+    l.closed(7);
+    shows("other");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    expect(l.load_slot("mp-base", [](const Status &, std::string) {}).code == Code::busy, "no other call comes in between");
+    wait();
+    expect(!a.called && order.back() == "start",
+           "no import without load: a screen that changes or a room that ends does not stop it");
+    opens(mgmt);
+    wait();
+    expect(a.called && a.status.ok(), "and it ends as ever");
+    imports();
+    opens(mgmt);
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    wait();
+    wait();
+    expect(a.called && a.status.code == Code::busy && order.back() == "save swofty_mp-reload",
+           "a career the player opened after the import is not loaded over");
+    l.set_settle(0, 0);
     Answer adv;
     Status after = l.flow_advance_to(45341, adv.done());
     expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");

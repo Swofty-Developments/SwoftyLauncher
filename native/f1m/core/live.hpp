@@ -152,10 +152,22 @@ public:
     bool puppeted() const { return puppet_; }
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
-    Status career_import(std::string bytes, int mode, Done done);
+    Status career_import(std::string bytes, int mode, Done done, uint64_t conn = 0);
+    // A connection to the bridge is over: the load it asked for and that still waits is not made.
+    void closed(uint64_t conn);
+    // The page shows `id`, a screen's name ("hub" is the career's). From any thread.
+    void page_screen(std::string_view id, uint64_t conn = 0);
+    // For the tests: how long the screen has to stand still before a load, how long a load waits for the hub or the race on
+    // it, and when it is given up because nothing ever stands still.
+    void set_settle(int64_t quiet_ms, int64_t limit_ms, int64_t give_up_ms = GIVE_UP_MS, int64_t notice_ms = NOTICE_MS,
+                    int64_t job_ms = JOB_LIMIT_MS)
+    {
+        quiet_ms_ = quiet_ms, settle_limit_ms_ = limit_ms, give_up_ms_ = give_up_ms;
+        notice_ms_ = notice_ms, job_ms_ = job_ms;
+    }
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
-    Status load_slot(std::string_view name, Done done);
+    Status load_slot(std::string_view name, Done done, uint64_t conn = 0);
     // The self-healing marker of career.looks (looks_guard.hpp); set before the first look call.
     void set_looks_guard(std::unique_ptr<LooksGuard> guard);
     // SWOFTY_F1M_LOOKS from the environment, handed to career.looks (Looks::set_env).
@@ -305,13 +317,60 @@ private:
         bool load = false;
         std::string name, slot;
         Done done;
-        int64_t started_ms = 0;
+        int64_t started_ms = 0, until_ms = 0;
         uintptr_t world = 0, handler = 0;
     };
     std::optional<SlotJob> slot_job_;
     int64_t last_slot_poll_ms_ = 0;
-    Status start_slot(bool load, std::string_view name, Done done);
-    void reload_imported(Done done);
+    // A load over a career or a weekend waits until the game's screen has settled: one that comes while the game still
+    // makes a screen leaves it broken. Settled is the same world with the hub or the race on its page, and no save or load,
+    // all for quiet_ms_. A page that names no screen leaves the world and the saves. Game thread, but for page_says_ and
+    // page_up_. A wait ends without its load when the world changes, or when the page or the connection that asked is gone:
+    // it must never run over another career.
+    struct WaitingLoad {
+        std::function<void()> run;
+        Done refuse;
+        uint64_t conn = 0;
+        bool received = false;
+        int64_t since_ms = 0;
+        uintptr_t world = 0;
+        bool said = false, told = false;
+    };
+    std::optional<WaitingLoad> waiting_load_;
+    // The room module gives a call 300 s, so a job has one deadline for its wait, its save and its load together.
+    static constexpr int64_t QUIET_MS = 10000, SETTLE_LIMIT_MS = 30000, NOTICE_MS = 60000, GIVE_UP_MS = 100000,
+                             JOB_LIMIT_MS = 240000;
+    int64_t quiet_ms_ = QUIET_MS, settle_limit_ms_ = SETTLE_LIMIT_MS, give_up_ms_ = GIVE_UP_MS;
+    int64_t notice_ms_ = NOTICE_MS, job_ms_ = JOB_LIMIT_MS;
+    std::atomic<uint32_t> page_says_{0};
+    std::atomic<bool> page_up_{false};
+    std::atomic<uint64_t> page_conn_{0};
+    uint32_t page_heard_ = 0;
+    uintptr_t world_ = 0, page_world_ = 0;
+    int64_t steady_since_ms_ = 0, world_look_ms_ = 0;
+    void see_world(const GameState &g);
+    bool steady() const;
+    void when_settled(const GameState &g, WaitingLoad load);
+    WaitingLoad end_wait();
+    void cancel_wait(const std::string &why);
+    void connection_over(uint64_t conn);
+    void tell_waiting(bool on);
+    void poll_settled();
+    Status start_slot(bool load, std::string_view name, Done done, uint64_t conn = 0);
+    // A career that is imported but not loaded yet. Nothing gives up here: the save and the load follow in any case, unless
+    // the player leaves that career. career_busy_ stays set until the end.
+    struct ImportedCareer {
+        Done done;
+        int64_t asked_ms = 0;
+        uintptr_t world = 0;
+        bool saved = false;
+        int64_t tried_ms = 0;
+    };
+    std::optional<ImportedCareer> imported_;
+    Status start_slot_now(bool load, const std::string &name, const std::string &slot, Done done, int64_t asked_ms);
+    void load_imported();
+    bool left_imported();
+    void finish_imported(const Status &s, const std::string &out);
     void poll_slot();
     void finish_slot(const Status &s);
 };
