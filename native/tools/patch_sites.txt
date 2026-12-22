@@ -188,6 +188,7 @@ core/guards/career/absent_team_guard.cpp: int armed = arm(h_loop, S_LOOP, loop_a
 core/guards/career/absent_team_guard.cpp: armed += arm(h_player, S_PLAYER, player_at, player_row); => mid sig S_PLAYER
 core/guards/career/absent_team_guard.cpp: armed += arm(h_panel, S_PANEL, panel_at, panel); => mid sig S_PANEL
 core/guards/career/activity_resume_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, s.what, skip); => via
+core/guards/session/empty_stints_guard.cpp: runtime::loader::Installed r = runtime::loader::install(h_predict, entry, S_PREDICT.what, predict); => mid sig S_PREDICT
 core/guards/session/race_strategy_plan_guard.cpp: runtime::loader::Installed r = runtime::loader::install(slot, at, what, fn); => via
 core/guards/session/race_strategy_plan_guard.cpp: if (arm(h_plan, plan, S_PLAN.what, plan_loaded) && arm(h_age, age_at, S_AGE.what, age_store) && => mid sig S_PLAN S_AGE S_WEAR
 core/guards/session/race_strategy_plan_guard.cpp: arm(h_wear, wear_at, S_WEAR.what, wear_store)) { => via

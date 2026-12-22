@@ -79,6 +79,7 @@ src/core/guards/career/activity_resume_guard.cpp
 src/core/guards/career/sequencer_records_guard.cpp
 src/core/guards/session/race_retirement_guard.cpp
 src/core/guards/session/red_flag_recompute_guard.cpp
+src/core/guards/session/empty_stints_guard.cpp
 src/core/guards/session/quali_tyres_guard.cpp
 src/core/guards/session/teammate_pairs_guard.cpp
 src/core/guards/frontend/setup_vm_guard.cpp

@@ -426,6 +426,11 @@
 [log session/camera_target_key_guard.cpp]
 [camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
 
+[log session/empty_stints_guard.cpp]
+[session] race strategy: car %u has no stints, so its strategy updates are skipped and it gets no pit calls
+[session] empty stint list guard: the pit stop prediction is not found on this build, so it is not guarded
+[session] empty stint list guard: %s: the hook failed: %s
+
 [log session/estimate_laptime_guard.cpp]
 [session] a virtual session lap estimate has no tyre object for vehicle %u, so it returns the lap time unchanged%s
 

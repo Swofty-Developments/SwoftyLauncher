@@ -183,3 +183,9 @@ armed [session] blank UI element guard armed: a UI definition with no known type
 off [audio] reflection delay guard off (SWOFTY_REFLECT_DELAY_GUARD=%s)
 failed [audio] reflection delay guard: the hook failed: %s
 armed [audio] reflection delay guard armed: a reflection more than 21 s behind its sound is muted and its delay line is held at 21 s
+
+[empty_stints]
+off [session] empty stint list guard off (SWOFTY_EMPTY_STINTS_GUARD=%s)
+unresolved [session] empty stint list guard off: needs Sess_RaceStrategy_UpdateVehicle and Sess_RaceStrategy_BuildRedFlagStints, which this build does not resolve
+armed [session] empty stint list guard armed: a car without a race strategy stint gets no pit calls instead of faulting
+not_installed [session] empty stint list guard did not install (see the [core] lines)
