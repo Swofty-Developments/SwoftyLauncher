@@ -1,5 +1,4 @@
 use crate::diagnostics::overlay_guard::{Removal, SessionOverlay};
-
 use crate::games::TextureFault;
 
 use super::crash_record::{crash_holds, crash_line, stamp, thread};
