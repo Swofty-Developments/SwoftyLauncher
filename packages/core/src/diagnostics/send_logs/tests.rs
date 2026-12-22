@@ -3929,6 +3929,16 @@ fn compares_two_logs_a_block_at_a_time() {
 }
 
 #[test]
+fn a_log_that_grew_past_the_length_compared_is_different() {
+    let (kept, grown) = (b"one line\n".as_slice(), b"one line\nanother\n".as_slice());
+    let len = kept.len() as u64;
+    assert!(same_to_end(kept, kept, len, 4).unwrap());
+    assert!(!same_to_end(grown, kept, len, 4).unwrap());
+    assert!(!same_to_end(kept, grown, len, 4).unwrap());
+    assert!(!same_to_end(grown, grown, len, 4).unwrap());
+}
+
+#[test]
 fn a_log_without_line_breaks_is_searched_within_the_limits() {
     let dir = tmp("no-breaks");
     let path = dir.join("loader.log");

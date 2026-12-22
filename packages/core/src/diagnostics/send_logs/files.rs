@@ -360,24 +360,33 @@ pub(super) fn same_contents(a: &Path, b: &Path) -> bool {
 /// Compares the two files `block` bytes at a time, up to the first difference.
 pub(super) fn same_contents_by(a: &Path, b: &Path, block: usize) -> bool {
     let compare = || -> std::io::Result<bool> {
-        let (mut a, mut b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
-        let mut left = a.metadata()?.len();
-        if b.metadata()?.len() != left {
-            return Ok(false);
-        }
-        let (mut x, mut y) = (vec![0; block], vec![0; block]);
-        while left > 0 {
-            let n = left.min(block as u64) as usize;
-            a.read_exact(&mut x[..n])?;
-            b.read_exact(&mut y[..n])?;
-            if x[..n] != y[..n] {
-                return Ok(false);
-            }
-            left -= n as u64;
-        }
-        Ok(true)
+        let (a, b) = (std::fs::File::open(a)?, std::fs::File::open(b)?);
+        let len = a.metadata()?.len();
+        Ok(b.metadata()?.len() == len && same_to_end(a, b, len, block)?)
     };
     compare().unwrap_or(false)
+}
+
+/// Whether `a` and `b` hold the same `len` bytes and both end there; a log its game still writes to can have
+/// grown since `len` was read.
+pub(super) fn same_to_end(
+    mut a: impl Read,
+    mut b: impl Read,
+    len: u64,
+    block: usize,
+) -> std::io::Result<bool> {
+    let (mut x, mut y) = (vec![0; block], vec![0; block]);
+    let mut left = len;
+    while left > 0 {
+        let n = left.min(block as u64) as usize;
+        a.read_exact(&mut x[..n])?;
+        b.read_exact(&mut y[..n])?;
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+        left -= n as u64;
+    }
+    Ok(a.read(&mut x[..1])? == 0 && b.read(&mut y[..1])? == 0)
 }
 
 pub(super) fn modified(path: &Path) -> Option<std::time::SystemTime> {
