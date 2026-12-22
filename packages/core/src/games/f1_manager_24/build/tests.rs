@@ -206,9 +206,9 @@ fn a_background_build_gives_way_to_a_waiting_addon_change() {
     let yielding = play::yielding();
     assert_eq!(built().unwrap_err().to_string(), play::GAVE_WAY);
     drop(yielding);
-    assert!(!built().unwrap().reused);
     drop(held);
     change.join().unwrap();
+    assert!(!built().unwrap().reused);
 }
 
 #[test]

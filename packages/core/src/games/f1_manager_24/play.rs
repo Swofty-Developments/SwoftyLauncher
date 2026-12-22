@@ -1113,6 +1113,7 @@ fn play_copy(root: &Path) -> Option<PathBuf> {
 /// asks again right before it writes, after the build; the launcher calls it again later, so a change waits for the
 /// game to close.
 pub fn tidy(root: &Path) -> Vec<String> {
+    let _yields = yielding();
     tidy_with(
         root,
         &running_or_starting,
@@ -1191,7 +1192,6 @@ pub fn tidy_holding(
         return lines;
     }
     let busy = || !running().is_empty() || starting_elsewhere(root, crate::catalog::now_secs());
-    let _yields = yielding();
     match apply_unless(root, copy, &dir, &busy) {
         Err(e) if e.to_string() == GAVE_WAY => {
             crate::catalog::log(root, GAVE_WAY);
