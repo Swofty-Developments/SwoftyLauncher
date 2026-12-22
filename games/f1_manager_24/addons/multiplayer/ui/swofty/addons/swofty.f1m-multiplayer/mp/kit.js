@@ -24,6 +24,11 @@ define([], function () {
         pause: "pause", watch: "eye", info: "info", next: "continueArrow", mail: "inbox", leave: "quit"
     };
     var TITLE_SIZES = ["hero", "xl", "l", "m", "s"];
+    var TITLE_VH = { hero: 9, xl: 6, l: 4, m: 2.8, s: 2.2 };
+    var TITLE_LINES = 2;
+    var WORD_GAP = 0.26;
+    var WIDTH_SAFE = 0.97;
+    var LETTERS = [[0.3, ",.'!:"], [0.36, "I-"], [0.66, "1237LJ5"], [0.72, "CEFSZ689"], [0.78, "ABDGKPRTVXY04"], [0.86, "HOQU"], [0.94, "N"], [1.17, "MW"]];
     var TEXT_SIZES = ["l", "m", "s", "xs"];
     var MARK_SIZES = ["s", "m", "l", "xl", "full"];
 
@@ -284,12 +289,63 @@ define([], function () {
         }, props.children);
     }
 
+    function titleParts(text) {
+        var line = Array.isArray(text) ? text.length === 1 ? text[0] : null : text;
+        if (typeof line !== "string")
+            return null;
+        var m = /^(.+) (and [^,]+)$/.exec(line);
+        return (m ? m[1] : line).split(/\s+/).filter(Boolean).concat(m ? [m[2]] : []);
+    }
+
+    function letterWidth(letter) {
+        for (var i = 0; i < LETTERS.length; i++)
+            if (LETTERS[i][1].indexOf(letter) >= 0)
+                return LETTERS[i][0];
+        return letter === " " ? WORD_GAP : letter.charCodeAt(0) > 0x2E7F ? 1 : 0.86;
+    }
+
+    function wordWidth(word) {
+        return word.toUpperCase().split("").reduce(function (sum, letter) { return sum + letterWidth(letter); }, 0);
+    }
+
+    function lineCount(parts, room) {
+        var lines = 1;
+        var used = 0;
+        parts.forEach(function (part) {
+            var wide = wordWidth(part);
+            if (used && used + WORD_GAP + wide > room) {
+                lines += 1;
+                used = 0;
+            }
+            used += (used ? WORD_GAP : 0) + wide;
+            if (used > room) {
+                lines += Math.ceil(used / room) - 1;
+                used = used % room;
+            }
+        });
+        return lines;
+    }
+
+    function fitTitle(text, size, width) {
+        var parts = titleParts(text);
+        var at = TITLE_SIZES.indexOf(size);
+        if (!parts || !(width > 0))
+            return size;
+        while (at < TITLE_SIZES.length - 1 && lineCount(parts, width * WIDTH_SAFE / TITLE_VH[TITLE_SIZES[at]]) > TITLE_LINES)
+            at += 1;
+        return TITLE_SIZES[at];
+    }
+
     function Title(props) {
-        var size = oneOf(TITLE_SIZES, props.size, "l");
+        var text = props.text === undefined ? props.children : props.text;
+        var size = fitTitle(text, oneOf(TITLE_SIZES, props.size, "l"), props.width);
+        var parts = titleParts(text);
+        if (parts && !/^and ./.test(parts[parts.length - 1]))
+            parts = null;
         return h("div", { className: cls("mp-title", "mp-title-" + size, props.align === "center" && "mp-title-center", props.className), style: steady(props.style), ref: props.elRef },
             props.over ? h("div", { className: "mp-title-over" }, props.over) : null,
-            h("div", { className: cls("mp-title-text", toneOf(props.tone) && "mp-tone-" + props.tone), style: colourStyle({ team: props.team, tinted: true }) },
-                props.text === undefined ? props.children : props.text),
+            h("div", { className: cls("mp-title-text", parts && "mp-title-parts", toneOf(props.tone) && "mp-tone-" + props.tone), style: colourStyle({ team: props.team, tinted: true }) },
+                parts ? parts.map(function (part, i) { return h("div", { key: i, className: "mp-title-part" }, part); }) : text),
             props.sub ? h("div", { className: "mp-title-sub" }, props.sub) : null);
     }
 
@@ -412,6 +468,6 @@ define([], function () {
         ICONS: ICONS,
         teamColour: teamColour,
         teamVar: teamVar,
-        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText }
+        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText, titleParts: titleParts, fitTitle: fitTitle }
     };
 });
