@@ -6,7 +6,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     var REDRAW_MS = 500;
     var PLUGIN = "swofty.mp";
     var RATES = [1, 2, 4, 8, 16];
-    var PARTS_WAIT_S = 180;
+    var PARTS_WAIT_S = 30;
     var client = null;
     var Page = null;
     var UI = null;
@@ -1086,9 +1086,11 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         parts.forEach(function (p) {
             rows.push(h("div", { className: "f1m-mp-notice f1m-mp-notice-parts" }, partText(live, p) + "."));
         });
+        if (!parts.length && typeof gate.why === "string" && gate.why)
+            rows.push(h("div", { className: "f1m-mp-notice f1m-mp-notice-parts" }, gate.why.replace(/\.$/, "") + "."));
         if (host && held.length)
             rows.push(h("div", { className: "f1m-mp-note" }, "A pre-session screen that asks for parts holds the start: you can start without " +
-                names(held.map(function (id) { return nameOf(live, id); })) + " " + PARTS_WAIT_S / 60 + " minutes after it asked."));
+                names(held.map(function (id) { return nameOf(live, id); })) + " " + PARTS_WAIT_S + " seconds after it asked."));
         if (!host && me)
             rows.push(h("div", { className: "f1m-mp-row" }, gate.ready
                 ? button(h, "NOT READY", function () { c.act("ready", { ready: false }); }, { off: !!c.busy, light: true })

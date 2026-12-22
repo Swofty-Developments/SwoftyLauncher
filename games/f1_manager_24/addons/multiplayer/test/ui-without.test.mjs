@@ -154,4 +154,5 @@ test("who the host can go on without", async () => {
     assert.match(say(day()).text, /^Jo and Kim aren't ready yet\./);
     assert.match(say(day({ waiting_for: ["c"] })).text, /^Kim is away\./);
     assert.equal(say({ race: { gate: { can_start_without: ["b"] } } }).label, "Start without Jo");
+    assert.equal(say({ race: { gate: { can_start_without: ["b"], why: "Jo's car is missing a part" } } }).text, "Jo's car is missing a part. The session starts without them.");
 });

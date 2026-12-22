@@ -44,7 +44,7 @@ define(["./kit", "./race"], function (Kit, Race) {
         if (!ids.length)
             return null;
         return {
-            why: why, ids: ids,
+            why: why, ids: ids, reason: gate && typeof gate.why === "string" ? gate.why.replace(/\.$/, "") : "",
             names: ids.map(function (id) { var m = byId(id); return String((m && m.name) || (why === "paused" && live.paused.name) || "a player"); }),
             away: ids.every(function (id) { var m = byId(id); return !!m && m.connected === false; })
         };
@@ -55,7 +55,7 @@ define(["./kit", "./race"], function (Kit, Race) {
         var who = one ? short(w.names[0]) : w.names.length + " players";
         var all = one ? w.names[0] : w.names.slice(0, -1).join(", ") + " and " + w.names[w.names.length - 1];
         var label = (w.why === "start" ? "Start without " : "Go on without ") + who;
-        var state = all + (w.away ? one ? " is away." : " are away." : one ? " isn't ready yet." : " aren't ready yet.");
+        var state = w.reason ? w.reason + "." : all + (w.away ? one ? " is away." : " are away." : one ? " isn't ready yet." : " aren't ready yet.");
         return {
             label: label, title: label + "?",
             text: w.why === "paused" ? all + " stays in the room, but misses everything until their game works again."
