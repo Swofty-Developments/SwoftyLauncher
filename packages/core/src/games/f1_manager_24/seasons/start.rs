@@ -694,14 +694,14 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         JUNIORS => {
             "replaced a rule from the season's Formula 2 and 3 line-ups that the game can't read, so the career opens again instead of closing the game. Each save before is kept next to it as .swofty-pre-trigger"
         }
-        super::second_season::NAME => {
-            "gave the 2021 season of a 2020 career its own calendar, 17 races from March, in place of the short one from 2020 that started in July"
-        }
         shift::FEEDER => {
             "gave last season's Formula 2 and 3 standings their positions, so the scouting email on 21 April and 13 September no longer hangs the game"
         }
         shift::ENGAGEMENT => {
             "moved the sponsor engagement start off the first of the month and gave you its engagement lock, so the Continue button on 1 April no longer hangs the game"
+        }
+        super::second_season::NAME => {
+            "gave the 2021 season of a 2020 career its own calendar, 17 races from March, in place of the short one from 2020 that started in July"
         }
         shift::REALIGN => "lined the pre-season testing and sponsor selection up with the calendar",
         shift::CADILLAC => {
