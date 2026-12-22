@@ -131,9 +131,11 @@ test("a guest's result is final only with the host's order for that very stage",
     assert.equal(model.verdict(g, 9, o), "waiting", "the last picture is not the order");
     assert.equal(model.verdict(g, 9, model.follow(o, { state: "failed" }, 9)), "missing");
     o = model.follow(o, { state: "ended" }, 9);
-    assert.equal(model.verdict(g, 9, o), "final");
-    assert.equal(model.verdict(g, 9, model.follow(o, { state: "dropped" }, 9)), "final");
-    assert.equal(model.verdict(g, 7, o), "waiting");
+    assert.equal(model.verdict(g, 9, o), "waiting", "this game's own end is not the host's order");
+    assert.equal(model.verdict(g, 9, { ...o, career: true }), "final");
+    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final" } }), 9, o), "waiting", "final without an order");
+    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final", order: [{ driver: 11 }] } }), 9, o), "final");
+    assert.equal(model.verdict(room("g", { final: { stage: 9, state: "final", order: [{ driver: 11 }] } }), 7, o), "waiting");
     assert.equal(model.verdict(g, null, { final: null }), "waiting");
     assert.equal(model.verdict(room("g", { final: { stage: 9, state: "none" } }), 9, o), "missing", "the room's word goes first");
 });
@@ -145,7 +147,7 @@ test("on the track: the host who pauses after the flag is told who waits, a gues
     assert.match(model.trackLine(room("g"), s, 9, { quiet: true }), /host's game stands still/);
     assert.match(model.trackLine(room("g"), { ...s, state: "finished" }, 9, {}), /Waiting for the host's result/);
     assert.equal(model.trackLine(room("g"), { ...s, state: "active" }, 9, {}), null);
-    assert.equal(model.trackLine(room("g"), s, 9, { final: 9 }), null);
+    assert.equal(model.trackLine(room("g"), s, 9, { career: true }), null);
 });
 
 test("crossing the line: once per car, players only, never for a retired car or a race already over", () => {
@@ -303,31 +305,57 @@ test("points run up once, are still when the table is opened again, and run agai
     assert.deepEqual(counts(), [25, 18]);
 });
 
-test("last weekend's order is not this weekend's", async () => {
-    const g = fakeGame(room("g"));
+const importing = { not_live: "this game is taking the host's career", not_live_kind: "importing" };
+const takeCareer = (g, state, after = {}) => {
+    Object.assign(state.live, importing);
+    g.watchers.forEach((f) => f());
+    Object.assign(state.live, { not_live: null, not_live_kind: null, ...after });
+    g.watchers.forEach((f) => f());
+};
+
+test("last weekend's career is not this weekend's result", async () => {
+    const state = room("g");
+    const g = fakeGame(state);
     await tick();
+    g.std.tabs(tabBar());
     g.bus.poll();
-    g.heard["race.puppet_feed"]({ state: "ended" });
-    assert.match(text(g.draw(0).out), /Room result/);
     g.race.session.inSession = false;
     g.bus.poll();
-    assert.match(text(g.draw(0).out), /Room result/);
+    takeCareer(g, state);
+    assert.equal(text(g.draw(0).out), "GAME 0");
     g.race.session.inSession = true;
     g.bus.poll();
     assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./);
+    takeCareer(g, state);
+    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./, "a career taken before the session is over is not its result");
 });
 
-test("a guest is told that no table is final before the host's order is there, not the championship either", async () => {
-    const g = fakeGame(room("g"));
+test("without the host's order the mark goes once the host's career is taken, and the Room tab has only this game's places", async () => {
+    const state = room("g");
+    const g = fakeGame(state);
     await tick();
-    const { out, board } = g.draw(0);
-    assert.equal(text(out), "GAME 0 Not final yet. Waiting for the host's result.");
-    assert.equal(text(g.draw(1).out), "GAME 1 Not final yet. Waiting for the host's result.");
-    assert.equal(g.std.tabs(tabBar()).tabs.length, 3, "no room result before it is final");
+    g.race.session.inSession = false;
     g.heard["race.puppet_feed"]({ state: "ended" });
-    assert.ok(board.redraws >= 1);
-    assert.match(text(g.draw(1).out), /^GAME 1 The host's result counts\. It couldn't be compared/);
-    assert.equal(g.std.tabs(tabBar()).tabs.length, 4);
+    const bar = g.std.tabs(tabBar());
+    assert.equal(bar.tabs.length, 4);
+    assert.equal(bar.tabs[3].props.notificationIcon, false);
+    for (const type of [0, 1]) assert.equal(text(g.draw(type).out), `GAME ${type} Not final yet. Waiting for the host's result.`);
+    bar.onChange(3);
+    const places = () => {
+        const seen = text(g.draw(0).out);
+        assert.match(seen, /^Order in your game /);
+        assert.match(seen, /1 Alex team1 C11 P1\/- - 2 Sam team2 C12 P2\/- -/);
+        assert.doesNotMatch(seen, /Room result|POINTS|BEST|25|18|1:2|compared/);
+        return seen;
+    };
+    assert.match(places(), /Not final yet\. Waiting for the host's result\./);
+    takeCareer(g, state, { blocked: "it failed" });
+    assert.match(places(), /Not final yet/, "an import that failed proves nothing");
+    state.live.blocked = null;
+    takeCareer(g, state);
+    assert.doesNotMatch(places(), /Not final/);
+    g.std.tabs(tabBar()).onChange(0);
+    for (const type of [0, 1]) assert.equal(text(g.draw(type).out), `GAME ${type}`);
     g.stop();
     assert.equal(g.std.tabs(tabBar()).tabs.length, 3);
 });
@@ -341,7 +369,6 @@ test("condition 1: the game's own tab says not final until the host's result is 
     for (const type of [0, 1, 2]) assert.match(text(g.draw(type).out), new RegExp(`^GAME ${type} Not final yet\\.`));
     state.live.final = { stage: 9, state: "waiting" };
     assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./);
-    assert.equal(g.std.tabs(tabBar()).tabs.length, 3);
 });
 
 test("condition 2: a matching result takes the mark away, another one is told, highlighted and shown as the host's", async () => {
@@ -372,7 +399,10 @@ test("condition 2: a matching result takes the mark away, another one is told, h
     g = await start([{ driver: 11, points: 26 }, own[1]]);
     assert.match(text(g.draw(0).out), differs, "same places, other points");
     g = await start(undefined);
-    assert.match(text(g.draw(0).out), /couldn't be compared/, "no order to compare is not a match");
+    assert.match(text(g.draw(0).out), /^GAME 0 Not final yet\./, "final without an order is not a match");
+    g = fakeGame(room("g", hostSays(own)), { broken: true });
+    await tick();
+    assert.match(text(g.draw(0).out), /^GAME 0 The host's result counts\. It couldn't be compared/, "a table that can't be read is not a match");
 });
 
 test("the game's films after the race carry the mark too, and tell a result that differs", async () => {
@@ -396,6 +426,7 @@ test("condition 3: a host who is gone, or a result that never comes, is told wit
     const state = room("g", { host_left: true });
     const g = fakeGame(state);
     await tick();
+    g.std.tabs(tabBar());
     for (const type of [0, 1]) assert.equal(text(g.draw(type).out), `GAME ${type} Not final. Alex ${link}`);
     assert.equal(model.trackLine(state, { kind: "race", state: "finished" }, 9, {}), "Not final. Alex is gone.");
     state.live.members = people.slice(1);
@@ -406,14 +437,13 @@ test("condition 3: a host who is gone, or a result that never comes, is told wit
     assert.match(text(g.draw(0).out), /didn't arrive\. It counts and comes with the next career update\./);
     state.live.host_left = true;
     state.live.final = { stage: 9, state: "final", order: [{ driver: 11 }, { driver: 12 }] };
-    g.std.tabs(tabBar());
     assert.equal(text(g.draw(0).out), "GAME 0", "a host who left after sending the result changes nothing");
 });
 
-test("a view that opens after the host's order asks the core once and shows it", async () => {
-    const g = fakeGame(room("g"), { feed: { state: "ended" } });
+test("a view that opens after the host's result failed asks the core once and says so", async () => {
+    const g = fakeGame(room("g"), { feed: { state: "failed" } });
     await tick();
-    assert.match(text(g.draw(0).out), /Room result/);
+    assert.match(text(g.draw(0).out), /didn't arrive/);
 });
 
 test("no room, the overview's table and broken data all give the game's own table", async () => {

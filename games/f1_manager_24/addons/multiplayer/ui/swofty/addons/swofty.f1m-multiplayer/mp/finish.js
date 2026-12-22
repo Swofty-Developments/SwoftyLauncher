@@ -180,25 +180,23 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return { racing: racing, players: players, absent: absent, level: level, scored: players.some(function (p) { return p.points !== null; }) };
     }
 
-    // What the player may call final. The host's own game decides; a guest's needs the host's order, which the room's
-    // `final` or the feed of this game's own core says for one stage.
+    // What the player may call final. The host's own game decides; a guest's result is final with
+    // the host's order for that stage (live.final.order), or once this game has taken the host's career.
     function verdict(state, stage, order) {
         var own = me(state);
         if (!own || own.host)
             return "final";
-        var told = live(state).final;
-        if (told && told.stage === stage)
-            return told.state === "final" ? "final" : live(state).host_left ? "gone" : told.state === "none" ? "missing" : "waiting";
         var o = order || {};
-        if (stage === null || stage === undefined)
-            return "waiting";
-        if (o.final === stage)
+        if (hostOrder(state, stage) || o.career)
             return "final";
         if (live(state).host_left)
             return "gone";
-        if (o.missing === stage)
-            return "missing";
-        return o.quiet ? "paused" : "waiting";
+        var told = live(state).final;
+        if (told && told.stage === stage)
+            return told.state === "none" ? "missing" : "waiting";
+        if (stage === null || stage === undefined || o.final === stage)
+            return "waiting";
+        return o.missing === stage ? "missing" : o.quiet ? "paused" : "waiting";
     }
 
     var HELD = {
@@ -237,20 +235,27 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     // Whether this game's table says what the host's does: every driver in the same place, and the same points and
-    // retirements where the host names them. Nothing to compare is never taken for a match.
+    // retirements where the host names them. Null without the host's order; a table that can't be read is never a match.
     function check(state, stage, cars) {
         var own = me(state);
         if (own && own.host)
             return "same";
         var rows = hostOrder(state, stage);
         var mine = placed(cars);
-        if (!rows || !mine.length)
+        if (!rows)
+            return null;
+        if (!mine.length)
             return "unknown";
         var same = rows.length === mine.length && rows.every(function (r, i) {
             var c = mine[i];
             return c.driverId === r.driver && (num(r.points) === null || c.points === null || r.points === c.points) && (r.out === undefined || (r.out || null) === c.out);
         });
         return same ? "same" : "differs";
+    }
+
+    // Until the host's order is here a guest's room result is the places in this game and nothing else.
+    function placesOnly(cars) {
+        return cars.map(function (c) { return Object.assign({}, c, { points: null, start: null }); });
     }
 
     // This game's cars with the host's result. What the host doesn't name is left open: this game's own value may be wrong.
@@ -408,7 +413,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     // A row, a cell and a column head as the game's own results table draws them: its classes, its components.
-    function draws(h, parts, r, sprint) {
+    function draws(h, parts, r, sprint, plain) {
         var cell = function (name, more, body, ref) {
             return h("div", { key: name, className: Kit.cls("PostRaceResultItem_cell", name.split("-")[0], "f1m-finish-" + name, more), ref: ref }, body);
         };
@@ -421,7 +426,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 return cell(name, c.out && "retired", [code, h(parts.RacePositionLabel, { currentPosition: c.place, positionChange: c.change === null ? undefined : c.change, retired: !!c.out })]);
             return cell(name, c.eliminated && "retired", [code,
                 h("div", { className: "f1m-finish-place" }, c.lap === null ? "-" : String(c.place)),
-                h("div", { className: "f1m-finish-lap" }, lapText(c.lap)),
+                plain ? null : h("div", { className: "f1m-finish-lap" }, lapText(c.lap)),
                 c.eliminated ? h("div", { className: "f1m-finish-part" }, (sprint ? "SQ" : "Q") + c.eliminated) : null]);
         };
         var row = function (key, me, body) {
@@ -439,7 +444,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     return h(parts.SortButtonDecorative, { label: label.charAt(0) === "[" ? label : Kit.model.gameText(label), rootClassName: "PostRaceTable_sortButton f1m-finish-" + name, modifiers: name.split("-")[0] });
                 };
                 return h("div", { className: "PostRaceTable_header f1m-finish-head" }, head("pos", "[POS_SYMBOL]"), head("driver", "Player"), head("constructor", "[CONSTRUCTOR_SINGULAR]"),
-                    head("car-0", "Car 1"), head("car-1", "Car 2"), r.racing ? [head("best", "[POST_RACE_BEST]"), head("points", "[POINTS]")] : head("time", "[PRACTICE_GAP]"));
+                    head("car-0", "Car 1"), head("car-1", "Car 2"), plain ? null : r.racing ? [head("best", "[POST_RACE_BEST]"), head("points", "[POINTS]")] : head("time", "[PRACTICE_GAP]"));
             },
             player: function (p, refs) {
                 var quickest = p.cars.some(function (c) { return c.quickest; });
@@ -449,8 +454,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     who(p.name, p.team),
                     cell("constructor", "altBackground", h(parts.TeamLabel, { showIcon: true, showIconBackground: true, teamID: p.team, modifiers: "header-18 opacity-50 ellipsis justifyLeft noIconBackground" })),
                     carCell(p.cars[0], 0), carCell(p.cars[1], 1),
-                    r.racing ? cell("best", Kit.cls("altBackground", quickest && "bestTime"), p.lap === null ? "-" : lapText(p.lap)) : cell("time", "altBackground", gap ? "+" + gap.toFixed(3) : "-"),
-                    r.racing ? cell("points", null, p.points ? String(p.points) : "-", function (el) { refs.total = el; }) : null
+                    plain ? null : r.racing ? cell("best", Kit.cls("altBackground", quickest && "bestTime"), p.lap === null ? "-" : lapText(p.lap)) : cell("time", "altBackground", gap ? "+" + gap.toFixed(3) : "-"),
+                    r.racing && !plain ? cell("points", null, p.points ? String(p.points) : "-", function (el) { refs.total = el; }) : null
                 ]);
             },
             absent: function (a) {
@@ -472,6 +477,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var parts = null;
         var tabbed = false;
         var cinema = false;
+        var taking = false;
         var queue = [];
         var current = null;
         var line = null;
@@ -576,35 +582,46 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var from = table || TABLES[0];
                 var stage = from.stage;
                 var v = verdict(state, stage, order);
-                if (v !== "final")
-                    return Native.append(props.game, bar(warn(heldText(state, v))));
-                var cars = readResult(std, from);
+                var cars = this.read(from);
                 var checked = check(state, stage, cars);
-                var said = CHECKED[checked] ? warn(CHECKED[checked]) : null;
-                if (!table)
-                    return said ? Native.append(props.game, bar(said)) : null;
-                return this.room(props, table, state, cars, checked, said) || (said ? Native.append(props.game, bar(said)) : null);
+                var words = v !== "final" ? heldText(state, v) : CHECKED[checked];
+                var said = words ? warn(words) : null;
+                return (table && this.room(props, table, state, cars, checked, said)) || (said ? Native.append(props.game, bar(said)) : null);
+            }
+
+            // A table that can't be read must not take the words about the result with it.
+            read(from) {
+                try {
+                    return readResult(std, from);
+                }
+                catch (e) {
+                    if (!this.unread)
+                        std.log.error("room result: " + ((e && e.stack) || e));
+                    this.unread = true;
+                    return [];
+                }
             }
 
             room(props, table, state, cars, checked, said) {
                 var stage = table.stage;
                 if (!parts || !cars.length)
                     return null;
-                var r = result(table.kind, checked === "differs" ? hostCars(state, stage, cars) : cars, state);
+                var plain = !me(state).host && !hostOrder(state, stage);
+                var r = result(table.kind, plain ? placesOnly(cars) : checked === "differs" ? hostCars(state, stage, cars) : cars, state);
                 if (!r.players.length)
                     return null;
                 var button = tabbed && props.type === 0 ? null : h(parts.SimpleButton, {
-                    rootClassName: "f1m-finish-button", label: Kit.model.gameText(opened[stage] ? "All cars" : "Room result"), onSelect: function () { open(stage, !opened[stage]); }
+                    rootClassName: "f1m-finish-button", label: Kit.model.gameText(opened[stage] ? "All cars" : plain ? "Room" : "Room result"), onSelect: function () { open(stage, !opened[stage]); }
                 });
                 if (!opened[stage])
                     return button || said ? Native.append(props.game, bar(said, button)) : null;
-                var is = draws(h, parts, r, table.kind === "sprint-qualifying");
+                var is = draws(h, parts, r, table.kind === "sprint-qualifying", plain);
                 var rows = [];
                 this.rows = rows;
-                this.fresh = String(props.type);
+                this.fresh = plain ? null : String(props.type);
                 return h("div", { className: Kit.cls("PostRaceTable_root", props.rootClassName, props.modifiers) },
                     Native.find(props.game, "PostRaceTable_titleRace"),
-                    h("div", { className: "PostRaceTable_titleMain" }, "Room result"),
+                    h("div", { className: "PostRaceTable_titleMain" }, plain ? "Order in your game" : "Room result"),
                     Native.find(props.game, "PostRaceTable_headerRound"),
                     is.head(),
                     h("div", { className: "PostRaceTable_table f1m-finish-rows" },
@@ -643,7 +660,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             var mine = on && /PostRaceSummaryView_tabBar/.test(String(props.rootClassName || "")) && Array.isArray(props.tabs);
             if (mine)
                 tabbed = true;
-            return !!mine && !!parts && !!me(store.get()) && verdict(store.get(), TABLES[0].stage, order) === "final";
+            return !!mine && !!parts && !!me(store.get());
         }
 
         function addTab(props) {
@@ -788,6 +805,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 seen = null;
                 clear();
                 if (stage !== null) {
+                    taking = false;
+                    order.career = false;
                     if (played)
                         forget();
                     played = true;
@@ -806,10 +825,28 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     }
                 }
             }
+            career();
             var next = raceControlOpen() ? null : cinema ? cinemaLine() : over ? trackLine(store.get(), session, stage, order) : null;
             if (next !== line) {
                 line = next;
                 show();
+            }
+        }
+
+        // After a session this game takes the host's career. Once that is through, what the host has is what this game has.
+        // The room says "importing" meanwhile (older ones only in words); anything but a clean end leaves the mark.
+        function career() {
+            var l = live(store.get());
+            if (!l)
+                return;
+            if (l.not_live_kind === "importing" || /taking the host's career/.test(String(l.not_live || "")))
+                taking = !std.race.session.inSession;
+            else if (taking) {
+                taking = false;
+                if (!l.not_live && !l.host_left && !l.blocked && !l.paused) {
+                    order = Object.assign({}, order, { career: true });
+                    redraw();
+                }
             }
         }
 
@@ -853,8 +890,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             undo.push(function () { poll.remove(); });
             undo.push(store.watch(function (s) {
                 var l = live(s) || {};
-                return { members: l.members, gate: l.race && l.race.gate, looking: l.looking, final: l.final };
-            }, redraw));
+                return { members: l.members, gate: l.race && l.race.gate, looking: l.looking, final: l.final, left: l.host_left, says: l.not_live, kind: l.not_live_kind, blocked: l.blocked, paused: l.paused };
+            }, function () { career(); redraw(); }));
             if (std.native && std.native.on) {
                 var heard = std.native.on(FEED, feed);
                 undo.push(function () { heard.remove(); });
