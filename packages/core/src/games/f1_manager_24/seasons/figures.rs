@@ -55,7 +55,7 @@ pub fn fit(conn: &Connection) -> Result<usize> {
         .map_err(sql)?;
     let mut changed = 0;
     for (rowid, part, stat, score, figure) in rows {
-        let Some((base, slope)) = relation(part, stat).filter(|_| stat != DURABILITY) else {
+        let Some((base, slope)) = relation(part, stat).filter(|_| stat != DURABILITY || part < 3) else {
             continue;
         };
         let stock = base + slope * score;

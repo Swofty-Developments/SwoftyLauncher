@@ -120,6 +120,36 @@ fn the_advance_applies_once_and_moves_the_marker() {
 }
 
 #[test]
+fn the_advance_puts_figures_back_on_the_line_only_in_a_career_no_room_shares() {
+    let d = Dir::new("figures");
+    for (shared, figure, marked) in [(false, 100.0, 1), (true, 90.0, 0)] {
+        let c = career(2022, 2023, false);
+        c.execute_batch(
+            "CREATE TABLE Parts_Designs (DesignID INTEGER PRIMARY KEY, PartType INTEGER NOT NULL);\
+             CREATE TABLE Parts_Designs_StatValues (DesignID INTEGER, PartStat INTEGER, Value REAL, UnitValue REAL);\
+             INSERT INTO Parts_Designs VALUES (1, 0);\
+             INSERT INTO Parts_Designs_StatValues VALUES (1, 10, 1000, 90);",
+        )
+        .unwrap();
+        if shared {
+            c.execute_batch("CREATE TABLE Swofty_Lineage (CareerID TEXT)")
+                .unwrap();
+        }
+        let due = due(&c);
+        run(&c, &d, &due, &[]).unwrap();
+        let got: (f64, i64) = c
+            .query_row(
+                "SELECT UnitValue, (SELECT count(*) FROM Swofty_Career WHERE Key = 'part_figures') \
+                 FROM Parts_Designs_StatValues",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(got, (figure, marked), "shared {shared}");
+    }
+}
+
+#[test]
 fn the_policy_steps_see_the_years_and_the_settings() {
     let d = Dir::new("temp");
     let c = career(2022, 2023, false);

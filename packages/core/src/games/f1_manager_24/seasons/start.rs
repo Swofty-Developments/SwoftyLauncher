@@ -571,6 +571,14 @@ fn repair_feeder_noted(
 }
 
 pub fn repair_before_share(root: &Path, path: &Path) -> Result<bool> {
+    repair_before_share_while(root, path, &saves::game_running)
+}
+
+pub(super) fn repair_before_share_while(
+    root: &Path,
+    path: &Path,
+    running: &dyn Fn() -> bool,
+) -> Result<bool> {
     let (mut save, held) = saves::read_held(path)?;
     let mut changed = false;
     for bytes in std::iter::once(&mut save.db).chain(&mut save.older) {
@@ -589,7 +597,7 @@ pub fn repair_before_share(root: &Path, path: &Path) -> Result<bool> {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let backup = path.with_file_name(format!("{name}.swofty-pre-figures"));
-        saves::write_repair(root, path, &save, &held, &backup, &|| false)?;
+        saves::write_repair(root, path, &save, &held, &backup, running)?;
     }
     Ok(changed)
 }
