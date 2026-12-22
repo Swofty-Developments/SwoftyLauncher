@@ -749,6 +749,7 @@ impl Multiplayer {
             m.lobby.refresh();
             m.careers.refresh();
         }
+        changed |= swofty_core::online::modules::progress(diag::MODULE).is_some();
         let refused = refusal(m.refused.clone(), diag::is_loaded(), diag::unavailable());
         if refused != m.refused {
             if refused.is_none() {
