@@ -17,7 +17,7 @@ define([], function () {
         { id: "without" },
         { id: "chat" },
         { id: "live", on: false },
-        { id: "finish", on: false },
+        { id: "finish" },
         { id: "race" },
         { id: "season", on: false },
         { id: "orders" },
