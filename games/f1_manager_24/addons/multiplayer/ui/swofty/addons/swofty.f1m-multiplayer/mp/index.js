@@ -12,7 +12,8 @@ define([], function () {
         { id: "deals" },
         { id: "inbox", on: false },
         { id: "waiting" },
-        { id: "link" },
+        // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
+        { id: "link", deny: ["project/modules/dialogsModule/components/HorizontalDialogBox"] },
         { id: "chat", on: false },
         { id: "live", on: false },
         { id: "finish", on: false },
@@ -132,7 +133,7 @@ define([], function () {
 
     // What a module takes from std: every handle is kept so leaving the room removes it, and an error in a render,
     // a timer or a listener reaches fail().
-    function scope(std, fail, sheet, mounted) {
+    function scope(std, fail, sheet, mounted, deny) {
         var handles = [];
         var types = typeof WeakMap === "function" ? new WeakMap() : null;
         var closed = false;
@@ -281,6 +282,16 @@ define([], function () {
                 if (typeof std.game[name] === "function")
                     game[name] = function (a, b) { return keep(std.game[name](a, b)); };
             });
+            if (deny && deny.length)
+                ["require", "peek"].forEach(function (name) {
+                    if (typeof std.game[name] !== "function")
+                        return;
+                    game[name] = function (id) {
+                        if (deny.indexOf(id) < 0)
+                            return std.game[name].apply(std.game, arguments);
+                        return name === "peek" ? null : Promise.reject(new Error(id + " is switched off here"));
+                    };
+                });
             if (std.game.engine && std.game.engine.on)
                 game.engine = over(std.game.engine, { on: subscriber(std.game.engine, "on", "engine") });
             if (std.game.data && std.game.data.watch)
@@ -337,7 +348,7 @@ define([], function () {
             timers.push(timer);
         };
         var list = (deps.modules || MODULES).map(function (m) {
-            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM,
+            return { id: m.id, css: m.css !== false, on: m.on !== false, when: m.when || ROOM, deny: m.deny || null,
                 state: "out", scope: null, undo: null, module: null, turn: 0 };
         });
         var stack = stacker(std);
@@ -443,7 +454,7 @@ define([], function () {
         function start(m) {
             var turn = m.turn;
             m.scope = scope(std, function (where, e) { fail(m, turn, where, e); }, m.css ? "mp/" + m.id + ".css" : null,
-                function (area, handle) { return stack.add(m.id, area, handle); });
+                function (area, handle) { return stack.add(m.id, area, handle); }, m.deny);
             try {
                 if (m.css)
                     m.scope.std.css("mp/" + m.id + ".css", true);
