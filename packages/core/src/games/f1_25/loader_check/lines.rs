@@ -32,6 +32,7 @@ fn antivirus_line(av: &Probe<Vec<String>>) -> String {
 }
 
 /// What Windows says once `file` has left the game folder.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn removal_lines(
     file: &str,
     av: &Probe<Vec<String>>,
