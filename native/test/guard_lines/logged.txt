@@ -536,7 +536,7 @@
 %s
 
 [log session/grid_reveal_guard.cpp]
-[session] grid reveal: %llu teams, the scene has names for %llu; the teams past them are left out of the lineup instead of faulting
+[session] grid reveal: %llu teams, the scene has layouts for up to %llu; only %llu places are lined up, so some teams, perhaps the player's, are not shown
 [session] grid reveal team guard off: needs %s, which this build does not resolve
 
 [log session/humans_first_guard.cpp]
