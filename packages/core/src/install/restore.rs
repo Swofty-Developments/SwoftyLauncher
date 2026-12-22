@@ -1,6 +1,7 @@
 //! Restoring the game folder to its baseline, setting the launcher's proxy aside, and verifying the folder
 //! against the baseline.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::files::shipped_proxy;
@@ -8,7 +9,7 @@ use super::wine_override::{has_override, remove_override};
 use super::{Drift, Installer, LOADER_DIR, PROXY};
 use crate::game_folder::baseline::{Baseline, Hashes, sha256_opt};
 use crate::game_folder::journal::Journal;
-use crate::game_folder::placed::Placed;
+use crate::game_folder::placed::{self, Placed};
 use crate::{Result, addons::storage as addon_storage, io_err, with_retry};
 
 impl<'a> Installer<'a> {
@@ -20,11 +21,13 @@ impl<'a> Installer<'a> {
     /// a `version.dll` that is not the launcher's own: another tool's proxy,
     /// such as an ASI loader or a renamed upscaler, is kept, never deleted.
     pub fn restore_setting_aside(&self) -> Result<(Vec<Drift>, Option<PathBuf>)> {
+        let ours = self.placed_addons()?;
         let mut report = self.recover()?;
         self.sweep()?;
         let proxy = self.path(PROXY);
         let baseline = self.baseline()?;
         let mut set_aside = None;
+        let mut left_in_place = BTreeSet::new();
         if proxy.is_file() && !baseline.files.contains_key(PROXY) {
             if shipped_proxy(&proxy)? {
                 with_retry(&proxy, || std::fs::remove_file(&proxy))?;
@@ -36,8 +39,12 @@ impl<'a> Installer<'a> {
         let loader = self.path(LOADER_DIR);
         if loader.is_dir() {
             crate::stdlib::careers::keep(self.data, &self.game.dir)?;
-            let ids = addon_storage::present(&self.game.dir)?;
+            let (ids, mut others): (BTreeSet<String>, BTreeSet<String>) =
+                addon_storage::present(&self.game.dir)?
+                    .into_iter()
+                    .partition(|id| ours.contains(&placed::key(id)));
             self.keep_storage(&ids, &Journal::open(self.data)?)?;
+            others.retain(|id| addon_storage::holds_files(&self.game.dir, id));
             let stranded = addon_storage::addon_dir(self.data, addon_storage::LOGO_CACHE);
             if stranded.is_dir() {
                 with_retry(&stranded, || std::fs::remove_dir_all(&stranded))?;
@@ -49,7 +56,14 @@ impl<'a> Installer<'a> {
                     crate::move_file(&e.path(), &logs.join(e.file_name()))?;
                 }
             }
-            addon_storage::clear_tree(&loader)?;
+            addon_storage::clear_loader(&self.game.dir, &others)?;
+            for id in &others {
+                eprintln!(
+                    "addon storage: left swofty/addons/{id}/ in the game folder: this data folder has no record of \
+                     placing {id}"
+                );
+            }
+            left_in_place = others;
         }
         if let Some(reg) = &self.game.user_reg
             && let Ok(text) = std::fs::read_to_string(reg)
@@ -68,7 +82,25 @@ impl<'a> Installer<'a> {
         }
         hashes.save();
         report.extend(self.verify()?);
+        report.retain(|d| {
+            !matches!(d, Drift::Addition(p) if addon_storage::addon_of(p).is_some_and(|id| left_in_place.contains(id)))
+        });
         Ok((report, set_aside))
+    }
+
+    /// The addons `placed.json` or an open journal of this data folder records placing, as
+    /// [`placed::key`] makes them.
+    fn placed_addons(&self) -> Result<BTreeSet<String>> {
+        let placed = Placed::load(self.data)?;
+        let open = Journal::open(self.data)?;
+        let paths = placed.files.values().map(|f| f.path.as_str()).chain(
+            open.iter()
+                .flat_map(|j| j.entries.iter().map(|e| e.path.as_str())),
+        );
+        Ok(addon_storage::ids(paths)
+            .iter()
+            .map(|id| placed::key(id))
+            .collect())
     }
 
     /// Move `proxy` to a folder of its own under the set-aside folder.

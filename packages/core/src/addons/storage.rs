@@ -7,7 +7,8 @@
 //! the session: rolling back a session that placed an addon's files first
 //! moves every other file in that addon's folder to `addon-storage/<id>/` in
 //! the data folder, and the next install with that addon moves them back. A
-//! restore moves them out of every addon folder before it clears `swofty/`.
+//! restore does the same for the addons this data folder records placing, and
+//! leaves the folder of any other where it is.
 //! Where both places hold a copy of a file, the newer one wins and the older
 //! one goes. Otherwise a file is never deleted, so a file an addon removed
 //! stays removed.
@@ -117,6 +118,36 @@ pub fn present(game: &Path) -> Result<BTreeSet<String>> {
         }
     }
     Ok(out)
+}
+
+/// Whether the addon's game folder holds any file.
+pub(crate) fn holds_files(game: &Path, id: &str) -> bool {
+    !holds_no_files(&game_dir(game, id))
+}
+
+/// Remove the loader folder, all but the folders of the addons `left`.
+pub(crate) fn clear_loader(game: &Path, left: &BTreeSet<String>) -> Result<()> {
+    let loader = game.join(LOADER_DIR);
+    if left.is_empty() {
+        return clear_tree(&loader);
+    }
+    clear_except(&loader, &|name| name == ADDONS_DIR)?;
+    clear_except(&loader.join(ADDONS_DIR), &|name| left.contains(name))
+}
+
+fn clear_except(dir: &Path, keep: &dyn Fn(&str) -> bool) -> Result<()> {
+    for e in std::fs::read_dir(dir).map_err(io_err(dir))? {
+        let e = e.map_err(io_err(dir))?;
+        if keep(&e.file_name().to_string_lossy()) {
+            continue;
+        }
+        if e.file_type().map_err(io_err(e.path()))?.is_dir() {
+            clear_tree(&e.path())?;
+        } else {
+            remove_file(&e.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Move every file in the addon's game folder whose game path is not one of

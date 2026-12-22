@@ -384,11 +384,75 @@ fn the_first_play_setup_keeps_storage_an_older_launcher_left_in_the_game_folder(
     f.put(SLOT, "slot one");
     swofty_core::game_folder::setup::reset(&f.data, &f.game(), false).unwrap();
     swofty_core::game_folder::setup::finish(&f.data).unwrap();
-    assert_eq!(f.snapshot(), original);
+    let mut left = original;
+    left.extend(f.snapshot().into_iter().filter(|(k, _)| k.starts_with("swofty/")));
+    assert_eq!(f.snapshot(), left);
+    assert_eq!(f.read(CAREERS).as_deref(), Some("from 1.5.12"));
     f.session(&f.with_addon(), |f| {
         assert_eq!(f.read(CAREERS).as_deref(), Some("from 1.5.12"));
         assert_eq!(f.read(SLOT).as_deref(), Some("slot one"));
     });
+}
+
+#[test]
+fn a_restore_leaves_the_storage_of_an_addon_another_data_folder_placed() {
+    let f = Fixture::new("two-folders");
+    let other = f.root.join("other-data");
+    // The player's own data folder is `f.data`; a second one plays the same game folder without the addon.
+    let lock = f.start(&other, &f.without_addon());
+    drop(lock);
+    f.put(CAREERS, "the player's");
+
+    let done = recovery::restore(&other, &f.game()).unwrap();
+    assert_eq!(done.left, []);
+    assert_eq!(f.read(CAREERS).as_deref(), Some("the player's"));
+    assert!(!addon_storage::addon_dir(&other, "t.store").exists());
+    assert!(!f.game.join("swofty/addons/t.other").exists());
+    assert!(!f.game.join("swofty/addons/core").exists());
+    assert!(!f.game.join(SETTINGS).exists());
+
+    f.session(&f.with_addon(), |f| {
+        assert_eq!(f.read(CAREERS).as_deref(), Some("the player's"));
+    });
+    assert_eq!(
+        std::fs::read_to_string(addon_storage::addon_dir(&f.data, "t.store").join("careers.json")).unwrap(),
+        "the player's"
+    );
+}
+
+#[test]
+fn a_restore_after_a_lost_journal_takes_the_storage_of_an_addon_on_record() {
+    let f = Fixture::new("placed-only");
+    let original = f.snapshot();
+    let lock = f.start(&f.data, &f.with_addon());
+    plays(&f);
+    drop(lock);
+    std::fs::remove_dir_all(Journal::dir(&f.data)).unwrap();
+
+    recovery::restore(&f.data, &f.game()).unwrap();
+    assert_eq!(f.snapshot(), original);
+    assert_eq!(
+        std::fs::read_to_string(addon_storage::addon_dir(&f.data, "t.store").join("careers.json")).unwrap(),
+        "3 careers"
+    );
+}
+
+#[test]
+fn a_restore_from_a_moved_data_folder_takes_the_storage_of_its_addons() {
+    let f = Fixture::new("moved-data");
+    let original = f.snapshot();
+    let lock = f.start(&f.data, &f.with_addon());
+    plays(&f);
+    drop(lock);
+    let moved = f.root.join("moved");
+    std::fs::rename(&f.data, &moved).unwrap();
+
+    recovery::restore(&moved, &f.game()).unwrap();
+    assert_eq!(f.snapshot(), original);
+    assert_eq!(
+        std::fs::read_to_string(addon_storage::addon_dir(&moved, "t.store").join("careers.json")).unwrap(),
+        "3 careers"
+    );
 }
 
 #[test]

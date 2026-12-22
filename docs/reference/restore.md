@@ -70,7 +70,9 @@ A `swofty/` folder that holds no files, only empty folders, does not count as le
 
 If a file has unexpected contents, leave it alone and report it. Never restore files from an old game build over a newer one.
 
-Before a rollback undoes a journal, the files in each `swofty/addons/<id>/` folder the journal placed files in, other than files `placed.json` or the journal records, move to `$DATA/addon-storage/<id>/`. The next install with that addon moves them back, except at a path it places and where the game folder already holds a file. A restore moves those files out of every addon folder before it removes `swofty/`.
+Before a rollback undoes a journal, the files in each `swofty/addons/<id>/` folder the journal placed files in, other than files `placed.json` or the journal records, move to `$DATA/addon-storage/<id>/`. The next install with that addon moves them back, except at a path it places and where the game folder already holds a file. A restore does the same before it removes `swofty/`.
+
+A restore touches an addon folder's files only when this data folder records placing that addon, in `placed.json` or a journal. Any other `swofty/addons/<id>/` folder stays as it is, with one log line: another data folder, or an install whose record is gone, may own it. The next session with that addon that rolls back takes its files.
 
 ## Free space
 
