@@ -49,8 +49,8 @@ oc::Seen seen;
 std::string option_name(uintptr_t option, int &id)
 {
     id = -1;
-    uintptr_t slot = swofty::api && swofty::api->resolve ? swofty::api->resolve("g_Game_OptionsStore") : 0, store = 0,
-              begin = 0, end = 0;
+    uintptr_t slot = swofty::api && swofty::api->resolve ? swofty::api->resolve("g_Game_OptionsStore") : 0, store = 0, begin = 0,
+              end = 0;
     if (!slot || !swofty::mem::read(slot, store) || !swofty::mem::read(store + oc::STORE_OPTIONS, begin) ||
         !swofty::mem::read(store + oc::STORE_OPTIONS_END, end) || !begin || end <= begin ||
         (end - begin) / oc::STORE_STRIDE > oc::MAX_OPTIONS)
@@ -92,8 +92,8 @@ void condition_kind(safetyhook::Context &c)
     const std::string name = option_name(option, id);
     swofty::log("[options] option %s (id %d): restriction %s has condition kind %u, which the game faults on; skipped. "
                 "Add-on restriction lift on this option: %s. Replay: %s",
-                name.c_str(), id, oc::index_text(oc::index_of(entry, begin, end)).c_str(), unsigned(kind),
-                oc::lifted.has(option), oc::replay.text(int64_t(GetTickCount64())).c_str());
+                name.c_str(), id, oc::index_text(oc::index_of(entry, begin, end)).c_str(), unsigned(kind), oc::lifted.has(option),
+                oc::replay.text(int64_t(GetTickCount64())).c_str());
 }
 
 uintptr_t site()
