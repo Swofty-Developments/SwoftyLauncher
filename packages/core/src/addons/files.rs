@@ -380,9 +380,7 @@ impl Reads {
 
 /// Whether `rel` is one of the addon's data files, which the core reads in game.
 fn data_file(rel: &str) -> bool {
-    rel.strip_prefix(crate::stdlib::data::DIR)
-        .is_some_and(|r| r.starts_with('/'))
-        && rel.to_ascii_lowercase().ends_with(".json")
+    rel.starts_with("registry/") && rel.to_ascii_lowercase().ends_with(".json")
 }
 
 /// Whether the file at `path` still has the CRC-32 its install listed.
@@ -463,7 +461,7 @@ pub fn check(dir: &Path, m: &AddonManifest) -> Vec<Damage> {
                     }
                 } else if installed_bad(rel, listed) {
                     Problem::Magic { expected: "ERPK" }
-                } else if reads.loads(rel)
+                } else if loads
                     && found > 0
                     && first_bytes(&path, HEAD)
                         .is_none_or(|h| crate::game_folder::baseline::hex(&h) != listed.head)
