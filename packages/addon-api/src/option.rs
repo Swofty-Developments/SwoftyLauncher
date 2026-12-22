@@ -73,6 +73,11 @@ impl AddonOption {
         if self.id == "addon" {
             return Err("the id addon is reserved: an op's when.addon names addons".into());
         }
+        if let Some(section) = &self.section
+            && (section.trim().is_empty() || section.chars().any(char::is_control))
+        {
+            return Err("section must be a non-empty, single-line heading".into());
+        }
         if !self.needs.is_empty() && self.kind != OptionType::Toggle {
             return Err("needs is only for a toggle".into());
         }
@@ -255,6 +260,22 @@ mod tests {
             "id": "bridge", "type": "text", "default": "", "binds": "native", "hidden": true
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn option_sections_are_optional_single_line_headings() {
+        let mut value = json!({"id":"tint", "type":"toggle", "binds":"native", "default":true});
+        let legacy: AddonOption = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(serde_json::to_value(legacy).unwrap(), value);
+        value["section"] = "Display".into();
+        let grouped: AddonOption = serde_json::from_value(value.clone()).unwrap();
+        assert!(grouped.validate().is_ok());
+        assert_eq!(serde_json::to_value(grouped).unwrap(), value);
+        for invalid in ["", "   ", "one\ntwo"] {
+            value["section"] = invalid.into();
+            let bad: AddonOption = serde_json::from_value(value.clone()).unwrap();
+            assert!(bad.validate().is_err());
+        }
     }
 
     #[test]
