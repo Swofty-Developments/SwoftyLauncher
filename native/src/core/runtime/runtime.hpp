@@ -212,6 +212,8 @@ std::string older_addon(const void *from);
 // Makes an entrant list count as the box the player pressed, for a session started without the picker (a replay of that box): the
 // session's car count follows the pressed box.
 void era_press(const char *entrant_list);
+// The player chose a route on the home screen: a replay read earlier does not name the next session.
+void era_home_route();
 void era_session_load();
 // Whether the Time Trial session being loaded holds a list no box names (its name in `list`): its laps get no board.
 bool era_session_unlisted(std::string &list);

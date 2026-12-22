@@ -10,12 +10,14 @@
 #include <chrono>
 #include <climits>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -44,7 +46,20 @@ namespace {
 
 using Fn = std::function<uintptr_t(uintptr_t, uintptr_t, uintptr_t)>;
 
+// How a build lays out its sim: the playback rate, which race.puppet.rate's operand names, and the object's size.
+struct Layout {
+    const char *build;
+    uint32_t rate;
+    size_t size;
+};
+constexpr Layout STEAM{"Steam 1.11.0", 0xa129f8, 0xa132f0}, EPIC{"Epic 1.11.0", 0xa129f0, 0xa132e0};
+// The one a fake game has unless a test gives it another.
+Layout game = STEAM;
+uint32_t rate_operand = STEAM.rate;
+
 struct Fake final : f1m::Platform {
+    Layout layout = game;
+    uint32_t operand = layout.rate;
     std::map<uintptr_t, Fn> fns;
     std::vector<std::pair<f1m::Hook, uintptr_t>> hooks;
     std::set<f1m::Hook> fail;
@@ -52,8 +67,11 @@ struct Fake final : f1m::Platform {
     int locks = 0, unlocks = 0;
     uint32_t thread = 7;
     // The memory the fake game has; anything else does not read, as a bad pointer would not under SEH.
-    std::vector<std::pair<uintptr_t, size_t>> mem;
+    std::vector<std::pair<uintptr_t, size_t>> mem{{reinterpret_cast<uintptr_t>(&rate_operand), sizeof rate_operand},
+                                                  {reinterpret_cast<uintptr_t>(&operand), sizeof operand}};
 
+    Fake() = default;
+    explicit Fake(const Layout &l) : layout(l) {}
     template <class T> void allow(T *p, size_t n) { mem.emplace_back(reinterpret_cast<uintptr_t>(p), n); }
     bool mapped(uintptr_t at, size_t n) const
     {
@@ -176,6 +194,7 @@ std::map<std::string, f1m::RowResult> all_rows()
         r.match = r.site = r.address = 0x10000 + i * 0x10;
         rows[r.id] = r;
     }
+    rows["race.puppet.rate"].address = reinterpret_cast<uintptr_t>(&rate_operand);
     return rows;
 }
 
@@ -2917,9 +2936,8 @@ struct SimImage {
     Fake &p;
 
     SimImage(Fake &fake, unsigned n, int32_t capacity = 64)
-        : cars(n), sim(f1m::sim::OBJECT_SIZE, 0), session(0x5d620, 0), task(0x40, 0),
-          poses(FRAMES * f1m::recording::FRAME_STRIDE, 0), safety(FRAMES * f1m::recording::POSE_STRIDE, 0), track(0x700, 0),
-          segments(SEGMENTS * 0x98, 0), p(fake)
+        : cars(n), sim(fake.layout.size, 0), session(0x5d620, 0), task(0x40, 0), poses(FRAMES * f1m::recording::FRAME_STRIDE, 0),
+          safety(FRAMES * f1m::recording::POSE_STRIDE, 0), track(0x700, 0), segments(SEGMENTS * 0x98, 0), p(fake)
     {
         using namespace f1m;
         using namespace f1m::recording;
@@ -2959,6 +2977,9 @@ struct SimImage {
             put(ORDER_CARS + i * 8, car_block(at(), i));
             put(sim::CARS + i * sim::CAR_STRIDE + CAR_PLACE, int32_t(i + 1));
         }
+        recorder.set_rate_at(p.layout.rate);
+        // Where the other build has its rate this one has something else.
+        put(p.layout.rate == STEAM.rate ? EPIC.rate : STEAM.rate, 1e9f);
     }
     static uintptr_t address(std::vector<uint8_t> &v) { return reinterpret_cast<uintptr_t>(v.data()); }
     uintptr_t at() { return address(sim); }
@@ -3155,15 +3176,27 @@ struct PuppetRig {
     std::vector<std::string> lines;
     unsigned grown = 0;
     World world;
-    PuppetRig()
+    explicit PuppetRig(const Layout &layout = game, std::optional<uint32_t> operand = {}) : p(layout)
     {
+        p.operand = operand.value_or(layout.rate);
+        rows["race.puppet.rate"].address = reinterpret_cast<uintptr_t>(&p.operand);
         world.race(p, rows);
-        l.start(&p, rows, t, ev.emit(), [this](const std::string &s) { lines.push_back(s); }, "Steam 1.11.0");
+        l.start(&p, rows, t, ev.emit(), [this](const std::string &s) { lines.push_back(s); }, layout.build);
+        // The seconds of a test take no time.
+        l.set_doubt_for(0);
     }
     void tick(uintptr_t sim)
     {
         world.show(sim);
         l.on_race_tick(sim);
+    }
+    // The game finishes four more seconds of the session.
+    void runs_on(SimImage &own, unsigned from)
+    {
+        for (unsigned n = from; n < from + 4; n++) {
+            own.commit(n, 0, 1);
+            tick(own.at());
+        }
     }
     // As a room's host has it.
     void control(uint64_t conn = 0)
@@ -3973,12 +4006,257 @@ static void puppet_guards()
         PuppetRig r;
         SimImage guest(r.p, 20);
         guest.put(RECORD_ARRAYS, int32_t(24));
-        guest.commit(1, 0, 1);
-        r.tick(guest.at());
+        r.runs_on(guest, 1);
         expect(has(r.t.status("race.puppet.writes").reason, "the car record arrays") && r.t.status("race.puppet").ok(),
                "a session whose recording is laid out differently turns race.puppet.writes off");
         r.l.puppet(true);
         expect(r.apply("{}").code == Code::unavailable && r.l.on_sim_step(guest.at()), "and apply, while the game runs on");
+    }
+    {
+        Fake p;
+        SimImage own(p, 20);
+        own.commit(1, 0, 1);
+        const auto sound = own.sim;
+        auto problem = [&](auto &&spoil) {
+            own.sim = sound;
+            spoil();
+            return session_problem(p, own.at(), p.layout.rate);
+        };
+        auto car = [](unsigned i, uintptr_t off) { return sim::CARS + i * sim::CAR_STRIDE + off; };
+        expect(problem([] {}).empty(), "a sound session has nothing against it");
+        expect(problem([&] { own.put(ORDER_CARS + 3 * 8, uintptr_t(0)); }).empty(), "nor has one with a place not filled yet");
+        expect(problem([&] { own.put(car(3, sim::CAR_INDEX), uint8_t(4)); }) == "the block of car 3", "a car that is not itself");
+        expect(problem([&] { own.put(LAP_STORE + 2 * LAP_STORE_STRIDE + LAPS + 8, int32_t(9)); }) == "the lap times of car 2",
+               "lap times past their array");
+        expect(problem([&] { own.put(ORDER_NUM, int32_t(21)); }) == "the race order", "more places than cars");
+        expect(problem([&] { own.put(ORDER + 5, uint8_t(20)); }) == "the race order", "a place for no car");
+        expect(problem([&] { own.put(ORDER_CARS + 8, car_block(own.at(), 1) + 8); }) == "the cars in race order",
+               "a place whose pointer does not lead back to a car");
+        expect(problem([&] { own.put(RUNNING, int32_t(-1)); }) == "the count of cars running", "a count below none");
+        for (float rate : {-1.0f, 65.0f, std::numeric_limits<float>::quiet_NaN()})
+            expect(problem([&] { own.put(p.layout.rate, rate); }) == "the playback rate", "a playback rate out of range");
+        own.sim = sound;
+        expect(session_problem(p, own.at(), 0) == "the playback rate", "and one whose place is not known");
+    }
+    {
+        PuppetRig r;
+        SimImage guest(r.p, 20);
+        guest.put(ORDER + 5, uint8_t(20));
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        expect(r.t.status("race.puppet.writes").ok() &&
+                   std::any_of(r.lines.begin(), r.lines.end(),
+                               [](const std::string &s) { return has(s, "nothing is written yet, the race order"); }),
+               "a session that does not fit at first is waited for, and the log says so");
+        r.runs_on(guest, 2);
+        expect(has(r.t.status("race.puppet.writes").reason, "the race order") &&
+                   std::any_of(r.lines.begin(), r.lines.end(),
+                               [](const std::string &s) { return has(s, "race.puppet.writes: off, the race order"); }),
+               "one that runs on and still does not turns race.puppet.writes off and says which in the log");
+    }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        constexpr uintptr_t PACE = sim::DRIVER_COMMANDS + 0x3;
+        host.put(PACE, uint8_t(4));
+        auto show = [&](unsigned second) {
+            host.commit(second, 0, 1);
+            return r.apply(recorded_frame(host)).ok();
+        };
+        r.tick(guest.at());
+        r.l.puppet(true);
+        const auto unborn = guest.sim;
+        expect(show(1) && guest.sim == unborn, "the host's orders do not show in a session that has not been checked");
+        guest.task[TASK_PENDING] = 1;
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        expect(show(2) && !guest.get<uint8_t>(PACE), "nor while the sim computes, which is no time to check it");
+        guest.task[TASK_PENDING] = 0;
+        r.tick(guest.at());
+        expect(show(3) && guest.get<uint8_t>(PACE) == 4, "once it passed they do");
+        guest.reset();
+        guest.put(PACE, uint8_t(0));
+        expect(show(4) && !guest.get<uint8_t>(PACE), "the next session in the same sim is checked anew");
+        guest.put(ORDER + 5, uint8_t(20));
+        guest.commit(1, 0, 1);
+        host.commit(5, 0, 1);
+        Answer a;
+        const auto spoilt = guest.sim;
+        expect(r.l.apply(recorded_frame(host), a.done()).ok(), "an apply is taken before the session's check");
+        r.runs_on(guest, 1);
+        r.l.on_engine_tick();
+        expect(a.called && a.status.code == Code::unavailable && r.t.status("race.puppet.writes").code == Code::unavailable,
+               "and refused when the session failed it before the apply ran");
+        guest.put(ORDER + 5, uint8_t(5));
+        const auto sound = guest.sim;
+        expect(r.l.on_sim_step(guest.at()) && guest.sim == sound && sound != spoilt,
+               "seconds taken before the failure do not go in later, and the game's own race goes on");
+        std::string feed = r.feed();
+        expect(has(feed, "\"state\":\"failed\"") && has(feed, "live is off") && has(feed, "the race order"),
+               "the feed says that live is off and why");
+        r.l.puppet(false);
+        feed = r.feed();
+        expect(has(feed, "\"state\":\"off\"") && has(feed, "live is off"), "and still does once the room lets go");
+    }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        guest.commit(1, 0, 1);
+        host.commit(50, 0, 1);
+        r.tick(guest.at());
+        r.l.puppet(true);
+        r.apply(recorded_frame(host));
+        r.l.on_sim_step(guest.at());
+        expect(guest.get<float>(PUBLISHED) == 50, "the host's race shows");
+        // A session of the same sim that starts from a save, later than the one that passed.
+        guest.put(PUBLISHED, 70.0f);
+        guest.put(ORDER + 5, uint8_t(20));
+        r.runs_on(guest, 71);
+        expect(r.t.status("race.puppet.writes").code == Code::unavailable,
+               "a session that replaces the one shown is checked anew");
+    }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        host.put(hp.layout.rate, 4.0f);
+        host.commit(50, 0, 1);
+        const int32_t footer[2] = {20, int32_t(SLOTS)};
+        std::memcpy(guest.pose(0, SLOTS), footer, sizeof footer);
+        unsigned rates = 0;
+        r.p.fns[at(r.rows, "race.cmd.set_playback_rate")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+            rates++;
+            return uintptr_t(0);
+        };
+        std::vector<uint8_t> screen(0x100, 0);
+        r.p.allow(screen.data(), screen.size());
+        const uintptr_t self = guest.at();
+        std::memcpy(screen.data() + sim::HANDLER_SIM, &self, sizeof self);
+        r.l.on_registrar(SimImage::address(screen));
+        r.l.set_doubt_for(300);
+        r.tick(guest.at());
+        r.l.puppet(true);
+        r.apply(recorded_frame(host));
+        r.l.on_sim_step(guest.at());
+        expect(r.l.puppeted(), "the host's race shows from this game's second 0, before there is a second to check");
+        guest.put(ORDER + 5, uint8_t(20));
+        float untouched = -5, lap = 0;
+        std::memcpy(guest.actors[3].data() + cardata::CAR_DATA + cardata::BEST_LAP, &untouched, 4);
+        const auto doubtful = guest.sim;
+        auto still = [&] {
+            bool stands = !r.l.on_sim_step(guest.at());
+            r.l.on_car_updated(SimImage::address(guest.actors[3]));
+            r.l.on_engine_tick();
+            std::memcpy(&lap, guest.actors[3].data() + cardata::CAR_DATA + cardata::BEST_LAP, 4);
+            return stands && guest.sim == doubtful && lap == untouched && !rates;
+        };
+        guest.task[TASK_PENDING] = 1;
+        expect(still(), "nothing goes in while the sim computes the first second there is to check");
+        guest.task[TASK_PENDING] = 0;
+        host.commit(51, 0, 1);
+        expect(still() && r.apply(recorded_frame(host)).ok() && still() && r.t.status("race.puppet.writes").ok(),
+               "when that one does not fit it stands still: no second, no lap time and no playback rate go in");
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        expect(still() && r.t.status("race.puppet.writes").ok(), "a game that hung is given a few more looks");
+        for (int i = 0; i < 3; i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(80));
+            r.l.on_sim_step(guest.at());
+        }
+        expect(still() && r.t.status("race.puppet.writes").code == Code::unavailable && still() &&
+                   has(r.feed(), "\"state\":\"failed\""),
+               "after a while live is off, and it goes on standing still");
+        r.ev.got.clear();
+        guest.reset();
+        r.tick(guest.at());
+        expect(has(r.feed(), "\"state\":\"dropped\"") && r.ev.has(SWOFTY_F1M_EVENT_RACE_PUPPET_FEED, "\"why\":\"live is off") &&
+                   r.l.on_sim_step(guest.at()),
+               "once the game replaces it the room is told that it is gone and that live is off");
+    }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        constexpr uintptr_t PACE = sim::DRIVER_COMMANDS + 0x3;
+        guest.commit(1, 0, 1);
+        host.commit(50, 0, 1);
+        r.tick(guest.at());
+        r.l.puppet(true);
+        r.apply(recorded_frame(host));
+        expect(!r.l.on_sim_step(guest.at()), "the host's race shows");
+        host.put(PACE, uint8_t(4));
+        r.l.set_doubt_for(0);
+        // The game takes the session down: it is no longer the one shown, and its parts go one after the other.
+        const auto session = guest.get<uintptr_t>(sim::SESSION);
+        guest.put(PUBLISHED, 70.0f);
+        guest.put(ORDER_NUM, int32_t(99));
+        r.tick(guest.at());
+        r.l.puppet(true);
+        const auto closing = guest.sim;
+        bool waits = true;
+        for (unsigned n = 51; n < 61; n++) {
+            host.commit(n, 0, 1);
+            r.apply(recorded_frame(host));
+            waits = waits && r.l.on_sim_step(guest.at());
+            r.tick(guest.at());
+            waits = waits && guest.sim == closing && r.t.status("race.puppet.writes").ok();
+        }
+        expect(waits, "a session the game is taking down is not written into, and does not turn live off");
+        guest.put(sim::SESSION, uintptr_t(0));
+        r.tick(guest.at());
+        expect(r.l.on_sim_step(guest.at()) && r.t.status("race.puppet.writes").ok(), "nor when its data is gone");
+        guest.put(sim::SESSION, session);
+        guest.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+        r.runs_on(guest, 71);
+        expect(r.t.status("race.puppet.writes").ok(), "nor one that is over");
+        guest.reset();
+        guest.put(sim::SESSION_TYPE, uint8_t(1));
+        guest.put(ORDER_NUM, int32_t(20));
+        r.tick(guest.at());
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        host.commit(61, 0, 1);
+        expect(r.apply(recorded_frame(host)).ok() && !r.l.on_sim_step(guest.at()) && guest.get<float>(PUBLISHED) == 61 &&
+                   guest.get<uint8_t>(PACE) == 4 && has(r.feed(), "\"state\":\"showing\""),
+               "and the healthy one after it shows the host's race");
+    }
+    {
+        PuppetRig r;
+        Fake hp;
+        SimImage host(hp, 20), guest(r.p, 20);
+        // A save's race goes into a session the game is still setting up, and takes its clock along.
+        guest.put(ORDER_NUM, int32_t(99));
+        for (unsigned n : {1u, 70u, 71u}) {
+            guest.commit(n, 0, 1);
+            for (int i = 0; i < 5; i++)
+                r.tick(guest.at());
+        }
+        expect(r.t.status("race.puppet.writes").ok(), "a clock that jumps is one more second, not many");
+        r.l.set_doubt_for(60000);
+        r.runs_on(guest, 72);
+        r.runs_on(guest, 76);
+        expect(r.t.status("race.puppet.writes").ok(), "nor do seconds that pass in no time turn live off");
+        guest.put(ORDER_NUM, int32_t(20));
+        r.tick(guest.at());
+        r.l.puppet(true);
+        host.commit(80, 0, 1);
+        expect(r.apply(recorded_frame(host)).ok() && !r.l.on_sim_step(guest.at()) && guest.get<float>(PUBLISHED) == 80,
+               "and once it fits it shows the host's race");
+    }
+    for (uint32_t operand : {0u, 0x1000u, 0xa129f9u, 0xa132e0u}) {
+        PuppetRig r(game, operand);
+        expect(has(r.t.status("race.puppet.writes").reason, "race.puppet.rate") && r.t.status("race.puppet").ok(),
+               "race.puppet.writes is off when the playback rate's operand is no offset into the sim");
+    }
+    {
+        PuppetRig r(game, game.rate - 8);
+        SimImage guest(r.p, 20);
+        guest.put(game.rate, 1000.0f);
+        guest.put(game.rate - 8, 2.0f);
+        guest.commit(1, 0, 1);
+        r.tick(guest.at());
+        expect(r.t.status("race.puppet.writes").ok(), "the rate is read where this build's own instruction has it");
     }
     {
         PuppetRig r;
@@ -4126,6 +4404,7 @@ static void puppet_finish()
             guest.put(CLASSIFIED_NUM, int32_t(20));
             guest.sim[sim::SESSION_TYPE] = 2;
             puppet.set_build("1.11.0");
+            puppet.set_rate_at(p.layout.rate);
             // The last car won, the first came last.
             for (unsigned i = 0; i < 20; i++)
                 cars.push_back({20 - i, 80.0f + float(20 - i) * 0.25f});
@@ -4209,7 +4488,7 @@ static void puppet_finish()
         SimImage host(hp, 20);
         std::string why;
         auto show = [&](unsigned second, float rate) {
-            host.put(RATE, rate);
+            host.put(hp.layout.rate, rate);
             host.commit(second, 0, 1);
             return r.puppet.take(r.p, r.guest.at(), recorded_frame(host), &why).has_value();
         };
@@ -4270,6 +4549,137 @@ static void puppet_finish()
                    r.guest.get<int32_t>(LAP_STORE + LAP_STORE_STRIDE + LAPS + 8) == 1,
                "and one without a time has none");
     }
+}
+
+// A game of a room in the race of its weekend, with the hooks and the queue its core has there.
+struct RoomGame {
+    PuppetRig r;
+    SimImage own;
+    uintptr_t weekend = 0;
+    std::vector<uint8_t> screen = std::vector<uint8_t>(0x100, 0);
+
+    explicit RoomGame(const Layout &layout) : r(layout), own(r.p, 20, 200)
+    {
+        using namespace f1m;
+        using namespace f1m::recording;
+        World &w = r.world;
+        weekend = w.obj(0x2eb00, w.cls("RaceWeekendManager"), "RaceWeekendManager_0");
+        uintptr_t stages = w.obj(0x40, 0, "stages"), stage = w.obj(0x40, 0, "stage");
+        w.put(w.race_mode + state::SIM_MODE_WEEKEND, weekend);
+        w.put(weekend + state::WEEKEND_STAGES + state::STAGES_ARRAY, stages);
+        w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{0});
+        w.put(stages, stage);
+        w.put(stage + state::STAGE_VALUE, uint8_t{9});
+        w.put(weekend + WEEKEND_SIM, own.at());
+        w.put(weekend + WEEKEND_STATE, uint8_t(STATE_RUNS));
+        w.put(weekend + WEEKEND_PHASE, uint8_t(PHASE_RUNS));
+        w.put(weekend + WEEKEND_SESSION, uint8_t(SESSION_RUNS));
+        w.allow_all(r.p);
+        own.put(sim::SESSION_TYPE, uint8_t(2));
+        own.put(r.p.layout.rate, 1.0f);
+        r.p.allow(screen.data(), screen.size());
+        const uintptr_t self = own.at();
+        std::memcpy(screen.data() + sim::HANDLER_SIM, &self, sizeof self);
+        r.p.fns[at(r.rows, "race.cmd.set_playback_rate")] = [this](uintptr_t, uintptr_t, uintptr_t) {
+            own.put(r.p.layout.rate, r.p.last_float);
+            return uintptr_t(0);
+        };
+        w.show(self);
+        r.l.on_engine_tick();
+        r.l.on_registrar(SimImage::address(screen));
+    }
+    // The event the core has for the room about the second that just finished.
+    std::string finished()
+    {
+        r.ev.got.clear();
+        r.tick(own.at());
+        for (const auto &[event, json] : r.ev.got)
+            if (event == SWOFTY_F1M_EVENT_RACE_TICK)
+                return json;
+        return {};
+    }
+    float rate() const { return own.get<float>(r.p.layout.rate); }
+};
+
+// Two games in one room, from the start of the race to the host's result and into the next session. Each may be of
+// another build.
+static void whole_session(const Layout &host_build, const Layout &guest_build)
+{
+    using namespace f1m;
+    using namespace f1m::recording;
+    const std::string who = std::string(host_build.build) + " hosts " + guest_build.build + ": ";
+    auto ok = [&](bool good, const char *what) { expect(good, (who + what).c_str()); };
+    RoomGame host(host_build), guest(guest_build);
+    constexpr uintptr_t PACE = sim::DRIVER_COMMANDS + 0x3;
+    host.r.control(4);
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+
+    auto second = [&](unsigned n) {
+        host.own.commit(n, 0, uint8_t(n), 40000);
+        const std::string frame = host.finished();
+        if (!has(frame, "\"recording\":{") || !guest.r.apply(frame).ok())
+            return false;
+        bool own_step = guest.r.l.on_sim_step(guest.own.at());
+        guest.r.tick(guest.own.at());
+        guest.r.l.on_engine_tick();
+        const unsigned f = (n - 1) * FPS + 15;
+        return !own_step && guest.own.get<float>(PUBLISHED) == float(n) &&
+               std::fabs(guest.own.x(f, 7) - host.own.x(f, 7)) < 0.2f &&
+               !std::memcmp(&guest.own.sim[ROWS + n * ROW_SECOND], &host.own.sim[ROWS + n * ROW_SECOND], 20 * ROW_STRIDE);
+    };
+    bool shown = true;
+    for (unsigned n = 2; n <= 40; n++) {
+        if (n == 10)
+            host.own.put(host_build.rate, 4.0f);
+        if (n == 20)
+            host.own.put(PACE, uint8_t(4));
+        if (n == 30)
+            host.own.put(host_build.rate, 2.0f);
+        shown = shown && second(n);
+        if (n == 9)
+            ok(guest.rate() == 1, "the guest's game starts at the normal rate");
+        if (n == 12)
+            ok(guest.rate() == 4, "the host's playback rate is read and followed");
+        if (n == 22)
+            ok(guest.own.get<uint8_t>(PACE) == 4, "the host's order shows on the guest's screen");
+    }
+    ok(shown, "every second of the host's race shows on the guest's screen");
+    ok(guest.rate() == 2, "a later rate too");
+    ok(host.r.t.status("race.puppet.writes").ok() && guest.r.t.status("race.puppet.writes").ok(),
+       "both sessions pass their check to the end");
+
+    host.own.put(sim::SESSION_TYPE, uint8_t(STATE_OVER));
+    ok(second(41) && has(guest.r.feed(), "\"state\":\"finished\""), "the host's last second goes in, and its session is over");
+    std::string result = "{\"stage\": 9, \"cars\": [";
+    for (unsigned i = 0; i < 20; i++)
+        result += std::string(i ? ", " : "") + "{\"car\": " + std::to_string(i) + ", \"place\": " + std::to_string(20 - i) +
+                  ", \"best_lap\": 80.5}";
+    Answer a;
+    ok(guest.r.l.puppet_finish(result + "]}", a.done()).ok(), "the host's result is taken");
+    guest.r.l.on_engine_tick();
+    ok(a.called && a.status.ok() && guest.own.get<uint8_t>(sim::SESSION_TYPE) == STATE_OVER &&
+           guest.own.car<int32_t>(19, CAR_PLACE) == 1 && guest.own.car<int32_t>(0, CAR_PLACE) == 20,
+       "it goes into the guest's session, which is over in the host's order");
+    guest.r.world.put(guest.weekend + WEEKEND_END, uint8_t(2));
+    guest.r.l.on_engine_tick();
+    ok(has(guest.r.feed(), "\"state\":\"ended\""), "the guest's game ends its session with it");
+
+    for (RoomGame *g : {&host, &guest}) {
+        g->own.reset();
+        g->own.put(sim::SESSION_TYPE, uint8_t(2));
+        g->own.put(g->r.p.layout.rate, 1.0f);
+        g->r.world.put(g->weekend + WEEKEND_END, uint8_t(0));
+        g->r.tick(g->own.at());
+    }
+    guest.r.l.puppet(true, 4);
+    guest.own.commit(1, 900000, 1);
+    guest.r.tick(guest.own.at());
+    bool again = true;
+    for (unsigned n = 1; n <= 5; n++)
+        again = again && second(n);
+    ok(again, "the next session shows too");
 }
 
 // What a room leaves behind in the game when its connection goes.
@@ -4646,10 +5056,18 @@ int main()
     race();
     race_fields();
     recording_wire();
-    puppet_apply();
-    puppet_guards();
-    puppet_finish();
-    room_gone();
+    for (const Layout &layout : {STEAM, EPIC}) {
+        game = layout;
+        std::printf("the live race on a sim laid out as %s has it\n", layout.build);
+        puppet_apply();
+        puppet_guards();
+        puppet_finish();
+        room_gone();
+    }
+    game = STEAM;
+    for (const Layout &host : {STEAM, EPIC})
+        for (const Layout &guest : {STEAM, EPIC})
+            whole_session(host, guest);
     career();
     career_file();
     autosave_copy();

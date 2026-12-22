@@ -154,6 +154,7 @@ public:
     static constexpr int64_t GONE_MS = 60000;
     // For the tests.
     void set_gone_after(int64_t ms) { gone_ms_ = ms; }
+    void set_doubt_for(int64_t ms) { doubt_ms_ = ms; }
     // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet, left}, which also goes out
     // as race.puppet_feed when state, why, quiet or left changes. left: the room is gone and this session stands still.
     Status puppet_feed(Done done);
@@ -254,6 +255,8 @@ private:
     recording::Puppet puppet_;
     orders::Echo echo_;
     recording::Recorder recorder_;
+    // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
+    uintptr_t rate_at_ = 0;
     std::atomic<uint64_t> puppet_conn_{0};
     // The connection that began the puppet, also after its end; the last one that released Continue and has not asked for
     // anything of a session since, as a room does when it is left; and when a guest counts as having left (0: has not).
@@ -271,8 +274,20 @@ private:
     std::string feed_json(const recording::Puppet::Feed &f) const;
     void report_feed();
     std::optional<int64_t> weekend_stage();
-    // The sim whose recording was checked.
+    // The sim whose session was looked at last, its last finished second then, and whether the session passed its check.
+    // Game thread.
     uintptr_t checked_sim_ = 0;
+    unsigned checked_second_ = 0, checked_drops_ = 0;
+    bool checked_ok_ = false;
+    // A session that does not fit: when that was first seen, the looks since then that counted, the second and the time of
+    // the last one, and how many and how long it takes before live goes off.
+    static constexpr unsigned DOUBT_LOOKS = 3;
+    static constexpr int64_t DOUBT_MS = 5000;
+    bool doubt_ = false;
+    unsigned doubt_second_ = 0, doubt_looks_ = 0;
+    int64_t doubt_since_ms_ = 0, doubt_look_ms_ = 0;
+    std::atomic<int64_t> doubt_ms_{DOUBT_MS};
+    bool check_session(uintptr_t sim);
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;

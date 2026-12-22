@@ -150,6 +150,12 @@
    "match": "0x142080f00",
    "target": "0x142080f00",
    "thunk_body": "0x14f968100"
+  },
+  "race.puppet.rate": {
+   "pattern": "41 0F 2E B7 ?? ?? ?? ?? 74 1E 49 8D 8F 18 02 00 00 F3 41 0F 11 B7",
+   "match": "0x1422cb5b1",
+   "target": "0x1422cb5b5",
+   "expect": "F0 29 A1 00"
   }
  },
  "hints": {
@@ -645,10 +651,6 @@
    "match": "0x14427c8e2",
    "target": "0x14427c820"
   },
-  "race.puppet.writes": {
-   "match": "0x1422d485a",
-   "target": "0x1422d485a"
-  },
   "race.puppet.poses": {
    "match": "0x1422d4780",
    "target": "0x1422d4780"
@@ -720,10 +722,14 @@
   "race.puppet.laps_grow": {
    "match": "0x14232acd0",
    "target": "0x140b8b890"
+  },
+  "string.guard.variant_fstring": {
+   "match": "0x144b0bc00",
+   "target": "0x144b0bc00"
   }
  },
  "unresolvable": {
-  "string.guard.variant_fstring": "not ported to this Epic build: the Steam exe's string variant constructor only"
+  "race.puppet.writes": "held off though its signature matches: live racing has not been run on this build yet"
  },
  "capabilities": {
   "game": true,
@@ -745,7 +751,7 @@
   "track.entry": true,
   "track.fallback": true,
   "career.advance_lock": true,
-  "string.guard": false,
-  "race.puppet.writes": true
+  "string.guard": true,
+  "race.puppet.writes": false
  }
 }

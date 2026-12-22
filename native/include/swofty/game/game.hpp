@@ -1287,6 +1287,7 @@ inline constexpr address<"Game_ReplaySystem_LoadSnapshotFile"> Game_ReplaySystem
 using Game_ReplaySystem_ReadDbSettings_t = void(void *sys);
 inline constexpr fn<"Game_ReplaySystem_ReadDbSettings", Game_ReplaySystem_ReadDbSettings_t> Game_ReplaySystem_ReadDbSettings{}; // L2 experimental
 inline constexpr address<"Game_ReplaySystem_SaveMidSessionData"> Game_ReplaySystem_SaveMidSessionData{}; // L2 experimental
+inline constexpr address<"Game_Replay_LoadFullReplay"> Game_Replay_LoadFullReplay{}; // L2 experimental
 inline constexpr address<"Game_Replay_LoadSavedReplayJob"> Game_Replay_LoadSavedReplayJob{}; // L2 experimental
 inline constexpr address<"Game_Replay_RestoreMainModuleBuffers"> Game_Replay_RestoreMainModuleBuffers{}; // L2 experimental
 inline constexpr address<"Game_ResultsContainerVM_OnActivate"> Game_ResultsContainerVM_OnActivate{}; // L2 experimental
