@@ -641,7 +641,7 @@ define(["./kit", "./native"], function (Kit, Native) {
 
         class Heading extends Reading {
             render(_props, state) {
-                return h("div", null, heading(state.season));
+                return h("div", { className: "mp-season-heading" }, heading(state.season));
             }
         }
 
@@ -649,7 +649,7 @@ define(["./kit", "./native"], function (Kit, Native) {
             render(props, state) {
                 var s = state.season;
                 var i = s ? s.players.map(function (p) { return p.team; }).indexOf(props.value) : -1;
-                return h("div", { className: Kit.cls("DSCollectionTable_cell", props.modifiers) }, i >= 0 && s.finished ? gapText(s.players, i) || "-" : "-");
+                return h("div", { className: Kit.cls("DSCollectionTable_cell mp-season-gap", props.modifiers) }, i >= 0 && s.finished ? gapText(s.players, i) || "-" : "-");
             }
         }
 
@@ -664,7 +664,7 @@ define(["./kit", "./native"], function (Kit, Native) {
                         h("div", { className: "TeamManagementStandingsTeam_outline" }),
                         h("div", { className: "mp-season-lines" }, h(Chart, { season: s, pair: s.players.length > 2 ? two : null, width: CHART_W, height: CHART_H }))),
                     h("div", { className: "TeamManagementStandingsTeam_iconLabels" },
-                        h(game.InfoPanelSubTitle, { label: Kit.model.gameText(two.map(function (p) { return p.me ? "You" : p.name; }).join(" / ")), modifiers: "unfocusablePanel noTopMargin" }),
+                        h(game.InfoPanelSubTitle, { rootClassName: "mp-season-pair", label: Kit.model.gameText(two.map(function (p) { return p.me ? "You" : p.name; }).join(" / ")), modifiers: "unfocusablePanel noTopMargin" }),
                         compare(two[0], two[1]).map(function (f) {
                             return h(game.IconLabel, {
                                 key: f.label, rootClassName: "TeamManagementStandingsTeam_iconLabel", modifiers: "iconWhite titleFontValue smallIcon24",
