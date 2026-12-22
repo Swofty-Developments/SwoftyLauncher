@@ -351,10 +351,10 @@ pub fn stamp_save(save: &mut Save, rows: &[(&str, String)]) -> Result<()> {
     Ok(())
 }
 
-/// The career types of the saves and the installed addons in the data folder `root`: the saves whose type comes from
+/// The career types of the saves of the copy in `game_dir` and the installed addons in the data folder `root`: the saves whose type comes from
 /// an addon that is off or not installed, and the types each installed addon adds with their saves.
-pub fn careers(root: &Path) -> crate::games::Careers {
-    careers_in(root, super::folder().as_deref())
+pub fn careers(root: &Path, game_dir: Option<&Path>) -> crate::games::Careers {
+    careers_in(root, super::folder_for(game_dir).as_deref())
 }
 
 /// [`careers`] for the saves in `saves`.
@@ -363,7 +363,10 @@ pub fn careers_in(root: &Path, saves: Option<&Path>) -> crate::games::Careers {
     let (installed, _) = crate::games::f1_manager_24::addons::Store::new(root).read();
     let listed = saves.map(super::list).unwrap_or_default();
     let listed = typed(root, listed);
-    let mut out = Careers::default();
+    let mut out = Careers {
+        unread: saves.is_none_or(|dir| std::fs::read_dir(dir).is_err()),
+        ..Careers::default()
+    };
     for a in &installed {
         let mut types: Vec<AddonCareer> = records(&a.dir)
             .into_iter()

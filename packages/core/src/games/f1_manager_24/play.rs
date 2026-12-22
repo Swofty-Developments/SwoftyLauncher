@@ -655,7 +655,7 @@ pub fn start_with(
             note(ClientNote::Log(format!("warning: {line}")));
             risks.push(line);
         }
-        for line in tracks::careers::check(root, &saves) {
+        for line in tracks::careers::check(root, &saves, Store::new(root).vanilla_active()) {
             note(ClientNote::Log(line));
         }
     }

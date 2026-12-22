@@ -336,6 +336,8 @@ void hub_calendar_added(void *calendar, const void *activity, uint32_t day);
 void load_stall_flow(uint32_t hash, uint32_t to, const char *name);
 void session_job_probe_flow(uint32_t to, const char *name);
 void load_stall_screen(const char *name);
+// A UI screen opened (ui.cpp), named in the blank UI element log (blank_element_guard.cpp).
+void blank_element_screen(const char *name);
 void load_stall_signal(uint32_t trigger, uint64_t detail_ms);
 void load_stall_game_line(const char *line);
 void load_stall_setup();
@@ -355,6 +357,8 @@ void pit_lane_capacity_setup();
 // SWOFTY_PIT_STREAM_TRACE=1: trace-only hooks on the pit lane replay recordable pair (capacity/pit_stream_trace.cpp).
 void pit_stream_trace_setup();
 void part_pool_flow(uint32_t to, const char *name);
+// Logs, as a session ends, how many too distant reflections the reflection delay guard muted in it.
+void reflect_delay_flow(uint32_t to, const char *name);
 // Forgets the session's parsed barrier components as a session unloads or loads, and the material pair overrides as
 // it unloads; logs the parsed barrier components as a session starts and its barrier activity as it ends
 // (hooks/physics_ops.cpp).
