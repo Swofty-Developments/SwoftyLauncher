@@ -516,7 +516,10 @@
 [replay] reset-to-garage read guard not hooked
 [replay] reset-to-garage read guard: the hook failed: %s
 [replay] reset-to-garage read guard armed: a replay with more car records than the session's component has items no longer crashes
+%s
 [replay] read guard: %s: the hook failed: %s
+[replay] wheel angle guard off: this build does not resolve its sites
+[replay] wheel angle guard armed: a broken wheel angle in a replay is set to 0 instead of looping forever
 [replay] read guard not hooked: %s%s
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
 
