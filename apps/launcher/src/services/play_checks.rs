@@ -159,7 +159,7 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                 }
                 if !p.is_vanilla() {
                     let (note, found) = timings.time("textures", || {
-                        short_textures(&store, &p, &installed, |build, enabled| {
+                        short_textures(&p, &installed, |build, enabled| {
                             build.known_short_textures(&store, enabled)
                         })
                     });
@@ -469,7 +469,6 @@ fn withdrawn_note(labels: &[String]) -> Note {
 
 /// The warning and log lines for the incomplete textures `find` gives of `profile`'s addons.
 fn short_textures(
-    store: &Store,
     profile: &swofty_core::profile::Profile,
     installed: &std::collections::BTreeMap<String, swofty_core::manifest::AddonManifest>,
     find: impl FnOnce(&dyn swofty_core::games::Build, &[String]) -> Vec<swofty_core::games::ShortTexture>,
@@ -507,7 +506,7 @@ pub(crate) fn late_textures(store: &Store, profile: &str) -> (Option<Note>, Vec<
         return Default::default();
     }
     let mut known = Vec::new();
-    let (note, lines) = short_textures(store, &p, &installed, |build, enabled| {
+    let (note, lines) = short_textures(&p, &installed, |build, enabled| {
         known = build.known_short_textures(store, enabled);
         let all = build.short_textures(store, enabled);
         if all == known { Vec::new() } else { all }
