@@ -1038,6 +1038,7 @@ static void race()
            "an empty list lets every layer pause again");
     l.puppet(false);
     l.on_engine_tick();
+    expect(l.frame_limit(false).ok(), "a frame limit nobody asked for can be let go");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
 }
 

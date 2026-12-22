@@ -598,6 +598,7 @@ void Core::closed(uint64_t conn)
 {
     live().closed(conn);
     std::lock_guard<std::mutex> lock(serve_m_);
+    const bool served = !relayed_.empty();
     for (auto it = relayed_.begin(); it != relayed_.end();) {
         if (it->second == conn) {
             log().line("bridge: plugin:%s is no longer served (its connection closed)", it->first.c_str());
@@ -606,6 +607,8 @@ void Core::closed(uint64_t conn)
             ++it;
         }
     }
+    if (served && relayed_.empty())
+        live().frame_limit(false);
 }
 
 void Core::run(const Call &call, Reply reply)
@@ -648,6 +651,16 @@ void Core::run(const Call &call, Reply reply)
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "no_pause_layers") {
         s = live().no_pause_layers(call.args, call.conn);
+    } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "frame_limit") {
+        const auto *on = args.find("on");
+        if (!on || !on->is_bool()) {
+            reply(Status::refused("frame_limit takes {\"on\": true | false}"), {});
+            return;
+        }
+        // Under the lock, so that a launcher that closes now takes the limit with it (closed).
+        std::lock_guard<std::mutex> lock(serve_m_);
+        s = on->as_bool() && relayed_.empty() ? Status::unavailable("no launcher is connected")
+                                              : live().frame_limit(on->as_bool(), call.conn);
     } else if (cap == SWOFTY_F1M_CAP_RACE_CONTROL && m == "command") {
         const auto *car = args.find("car");
         if (!car || !(car->is_int() || car->is_null()) || !args["command"].is_string()) {

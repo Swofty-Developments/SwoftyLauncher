@@ -414,7 +414,8 @@ connections (a launcher module, say) as the same event.
 needs `race.control` in the manifest's `native` list (without it every member is refused and its events never fire).
 While held, the pre-session screen's Continue (the engine event `PreSessionClosed`) is kept from the game and reported
 once as `start_pressed`; further presses are dropped while one is kept. A flow that skips the pre-session screen
-isn't held.
+isn't held. While a start is kept, the game runs at no more than 60 frames a second (`race.control` `frame_limit`); the
+limit from before is back once the start goes out or is dropped.
 
 | Member | What it is |
 |---|---|

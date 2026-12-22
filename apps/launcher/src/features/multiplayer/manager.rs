@@ -16,6 +16,7 @@ use swofty_core::games::f1_manager_24::multiplayer::{
 };
 use swofty_core::games::f1_manager_24::saves;
 use swofty_core::online::server::usage;
+use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
 use crate::app::app_log::note;
@@ -29,6 +30,8 @@ const ROOMS_EVERY: Duration = Duration::from_secs(20);
 const ARM_RETRY: Duration = Duration::from_secs(30);
 /// How long a game an earlier launcher left open waits before it is tried again.
 const ATTACH_RETRY: Duration = Duration::from_secs(5);
+/// How often the launcher's own CPU time goes into the log while it is in a room.
+const LOAD_EVERY: Duration = Duration::from_secs(60);
 /// The most players a room seats: the ten Formula 1 teams.
 pub(crate) const SEATS: u32 = 10;
 
@@ -145,6 +148,8 @@ pub(crate) struct ManagerRooms {
     pub(crate) reported: Option<mp::report::Report>,
     /// Whether this computer's copy can go into a room.
     pub(crate) copy_check: super::copy_check::CopyCheck,
+    /// When the launcher's CPU time was last read in this room, and what it was.
+    load: Option<(Instant, Duration)>,
 }
 
 impl ManagerRooms {
@@ -182,6 +187,27 @@ impl ManagerRooms {
             tools_open: Vec::new(),
             reported: None,
             copy_check: Default::default(),
+            load: None,
+        }
+    }
+
+    /// Writes the launcher's own CPU time to the log once a minute in a room, the room's module with it: that
+    /// runs in this process.
+    fn log_load(&mut self, in_room: bool) {
+        if !in_room {
+            self.load = None;
+            return;
+        }
+        if self.load.is_some_and(|(at, _)| at.elapsed() < LOAD_EVERY) {
+            return;
+        }
+        let Some(now) = own_cpu() else { return };
+        if let Some((at, was)) = self.load.replace((Instant::now(), now)) {
+            note(&format!(
+                "multiplayer: F1 Manager 2024: load: {:.0} s; CPU: the launcher {:.2} s",
+                at.elapsed().as_secs_f64(),
+                now.saturating_sub(was).as_secs_f64()
+            ));
         }
     }
 }
@@ -502,6 +528,7 @@ impl Shell {
             (false, _) => self.manager.reported = None,
             _ => {}
         }
+        self.manager.log_load(view.room.is_some());
         if view != self.manager.view {
             let was = self.manager.view.room.as_ref();
             for text in [

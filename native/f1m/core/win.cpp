@@ -125,6 +125,7 @@ uintptr_t engine_tick(void *engine, float delta, bool idle)
     if (!in.outermost())
         return r;
     f1m::crash::note_tick();
+    f1m::LoadTimer timer(f1m::live().load());
     f1m::live().on_engine_tick(delta);
     return r;
 }
@@ -135,6 +136,7 @@ uintptr_t race_tick(void *sim, float delta)
     if (cut(in, "race tick"))
         return 0;
     auto r = g_race_tick.call<uintptr_t>(sim, delta);
+    f1m::LoadTimer timer(f1m::live().load());
     f1m::live().on_race_tick(reinterpret_cast<uintptr_t>(sim));
     return r;
 }
@@ -144,7 +146,12 @@ uintptr_t sim_step(void *sim)
     f1m::Reentry in(f1m::ReentryDepth<SimStepTag>::value);
     if (cut(in, "sim step"))
         return 0;
-    if (!f1m::live().on_sim_step(reinterpret_cast<uintptr_t>(sim)))
+    bool runs = false;
+    {
+        f1m::LoadTimer timer(f1m::live().load());
+        runs = f1m::live().on_sim_step(reinterpret_cast<uintptr_t>(sim));
+    }
+    if (!runs)
         return 0;
     return g_sim_step.call<uintptr_t>(sim);
 }
@@ -155,6 +162,7 @@ uintptr_t car_update(void *actor)
     if (cut(in, "car update"))
         return 0;
     auto r = g_car_update.call<uintptr_t>(actor);
+    f1m::LoadTimer timer(f1m::live().load());
     f1m::live().on_car_updated(reinterpret_cast<uintptr_t>(actor));
     return r;
 }
@@ -473,6 +481,7 @@ public:
     bool try_lock(uintptr_t cs) override { return cs && guarded_try_lock(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     void unlock(uintptr_t cs) override { LeaveCriticalSection(reinterpret_cast<LPCRITICAL_SECTION>(cs)); }
     uint32_t thread_id() override { return GetCurrentThreadId(); }
+    int64_t process_cpu_us() override { return f1m::process_cpu_us(); }
     std::string hook(f1m::Hook which, uintptr_t at, uintptr_t target, bool) override
     {
         switch (which) {

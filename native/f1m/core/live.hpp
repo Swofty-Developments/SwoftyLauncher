@@ -17,8 +17,10 @@
 #include "../common/track_guard.h"
 #include "capabilities.hpp"
 #include "career.hpp"
+#include "frame_limit.hpp"
 #include "gui.hpp"
 #include "humans.hpp"
+#include "load.hpp"
 #include "looks.hpp"
 #include "looks_guard.hpp"
 #include "race_rules.hpp"
@@ -218,6 +220,11 @@ public:
     // Days as the player's Continue runs them, until the game stops by itself.
     Status flow_advance(Done done);
 
+    // race.control frame_limit (frame_limit.hpp): `on` for FrameLimit::LEASE_MS from now or until `conn` closes, or off.
+    Status frame_limit(bool on, uint64_t conn = 0);
+    // What the hooks add their time to, for the line a minute in the log.
+    Load &load() { return load_; }
+
     // The sim of the game mode that runs now, 0 without one: a pointer kept from an earlier tick may be of a level that is
     // gone.
     uintptr_t sim();
@@ -372,6 +379,8 @@ private:
     std::unique_ptr<RaceRules> rules_;
     RaceRules *rules();
     std::unique_ptr<LooksGuard> looks_guard_;
+    FrameLimit frame_limit_;
+    Load load_;
     std::set<int64_t> humans_, humans_applied_;
     TeamGuard team_guard_;
     bool list_built_ = false;

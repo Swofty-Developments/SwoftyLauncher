@@ -360,6 +360,11 @@ void Live::on_engine_tick(float delta)
         if (log_)
             log_("engine tick: first call, on thread " + std::to_string(game_thread_.load()));
     }
+    if (int64_t now = now_ms(); p_ && load_.frame(now)) {
+        auto line = load_.line(now, {p_->process_cpu_us(), bridge_cpu_us});
+        if (line && log_)
+            log_(*line);
+    }
     if (looks_ && delta > looks::HITCH_SECONDS)
         looks_->hitch(now_ms());
     game_queue().drain();
@@ -382,6 +387,9 @@ void Live::on_engine_tick(float delta)
         looks_->tick(now_ms());
     if (rules_)
         rules_->tick(now_ms());
+    if (int64_t now = now_ms(); p_ && frame_limit_.due(now))
+        frame_limit_.tick(*p_, Reflection(*p_, row("ue.guobjectarray"), row("ue.name_pool")), row("ue.process_event"),
+                          read_state(*p_, state_rows_, false).world, now, log_);
     bool on;
     {
         std::lock_guard<std::mutex> lock(m_);
@@ -1539,6 +1547,21 @@ Status Live::no_pause_layers(std::string_view json, uint64_t conn)
     return Status::good();
 }
 
+Status Live::frame_limit(bool on, uint64_t conn)
+{
+    if (!on) {
+        frame_limit_.drop();
+        return Status::good();
+    }
+    if (!p_)
+        return Status::unavailable("hooks");
+    for (const char *id : {"ue.guobjectarray", "ue.name_pool", "ue.process_event"})
+        if (!resolved(id))
+            return Status::unavailable(id);
+    frame_limit_.ask(conn, now_ms());
+    return Status::good();
+}
+
 Status Live::puppet(bool on, uint64_t conn)
 {
     puppet_conn_ = on ? conn : 0;
@@ -1567,6 +1590,7 @@ void Live::closed(uint64_t conn)
 {
     if (!conn)
         return;
+    frame_limit_.closed(conn);
     bool mapped;
     {
         std::lock_guard<std::mutex> lock(m_);
