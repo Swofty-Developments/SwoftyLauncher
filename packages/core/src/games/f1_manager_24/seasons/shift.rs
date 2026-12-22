@@ -6,7 +6,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use super::{custom_team, dates, figures, juniors};
+use super::{allocation, custom_team, dates, engineers, figures, juniors};
 use crate::games::f1_manager_24::build::careers::TABLE as MARKER;
 use crate::games::f1_manager_24::career::db::{Db, quote};
 use crate::{Error, Result};
@@ -395,25 +395,33 @@ fn run(conn: &Connection, base: i64, created: &str, custom: bool) -> Result<Done
 
 /// A historical lineup replaces the drivers in the fresh save. Follow the current contract for each
 /// race seat, keeping relationship history for returning pairs. Only called in the new career transaction.
-pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
+pub(super) fn race_engineers(conn: &Connection) -> Result<Option<String>> {
     if !exists(conn, "main", "Staff_RaceEngineerDriverAssignments")? {
-        return Ok(());
+        return Ok(None);
     }
-    conn.execute_batch(
+    let created = match custom_team::is_custom(conn)? {
+        true => " OR c.TeamID = 32",
+        false => "",
+    };
+    conn.execute_batch(&format!(
         "CREATE TEMP TABLE _season_pairs AS
          WITH seats AS (
            SELECT c.TeamID, c.PosInTeam,
                   min(CASE WHEN g.StaffType = 0 THEN c.StaffID END) AS driver,
                   min(CASE WHEN g.StaffType = 2 THEN c.StaffID END) AS engineer
            FROM main.Staff_Contracts c JOIN main.Staff_GameData g USING (StaffID)
-           WHERE c.ContractType = 0 AND c.TeamID BETWEEN 1 AND 10 AND c.PosInTeam IN (1, 2)
+           WHERE c.ContractType = 0 AND (c.TeamID BETWEEN 1 AND 10{created}) AND c.PosInTeam IN (1, 2)
            GROUP BY c.TeamID, c.PosInTeam
            HAVING sum(g.StaffType = 0) = 1 AND sum(g.StaffType = 2) = 1
          )
-         SELECT driver, engineer FROM seats
+         SELECT TeamID, driver, engineer FROM seats
          WHERE driver IN (SELECT driver FROM seats GROUP BY driver HAVING count(*) = 1)
-           AND engineer IN (SELECT engineer FROM seats GROUP BY engineer HAVING count(*) = 1);
-         UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 0
+           AND engineer IN (SELECT engineer FROM seats GROUP BY engineer HAVING count(*) = 1);"
+    ))
+    .map_err(sql)?;
+    let told = engineers::paired(conn, "_season_pairs")?;
+    conn.execute_batch(
+        "UPDATE main.Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 0
          WHERE IsCurrentAssignment = 1 AND (DriverID IN (SELECT driver FROM _season_pairs)
             OR RaceEngineerID IN (SELECT engineer FROM _season_pairs))
            AND (DriverID, RaceEngineerID) NOT IN (SELECT driver, engineer FROM _season_pairs);
@@ -427,7 +435,8 @@ pub(super) fn race_engineers(conn: &Connection) -> Result<()> {
                            WHERE a.DriverID = driver AND a.RaceEngineerID = engineer);
          DROP TABLE temp._season_pairs;",
     )
-    .map_err(sql)
+    .map_err(sql)?;
+    Ok(told)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -449,7 +458,6 @@ fn body(
     for t in tables(conn, "main")? {
         delta_table(conn, &t)?;
     }
-    race_engineers(conn)?;
     expertise(conn)?;
     races(conn, base, year, w1)?;
     standings(conn, base, year, custom)?;
@@ -466,6 +474,7 @@ fn body(
         }
         false => Vec::new(),
     };
+    let paired = race_engineers(conn)?;
     conn.execute_batch(&format!(
         "DELETE FROM {CALENDAR_DAYS} WHERE Day > 40000 AND strftime('%m-%d', date('1899-12-30', '+' || Day || ' days')) = '02-29' \
          AND NOT ((CAST(strftime('%Y', date('1899-12-30', '+' || Day || ' days')) AS INTEGER) - {yd}) % 4 = 0 \
@@ -512,6 +521,7 @@ fn body(
     testing_deadlines(conn, year, w1)?;
     drop_orphans(conn, "Seasons", "SeasonID")?;
     let mut repairs = kept;
+    repairs.extend(paired);
     repairs.extend(validate(conn, year)?);
     conn.execute_batch(&format!(
         "CREATE TABLE {MARKER} (Key TEXT PRIMARY KEY NOT NULL, Value TEXT);\
@@ -530,6 +540,9 @@ fn body(
     custom_objects(conn)?;
     release_triggers(conn, &held)?;
     age_at_birth(conn)?;
+    let mut left = Vec::new();
+    powertrains_told(conn, &mut left, &mut repairs)?;
+    repairs.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
     let fitted = fit_supplier_units(conn)?;
     if fitted > 0 {
         repairs.push(format!(
@@ -538,6 +551,12 @@ fn body(
     }
     figures::fit(conn)?;
     figures::mark(conn)?;
+    let removed = allocation::trim(conn)?;
+    repairs.extend(allocation::told(conn, removed)?);
+    allocation::mark(conn)?;
+    if custom {
+        engineers::mark(conn)?;
+    }
     Ok(repairs)
 }
 
@@ -1395,6 +1414,8 @@ pub const FEEDER_DUPLICATES: &str = "feeder_duplicates";
 pub const FEEDER_SEASON: &str = "feeder_season";
 pub const SEAT_STANDINGS: &str = "seat_standings";
 pub const FIGURES: &str = "part_figures";
+pub const ENGINEERS: &str = "race_engineers";
+pub const ALLOCATION: &str = "part_allocation";
 
 pub fn repair_save_done(
     conn: &Connection,
@@ -1451,13 +1472,35 @@ pub fn repair_save_facts(
         ),
         (POWERTRAINS, {
             let mut left = Vec::new();
+            let mut told = Vec::new();
             let n = guarded(conn, POWERTRAINS, skipped, |c| {
-                repair_powertrains_noted(c, &mut left)
+                powertrains_told(c, &mut left, &mut told)
             })?;
+            if n > 0 {
+                facts.extend(told);
+            }
             skipped.extend(left.into_iter().map(|why| format!("{POWERTRAINS}: {why}")));
             n
         }),
         (FIGURES, guarded(conn, FIGURES, skipped, figures::repair)?),
+        (ENGINEERS, {
+            let mut told = Vec::new();
+            let n = guarded(conn, ENGINEERS, skipped, |c| engineers::repair_told(c, &mut told))?;
+            if n > 0 {
+                facts.extend(told);
+            }
+            n
+        }),
+        (ALLOCATION, {
+            let mut told = Vec::new();
+            let n = guarded(conn, ALLOCATION, skipped, |c| {
+                allocation::repair_told(c, &mut told)
+            })?;
+            if n > 0 {
+                facts.extend(told);
+            }
+            n
+        }),
     ] {
         if n > 0 {
             done.push(name);
@@ -1499,16 +1542,39 @@ fn guarded(
 
 const ALPINE: i64 = 5;
 const ASTON_MARTIN: i64 = 10;
-const CUSTOMER_UNITS: i64 = 82;
 const WORKS_UNITS: i64 = 10;
 
 pub const POWERTRAIN_CAREER: &str = "swofty.f1m-seasons-2026/2026";
+
+fn customer_units(conn: &Connection) -> Result<Option<i64>> {
+    let found: Vec<i64> = conn
+        .prepare(&format!(
+            "SELECT a.DesignID FROM main.Parts_Designs a \
+             JOIN main.Parts_Designs b ON b.DesignID = a.DesignID + 1 AND b.TeamID = a.TeamID AND b.PartType = 1 \
+             JOIN main.Parts_Designs c ON c.DesignID = a.DesignID + 2 AND c.TeamID = a.TeamID AND c.PartType = 2 \
+             WHERE a.TeamID = {ASTON_MARTIN} AND a.PartType = 0 AND a.DesignID <> {WORKS_UNITS}"
+        ))
+        .and_then(|mut q| q.query_map([], |r| r.get(0))?.collect())
+        .map_err(sql)?;
+    Ok(match found[..] {
+        [first] => Some(first),
+        _ => None,
+    })
+}
 
 pub fn repair_powertrains(conn: &Connection) -> Result<usize> {
     repair_powertrains_noted(conn, &mut Vec::new())
 }
 
 pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Result<usize> {
+    powertrains_told(conn, left, &mut Vec::new())
+}
+
+pub(super) fn powertrains_told(
+    conn: &Connection,
+    left: &mut Vec<String>,
+    told: &mut Vec<String>,
+) -> Result<usize> {
     for t in ["Parts_Designs", "Parts_CarLoadout", "Parts_Items", MARKER] {
         if !exists(conn, "main", t)? {
             return Ok(0);
@@ -1539,20 +1605,24 @@ pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Re
             "SELECT count(*) FROM main.Parts_CarLoadout WHERE TeamID = {ALPINE} AND PartType IN (0, 1, 2) AND DesignID IS NULL"
         ),
     )?;
-    if blank == 0 || owned(CUSTOMER_UNITS)? != 3 || owned(WORKS_UNITS)? != 3 {
+    if blank == 0 || owned(WORKS_UNITS)? != 3 {
         return Ok(0);
     }
+    let Some(customer) = customer_units(conn)? else {
+        return Ok(0);
+    };
     let mut changed = conn
         .execute(
             &format!(
-                "UPDATE main.Parts_Designs SET TeamID = {ALPINE} WHERE DesignID IN ({CUSTOMER_UNITS}, {CUSTOMER_UNITS} + 1, {CUSTOMER_UNITS} + 2) \
+                "UPDATE main.Parts_Designs SET TeamID = {ALPINE} WHERE DesignID IN ({customer}, {customer} + 1, {customer} + 2) \
                  AND TeamID = {ASTON_MARTIN}"
             ),
             [],
         )
         .map_err(sql)?;
     let mut unfitted = Vec::new();
-    for (team, first) in [(ALPINE, CUSTOMER_UNITS), (ASTON_MARTIN, WORKS_UNITS)] {
+    let mut fitted = Vec::new();
+    for (team, first) in [(ALPINE, customer), (ASTON_MARTIN, WORKS_UNITS)] {
         let pick = format!(
             "CASE WHEN (SELECT c.DesignID FROM main.Parts_Items c WHERE c.ItemID = Parts_CarLoadout.ItemID) = {first} + Parts_CarLoadout.PartType \
              THEN Parts_CarLoadout.ItemID ELSE (SELECT MIN(i.ItemID) FROM main.Parts_Items i WHERE i.DesignID = {first} + Parts_CarLoadout.PartType \
@@ -1570,7 +1640,7 @@ pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Re
                 .into_iter()
                 .map(|(car, part)| format!("team {team} car {car} part {part}")),
         );
-        changed += conn
+        let slots = conn
             .execute(
                 &format!(
                     "UPDATE main.Parts_CarLoadout SET DesignID = {first} + PartType, ItemID = {pick} \
@@ -1579,6 +1649,15 @@ pub fn repair_powertrains_noted(conn: &Connection, left: &mut Vec<String>) -> Re
                 [],
             )
             .map_err(sql)?;
+        fitted.push((slots, first));
+        changed += slots;
+    }
+    if let [(alpine, theirs), (aston, works)] = fitted[..] {
+        told.push(format!(
+            "{POWERTRAINS}: fitted {alpine} of Alpine's units (designs {theirs} to {}) and {aston} of Aston Martin's (designs {works} to {})",
+            theirs + 2,
+            works + 2
+        ));
     }
     if !unfitted.is_empty() {
         left.push(format!(

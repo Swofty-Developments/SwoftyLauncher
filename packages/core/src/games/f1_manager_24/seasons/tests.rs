@@ -3011,6 +3011,34 @@ fn a_career_with_the_power_units_swapped_wrong_gets_alpine_and_aston_their_units
 }
 
 #[test]
+fn a_create_a_team_career_numbers_astons_customer_units_later_and_alpine_still_gets_them() {
+    let c = powertrain_db(true);
+    c.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         UPDATE Parts_Designs SET DesignID = DesignID + 9 WHERE DesignID >= 82;
+         UPDATE Parts_Items SET DesignID = DesignID + 9 WHERE DesignID >= 82;
+         UPDATE Parts_CarLoadout SET DesignID = DesignID + 9 WHERE DesignID >= 82;
+         PRAGMA foreign_keys = ON;
+         INSERT INTO Teams VALUES (9);
+         INSERT INTO Parts_Designs VALUES (82, 0, 9), (83, 1, 9), (84, 2, 9);",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 15);
+    for (team, _, part, design) in loadouts(&c) {
+        let expect = if team == 5 { 91 + part } else { 10 + part };
+        assert_eq!(design, Some(expect));
+    }
+    assert_eq!(
+        q(
+            &c,
+            "SELECT count(*) FROM Parts_Designs WHERE DesignID < 91 AND TeamID = 9"
+        ),
+        3
+    );
+    assert_eq!(super::shift::repair_powertrains(&c).unwrap(), 0);
+}
+
+#[test]
 fn a_healthy_career_keeps_its_power_units() {
     let c = powertrain_db(false);
     let before = loadouts(&c);

@@ -4,8 +4,14 @@
 pub mod advance;
 #[cfg(test)]
 mod advance_tests;
+pub mod allocation;
+#[cfg(test)]
+mod allocation_tests;
 pub mod custom_team;
 pub mod dates;
+pub mod engineers;
+#[cfg(test)]
+mod engineers_tests;
 pub mod figures;
 #[cfg(test)]
 mod figures_tests;
