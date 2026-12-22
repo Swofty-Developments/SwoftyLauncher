@@ -384,40 +384,67 @@ fn the_first_play_setup_keeps_storage_an_older_launcher_left_in_the_game_folder(
     f.put(SLOT, "slot one");
     swofty_core::game_folder::setup::reset(&f.data, &f.game(), false).unwrap();
     swofty_core::game_folder::setup::finish(&f.data).unwrap();
-    let mut left = original;
-    left.extend(f.snapshot().into_iter().filter(|(k, _)| k.starts_with("swofty/")));
-    assert_eq!(f.snapshot(), left);
-    assert_eq!(f.read(CAREERS).as_deref(), Some("from 1.5.12"));
+    assert_eq!(f.snapshot(), original);
     f.session(&f.with_addon(), |f| {
         assert_eq!(f.read(CAREERS).as_deref(), Some("from 1.5.12"));
         assert_eq!(f.read(SLOT).as_deref(), Some("slot one"));
     });
 }
 
+const INDEX: &str = "swofty/careers/index.json";
+
 #[test]
-fn a_restore_leaves_the_storage_of_an_addon_another_data_folder_placed() {
+fn a_restore_never_takes_over_what_another_data_folder_left() {
     let f = Fixture::new("two-folders");
     let other = f.root.join("other-data");
-    // The player's own data folder is `f.data`; a second one plays the same game folder without the addon.
-    let lock = f.start(&other, &f.without_addon());
-    drop(lock);
     f.put(CAREERS, "the player's");
+    f.put(
+        INDEX,
+        r#"[{ "career": "6f3e9a", "label": "Progressive", "addons": [] }]"#,
+    );
 
-    let done = recovery::restore(&other, &f.game()).unwrap();
-    assert_eq!(done.left, []);
-    assert_eq!(f.read(CAREERS).as_deref(), Some("the player's"));
+    recovery::restore(&other, &f.game()).unwrap();
+    assert!(!f.game.join("swofty").exists());
     assert!(!addon_storage::addon_dir(&other, "t.store").exists());
-    assert!(!f.game.join("swofty/addons/t.other").exists());
-    assert!(!f.game.join("swofty/addons/core").exists());
-    assert!(!f.game.join(SETTINGS).exists());
-
-    f.session(&f.with_addon(), |f| {
-        assert_eq!(f.read(CAREERS).as_deref(), Some("the player's"));
-    });
+    assert!(swofty_core::stdlib::careers::read(&swofty_core::stdlib::careers::data_path(&other)).is_empty());
+    let aside = addon_storage::unrecorded_dir(&other);
     assert_eq!(
-        std::fs::read_to_string(addon_storage::addon_dir(&f.data, "t.store").join("careers.json")).unwrap(),
+        std::fs::read_to_string(aside.join(CAREERS)).unwrap(),
         "the player's"
     );
+    assert!(aside.join(INDEX).is_file());
+}
+
+#[test]
+fn a_restore_stops_while_another_data_folder_plays_the_game_folder() {
+    let f = Fixture::new("foreign-session");
+    let other = f.root.join("other-data");
+    let lock = f.start(&f.data, &f.with_addon());
+    plays(&f);
+    let before = f.snapshot();
+
+    let err = recovery::restore(&other, &f.game()).unwrap_err().to_string();
+    assert!(err.starts_with("another Swofty data folder"), "{err}");
+    let err = swofty_core::game_folder::setup::reset(&other, &f.game(), false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.starts_with("another Swofty data folder"), "{err}");
+    assert_eq!(f.snapshot(), before);
+
+    f.end(&f.data, lock);
+    recovery::restore(&other, &f.game()).unwrap();
+}
+
+#[test]
+fn a_restore_after_a_session_sets_nothing_aside() {
+    let f = Fixture::new("normal-restore");
+    let original = f.snapshot();
+    f.session(&f.with_addon(), plays);
+
+    let done = recovery::restore(&f.data, &f.game()).unwrap();
+    assert!(done.set_aside.is_empty(), "{:?}", done.set_aside);
+    assert_eq!(done.left, []);
+    assert_eq!(f.snapshot(), original);
 }
 
 #[test]
@@ -451,6 +478,42 @@ fn a_restore_from_a_moved_data_folder_takes_the_storage_of_its_addons() {
     assert_eq!(f.snapshot(), original);
     assert_eq!(
         std::fs::read_to_string(addon_storage::addon_dir(&moved, "t.store").join("careers.json")).unwrap(),
+        "3 careers"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_that_stops_halfway_loses_nothing_and_runs_again() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new("half-restore");
+    let original = f.snapshot();
+    let lock = f.start(&f.data, &f.with_addon());
+    plays(&f);
+    f.put("swofty/addons/t.other/a.json", "unrecorded");
+    f.put("swofty/addons/t.other/locked/b.json", "unrecorded too");
+    drop(lock);
+    let locked = f.game.join("swofty/addons/t.other/locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let first = recovery::restore(&f.data, &f.game());
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(first.is_err());
+    assert!(locked.join("b.json").is_file());
+
+    recovery::restore(&f.data, &f.game()).unwrap();
+    assert_eq!(f.snapshot(), original);
+    let aside = addon_storage::unrecorded_dir(&f.data).join("swofty/addons/t.other");
+    assert_eq!(
+        std::fs::read_to_string(aside.join("a.json")).unwrap(),
+        "unrecorded"
+    );
+    assert_eq!(
+        std::fs::read_to_string(aside.join("locked/b.json")).unwrap(),
+        "unrecorded too"
+    );
+    assert_eq!(
+        std::fs::read_to_string(addon_storage::addon_dir(&f.data, "t.store").join("careers.json")).unwrap(),
         "3 careers"
     );
 }

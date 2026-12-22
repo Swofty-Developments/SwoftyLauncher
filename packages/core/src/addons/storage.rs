@@ -7,8 +7,9 @@
 //! the session: rolling back a session that placed an addon's files first
 //! moves every other file in that addon's folder to `addon-storage/<id>/` in
 //! the data folder, and the next install with that addon moves them back. A
-//! restore does the same for the addons this data folder records placing, and
-//! leaves the folder of any other where it is.
+//! restore does the same for the addons this data folder records placing.
+//! What it has no record of, it sets aside in [`unrecorded_dir`], and the
+//! install that places the addon takes it from there.
 //! Where both places hold a copy of a file, the newer one wins and the older
 //! one goes. Otherwise a file is never deleted, so a file an addon removed
 //! stays removed.
@@ -120,33 +121,53 @@ pub fn present(game: &Path) -> Result<BTreeSet<String>> {
     Ok(out)
 }
 
-/// Whether the addon's game folder holds any file.
-pub(crate) fn holds_files(game: &Path, id: &str) -> bool {
-    !holds_no_files(&game_dir(game, id))
+/// Where a restore puts the files in `swofty/` that this data folder has no
+/// record of placing, at their game paths.
+pub fn unrecorded_dir(data: &Path) -> PathBuf {
+    crate::game_folder::recovery::set_aside_dir(data).join("unrecorded")
 }
 
-/// Remove the loader folder, all but the folders of the addons `left`.
-pub(crate) fn clear_loader(game: &Path, left: &BTreeSet<String>) -> Result<()> {
+/// Move every file left in the loader folder to [`unrecorded_dir`]. A file
+/// set aside earlier at the same path goes to a folder of its own.
+pub(crate) fn set_aside_loader(data: &Path, game: &Path) -> Result<Vec<PathBuf>> {
     let loader = game.join(LOADER_DIR);
-    if left.is_empty() {
-        return clear_tree(&loader);
+    let mut moved = Vec::new();
+    for rel in files(&loader)? {
+        let at = format!("{LOADER_DIR}/{rel}");
+        let to = unrecorded_dir(data).join(&at);
+        if to.is_file() {
+            let mut stamp = crate::updates::release::now_secs();
+            let older = loop {
+                let older = crate::game_folder::recovery::set_aside_dir(data)
+                    .join(stamp.to_string())
+                    .join(&at);
+                if !older.exists() {
+                    break older;
+                }
+                stamp += 1;
+            };
+            move_over(&to, &older)?;
+        }
+        move_over(&loader.join(&rel), &to)?;
+        moved.push(to);
     }
-    clear_except(&loader, &|name| name == ADDONS_DIR)?;
-    clear_except(&loader.join(ADDONS_DIR), &|name| left.contains(name))
+    Ok(moved)
 }
 
-fn clear_except(dir: &Path, keep: &dyn Fn(&str) -> bool) -> Result<()> {
-    for e in std::fs::read_dir(dir).map_err(io_err(dir))? {
-        let e = e.map_err(io_err(dir))?;
-        if keep(&e.file_name().to_string_lossy()) {
-            continue;
-        }
-        if e.file_type().map_err(io_err(e.path()))?.is_dir() {
-            clear_tree(&e.path())?;
-        } else {
-            remove_file(&e.path())?;
+/// Give the addon's storage what a restore set aside for it, where the
+/// storage has no file at that path: this data folder places the addon now.
+pub fn take_back(data: &Path, id: &str) -> Result<()> {
+    let from = game_dir(&unrecorded_dir(data), id);
+    if !from.is_dir() {
+        return Ok(());
+    }
+    let to = addon_dir(data, id);
+    for rel in files(&from)? {
+        if rel != MARK && !to.join(&rel).exists() {
+            move_over(&from.join(&rel), &to.join(&rel))?;
         }
     }
+    prune(&from)?;
     Ok(())
 }
 

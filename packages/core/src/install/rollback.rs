@@ -60,6 +60,9 @@ impl<'a> Installer<'a> {
                 kept,
             });
         }
+        if Journal::open(self.data)?.is_empty() {
+            crate::game_folder::recovery::release_owner(self.data, &self.game.dir)?;
+        }
         Ok(out)
     }
 
@@ -83,6 +86,7 @@ impl<'a> Installer<'a> {
         phases::record("rollback.storage", started.elapsed());
         phases::time("rollback.careers", || {
             crate::stdlib::careers::sync(self.data, Some(&self.game.dir), Some(&j.profile)).ok();
+            crate::stdlib::careers::keep(self.data, &self.game.dir).ok();
             if j.session {
                 let log = std::fs::read_to_string(self.game.dir.join(crate::session::LOADER_LOG))
                     .unwrap_or_default();
