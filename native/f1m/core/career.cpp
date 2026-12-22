@@ -99,13 +99,13 @@ Status check_image(const void *bytes, size_t size)
 Status locked_out() { return Status::busy("the save handler is busy (a save, load or import holds its lock)"); }
 
 // The handler's database manager, with the handler's lock taken. The save state is the game's own test for a save or load
-// under way, which runs on past the lock; an export only has to stay out of a load.
-Status open_career(Platform &p, uintptr_t handler, bool reads, uintptr_t *dbm)
+// under way, which runs on past the lock.
+Status open_career(Platform &p, uintptr_t handler, uintptr_t *dbm)
 {
     uint8_t state = 0;
     if (!handler || !p.get(handler + career::HANDLER_DBM, dbm) || !*dbm)
         return Status::busy("no career is loaded (the save handler has no database manager)");
-    if (!p.get(handler + career::HANDLER_SAVE_STATE, &state) || state > (reads ? career::STATE_LAST_SAVE : 0))
+    if (!p.get(handler + career::HANDLER_SAVE_STATE, &state) || state != 0)
         return Status::busy(state > career::STATE_LAST_SAVE ? "the game is loading" : "the game is saving");
     return p.try_lock(handler + career::HANDLER_LOCK) ? Status::good() : locked_out();
 }
@@ -179,7 +179,7 @@ void put_back(Platform &p, const CareerSites &s, uintptr_t handler, uintptr_t db
 Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::string *bytes)
 {
     uintptr_t dbm = 0;
-    if (Status st = open_career(p, handler, true, &dbm); !st.ok())
+    if (Status st = open_career(p, handler, &dbm); !st.ok())
         return st;
     ByteArray *image = nullptr;
     Status st = run_save_step(p, handler);
@@ -201,7 +201,7 @@ Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const
     uintptr_t dbm = 0;
     if (Status st = check_image(bytes, size); !st.ok())
         return st;
-    if (Status st = open_career(p, handler, false, &dbm); !st.ok())
+    if (Status st = open_career(p, handler, &dbm); !st.ok())
         return st;
     ByteArray *image = nullptr, *before = nullptr;
     Status st = export_image(p, s, dbm, &before);
@@ -223,7 +223,7 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
     uintptr_t dbm = 0, save = 0, name = 0, ret = 0;
     if (Status st = check_image(bytes, size); !st.ok())
         return st;
-    if (Status st = open_career(p, handler, false, &dbm); !st.ok())
+    if (Status st = open_career(p, handler, &dbm); !st.ok())
         return st;
     ByteArray *image = nullptr, *before = nullptr;
     Status st = Status::good();
@@ -273,10 +273,55 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
 void drop_loaded(Platform &p, const CareerSites &s, uintptr_t handler)
 {
     uintptr_t dbm = 0;
-    if (!open_career(p, handler, false, &dbm).ok())
+    if (!open_career(p, handler, &dbm).ok())
         return;
     drop_stored(p, s, dbm);
     p.unlock(handler + career::HANDLER_LOCK);
+}
+
+Status AutosaveCopy::take(const std::filesystem::path &saves, const std::filesystem::path &copy)
+{
+    std::error_code ec;
+    saves_ = saves;
+    copy_.clear();
+    if (!std::filesystem::exists(saves / AUTOSAVE_FILE, ec))
+        return ec ? Status::failed("the player's autosave does not read: " + ec.message()) : Status::good();
+    std::filesystem::create_directories(copy.parent_path(), ec);
+    std::filesystem::copy_file(saves / AUTOSAVE_FILE, copy, std::filesystem::copy_options::overwrite_existing, ec);
+    if (!ec)
+        written_ = std::filesystem::last_write_time(saves / AUTOSAVE_FILE, ec);
+    if (ec)
+        return Status::failed("the player's autosave was not kept aside: " + ec.message());
+    copy_ = copy;
+    return Status::good();
+}
+
+Status AutosaveCopy::put_back(bool *changed)
+{
+    *changed = false;
+    if (copy_.empty())
+        return Status::good();
+    std::error_code ec;
+    auto copy = std::move(copy_), to = saves_ / AUTOSAVE_FILE;
+    copy_.clear();
+    auto now = std::filesystem::last_write_time(to, ec);
+    if (ec || now != written_) {
+        *changed = true;
+        ec.clear();
+        std::filesystem::copy_file(copy, to, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec)
+            return Status::failed("the player's autosave did not go back: " + ec.message() + "; it is kept in " +
+                                  copy.filename().string());
+        std::filesystem::last_write_time(to, written_, ec);
+    }
+    std::filesystem::remove(copy, ec);
+    return Status::good();
+}
+
+void remove_slot(const std::filesystem::path &saves, const std::string &slot)
+{
+    std::error_code ec;
+    std::filesystem::remove(saves / (slot + ".sav"), ec);
 }
 
 Status write_slot(const std::filesystem::path &saves, const std::string &slot, const std::string &file)

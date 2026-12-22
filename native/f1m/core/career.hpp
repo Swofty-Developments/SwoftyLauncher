@@ -67,7 +67,7 @@ struct CareerSites {
 // The live career database's bytes. busy while another thread holds the lock (a save, load or import). The image the
 // game's export hands back (a TUniquePtr<TArray<uint8>>, both in FMemory) is freed through `free` (FMemory::Free) once
 // copied, its data first; with no `free` it is left allocated. The delegate SaveSlot runs first runs here too: in a race
-// weekend it writes the session into the Save_ tables, in the career it clears them. busy while the game loads.
+// weekend it writes the session into the Save_ tables, in the career it clears them. busy while the game saves or loads.
 Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::string *bytes);
 
 // Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, with the
@@ -83,6 +83,24 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
 
 // Frees the images the game's own loads left in the database manager's file store; nothing when the handler is busy.
 void drop_loaded(Platform &p, const CareerSites &s, uintptr_t handler);
+
+// The player's own autosave around a load of a received career. The game's load turns autosaves on (0x2165e10) and
+// writes the loaded career to "autosave" (0x12886010 calls 0x2161e90) before it opens the level, all inside one engine
+// tick, so its flag cannot stop that write. The level opens once the write is done.
+class AutosaveCopy {
+public:
+    // Copies <saves>/autosave.sav to `copy`; nothing to keep when there is none.
+    Status take(const std::filesystem::path &saves, const std::filesystem::path &copy);
+    // Puts it back with its time when the game wrote over it, and removes the copy.
+    Status put_back(bool *changed);
+
+private:
+    static constexpr const char *AUTOSAVE_FILE = "autosave.sav";
+    std::filesystem::path saves_, copy_;
+    std::filesystem::file_time_type written_{};
+};
+
+void remove_slot(const std::filesystem::path &saves, const std::string &slot);
 
 // Writes `file` as <saves>/<slot>.sav: under a temporary name, then renamed over it.
 Status write_slot(const std::filesystem::path &saves, const std::string &slot, const std::string &file);

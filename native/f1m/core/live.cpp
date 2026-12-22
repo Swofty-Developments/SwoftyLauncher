@@ -1848,6 +1848,10 @@ void Live::finish_slot(const Status &s)
     if (job->load && !s.ok() && autosave_handler_ && p_->get(autosave_handler_ + career::HANDLER_SAVE, &save) &&
         save == autosave_before_)
         release_autosave();
+    if (job->load)
+        put_autosave_back();
+    if (job->load && s.ok() && job->name == RELOAD_SLOT)
+        remove_slot(saved_dir_ / "SaveGames", job->slot);
     if (log_)
         log_("career.live: " + std::string(job->load ? "load of " : "save to ") + job->slot + ": " + text(s));
     swofty::json::Object o;
@@ -1900,6 +1904,22 @@ Status Live::career_import(std::string bytes, int mode, Done done)
     return s;
 }
 
+void Live::set_saved_dir(std::filesystem::path dir)
+{
+    if (!dir.empty() && dir != saved_dir_)
+        remove_slot(dir / "SaveGames", slot_for(RELOAD_SLOT));
+    saved_dir_ = std::move(dir);
+}
+
+void Live::put_autosave_back()
+{
+    bool changed = false;
+    Status st = autosave_copy_.put_back(&changed);
+    if (changed && log_)
+        log_("career.live: the load wrote the received career over the player's autosave: " +
+             (st.ok() ? std::string("their own is back") : text(st)));
+}
+
 Status Live::import_file(std::string bytes, Done done)
 {
     if (!p_ || !state_on_)
@@ -1914,8 +1934,13 @@ Status Live::import_file(std::string bytes, Done done)
     Status s = game_queue().post([this, bytes = std::move(bytes), done = std::move(done)]() mutable {
         GameState g = read_state(*p_, state_rows_, false);
         std::string slot = slot_for(RELOAD_SLOT), file;
+        uint8_t state = 0;
+        if (g.save_handler)
+            p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state);
         Status st = Status::good();
-        if (g.advancing.value_or(false) || advancing(event_manager()))
+        if (state != 0)
+            st = Status::busy(state > career::STATE_LAST_SAVE ? "the game is loading" : "the game is saving");
+        else if (g.advancing.value_or(false) || advancing(event_manager()))
             st = Status::busy("days are advancing");
         else if (!sim_idle())
             st = Status::busy("the race is computing a second");
@@ -1926,11 +1951,15 @@ Status Live::import_file(std::string bytes, Done done)
         if (st.ok())
             st = write_slot(saved_dir_ / "SaveGames", slot, file);
         if (st.ok())
+            st = autosave_copy_.take(saved_dir_ / "SaveGames", saved_dir_ / "Swofty" / "autosave.keep");
+        if (st.ok())
             st = start_load(*p_, slot_sites(), g.world, slot);
         if (log_)
             log_("career.live: loading a received career of " + std::to_string(bytes.size()) + " bytes from slot " + slot +
                  (st.ok() ? std::string() : ": " + text(st)));
         if (!st.ok()) {
+            put_autosave_back();
+            remove_slot(saved_dir_ / "SaveGames", slot);
             career_busy_ = false;
             done(st, {});
             return;

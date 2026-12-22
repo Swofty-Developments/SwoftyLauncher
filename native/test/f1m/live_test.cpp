@@ -1027,7 +1027,7 @@ static void career()
         steps.clear();
         st = import_career(p, s, h, image.data(), image.size());
         expect(st.code == Code::busy && steps.empty() && p.locks == p.unlocks, "an import is busy while the game saves or loads");
-        expect(export_career(p, s, h, &bytes).code == (state > 2 ? Code::busy : Code::ok), "an export is busy while it loads");
+        expect(export_career(p, s, h, &bytes).code == Code::busy, "and so is an export");
     }
     handler[career::HANDLER_SAVE_STATE] = 0;
     p.fns[0x700] = [](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
@@ -1585,7 +1585,18 @@ static void game_state()
     std::vector<std::string> order;
     check::TempDir dir("f1m-reload");
     l.set_saved_dir(dir.path);
-    auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav";
+    auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav", auto_file = dir.path / "SaveGames" / "autosave.sav";
+    auto put_file = [](const std::filesystem::path &to, const std::string &text) {
+        std::filesystem::create_directories(to.parent_path());
+        std::ofstream(to, std::ios::binary | std::ios::trunc) << text;
+    };
+    l.set_saved_dir({});
+    put_file(slot_file, "left by a game that ended during its load");
+    l.set_saved_dir(dir.path);
+    expect(!std::filesystem::exists(slot_file), "a received career left on disk is gone before Continue can open it");
+    put_file(auto_file, "the player's own");
+    auto own_time = std::filesystem::last_write_time(auto_file) - std::chrono::hours(1);
+    std::filesystem::last_write_time(auto_file, own_time);
     GameHeap game_heap(p, at(all, "ue.fmemory_malloc"), at(all, "ue.fmemory_free"));
     std::string mine("SQLite format 3\0mine", 20), db_image("SQLite format 3\0rest of the image", 33), in_db = mine, in_save;
     uintptr_t save = w.obj(0x290, 0, "CareerSaveGame_0"), name_holder = w.obj(0x50, 0, "holder");
@@ -1679,8 +1690,13 @@ static void game_state()
         expect(autosave() == 0, "the game writes no autosave of a received career");
         uintptr_t next_save = w.obj(0x290, 0, "CareerSaveGame_n");
         p.allow(reinterpret_cast<void *>(next_save), 0x290);
+        put_file(auto_file, "the received career, saved by the game's load");
         arrives(next_save, mode);
         wait();
+        expect(check::read(auto_file) == "the player's own" && std::filesystem::last_write_time(auto_file) == own_time,
+               "the player's own autosave is back after the game's load wrote over it");
+        expect(!std::filesystem::exists(slot_file) && !std::filesystem::exists(dir.path / "Swofty" / "autosave.keep"),
+               "with no received career left for Continue, and no copy");
         expect(a.called && a.status.ok() && a.result == "{\"name\":\"mp-reload\",\"slot\":\"swofty_mp-reload\"}",
                "it answers its name and slot once the career is back");
         l.on_engine_tick();

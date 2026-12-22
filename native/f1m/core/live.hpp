@@ -159,7 +159,8 @@ public:
     // {name, slot} once the career is in. The reload mode of career_import is the same.
     Status import_file(std::string bytes, Done done);
     // The game's Saved folder.
-    void set_saved_dir(std::filesystem::path dir) { saved_dir_ = std::move(dir); }
+    // A received career's slot left there by a game that ended during its load is removed: Continue would open it.
+    void set_saved_dir(std::filesystem::path dir);
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
     Status load_slot(std::string_view name, Done done);
@@ -327,6 +328,8 @@ private:
     // that career's save object (0 until its load is over) is the handler's.
     uintptr_t autosave_handler_ = 0, autosave_save_ = 0, autosave_before_ = 0;
     bool autosave_was_on_ = false;
+    AutosaveCopy autosave_copy_;
+    void put_autosave_back();
     void hold_autosave(uintptr_t handler);
     void keep_autosave();
     void release_autosave();
