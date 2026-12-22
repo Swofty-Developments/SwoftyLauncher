@@ -588,7 +588,7 @@ define(["./kit", "./native"], function (Kit, Native) {
                     h("div", { className: Kit.cls("mp-season-line", bright && bright.indexOf(l.team) < 0 && "mp-season-back") }, l.pieces.map(function (p, i) {
                         return h("div", { key: i, className: "mp-season-piece", style: { left: p.x + "vh", top: p.y - thick / 2 + "vh", width: p.length + thick / 2 + "vh", height: thick + "vh", backgroundColor: fill, transform: "rotate(" + p.angle.toFixed(3) + "deg)" } });
                     }), h("div", { className: "mp-season-end", style: { left: l.x - 0.45 + "vh", top: l.y - 0.45 + "vh", backgroundColor: fill } })),
-                    l.nameY === undefined ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.name));
+                    l.nameY === undefined ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.me ? "You" : l.name));
             }));
     }
 
