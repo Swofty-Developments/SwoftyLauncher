@@ -486,7 +486,7 @@ export function createStage(options) {
         }),
     });
 
-    const answer = Promise.resolve({ ok: true, reason: null });
+    later("core", () => say("poll", {}), 250, true);
     let doc = room;
     const pull = [];
     const stage = {
@@ -535,7 +535,7 @@ export function createStage(options) {
                 now = Math.max(now, job.at);
                 if (job.every) job.at = now + job.every;
                 else jobs.delete(id);
-                if (job.kind !== "module") count.fired++;
+                if (job.kind !== "module" && job.kind !== "core") count.fired++;
                 if (job.kind === "frame") count.frames++;
                 guard(job.kind, () => job.fn(now - start));
             }
@@ -550,7 +550,7 @@ export function createStage(options) {
         left() {
             const heardOn = (t) => t.listeners() + (t.childNodes ? t.childNodes.reduce((n, c) => n + heardOn(c), 0) : 0);
             return {
-                timers: [...jobs.values()].filter((j) => j.kind !== "module").map((j) => j.kind).sort(),
+                timers: [...jobs.values()].filter((j) => j.kind !== "module" && j.kind !== "core").map((j) => j.kind).sort(),
                 handles: [...handles].map((x) => x.kind).sort(),
                 watchers: watchers.size,
                 listeners: window.listeners() + document.listeners() + heardOn(document.documentElement),
