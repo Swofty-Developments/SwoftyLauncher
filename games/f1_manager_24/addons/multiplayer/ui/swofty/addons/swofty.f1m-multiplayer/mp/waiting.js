@@ -24,6 +24,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         12: "the sprint", 14: "Sprint Qualifying 1", 15: "Sprint Qualifying 2", 16: "Sprint Qualifying 3"
     };
     var CODES = { P1: 1, P2: 2, P3: 4, Q1: 5, Q2: 6, Q3: 7, RACE: 9, SPRINT: 12, SQ1: 14, SQ2: 15, SQ3: 16 };
+    var NEVER = /can't|are off in your game/;
     var ORDER = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
     function list(v) {
@@ -218,10 +219,12 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function notLive(r) {
         var words = String(r.live.not_live);
-        var never = /can't|are off in your game/.test(words);
+        var never = NEVER.test(words);
         if (never && r.race)
             return say("results", "warning", "This weekend isn't live for you", sentence(words), "You don't need to wait at the PC. The results open by themselves.",
                 { help: "Ask " + r.hostName + " how far the weekend is. Everyone needs the Steam version 1.11.0 of the game to race the next one live." });
+        if (/\bsimulate\b/i.test(words))
+            return say("skipped", "live", r.hostName + " is further on", sentence(words), "");
         return say("notlive", "waiting", r.isHost ? "Your game isn't live yet" : "Waiting for " + r.hostName + "'s game", sentence(words),
             r.isHost ? "Close the game and press Play on the room page in the launcher." : "You don't need to do anything. It goes on when " + r.hostName + "'s game is ready.",
             { help: r.isHost ? "" : "This takes long. Ask " + r.hostName + " to press Play on the room page in the launcher." });
@@ -260,7 +263,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                     { actions: [{ id: "ready", label: "I'm ready" }] });
             return say("yourturn", "waiting", "Your turn", r.hostName + " is ready to start " + name + (others.length ? ". " + names(others) + " " + verb(others, "is", "are") + " still setting up." : " and waits for you."),
                 mine.length ? partsLine(mine, "Your") + " Fit them, then press the start button at the top right." : toStart(r),
-                { help: "You can start with the set-up as it is. You can change it again in the garage." });
+                { help: "You can also start with the set-up as it is." });
         }
         if (!r.waited.length)
             return say("starts", "ready", cap(name), "The session starts.", "");
@@ -294,8 +297,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var missed = between(r.ctx.order, r.stage, r.hostStage);
             return say("behind", "live", r.hostName + " is in " + name, "Your game is still at " + stageName(r.stage) + ". " +
                 (missed.length ? r.hostName + " is past " + missed.map(stageName).join(", ") + ", played or skipped." : ""),
-                "You don't need to do anything. Your game loads " + r.hostName + "'s career and goes to " + name + ".",
-                { help: "Still here? Press the start button and simulate each session until you reach " + name + "." });
+                "Simulate " + (missed.length > 1 ? "them" : stageName(r.stage)) + " in your game to catch up. You join " + r.hostName + " in " + name + ".",
+                { help: "The results that count come from " + r.hostName + "'s game, so simulating costs you nothing." });
         }
         if (r.kept)
             return say("goingin", "live", "You're going into " + name, "The session already runs in " + r.hostName + "'s game.", "You don't need to do anything. You join where the session is now.",
@@ -345,7 +348,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return never.length && r.others.length && !r.race
                 ? Object.assign(slim(cannotLive(r, never)), { dismiss: "before:" + never.map(function (m) { return m.id; }).join(",") }) : null;
         }
-        if (r.live.not_live)
+        if (r.live.not_live && !(r.race && (r.gate || r.ahead > 0) && !NEVER.test(r.live.not_live)))
             return notLive(r);
         if (r.live.paused)
             return paused(r);
@@ -388,7 +391,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     // The words of the game's own start button, or null to leave them alone.
     function button(state, ctx) {
         var r = read(state, ctx);
-        if (!r || r.kind !== "setup" || r.live.not_live || r.live.host_left || r.me.spectator || ctx.silent)
+        if (!r || r.kind !== "setup" || (r.live.not_live && !r.gate) || r.live.host_left || r.me.spectator || ctx.silent)
             return null;
         if (!r.gate && (!r.others.length || r.members.some(cannotRace)))
             return null;
@@ -501,24 +504,24 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         class WaitingBand extends std.preact.Component {
             constructor(props) {
                 super(props);
+                var self = this;
                 this.wasReady = {};
                 this.head = null;
-                this.clock = null;
                 this.rows = {};
-                this.setHead = (el) => { this.head = el; };
-                this.setClock = (el) => { this.clock = el; api.clock(el); };
+                this.setHead = function (el) { self.head = el; };
                 this.setRow = {};
             }
 
             rowRef(id) {
+                var self = this;
                 if (!this.setRow[id])
-                    this.setRow[id] = (el) => { this.rows[id] = el; };
+                    this.setRow[id] = function (el) { self.rows[id] = el; };
                 return this.setRow[id];
             }
 
             remember() {
-                this.wasReady = {};
-                (this.props.view.players || []).forEach((p) => { this.wasReady[p.id] = p.tone === "ready"; });
+                var was = this.wasReady = {};
+                this.props.view.players.forEach(function (p) { was[p.id] = p.tone === "ready"; });
             }
 
             componentDidMount() {
@@ -533,15 +536,17 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             componentDidUpdate(before) {
                 if (before.view.key !== this.props.view.key && this.head)
                     Motion.enter(this.head, "fade");
-                (this.props.view.players || []).forEach((p) => {
-                    if (p.tone === "ready" && this.wasReady[p.id] === false && this.rows[p.id])
-                        Motion.enter(this.rows[p.id], "ready");
+                var self = this;
+                this.props.view.players.forEach(function (p) {
+                    if (p.tone === "ready" && self.wasReady[p.id] === false && self.rows[p.id])
+                        Motion.enter(self.rows[p.id], "ready");
                 });
                 this.remember();
             }
 
             componentWillUnmount() {
-                Object.keys(this.rows).forEach((id) => { if (this.rows[id]) Motion.stop(this.rows[id]); });
+                var rows = this.rows;
+                Object.keys(rows).forEach(function (id) { if (rows[id]) Motion.stop(rows[id]); });
                 if (this.head)
                     Motion.stop(this.head);
                 Motion.stop(this.base);
@@ -549,6 +554,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             }
 
             render(props) {
+                var self = this;
                 var v = props.view;
                 var shown = v.players.slice(0, v.players.length > SHOWN ? SHOWN - 1 : SHOWN);
                 var rest = v.players.length - shown.length;
@@ -559,19 +565,22 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                         h("div", { className: "f1m-wait-say", ref: this.setHead },
                             h(Kit.Title, { size: v.slim ? "m" : "l", over: v.slim ? null : v.over, tone: v.tone === "text" ? undefined : v.tone }, v.title),
                             h("div", { className: "f1m-wait-lines" },
-                                v.reason ? h(Kit.Text, { size: "s", dim: false, className: "f1m-wait-reason" }, v.reason) : null,
+                                v.reason ? h(Kit.Text, { size: "s", className: "f1m-wait-reason" }, v.reason) : null,
                                 v.next ? h(Kit.Text, { size: v.slim ? "s" : "m" }, v.next) : null,
                                 help ? h(Kit.Text, { size: "s", tone: "waiting" }, help) : null,
                                 props.error ? h(Kit.Text, { size: "s", tone: "lost" }, props.error) : null)),
-                        shown.length ? h("div", { className: "f1m-wait-people" }, shown.map((p) =>
-                            h("div", { key: p.id, className: "f1m-wait-person", ref: this.rowRef(p.id) },
+                        shown.length ? h("div", { className: "f1m-wait-people" }, shown.map(function (p) {
+                            return h("div", { key: p.id, className: "f1m-wait-person", ref: self.rowRef(p.id) },
                                 h(Kit.Row, { size: "s", team: p.team, dim: p.away, title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, size: "s" }),
-                                    state: p.tone, stateText: p.text || undefined }))),
+                                    state: p.tone, stateText: p.text || undefined }));
+                        }),
                             rest > 0 ? h("div", { key: "rest", className: "f1m-wait-person f1m-wait-rest" }, h(Kit.Text, { size: "s", dim: true }, "and " + rest + " more")) : null) : null,
                         v.actions.length || v.countdown || v.dismiss ? h("div", { className: "f1m-wait-do" },
-                            v.countdown ? h("div", { className: "f1m-wait-clock", ref: this.setClock }) : null,
-                            v.actions.map((a) => h(Kit.Button, { key: a.id, label: a.label, kind: a.quiet ? "quiet" : "main", disabled: props.busy, onSelect: () => api.press(a) })),
-                            v.dismiss ? h(Kit.Button, { label: "OK", kind: "quiet", onSelect: () => api.dismiss(v.dismiss) }) : null) : null));
+                            v.countdown ? h("div", { className: "f1m-wait-clock", ref: api.clock }) : null,
+                            v.actions.map(function (a) {
+                                return h(Kit.Button, { key: a.id, label: a.label, kind: a.quiet ? "quiet" : "main", disabled: props.busy, onSelect: function () { api.press(a); } });
+                            }),
+                            v.dismiss ? h(Kit.Button, { label: "OK", kind: "quiet", onSelect: function () { api.dismiss(v.dismiss); } }) : null) : null));
             }
         }
 
