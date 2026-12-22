@@ -3110,16 +3110,33 @@ static void car_setups()
     v->parts[1] = 3.1f;
     expect(give(car_setup::dump(*v)).code == Code::refused, "degrees are refused");
     v->parts[1] = 0.5f;
+    l.puppet(true);
+    auto early = car_setup::parse(ask(true), &why);
+    expect(early && early->submit, "a guest's confirm before a session leaves its game, also while it shows the host's");
+    l.puppet(false);
+    takes = true;
+    v->submit = true;
+    expect(give(car_setup::dump(*v)).ok(), "and the host's game takes a confirmed one before a session");
+    v->submit = false;
 
     put(sim::SESSION_TYPE, uint8_t(2));
     expect(ask(false).empty(), "in a session only the confirm changes the car");
     expect(give(car_setup::dump(*v)).code == Code::refused, "a set-up for the start is late once it runs");
     v->submit = true;
     uint8_t *block = sim.data() + sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE;
+    unsigned submits = 0;
     p.fns[at(rows, "race.cmd.setup_submit")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        submits++;
         block[car_setup::SUBMITTED] = 1;
         return uintptr_t(0);
     };
+    expect(has(give(car_setup::dump(*v)).reason, "another player's car") && !block[car_setup::FUEL_ON],
+           "in a session another player's car is not set up, whatever its game sends");
+    a = {};
+    l.command(2, "setup_submit", "null", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && submits == 0, "nor confirmed by the plain order");
+    put(sim::PLAYER_TEAM, uint8_t(1));
     expect(give(car_setup::dump(*v)).ok() && block[car_setup::FUEL_ON] && block[car_setup::TYRE_ID] == 3 &&
                block[car_setup::PARTS_ON],
            "between runs it waits on the car for its crew");
