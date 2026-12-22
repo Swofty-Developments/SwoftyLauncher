@@ -15,6 +15,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var FRESH_MS = 30000;
     var FEED_MAX = 2;
     var FEED_TEXT = 140;
+    var FEED_CUT_TEXT = 54;
     var OPEN_HOLD_MS = 300;
     var CLOSE_HOLD_MS = 500;
     var UP_HOLD_MS = 120;
@@ -242,7 +243,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var gone = false;
         var now = function () { return Date.now(); };
         var keys = createKeys(now);
-        var undo = [];
+        var undo = [typeof Kit.use === "function" ? Kit.use(std) : function () { }];
         var input = null;
         var box = null;
         var gameInput = null;
@@ -695,13 +696,13 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function mutes() {
             var all = people();
             return h("div", { key: "mutes", className: "mp-chat-main" },
-                h(Kit.Row, { key: "live", title: "Messages during sessions", end: ui.live ? "On" : "Off", dim: !ui.live, onSelect: switchLive }),
+                h(Kit.Row, { key: "live", title: "Messages during sessions", stateText: ui.live ? "On" : "Off", state: ui.live ? "text" : "idle", dim: !ui.live, onSelect: switchLive }),
                 all.map(function (p) {
                     var off = muted.some(function (m) { return samePerson(m, p.id, p.name); });
                     return h(Kit.Row, {
                         key: "p" + (p.id === null ? p.name : p.id), team: p.team, dim: off, userData: p, onSelect: mute,
                         title: h(Kit.PlayerName, { name: clean(p.name, NAME_MAX) || "Player", team: p.team, tinted: true, away: !p.here }),
-                        end: off ? "Muted" : "On"
+                        stateText: off ? "Muted" : "Shown", state: off ? "idle" : "text"
                     });
                 }),
                 h("div", { key: "note", className: "mp-chat-note" }, all.length
@@ -828,7 +829,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function show(line, error) {
             var row = rowOf(state(), line, now());
             row.error = !!error;
-            row.text = clean(row.text, FEED_TEXT);
+            row.text = clean(row.text, pieces(row.text) ? FEED_CUT_TEXT : FEED_TEXT);
             var item = { line: line, row: row, until: now() + stay(row.text), el: null, out: false, ref: null };
             item.ref = function (el) {
                 if (el && !item.el)
@@ -979,6 +980,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             undo.push(function () { window.removeEventListener(name_, fn, true); });
         }
 
+        function hear(event, fn) {
+            var on = std.events.on(event, fn);
+            undo.push(function () { on.remove(); });
+        }
+
         listen("keydown", onKeyDown);
         listen("keyup", onKeyUp);
         listen("mousedown", onMouseDown);
@@ -990,11 +996,11 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         undo.push(store.watch(function (s) { return s && s.live && s.live.members; }, draw));
         if (typeof store.openChat === "function")
             undo.push(store.openChat());
-        std.events.on("screen", function (e) {
+        hear("screen", function (e) {
             if (!e || e.id !== e.previous || e.covered)
                 closeAll();
         });
-        std.events.on("option", function (e) {
+        hear("option", function (e) {
             if (!e || (e.addon && std.addon && e.addon !== std.addon.id))
                 return;
             if (e.key === "chat_muted")

@@ -76,7 +76,7 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
             timers.push(t);
             return { remove() { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); } };
         },
-        events: { on(name, fn) { bus[name] = fn; return { remove() {} }; } },
+        events: { on(name, fn) { bus[name] = fn; return { remove() { delete bus[name]; } }; } },
         game: { require: (id) => (input || !id.startsWith("common/") ? Promise.resolve(modules[id]) : Promise.reject(new Error("no " + id))) },
         ui: {
             mount(area, component, props) {
@@ -104,8 +104,8 @@ function page({ screen = "hub", view = "TeamManagement", options = {}, input = t
     const reply = { value: { ok: true, reason: null } };
     const act = { chat: (a) => { sent.push(a.body); return Promise.resolve(reply.value); } };
 
-    const node = (tag) => (p) => h(tag, { className: "kit-" + tag, onClick: p.onSelect ? () => p.onSelect(p.userData) : undefined },
-        ...[p.over, p.text, p.label, p.name, p.title, p.end].filter((x) => x !== undefined), p.children);
+    const node = (tag) => (p) => h(tag, { className: "kit-" + tag, end: p.end, onClick: p.onSelect ? () => p.onSelect(p.userData) : undefined },
+        ...[p.over, p.text, p.label, p.name, p.title, p.end, p.stateText].filter((x) => x !== undefined), p.children);
     const Kit = { cls: (...a) => a.filter(Boolean).join(" "), PlayerName: node("name"), Title: node("title"), Button: node("button"), Row: node("row"), Rule: node("rule") };
     const Motion = { enter() {}, leave: () => Promise.resolve(true), stop() {}, sound: (k) => played.push(k) };
     let made = null;
@@ -355,6 +355,7 @@ test("the switches are kept in this PC's options and hide what they should", asy
     p.chat.open("mute");
     const rows = p.find("screen", "kit-row");
     assert.equal(rows.length, 3);
+    assert.ok(rows.every((r) => r.props.end === undefined), "kit's row takes no clicks on its end part");
     rows[0].props.onClick();
     rows[1].props.onClick();
     assert.equal(p.saved.chat_live, false);
@@ -399,6 +400,13 @@ test("another lane can place the header entry, and gets the fallback back", asyn
     assert.match(p.text("hub"), /Chat/);
 });
 
+test("a session line with a long word is cut early enough to show that it goes on", async () => {
+    const p = await started({ screen: "weekend", view: "RaceWeekend" });
+    p.lines();
+    p.lines(line("Alex", "W".repeat(60) + " and more words that follow after it"));
+    assert.match(p.text("weekend.bottom"), /\u2026/);
+});
+
 test("leaving the room while typing removes everything", async () => {
     const p = await started({ screen: "weekend", view: "RaceWeekend" });
     p.lines(line("Alex", "hi"));
@@ -409,6 +417,7 @@ test("leaving the room while typing removes everything", async () => {
     assert.equal(p.mounts.length, 0);
     assert.equal(p.watchers.length, 0);
     assert.equal(p.reads, 0);
+    assert.deepEqual(Object.keys(p.bus), [], "no std.events listener stays");
     assert.equal(p.gameInput.onShouldBlockInput.list.length, 0);
     assert.equal(p.modules["project/modules/raceWeekend/RaceView"].onRaceScreenshotView.list.length, 0);
     assert.ok(Object.values(p.windowListeners).every((l) => l.length === 0));
