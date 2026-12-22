@@ -1,6 +1,6 @@
 use rusqlite::Connection;
 
-use super::engineers::repair;
+use super::engineers::{repair, repair_told};
 use super::shift::race_engineers;
 
 const PLAYER: &str = "UPDATE Player SET TeamID = 32, CustomTeamEnabled = 1;";
@@ -48,8 +48,12 @@ const PAIRED: [(i64, i64); 4] = [(8, 47), (13, 63), (80, 48), (99, 51)];
 #[test]
 fn a_new_created_team_career_pairs_its_own_seats_and_the_refilled_ones() {
     let c = career(PLAYER);
-    race_engineers(&c).unwrap();
+    assert_eq!(
+        race_engineers(&c).unwrap().as_deref(),
+        Some("race_engineers: paired 1 in team 2, 1 in team 4, 2 in team 32")
+    );
     assert_eq!(current(&c), PAIRED);
+    assert_eq!(race_engineers(&c).unwrap(), None);
 }
 
 #[test]
@@ -62,7 +66,12 @@ fn a_new_career_without_a_created_team_leaves_team_32_alone() {
 #[test]
 fn a_running_created_team_career_is_repaired_once() {
     let c = career(PLAYER);
-    assert_eq!(repair(&c).unwrap(), 4);
+    let mut told = Vec::new();
+    assert_eq!(repair_told(&c, &mut told).unwrap(), 4);
+    assert_eq!(
+        told,
+        ["race_engineers: paired 1 in team 2, 1 in team 4, 2 in team 32"]
+    );
     assert_eq!(current(&c), PAIRED);
     c.execute_batch("UPDATE Staff_RaceEngineerDriverAssignments SET IsCurrentAssignment = 0")
         .unwrap();

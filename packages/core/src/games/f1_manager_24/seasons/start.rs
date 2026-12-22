@@ -581,14 +581,15 @@ pub(super) fn repair_before_share_while(
 ) -> Result<bool> {
     let (mut save, held) = saves::read_held(path)?;
     let mut changed = false;
+    let mut told = Vec::new();
     for bytes in std::iter::once(&mut save.db).chain(&mut save.older) {
         if bytes.is_empty() {
             continue;
         }
         let db = Db::open(bytes)?;
         let repaired = super::figures::repair(&db.conn)?
-            + super::engineers::repair(&db.conn)?
-            + super::allocation::repair(&db.conn)?;
+            + super::engineers::repair_told(&db.conn, &mut told)?
+            + super::allocation::repair_told(&db.conn, &mut told)?;
         if repaired > 0 {
             *bytes = db.bytes()?;
             changed = true;
@@ -601,6 +602,10 @@ pub(super) fn repair_before_share_while(
             .unwrap_or_default();
         let backup = path.with_file_name(format!("{name}.swofty-pre-figures"));
         saves::write_repair(root, path, &save, &held, &backup, running)?;
+        told.dedup();
+        for line in told {
+            eprintln!("swofty-core: {name}: {line}");
+        }
     }
     Ok(changed)
 }

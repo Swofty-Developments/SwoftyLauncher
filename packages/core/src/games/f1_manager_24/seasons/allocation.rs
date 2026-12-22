@@ -1,6 +1,6 @@
 use rusqlite::{Connection, OptionalExtension};
 
-use super::shift::{exists, sql};
+use super::shift::{exists, one, sql};
 use crate::Result;
 
 const MARKER_KEY: &str = "part_allocation";
@@ -42,6 +42,19 @@ pub fn trim(conn: &Connection) -> Result<usize> {
     conn.execute(TRIM, []).map_err(sql)
 }
 
+pub(super) fn told(conn: &Connection, removed: usize) -> Result<Option<String>> {
+    if removed == 0 {
+        return Ok(None);
+    }
+    let season = match exists(conn, "main", "Player_State")? {
+        true => one(conn, "SELECT CurrentSeason FROM main.Player_State")?.to_string(),
+        false => "season's".into(),
+    };
+    Ok(Some(format!(
+        "{MARKER_KEY}: removed {removed} unused spare part(s) above the {season} limits"
+    )))
+}
+
 pub fn mark(conn: &Connection) -> Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO main.Swofty_Career (Key, Value) VALUES (?1, '1')",
@@ -52,6 +65,10 @@ pub fn mark(conn: &Connection) -> Result<()> {
 }
 
 pub fn repair(conn: &Connection) -> Result<usize> {
+    repair_told(conn, &mut Vec::new())
+}
+
+pub(super) fn repair_told(conn: &Connection, lines: &mut Vec<String>) -> Result<usize> {
     if !exists(conn, "main", "Swofty_Career")? || exists(conn, "main", SHARED)? {
         return Ok(0);
     }
@@ -69,6 +86,7 @@ pub fn repair(conn: &Connection) -> Result<usize> {
     }
     let removed = trim(conn)?;
     if removed > 0 {
+        lines.extend(told(conn, removed)?);
         mark(conn)?;
     }
     Ok(removed)
