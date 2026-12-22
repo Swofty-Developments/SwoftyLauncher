@@ -193,7 +193,7 @@ test("back in the room is said once the link is live, not while it is trying", (
     assert.equal(w.at(17600 + back.due, room()).line, null);
 });
 
-test("a long drop says what helps, and never to close the game", () => {
+test("a long drop says what helps, never to close the game, and promises no room back", () => {
     const w = watch();
     w.at(0, down());
     assert.equal(w.at(29000, down()).long, null);
@@ -202,8 +202,10 @@ test("a long drop says what helps, and never to close the game", () => {
     assert.equal(before.long, "Check internet, it keeps trying");
     assert.equal(before.due, 1000, "it looks again when the next words are due");
     const last = w.at(180000, down());
-    assert.equal(last.long, "Restart launcher, keep playing");
-    assert.doesNotMatch([last.line.text, last.long, w.at(181000, down()).dialog?.body].join(" "), /close|press play/i);
+    assert.equal(last.long, "Restart launcher, not the game");
+    const { body } = w.at(181000, down()).dialog;
+    assert.match(body, /restart the launcher and leave the game open\.$/);
+    assert.doesNotMatch([last.line.text, last.long, body].join(" "), /close|quit|press play|restart the game|keep playing|come back|comes back|back in/i);
     w.at(182000, room());
     w.at(184000, room());
     assert.equal(w.at(190000, room()).long ?? null, null);

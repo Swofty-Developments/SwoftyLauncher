@@ -249,10 +249,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return {
                 tone: "waiting", head: "Reconnecting", line: "Nothing is lost",
                 way: "Check internet, it keeps trying",
-                // A launcher that starts goes on with the room's open game. Nothing here may have a host close a running session.
-                later: "Restart launcher, keep playing",
+                // No word here may have a host close a running session, or promise that a restart brings the room back.
+                later: "Restart launcher, not the game",
                 title: "No connection to the room",
-                body: "Your game keeps trying by itself, so check your internet connection. If it stays like this, restart the launcher; your game can keep running."
+                body: "Your game keeps trying by itself, so check your internet connection. If it stays like this, restart the launcher and leave the game open."
             };
         },
         "launch:create": {
