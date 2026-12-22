@@ -53,7 +53,7 @@ test("a mode is only confirmed after the host had time to put it back", () => {
     assert.equal(g.state(), "sent", "the core still waits for the host's value");
     g.run(1500);
     assert.equal(g.state(), "taken");
-    assert.equal(model.lineOf(g.t.view(4), {}).word, "Done");
+    assert.equal(model.lineOf(g.t.view(4), {}).word, "done");
     g.run(4000);
     assert.equal(g.state(), null);
     assert.equal(g.t.busy(), false, "nothing is left to tick for");
@@ -68,8 +68,8 @@ test("a mode the host's game puts back is not taken, and names the old one", () 
     g.run(2000);
     assert.equal(g.state(), "returned");
     const line = model.lineOf(g.t.view(4), { host: "Ari", label: (_g, v) => ["Attack", "Aggressive", "Standard"][v] });
-    assert.equal(line.word, "Refused");
-    assert.equal(line.note, "The car stays on Standard");
+    assert.equal(line.word, "refused");
+    assert.equal(line.reason, "Stays on Standard");
 });
 
 test("at high speed a value that goes away and comes back was taken", () => {
@@ -91,8 +91,8 @@ test("a host that stands still holds the order, for as long as it takes", () => 
     g.is.tyreWearStrategy = 0;
     g.stand(60000);
     assert.equal(g.state(), "waiting");
-    assert.equal(model.lineOf(g.t.view(4), { host: "Ari", paused: null }).note, "Ari's race stands still", "no claim about a pause nobody reported");
-    assert.equal(model.lineOf(g.t.view(4), { host: "Ari", paused: true }).note, "Ari's game is paused");
+    assert.equal(model.lineOf(g.t.view(4), { host: "Ari", paused: null }).word, "waiting", "no claim about a pause nobody reported");
+    assert.equal(model.lineOf(g.t.view(4), { host: "Ari", paused: true }).word, "host paused");
     g.run(6000);
     assert.equal(g.state(), "taken");
 });
@@ -101,6 +101,7 @@ test("a pause the room reports shows at once", () => {
     const g = game({ paused: true });
     g.press("pit_request", { tyre: 3 });
     assert.equal(g.state(), "waiting");
+    assert.equal(model.lineOf(g.t.view(4), { paused: true }).word, "host paused");
 });
 
 test("a refusal gives the reason in plain words and drops the pressed value", () => {
@@ -110,7 +111,7 @@ test("a refusal gives the reason in plain words and drops the pressed value", ()
     g.t.notice({ id: 1, kind: "order_refused", text: "The host's game refused your pace order: that session is over" }, 100);
     const o = g.t.view(4);
     assert.equal(o.state, "refused");
-    assert.equal(o.why, "That session is over.");
+    assert.equal(o.why, "Session is over");
     assert.equal(model.chosen(o, 0), 2, "the old value is marked although the game still holds the new one");
     assert.equal(model.chosen(o, 2), 2);
 });
@@ -121,13 +122,13 @@ test("a refusal without a car is not pinned on one of two cars", () => {
     g.press("pit_request", {}, 5);
     const text = (why) => ({ kind: "order_refused", text: "The host's game refused your pit_request order: " + why });
     g.t.notice(text("the car is retiring"), 10);
-    assert.match(model.lineOf(g.t.view(4), {}).note, / It may be your other car\.$/);
-    assert.match(model.lineOf(g.t.view(5), {}).note, / It may be your other car\.$/);
+    assert.equal(model.lineOf(g.t.view(4), {}).word, "maybe refused");
+    assert.equal(model.lineOf(g.t.view(5), {}).word, "maybe refused");
     g.press("pit_request", {}, 4);
     g.press("pit_request", {}, 5);
     g.t.notice(text("car 5 is not in this session (4 cars)"), 20);
     assert.equal(g.state(4), "sent");
-    assert.equal(model.lineOf(g.t.view(5), {}).note, "This car isn't in the session.");
+    assert.equal(model.lineOf(g.t.view(5), {}).reason, "Car isn't in the session");
 });
 
 test("a car sent out is confirmed when it leaves the garage, and else has no answer", () => {
@@ -150,7 +151,7 @@ test("an order nothing comes back for never says the car has it", () => {
     g.press("setup_submit", {});
     g.run(9000);
     assert.equal(g.state(), "unconfirmed");
-    assert.equal(model.lineOf(g.t.view(4), {}).word, "Sent");
+    assert.equal(model.lineOf(g.t.view(4), {}).word, "sent");
     assert.ok(!g.told.includes("taken"));
 });
 
@@ -169,7 +170,7 @@ test("the close of the set-up screen does not replace the set-up just confirmed"
     g.press("setup_cancel", {});
     assert.equal(g.t.view(4).command, "setup_submit");
     g.t.notice({ kind: "order_refused", text: "The host's game refused your car_setup order: the car's last set-up is still being fitted" }, 5);
-    assert.equal(g.t.view(4).why, "The last set-up is still being fitted.");
+    assert.equal(g.t.view(4).why, "Last set-up still being fitted");
 });
 
 test("a failed order stays in view over a newer one on its way", () => {
@@ -200,11 +201,11 @@ test("the room's own answers, once it sends them, settle an order by its press",
     g.now = 2000;
     g.press("pace", { value: 0 });
     g.t.answers([{ car: 4, command: "pace", pressed_at: 2000, state: "refused", reason: "the session has not started" }], 2100);
-    assert.equal(g.t.view(4).why, "The session hasn't started yet.");
+    assert.equal(g.t.view(4).why, "Session hasn't started");
 });
 
 test("an unknown reason and orders that stay in the player's own game", () => {
-    assert.equal(model.plainReason("0x2233430 faulted"), "The host's game refused it.");
+    assert.equal(model.plainReason("0x2233430 faulted"), "Host's game said no");
     const g = game();
     for (const c of ["strategy", "pause", "playback_rate", "radio", "constructor"])
         assert.equal(g.press(c, { value: 1 }), null);
@@ -221,11 +222,9 @@ test("only a guest in a running session has orders to follow", () => {
     assert.equal(model.guestIn(null), false);
 });
 
-test("the camera on somebody else's car says whose it is", () => {
-    const live = { members: [{ id: "a", name: "Ari", team: 2, host: true }, { id: "b", name: "Bea", team: 3 }] };
-    assert.equal(model.watched(live, 3, { team: 3, name: "VER" }), null);
-    assert.equal(model.watched(live, 3, { team: 2, name: "NOR" }).text, "Ari's car. Only Ari gives it orders.");
-    assert.equal(model.watched(live, 3, { team: 1, name: "LEC" }).text, "The game runs this car. It takes no orders.");
+test("nothing is said without an order, and a call for a stop is not a stop", () => {
+    assert.equal(model.lineOf(null, {}), null);
+    assert.equal(model.lineOf({ kind: "called", title: "Pit stop", state: "taken" }, {}).word, "called");
 });
 
 test("a mode list is changed on a copy, and only its rows", () => {
@@ -255,15 +254,18 @@ function decorated() {
     Object.defineProperty(Store, "name", { value: "_DriverPanel (DataStoreComponent)" });
     class Focus extends Component { render() { return node(Store, {}); } }
     Object.defineProperty(Focus, "name", { value: "_DriverPanel (DataStoreComponent) (Focusable)" });
-    return { _DriverPanel, Focus };
+    class Tutorial extends Component { render() { return node(Focus, {}); } }
+    Object.defineProperty(Tutorial, "name", { value: "_DriverPanel (DataStoreComponent) (Focusable) (TutorialComponent)" });
+    return { _DriverPanel, Focus, Tutorial };
 }
 
 function node(nodeName, attributes, ...children) {
     return { nodeName, attributes: attributes || {}, children: children.flat() };
 }
 
-test("the wrap reaches the class that draws, past the game's two decorators", () => {
-    const { _DriverPanel, Focus } = decorated();
+test("the wrap reaches the class that draws, past the game's decorators", () => {
+    const { _DriverPanel, Focus, Tutorial } = decorated();
+    assert.equal(model.drawing(Tutorial), _DriverPanel);
     assert.equal(model.drawing(Focus), _DriverPanel);
     assert.equal(model.drawing(null), null);
 });
@@ -278,7 +280,7 @@ test("mount follows the room, and leaves nothing behind", async () => {
             wrap: (id, name, spec) => { wraps[name] = { ...spec, drawn: 0, redraw() { wraps[name].drawn++; } }; std.game.require(id); return wraps[name]; },
             remove() { open.delete(all); },
         }),
-        inside: (v, _name, fn) => ({ ...v, children: v.children.map((c) => (c.attributes.className === "DriverPanel_lowerPanel" ? fn(c) : c)) }),
+        inside: (v, name, fn) => ({ ...v, children: v.children.map((c) => (c.attributes.className .split(" ")[0] === name ? fn(c) : c)) }),
     };
     const all = { what: "native" };
     const enters = [];
@@ -295,11 +297,9 @@ test("mount follows the room, and leaves nothing behind", async () => {
     const car = { tyreWearStrategy: 2, pitStopState: 6 };
     let order = null;
     let tick = null;
-    let watching = null;
     const std = {
         h: node, preact: { Component }, screen: { view: "RaceWeekend" },
         race: { session: { kind: "race", raceTime: 10, inSession: true, focusedCar: null } },
-        ui: { mount: (_area, type) => { watching = type; return handle("mount"); } },
         every: (_ms, fn) => { tick = fn; return handle("timer"); },
         native: { on: (_e, fn) => { order = fn; return handle("listener"); } },
         game: {
@@ -313,19 +313,21 @@ test("mount follows the room, and leaves nothing behind", async () => {
     const off = mod.mount(std, store);
     assert.equal(Object.keys(wraps).length, 0, "no room, nothing of the game is touched");
     set(guest);
-    assert.ok(wraps.DriverPanel && wraps.PaceOverview);
+    assert.ok(wraps.DriverPanelTopBar && wraps.PaceOverview);
 
-    const panel = wraps.DriverPanel.render(decorated()._DriverPanel.prototype.render(), { props: { context: ["RaceSim", "PlayerCar1"] } });
-    const inner = panel.children[0].children;
-    assert.equal(inner.length, 3);
-    assert.equal(inner[1].attributes.key, "f1m-orders");
-    const line = new inner[1].nodeName();
-    line.props = { slot: 1 };
+    const stock = node("div", { className: "DriverPanelTopBar_content" }, node("div", { className: "DriverPanelTopBar_label focused" }, "VERSTAPPEN"), node("div", { className: "DriverPanelTopBar_spacer focused" }), node("DRS", { className: "" }));
+    const bar = () => wraps.DriverPanelTopBar.render(stock, { props: { playerCar: 1 } });
+    assert.equal(bar().children.length, 3, "nothing is added to the row");
+    assert.equal(bar().children[0], stock.children[0], "the name stays");
+    const inner = bar().children[1].children;
+    const line = new inner[0].nodeName();
+    line.props = inner[0].attributes;
+    assert.equal(line.props.focused, true);
     line.base = {};
     line.componentDidMount();
     line.enqueueForceUpdate();
     line.componentDidUpdate();
-    assert.equal(line.drawn.children[2].children[0], "Your orders go to Ari's game");
+    assert.equal(line.drawn.children[1].children[0], "", "no order, no words");
 
     order({ car: 4, command: "pace", args: { value: 0 }, at: now });
     car.tyreWearStrategy = 0;
@@ -335,11 +337,15 @@ test("mount follows the room, and leaves nothing behind", async () => {
     assert.ok([...open].some((x) => x.what === "timer"));
     const rows = () => wraps.PaceOverview.render(node("div", {}, [0, 2].map((v) => node("Row", { tyreWearStrategy: v, selected: v === 0, onSelect() { } }))),
         { props: { playerCarContext: ["RaceSim", "PlayerCar1"] } }).children.map((r) => plain(r.attributes));
-    assert.match(rows()[0].rootClassName, /row-sent/);
+    assert.equal(line.drawn.children[1].children[0], "sent");
+    assert.equal(bar().children[0], stock.children[0]);
+    assert.ok(rows()[0].selected);
 
     set({ ...state, notices: [{ id: 9, kind: "order_refused", text: "The host's game refused your pace order: that session is over" }] });
     assert.deepEqual(rows().map((r) => r.selected), [false, true], "the list goes back at once");
-    assert.match(rows()[0].rootClassName, /row-refused/);
+    assert.equal(bar().children[0].children[0], "Session is over", "the reason stands where the name was");
+    assert.ok(wraps.DriverPanelTopBar.drawn >= 2);
+    assert.equal(stock.children[0].children[0], "VERSTAPPEN");
 
     const pit = { base: {}, set: null, setState(s) { this.set = s; } };
     assert.equal(wraps.DriverCommandPit.when({ context: ["RaceSim", "PlayerCar1"] }, pit), false);
@@ -347,19 +353,13 @@ test("mount follows the room, and leaves nothing behind", async () => {
     set({ ...state, notices: [{ id: 10, kind: "order_refused", text: "The host's game refused your pit_release order: the car's own release hold is on (x)" }, ...state.notices] });
     assert.deepEqual(plain(pit.set), { pitStopState: 6 }, "the send out button comes back");
 
-    await Promise.resolve();
-    std.race.session.focusedCar = 7;
-    Object.assign(car, { teamID: 2, driverLastName: 12 });
-    assert.equal(watching().children[0].children[0], "This car", "a name that is no text is not translated");
-    car.driverLastName = "Norris";
-    assert.equal(watching().children[0].children[0], "Norris");
-
     now += 20000;
     tick();
+    assert.equal(bar().children[0], stock.children[0], "the name comes back");
     assert.ok(![...open].some((x) => x.what === "timer"), "no timer without an order");
     order({ car: 4, command: "pace", args: { value: 0 }, at: now });
     set({ ...guest, live: null });
-    assert.deepEqual([...open].map((x) => x.what), ["kit", "mount"], "a room that ended keeps no hold on the game");
+    assert.deepEqual([...open].map((x) => x.what), ["kit"], "a room that ended keeps no hold on the game");
     off();
     assert.equal(open.size, 0);
     assert.equal(watchers.length, 0);
