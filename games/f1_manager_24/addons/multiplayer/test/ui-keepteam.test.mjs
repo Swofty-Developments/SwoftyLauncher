@@ -150,3 +150,30 @@ test("nothing is touched outside the career, and a game version without these sc
     isStock(w);
     stop();
 });
+
+test("in the room's frame it runs alone, has its own switch and goes with the room", async () => {
+    const w = world();
+    w.state = room(1);
+    let Frame;
+    vm.runInNewContext(read("index"), { define: (_d, f) => { Frame = f(); }, Promise, WeakMap, setTimeout, clearTimeout });
+    let off = "";
+    const log = [];
+    const frame = Frame.create({
+        std: w.std, store: w.store, act: {}, shared: [], places: {}, joins: [],
+        modules: [{ id: "keepteam", css: false }],
+        load: (_id, ok) => ok(w.module), log: (line) => log.push(line), off: () => off,
+    });
+    frame.sync(true);
+    await settle();
+    isBlocked(w, "You keep Ferrari in this room");
+    off = "hub keepteam";
+    frame.sync();
+    isStock(w);
+    off = "hub";
+    frame.sync();
+    await settle();
+    isBlocked(w, "You keep Ferrari in this room");
+    frame.sync(false);
+    isStock(w);
+    assert.deepEqual(log, []);
+});
