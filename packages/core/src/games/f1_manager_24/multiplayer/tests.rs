@@ -901,3 +901,28 @@ fn the_log_says_which_room_module_was_asked_for_and_what_came_back() {
     }
     assert_eq!(lines.waiting, ["none", "found", "none"]);
 }
+
+#[test]
+fn the_steam_build_is_told_only_of_the_copy_steam_installed() {
+    let root = std::env::temp_dir().join(format!("swofty-f1m-steam-build-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let steam = root.join("steam");
+    let own = steam.join("steamapps/common/F1 Manager 2024");
+    let epic = root.join("epic/F1Manager2024");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::create_dir_all(&epic).unwrap();
+    std::fs::write(
+        steam.join("steamapps/appmanifest_2591280.acf"),
+        r#""AppState" { "appid" "2591280" "installdir" "F1 Manager 2024" "buildid" "17356935" }"#,
+    )
+    .unwrap();
+    let roots = [steam];
+    assert_eq!(super::steam_build(Some(&own), &roots), Some(17_356_935));
+    assert_eq!(super::steam_build(None, &roots), Some(17_356_935));
+    assert_eq!(
+        super::steam_build(Some(&epic), &roots),
+        None,
+        "an Epic Games copy of a version nobody knows"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
