@@ -62,6 +62,46 @@ struct Failure {
 
 static STATE: Mutex<State> = Mutex::new(State::Idle);
 static CHANGED: Condvar = Condvar::new();
+static LINES: Mutex<Lines> = Mutex::new(Lines {
+    waiting: Vec::new(),
+    last: None,
+});
+
+/// What became of asking the server for the module, for the launcher's log. The same answer again is not repeated:
+/// an open Multiplayer page asks every half minute.
+struct Lines {
+    waiting: Vec<String>,
+    last: Option<String>,
+}
+
+impl Lines {
+    fn add(&mut self, line: String) {
+        if self.last.as_ref() != Some(&line) {
+            self.waiting.push(line.clone());
+            self.last = Some(line);
+        }
+    }
+}
+
+/// The lines about the module since the last call.
+pub fn take_lines() -> Vec<String> {
+    std::mem::take(&mut lock(&LINES).waiting)
+}
+
+/// The number asked for and what came back: the version, or why there is none.
+fn asked_line(abi: u32, version: Option<&str>, failed: Option<&Unavailable>) -> String {
+    let asked = format!("asked the server for room module {MODULE} number {abi}");
+    let status = |e: &Unavailable| match e.status {
+        0 => String::new(),
+        status => format!(" (HTTP {status})"),
+    };
+    match (version, failed) {
+        (Some(v), None) => format!("{asked}: version {v}"),
+        (Some(v), Some(e)) => format!("{asked}: version {v}, which did not load: {}", e.why),
+        (None, Some(e)) => format!("{asked}: none: {}{}", e.why, status(e)),
+        (None, None) => asked,
+    }
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -95,8 +135,13 @@ pub fn load(data: &Path, token: &str) -> Result<Arc<Client>, Unavailable> {
         *state = State::Loading;
     }
     let api = Api::new(token);
-    let opened = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|_| {})
-        .and_then(|module| Client::open(&module, data, api.server()).map_err(Unavailable::from));
+    let found = modules::ensure(data, &api, MODULE, modules::platform(), MODULE_ABI, &|line| {
+        lock(&LINES).add(line.to_owned());
+    });
+    let version = found.as_ref().ok().map(|m| m.version.clone());
+    let opened =
+        found.and_then(|module| Client::open(&module, data, api.server()).map_err(Unavailable::from));
+    lock(&LINES).add(asked_line(MODULE_ABI, version.as_deref(), opened.as_ref().err()));
     let mut state = lock(&STATE);
     let result = match opened {
         Ok(client) => {
