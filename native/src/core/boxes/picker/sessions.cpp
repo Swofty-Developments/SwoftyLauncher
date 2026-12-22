@@ -10,6 +10,7 @@
 #include "core/boxes/box_grid_logic.hpp"
 #include "core/boxes/box_options.hpp"
 #include "core/boxes/tt_loaded_logic.hpp"
+#include "core/guards/session/option_condition_logic.hpp"
 
 #include <optional>
 #include <set>
@@ -684,8 +685,15 @@ void drop_setup_pointers()
 uint64_t replay_load_entry(void *manager, void *path, uint64_t keep_slot, uint64_t deserialise, void *header, void *info,
                            void *progress)
 {
+    const bool full = deserialise & 0xff;
+    auto &read = runtime::option_condition::replay;
+    read.reading += full;
     const uint64_t result = replay_guard.orig(manager, path, keep_slot, deserialise, header, info, progress);
-    replay_guard.hold.game_loaded(deserialise & 0xff, int(result), int64_t(GetTickCount64()));
+    read.reading -= full;
+    const int64_t now = int64_t(GetTickCount64());
+    if (full && !int(result))
+        read.read_ms = now;
+    replay_guard.hold.game_loaded(full, int(result), now);
     return result;
 }
 
