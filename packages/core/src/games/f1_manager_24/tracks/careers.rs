@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{Connection, OpenFlags};
@@ -165,6 +166,27 @@ fn referenced_in(save: &Listed, work: &Path) -> Result<Vec<u32>> {
     })
 }
 
+/// The file one read unpacks a save's database to, removed once the read is over. Each has its own name, so reads for
+/// different caches that overlap never open each other's database.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(work: &Path) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self(work.join(format!(
+            "career-check-{}-{}.db",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
 /// `find` run on the database of the save `save`, read through a copy of it in `work`, or what `cache` has from the last
 /// time the save was this old.
 fn cached<T: Clone>(
@@ -182,13 +204,12 @@ fn cached<T: Clone>(
     }
     let db = saves::read(&save.path)?.db;
     std::fs::create_dir_all(work).map_err(|e| Error::Other(format!("{}: {e}", work.display())))?;
-    let path = work.join("career-check.db");
-    std::fs::write(&path, &db).map_err(|e| Error::Other(format!("{}: {e}", path.display())))?;
-    let found = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let scratch = Scratch::new(work);
+    let path = &scratch.0;
+    std::fs::write(path, &db).map_err(|e| Error::Other(format!("{}: {e}", path.display())))?;
+    let found = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|e| Error::Other(format!("{}: {e}", save.path.display())))
-        .and_then(|c| find(&c));
-    std::fs::remove_file(&path).ok();
-    let found = found?;
+        .and_then(|c| find(&c))?;
     known.insert(save.path.clone(), (save.modified, save.size, found.clone()));
     Ok(found)
 }
@@ -1022,4 +1043,24 @@ pub fn migrate_all_with(
         }
     }
     Ok(lines)
+}
+
+#[cfg(test)]
+mod scratch_tests {
+    use super::Scratch;
+
+    #[test]
+    fn every_read_has_its_own_file_and_leaves_none_behind() {
+        let work = crate::games::f1_manager_24::saves::tests::temp("career-check-scratch");
+        std::fs::create_dir_all(&work).unwrap();
+        let (a, b) = (Scratch::new(&work), Scratch::new(&work));
+        assert_ne!(a.0, b.0);
+        std::fs::write(&a.0, "a").unwrap();
+        std::fs::write(&b.0, "b").unwrap();
+        drop(a);
+        assert_eq!(std::fs::read_to_string(&b.0).unwrap(), "b");
+        drop(b);
+        assert_eq!(std::fs::read_dir(&work).unwrap().count(), 0);
+        std::fs::remove_dir_all(&work).ok();
+    }
 }
