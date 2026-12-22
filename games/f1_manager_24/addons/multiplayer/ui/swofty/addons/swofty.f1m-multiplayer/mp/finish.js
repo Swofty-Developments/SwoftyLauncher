@@ -1,4 +1,4 @@
-define(["./kit", "./motion"], function (Kit, Motion) {
+define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var TABLE = "project/modules/raceWeekend/postRaceSummary/PostRaceTable";
@@ -384,6 +384,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var played = false;
         var layer = null;
         var momentEl = null;
+        var native = Native.create(std);
+        var retable = null;
 
         function stageNow() {
             var from = std.race.carsFrom;
@@ -391,6 +393,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         function redraw() {
+            if (retable)
+                retable();
             boards.slice().forEach(function (b) { b.setState({ turn: (b.state.turn || 0) + 1 }); });
         }
 
@@ -468,14 +472,14 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             render(props) {
                 this.view = "game";
                 if (!on || this.broken)
-                    return props.game();
+                    return props.game;
                 try {
-                    return this.draw(props) || props.game();
+                    return this.draw(props) || props.game;
                 }
                 catch (e) {
                     this.fail(e);
                     this.view = "game";
-                    return props.game();
+                    return props.game;
                 }
             }
 
@@ -498,7 +502,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                             h("div", { className: "f1m-finish-bar" },
                                 h(Kit.State, { tone: "waiting", icon: true, text: "This game's own order, not the final one" }),
                                 h(Kit.Button, { key: "back", kind: "quiet", label: "Back", focus: true, onSelect: turn(false) })),
-                            props.game());
+                            props.game);
                     this.view = "held";
                     return h("div", { className: root + " f1m-finish-held" },
                         h(Kit.Title, { size: "l", tone: v === "missing" ? "lost" : "waiting" }, HELD[v][0]),
@@ -513,7 +517,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 if (showCars[stage] === true)
                     return h("div", { className: root },
                         h("div", { className: "f1m-finish-bar" }, h(Kit.Button, { key: "players", kind: "quiet", label: "Show the players", focus: true, onSelect: turn(false) })),
-                        props.game());
+                        props.game);
                 this.view = "players";
                 this.fresh = String(props.type);
                 var roomy = r.players.length <= ROOMY;
@@ -558,28 +562,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         // The table of the game's own practice, qualifying and race results. The overview before a session uses it too
         // (qualifyTitle): that one stays the game's.
-        function patch(module) {
-            var proto = on && module && module.PostRaceTable && module.PostRaceTable.prototype;
-            if (!proto || typeof proto.render !== "function")
-                return;
-            var original = proto.render;
-            var wrapped = function (props, state) {
-                var self = this;
-                var game = function () { return original.call(self, self.props, self.state); };
-                try {
-                    var room = on && me(store.get());
-                    var type = props && props.tableType;
-                    var ours = room && (TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final"));
-                    if (ours && !/qualifyTitle/.test(String(props.modifiers || "")))
-                        return h(Board, { type: type, items: props.tableItems, rootClassName: props.rootClassName, game: game });
-                }
-                catch (e) {
-                    std.log.error("room result: " + ((e && e.stack) || e));
-                }
-                return original.call(self, props, state);
-            };
-            proto.render = wrapped;
-            undo.push(function () { if (proto.render === wrapped) proto.render = original; });
+        function takesTable(props) {
+            if (!on || !me(store.get()) || /qualifyTitle/.test(String(props.modifiers || "")))
+                return false;
+            var type = props.tableType;
+            return !!TABLES[type] || (CHAMPIONSHIP.indexOf(type) >= 0 && verdict(store.get(), stageNow(), order) !== "final");
+        }
+
+        function drawTable(vnode, c) {
+            return h(Board, { type: c.props.tableType, items: c.props.tableItems, rootClassName: c.props.rootClassName, game: vnode });
         }
 
         class Moment extends std.preact.Component {
@@ -646,6 +637,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             clearTimeout(holdTimer);
             holdTimer = null;
             var had = !!current;
+            if (queue.length && native.dialogOpen())
+                queue = [];
             current = queue.shift() || null;
             if (current) {
                 if (!had)
@@ -711,7 +704,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         }
 
         if (std.screen.view === "RaceWeekend") {
-            std.game.require(TABLE).then(patch, function () { return null; });
+            var table = native.wrap(TABLE, "PostRaceTable", { when: takesTable, render: drawTable });
+            retable = table.redraw;
             var poll = std.events.on("poll", look);
             undo.push(function () { poll.remove(); });
             undo.push(store.watch(function (s) {
@@ -731,7 +725,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
         return function () {
             on = false;
+            retable = null;
             undo.forEach(function (f) { f(); });
+            native.remove();
             clear();
             clearTimeout(holdTimer);
             line = null;

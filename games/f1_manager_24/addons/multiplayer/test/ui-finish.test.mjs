@@ -38,9 +38,29 @@ function setup(globals = {}) {
         enter: (el, kind, o) => motion.push(["enter", kind, o]), stop: () => motion.push(["stop"]),
         count: (el, to) => motion.push(["count", to]), leave: () => Promise.resolve(true),
     };
+    const Native = { create: (std) => {
+        const undo = [];
+        let gone = false;
+        return {
+            dialogOpen: () => !!std.dialog,
+            wrap: (id, name, spec) => {
+                std.game.require(id).then((m) => {
+                    if (gone) return;
+                    const proto = m[name].prototype, stock = proto.render;
+                    proto.render = function (props, state) {
+                        const vnode = stock.call(this, props, state);
+                        return spec.when(props) ? spec.render(vnode, { props, state, h }) : vnode;
+                    };
+                    undo.push(() => { proto.render = stock; });
+                });
+                return { redraw() { std.redraws = (std.redraws || 0) + 1; } };
+            },
+            remove: () => { gone = true; undo.forEach((f) => f()); },
+        };
+    } };
     let factory;
     vm.runInNewContext(source, { define: (_d, f) => { factory = f; }, Promise, setTimeout, clearTimeout, ...globals });
-    return { mod: factory(kit, Motion), kit, motion };
+    return { mod: factory(kit, Motion, Native), kit, motion };
 }
 
 const { model } = setup().mod;
@@ -313,6 +333,21 @@ test("crossing the line mounts one moment, a key skips it, and stop leaves nothi
     assert.equal(g.mounts.length, 0);
     assert.equal(g.proto.render, g.original);
     assert.deepEqual([Object.keys(g.bus), Object.keys(g.heard), g.watchers.length, g.kit.uses], [[], [], 0, 0]);
+});
+
+test("a moment never covers a dialog of the game", async () => {
+    const g = fakeGame(room("g"));
+    await tick();
+    const c = (finished) => ({ carId: 1, driverId: 12, teamId: 2, finished, status: "finished", position: 1, startPosition: 1, driver: null });
+    g.race.cars = [c(false)];
+    g.bus.poll();
+    g.std.dialog = true;
+    g.race.session.state = "chequered";
+    g.race.cars = [c(true)];
+    g.bus.poll();
+    assert.equal(g.mounts[0].props.moment, null);
+    assert.match(g.mounts[0].props.line.text, /Not final yet/);
+    g.stop();
 });
 
 test("leaving before the game's table has loaded patches nothing, and other views are left alone", async () => {
