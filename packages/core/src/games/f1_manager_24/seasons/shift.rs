@@ -1076,6 +1076,7 @@ pub(super) fn chassis(conn: &Connection) -> Result<()> {
                FROM main.Parts_Designs d \
                JOIN s.Parts_TeamExpertise ss ON ss.TeamID = d.TeamID AND ss.PartType = d.PartType \
                WHERE d.DesignID > (SELECT COALESCE(MAX(DesignID), 0) FROM v.Parts_Designs) \
+               AND d.PartType BETWEEN 3 AND 8 \
                AND d.TeamID IN (SELECT a.TeamID FROM s.Parts_TeamExpertise a \
                    JOIN v.Parts_TeamExpertise b ON b.TeamID = a.TeamID AND b.PartType = a.PartType AND b.PartStat = a.PartStat \
                    WHERE a.Expertise <> b.Expertise)) AS x \

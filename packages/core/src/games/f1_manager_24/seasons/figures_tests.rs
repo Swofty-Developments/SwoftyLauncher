@@ -150,11 +150,15 @@ fn a_new_careers_chassis_designs_take_the_packs_targets() {
          CREATE TABLE s.Parts_TeamExpertise (TeamID INTEGER, PartType INTEGER, PartStat INTEGER, Expertise REAL);
          CREATE TABLE v.Parts_TeamExpertise (TeamID INTEGER, PartType INTEGER, PartStat INTEGER, Expertise REAL);
          INSERT INTO v.Parts_Designs VALUES (10);
-         INSERT INTO main.Parts_Designs VALUES (10, 1, 4), (11, 1, 4), (12, 2, 4);
+         INSERT INTO main.Parts_Designs VALUES (10, 1, 4), (11, 1, 4), (12, 2, 4), (13, 1, 0),
+           (14, 1, 1), (15, 1, 2);
          INSERT INTO main.Parts_Designs_StatValues VALUES (10, 7, 400, 3.8, 0.4), (11, 4, 500, 50, 0.5),
-           (11, 7, 400, 3.8, 0.4), (12, 7, 400, 3.8, 0.4);
-         INSERT INTO v.Parts_TeamExpertise VALUES (1, 4, 4, 550), (1, 4, 7, 450), (2, 4, 7, 450);
-         INSERT INTO s.Parts_TeamExpertise VALUES (1, 4, 4, 550), (1, 4, 7, 600), (2, 4, 7, 450);",
+           (11, 7, 400, 3.8, 0.4), (12, 7, 400, 3.8, 0.4), (13, 10, 500, 90, 0.5),
+           (14, 15, 900, 68, 0.9), (15, 15, 800, 66, 0.8);
+         INSERT INTO v.Parts_TeamExpertise VALUES (1, 4, 4, 550), (1, 4, 7, 450), (2, 4, 7, 450),
+           (1, 0, 10, 500), (1, 1, 15, 900), (1, 2, 15, 800);
+         INSERT INTO s.Parts_TeamExpertise VALUES (1, 4, 4, 550), (1, 4, 7, 600), (2, 4, 7, 450),
+           (1, 0, 10, 550), (1, 1, 15, 0), (1, 2, 15, 0);",
     )
     .unwrap();
     chassis(&c).unwrap();
@@ -170,6 +174,9 @@ fn a_new_careers_chassis_designs_take_the_packs_targets() {
         (550.0, 55.0, 0.55),
         (600.0, 4.2, 0.6),
         (400.0, 3.8, 0.4),
+        (500.0, 90.0, 0.5),
+        (900.0, 68.0, 0.9),
+        (800.0, 66.0, 0.8),
     ];
     for (g, w) in got.iter().zip(want) {
         assert!(
