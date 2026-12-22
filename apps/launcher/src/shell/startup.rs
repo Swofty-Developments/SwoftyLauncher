@@ -53,9 +53,6 @@ impl Prepared {
     }
 }
 
-/// How often the signed-in account is checked, so a role given or taken away shows soon.
-const ACCOUNT_CHECK: Duration = Duration::from_secs(10);
-
 /// The subscriptions and background loops that live as long as the shell.
 pub(crate) struct Background {
     _shaders_events: Subscription,
@@ -523,7 +520,7 @@ impl Shell {
             })
             .detach();
         }
-        Account::keep_checked(ACCOUNT_CHECK, cx).detach();
+        Account::keep_checked(cx).detach();
         mp
     }
 
