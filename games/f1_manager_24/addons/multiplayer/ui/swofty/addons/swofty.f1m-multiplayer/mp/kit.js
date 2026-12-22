@@ -69,6 +69,8 @@ define([], function () {
     var sheet = null;
     var game = {};
     var loading = null;
+    var turn = 0;
+    var elements = [];
     var colours = {};
     var styles = {};
     var styleCount = 0;
@@ -217,12 +219,14 @@ define([], function () {
         }
     }
 
-    function h() {
-        var make = current && current.h;
-        if (make)
-            return make.apply(null, arguments);
-        var preact = peek(PREACT);
-        return preact ? preact.h.apply(null, arguments) : null;
+    // The game's Preact doesn't draw a component again whose props are equal, so a part drawn before the game's
+    // components were there gets one changed prop when they are.
+    function h(type, attributes) {
+        var args = Array.prototype.slice.call(arguments);
+        if (elements.indexOf(type) >= 0)
+            args[1] = Object.assign({}, attributes, { kitTurn: turn });
+        var preact = current && current.h ? current : peek(PREACT);
+        return preact ? preact.h.apply(null, args) : null;
     }
 
     function pickRow() {
@@ -257,6 +261,7 @@ define([], function () {
                 SHEETS.forEach(function (path) { m.loadCSS(path); });
             }).then(null, function () { game.unstyled = true; })
         ].concat(PARTS.map(function (part) { return take(part[0], part[1]); }))).then(function (all) {
+            turn += 1;
             game.logos = game.TeamLogoSmall ? all[1] : null;
             try {
                 game.PickRow = game.ButtonBehaviour && game.decorate ? game.PickRow || pickRow() : null;
@@ -708,6 +713,9 @@ define([], function () {
             body,
             props.disabled && props.why ? h("div", { className: "mp-button-why" }, props.why) : null);
     }
+
+    elements = [Title, Text, State, Row, PlayerName, TeamMark, Rule, Button, Icon, Header, Back, PanelHead, Panel, InfoPanel, SubTitle, Value, Divider,
+        Table, Tabs, Tile, IconButton, Count, MessageBox, Banner, TeamLabel, Driver];
 
     return {
         use: use,
