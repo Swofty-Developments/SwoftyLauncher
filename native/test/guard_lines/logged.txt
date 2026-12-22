@@ -362,6 +362,13 @@
 [leaderboard] time trial reference log guard %s
 [leaderboard] time trial reference list guard %s
 
+[log frontend/mfd_pip_guard.cpp]
+[mfd] pip guard: MFD page %zu has no pip on the HUD; nothing is lit for it
+[mfd] pip guard off (SWOFTY_MFD_PIP_GUARD=%s)
+[mfd] pip guard off: the pip update is not found on this build
+[mfd] pip guard: the hook failed: %s
+[mfd] pip guard armed: an MFD page past the HUD's six pips lights none instead of writing past them
+
 [log frontend/setup_vm_guard.cpp]
 [setups] the setup screen has no car yet; skipped
 [setups] car guard: %s: no jne after the compare
