@@ -10,6 +10,9 @@
 [log ai/ai_corner_guard.cpp]
 [ai] brake line: car %d has no brake line ahead inside the next corner on this track's AI line (a corner without a brake line, or incomplete corner starts and ends); it drives the line without corner data
 
+[log ai/ai_corner_marker_guard.cpp]
+[ai] corner marker: car %d has %s on this track's AI line (incomplete corner lines); it gets no side marker inside that corner
+
 [log ai/ai_curves_guard.cpp]
 [ai] team curves: the player's vehicle is not in the entrants system's vehicle table (a saved Grand Prix from before its addon moved the vehicle ids); the AI builds with the first team's curves
 [ai] team curves guard: not hooked: %s%s
