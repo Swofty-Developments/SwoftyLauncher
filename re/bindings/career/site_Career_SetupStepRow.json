@@ -38,7 +38,18 @@
    "native/src/core/guards/career/career_steps_guard.cpp"
   ]
  },
- "verify": [],
+ "verify": [
+  {
+   "date": "2026-12-23",
+   "verifier": "agent-a403c37e5d436b930",
+   "kind": "global",
+   "item": "site_Career_SetupStepRow",
+   "claimed": "L2",
+   "verdict": "agree",
+   "evidence": "decomp:own disasm 0x141a2bc40-0x141a2bfd3;xref:0x141a2bccc,0x141a2bcd9,0x141a2bcee,0x141a2be7a,0x141a2be83,0x141a2bf12,0x141a2bf35",
+   "notes": "Blind: chose +0x1a2d4bf in the 26566308 exe and +0x1a279af in the EA 1.0.145 dump, with the skip to +0x1a2d663 / +0x1a27b53, and sent both before opening the record; then read the same place in the KB build, which the evidence addresses are from. Only the fallthrough from the je at 0x141a2bcd9 reaches the hook; no near branch lands inside its 7 bytes. rsi = view model, r12 = row index, rows of 0xa0 bytes from [rsi+0x2b8] to [rsi+0x2c0), row first read at 0x141a2bcee with no count check. The skip target releases both strings and needs bx, rdi and the two stack slots, all still intact at the hook. r12 stays as it is: the code after the loop compares it with the count."
+  }
+ ],
  "proofs": [
   {
    "by": "Swofty-Developments",
@@ -61,6 +72,25 @@
   },
   {
    "by": "Swofty-Developments",
+   "date": "2026-12-23",
+   "tool": "binding.py verify",
+   "exe": {
+    "sha256": "46009bd31f49d93a92d73cbd0b66131d2b37964a92da7293168d3c3a872d9389",
+    "size": 391613312,
+    "pe_timestamp": 1794312636
+   },
+   "result": {
+    "result": "resolved",
+    "method": "scan",
+    "matches": 1,
+    "match": "0x141a2d4bf",
+    "target": "0x141a2d4bf"
+   },
+   "sigcheck": "skipped (not the KB build)",
+   "digest": "d39447176bd4a84d3c1f7d6121c0229e2f6aed667ae64a710084e1789dae7379"
+  },
+  {
+   "by": "agent-a403c37e5d436b930",
    "date": "2026-12-23",
    "tool": "binding.py verify",
    "exe": {
