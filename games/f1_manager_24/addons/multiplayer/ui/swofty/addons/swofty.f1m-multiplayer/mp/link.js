@@ -505,6 +505,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             // Work on the current day stays when the host comes back; after Ready, or in a session, it doesn't.
             works: away && !(me && me.ready) && !(live.race && live.race.session),
             session: !!(live && live.race && live.race.session),
+            // The line at the top of the race (main.js) says who paused it, or that nothing comes any more.
+            stands: !!(live && live.race && (live.race.paused || live.race.frames_stale)),
             ping: host && !own && typeof host.ping_ms === "number" && host.connected !== false ? host.ping_ms : null,
             launch: s.launch && s.launch.state === "failed" ? { step: String(s.launch.step || ""), why: String(s.launch.why || "") } : null,
             addons: s.addons ? { missing: list(s.addons.missing), other: list(s.addons.other) } : null,
@@ -601,7 +603,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var feed = side.feed;
         if (feed && !f.own && feed.left)
             add("room_gone");
-        else if (feed && !f.own && f.session && feed.quiet)
+        else if (feed && !f.own && f.session && feed.quiet && !f.stands)
             add("quiet");
         else if (feed && !f.own && feed.state === "failed")
             add(cause(feed.why) === "live_off" ? "no_live" : "behind", cause(feed.why) === "live_off" ? "live_off" : "ended", feed.why);
