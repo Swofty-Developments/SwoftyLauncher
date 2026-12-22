@@ -138,10 +138,10 @@ impl Shell {
             .gap(px(11.))
             .pl(px(6.))
             .pr(px(if name { 12. } else { 8. }))
-            .rounded_l(px(10.))
+            .rounded(px(10.))
             .cursor_pointer()
             .hover(move |s| s.bg(p.hover))
-            .when(open, |d| d.bg(p.hover))
+            .bg(if open { p.hover } else { p.elevated })
             .child(art(self.art_of(game), 40., p))
             .when(name, |d| {
                 d.child(
@@ -201,8 +201,7 @@ impl Shell {
             .occlude()
             .h(px(52.))
             .flex_shrink_0()
-            .rounded(px(10.))
-            .bg(p.surface)
+            .gap(px(6.))
             .child(current)
             .child(self.play_button(p, cx))
             .child(self.tours.target(crate::shell::topbar::ANCHOR_GAME))

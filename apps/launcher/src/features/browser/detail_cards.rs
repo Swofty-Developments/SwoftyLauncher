@@ -81,7 +81,6 @@ impl Shell {
             cx.notify();
         }));
         let tint = shelf_tint(Some(a.category()), p);
-        let image = a.icon.as_ref().and_then(|u| self.browser.icons.get(u)).cloned();
         let title = v_flex()
             .flex_1()
             .min_w_0()
@@ -97,7 +96,7 @@ impl Shell {
                         div()
                             .flex_shrink_0()
                             .text_size(font_px(15.))
-                            .text_color(p.text_placeholder)
+                            .text_color(p.text_muted)
                             .child(format!("· {}", a.id)),
                     ),
             )
@@ -139,36 +138,23 @@ impl Shell {
         let facts = self.browser_facts(listed, a, installed, mono, p);
         v_flex()
             .relative()
-            .rounded(px(14.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(p.border)
             .overflow_hidden()
-            .bg(p.chrome.blend(tint.opacity(0.2)))
-            .children(image.map(|image| {
-                div()
-                    .absolute()
-                    .top(px(-60.))
-                    .left(px(-60.))
-                    .w_full()
-                    .h(px(500.))
-                    .opacity(0.35)
-                    .child(img(image).size_full().object_fit(ObjectFit::Cover))
-            }))
-            .child(div().absolute().top_0().left_0().size_full().bg(linear_gradient(
-                90.,
-                linear_color_stop(p.chrome.opacity(0.92), 0.),
-                linear_color_stop(p.chrome.opacity(0.6), 1.),
-            )))
+            .bg(p.surface.blend(tint.opacity(0.045)))
             .child(
                 h_flex()
                     .relative()
-                    .gap(px(26.))
-                    .p(px(30.))
+                    .gap(px(20.))
+                    .p(px(24.))
                     .items_center()
                     .child(
                         div()
                             .flex_shrink_0()
                             .rounded(px(24.))
                             .overflow_hidden()
-                            .child(self.catalog_icon(a, 124., p)),
+                            .child(self.catalog_icon(a, 96., p)),
                     )
                     .child(title)
                     .child(actions),
@@ -299,9 +285,12 @@ impl Shell {
             .justify_between()
             .gap_x(px(28.))
             .gap_y(px(14.))
-            .px(px(30.))
+            .px(px(24.))
             .py(px(18.))
-            .bg(p.chrome.opacity(0.55))
+            .border_t_1()
+            .border_color(p.border)
+            .rounded_b(px(12.))
+            .bg(p.surface)
             .child(fact(
                 tr("Stars"),
                 format::compact(self.browser.stars_of(listed)),
@@ -400,7 +389,7 @@ impl Shell {
                     .child(
                         div()
                             .text_size(font_px(12.))
-                            .text_color(p.text_placeholder)
+                            .text_color(p.text_muted)
                             .child(summary),
                     ),
             )
