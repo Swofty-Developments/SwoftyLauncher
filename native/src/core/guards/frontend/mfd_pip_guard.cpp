@@ -28,12 +28,12 @@ const runtime::Sig S_COUNT_CHANGED{
     0x153dcc6};
 const runtime::Sig S_PAGE_CHANGED{
     "mfd_pip_after_page", "89 AE A0 02 00 00 48 C1 E7 06 48 03 BE F8 02 00 00 48 8D 15 ?? ?? ?? ?? 48 89 F9 E8", 0x153dd06};
-constexpr uintptr_t COUNT_HOOK_AT = 11, PAGE_HOOK_AT = 17;
 
 // Vm_Holder_SetCStr reads the node at +0x8 and does nothing with none.
 uintptr_t empty_holder[pip::HOLDER_BYTES / sizeof(uintptr_t)];
 std::atomic<bool> logged{false};
 safetyhook::MidHook h_count;
+safetyhook::MidHook h_leave;
 safetyhook::MidHook h_page;
 
 void redirect(const safetyhook::Context &c, uintptr_t &holder)
@@ -46,9 +46,9 @@ void redirect(const safetyhook::Context &c, uintptr_t &holder)
     holder = reinterpret_cast<uintptr_t>(empty_holder);
 }
 
-void after_count(safetyhook::Context &c) { redirect(c, c.rcx); }
+void in_rcx(safetyhook::Context &c) { redirect(c, c.rcx); }
 
-void after_page(safetyhook::Context &c) { redirect(c, c.rdi); }
+void in_rdi(safetyhook::Context &c) { redirect(c, c.rdi); }
 
 void setup()
 {
@@ -63,10 +63,11 @@ void setup()
         swofty::log("[mfd] pip guard off: the pip update is not found on this build");
         return;
     }
-    auto first = runtime::loader::install(h_count, count + COUNT_HOOK_AT, S_COUNT_CHANGED.what, after_count);
-    auto second = runtime::loader::install(h_page, page + PAGE_HOOK_AT, S_PAGE_CHANGED.what, after_page);
-    if (!first || !second) {
-        swofty::log("[mfd] pip guard: the hook failed: %s", (!first ? first : second).error.c_str());
+    auto first = runtime::loader::install(h_count, count + pip::COUNT_HOOK_AT, S_COUNT_CHANGED.what, in_rcx);
+    auto second = runtime::loader::install(h_leave, count + pip::LEAVE_HOOK_AT, S_COUNT_CHANGED.what, in_rcx);
+    auto third = runtime::loader::install(h_page, page + pip::PAGE_HOOK_AT, S_PAGE_CHANGED.what, in_rdi);
+    if (!first || !second || !third) {
+        swofty::log("[mfd] pip guard: the hook failed: %s", (!first ? first : !second ? second : third).error.c_str());
         return;
     }
     swofty::log("[mfd] pip guard armed: an MFD page past the HUD's six pips lights none instead of writing past them");
