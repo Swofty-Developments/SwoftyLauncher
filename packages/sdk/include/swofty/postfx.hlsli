@@ -410,7 +410,8 @@ bool scene_camera_basis(out float3 right, out float3 up, out float3 forward)
         return false;
     right = normalize(swofty_scene_lighting_data(96).xyz);
     up = normalize(swofty_scene_lighting_data(112).xyz);
-    forward = normalize(swofty_scene_lighting_data(128).xyz);
+    // The right-handed view matrix stores positive camera Z pointing backwards.
+    forward = -normalize(swofty_scene_lighting_data(128).xyz);
     return true;
 }
 
