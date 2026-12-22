@@ -3,18 +3,16 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     var MODULES = {
         MainMenu: "project/modules/frontend/components/MainMenu",
-        Tile: "project/modules/frontend/components/FrontendTextureButton",
-        Texture: "project/components/Texture",
-        TrackUtil: "project/utils/TrackUtil",
+        Continue: "project/modules/frontend/components/FrontendContinueButton",
         Saves: "project/modules/loadSave/LoadSaveUtil",
         Text: "common/core/Localisation"
     };
     var SAVES = ["Save", "Saves"];
     var SLOT = /^[A-Za-z0-9_-]{1,32}$/;
-    var AUTOSAVE = /^autosave$/i;
-    var PICTURE = "Frontend/CreateASeason_TeamLineup";
-    var ROOMY = 6;
-    var PLAY_AGAIN = "Close the game and press Play on the room page.";
+    var PAGE = 5;
+    var HEADING = 36;
+    var FOOT = 72;
+    var PLAY_AGAIN = "Close the game and press Play on the room page";
 
     function list(v) {
         return Array.isArray(v) ? v : [];
@@ -119,7 +117,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var who = list(live.members).filter(function (m) { return ids.indexOf(m.id) >= 0; });
         if (who.length) {
             var others = who.filter(function (m) { return m.id !== live.me; }).map(function (m) { return m.name; });
-            return { tone: "waiting", title: "Waiting for " + Kit.names((others.length < who.length ? ["you"] : []).concat(others)),
+            return { tone: "waiting", title: "Waiting for " + Kit.names((others.length < who.length ? ["you"] : []).concat(others)), count: who.length,
                 text: gate ? "Then the session starts." : "Then the day moves on." };
         }
         if (gate || live.day)
@@ -135,38 +133,39 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var create = !!(launch && launch.action === "create");
         var stay = function (tone, label, detail) { return { can: false, tone: tone, label: label, detail: detail || "" }; };
         if (state.link && state.link.state === "closed")
-            return stay("lost", "Open or join the room again in the launcher", "");
+            return stay("lost", "Open or join the room again in the launcher");
         if (o.opening || (launch && (launch.state === "pending" || launch.state === "opening")))
-            return stay("waiting", create ? "Starting the career" : "Opening the career", "Nothing to press.");
-        var failure = o.failure || (launch && launch.state === "failed" ? launch.why || "The career didn't open." : "");
+            return stay("waiting", create ? "Starting the career" : "Opening the career");
+        var failure = o.failure || (launch && launch.state === "failed" ? launch.why || "The career didn't open" : "");
         if (create && failure)
             return { can: !!o.canOpen, tone: "warning", label: o.canOpen ? "Try again" : PLAY_AGAIN, detail: failure };
         if (!hasCareer(state))
             return host ? stay("waiting", "Start the career from the room page in the launcher", "")
                 : stay("waiting", "Wait for " + hostName(state) + " to start the career", "");
         if (save && save.found === false)
-            return stay("warning", "The room's career isn't in your saves", PLAY_AGAIN);
+            return stay("warning", "Not in your saves", PLAY_AGAIN);
         var today = state.live && state.live.day && state.live.day.date;
         if (host && save && save.day && today && save.day < today)
-            return stay("warning", "Your save is behind the room", PLAY_AGAIN);
+            return stay("warning", "Behind the room", PLAY_AGAIN);
         var when = (save && save.label) || "";
         if (!o.canOpen)
-            return stay("waiting", "The career opens by itself", when ? "If it doesn't, pick this one in Load Career: " + when : "");
+            return stay("waiting", "Opens by itself", when);
         if (failure)
             return { can: true, tone: "warning", label: "Try again", detail: failure };
-        return { can: true, tone: "ready", label: "Continue the career", detail: when };
+        return { can: true, tone: "ready", label: "Continue", detail: when };
     }
 
-    function otherSaves(slot, continues, hasSave) {
-        if (!hasSave)
-            return "Not part of the room";
-        if (!slot)
-            return "Your other careers. The room's career opens above";
-        if (continues === slot)
-            return "Continue opens the room's career too";
-        if (continues && AUTOSAVE.test(continues))
-            return "Continue opens your last autosave, not the room's save";
-        return "Your other careers, without the room's players";
+    function clip(text, most) {
+        return text.length > most ? text.slice(0, most - 3).replace(/\s+$/, "") + "..." : text;
+    }
+
+    // The tile's second line, written like the game's own: parts with a dash between them.
+    function foot(s) {
+        return clip([s.label, s.detail].filter(Boolean).join(" - "), FOOT);
+    }
+
+    function heading(w) {
+        return w.count > 1 && w.title.length > HEADING ? "Waiting for " + w.count + " players" : w.title;
     }
 
     function find(vnode, test, depth) {
@@ -191,30 +190,36 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         return find(tree, function (a) { return hasClass(a, key, name); }, 0);
     }
 
-    // Puts the room's parts into the menu the game just drew. All or nothing: a menu that isn't the known one stays as it is.
+    function news(a) {
+        return hasClass(a, "rootClassName", "MainMenu_carousel");
+    }
+
+    // The game's own Continue tile and news panel, given the room's content. Nothing is added, moved or resized.
+    // All or nothing: a menu that isn't the known one stays as it is.
     function place(tree, parts) {
-        var content = byClass(tree, "rootClassName", "MainMenu_content");
-        var buttons = content && byClass(content, "className", "mainButtons");
-        var right = content && byClass(content, "className", "MainMenu_rightBox");
-        var at = tree && tree.attributes && hasClass(tree.attributes, "className", "MainMenu_root") ? list(tree.children).indexOf(content) : -1;
-        if (at < 0 || !buttons || !right || !list(buttons.children).length || !Array.isArray(right.children))
+        var tile = byClass(tree, "className", "MainMenu_hasSaveButtonsBox");
+        var right = byClass(tree, "className", "MainMenu_rightBox");
+        var at = tile ? list(tile.children).findIndex(function (c) { return !!(c && c.attributes && c.attributes.saveContext); }) : -1;
+        var panel = right ? list(right.children).findIndex(function (c) { return !!(c && c.attributes && news(c.attributes)); }) : -1;
+        if (at < 0 || panel < 0)
             return tree;
-        var news = right.children.findIndex(function (c) { return !!(c && c.attributes && c.attributes.rootClassName === "MainMenu_carousel"); });
-        content = Native.inside(content, "mainButtons", function (v) {
-            return Native.rebuild(v, v.attributes, [parts.entry, parts.other].concat(v.children));
-        });
-        content = Native.inside(content, "MainMenu_rightBox", function (v) {
-            return Native.rebuild(v, v.attributes, [parts.room].concat(v.children.filter(function (_, i) { return i !== news; })));
-        });
-        return Native.addClass(Native.rebuild(tree, tree.attributes, tree.children.slice(0, at).concat([parts.picture, content], tree.children.slice(at + 1))), "f1m-menu-on");
+        var swap = function (i, fn) {
+            return function (v) {
+                return Native.rebuild(v, v.attributes, v.children.map(function (c, n) { return n === i ? fn(c) : c; }));
+            };
+        };
+        tree = Native.inside(tree, "MainMenu_hasSaveButtonsBox", swap(at, function (c) {
+            return Native.rebuild(c, Object.assign({}, c.attributes, parts.tile, { disabled: !!c.attributes.disabled || parts.tile.disabled }), c.children);
+        }));
+        return Native.inside(tree, "MainMenu_rightBox", swap(panel, function (c) {
+            // Its own key: the game's panel remembers its page by number, and ours may have fewer.
+            return Object.assign(Native.rebuild(c, Object.assign({}, c.attributes, parts.panel), c.children), { key: "f1m-menu-room-" + parts.panel.pages.length });
+        }));
     }
 
     function readSave(data, slot, m) {
-        var out = { found: null, label: "", day: null, track: 0, continues: null };
+        var out = { found: null, label: "", day: null, key: null };
         var at = function (key, prop) { return data.get(SAVES.concat(String(key)), prop); };
-        var next = data.get(SAVES, "continueSlotName");
-        if (next !== undefined && next !== null && next !== "")
-            out.continues = String(at(next, "slotName") || next);
         if (!slot)
             return out;
         var keys = [slot].concat(list(data.children(SAVES, { prop: "slotName", limit: 64 })));
@@ -225,86 +230,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
         out.found = true;
         out.day = isoDay(at(key, "day"));
-        out.track = Number(at(key, "trackID")) || 0;
+        out.key = String(key);
         if (m.Saves && m.Text)
             out.label = String(m.Text.translate(m.Saves.getSaveDateAndTime(SAVES.concat(String(key)))) || "");
         return out;
-    }
-
-    function roomPanel(std, store) {
-        var h = Kit.h;
-        var view = function (state) {
-            return JSON.stringify(state && state.room ? { people: people(state), waits: waits(state) } : null);
-        };
-
-        class RoomPanel extends std.preact.Component {
-            constructor(props) {
-                super(props);
-                this.state = { view: view(store.get()) };
-                this.rows = {};
-                this.keep = {};
-                this.head = null;
-                var self = this;
-                this.setHead = function (el) { self.head = el; };
-            }
-            componentDidMount() {
-                var self = this;
-                self.off = store.watch(view, function (next) { self.setState({ view: next }); });
-                Motion.enter(this.head, "fade", { sound: false });
-                Object.keys(this.rows).forEach(function (id, i) { Motion.enter(self.rows[id], "right", { order: i, sound: false }); });
-                this.seen = Object.keys(this.rows);
-            }
-            componentDidUpdate(props, old) {
-                if (old.view === this.state.view || !this.seen)
-                    return;
-                var self = this;
-                var was = JSON.parse(old.view);
-                var now = JSON.parse(this.state.view);
-                var ids = now ? now.people.map(function (p) { return p.id; }) : [];
-                ids.forEach(function (id) {
-                    if (self.seen.indexOf(id) < 0 && self.rows[id])
-                        Motion.enter(self.rows[id], "join");
-                });
-                this.seen = ids;
-                if (was && now && was.waits.title !== now.waits.title)
-                    Motion.enter(this.head, "rise", { sound: false });
-            }
-            componentWillUnmount() {
-                if (this.off)
-                    this.off();
-                this.off = null;
-                if (this.base)
-                    Motion.stop(this.base);
-            }
-            rowRef(id) {
-                var rows = this.rows;
-                return this.keep[id] || (this.keep[id] = function (el) {
-                    if (el)
-                        rows[id] = el;
-                    else
-                        delete rows[id];
-                });
-            }
-            render() {
-                var self = this;
-                var v = JSON.parse(this.state.view);
-                if (!v)
-                    return h("div", { className: "f1m-menu-room" });
-                var roomy = v.people.length <= ROOMY;
-                return h("div", { className: "f1m-menu-room" },
-                    h("div", { className: "f1m-menu-waits", ref: this.setHead },
-                        h(Kit.Title, { size: "m", width: 60, tone: v.waits.tone, text: v.waits.title, sub: v.waits.text })),
-                    h("div", { className: "f1m-menu-people" }, v.people.map(function (p) { return h(Kit.Row, {
-                        key: p.id, size: "s", team: p.team, elRef: self.rowRef(p.id),
-                        lead: h(Kit.TeamMark, { team: p.team, size: "s" }),
-                        title: h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" }),
-                        note: roomy ? p.teamName : "",
-                        end: roomy || p.text ? null : h(Kit.Text, { size: "s", dim: true }, p.teamName),
-                        state: p.tone, stateText: p.text
-                    }); })));
-            }
-        }
-        return RoomPanel;
     }
 
     function mount(std, store, act) {
@@ -316,12 +245,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var m = {};
         var native = Native.create(std);
         var wrapped = null;
+        var tile = null;
+        var known = null;
+        var rows = {};
         var warned = false;
         var opening = false;
         var failure = "";
         var save = null;
         var subs = [];
-        var Panel = null;
         var canOpen = !!act && typeof act.openCareer === "function";
 
         function warn(what, e) {
@@ -347,6 +278,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         function redraw() {
             if (wrapped)
                 wrapped.redraw();
+            if (tile)
+                tile.redraw();
         }
 
         function open() {
@@ -358,7 +291,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             redraw();
             var done = function (r) {
                 opening = false;
-                failure = r && r.ok ? "" : (r && r.reason) || "The career didn't open.";
+                failure = r && r.ok ? "" : (r && r.reason) || "The career didn't open";
                 if (!off)
                     redraw();
             };
@@ -366,55 +299,96 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 .then(done, function (e) { done({ ok: false, reason: e && e.message }); });
         }
 
-        function show(el) {
-            if (el)
-                Motion.enter(el, "fade", { sound: false });
+        function mine(state) {
+            return people(state).filter(function (p) { return p.me; })[0];
         }
 
-        function picture() {
-            var track = save && save.track > 0 && m.TrackUtil ? m.TrackUtil.getTextureURLForTrackImage(save.track) : null;
-            return track || PICTURE;
-        }
-
-        function entry(state) {
-            var room = state.room;
-            var s = now(state);
-            var live = state.live;
-            var me = people(state).filter(function (p) { return p.me; })[0];
-            var day = live && live.day && live.day.season ? "season " + live.day.season : "";
-            return h(m.Tile, {
-                key: "f1m-menu-entry", rootClassName: "f1m-menu-entry", label: "", texture: picture(), modifiers: "noBackground noSlashes",
-                outcome: "newCareer", defaultFocus: true, disabled: !s.can, onSelect: s.can ? open : undefined
-            }, h("div", { className: "f1m-menu-entry-body" },
-                h("div", { className: "f1m-menu-entry-words" },
-                    h(Kit.Title, { size: "l", over: [room.name, "code " + room.code, day].filter(Boolean).join(", "), text: "Multiplayer Career" }),
-                    h("div", { className: "f1m-menu-step" }, h(Kit.State, { tone: s.tone, text: s.label })),
-                    h(Kit.Text, { size: "s", className: "f1m-menu-detail" }, s.detail)),
-                h(Kit.TeamMark, { team: me ? me.team : room.team, size: "l" })),
-            h("div", { className: "f1m-menu-line" }, h("div", { className: "f1m-menu-line-fill" })));
-        }
-
-        function draw(tree, menu) {
-            var state = store.get();
-            if (!state || !state.room)
-                return tree;
-            return place(tree, {
-                picture: h("div", { key: "f1m-menu-picture", className: "f1m-menu-picture", ref: show },
-                    h(m.Texture, { rootClassName: "f1m-menu-photo", src: picture() }),
-                    h("div", { className: "f1m-menu-shade" })),
-                entry: entry(state),
-                other: h("div", { key: "f1m-menu-other", className: "f1m-menu-other" },
-                    otherSaves(slotOf(state), save && save.continues, !!(menu.state && menu.state.currentSaveCtx))),
-                room: h(Panel, { key: "f1m-menu-room" })
+        function rowRef(id) {
+            return rows[id] || (rows[id] = function (el) {
+                if (!el || !known || known.indexOf(id) >= 0)
+                    return;
+                known.push(id);
+                Motion.enter(el, "join");
             });
         }
 
+        function row(p) {
+            return h("div", { key: p.id, className: "f1m-menu-row", ref: rowRef(p.id) },
+                h(Kit.TeamMark, { team: p.team, size: "s" }),
+                h("div", { className: "f1m-menu-name" }, h(Kit.PlayerName, { name: p.name, me: p.me, host: p.host, away: p.away, size: "s" })),
+                p.text ? h(Kit.State, { tone: p.tone, text: p.text }) : h(Kit.Text, { size: "s", dim: true }, p.teamName));
+        }
+
+        // One page in the frame of the game's news panel, without its button: there is nothing to press.
+        function page(title, some) {
+            return h("div", { className: "Carousel_contentBox button" },
+                h("div", { className: "Carousel_whiteBg" }),
+                h("div", { className: "Carousel_contentBg" }),
+                h("div", { className: "Carousel_content f1m-menu-page" },
+                    h("div", { className: "CarouselContent_label f1m-menu-heading" }, title),
+                    some.map(row)));
+        }
+
+        function pages(state) {
+            var all = people(state);
+            var title = heading(waits(state));
+            var out = [];
+            for (var i = 0; i === 0 || i < all.length; i += PAGE)
+                out.push({ page: page(title, all.slice(i, i + PAGE)) });
+            if (!known)
+                known = all.map(function (p) { return p.id; });
+            return out;
+        }
+
+        function draw(tree) {
+            var state = store.get();
+            if (!state || !state.room)
+                return tree;
+            var s = now(state);
+            var me = mine(state);
+            var given = { disabled: !s.can, onSelect: s.can ? open : undefined, isAutoSave: true,
+                f1mRoom: { foot: foot(s), code: String(state.room.code || ""), team: me && me.team > 0 ? me.team : 0, own: !!(save && save.found) } };
+            if (save && save.key)
+                given.saveContext = SAVES.concat(save.key);
+            return place(tree, { tile: given, panel: { rootClassName: "MainMenu_carousel withContentBox f1m-menu-panel", hasContentBox: false, contentAbove: false, pages: pages(state) } });
+        }
+
+        function words(tree, room) {
+            var put = function (name, text) {
+                tree = Native.inside(tree, name, function (v) { return Native.rebuild(v, v.attributes, text ? [text] : []); });
+            };
+            put("FrontendContinueButton_continue", "Multiplayer Career");
+            put("FrontendContinueButton_saveDescr", room.foot);
+            put("FrontendContinueButton_autosave", room.code);
+            return tree;
+        }
+
         function start() {
-            Panel = roomPanel(std, store);
             read();
+            tile = native.wrap(MODULES.Continue, "FrontendContinueButton", {
+                inner: true,
+                when: function (props) { return !!props.f1mRoom; },
+                state: function (state, self) {
+                    var room = self.props.f1mRoom;
+                    state.saveDateAndTime = "";
+                    if (room.team && (!room.own || state.teamID !== room.team)) {
+                        state.teamID = room.team;
+                        state.customTeamLogo = "";
+                    }
+                    return state;
+                },
+                render: function (tree, at) { return words(tree, at.props.f1mRoom); }
+            });
             wrapped = native.wrap(MODULES.MainMenu, "MainMenu", {
                 inner: true,
-                render: function (tree, at) { return draw(tree, at.self); }
+                // Without any save the game has no Continue tile. The room then gets the layout the game uses with one.
+                state: function (state) {
+                    var now = store.get();
+                    if (now && now.room && !state.currentSaveCtx)
+                        state.currentSaveCtx = SAVES;
+                    return state;
+                },
+                render: draw
             });
             var watched = std.game.data.watch(SAVES, "continueSlotName", function () {
                 read();
@@ -427,7 +401,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 redraw();
             }));
             subs.push(store.watch(function (s) {
-                return s && s.room ? JSON.stringify([s.room.name, s.room.code, now(s), people(s).filter(function (p) { return p.me; }), s.live && s.live.day && s.live.day.season]) : null;
+                return s && s.room ? JSON.stringify([s.room.code, now(s), people(s), waits(s)]) : null;
             }, redraw));
             redraw();
         }
@@ -437,9 +411,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (off)
                 return;
             ids.forEach(function (id, i) { m[id] = loaded[i]; });
-            m.Tile = m.Tile && m.Tile.FrontendTextureButton;
-            m.Texture = m.Texture && m.Texture.Texture;
-            if (!m.MainMenu || !m.MainMenu.MainMenu || !m.Tile || !m.Texture)
+            if (!m.MainMenu || !m.MainMenu.MainMenu || !m.Continue || !m.Continue.FrontendContinueButton)
                 return warn("this version's main menu isn't the known one");
             start();
         }).then(null, function (e) { warn("it can't start", e); });
@@ -457,7 +429,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     return {
         id: "menu",
-        model: { slotOf: slotOf, isoDay: isoDay, people: people, waits: waits, step: step, otherSaves: otherSaves, place: place, readSave: readSave },
+        model: { slotOf: slotOf, isoDay: isoDay, people: people, waits: waits, step: step, foot: foot, heading: heading, place: place, readSave: readSave },
         mount: mount
     };
 });
