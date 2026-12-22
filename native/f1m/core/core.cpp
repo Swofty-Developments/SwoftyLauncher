@@ -543,7 +543,7 @@ void Core::core_method(const Call &call, Reply reply)
             reply(Status::refused("screen takes {\"id\": \"<the screen the page shows>\"}"), {});
             return;
         }
-        live().page_screen(args["id"].as_string());
+        live().page_screen(args["id"].as_string(), call.conn);
         reply(Status::good(), {});
         return;
     }
@@ -769,7 +769,7 @@ void Core::run(const Call &call, Reply reply)
             return;
         }
         s = m == "save_slot" ? live().save_slot(args["name"].as_string(), queued)
-                             : live().load_slot(args["name"].as_string(), queued);
+                             : live().load_slot(args["name"].as_string(), queued, call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_FILE && m == "import") {
@@ -783,7 +783,7 @@ void Core::run(const Call &call, Reply reply)
             reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
             return;
         }
-        s = live().import_file(std::move(bytes), queued, std::move(as));
+        s = live().import_file(std::move(bytes), queued, std::move(as), call.conn);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "import") {
@@ -802,7 +802,7 @@ void Core::run(const Call &call, Reply reply)
                                  mode == "reload" ? SWOFTY_F1M_IMPORT_RELOAD
                                  : mode == "live" ? SWOFTY_F1M_IMPORT_LIVE
                                                   : -1,
-                                 queued, std::move(as));
+                                 queued, std::move(as), call.conn);
         if (s.ok())
             return;
     }
