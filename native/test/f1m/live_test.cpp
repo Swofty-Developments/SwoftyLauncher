@@ -4217,7 +4217,7 @@ static void game_state()
     arrives(fifth, sim_mode);
     shows("overview");
     wait();
-    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{5});
+    w.put(stage + state::STAGE_VALUE, uint8_t{5});
     receive(db_image);
     expect(!a.called && order.empty() && logged(WAITS), "an overview whose stage just changed is waited for");
     shows("other");
@@ -4228,7 +4228,7 @@ static void game_state()
     wait();
     expect(order.size() == 1 && logged("has settled"), "until it stands still");
     finish(save);
-    w.put(weekend + state::WEEKEND_STAGES + state::STAGES_CURRENT, int32_t{2});
+    w.put(stage + state::STAGE_VALUE, uint8_t{9});
     w.put(sim + state::SIM_SESSION_STATE, uint8_t{0});
     shows("preparation");
     receive(db_image);
