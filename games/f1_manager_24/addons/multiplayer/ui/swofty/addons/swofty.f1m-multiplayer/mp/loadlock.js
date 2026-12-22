@@ -1,7 +1,7 @@
 // While the host's career loads into a guest's game, what the guest sets up is lost with the screen it is set up on. So the
 // set-up screens take no input until the load is over, and the game's own start button says why. It opens as soon as
 // anything is unclear: no room, no link, no word from the launcher, or a load that takes too long. The options menu and
-// every dialog of the game stay usable.
+// every dialog of the game stay usable, and so does all that lies over the game's page, such as the chat.
 define(["./kit", "./native"], function (Kit, Native) {
     "use strict";
 
@@ -24,9 +24,17 @@ define(["./kit", "./native"], function (Kit, Native) {
     var MOUSE = ["mousedown", "click", "dblclick"];
     var TITLE = "The host's career is loading";
     var TEXT = "Set up your cars when it is in your game";
+    var REPLACED = "It replaces what you changed here";
+    // Over the game's page: the mounts of every addon, and the menu page opened by itself.
+    var OURS = ["swofty-root", "swofty-menu-root"];
+    var CHAT = ["mp-chat-panel", "mp-chat-quick"];
+    var OVERVIEW = "SessionOverview";
+    // The game sends these only for a choice the player made.
+    var CHANGES = ["setup_preview", "setup_update", "setup_best", "tyre_select", "fuel_load", "run_plan", "strategy", "strategy_update",
+        "strategy_delete"];
 
     // What the room says: "loads" for a guest whose game takes the host's career, "done" when it surely doesn't, or null
-    // when nobody knows.
+    // when nobody knows. A career that waits until the player opens another save is not loading.
     function said(state) {
         if (!state || !state.room || state.error || !state.live || !state.link || state.link.state !== "live")
             return null;
@@ -34,7 +42,7 @@ define(["./kit", "./native"], function (Kit, Native) {
         var me = (live.members || []).filter(function (m) { return m.id === live.me; })[0];
         if (!me)
             return null;
-        return live.not_live_kind === "importing" && !me.host && !me.spectator && state.room.host !== true ? "loads" : "done";
+        return live.not_live_kind === "importing" && live.career_held !== true && !me.host && !me.spectator && state.room.host !== true ? "loads" : "done";
     }
 
     // Locked from the first word of a load to its end. A word that is missing in between opens it, but the time goes on.
@@ -88,6 +96,8 @@ define(["./kit", "./native"], function (Kit, Native) {
         var pass = [];
         var toasts = null;
         var toldAt = null;
+        var input = null;
+        var changed = false;
 
         function word() {
             var age = Date.now() - store.heardAt();
@@ -108,20 +118,33 @@ define(["./kit", "./native"], function (Kit, Native) {
             locked = now;
             hold(now);
             button.redraw();
+            if (now && changed)
+                toast(REPLACED);
+            changed = false;
             return now;
         }
 
         function holds() {
-            return look() && !covered();
+            return look() && !(std.menu && std.menu.isOpen) && !covered();
+        }
+
+        // The keys of someone who writes in the chat are no try to set a car up.
+        function chatting() {
+            return !!(input && input.isTextInputOccurring && input.isTextInputOccurring()) ||
+                CHAT.some(function (name) { return document.getElementsByClassName(name).length > 0; });
         }
 
         function tell() {
-            var now = clock();
-            if (!toasts || (toldAt !== null && now - toldAt < SAY_AGAIN_MS))
+            if (toldAt === null || clock() - toldAt >= SAY_AGAIN_MS)
+                toast(TEXT);
+        }
+
+        function toast(text) {
+            if (!toasts)
                 return;
-            toldAt = now;
+            toldAt = clock();
             try {
-                toasts.show(TITLE, 0, LOCK_ICON, undefined, { description: TEXT }, { duration: SAY_AGAIN_MS });
+                toasts.show(TITLE, 0, LOCK_ICON, undefined, { description: text }, { duration: SAY_AGAIN_MS });
             } catch (e) {
                 toasts = null;
                 std.log.warn("loadlock: the game's toast failed", e);
@@ -131,13 +154,13 @@ define(["./kit", "./native"], function (Kit, Native) {
         function onInput(e) {
             if (!e || pass.indexOf(e.inputName) >= 0 || !holds())
                 return false;
-            if (isPress(e) && e.button)
+            if (isPress(e) && e.button && !chatting())
                 tell();
             return true;
         }
 
         function onMouse(e) {
-            if (within(e.target, SETTINGS) || !holds())
+            if ([SETTINGS].concat(OURS).some(function (name) { return within(e.target, name); }) || !holds())
                 return;
             e.stopImmediatePropagation();
             e.preventDefault();
@@ -155,9 +178,16 @@ define(["./kit", "./native"], function (Kit, Native) {
         });
         native.watchScreen(function (at) {
             place = at.name;
+            if (SCREENS.indexOf(place) < 0 && place !== OVERVIEW)
+                changed = false;
             look();
         });
         undo.push(store.watch(said, look));
+        var orders = std.native.on("race.local_command", function (d) {
+            if (d && !locked && SCREENS.indexOf(place) >= 0 && CHANGES.indexOf(d.command) >= 0)
+                changed = true;
+        });
+        undo.push(function () { orders.remove(); });
         var every = std.every(LOOK_MS, look);
         undo.push(function () { every.remove(); });
         std.game.require(TOASTS).then(function (m) {
@@ -167,7 +197,8 @@ define(["./kit", "./native"], function (Kit, Native) {
             var own = m[1] && m[1].VoltaInput;
             if (gone || !m[0] || !m[0].onShouldBlockInput || !own || !own.ToggleOptions)
                 return;
-            signal = m[0].onShouldBlockInput;
+            input = m[0];
+            signal = input.onShouldBlockInput;
             pass = [own.ToggleOptions];
             hold(locked);
         }).then(null, function (e) { std.log.warn("loadlock: only the mouse is held: " + ((e && e.message) || e)); });

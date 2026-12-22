@@ -8,7 +8,7 @@ import { createStage } from "./ui-rules-stage.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mp = path.join(here, "../ui/swofty/addons/swofty.f1m-multiplayer/mp");
-const SCREENS = { PreSession: 0, SessionOverview: 8, CarSetup: 22 };
+const SCREENS = { PreSession: 0, SessionOverview: 8, Race: 1, CarSetup: 22 };
 const OPTIONS = "UI_ToggleOptions";
 const LOADS = "The host's career is loading";
 
@@ -19,7 +19,7 @@ const roomWith = (...changes) => {
     return doc;
 };
 
-async function world({ room = roomWith(importing), view = "RaceWeekend", screen = "PreSession", nothing = [] } = {}) {
+async function world({ room = roomWith(importing), view = "RaceWeekend", screen = "PreSession", nothing = [], menu = null } = {}) {
     const stage = createStage({ room });
     const made = {};
     const load = (n) => {
@@ -38,10 +38,12 @@ async function world({ room = roomWith(importing), view = "RaceWeekend", screen 
     const blockers = signal();
     const moves = signal();
     const toasts = [];
+    const orders = signal();
+    let writing = false;
     let at = SCREENS[screen];
     class Continue { render(p) { return stage.std.h("div", { label: p.label, subLabel: p.subLabel, disabled: p.disabled }); } }
     const parts = {
-        "common/core/Input": { onShouldBlockInput: blockers },
+        "common/core/Input": { onShouldBlockInput: blockers, isTextInputOccurring: () => writing },
         "project/utils/VoltaInput": { VoltaInput: { ToggleOptions: OPTIONS } },
         "project/components/ContinueButton": { _ContinueButton: Continue },
         "project/utils/RaceWeekendNavigation": { onChange: moves, get: () => at },
@@ -50,12 +52,22 @@ async function world({ room = roomWith(importing), view = "RaceWeekend", screen 
     };
     nothing.forEach((id) => { delete parts[id]; });
     const game = Object.assign({}, stage.std.game, { require: (id) => (parts[id] ? Promise.resolve(parts[id]) : Promise.reject(new Error(id + " is not here"))) });
-    const std = Object.create(stage.std, { game: { value: game }, screen: { value: { view, current: "other" } } });
+    const std = Object.create(stage.std, { game: { value: game }, screen: { value: { view, current: "other" } },
+        native: { value: { on: (name, f) => { assert.equal(name, "race.local_command"); orders.add(f); return { remove: () => orders.remove(f) }; } } } });
+    if (menu)
+        Object.defineProperty(std, "menu", { value: menu });
     const before = stage.left();
     const undo = load("loadlock").mount(std, stage.store, stage.act);
     await stage.run(600);
     const w = {
-        stage, toasts, undo, before, blockers: blockers.all, model: load("loadlock").model,
+        stage, toasts, undo, before, blockers: blockers.all, orders: orders.all,
+        order: (command) => [...orders.all].forEach((f) => f({ car: 1, command })),
+        writes: (on) => { writing = on; },
+        place(...names) {
+            const all = names.map((name) => Object.assign(stage.document.createElement("div"), { className: name }));
+            all.reduce((outer, inner) => outer.appendChild(inner) && inner, stage.document.body);
+            return { inner: all[all.length - 1], remove: () => all[0].remove() };
+        }, model: load("loadlock").model,
         key: (inputName = "UI_Select") => [...blockers.all].map((f) => f({ inputName, button: { isPressed: () => true } })).some(Boolean),
         mouse(type = "mousedown", target = stage.document.body) {
             let taken = false;
@@ -195,6 +207,68 @@ test("the options menu and the game's dialogs stay usable", async () => {
     w.isLocked("closed again");
 });
 
+test("the chat and the room's page stay usable, and the set-up under them doesn't", async () => {
+    const menu = { isOpen: false };
+    const w = await world({ menu });
+    for (const root of ["swofty-root", "swofty-menu-root"]) {
+        const over = w.place(root, "anything");
+        assert.deepEqual([w.mouse("mousedown", over.inner), w.mouse("click", over.inner), w.mouse()], [false, false, true], root);
+        over.remove();
+    }
+    w.toasts.length = 0;
+    await w.keepsSaying(8000, importing);
+    w.writes(true);
+    assert.equal(w.key(), true, "what is typed doesn't reach the set-up");
+    w.writes(false);
+    const panel = w.place("swofty-root", "mp-chat mp-chat-panel");
+    assert.equal(w.key(), true);
+    panel.remove();
+    assert.equal(w.toasts.length, 0, "typing is no try to set a car up");
+    menu.isOpen = true;
+    assert.equal(w.key(), false, "the room's page takes the pad");
+    menu.isOpen = false;
+    w.isLocked("closed again");
+});
+
+test("a career that waits for another save locks nothing, and has its own time once it loads", async () => {
+    const held = (doc) => { doc.doc.live.career_held = true; };
+    const w = await world({ room: roomWith(importing, held) });
+    w.isOpen("it waits for the player");
+    await w.keepsSaying(120000, importing, held);
+    await w.says(importing, (doc) => { doc.doc.live.career_held = false; });
+    w.isLocked("it loads");
+    await w.keepsSaying(100000, importing);
+    w.isLocked("the wait didn't count");
+});
+
+test("what the guest changed before is said to be replaced, once, and only if there is something", async () => {
+    const texts = (w) => w.toasts.map((t) => t[4].description);
+    const REPLACED = "It replaces what you changed here";
+    const w = await world({ room: roomWith() });
+    w.order("setup_preview");
+    await w.goes("SessionOverview");
+    await w.goes("PreSession");
+    assert.deepEqual(texts(w), []);
+    await w.says(importing);
+    assert.deepEqual(texts(w), [REPLACED]);
+    w.isLocked("and locked");
+    await w.says();
+    await w.says(importing);
+    assert.deepEqual(texts(w), [REPLACED], "not again");
+
+    const none = await world({ room: roomWith() });
+    none.order("pace");
+    await none.says(importing);
+    assert.deepEqual(texts(none), [], "an order that is no set-up");
+    const raced = await world({ room: roomWith() });
+    raced.order("fuel_load");
+    await raced.goes("Race");
+    raced.order("tyre_select");
+    await raced.goes("PreSession");
+    await raced.says(importing);
+    assert.deepEqual(texts(raced), [], "a session was driven with it");
+});
+
 test("a press is answered with one of the game's own messages, not with one per press", async () => {
     const w = await world({ screen: "CarSetup" });
     assert.equal(w.toasts.length, 0);
@@ -223,6 +297,7 @@ test("taking it out opens the screen and leaves nothing behind", async () => {
     w.isOpen("after");
     await w.stage.run(1000);
     assert.equal(w.blockers.size, 0);
+    assert.equal(w.orders.size, 0);
     assert.deepEqual(w.stage.left(), w.before);
     assert.deepEqual(w.stage.errors, []);
 });
