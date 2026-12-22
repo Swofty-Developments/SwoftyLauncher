@@ -1550,7 +1550,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             race.setStageNames(modules.GameTypes);
             listenToGame();
             if (status.view === "RaceWeekend")
-                missed.install({ engine: modules.Engine, native, data, bus, screen: readWeekendScreen });
+                missed.install({ engine: modules.Engine, native, data, bus, screen: readWeekendScreen, cars: playerCarIds });
             if (!modules.preact) {
                 log.core.error("the game's Preact is not available: areas and the SWOFTY menu are off");
                 return null;

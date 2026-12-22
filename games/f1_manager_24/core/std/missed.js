@@ -8,7 +8,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
 
     const LOOK_MS = 250;
     const GIVE_UP_MS = 3000;
-    const RACE_SCREEN = "Race";
+    const RACE_SCREENS = ["Race", "Practice"];
     const RACE_ROOT = ".RaceView_root";
     const RED_FLAG_DIALOG = ".PitOptionsRedFlagModal_content";
     const QUESTION = ".TeamCommSkin_root.paused.dilemma";
@@ -20,13 +20,15 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
     let redFlag = null;
     let questions = [];
     let asked = false;
+    let declining = false;
+    let lastStage = null;
 
     function present(selector) {
         return !!document.querySelector(selector);
     }
 
     function raceShown() {
-        return game.screen() === RACE_SCREEN && present(RACE_ROOT);
+        return RACE_SCREENS.includes(game.screen()) && present(RACE_ROOT);
     }
 
     function look() {
@@ -76,6 +78,21 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
         game.engine.sendEvent("HideRedFlagDialog");
     }
 
+    // Answers a question no, for each car that has yet to answer it. The game counts the open ones and pauses the race
+    // for the next until the count is back at 0, so none is dropped without an answer.
+    function decline(q, why) {
+        questions.splice(questions.indexOf(q), 1);
+        log.core.warn(why + ": answering no, as its second button does");
+        declining = true;
+        try {
+            for (const car of q.cars)
+                game.engine.sendEvent("CommsResponse", car, false, q.dilemma);
+        }
+        finally {
+            declining = false;
+        }
+    }
+
     function stepQuestion() {
         const q = questions[0];
         if (present(QUESTION)) {
@@ -83,23 +100,16 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
                 questions.shift();
             return;
         }
-        if (q.sentAt === null && !game.data.get(q.context, "id", null)) {
-            questions.shift();
-            log.core.info("a missed radio question is no longer there");
-            return;
-        }
-        if (!late(q, () => {
+        if (q.sentAt === null && game.data.get(q.context, "id", null) === null)
+            return decline(q, "a missed radio question is no longer there");
+        // The game would show it for both cars again.
+        if (q.sentAt === null && q.partly)
+            return decline(q, "a missed radio question was answered for one car only");
+        if (late(q, () => {
             log.core.info("a radio question came behind another screen: showing it now");
             show("ShowTeamComms", q.context, true);
         }))
-            return;
-        questions.shift();
-        if (q.car < 0) {
-            log.core.warn("a missed radio question didn't show, and it names no car");
-            return;
-        }
-        log.core.warn("a missed radio question didn't show: answering no, as its second button does");
-        game.engine.sendEvent("CommsResponse", q.car, false, q.dilemma);
+            decline(q, "a missed radio question didn't show");
     }
 
     function step() {
@@ -135,21 +145,29 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
         const v = game.data.getMany(context, ["commReceiverCarID", "dilemma"]);
         if (!v.dilemma)
             return;
-        questions.push({
-            context: context.slice(), dilemma: v.dilemma,
-            car: typeof v.commReceiverCarID === "number" ? v.commReceiverCarID : -1, sentAt: null,
-        });
+        const car = v.commReceiverCarID;
+        const cars = typeof car === "number" && car >= 0 ? [car] : game.cars();
+        questions.push({ context: context.slice(), dilemma: v.dilemma, cars, partly: false, sentAt: null });
         look();
     }
 
-    // The answer is for the question on the screen, which is still there now. With none, an addon answered a kept one.
-    function answered(car, dilemma) {
-        const asked = questions.length > 0 && questions[0].sentAt !== null;
-        if (!asked && present(QUESTION))
+    // A yes leaves the game with no open question at all. A no is for the question on the screen, which is still there
+    // now; with none, an addon answered a kept one.
+    function answered(car, yes, dilemma) {
+        if (yes) {
+            questions = [];
             return;
-        const i = asked ? 0 : questions.findIndex((q) => (q.car === car || q.car < 0) && q.dilemma === dilemma);
-        if (i >= 0)
-            questions.splice(i, 1);
+        }
+        const shown = questions.length > 0 && questions[0].sentAt !== null;
+        if (!shown && present(QUESTION))
+            return;
+        const q = shown ? questions[0] : questions.find((x) => x.cars.includes(car) && x.dilemma === dilemma);
+        if (!q)
+            return;
+        q.cars = q.cars.filter((c) => c !== car);
+        q.partly = true;
+        if (!q.cars.length)
+            questions.splice(questions.indexOf(q), 1);
     }
 
     function onSent(args) {
@@ -157,8 +175,8 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
             asked = true;
             redFlag = null;
         }
-        else if (args[0] === "CommsResponse") {
-            answered(args[1], args[3]);
+        else if (args[0] === "CommsResponse" && !declining) {
+            answered(args[1], !!args[2], args[3]);
         }
         else {
             return;
@@ -166,9 +184,13 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
         rest();
     }
 
-    function forget(stage) {
-        // The page has just read the session it opened in.
-        if (stage && stage.previous === null)
+    // Forgets everything at a new session. No stage is one that could not be read.
+    function onStage(event) {
+        const before = lastStage;
+        if (event.stage === null || event.stage === before)
+            return;
+        lastStage = event.stage;
+        if (before === null)
             return;
         redFlag = null;
         questions = [];
@@ -209,7 +231,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger"], function (require
         game = context;
         engine.addListener("ShowRedFlagModal", onRedFlag);
         engine.addListener("ShowTeamComms", onRadio);
-        context.bus.on("stage", forget);
+        context.bus.on("stage", onStage);
         context.native.onConnection((c) => {
             if (c.available)
                 report();

@@ -33,17 +33,18 @@ function weekend(opts) {
     const sent = [];
     const reported = [];
     const lines = [];
-    const g = { screen: null, dialog: false, question: null, redFlag: false, open: new Map(), saved: null };
+    const g = { screen: null, dialog: false, question: null, redFlag: false, count: 0, open: new Map(), saved: null };
     const add = (name, fn) => handlers.set(name, (handlers.get(name) || []).concat(fn));
     const off = (name, fn) => handlers.set(name, (handlers.get(name) || []).filter((h) => h !== fn));
     const Engine = { addListener: add, removeListener: off, triggerListener: (n, ...a) => engine.trigger(n, ...a), sendEvent: (n, ...a) => engine.trigger(n, ...a) };
     add("HideRedFlagDialog", () => { g.redFlag = false; });
-    add("CommsResponse", (car) => { g.open.delete(car); });
+    // The game's count of open questions: one for each car, a yes ends them all and a no ends one.
+    add("CommsResponse", (car, yes) => { g.open.delete(car); g.count = yes ? 0 : g.count - 1; });
 
     const onRedFlag = () => { g.dialog = !o.broken; };
     const onRadio = (context, paused) => { g.question = !o.broken && paused ? g.open.get(2) || g.open.get(1) || null : null; };
     const goTo = (screen) => {
-        if (g.screen === "Race") {
+        if (g.screen === "Race" || g.screen === "Practice") {
             off("ShowRedFlagModal", onRedFlag);
             off("ShowTeamComms", onRadio);
             g.saved = g.question;
@@ -51,7 +52,7 @@ function weekend(opts) {
             g.question = null;
         }
         g.screen = screen;
-        if (screen === "Race") {
+        if (screen === "Race" || screen === "Practice") {
             add("ShowRedFlagModal", onRedFlag);
             add("ShowTeamComms", onRadio);
             g.question = g.saved;
@@ -62,7 +63,7 @@ function weekend(opts) {
 
     global.window = { engine };
     global.document = {
-        querySelector: (s) => (s === ".RaceView_root" ? g.screen === "Race" : s === ".PitOptionsRedFlagModal_content" ? g.dialog : g.question) ? {} : null,
+        querySelector: (s) => (s === ".RaceView_root" ? g.screen === "Race" || g.screen === "Practice" : s === ".PitOptionsRedFlagModal_content" ? g.dialog : g.question) ? {} : null,
     };
     const log = { core: { info: (m) => lines.push(m), warn: (m) => lines.push(m), error: (m, e) => { throw e; } } };
     const shared = {
@@ -78,19 +79,19 @@ function weekend(opts) {
         reports: () => o.reports, available: () => true, onConnection: (fn) => { connection = fn; },
         report: (method, args) => { reported.push([method, args]); return Promise.resolve({ status: "ok", result: { red_flag: g.redFlag } }); },
     };
-    const data = { get: (c, p, f) => (o.gone ? f : 7), getMany: () => ({ commReceiverCarID: o.car === undefined ? 2 : o.car, dilemma: 3 }) };
+    const data = { get: (c, p, f) => (o.gone ? f : 0), getMany: () => ({ commReceiverCarID: o.car === undefined ? 2 : o.car, dilemma: 3 }) };
     const heard = [];
     add("ShowTeamComms", () => { if (!missed.showing()) heard.push("radio"); });
     if (o.relay)
-        missed.install({ engine: Engine, native, data, bus: { on: (n, f) => bus.set(n, f) }, screen: () => g.screen });
+        missed.install({ engine: Engine, native, data, bus: { on: (n, f) => bus.set(n, f) }, screen: () => g.screen, cars: () => [1, 2] });
     return {
         g, sent, reported, lines, goTo, heard,
         connection: (available) => connection({ available }),
-        stage: (previous = 5) => bus.get("stage")({ previous }),
+        stage: (stage) => bus.get("stage")({ stage }),
         redFlag() { g.redFlag = true; engine.trigger("ShowRedFlagModal"); },
-        ask(car, paused = true) { if (paused) g.open.set(car, { car }); engine.trigger("ShowTeamComms", QUESTION, paused); },
+        ask(car, paused = true) { if (paused) { g.open.set(car, { car }); g.count += o.car === -1 ? 2 : 1; } engine.trigger("ShowTeamComms", QUESTION, paused); },
         pressContinue() { g.dialog = false; Engine.sendEvent("HideRedFlagDialog"); },
-        answer(car) { Engine.sendEvent("CommsResponse", car, true, 3); g.question = null; },
+        answer(car, yes = true) { Engine.sendEvent("CommsResponse", car, yes, 3); g.question = null; },
         wait(ms) { for (let t = 0; t < ms; t += 250) { now += 250; if (timer) timer.fn(); } },
         looking: () => timer !== null,
         count: (name) => sent.filter((s) => s[0] === name).length,
@@ -196,8 +197,13 @@ test("a second red flag of the session is kept too, and a new session forgets th
         t.pressContinue();
     }
     t.goTo("PitOptions");
+    t.stage(5);
     t.redFlag();
-    t.stage();
+    t.stage(null);
+    t.stage(5);
+    t.wait(1000);
+    assert.equal(t.looking(), true);
+    t.stage(6);
     t.goTo("Race");
     t.wait(10000);
     assert.equal(t.g.dialog, false);
@@ -238,11 +244,15 @@ test("two questions are asked one after the other", () => {
     t.goTo("Race");
     t.wait(5000);
     assert.equal(t.count("ShowTeamComms"), 3);
-    t.answer(2);
+    t.answer(2, false);
     t.g.open.set(2, { car: 2 });
     t.wait(1000);
     assert.equal(t.count("ShowTeamComms"), 4);
     assert.ok(t.g.question);
+    t.answer(2, false);
+    t.wait(1000);
+    assert.equal(t.g.count, 0);
+    assert.equal(t.looking(), false);
 });
 
 test("a question that never shows is answered no, once and for its own car", () => {
@@ -255,15 +265,7 @@ test("a question that never shows is answered no, once and for its own car", () 
     assert.equal(t.looking(), false);
 });
 
-test("a question the game dropped, one an addon answered and a plain message are not asked again", () => {
-    const dropped = weekend({ gone: true });
-    dropped.goTo("PitOptions");
-    dropped.ask(2);
-    dropped.goTo("Race");
-    dropped.wait(10000);
-    assert.equal(dropped.count("ShowTeamComms"), 1);
-    assert.equal(dropped.count("CommsResponse"), 0);
-
+test("a question an addon answered and a plain message are not asked again", () => {
     const t = weekend();
     t.goTo("PitOptions");
     t.ask(2);
@@ -304,7 +306,7 @@ test("a broken connection to the native core doesn't stop it", () => {
 test("a page that loads while a red flag is open shows its dialog", async () => {
     const t = weekend({ openRedFlag: true });
     await null;
-    t.stage(null);
+    t.stage(5);
     t.wait(500);
     assert.equal(t.g.dialog, true);
     assert.equal(t.count("ShowRedFlagModal"), 1);
@@ -326,4 +328,54 @@ test("a page that loads without one shows nothing, and a later connection doesn'
     t.wait(10000);
     assert.equal(t.count("ShowRedFlagModal"), 1);
     assert.equal(t.count("HideRedFlagDialog"), 1);
+});
+
+test("a yes ends every kept question", () => {
+    const t = weekend();
+    t.goTo("PitOptions");
+    t.ask(2);
+    t.ask(2);
+    t.goTo("Race");
+    t.wait(5000);
+    t.answer(2, true);
+    t.wait(30000);
+    assert.equal(t.g.count, 0);
+    assert.equal(t.count("ShowTeamComms"), 3);
+    assert.equal(t.looking(), false);
+});
+
+test("every question that can't be asked is answered no, so the game has none open", () => {
+    for (const [opts, questions, answers] of [
+        [{ broken: true }, 2, 2], [{ gone: true }, 2, 2], [{ broken: true, car: -1 }, 1, 2], [{ gone: true, car: -1 }, 1, 2],
+    ]) {
+        const t = weekend(opts);
+        t.goTo("PitOptions");
+        for (let i = 0; i < questions; i++)
+            t.ask(2);
+        t.goTo("Race");
+        t.wait(30000);
+        assert.equal(t.count("CommsResponse"), answers, JSON.stringify(opts));
+        assert.equal(t.g.count, 0, JSON.stringify(opts));
+        assert.equal(t.looking(), false);
+    }
+});
+
+test("a question for both cars that an addon answered for one is not asked again for both", () => {
+    const t = weekend({ car: -1 });
+    t.goTo("PitOptions");
+    t.ask(2);
+    t.answer(1, false);
+    t.goTo("Race");
+    t.wait(10000);
+    assert.equal(t.count("ShowTeamComms"), 1);
+    assert.equal(t.g.count, 0);
+});
+
+test("the practice screen is a race screen too", () => {
+    const t = weekend();
+    t.goTo("PitOptions");
+    t.redFlag();
+    t.goTo("Practice");
+    t.wait(500);
+    assert.equal(t.g.dialog, true);
 });
