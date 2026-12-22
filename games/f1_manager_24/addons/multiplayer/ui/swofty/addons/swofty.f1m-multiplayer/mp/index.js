@@ -15,10 +15,10 @@ define([], function () {
         // Its dialog stays off until it has been seen whole: without the game's dialog the line says it all.
         { id: "link", deny: ["project/modules/dialogsModule/components/HorizontalDialogBox"] },
         { id: "without" },
-        { id: "chat", on: false },
+        { id: "chat" },
         { id: "live", on: false },
         { id: "finish", on: false },
-        { id: "race", on: false },
+        { id: "race" },
         { id: "season", on: false },
         { id: "orders" },
         { id: "here", css: false },
