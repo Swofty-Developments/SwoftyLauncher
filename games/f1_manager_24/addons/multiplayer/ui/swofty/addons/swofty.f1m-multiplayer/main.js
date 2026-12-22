@@ -1137,7 +1137,13 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         defend: "Defending", attack: "Overtaking", team_orders: "Team order", pit_request: "Pit stop", pit_call_in: "Pit stop", pit_cancel: "Pit stop",
         delay_pit: "Pit stop timing", delay_pit_if_infront: "Pit stop timing", pit_on_sc: "Pit stop timing", pit_release: "Send out", retire: "Retire"
     };
+    // A cancelled order: what its row says once the host's game has it, and until then.
+    var ORDER_CANCELS = {
+        pit_cancel: ["Pit stop cancelled", "Cancelling the pit stop"],
+        setup_cancel: ["Set-up cancelled", "Cancelling the set-up"]
+    };
     var ORDER_ROWS = 6;
+    var ORDER_WAIT_S = 15;
 
     // This player's last orders and what became of them, the newest first: one row for each car and kind.
     function orderRows(live) {
@@ -1152,9 +1158,13 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         }).slice(0, ORDER_ROWS).map(function (o) {
             var refused = o.state === "refused";
             var why = String(o.reason || "").replace(/^car \d+: /, "").replace(/\.$/, "");
+            var late = Date.now() / 1000 - seconds(o.at) >= ORDER_WAIT_S;
             var said = refused ? "refused" + (why ? ": " + why : "") : o.state === "ok" ? "the host's game has it"
-                : live.host_left ? "waiting for the host to come back" : "sent, no answer from the host's game yet";
-            return { at: seconds(o.at), refused: refused, text: "Car " + (o.car % 2 + 1) + ", " + ORDER_NAMES[o.command] + ": " + said + "." };
+                : live.host_left ? "waiting for the host to come back"
+                : late ? "no answer, please check and send it again if needed" : "sent, no answer from the host's game yet";
+            var cancel = Object.prototype.hasOwnProperty.call(ORDER_CANCELS, o.command) ? ORDER_CANCELS[o.command] : null;
+            var name = cancel ? cancel[o.state === "ok" ? 0 : 1] : ORDER_NAMES[o.command];
+            return { at: seconds(o.at), refused: refused, text: "Car " + (o.car % 2 + 1) + ", " + name + ": " + said + "." };
         });
     }
 

@@ -211,3 +211,23 @@ test("the page says what became of a guest's orders, before the session and in i
         assert.deepEqual(texts(live), []);
     assert.equal(orderRows({ race: { orders: Array.from({ length: 20 }, (_, i) => order(i, i, "pace", "ok")) } }).length, 6);
 });
+
+test("a cancelled order has its own words and takes the row of what it cancels", () => {
+    const at = Date.now();
+    const texts = (...orders) => Array.from(orderRows({ race: { orders: orders.map(([command, state, reason = ""], i) => ({ id: i + 1, car: 18, command, state, reason, at })) } }), (r) => r.text);
+    assert.deepEqual(texts(["pit_request", "ok"], ["pit_cancel", "ok"]), ["Car 1, Pit stop cancelled: the host's game has it."]);
+    assert.deepEqual(texts(["pit_request", "ok"], ["pit_cancel", "sent"]), ["Car 1, Cancelling the pit stop: sent, no answer from the host's game yet."]);
+    assert.deepEqual(texts(["pit_cancel", "refused", "car 18: It is in the pit lane."]), ["Car 1, Cancelling the pit stop: refused: It is in the pit lane."]);
+    assert.deepEqual(texts(["pit_cancel", "ok"], ["pit_request", "ok"]), ["Car 1, Pit stop: the host's game has it."]);
+    assert.deepEqual(texts(["car_setup", "ok"], ["setup_cancel", "ok"]), ["Car 1, Set-up cancelled: the host's game has it."]);
+});
+
+test("an order without an answer says so after 15 seconds, and the host's return ends the wait", () => {
+    const text = (ago, state = "sent", live = {}) => orderRows({ ...live, race: { orders: [{ id: 1, car: 18, command: "pit_request", state, reason: "", at: Date.now() - ago * 1000 }] } })[0].text;
+    const late = "Car 1, Pit stop: no answer, please check and send it again if needed.";
+    assert.equal(text(10), "Car 1, Pit stop: sent, no answer from the host's game yet.");
+    assert.equal(text(16), late);
+    assert.equal(text(600), late);
+    assert.equal(text(600, "sent", { host_left: true }), "Car 1, Pit stop: waiting for the host to come back.");
+    assert.equal(text(600, "ok"), "Car 1, Pit stop: the host's game has it.");
+});
