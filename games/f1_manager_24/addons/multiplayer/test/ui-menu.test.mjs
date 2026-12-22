@@ -40,9 +40,10 @@ const live = (over = {}) => ({
 const state = (over = {}) => ({ room: room(), link: { state: "live" }, live: live(), ...over });
 
 test("the room's save is named without its folder or ending, and a strange name is refused", () => {
-    assert.equal(model.slotOf(room()), "save7");
-    assert.equal(model.slotOf({ slot: "/a/b/save12.sav" }), "save12");
-    assert.equal(model.slotOf({ slot: "/a/b/save 1;x.sav" }), null);
+    assert.equal(model.slotOf(state()), "save7");
+    assert.equal(model.slotOf({ room: { slot: "/a/b/save12.sav" } }), "save12");
+    assert.equal(model.slotOf({ room: {}, launch: { slot: "save3" } }), "save3");
+    assert.equal(model.slotOf({ room: { slot: "/a/b/save 1;x.sav" } }), null);
     assert.equal(model.slotOf({}), null);
     assert.equal(model.slotOf(null), null);
 });
@@ -70,10 +71,12 @@ test("the one next step: wait, open, or go back to the launcher", () => {
     const can = { canOpen: true };
     const save = { found: true, label: "22/12/2026 - 17:42", day: "2026-03-10" };
     assert.deepEqual(plain(model.step(state(), save, can)), { can: true, tone: "ready", label: "Continue the career", detail: "22/12/2026 - 17:42" });
-    assert.equal(model.step(state({ room: room({ slot: null }) }), null, can).label, "Wait for Alex to start the career");
+    assert.equal(model.step(state({ room: room({ slot: null }), live: null }), null, can).label, "Wait for Alex to start the career");
     const hosting = room({ host: true, user: "a", slot: null });
     assert.match(model.step(state({ room: hosting, live: null }), null, can).label, /in the launcher$/);
     assert.equal(model.step(state({ link: { state: "closed" } }), save, can).can, false);
+    const unnamed = state({ room: room({ slot: undefined, career: "c1" }), live: null });
+    assert.equal(model.step(unnamed, null, can).label, "Continue the career");
     assert.equal(model.step(state(), { found: false }, can).can, false);
 });
 
@@ -99,6 +102,7 @@ test("the game's other saves are told apart from the room's", () => {
     assert.match(model.otherSaves("save7", "save7", true), /room's career too/);
     assert.match(model.otherSaves("save7", "save1", true), /not the room's/);
     assert.match(model.otherSaves("save7", "autosave", true), /autosave, not the room's save/);
+    assert.doesNotMatch(model.otherSaves(null, "save1", true), /not the room's/);
     assert.equal(model.otherSaves("save7", null, false), "Not part of the room");
 });
 
