@@ -1257,3 +1257,37 @@ fn a_season_change_never_calculates_with_an_engine_supplier() {
         assert_eq!(used(to, 32), 3);
     }
 }
+
+#[test]
+fn a_season_change_keeps_the_created_team_and_the_team_the_player_manages() {
+    for (team, kept, reset) in [(32, "32", "1,9"), (9, "9,32", "1")] {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(&format!(
+            "ATTACH DATABASE ':memory:' AS s;\
+             CREATE TABLE Player (TeamID INTEGER, CustomTeamEnabled INTEGER);\
+             INSERT INTO Player VALUES ({team}, 1);\
+             CREATE TABLE Teams (TeamID INTEGER PRIMARY KEY);\
+             INSERT INTO Teams VALUES (1), (9), (32);\
+             CREATE TABLE Staff_Contracts (StaffID INTEGER, ContractType INTEGER, TeamID INTEGER);\
+             CREATE TABLE s.Staff_Contracts (StaffID INTEGER, ContractType INTEGER, TeamID INTEGER);\
+             CREATE TABLE s.Staff_GameData (StaffID INTEGER, StaffType INTEGER);\
+             CREATE TABLE s.Swofty_Career (Key TEXT, Value TEXT);\
+             CREATE TEMP TABLE _p (k TEXT, v TEXT);\
+             INSERT INTO temp._p VALUES ('my_drivers', 'keep'), ('your_car', 'follow');"
+        ))
+        .unwrap();
+        c.execute_batch(include_str!("advance_00_ctx.sql")).unwrap();
+        let teams = |table: &str| -> String {
+            c.query_row(
+                &format!(
+                    "SELECT group_concat(TeamID) FROM (SELECT TeamID FROM temp.{table} ORDER BY TeamID)"
+                ),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(teams("_keep"), kept);
+        assert_eq!(teams("_pace_reset"), reset);
+    }
+}
