@@ -233,7 +233,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return say("paused", "warning", mine ? "Waiting for your game" : "Waiting for " + who,
             (mine ? "Your" : who + "'s") + " game can't do something this room needs.",
             mine ? "Close the game and press Play on the room page." : r.isHost ? "Go on without " + who + ", or wait until they are back."
-                : "You don't need to do anything. " + r.hostName + " can go on without " + who + ".",
+                : "You don't need to do anything. " + (r.members.some(function (m) { return m.host && m.id === p.member; })
+                    ? "It goes on when they are back." : r.hostName + " can go on without " + who + "."),
             { actions: r.isHost && !mine ? [{ id: "without", ids: [p.member], label: "Go on without " + who }] : [] });
     }
 
@@ -251,9 +252,9 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var name = stageName(r.stage);
         var others = r.waited.filter(function (m) { return m.id !== r.me.id; });
         var mine = partsOf(r, r.me.id);
+        if (r.me.spectator && r.waited.length)
+            return say("watching", "waiting", "Waiting for " + (names(others) || r.hostName), cap(name) + " starts when everyone is ready.", "You're watching. You don't need to do anything.");
         if (!r.isHost && !iAmReady(r)) {
-            if (r.me.spectator)
-                return say("watching", "waiting", "Waiting for " + (names(others) || r.hostName), cap(name) + " starts when everyone is ready.", "You're watching. You don't need to do anything.");
             if (r.kept && !mine.length)
                 return say("unready", "waiting", "You're not ready", r.hostName + " is ready and waits for you.", "Tell the room when your cars are set.",
                     { actions: [{ id: "ready", label: "I'm ready" }] });
@@ -287,6 +288,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
 
     function hostRuns(r) {
         var name = stageName(r.hostStage);
+        if (r.me.spectator)
+            return say("watching", "live", cap(name) + " is running", "It runs in " + r.hostName + "'s game.", "You're watching. You don't need to do anything.");
         if (r.ahead > 0) {
             var missed = between(r.ctx.order, r.stage, r.hostStage);
             return say("behind", "live", r.hostName + " is in " + name, "Your game is still at " + stageName(r.stage) + ". " +
