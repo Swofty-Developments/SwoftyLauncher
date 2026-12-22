@@ -953,10 +953,15 @@ static void race()
            "tyre_select passes the car and the tyre set, as SelectedTyreChanged(carID, tyreID)");
     expect(l.command(2, "tyre_select", "null", a.done()).code == Code::refused, "tyre_select needs a tyre set");
     a = {};
-    l.command(1, "setup_submit", "{\"value\": 9}", a.done());
+    l.command(2, "setup_submit", "{\"value\": 9}", a.done());
     l.on_engine_tick();
-    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 1, 0},
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 2, 0},
            "setup_submit passes only the car, as SubmitActiveSessionSetup(carID)");
+    const size_t submitted = calls.size();
+    a = {};
+    l.command(1, "setup_submit", "null", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && calls.size() == submitted, "and only for the player's own cars");
     a = {};
     l.command(2, "pit_request", "{\"tyre\": 3, \"penalty\": true}", a.done());
     l.on_engine_tick();
