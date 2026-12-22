@@ -62,6 +62,11 @@ pub fn track_file(code: &str) -> String {
     format!("{ASSET_ROOT}/environment_package/tracks/{code}/{code}.erp")
 }
 
+/// The archive every stock track has and no added track writes: the stock tracks have no `<code>.erp`.
+pub fn stock_track_file(code: &str) -> String {
+    format!("{ASSET_ROOT}/environment_package/tracks/{code}/{code}_common.erp")
+}
+
 pub fn track_group(code: &str, rel: &str) -> String {
     format!("asset_groups/environment_package/tracks/{code}/{rel}.assetgroup")
 }

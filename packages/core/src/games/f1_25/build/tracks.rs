@@ -12,8 +12,8 @@ use super::run::Run;
 use super::{Built, GVDB, Pipeline, original, source_dir};
 use crate::activation::place::{
     ASSET_ROOT, AiTeam, LayerWorld, PlaceInput, SLOTS, ai_alias_lines, ai_scaled_lines, group_erp,
-    missing_worlds, place, room_for, shared_ai, slot_asset_group, slot_file, split_archive, track_file,
-    track_group,
+    missing_worlds, place, room_for, shared_ai, slot_asset_group, slot_file, split_archive, stock_track_file,
+    track_file, track_group,
 };
 use crate::activation::season_ai::{Reference, STOCK_TEAMS, SeasonAi};
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
@@ -602,8 +602,9 @@ impl Pipeline<'_, '_> {
                 .collect();
             let main = track_file(&pkg.track_code);
             let split_ai = slot.is_none() && !edited(planner, &main);
+            let stock = stock_track_file(&pkg.track_code);
             let replaces_stock =
-                slot.is_none() && game.dir.join(&main).is_file() && !left_over(store, game, &main);
+                slot.is_none() && game.dir.join(&stock).is_file() && !left_over(store, game, &stock);
             let shared = shared_ai(
                 &pkg.track_code,
                 planner.registered_groups(),

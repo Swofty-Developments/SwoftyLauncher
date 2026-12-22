@@ -2281,3 +2281,74 @@ fn team_edits_follow_the_track_archive_through_a_build_that_edits_it() {
     );
     std::fs::remove_dir_all(&root).ok();
 }
+
+#[test]
+fn a_build_leaves_a_stock_team_edit_out_of_a_track_in_a_stock_tracks_place() {
+    use swofty_formats::erp::ErpFile;
+
+    use super::archives::install_ops;
+    use crate::addons::builtin::LoaderPin;
+
+    let root = std::env::temp_dir().join(format!("swofty-build-stock-place-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let _pin = LoaderPin::none();
+    crate::games::f1_25::build::setup::PINNED_FEATURES.set(Some(crate::asset::Features {
+        stable: BTreeSet::from([crate::asset::Kind::Group]),
+        ..Default::default()
+    }));
+    let game = record_track_game(&root);
+    let store = Store::new(root.join("data"));
+
+    let code = "testring";
+    let mclaren = "2025_asset_groups/environment_package/tracks/testring/ai/f1_2025_vehicle_package/mclaren/mclaren.erp";
+    let data =
+        "eaid://environment_package/tracks/testring/ai/f1_2025_vehicle_package/mclaren/mclaren.vp_times";
+    let world = "eaid://environment_package/tracks/testring/wep/testring_common.wep";
+    let stock = crate::activation::place::stock_track_file(code);
+    for (rel, bytes) in [
+        (stock.as_str(), archive_of("WEP", &[world], 1)),
+        (mclaren, archive_of("WEP", &[data], 1)),
+    ] {
+        std::fs::create_dir_all(game.dir.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(game.dir.join(rel), bytes).unwrap();
+    }
+    record_addon_with_video(&store, &root, "mod.track", code, None);
+    std::fs::write(
+        store.addons_dir().join("mod.track/track/testring.erp"),
+        archive_of("WEP", &[world, data], 0),
+    )
+    .unwrap();
+    let edit = format!(
+        r#"{{"op":"erp.replace-resource","erp":"{mclaren}","resource":"{data}","source":"tune.bin"}}"#
+    );
+    install_ops(
+        &store,
+        &root,
+        "mod.tune",
+        "Tune",
+        &edit,
+        &[("tune.bin", vec![7; 5])],
+    );
+
+    let built = build(&store, "default", &game).unwrap();
+    let src = built
+        .plan
+        .added
+        .get(mclaren)
+        .or_else(|| built.plan.data.get(mclaren))
+        .unwrap_or_else(|| panic!("{:?}", built.warnings));
+    let file = ErpFile::open(src).unwrap();
+    let held = file.load(&file.erp.resources[0]).unwrap().fragments[0]
+        .data()
+        .unwrap();
+    assert_ne!(held, [7; 5]);
+    assert!(
+        built
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("Tune: its change to the AI data of mclaren is left out")),
+        "{:?}",
+        built.warnings
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
