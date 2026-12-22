@@ -634,3 +634,21 @@ test("on the race screen the line stands under the place of the game's banner", 
     assert.equal(s.mounts["screen.top"].props.low, true);
     s.undo();
 });
+
+test("the line is the kit's banner, and still speaks when the game's banner style is missing", () => {
+    const s = stage(room({ not_live: "the host's game has not started the live session" }), false);
+    s.run(2000);
+    const draw = () => { const e = s.mounts["screen.top"]; return plain(e.C(e.props)); };
+    assert.match(JSON.stringify(draw()), /f1m-link-own.*Joining.*Waiting for Ari's game/, "a kit without the banner");
+    let got = null;
+    kit.Banner = (props) => { got = props; return { type: "Banner", props, kids: [] }; };
+    try {
+        assert.doesNotMatch(JSON.stringify(draw()), /f1m-link-own/);
+        assert.deepEqual([got.title, got.text, got.tone, got.at, got.of], ["Joining", "Waiting for Ari's game", "live", 1, 3]);
+        kit.Banner = () => null;
+        assert.match(JSON.stringify(draw()), /f1m-link-own.*Joining/);
+    } finally {
+        delete kit.Banner;
+        s.undo();
+    }
+});

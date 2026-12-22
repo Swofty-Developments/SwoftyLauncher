@@ -797,14 +797,20 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var l = props.line;
         if (!l)
             return null;
-        var bar = l.value !== null && l.value !== undefined ? h(Kit.Rule, { value: l.value, tone: l.tone, className: "f1m-link-bar" })
-            : typeof l.step === "number" ? h(Kit.Rule, { at: l.step, of: STEPS.length, tone: l.tone, className: "f1m-link-bar" }) : null;
-        return h("div", { className: Kit.cls("f1m-link", props.low && "f1m-link-low"), ref: props.lineRef },
-            h("div", { className: "f1m-link-words" },
-                h(Kit.Icon, { name: l.tone, tone: l.tone }),
-                h("div", { className: "f1m-link-head" }, l.head),
-                h("div", { className: "f1m-link-text" }, props.long || l.text)),
-            bar || h("div", { className: Kit.cls("f1m-link-edge", "mp-fill-" + l.tone) }));
+        var steps = typeof l.step === "number" && (l.value === null || l.value === undefined);
+        var own = { value: l.value, at: steps ? l.step : undefined, of: steps ? STEPS.length : undefined };
+        var box = { className: Kit.cls("f1m-link", props.low && "f1m-link-low"), ref: props.lineRef };
+        // Nothing comes back when the game's banner style is not there. The line still has to say it then.
+        var banner = Kit.Banner ? Kit.Banner(Object.assign({ title: l.head, text: props.long || l.text, tone: l.tone }, own)) : null;
+        if (banner)
+            return h("div", box, banner);
+        var bar = steps || typeof l.value === "number";
+        return h("div", box,
+            h("div", { className: "f1m-link-own" },
+                h("div", { className: "f1m-link-words" },
+                    h("div", { className: Kit.cls("f1m-link-head", "mp-tone-" + l.tone) }, l.head),
+                    h("div", { className: "f1m-link-text" }, props.long || l.text)),
+                bar ? h(Kit.Rule, Object.assign({ tone: l.tone }, own)) : null));
     }
 
     function Dialog(props) {
