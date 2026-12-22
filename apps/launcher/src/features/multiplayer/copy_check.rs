@@ -165,7 +165,7 @@ impl Shell {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Block, Unfit, block_text, unfit_text};
 
     #[test]
     fn what_a_player_reads_names_no_internals() {
