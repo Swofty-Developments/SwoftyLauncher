@@ -1178,8 +1178,52 @@ static void front_end_leak_tests()
            "a room leaves a Grand Prix's and a Time Trial's pick as it is");
 }
 
+static void replay_load_lists()
+{
+    const std::vector<uint16_t> teams{23, 24, 24, 22}, drivers{1, 2, 3, 4};
+    std::vector<era::ReplayList> lists{{"cs_f1_2016", {0, 1}, {1, 2}, false},
+                                       {"bdy_tt", {22, 23, 24}, {1, 2, 3, 4}, true},
+                                       {"bdy", {22, 23, 24, 25}, {1, 2, 3, 4}, false}};
+    era::ReplayPick p = era::replay_list(lists, teams, drivers, "swofty_f1");
+    CHECK(p.index == 2, "a replay loads the race list that holds its teams and drivers");
+    lists[2].drivers = {1};
+    CHECK(era::replay_list(lists, teams, drivers, "swofty_f1").index == 1, "more of its drivers beats the race list");
+    lists[1] = {"bdy_copy", {22, 23, 24}, {1}, false};
+    p = era::replay_list(lists, teams, drivers, "swofty_f1");
+    CHECK(p.index == 1 && p.line.find("matching as well: bdy") != std::string::npos, "a tie takes the first and says so");
+    p = era::replay_list({lists[0]}, teams, drivers, "swofty_f1");
+    CHECK(p.index == -1 && p.line.find("22,23,24") != std::string::npos, "another season's list is not loaded");
+    CHECK(era::replay_list({}, teams, drivers, "swofty_f1").index == -1, "a setup mode with no list loads none");
+    CHECK(era::replay_stop(p.line).find("Replay load stopped: ") == 0, "the stop names the replay");
+    CHECK(era::replay_list_foreign({0, 1}, teams), "a chosen list with none of the replay's teams is another grid");
+    CHECK(!era::replay_list_foreign({0, 22}, teams) && !era::replay_list_foreign({}, teams) &&
+              !era::replay_list_foreign({0, 1}, {}),
+          "a list sharing a team, or an unread one, is left alone");
+}
+
+static void replay_then_grand_prix()
+{
+    era::ReplayHold hold;
+    hold.game_loaded(false, 0);
+    CHECK(!hold.take(), "reading a replay's header is not a replay load");
+    hold.game_loaded(true, 1);
+    CHECK(!hold.take(), "a replay the game refused loads no session");
+    hold.game_loaded(true, 0);
+    CHECK(hold.take(), "the load after the Theatre's is the replay's");
+    hold.filled(0x1000, 0x2000);
+    CHECK(hold.release(0x1000, 0x2000), "the replay's list is taken back when its session unloads");
+    CHECK(!hold.take(), "the Grand Prix after it is not a replay load");
+    CHECK(!hold.release(0x1000, 0x2000), "a list the Grand Prix then gets is its own");
+    hold.filled(0x1000, 0x2000);
+    CHECK(!hold.release(0x1000, 0x3000), "a list picked since is kept");
+    hold.filled(0x1000, 0x2000);
+    CHECK(!hold.release(0x4000, 0x2000), "another mode's setup is left alone");
+}
+
 int main()
 {
+    replay_load_lists();
+    replay_then_grand_prix();
     std::vector<era::Box> have;
 
     era::Box a = box("cs_f1_2016", "lng_cs_f1_2016", "", 2016);
