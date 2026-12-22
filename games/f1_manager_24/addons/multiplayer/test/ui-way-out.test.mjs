@@ -75,8 +75,8 @@ async function screen(id, room, { deaf = false } = {}) {
     };
 }
 
+// Deals are a screen of the hub now, which the game itself leaves: ui-deals.test.mjs.
 const PAGES = [
-    { id: "deals", room: "deals", open: "mp-deals-line", page: "mp-deals-root" },
     { id: "chat", room: "chat", open: "mp-chat-entry", inner: true, page: "mp-chat-panel" },
 ];
 
