@@ -112,7 +112,7 @@ Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const
     } else if (!(ret & 0xff)) {
         p.call(s.on_load_failed, dbm, 0, 0, &ret);
         p.put<uint8_t>(handler + career::HANDLER_LOADED, 0);
-        st = Status::failed("the game's LoadImage refused the image; its failure step put the career back");
+        st = Status::failed("the game's LoadImage refused the image");
     }
     if (!p.call(s.rebuild_cache, dbm, 0, 0, &ret) && st.ok())
         st = Status::failed("the game's RebuildCache faulted");
@@ -193,6 +193,45 @@ Status start_load(Platform &p, const SlotSites &s, uintptr_t world, const std::s
             p.call(s.free, data, 0, 0, &ret);
     }
     return ok ? Status::good() : Status::failed("GameStartParams_InitLoad or GameFlow_StartGame faulted");
+}
+
+static bool read_autosave(Platform &p, uintptr_t handler, uintptr_t *save, uint8_t *on)
+{
+    return handler && p.get(handler + career::HANDLER_SAVE, save) && p.get(handler + career::HANDLER_AUTOSAVE, on);
+}
+
+void AutosaveHold::hold(Platform &p, uintptr_t handler)
+{
+    on_ = true;
+    handler_ = save_ = 0;
+    tick(p, handler, false);
+}
+
+void AutosaveHold::end(Platform &p, uintptr_t handler)
+{
+    on_ = false;
+    tick(p, handler, false);
+}
+
+void AutosaveHold::tick(Platform &p, uintptr_t handler, bool loading)
+{
+    uintptr_t save = 0;
+    uint8_t on = 0;
+    if (!active() || !read_autosave(p, handler, &save, &on))
+        return;
+    if (on_) {
+        if (loading || handler != handler_ || !save_)
+            save_ = loading ? 0 : save;
+        else if (save != save_)
+            on_ = was_on_ = false;
+        handler_ = handler;
+    }
+    if (on_) {
+        if (on && p.put<uint8_t>(handler + career::HANDLER_AUTOSAVE, 0))
+            was_on_ = true;
+    } else if (!was_on_ || on || p.put<uint8_t>(handler + career::HANDLER_AUTOSAVE, 1)) {
+        was_on_ = false;
+    }
 }
 
 } // namespace f1m

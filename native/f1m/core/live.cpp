@@ -35,6 +35,8 @@ constexpr const char *RELOAD_SLOT = "mp-reload";
 constexpr int64_t SAVE_TIMEOUT_MS = 60000, LOAD_TIMEOUT_MS = 180000, SLOT_POLL_MS = 250;
 // The core's own page tells the guest to stay on the hub while a received career waits: {"waiting": bool}.
 constexpr char LOAD_WAITS_EVENT[] = "career.load_waits";
+// A received career did not get to its load: {"restored": whether the career from before is back}.
+constexpr char LOAD_FAILED_EVENT[] = "career.load_failed";
 
 constexpr uint32_t TRACK_GUARD_LOGGED = 4;
 
@@ -347,6 +349,12 @@ void Live::on_engine_tick(float delta)
     if (looks_ && delta > looks::HITCH_SECONDS)
         looks_->hitch(now_ms());
     game_queue().drain();
+    if (p_ && autosave_.active()) {
+        autosave_.tick(*p_, current_save_handler(), loading());
+        // Every new page says it again, for as long as the room's data is in the game.
+        if (autosave_.holds() && !imported_ && !undo_ && page_conn_ && page_conn_ != failed_told_)
+            tell_failed(false);
+    }
     if (gate_held_ && now_ms() - gate_since_ms_ > GATE_MAX_HOLD_MS)
         release_gate_now("the hold ran past its limit (watchdog)", false);
     if (state_on_)
@@ -356,6 +364,7 @@ void Live::on_engine_tick(float delta)
     poll_settled();
     poll_slot();
     load_imported();
+    undo_import();
     if (looks_ && (looks_->pending() || looks_->following()) && !advancing(event_manager()))
         looks_->tick(now_ms());
     if (rules_)
@@ -1884,9 +1893,8 @@ Status Live::career_import(std::string bytes, int mode, Done done, uint64_t conn
         return Status::busy("another career call is running");
     const bool reload = mode == SWOFTY_F1M_IMPORT_RELOAD;
     std::function<void()> run = [this, reload, bytes = std::move(bytes), done, asked = now_ms()] {
-        CareerSites sites{row("career.export"),         row("career.import_step1"), row("career.import_step2"),
-                          row("career.import_restore"), row("career.import_step3"), row("ue.fmemory_malloc"),
-                          row("ue.fmemory_free")};
+        CareerSites sites = career_sites();
+        std::string before;
         GameState g;
         Status st = advancing(event_manager()) ? Status::busy("days are advancing") : Status::good();
         if (st.ok() && reload) {
@@ -1902,15 +1910,36 @@ Status Live::career_import(std::string bytes, int mode, Done done, uint64_t conn
             else if (g.saving.value_or(false) || state != 0)
                 st = Status::busy("the game is saving or loading");
         }
-        if (st.ok())
-            st = import_career(*p_, sites, reload ? g.save_handler : save_handler(), bytes.data(), bytes.size());
-        if (!st.ok() || !reload) {
-            career_busy_ = false;
-            done(st, {});
-            return;
+        const int64_t began = now_ms();
+        if (st.ok() && reload)
+            st = export_career(*p_, sites, g.save_handler, &before);
+        // One that could not be put back earlier is not the player's own.
+        const bool foreign = autosave_.holds();
+        const uintptr_t handler = reload ? g.save_handler : save_handler();
+        if (st.ok()) {
+            if (log_ && reload)
+                log_("career.live reload: the career from before is kept, " + std::to_string(before.size()) + " bytes in " +
+                     std::to_string(now_ms() - began) + " ms");
+            if (reload)
+                autosave_.hold(*p_, handler);
+            st = import_career(*p_, sites, handler, bytes.data(), bytes.size());
+            if (reload && (st.ok() || st.code == Code::failed)) {
+                imported_ = ImportedCareer{done, asked, g.world, std::move(before), foreign};
+                if (st.ok())
+                    load_imported();
+                else
+                    finish_imported(st, {});
+                return;
+            }
+            if (reload && !foreign)
+                autosave_.end(*p_, handler);
+            if (!reload && st.code == Code::failed) {
+                autosave_.hold(*p_, handler);
+                tell_failed(false);
+            }
         }
-        imported_ = ImportedCareer{done, asked, g.world};
-        load_imported();
+        career_busy_ = false;
+        done(st, {});
     };
     Status s = game_queue().post([this, reload, conn, done, run = std::move(run)]() mutable {
         if (reload)
@@ -2093,11 +2122,82 @@ void Live::finish_imported(const Status &s, const std::string &out)
 {
     ImportedCareer job = std::move(*imported_);
     imported_.reset();
-    career_busy_ = false;
+    Done done = std::move(job.done);
     if (!s.ok() && log_)
         log_(std::string("career.live reload: the ") + (job.saved ? "load" : "save") +
              " of the imported career failed: " + text(s));
-    job.done(s, s.ok() ? out : std::string());
+    if (s.ok()) {
+        autosave_.end(*p_, current_save_handler());
+        career_busy_ = false;
+    } else {
+        job.tried_ms = 0;
+        undo_ = std::move(job);
+    }
+    done(s, s.ok() ? out : std::string());
+}
+
+// The game's screen still shows the career from before, so that one goes back into the database.
+void Live::undo_import()
+{
+    if (!undo_ || slot_job_ || now_ms() - undo_->tried_ms < SLOT_POLL_MS)
+        return;
+    undo_->tried_ms = now_ms();
+    GameState g = read_state(*p_, state_rows_, false);
+    uint8_t state = 0;
+    if (g.save_handler)
+        p_->get(g.save_handler + career::HANDLER_SAVE_STATE, &state);
+    const bool left = g.world && g.world != undo_->world;
+    Status st = Status::good();
+    if (!left) {
+        st = state != 0 || g.advancing.value_or(false) || advancing(event_manager())
+                 ? Status::busy("the game saves, loads or advances")
+                 : import_career(*p_, career_sites(), g.save_handler, undo_->before.data(), undo_->before.size());
+        if (st.code == Code::busy)
+            return;
+    }
+    const bool restored = !left && st.ok() && !undo_->foreign;
+    undo_.reset();
+    if (log_)
+        log_("career.live reload: the career from before " +
+             (restored ? std::string("is back")
+                       : (left ? "is not put back, the player left it" : "could not be put back: " + text(st)) +
+                             "; autosave stays off until a career is loaded"));
+    if (restored) {
+        autosave_.end(*p_, g.save_handler);
+        tell_failed(true);
+        // The game's save object still has the image of the save made for the load, which a level change can read back.
+        if (start_slot_now(false, RELOAD_SLOT, slot_for(RELOAD_SLOT), [](const Status &, const std::string &) {}, now_ms()).ok())
+            return;
+    } else if (!left || g.screen == Screen::career || g.screen == Screen::race_weekend) {
+        if (autosave_.holds())
+            tell_failed(false);
+    }
+    career_busy_ = false;
+}
+
+void Live::tell_failed(bool restored)
+{
+    failed_told_ = page_conn_;
+    if (emit_)
+        emit_(LOAD_FAILED_EVENT, restored ? "{\"restored\":true}" : "{\"restored\":false}");
+}
+
+bool Live::loading()
+{
+    std::lock_guard<std::mutex> lock(m_);
+    return slot_job_ && slot_job_->load;
+}
+
+uintptr_t Live::current_save_handler()
+{
+    uintptr_t h = read_state(*p_, state_rows_, false).save_handler;
+    return h ? h : save_handler();
+}
+
+CareerSites Live::career_sites() const
+{
+    return {row("career.export"),       row("career.import_step1"), row("career.import_step2"), row("career.import_restore"),
+            row("career.import_step3"), row("ue.fmemory_malloc"),   row("ue.fmemory_free")};
 }
 
 Live &live()

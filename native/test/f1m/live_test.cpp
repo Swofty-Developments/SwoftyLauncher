@@ -1367,9 +1367,35 @@ static void game_state()
         order.push_back("release");
         return uintptr_t(0);
     };
-    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+    w.put(handler + career::HANDLER_SAVE, w.obj(0x290, 0, "CareerSaveGame_0"));
+    // The game's database: an export gives its image, an import replaces it.
+    std::string in_db = "the player's own", image;
+    in_db.insert(0, "SQLite format 3\0", 16);
+    const std::string own_db = in_db;
+    uint8_t accepts = 1;
+    struct {
+        const char *data;
+        int32_t num, max;
+    } exported{};
+    p.allow(&exported, sizeof exported);
+    p.fns[at(all, "career.export")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
+        image = in_db;
+        p.allow(image.data(), image.size());
+        exported = {image.data(), static_cast<int32_t>(image.size()), static_cast<int32_t>(image.size())};
+        w.put(out, reinterpret_cast<uintptr_t>(&exported));
+        return out;
+    };
+    p.fns[at(all, "career.import_restore")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        in_db = "the game's stock career";
+        return uintptr_t(0);
+    };
+    p.fns[at(all, "career.import_step2")] = [&](uintptr_t, uintptr_t img, uintptr_t) {
         order.push_back("load");
-        return uintptr_t(1);
+        uintptr_t arr = *reinterpret_cast<uintptr_t *>(img);
+        std::string now(*reinterpret_cast<char **>(arr), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
+        if (accepts || now == own_db)
+            in_db = now;
+        return uintptr_t(accepts || now == own_db);
     };
     p.fns[at(all, "career.import_step3")] = [&](uintptr_t, uintptr_t, uintptr_t) {
         order.push_back("rebuild");
@@ -1596,6 +1622,94 @@ static void game_state()
     wait();
     expect(a.called && a.status.code == Code::busy && order.back() == "save swofty_mp-reload",
            "a career the player opened after the import is not loaded over");
+
+    // The host's career in the database under the player's own screen: the game must not autosave it.
+    const char *FAILED = "career.load_failed";
+    uintptr_t save_a = w.obj(0x290, 0, "CareerSaveGame_a"), save_b = w.obj(0x290, 0, "CareerSaveGame_b");
+    auto autosave = [&] {
+        uint8_t on = 9;
+        p.get(handler + career::HANDLER_AUTOSAVE, &on);
+        return on;
+    };
+    auto plays = [&](uintptr_t save) {
+        opens(mgmt);
+        w.put(handler + career::HANDLER_SAVE, save);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        l.on_engine_tick();
+        in_db = own_db;
+        ev.got.clear();
+    };
+    auto idle = [&] { w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0}); };
+    plays(save_a);
+    wait();
+    expect(autosave() == 1, "a career loaded by the player has its autosave");
+    imports();
+    expect(autosave() == 0 && in_db == db_image, "autosave is off from the import on");
+    idle();
+    wait();
+    expect(order.back() == "start" && autosave() == 0, "and while the load is on its way");
+    opens(mgmt);
+    w.put(handler + career::HANDLER_SAVE, save_b);
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    wait();
+    l.on_engine_tick();
+    expect(a.called && a.status.ok() && autosave() == 1 && !ev.has(FAILED),
+           "a load that ends well gives it back and tells nobody");
+
+    plays(save_a);
+    imports();
+    l.set_settle(60000, 0, 0, 60000, 0);
+    idle();
+    wait();
+    expect(!a.called && autosave() == 0, "a load that does not arrive");
+    wait();
+    expect(a.called && a.status.code == Code::failed, "fails at the deadline");
+    expect(in_db == own_db && autosave() == 1 && ev.has(FAILED, "true"),
+           "then the player's own career is back in the database, autosave is on and the player is told");
+    expect(order.back() == "save swofty_mp-reload", "and the game's save object is made from it again");
+    expect(l.load_slot("mp-base", [](const Status &, std::string) {}).code == Code::busy,
+           "no career call comes before that is done");
+    idle();
+    wait();
+    l.set_settle(0, 0);
+    shows("hub");
+    expect(load(), "after it they go on");
+    opens(mgmt);
+    wait();
+
+    plays(save_a);
+    l.set_settle(0, 0);
+    shows("hub");
+    accepts = 0;
+    a = {};
+    l.career_import(db_image, SWOFTY_F1M_IMPORT_RELOAD, a.done(), 7);
+    game_queue().drain();
+    expect(a.called && a.status.code == Code::failed && autosave() == 0 && in_db != own_db,
+           "an image the game refuses leaves its stock career in the database, which it must not autosave");
+    wait();
+    accepts = 1;
+    expect(in_db == own_db && autosave() == 1 && ev.has(FAILED, "true"), "the player's own goes back there too");
+    idle();
+    wait();
+
+    plays(save_a);
+    imports();
+    opens(sim_mode);
+    idle();
+    wait();
+    wait();
+    expect(a.called && !a.status.ok() && autosave() == 0 && ev.has(FAILED, "false"),
+           "a player who went on to a weekend with the host's data keeps autosave off and is told not to save");
+    w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+    l.on_engine_tick();
+    expect(autosave() == 0, "also when the game turns it on");
+    ev.got.clear();
+    l.page_screen("weekend", 11);
+    l.on_engine_tick();
+    expect(ev.has(FAILED, "false"), "a new page tells it again");
+    plays(save_b);
+    l.on_engine_tick();
+    expect(autosave() == 1 && !ev.has(FAILED), "until a career is loaded");
     l.set_settle(0, 0);
     Answer adv;
     Status after = l.flow_advance_to(45341, adv.done());

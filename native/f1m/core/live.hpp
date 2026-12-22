@@ -15,6 +15,7 @@
 
 #include "../common/track_guard.h"
 #include "capabilities.hpp"
+#include "career.hpp"
 #include "gui.hpp"
 #include "humans.hpp"
 #include "looks.hpp"
@@ -358,18 +359,30 @@ private:
     void poll_settled();
     Status start_slot(bool load, std::string_view name, Done done, uint64_t conn = 0);
     // A career that is imported but not loaded yet. Nothing gives up here: the save and the load follow in any case, unless
-    // the player leaves that career. career_busy_ stays set until the end.
+    // the player leaves that career. career_busy_ stays set until the end. The game's autosave is held off as long as its
+    // database has a career its screen does not show: it would write that one into the player's own slot.
     struct ImportedCareer {
         Done done;
         int64_t asked_ms = 0;
         uintptr_t world = 0;
+        // The career from before the import, which goes back in when the imported one does not get to its load.
+        std::string before;
+        bool foreign = false;
         bool saved = false;
         int64_t tried_ms = 0;
     };
     std::optional<ImportedCareer> imported_;
+    std::optional<ImportedCareer> undo_;
+    AutosaveHold autosave_;
     Status start_slot_now(bool load, const std::string &name, const std::string &slot, Done done, int64_t asked_ms);
     void load_imported();
     bool left_imported();
+    void undo_import();
+    void tell_failed(bool restored);
+    uint64_t failed_told_ = 0;
+    bool loading();
+    uintptr_t current_save_handler();
+    CareerSites career_sites() const;
     void finish_imported(const Status &s, const std::string &out);
     void poll_slot();
     void finish_slot(const Status &s);

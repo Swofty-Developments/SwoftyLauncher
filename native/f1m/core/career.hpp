@@ -22,6 +22,8 @@ inline constexpr size_t MAX_IMAGE = size_t(1) << 30;
 // career.slots: the handler's save state (0 idle, 1 writing "autosave", 2 writing another slot), the save kind of a
 // career, FGameStartParams (its size and the FStrings in it), FString and TOptional<FString>.
 inline constexpr uintptr_t HANDLER_SAVE_STATE = 0x230;
+// The handler's career save object, and whether the game may write "autosave".
+inline constexpr uintptr_t HANDLER_SAVE = 0x38, HANDLER_AUTOSAVE = 0x24e;
 inline constexpr uintptr_t SAVE_KIND_CAREER = 0;
 inline constexpr size_t START_PARAMS_SIZE = 0x650;
 inline constexpr uintptr_t START_PARAMS_STRINGS[] = {0x600, 0x610, 0x630};
@@ -54,9 +56,29 @@ struct CareerSites {
 // copied, its data first; with no `free` it is left allocated.
 Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::string *bytes);
 
-// Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, after
-// the game's own failure step has put the career back. The game keeps the image, so it is handed over in FMemory
+// Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it: the
+// game's own failure step then loads its stock career, not the one from before. The game keeps the image, so it is handed over in FMemory
 // (`malloc` and `free`).
 Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size);
+
+// Keeps the game's "autosave" flag (HANDLER_AUTOSAVE) off while the database holds a career that is not the one on the
+// screen. The hold lasts while the career's save object is the handler's, as a load of any career makes a new one, and the
+// game sets the flag itself for that. Every call takes the save handler the game has now, 0 when it has none: then nothing
+// is written until it has one. Game thread only.
+class AutosaveHold {
+public:
+    // Whether there is anything for tick() to do.
+    bool active() const { return on_ || was_on_; }
+    bool holds() const { return on_; }
+    void hold(Platform &p, uintptr_t handler);
+    // The database and the screen are one career again.
+    void end(Platform &p, uintptr_t handler);
+    // Each engine tick. While a load runs, the hold is for whatever it brings in.
+    void tick(Platform &p, uintptr_t handler, bool loading);
+
+private:
+    bool on_ = false, was_on_ = false;
+    uintptr_t handler_ = 0, save_ = 0;
+};
 
 } // namespace f1m
