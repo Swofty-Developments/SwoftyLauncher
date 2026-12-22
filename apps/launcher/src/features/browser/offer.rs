@@ -111,12 +111,22 @@ impl Shell {
         let offer = self.offer(a);
         let slot = offer.slot();
         let swap = format!("browser-offer-swap-{id}");
-        let shown = if let Offer::Installed(_) = offer {
-            got(p).into_any_element()
-        } else {
-            self.offer_btn(a, id, tr("Install"), height, p, cx)
+        let shown =
+            if let Offer::Installed(_) = offer {
+                got(p).into_any_element()
+            } else {
+                let button = self.offer_btn(a, id, tr("Install"), height, p, cx);
+                match &offer {
+                    Offer::Update(from, to) => button.label(trf!("v{to} in the play bar", to = to)).tooltip(
+                        trf!("Installed v{from} · v{to} in the play bar", from = from, to = to),
+                    ),
+                    Offer::UpdateHere(from, to) => button
+                        .label(trf!("Update to v{to}", to = to))
+                        .tooltip(trf!("Installed v{from} · Update to v{to}", from = from, to = to)),
+                    _ => button,
+                }
                 .into_any_element()
-        };
+            };
         div()
             .flex_shrink_0()
             .child(shown)

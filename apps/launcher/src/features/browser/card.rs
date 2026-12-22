@@ -82,7 +82,7 @@ fn stat_notes(a: &Addon, p: Palette) -> Div {
     }
     v_flex()
         .flex_1()
-        .min_w_0()
+        .min_w(px(140.))
         .gap(px(2.))
         .children(notes.into_iter().map(|n| {
             div()
@@ -439,6 +439,7 @@ impl Shell {
                     )
                     .child(
                         h_flex()
+                            .flex_wrap()
                             .gap(px(10.))
                             .items_end()
                             .child(stat_notes(a, p))

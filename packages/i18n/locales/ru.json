@@ -615,6 +615,8 @@
   "Install {name}": "Установить {name}",
   "Installed": "Установлено",
   "Installed v{from} · v{to} in the play bar": "Установлена v{from} · v{to} на панели запуска",
+  "v{to} in the play bar": "v{to} на панели запуска",
+  "Update to v{to}": "Обновить до v{to}",
   "Installed v{version}": "Установлена v{version}",
   "Installed {addons}; Addons highlights the newest": "Установлено: {addons}; на странице «Аддоны» выделены самые новые",
   "Installed {name} {version}": "Установлено: {name} {version}",

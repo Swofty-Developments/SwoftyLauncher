@@ -102,6 +102,11 @@ impl Btn {
         }
     }
 
+    pub(crate) fn label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
     /// A square 40 px button with just an icon: give it a tooltip.
     pub(crate) fn icon_only(id: impl Into<ElementId>, icon: IconName, p: Palette) -> Self {
         Self {
