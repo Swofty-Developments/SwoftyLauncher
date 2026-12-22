@@ -491,6 +491,10 @@
 [replay] read guard not hooked: %s%s
 [replay] read guard armed: a recordable with no stored state keeps its current state when a replay is read
 
+[log session/replay_page_guard.cpp]
+[replay] page write: page %u is written again while the next page's write is still queued; waited %llu ms for it%s%s
+[replay] page write guard off: needs %s, which this build does not resolve
+
 [log session/session_enter.cpp]
 [equal-perf] vehicle slot %u (AI hash %llx) takes the AI record of slot 0's car (%llx): Equal Performance is on (session type %d)%s
 [equal-perf] Equal Performance is on (session type %d): every slot takes slot 0's AI record (%llx)
