@@ -52,6 +52,8 @@ pub struct SessionOverlay {
     pub off: Option<String>,
     pub removed: Option<String>,
     pub removal: Option<Removal>,
+    /// The core's GPU call trace line, which names the call the device was lost at.
+    pub lost_at: Option<String>,
 }
 
 /// How long before the graphics device was lost the overlay last drew, as the core's
@@ -89,6 +91,7 @@ impl Removal {
 }
 
 const TAG: &str = "[overlay] ";
+const TRACE_REMOVAL: &str = "[gpu-trace] removal: ";
 
 impl SessionOverlay {
     /// `None` when the log has no `[overlay]` line.
@@ -96,6 +99,11 @@ impl SessionOverlay {
         let mut s = Self::default();
         let mut any = false;
         for line in log.lines() {
+            if let Some((_, said)) = line.split_once(TRACE_REMOVAL) {
+                any = true;
+                s.lost_at.get_or_insert_with(|| clip(said, 240));
+                continue;
+            }
             let Some(at) = line.find(TAG) else {
                 continue;
             };
@@ -157,6 +165,9 @@ impl SessionOverlay {
         if let Some(r) = &self.removed {
             parts.push(r.clone());
         }
+        if let Some(at) = &self.lost_at {
+            parts.push(at.clone());
+        }
         parts.join("; ")
     }
 }
@@ -189,6 +200,19 @@ mod tests {
 2026-10-24 02:38:06.370 [35760] [overlay] captured the game's direct command queue 00000000D1AE5A30
 2026-10-24 02:38:06.753 [31308] [overlay] renderer up: 2560x1440, 4 buffer(s), format 24
 ";
+
+    #[test]
+    fn the_call_the_device_was_lost_at_is_shown() {
+        let log = "2026-12-22 16:54:47.100 [1] [gpu-trace] removal: first failing call \
+                   ID3D12CommandQueue::ExecuteCommandLists on 0x1 unnamed\n";
+        let s = SessionOverlay::scan(log).unwrap();
+        assert!(
+            s.describe()
+                .ends_with("first failing call ID3D12CommandQueue::ExecuteCommandLists on 0x1 unnamed"),
+            "{}",
+            s.describe()
+        );
+    }
 
     #[test]
     fn rtss_hides_the_painters_only_while_it_runs() {

@@ -202,6 +202,7 @@ UNITS = [
     Unit('srv_clamp', 'Shader resource view clamp unit test'),
     Unit('srv_hook', 'Shader resource view addon callbacks unit test'),
     Unit('rtas_guard', 'Ray tracing build guard unit test'),
+    Unit('removal_trace', 'GPU call trace arming, attribution and line wording unit test'),
     Unit('d3d12_probe', 'D3D12 probe device sharing unit test'),
     Unit('window_wait', 'Window thread wait during a stuck Present unit test'),
     Unit('arm_gate', 'D3D12 arm gate unit test'),

@@ -103,6 +103,7 @@ src/core/render/d3d12/depth_writer_probe.cpp
 src/core/render/d3d12/stock_lens.cpp
 src/core/render/d3d12/srv_clamp.cpp
 src/core/render/d3d12/rtas_guard.cpp
+src/core/render/d3d12/removal_trace.cpp
 src/core/render/d3d12/hooking.cpp
 src/core/render/d3d12/swapchains.cpp
 src/core/render/d3d12/arm_gate.cpp
