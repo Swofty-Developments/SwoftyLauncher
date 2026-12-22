@@ -143,8 +143,8 @@ test("a row shows the player, the state in words and only reacts when it can be 
     Kit.use(std);
     let picked = null;
     const name = Kit.h(Kit.PlayerName, { name: "Alex", me: true, host: true });
-    const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Working", userData: 7, onSelect: (d) => { picked = d; } });
-    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex you, host Working");
+    const row = Kit.h(Kit.Row, { team: 2, title: name, state: "waiting", stateText: "Not ready", userData: 7, onSelect: (d) => { picked = d; } });
+    assert.equal(words(row).replace(/\s+/g, " ").trim(), "Alex (you) \u00b7 Host Not ready");
     assert.ok(find(row, has("mp-tone-waiting")));
     row.props.onClick();
     assert.equal(picked, 7);
@@ -273,6 +273,11 @@ test("a part the game no longer has draws nothing", async () => {
     assert.equal(Kit.h(Kit.Banner, { title: "a" }), null);
     assert.equal(Kit.h(Kit.Panel, { title: "a" }, "x").children.length, 0);
     assert.equal(Kit.toast("a"), false);
+});
+
+test("the words after a name are the same everywhere", () => {
+    const { Kit } = kit();
+    assert.deepEqual([{ me: true, host: true }, { me: true }, { host: true }, {}, null].map(Kit.nameTail), ["(you) \u00b7 Host", "(you)", "\u00b7 Host", "", ""]);
 });
 
 test("names read as a sentence at every count", () => {
