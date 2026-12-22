@@ -14,6 +14,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var GROUP_MS = 5 * 60000;
     var FRESH_MS = 30000;
     var FEED_MAX = 2;
+    var FEED_TEXT = 140;
     var OPEN_HOLD_MS = 300;
     var CLOSE_HOLD_MS = 500;
     var UP_HOLD_MS = 120;
@@ -676,6 +677,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             muted = toggleMuted(muted, person);
             save("chat_muted", JSON.stringify(muted));
             ui.feed = ui.feed.filter(function (f) { return !isMuted(state(), f.line, muted); });
+            dropFeed();
             changed();
         }
 
@@ -824,6 +826,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         function show(line, error) {
             var row = rowOf(state(), line, now());
             row.error = !!error;
+            row.text = clean(row.text, FEED_TEXT);
             var item = { line: line, row: row, until: now() + stay(row.text), el: null, out: false, ref: null };
             item.ref = function (el) {
                 if (el && !item.el)
