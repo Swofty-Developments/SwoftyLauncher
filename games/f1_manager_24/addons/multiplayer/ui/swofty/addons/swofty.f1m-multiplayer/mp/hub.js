@@ -4,6 +4,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
     var S = Store.model;
     var SCREEN = 9001;
     var HOME = 1;
+    // The hub screens whose bottom right corner, above the status bar, is free: Home and Standings.
+    var LINE_SCREENS = [1, 73];
     var STATUS = "project/modules/teamManagement/TeamManagementStatusBar";
     var HEADER = "project/modules/teamManagement/TeamManagementHeader";
     var NAV = "project/utils/TeamManagementNavigation";
@@ -17,7 +19,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
         { id: "status", label: "Status", width: "width2" }
     ];
     var TITLE = "Multiplayer Career";
-    var LINE_MAX = 4;
+    var LINE_MAX = 3;
     var LINE_NAMES = 2;
     var PAGE_NAMES = 3;
     var EVENTS = 4;
@@ -86,7 +88,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
             return { text: "In the session", tone: "live", ready: false };
         if (m.ready)
             return { text: "Ready", tone: "ready", ready: true };
-        return { text: whereText(m) || "Working", tone: "idle", ready: false };
+        return { text: whereText(m) || "Not ready", tone: "idle", ready: false };
     }
 
     function named(state, ids) {
@@ -241,10 +243,10 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
         var alive = true;
         var undo = [];
         var entered = false;
-        var fallback = null;
         var nav = null;
         var bar = null;
         var showing = false;
+        var screen = null;
         var tile = false;
         var pageWatchers = [];
         var native = Native.create(std);
@@ -338,7 +340,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
                 if (!view)
                     return h("div", { className: "mp-hub-none" });
                 // The status bar's own classes: its panel, corner, type size and the tinted field behind each value.
-                return h("div", { className: Kit.cls("mp-hub-row", props.alone && "mp-hub-alone") }, h("div", { className: "StatusBar_root teamManagement relativePosition mp-hub-line", onClick: openPage },
+                return h("div", { className: "mp-hub-row" }, h("div", { className: "StatusBar_root teamManagement relativePosition mp-hub-line", onClick: openPage },
                     view.players.map(function (p) {
                         return h("div", { key: p.id, className: Kit.cls("StatusBar_column", p.away && "mp-hub-away"), ref: self.keep("p" + p.id) },
                             p.team ? h(Kit.TeamMark, { team: p.team, size: "s", className: "mp-hub-logo" }) : null,
@@ -413,7 +415,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
             row(p) {
                 var words = this.words;
                 var cars = p.team && this.drivers ? this.drivers.of(p.team).filter(Boolean).map(function (name) { return words ? words.person(name) : name; }) : [];
-                var tail = p.me && p.host ? "you, host" : p.me ? "you" : p.host ? "host" : null;
+                var tail = Kit.nameTail(p);
                 return {
                     id: p.id, mine: p.me, disabled: p.away, tones: { status: p.tone === "idle" ? undefined : p.tone },
                     cells: {
@@ -468,12 +470,8 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
         // One more row on top of the game's status bar (next race, date, money), on every hub screen that has it.
         function joinStatusBar() {
             bar = native.wrap(STATUS, "TeamManagementStatusBar", {
-                when: function (props) { return !showing && !props.modifiers && !props.options; },
+                when: function (props) { return LINE_SCREENS.indexOf(screen) >= 0 && !props.modifiers && !props.options; },
                 render: function (vnode) { return Native.append(vnode, h(Line, { key: "mp-hub" })); }
-            });
-            bar.ready.then(function (there) {
-                if (alive && !there)
-                    fallback = std.ui.mount("hub.bottom-right", Line, { alone: true }, { live: false });
             });
         }
 
@@ -498,9 +496,10 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
                 hasUIBackground: true, uiBackgroundModifier: "teamManagement finances", component: RoomScreen
             };
             var heard = function (request) {
-                var was = showing;
-                showing = !!request && request.screenID === SCREEN;
-                if (was !== showing && bar)
+                var was = screen;
+                screen = request ? request.screenID : null;
+                showing = screen === SCREEN;
+                if (was !== screen && bar)
                     bar.redraw();
             };
             var mine = function (screenID, extraProps, parentOverride) {
@@ -519,6 +518,9 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
             Data.screens.push(entry);
             Data.screensLUT[SCREEN] = entry;
             Nav.onChange.add(heard);
+            screen = Nav.get() || HOME;
+            if (bar)
+                bar.redraw();
             Nav.set = mine;
             nav = Nav;
             undo.push(function () {
@@ -576,9 +578,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams", "./chat"], functi
                 return;
             alive = false;
             undo.splice(0).reverse().forEach(function (fn) { tidy("stop", fn); });
-            if (fallback)
-                fallback.remove();
-            fallback = null;
             native.remove();
             release();
         };
