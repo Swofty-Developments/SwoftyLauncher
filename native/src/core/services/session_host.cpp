@@ -249,10 +249,10 @@ int session_host_cover_signal()
     return fn ? fn(signal.user.load()) : -1;
 }
 
-void session_host_track_missing(uint32_t track, uint32_t event)
+bool session_host_track_missing(uint32_t track, uint32_t event)
 {
-    if (auto fn = track_missing.fn.load())
-        fn(track, event, track_missing.user.load());
+    auto fn = track_missing.fn.load();
+    return fn && fn(track, event, track_missing.user.load()) != 0;
 }
 
 bool session_host_career_restore(const char *career, const char *shared_id)

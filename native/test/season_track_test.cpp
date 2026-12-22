@@ -44,17 +44,45 @@ int main()
           "the empty row path matches the stored byte by its id, not its offset");
 
     struct Registers {
-        uint64_t rdx, rdi, r8;
+        uint64_t rdx, rdi, r8, rbp;
     };
     const uint64_t zeros = 0x1000;
-    uint64_t cleared = ~0ull;
-    auto clear = [&](uint64_t track) { cleared = track; };
-    Registers empty{with_added, 0, 88 << 4};
-    CHECK(st::fill_empty_row(empty, zeros, clear) && empty.rdi == zeros && cleared == 88,
-          "an empty row gets the empty record and its event's byte is cleared");
-    cleared = ~0ull;
-    Registers present{with_added, record, 98 << 4};
-    CHECK(!st::fill_empty_row(present, zeros, clear) && present.rdi == record && cleared == ~0ull,
-          "a row with a record is left as the game loaded it");
+    uint8_t stored = 88;
+    int told = 0;
+    uint32_t told_track = 0, told_event = 0;
+    bool plugin = true;
+    auto tell = [&](uint32_t track, uint32_t event) {
+        told++;
+        told_track = track;
+        told_event = event;
+        return plugin;
+    };
+    auto zero = [&](uint64_t track) {
+        if (st::owns_track(stored, track))
+            stored = 0;
+    };
+    Registers empty{with_added, 0, 88 << 4, 3};
+    CHECK(st::fill_empty_row(empty, zeros, tell, zero) == st::Fix::filled && empty.rdi == zeros && stored == 0,
+          "an empty row gets the empty record and its event's track becomes 0");
+    CHECK(told == 1 && told_track == 88 && told_event == 3, "the plugin is told that event's track exactly once");
+
+    told = 0;
+    stored = 98;
+    Registers present{with_added, record, 98 << 4, 0};
+    CHECK(st::fill_empty_row(present, zeros, tell, zero) == st::Fix::none && present.rdi == record && stored == 98 && told == 0,
+          "a row with a record is left as the game loaded it and not reported");
+
+    stored = 88;
+    Registers past{stock, 0, 88, 1};
+    CHECK(st::fill_missing(past, 88, zeros, tell, zero) == st::Fix::filled && past.rdi == zeros && stored == 0 && told == 1,
+          "a track past the end is filled the same way");
+
+    plugin = false;
+    stored = 88;
+    Registers alone{with_added, 0, 88 << 4, 0}, alone_past{stock, 0, 88, 0};
+    CHECK(st::fill_empty_row(alone, zeros, tell, zero) == st::Fix::unanswered && alone.rdi == 0 && stored == 88,
+          "with nothing to end the join an empty row is left alone, not swapped for another track");
+    CHECK(st::fill_missing(alone_past, 88, zeros, tell, zero) == st::Fix::unanswered && alone_past.rdi == 0 && stored == 88,
+          "and so is a track past the end");
     return failures ? 1 : 0;
 }

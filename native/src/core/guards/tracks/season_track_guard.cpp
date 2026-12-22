@@ -28,8 +28,12 @@
 // At site_Game_SeasonDocument_MissingTrack, the out-of-range path after it set rdi to 0, and at
 // site_Game_SeasonDocument_EmptyTrackRow, the in-range path after it loaded a null record, the guard points rdi at a
 // record of zeros, so that event's byte in the list is 0. An event whose track the client has runs the game's code
-// unchanged. The session plugin is told the track (runtime::session_host_track_missing): the client then has another
-// track than the host for that event, so the plugin ends the join.
+// unchanged.
+//
+// The client then has another track than the host for that event, so the guard acts only when the session plugin answers
+// that it ends the join (runtime::session_host_track_missing). The unpack returns nothing, so it cannot refuse the
+// document, and core has no way of its own to leave a session: with no such answer, at either site, the game's code runs
+// unchanged and faults.
 //
 // The event keeps its own track byte, and the game reads it again after the unpack without a bound: Game_Read_TrackInfoConfig
 // (the season track list the room lobby UI shows, called as the document lands) looks the event's track up in the same
@@ -52,7 +56,7 @@ constexpr const char *EMPTY_SITE = "site_Game_SeasonDocument_EmptyTrackRow";
 constexpr int LOG_FIRST = 8;
 
 alignas(16) uint8_t no_track[16] = {};
-guards::LogFirst<LOG_FIRST> missing{"events"};
+guards::LogFirst<LOG_FIRST> missing{"events"}, refused{"events"};
 
 namespace st = runtime::season_track;
 
@@ -67,12 +71,22 @@ void zero_event_track(SwoftyContext *c, uint64_t track)
     *reinterpret_cast<uint8_t *>(event + st::EVENT_TRACK) = 0;
 }
 
+uint64_t no_track_record() { return reinterpret_cast<uintptr_t>(no_track); }
+
+void unanswered(SwoftyContext *c, uint64_t track)
+{
+    if (auto line = refused.note())
+        swofty::log("[season] championship event %llu names track %llu, which this game does not have, and nothing here "
+                    "can end the join; the season document is left as it is%s",
+                    (unsigned long long)c->rbp, (unsigned long long)track, line.tail);
+}
+
 void missing_track(SwoftyContext *c)
 {
     uint64_t track = c->r8 & 0xff;
-    c->rdi = reinterpret_cast<uintptr_t>(no_track);
-    zero_event_track(c, track);
-    runtime::session_host_track_missing(uint32_t(track), uint32_t(c->rbp));
+    if (st::fill_missing(*c, track, no_track_record(), runtime::session_host_track_missing,
+                         [c](uint64_t t) { zero_event_track(c, t); }) == st::Fix::unanswered)
+        return unanswered(c, track);
     if (auto line = missing.note())
         swofty::log("[season] championship event %llu names track %llu, and this game has %llu tracks (the host has a "
                     "track this game does not); the season document lists it as track byte 0 instead of faulting%s",
@@ -82,9 +96,12 @@ void missing_track(SwoftyContext *c)
 void empty_row(SwoftyContext *c)
 {
     uint64_t track = st::track_of_offset(c->r8);
-    if (!st::fill_empty_row(*c, reinterpret_cast<uintptr_t>(no_track), [c](uint64_t t) { zero_event_track(c, t); }))
+    st::Fix fix = st::fill_empty_row(*c, no_track_record(), runtime::session_host_track_missing,
+                                     [c](uint64_t t) { zero_event_track(c, t); });
+    if (fix == st::Fix::none)
         return;
-    runtime::session_host_track_missing(uint32_t(track), uint32_t(c->rbp));
+    if (fix == st::Fix::unanswered)
+        return unanswered(c, track);
     if (auto line = missing.note())
         swofty::log("[season] championship event %llu names track %llu, and no track of this game has that id (the host "
                     "numbers its added tracks differently, or has one this game does not); the season document lists it "
@@ -100,14 +117,15 @@ guards::SiteGuard guard{guards::CoreSetId::season_track,
                             .needs = {SITE},
                             .mixins = {{SITE, SWOFTY_MIXIN_SITE, 100, (void *)&missing_track, nullptr}},
                             .armed = "a championship event whose track this game does not have unpacks with an empty "
-                                     "track record and track byte 0 instead of faulting",
+                                     "track record and track byte 0 while the session plugin ends the join, instead of faulting",
                             .parts = {{
                                 .set = EMPTY_MIXIN,
                                 .name = "[season] empty track row guard",
                                 .needs = {EMPTY_SITE},
                                 .mixins = {{EMPTY_SITE, SWOFTY_MIXIN_SITE, 100, (void *)&empty_row, nullptr}},
                                 .armed = "a championship event whose track id no track of this game has unpacks with an "
-                                         "empty track record and track byte 0 instead of faulting",
+                                         "empty track record and track byte 0 while the session plugin ends the join, instead of "
+                                         "faulting",
                             }},
                         }};
 

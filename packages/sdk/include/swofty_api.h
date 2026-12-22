@@ -3116,13 +3116,14 @@ typedef struct SwoftyLapHost {
    call names it; addons is the room career's addon set, which both games run. 1 when taken, 0 with the reason in why
    (also outside a room).
    Version 3: on_track_missing: fn runs on the game's thread each time the session's season document names a track id
-   this game has no track for, with that id and the championship event's index. The game goes on with an empty record
-   and the first track in its place, so the caller ends the join; fn only takes note of it. */
+   this game has no track for, with that id and the championship event's index. fn returns 1 when it ends the
+   join: the game then goes on with an empty record and the first track in its place until the session is left. It must
+   leave from another call, not from fn. On 0, or with no fn, core changes nothing and the game faults on the track. */
 #define SWOFTY_SESSION_HOST_VERSION 3
 typedef int (*SwoftySessionSetupFn)(void *user, char *why, size_t cap);
 typedef int (*SwoftySessionSignalFn)(void *user);
 typedef void (*SwoftySessionRestoreFn)(const char *career, const char *shared_id, void *user);
-typedef void (*SwoftySessionTrackFn)(uint32_t track, uint32_t event, void *user);
+typedef int (*SwoftySessionTrackFn)(uint32_t track, uint32_t event, void *user);
 typedef struct SwoftySessionHost {
     uint32_t size;
     uint32_t version;
