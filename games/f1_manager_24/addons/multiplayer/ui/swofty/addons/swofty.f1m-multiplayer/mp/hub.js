@@ -14,7 +14,6 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
     var LINE_MAX = 4;
     var LINE_NAMES = 2;
     var PAGE_NAMES = 3;
-    var HERO_MAX = 22;
     var EVENTS = 6;
     var EVENTS_BESIDE = 3;
     var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -547,7 +546,7 @@ define(["./kit", "./motion", "./store", "./native", "./teams"], function (Kit, M
                     view.goOn ? h(Kit.Button, { key: "goon", kind: "quiet", label: view.goOn.label, disabled: view.busy, focus: true, onSelect: function () { self.goOn(view.goOn.without); } }) : null
                 ].filter(Boolean);
                 var top = h("div", { key: "top", className: "mp-hub-top", ref: self.nowRef || (self.nowRef = function (el) { els.now = el; }) },
-                    h(Kit.Title, { size: !beside && view.now.title.length <= HERO_MAX ? "hero" : "xl", over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
+                    h(Kit.Title, { size: !beside && size === "l" ? "hero" : "xl", width: beside ? 80 : 118, over: view.over, sub: view.now.note || null, tone: view.now.tone === "text" ? null : view.now.tone }, view.now.title));
                 var side = [
                     place("hub.compare"),
                     events.length ? h("div", { key: "events", className: "mp-hub-events" },
