@@ -3,6 +3,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     var TABLE = "project/modules/raceWeekend/postRaceSummary/PostRaceTable";
     var TABS = "common/components/TabBarWithInputIcons";
+    var PANEL = "mp-rc-panel";
     var FEED = "race.puppet_feed";
     // The game's own parts the room's table is made of. Loading them also loads their stylesheets.
     var PARTS = {
@@ -422,6 +423,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var native = Native.create(std);
         var wraps = [];
 
+        // The room's race control panel stands where our banner does.
+        function raceControlOpen() {
+            return typeof document !== "undefined" && !!document.getElementsByClassName && document.getElementsByClassName(PANEL).length > 0;
+        }
+
         function stageNow() {
             var from = std.race.carsFrom;
             return from ? from.stage : null;
@@ -676,7 +682,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             clearTimeout(holdTimer);
             holdTimer = null;
             var had = !!current;
-            if (queue.length && native.dialogOpen())
+            if (queue.length && (native.dialogOpen() || raceControlOpen()))
                 queue = [];
             current = queue.shift() || null;
             if (current) {
@@ -727,7 +733,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     }
                 }
             }
-            var next = over ? trackLine(store.get(), session, stage, order) : null;
+            var next = over && !raceControlOpen() ? trackLine(store.get(), session, stage, order) : null;
             if (next !== line) {
                 line = next;
                 show();
