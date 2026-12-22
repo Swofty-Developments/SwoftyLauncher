@@ -275,7 +275,8 @@ function run(first, opts) {
         screen: (w.screen = { view: o.view, weekend: o.screen }),
         gate: { kept: false, onStartPressed: (fn) => { w.pressed = fn; return handle(); } },
         events: { on: (_n, fn) => { onScreen = fn; return handle(); } },
-        game: { data: { get: (_c, p) => (p === "currentStage" ? 1 : null), watch: handle }, require: () => Promise.resolve({ _ContinueButton: Button }) },
+        game: { data: { get: (_c, p) => (p === "currentStage" ? 1 : null), watch: handle }, require: (id) => Promise.resolve(/Navigation/.test(id) ? { onChange: { add: (fn) => { w.nav = fn; }, remove: (fn) => { if (w.nav === fn) w.nav = null; } } }
+            : /Screens/.test(id) ? { ScreenID: { 0: "PreSession", 1: "Practice", 2: "Race" } } : { _ContinueButton: Button }) },
         ui: {
             mount: (place, type, props, options) => {
                 const m = { place, type, props, options };
@@ -333,7 +334,8 @@ test("while nothing changes the band has no timer but the one for help, and is n
 });
 
 test("only the start lights have an animation of our own, and it ends", () => {
-    assert.doesNotMatch(css, /infinite|transition|border-radius|display: grid|var\([^)]*,/);
+    assert.doesNotMatch(css, /infinite|transition|display: grid|var\([^)]*,/);
+    assert.ok(css.split("\n").filter((l) => /border-radius/.test(l)).every((l) => l.startsWith(".f1m-lights-")), "only the lamps are round");
     const animated = css.split("\n").filter((l) => /animation/.test(l));
     assert.ok(animated.length && animated.every((l) => l.startsWith(".f1m-lights")));
 });
@@ -344,6 +346,12 @@ test("the lights are taken away after 1.5 s, or at once by any key, and never ca
     const lights = () => w.mounted.filter((m) => m.props.stage);
     assert.equal(lights().length, 1);
     assert.equal(lights()[0].props.stage, 1);
+    assert.equal(w.mounted.length, 1, "no waiting text under the lights");
+    w.set(state("a", gate(["b"])));
+    assert.equal(lights().length, 0, "somebody is not ready after all");
+    assert.equal(w.mounted[0].props.view.title, "Waiting for Bo");
+    w.set(state("a", gate([])));
+    assert.equal(w.mounted.length, 1);
     w.pass(1500);
     assert.equal(lights().length, 0);
     assert.equal(w.listeners.length, 0);
@@ -418,13 +426,35 @@ test("the band is gone on the race screen and in a view without a place for it",
     menu.stop();
 });
 
+test("nothing of the band is left once the session runs, whatever the room says", async () => {
+    const running = { race: { session: { session_type: 1 }, gate: null } };
+    const bad = [running, { ...running, host_left: true }, { ...running, not_live: "the session stands still" }, { ...running, paused: { member: "b", name: "Bo" } },
+        { ...running, members: [{ ...JO }, { ...ARI, blocked: "x" }, BO] }];
+    for (const live of bad) {
+        for (const screen of ["Race", "Practice", "CarSetup", "PitOptions", "StrategyViewEditor", "DataView", "Replay", "SessionOverviewCircuitInfo", "RaceIntroLightsOut"]) {
+            for (const more of [{}, { silent: true }])
+                assert.equal(see(state("a", live), { screen, ...more }), null, screen);
+        }
+        assert.equal(see(state("a", live), { raceView: true }), null);
+    }
+    const w = run(state("a", {}));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(w.mounted.length, 1);
+    w.nav({ screenID: 1 });
+    assert.equal(w.mounted.length, 0, "gone with the game's own screen change, before the core notices it");
+    w.nav({ screenID: 0 });
+    assert.equal(w.mounted.length, 1);
+    w.stop();
+    assert.equal(w.nav, null);
+});
+
 test("a full room keeps the band short: the waited for are listed, the rest is a number", () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ id: "p" + i, name: "Player " + i, team: i + 1, host: i === 0, connected: true }));
     const w = run(state("p0", Object.assign({ members: many }, gate(["p8", "p9"]))));
     const { tree } = w.draw();
     const rows = find(tree, (n) => n.type.part === "Row");
     assert.equal(rows.length, 5);
-    assert.deepEqual(rows.slice(0, 2).map((r) => r.props.title.props.name), ["Player 8", "Player 9"]);
+    assert.deepEqual(rows.slice(0, 2).map((r) => r.props.title.kids[0].props.name), ["Player 8", "Player 9"]);
     assert.ok(find(tree, (n) => n.kids[0] === "and 5 more").length);
     assert.equal(model.names(many.slice(0, 5)), "Player 0, Player 1 and 3 others");
     w.stop();
