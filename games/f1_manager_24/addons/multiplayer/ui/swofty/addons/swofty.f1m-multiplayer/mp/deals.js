@@ -606,7 +606,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
     var opener = null;
 
     function mount(std, store, act) {
-        var h = std.h;
+        var h = Kit.h;
         var cls = Kit.cls;
         var mounted = true;
         var release = Kit.use ? Kit.use(std) : function () { };
