@@ -52,6 +52,7 @@ enum class CoreRank : uint8_t {
     blank_element,
     option_condition,
     ui_root_children,
+    career_steps,
     player_name,
     items,
     ui,

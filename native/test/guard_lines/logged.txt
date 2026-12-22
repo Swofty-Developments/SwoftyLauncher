@@ -68,6 +68,11 @@
 [career] calendar: %zu of %zu round(s) kept; the season runs without the %zu round(s) on tracks the game has no track data for
 [career] calendar track guard off: %s is not found on this build
 
+[log career/career_steps_guard.cpp]
+[career] setup steps: the list of chosen steps of career setup "%s" has %llu steps (%s) and the screen has %llu rows; the steps past the last row are not shown
+[career] setup steps guard off: needs %s, which this build does not resolve
+[career] setup steps guard off: the code for a step with no label is not where %s was proven to have it
+
 [log career/driver_head_miss_guard.cpp]
 [drivers] %s
 [drivers] head guard off (SWOFTY_DRIVER_HEAD_GUARD=%s)

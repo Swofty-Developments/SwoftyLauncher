@@ -262,6 +262,7 @@ UNITS = [
     Unit('phys_list', 'Physics body list guard unit test'),
     Unit('option_condition', 'Restriction condition guard unit test'),
     Unit('ui_root_children', 'UI root children guard unit test'),
+    Unit('career_steps', 'Career setup steps guard unit test'),
     Unit('mfd_pip', 'MFD page pip guard unit test'),
     Unit('ui_slots', 'UI tree size guard unit test'),
     Unit('car_contacts', 'Car contacts unit test'),
