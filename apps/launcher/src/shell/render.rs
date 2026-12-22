@@ -19,6 +19,7 @@ pub(crate) struct Layout {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let _step = crate::app::app_log::ui_step("drawing the window");
         let started = Instant::now();
         self.painted = Instant::now();
         let p = palette(cx);

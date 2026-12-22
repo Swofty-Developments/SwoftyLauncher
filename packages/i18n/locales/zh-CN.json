@@ -7,6 +7,8 @@
   "{count} minute ago": ["{count} 分钟前"],
   "{count} hour ago": ["{count} 小时前"],
   "{count} day ago": ["{count} 天前"],
+  "Waiting for F1 Manager's files to finish…": "正在等待 F1 Manager 的文件处理完成…",
+  "Waiting…": "正在等待…",
   "just now": "刚刚",
   "{count} s": "{count} 秒",
   "{count} min": "{count} 分钟",
