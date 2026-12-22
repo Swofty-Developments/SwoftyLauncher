@@ -297,6 +297,24 @@ function run(first, opts) {
         w.columns.push(c);
         return c.render(c.props, c.state);
     };
+    // The game's toast service and the component that shows it: one at a time, the next one after it.
+    w.toasts = [];
+    w.shown = [];
+    w.queue = [];
+    class NotificationContainer {
+        constructor() { this.state = { notifications: w.shown }; }
+        showNextNotification() { w.shown.pop(); if (w.queue.length) w.shown.push(w.queue.shift()); this.render({}, this.state); }
+        render() { return null; }
+        forceUpdate() {}
+    }
+    const service = { show: (title, status, icon, _sound, description, options) => {
+        const n = { title, status, icon, description, options };
+        w.toasts.push(n);
+        if (w.shown.length) w.queue.push(n); else w.shown.push(n);
+        w.toastBox.render({}, w.toastBox.state);
+    } };
+    w.toastBox = new NotificationContainer();
+    w.service = service;
     w.Button = Button;
     w.stockRender = Button.prototype.render;
     const std = {
@@ -306,7 +324,7 @@ function run(first, opts) {
         gate: { kept: false, onStartPressed: (fn) => { w.pressed = fn; return handle(); } },
         events: { on: (_n, fn) => { onScreen = fn; return handle(); } },
         game: { data: { get: (_c, p) => (p === "currentStage" ? 1 : null), watch: handle }, require: (id) => Promise.resolve(/Navigation/.test(id) ? { onChange: { add: (fn) => { w.nav = fn; }, remove: (fn) => { if (w.nav === fn) w.nav = null; } } }
-            : /Screens/.test(id) ? { ScreenID: { 0: "PreSession", 1: "Practice", 2: "Race" } } : /PresessionView/.test(id) ? { PreSessionView: focusable(w.screens.setup, vnode) } : /SessionOverviewContent/.test(id) ? { SessionOverviewContent: w.screens.overview } : { _ContinueButton: Button }) },
+            : /Screens/.test(id) ? { ScreenID: { 0: "PreSession", 1: "Practice", 2: "Race" } } : /PresessionView/.test(id) ? { PreSessionView: focusable(w.screens.setup, vnode) } : /SessionOverviewContent/.test(id) ? { SessionOverviewContent: w.screens.overview } : /NotificationsService/.test(id) ? service : /NotificationsContainer/.test(id) ? { NotificationContainer } : { _ContinueButton: Button }) },
         ui: {
             mount: (place, type, props, options) => {
                 const m = { place, type, props, options };
@@ -501,4 +519,94 @@ test("a full room keeps it short: the waited for are listed, the rest is a numbe
     assert.deepEqual(over.rest, { count: 7, ready: 7 });
     assert.equal(see(s).players.length, 2);
     assert.equal(see(s, { screen: "SessionOverview", stage: 14 }).players.length, 1, "qualifying has more rows of its own");
+});
+
+test("the toast is only for the player the room waits for, on a page without Continue, and says what to do", () => {
+    const at = (screen, more) => Object.assign({}, AT, { screen }, more);
+    const late = state("a", gate(["a"], { ready: false }));
+    const say = plain(model.reminder(late, at("CarSetup")));
+    assert.equal(say.title, "The room is waiting for you");
+    assert.match(say.text, /go back and press the start button/);
+    assert.match(model.reminder(late, at("SessionOptions")).text, /Manage session/);
+    assert.match(model.reminder(late, at("CarSetup", { kept: true })).text, /press I'm ready/);
+    const parts = [{ member: "a", car: 7, player_car: 2, part: "front_wing", why: "missing" }];
+    assert.match(model.reminder(state("a", gate(["a"], { ready: false, parts })), at("Warehouse")).text, /front wing on car 2/);
+    for (const screen of ["PreSession", "SessionOverview", "Race", "Practice", "SessionResults"])
+        assert.equal(model.reminder(late, at(screen)), null, screen);
+    assert.equal(model.reminder(late, at("CarSetup", { raceView: true })), null);
+    assert.equal(model.reminder(late, at("CarSetup", { silent: true })), null);
+    assert.equal(model.reminder(state("h", gate(["a"])), at("CarSetup")), null, "not the host");
+    assert.equal(model.reminder(state("b", gate(["a"])), at("CarSetup")), null, "not a player who is ready");
+    assert.equal(model.reminder(state("a", { members: [JO, { ...ARI, spectator: true }, BO], ...gate(["b"]) }), at("CarSetup")), null);
+    assert.equal(model.reminder(state("a", {}), at("CarSetup")), null, "not before the host starts");
+});
+
+test("the toast comes once at the start and once more after a minute, then no more until the next start", async () => {
+    const w = run(state("a", {}), { screen: "CarSetup" });
+    await w.settle();
+    const late = state("a", gate(["a"], { ready: false }));
+    assert.equal(w.toasts.length, 0);
+    w.set(late);
+    assert.equal(w.toasts.length, 1);
+    w.set(state("a", gate(["a", "b"], { ready: false })));
+    w.go("StrategyViewEditor");
+    w.pass(59000);
+    assert.equal(w.toasts.length, 1);
+    w.toastBox.showNextNotification();
+    w.pass(2000);
+    assert.equal(w.toasts.length, 2);
+    w.pass(3600000);
+    assert.equal(w.toasts.length, 2);
+    w.set(state("a", {}));
+    w.set(late);
+    assert.equal(w.toasts.length, 3, "a new start is a new wait");
+    w.stop();
+    assert.equal(w.timers.length, 0);
+});
+
+test("a start that was open before the toast service was there is still told once", async () => {
+    const w = run(state("a", gate(["a"], { ready: false })), { screen: "CarSetup" });
+    assert.equal(w.toasts.length, 0);
+    await w.settle();
+    assert.equal(w.toasts.length, 1);
+    w.stop();
+});
+
+test("where Continue says it there is no toast, and going back to it takes the toast away", async () => {
+    const w = run(state("a", gate(["a"], { ready: false })));
+    await w.settle();
+    w.pass(120000);
+    assert.equal(w.toasts.length, 0);
+    w.set(state("a", {}));
+    w.go("CarSetup");
+    w.set(state("a", gate(["a"], { ready: false })));
+    assert.equal(w.shown.length, 1);
+    w.go("PreSession");
+    assert.equal(w.shown.length, 0);
+    w.stop();
+});
+
+test("the toast goes when the player is ready, the start is cancelled or we leave, and nobody else's goes with it", async () => {
+    const late = state("a", gate(["a"], { ready: false }));
+    for (const end of [(w) => w.set(state("a", gate(["b"]))), (w) => w.set(state("a", {})), (w) => w.stop()]) {
+        const w = run(state("a", {}), { screen: "CarSetup" });
+        await w.settle();
+        w.toastBox.render({}, w.toastBox.state);
+        w.set(late);
+        assert.equal(w.shown.length, 1);
+        end(w);
+        assert.equal(w.shown.length, 0);
+        w.stop();
+    }
+    const w = run(state("a", {}), { screen: "CarSetup" });
+    await w.settle();
+    w.service.show("Another one", 1, "", undefined, { description: "x" });
+    w.set(late);
+    assert.equal(w.queue.length, 1);
+    w.set(state("a", {}));
+    assert.deepEqual(w.shown.map((n) => n.title), ["Another one"]);
+    w.toastBox.showNextNotification();
+    await w.settle();
+    assert.equal(w.shown.length, 0, "ours is skipped when its turn comes too late");
+    w.stop();
 });

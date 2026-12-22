@@ -5,6 +5,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     "use strict";
 
     var LONG_MS = 60000;
+    var AGAIN_MS = 60000;
+    var TOAST_MS = 6000;
     var SILENT_MS = 6000;
     var LIGHTS_MS = 1500;
     var LIGHTS_REDUCED_MS = 900;
@@ -13,6 +15,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
     var SCREENS = "project/data/RaceWeekendScreens";
     var CONTINUE = "project/components/ContinueButton";
+    var TOASTS = "project/utils/NotificationsService";
+    var TOAST_BOX = "project/modules/teamManagement/NotificationsContainer";
     var SETUP_VIEW = "project/modules/raceWeekend/PresessionView";
     var OVERVIEW_VIEW = "project/modules/raceWeekend/SessionOverview/SessionOverviewContent";
     var WEEKEND_VIEW = "RaceWeekend";
@@ -22,6 +26,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var OVERVIEW = ["SessionOverview", "SessionOverviewPostPractice", "SessionOverviewDriverGoals", "SessionOverviewPreRace"];
     var SETUP = ["PreSession"];
     var CHOICE = ["SessionOptions"];
+    // Pages of the set-up where the game's Continue isn't there to say it.
+    var INSIDE = ["CarSetup", "PreSessionDriverSetup", "PreSessionCarStrategy", "StrategyViewSelection", "StrategyViewEditor", "Warehouse",
+        "WarehouseAerodynamicPart", "WarehousePowerTrainPart", "WarehouseManufacture", "WarehouseNewDesign", "SessionOverviewCircuitInfo"];
     var STAGES = {
         1: "Practice 1", 2: "Practice 2", 4: "Practice 3", 5: "Qualifying 1", 6: "Qualifying 2", 7: "Qualifying 3", 9: "the race",
         12: "the sprint", 14: "Sprint Qualifying 1", 15: "Sprint Qualifying 2", 16: "Sprint Qualifying 3"
@@ -295,6 +302,28 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             : r.hostName + "'s game runs the session. Manage it to take part.";
     }
 
+    // Whether an open session start waits for this player. null: the room doesn't say right now.
+    function myTurn(state, ctx) {
+        if (state && state.room && !state.live)
+            return null;
+        var r = read(state, ctx);
+        return !!r && !!r.gate && !r.isHost && !r.me.spectator && !iAmReady(r);
+    }
+
+    // What the toast says to a player the room waits for on a page without Continue, or null.
+    function reminder(state, ctx) {
+        var choosing = has(CHOICE, ctx.screen);
+        if (ctx.view !== WEEKEND_VIEW || ctx.raceView || !(choosing || has(INSIDE, ctx.screen)) || !state || !state.room || linkOnly(state, ctx) || !myTurn(state, ctx))
+            return null;
+        var r = read(state, ctx);
+        var v = pick(r);
+        if (!v)
+            return null;
+        var mine = partsOf(r, r.me.id);
+        return { title: "The room is waiting for you", text: mine.length ? partsLine(mine, "Your") : v.kind === "unready" ? "Go back and press I'm ready."
+            : choosing ? "Choose Manage session, then press the start button." : "Finish here, go back and press the start button." };
+    }
+
     // What stands in the game's right column, or null. ctx: view, screen (the game's weekend screen), stage, order, kept (this
     // game's start press is held), silent (the launcher has not answered for a while), long (this wait takes long).
     function view(state, ctx) {
@@ -526,6 +555,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var mark = null;
         var nav = null;
         var navScreen = null;
+        var toasts = null;
+        var toastBox = null;
+        var toast = null;
+        var turn = null;
         var weekend = std.screen.view === WEEKEND_VIEW;
         if (!weekend)
             return function () { };
@@ -571,6 +604,65 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 patch.redraw();
         }
 
+        // The game shows one toast after another and has no way to take one back: ours is skipped the moment it is on screen
+        // and no longer true. Anyone else's is left alone.
+        function clearToast() {
+            if (!toast || toast.wanted || !toastBox)
+                return;
+            var all = (toastBox.state && toastBox.state.notifications) || [];
+            if (!all.length || all[all.length - 1].description !== toast.description)
+                return;
+            toast = null;
+            try {
+                toastBox.showNextNotification();
+            }
+            catch (e) {
+                std.log.warn("waiting: the game's toast stays until its time is over", e);
+            }
+        }
+
+        function dropToast() {
+            if (toast)
+                toast.wanted = false;
+            clearToast();
+        }
+
+        function nudge() {
+            if (gone || !turn)
+                return;
+            if (!toasts) {
+                turn.late = true;
+                return;
+            }
+            var says = reminder(picked, context());
+            if (!says)
+                return;
+            dropToast();
+            toast = { wanted: true, description: { description: says.text } };
+            try {
+                toasts.show(says.title, 0, "img/icons/timer.svg", undefined, toast.description, { duration: TOAST_MS });
+            }
+            catch (e) {
+                toast = null;
+                std.log.warn("waiting: the game's toast failed", e);
+            }
+        }
+
+        // One toast when the room starts to wait for this player, one more after a minute, then none until the next start.
+        function watchTurn(at) {
+            var mine = myTurn(picked, at);
+            if (mine === false && turn) {
+                clearTimeout(turn.timer);
+                turn = null;
+            }
+            else if (mine && !turn) {
+                turn = { late: false, timer: setTimeout(nudge, AGAIN_MS) };
+                nudge();
+            }
+            if (toast && !(turn && reminder(picked, at)))
+                dropToast();
+        }
+
         function showLine(text) {
             if (text === lineText)
                 return;
@@ -589,6 +681,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             if (gone)
                 return;
             var at = context();
+            watchTurn(at);
             var v = lights ? null : view(picked, at);
             var key = v ? v.key : null;
             if (key !== waitKey) {
@@ -717,6 +810,25 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             addTo("setup", SETUP_VIEW, "PreSessionView", true, "PreSessionView_infoPanel");
             addTo("overview", OVERVIEW_VIEW, "SessionOverviewContent", false, "SessionOverviewContent_right");
         }
+        if (weekend && std.game && std.game.require) {
+            native.wrap(TOAST_BOX, "NotificationContainer", {
+                when: function (props, self) {
+                    toastBox = self;
+                    if (toast && !toast.wanted)
+                        Promise.resolve().then(clearToast);
+                    return false;
+                }
+            });
+            std.game.require(TOASTS).then(function (m) {
+                if (gone || !m || typeof m.show !== "function")
+                    return;
+                toasts = m;
+                if (turn && turn.late) {
+                    turn.late = false;
+                    nudge();
+                }
+            }, function () { return null; });
+        }
         if (weekend && std.game && std.game.require)
             Promise.all([std.game.require(NAVIGATION), std.game.require(SCREENS)]).then(function (m) {
                 var change = m[0] && m[0].onChange;
@@ -736,6 +848,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             clearTimeout(longTimer);
             clearTimeout(silentTimer);
             clearTimeout(clockTimer);
+            if (turn)
+                clearTimeout(turn.timer);
+            turn = null;
+            dropToast();
             lightsOut();
             handles.forEach(function (x) { if (x && x.remove) x.remove(); });
             native.remove();
@@ -758,7 +874,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "waiting",
         model: {
-            view: view, button: button, choice: choice, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
+            view: view, button: button, choice: choice, reminder: reminder, pickState: pickState, stageOf: stageOf, stageName: stageName, compare: compare, between: between,
             cannotRace: cannotRace, names: names, startMark: startMark, lightsFor: lightsFor
         },
         band: bandFlag,
