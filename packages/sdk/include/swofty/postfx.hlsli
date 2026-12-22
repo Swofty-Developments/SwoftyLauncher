@@ -89,6 +89,7 @@ TextureCubeArray<float4> swofty_ibl_diffuse : register(t17);
 struct SwoftyIBLight { float3 position; float range; float3 obbOffset; uint group; float3 diffuseScale; uint textureIndexPriority; float3 specularScale; uint ignoreWhenUsingRadianceMap; float3 obbWorldToLocal0; float specularMinMipLevel; float3 obbWorldToLocal1; float rangeSq; float3 obbWorldToLocal2; uint padding1; float3 iblRotRow0; uint padding2; float3 iblRotRow1; uint padding3; float3 iblRotRow2; uint padding4; };
 StructuredBuffer<SwoftyIBLight> swofty_ibl_probes : register(t18);
 Texture2DArray<float> swofty_sky_shadow : register(t19);
+Texture2D<float4> swofty_baked_lightmap : register(t20);
 
 
 #endif
@@ -355,8 +356,31 @@ float4 swofty_scene_lighting_data(uint byte_offset)
 #ifdef __spirv__
     return 0;
 #else
-    return swofty_scene_lighting_offset && byte_offset >= 16 && byte_offset <= 400 && (byte_offset & 15u) == 0
+    return swofty_scene_lighting_offset && byte_offset >= 16 && byte_offset <= 432 && (byte_offset & 15u) == 0
         ? asfloat(swofty_data.Load4(swofty_scene_lighting_offset + byte_offset)) : 0;
+#endif
+}
+
+// Baked world-space illumination, sampled at mip zero. The map's coordinates
+// use X/Z only; the result is unexposed and has no surface direction.
+bool scene_baked_illumination(float3 world_position, out float3 illumination)
+{
+    illumination = 0;
+#ifdef __spirv__
+    return false;
+#else
+    if ((swofty_scene_lighting_valid() & 32u) == 0 || !all(isfinite(world_position)))
+        return false;
+    const float4 scale_bias = swofty_scene_lighting_data(416);
+    const float4 factors = swofty_scene_lighting_data(432);
+    const float2 uv = (world_position.xz - scale_bias.zw) * scale_bias.xy;
+    if (!all(isfinite(uv)) || any(uv < 0) || any(uv > 1))
+        return false;
+    const float3 value = swofty_baked_lightmap.SampleLevel(swofty_linear, uv, 0).rgb * factors.x * factors.y;
+    if (!all(isfinite(value)) || any(value < 0))
+        return false;
+    illumination = value;
+    return true;
 #endif
 }
 

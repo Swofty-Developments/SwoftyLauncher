@@ -28,6 +28,10 @@ inline D3D12_SHADER_RESOURCE_VIEW_DESC null_lighting_view(unsigned slot)
         desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
         desc.Texture2DArray.MipLevels = 1;
         desc.Texture2DArray.ArraySize = 1;
+    } else if (slot == 8) {
+        desc.Format = DXGI_FORMAT_BC6H_UF16;
+        desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        desc.Texture2D.MipLevels = 1;
     } else {
         desc.Format = DXGI_FORMAT_UNKNOWN;
         desc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
@@ -57,6 +61,11 @@ inline bool valid_description(unsigned slot, const D3D12_RESOURCE_DESC &resource
                resource.DepthOrArraySize >= 4 && view.Texture2DArray.FirstArraySlice == 0 && view.Texture2DArray.ArraySize >= 4 &&
                view.Texture2DArray.MostDetailedMip == 0 && view.Texture2DArray.MipLevels != 0 &&
                view.Texture2DArray.PlaneSlice == 0 && view.Texture2DArray.ResourceMinLODClamp == 0;
+    if (slot == 8)
+        return resource.Flags == D3D12_RESOURCE_FLAG_NONE && resource.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && resource.DepthOrArraySize == 1 &&
+               resource.Width > 1 && resource.Height > 1 && resource.Format == DXGI_FORMAT_BC6H_UF16 && view.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2D &&
+               view.Format == DXGI_FORMAT_BC6H_UF16 && view.Texture2D.MostDetailedMip == 0 &&
+               view.Texture2D.MipLevels != 0 && view.Texture2D.PlaneSlice == 0 && view.Texture2D.ResourceMinLODClamp == 0;
     return slot < std::size(buffer_counts) && buffer_counts[slot] != 0 && resource.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER &&
            view.ViewDimension == D3D12_SRV_DIMENSION_BUFFER && view.Format == DXGI_FORMAT_UNKNOWN &&
            view.Buffer.FirstElement == 0 && view.Buffer.Flags == D3D12_BUFFER_SRV_FLAG_NONE &&
@@ -91,6 +100,10 @@ inline ViewIdentity view_identity(uintptr_t resource, const D3D12_SHADER_RESOURC
         result.fields = {view.TextureCubeArray.MostDetailedMip, view.TextureCubeArray.MipLevels,
                          view.TextureCubeArray.First2DArrayFace, view.TextureCubeArray.NumCubes,
                          std::bit_cast<uint32_t>(view.TextureCubeArray.ResourceMinLODClamp)};
+        break;
+    case D3D12_SRV_DIMENSION_TEXTURE2D:
+        result.fields = {view.Texture2D.MostDetailedMip, view.Texture2D.MipLevels, view.Texture2D.PlaneSlice,
+                         std::bit_cast<uint32_t>(view.Texture2D.ResourceMinLODClamp)};
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
         result.fields = {view.Texture2DArray.MostDetailedMip, view.Texture2DArray.MipLevels, view.Texture2DArray.FirstArraySlice,

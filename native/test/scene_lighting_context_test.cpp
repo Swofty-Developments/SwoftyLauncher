@@ -80,6 +80,28 @@ void test_scene_view_contract()
     assert(multi != view_identity(0x1000, view));
     view.Texture2DArray.PlaneSlice = 1;
     assert(!valid_description(7, shadow, view));
+
+    D3D12_RESOURCE_DESC baked{};
+    baked.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+    baked.Width = baked.Height = 1024;
+    baked.DepthOrArraySize = 1;
+    baked.MipLevels = 7;
+    baked.Format = DXGI_FORMAT_BC6H_UF16;
+    view = null_lighting_view(8);
+    assert(valid_description(8, baked, view));
+    view.Texture2D.MipLevels = 7;
+    assert(valid_description(8, baked, view));
+    auto identity = view_identity(0x1000, view);
+    view.Texture2D.MipLevels = 1;
+    assert(identity != view_identity(0x1000, view));
+    view.Texture2D.MostDetailedMip = 1;
+    assert(!valid_description(8, baked, view));
+    view.Texture2D.MostDetailedMip = 0;
+    baked.Width = 1;
+    assert(!valid_description(8, baked, view));
+    baked.Width = 1024;
+    baked.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    assert(!valid_description(8, baked, view));
 }
 
 int main()

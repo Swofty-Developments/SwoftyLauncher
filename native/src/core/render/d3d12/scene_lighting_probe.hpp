@@ -25,10 +25,12 @@ struct Upload {
     uint32_t probe_count = 0;
     uint32_t probe_padding[3]{};
     float sky_cascade[52]{};
+    float baked_scale_bias[4]{};
+    float baked_factors[4]{};
 };
-static_assert(sizeof(Upload) == 416);
+static_assert(sizeof(Upload) == 448);
 inline constexpr unsigned resource_count =
-    8; // volume, exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow
+    9; // volume, exposure, sky, point, spot, diffuse cube array, probe records, near sky shadow, baked map
 struct Pending;
 using PendingPtr = std::shared_ptr<Pending>;
 
@@ -42,7 +44,8 @@ bool wants_draw(ID3D12GraphicsCommandList *list);
 void draw(ID3D12GraphicsCommandList *list, const ListState *state);
 void reset(ID3D12GraphicsCommandList *list);
 bool has_events(UINT count, ID3D12CommandList *const *lists);
-void submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists);
+bool submit(ID3D12CommandQueue *queue, UINT count, ID3D12CommandList *const *lists);
+void baked_copy_submitted(ID3D12CommandQueue *queue);
 PendingPtr read(ID3D12GraphicsCommandList *list, ID3D12Device *device, Upload *upload, D3D12_CPU_DESCRIPTOR_HANDLE first,
                 UINT stride, uint64_t frame_key);
 void abandon(PendingPtr &pending);

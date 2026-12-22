@@ -463,6 +463,8 @@ float4 effect(float2 uv, uint2 pixel)
         }
         if (scene_diffuse_irradiance(camera, up, single))
             c.rgb += single;
+        if (scene_baked_illumination(camera, single))
+            c.rgb += single;
         SwoftyDirectLightCounts counts;
         if (scene_direct_light_counts(counts)) {
             SwoftyDirectLightSample light;

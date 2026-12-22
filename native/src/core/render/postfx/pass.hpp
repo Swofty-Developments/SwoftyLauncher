@@ -17,7 +17,7 @@
 namespace render::postfx {
 
 // A pass's descriptor table: t0 the picture, t1 depth, t2..t9 its inputs, t10 native addon data,
-// t11 spray exposure, t12..t19 optional scene illumination, u0 its output (TABLE - 1).
+// t11 spray exposure, t12..t20 optional scene illumination, u0 its output (TABLE - 1).
 // DATA_MAX bytes of addon data at most a pass, DATA_ALIGN apart in a slot's upload buffer.
 inline constexpr UINT FRAMES = 8, MAX_PASSES = 64, CONSTANTS = CONSTANT_COUNT, BUDGET_FRAMES = 120, INPUTS = 8,
                       DATA_AT = 2 + INPUTS, SPRAY_EXPOSURE_AT = DATA_AT + 1, SCENE_LIGHTING_AT = SPRAY_EXPOSURE_AT + 1,

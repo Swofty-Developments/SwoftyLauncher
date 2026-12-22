@@ -27,6 +27,7 @@ extern QueueWatch queue_watch;
 
 // Whether the whole device set is armed. The ExecuteCommandLists hook alone, as observe_exec leaves it, does not count.
 bool exec_hooked();
+bool texture_copy_hooks_armed();
 
 // Hooks ExecuteCommandLists alone, on the queue's entry point, when the device set has not; arm_device then keeps it.
 bool observe_exec(ID3D12CommandQueue *q);
