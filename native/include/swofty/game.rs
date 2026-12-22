@@ -14524,6 +14524,11 @@ pub mod bindings {
         kind: "func",
         status: Status::Experimental,
     };
+    pub const Game_Season_CompleteSeason: Binding = Binding {
+        id: "Game_Season_CompleteSeason",
+        kind: "func",
+        status: Status::Experimental,
+    };
     pub const Game_SecondWorld_RequestLoad: Binding = Binding {
         id: "Game_SecondWorld_RequestLoad",
         kind: "func",

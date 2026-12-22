@@ -1345,6 +1345,7 @@ inline constexpr fn<"Game_SeasonLength_PushCalendarEntry", Game_SeasonLength_Pus
 inline constexpr address<"Game_SeasonLobbyUi_SetTrackSetByMode"> Game_SeasonLobbyUi_SetTrackSetByMode{}; // L2 experimental
 inline constexpr address<"Game_SeasonLobby_ResetTrackSet"> Game_SeasonLobby_ResetTrackSet{}; // L2 experimental
 inline constexpr address<"Game_SeasonUI_SetupChampionshipVariables"> Game_SeasonUI_SetupChampionshipVariables{}; // L2 experimental
+inline constexpr address<"Game_Season_CompleteSeason"> Game_Season_CompleteSeason{}; // L2 experimental
 inline constexpr address<"Game_SecondWorld_RequestLoad"> Game_SecondWorld_RequestLoad{}; // L2 experimental
 inline constexpr address<"Game_SecretMeetings_Initialise"> Game_SecretMeetings_Initialise{}; // L2 experimental
 inline constexpr address<"Game_SessionDirectorContainerViewModel_AddTabPitStopsScreen"> Game_SessionDirectorContainerViewModel_AddTabPitStopsScreen{}; // L2 experimental, game::SessionDirectorContainerViewModel::addTabPitStopsScreen
