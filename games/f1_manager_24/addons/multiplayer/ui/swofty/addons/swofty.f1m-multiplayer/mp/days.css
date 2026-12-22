@@ -1,0 +1,85 @@
+.ContinueButton_background.f1m-days-ready.f1m-days-ready,
+.ContinueButton_backgroundGradient.f1m-days-ready.f1m-days-ready,
+.ContinueButton_overlay.f1m-days-ready.f1m-days-ready,
+.ContinueButton_dotPattern.f1m-days-ready.f1m-days-ready,
+.ContinueButton_icon.f1m-days-ready.f1m-days-ready,
+.ContinueButton_focus.f1m-days-ready.f1m-days-ready {
+  --colourModifier: var(--positive);
+  --colourModifierTriplet: var(--positive-triplet);
+  --colourModifierFilter: var(--positive-filter);
+}
+.ContinueButton_background.f1m-days-run.f1m-days-run,
+.ContinueButton_backgroundGradient.f1m-days-run.f1m-days-run,
+.ContinueButton_overlay.f1m-days-run.f1m-days-run,
+.ContinueButton_dotPattern.f1m-days-run.f1m-days-run,
+.ContinueButton_icon.f1m-days-run.f1m-days-run {
+  --colourModifier: var(--highlight);
+  --colourModifierTriplet: var(--highlight-triplet);
+  --colourModifierFilter: var(--highlight-filter);
+}
+.ContinueButton_title.f1m-days-run.f1m-days-run,
+.ContinueButton_title.f1m-days-hold.f1m-days-hold,
+.ContinueButton_title.f1m-days-watch.f1m-days-watch,
+.ContinueButton_descr.f1m-days-run.f1m-days-run,
+.ContinueButton_descr.f1m-days-hold.f1m-days-hold,
+.ContinueButton_descr.f1m-days-watch.f1m-days-watch { color: var(--whiteColor); }
+.ContinueButton_descr.f1m-days-run.f1m-days-run,
+.ContinueButton_descr.f1m-days-hold.f1m-days-hold,
+.ContinueButton_descr.f1m-days-watch.f1m-days-watch,
+.ContinueButton_descr.f1m-days-ready.f1m-days-ready,
+.ContinueButton_descr.f1m-days-turn.f1m-days-turn,
+.ContinueButton_descr.f1m-days-blocker.f1m-days-blocker { opacity: 0.8; }
+.ContinueButton_rightImageContent.f1m-days-ready,
+.ContinueButton_rightImageContent.f1m-days-hold,
+.ContinueButton_rightImageContent.f1m-days-watch { opacity: 0; }
+
+.f1m-days-line {
+  position: absolute;
+  top: 8.3vh;
+  right: 0;
+  height: 3.4vh;
+  max-width: 90vh;
+  padding: 0 2vh 0 5vh;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  background-image: linear-gradient(to right, rgba(21, 21, 30, 0), rgba(21, 21, 30, 0.92) 18%);
+  color: var(--whiteColor);
+  pointer-events: none;
+}
+.f1m-days-who { display: flex; flex-direction: row; align-items: center; margin-right: 1.4vh; }
+.f1m-days-edge { width: 0.4vh; height: 1.8vh; margin-right: 0.7vh; }
+.f1m-days-name { font-family: F1Font; font-size: 1.7vh; max-width: 14vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f1m-days-off { opacity: 0.55; }
+.f1m-days-word { font-family: ParagraphFont; font-size: 1.7vh; white-space: nowrap; opacity: 0.8; }
+.f1m-days-go {
+  margin-left: 1.6vh;
+  padding: 0.3vh 0;
+  font-family: F1Font;
+  font-size: 1.7vh;
+  white-space: nowrap;
+  border-bottom: 0.2vh solid var(--f1Red);
+  pointer-events: auto;
+  transition: transform 0.12s;
+}
+.f1m-days-go:hover { transform: translateY(-0.2vh); border-bottom-color: var(--whiteColor); }
+
+.f1m-days-moment {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 39vh;
+  height: 22vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-image: linear-gradient(to right, rgba(21, 21, 30, 0), rgba(21, 21, 30, 0.96) 22%, rgba(21, 21, 30, 0.96) 78%, rgba(21, 21, 30, 0));
+  color: var(--whiteColor);
+  pointer-events: none;
+}
+.f1m-days-crew { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; margin-top: 1.6vh; max-width: 110vh; }
+.f1m-days-crew .f1m-days-who { margin: 0 1.4vh; }
+.f1m-days-crew .f1m-days-name { font-size: 2.2vh; max-width: 30vh; }
+.f1m-days-crew .f1m-days-edge { height: 2.4vh; }

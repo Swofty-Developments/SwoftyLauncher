@@ -1,0 +1,47 @@
+.f1m-orders-line {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 2.8vh;
+    padding: 0 1vh;
+    background-color: var(--background);
+    color: var(--text);
+    font-family: F1Font;
+    font-size: 1.6vh;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.f1m-orders-title { font-family: DisplayFont; text-transform: uppercase; }
+.f1m-orders-value { margin-left: 0.8vh; }
+.f1m-orders-note { flex: 1; margin-left: 0.8vh; overflow: hidden; text-overflow: ellipsis; opacity: 0.8; }
+.f1m-orders-word { margin-left: 1vh; font-family: DisplayFont; }
+.f1m-orders-rule { position: absolute; left: 0; right: 0; bottom: 0; height: 0.2vh; background-color: var(--whiteColor); opacity: 0.15; }
+
+.f1m-orders-idle .f1m-orders-title, .f1m-orders-idle .f1m-orders-value { opacity: 0.8; }
+.f1m-orders-idle .f1m-orders-note { margin-left: 0; opacity: 0.6; }
+.f1m-orders-waiting .f1m-orders-word, .f1m-orders-warning .f1m-orders-word { color: var(--caution); }
+.f1m-orders-waiting .f1m-orders-rule, .f1m-orders-warning .f1m-orders-rule { background-color: var(--caution); opacity: 1; }
+.f1m-orders-ready .f1m-orders-word { color: var(--positive); }
+.f1m-orders-ready .f1m-orders-rule { background-color: var(--positive); opacity: 1; }
+.f1m-orders-lost .f1m-orders-word { color: var(--negative); }
+.f1m-orders-lost .f1m-orders-rule { background-color: var(--negative); opacity: 1; }
+.f1m-orders-lost .f1m-orders-note { opacity: 1; white-space: normal; padding: 0.4vh 0; line-height: 2vh; }
+
+.f1m-orders-row-sent, .f1m-orders-row-waiting { box-shadow: 0 0.1111111111rem 0 0 var(--caution); }
+.f1m-orders-row-taken { box-shadow: 0 0.1111111111rem 0 0 var(--positive); }
+.f1m-orders-row-refused { box-shadow: 0 0.1111111111rem 0 0 var(--negative); }
+
+.f1m-orders-watching {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 9vh;
+    height: 2.8vh;
+    padding: 0 1vh;
+    background-color: var(--background);
+    font-size: 1.6vh;
+    color: var(--text);
+}
+.f1m-orders-watching-name { font-family: DisplayFont; text-transform: uppercase; margin-right: 1vh; }
+.f1m-orders-watching-text { font-family: F1Font; }
