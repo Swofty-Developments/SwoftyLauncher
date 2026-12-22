@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 // Logs how full the game's render model part pool is. A trace-only mid hook on the call of Ne_BitAllocator_AllocBit in
 // the render model slot loop (found by signature, Steam 0x3d3d845) keeps the allocator object the call gets in
@@ -24,8 +25,8 @@
 // lock, so a count taken while a model loads can be a few slots behind. Steam 1.0.145 only: the bit layout was read
 // there. SWOFTY_PART_POOL_LOG=0 turns it off. The same two moments log the GLOBAL_SMALL_ALLOCS pool (small_pool_logic.hpp),
 // found by signature in the code that constructs it and only read, with no hook. They also log how much of the GAME_DEFAULT
-// heap is allocated: the heap registry is asked for it once, at the first StateLoadSession, on the thread that runs the flow,
-// and the heap object is only read after that.
+// and AUDIO_WWISE heaps is allocated: the heap registry is asked for each once, at the first StateLoadSession, on the thread
+// that runs the flow, and the heap objects are only read after that.
 
 namespace {
 
@@ -66,7 +67,8 @@ safetyhook::MidHook hook;
 constinit std::atomic<uint64_t> allocator{0};
 constinit std::atomic<uint64_t> small_allocs{0};
 constinit std::atomic<uint64_t> heap_registry{0};
-constinit std::atomic<uint64_t> game_heap{0};
+constexpr const char *HEAPS[] = {"GAME_DEFAULT", "AUDIO_WWISE"};
+constinit std::atomic<uint64_t> heaps[std::size(HEAPS)]{};
 constinit std::atomic<bool> armed{false};
 constinit std::atomic<uint32_t> running_serial{0};
 
@@ -84,23 +86,27 @@ struct GameReader {
     bool read(uintptr_t at, void *out, size_t n) { return read_game(at, out, n); }
 };
 
-void find_game_heap()
+void find_heaps()
 {
     uint64_t registry = 0, vtable = 0, get = 0;
-    if (game_heap.load() || !read_game(heap_registry.load(), &registry, sizeof registry) ||
-        !read_game(registry, &vtable, sizeof vtable) || !read_game(vtable + 8, &get, sizeof get) || !get)
+    if (!read_game(heap_registry.load(), &registry, sizeof registry) || !read_game(registry, &vtable, sizeof vtable) ||
+        !read_game(vtable + 8, &get, sizeof get) || !get)
         return;
     using Get = uint64_t (*)(uint64_t, const char *);
-    game_heap.store(reinterpret_cast<Get>(get)(registry, "GAME_DEFAULT"));
+    for (size_t i = 0; i < std::size(HEAPS); i++)
+        if (!heaps[i].load())
+            heaps[i].store(reinterpret_cast<Get>(get)(registry, HEAPS[i]));
 }
 
-void report_game_heap(const char *when)
+void report_heaps(const char *when)
 {
-    GameReader rd;
-    neheap::Heap heap;
-    if (game_heap.load() && neheap::decode(rd, uintptr_t(game_heap.load()), heap) && !std::strcmp(heap.name, "GAME_DEFAULT"))
-        swofty::log("[heap] GAME_DEFAULT heap: %llu of %llu MiB allocated at %s", (unsigned long long)(heap.allocated >> 20),
-                    (unsigned long long)(heap.size >> 20), when);
+    for (size_t i = 0; i < std::size(HEAPS); i++) {
+        GameReader rd;
+        neheap::Heap heap;
+        if (heaps[i].load() && neheap::decode(rd, uintptr_t(heaps[i].load()), heap) && !std::strcmp(heap.name, HEAPS[i]))
+            swofty::log("[heap] %s heap: %llu of %llu MiB allocated at %s", HEAPS[i], (unsigned long long)(heap.allocated >> 20),
+                        (unsigned long long)(heap.size >> 20), when);
+    }
 }
 
 void report(const char *when)
@@ -109,7 +115,7 @@ void report(const char *when)
     char text[320];
     pp::line(r, when, text, sizeof text);
     swofty::log("%s", text);
-    report_game_heap(when);
+    report_heaps(when);
     if (uint64_t pool = small_allocs.load(std::memory_order_relaxed)) {
         sp::Reading blocks = sp::capture(read_game, pool);
         sp::line(blocks, when, text, sizeof text);
@@ -171,7 +177,7 @@ void part_pool_flow(uint32_t to, const char *name)
         return;
     if (to == 1 && !std::strcmp(name, "StateLoadSession")) {
         running_serial.fetch_add(1);
-        find_game_heap();
+        find_heaps();
         report("StateLoadSession");
     } else if (to == 2 && !std::strcmp(name, "StateSession")) {
         uint32_t serial = running_serial.fetch_add(1) + 1;
