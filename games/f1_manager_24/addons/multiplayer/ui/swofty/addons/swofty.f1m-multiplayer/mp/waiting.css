@@ -1,6 +1,8 @@
 .f1m-wait { display: flex; flex-direction: column; margin-top: 1.1111111111rem; pointer-events: auto; }
 .f1m-wait .f1m-wait-text { padding: 0 0.5555555556rem; margin-bottom: 0.5555555556rem; }
-.f1m-wait-clock { padding: 0.5555555556rem 0.5555555556rem 0 0.5555555556rem; font-family: F1Font; font-size: var(--fontSize16); color: var(--text); }
+.f1m-wait-clock { padding: 0.5555555556rem 0.5555555556rem 0 0.5555555556rem; font-family: F1Font, MpF1Ru, MpF1Jp; font-size: var(--fontSize16); color: var(--text); }
+.f1m-wait-continue .ContinueButton_title { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; }
+.f1m-wait-continue .ContinueButton_descr { font-family: F1Font, MpF1Ru, MpF1Jp; }
 .f1m-wait-do { margin-top: 0.5555555556rem; }
 .f1m-wait-line { position: absolute; left: 0; right: 0; bottom: 9vh; display: flex; justify-content: center; pointer-events: none; }
 
