@@ -51,3 +51,7 @@
 .mp-deals-line-title { flex-shrink: 0; margin-left: var(--mp-space-2); font-family: DisplayFont; text-transform: uppercase; }
 .mp-deals-line-quiet .mp-deals-line-title { font-family: F1Font; text-transform: none; }
 .mp-deals-line-edge { position: absolute; left: 0; top: 0; width: 0.4vh; height: 100%; }
+
+.mp-deals .SimpleButton_root.mp-button.mp-button-quiet { padding: 0.6vh 0; border-bottom: 0.3vh solid var(--grayColor); cursor: pointer; }
+.mp-deals .SimpleButton_root.mp-button.mp-button-quiet.hover, .mp-deals .SimpleButton_root.mp-button.mp-button-quiet.focused { border-bottom-color: var(--whiteColor); }
+.mp-deals .SimpleButton_root.mp-button.mp-button-main { border-bottom: 0.3vh solid var(--whiteColor); font-family: DisplayFont; cursor: pointer; }
