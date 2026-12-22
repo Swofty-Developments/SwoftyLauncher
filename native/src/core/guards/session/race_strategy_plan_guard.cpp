@@ -352,8 +352,14 @@ void tyre_sets_before_session_start(void *component)
         return;
     std::vector<tas::Allocation> field = report_field(component, "session start", track_now());
     for (const tas::Allocation &a : field)
-        if (tas::refillable(field, a))
+        if (tas::refillable(field, a)) {
+            if (!preset_choice_guarded()) {
+                swofty::log("[session] tyre allocation: not filled again, the weekend track guard is not armed on both of "
+                            "the preset choice's aborts");
+                return;
+            }
             refill(component, a);
+        }
 }
 
 }
