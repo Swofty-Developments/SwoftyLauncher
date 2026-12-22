@@ -89,11 +89,7 @@ const char *api_pad_error()
     return runtime::pad::why().c_str();
 }
 
-void api_pad_set(uint16_t buttons, uint8_t lt, uint8_t rt)
-{
-    if (!hud::room_cover::player_has_game())
-        runtime::pad::set(buttons, lt, rt);
-}
+void api_pad_set(uint16_t buttons, uint8_t lt, uint8_t rt) { runtime::pad::set(buttons, lt, rt); }
 
 void api_pad_release() { runtime::pad::release(); }
 

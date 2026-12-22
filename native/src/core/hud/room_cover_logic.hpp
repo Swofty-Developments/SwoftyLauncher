@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/runtime/json.hpp"
 
@@ -29,11 +30,13 @@ inline const char *lift_name(Lift l)
                                : "none";
 }
 
-// The line under the shown game.
-inline const char *lift_line(Lift l, bool menus_reached)
+// The line under the shown game. taken: the player has it, and nothing presses the title for them any more.
+inline const char *lift_line(Lift l, bool menus_reached, bool taken)
 {
     if (menus_reached)
         return "This is F1 25. The room goes on by itself.";
+    if (!taken)
+        return "Still starting by itself. Press any button to take over.";
     if (l == Lift::device)
         return "F1 25 asks about one of your devices. Answer it here, then the room goes on from the main menu.";
     if (l == Lift::stalled)
@@ -104,6 +107,78 @@ public:
 
 private:
     bool was_ = true;
+};
+
+// Keys that count as the player taking over: not the ones that switch windows, take a picture, turn the sound or stand
+// for a pad.
+inline bool takeover_key(int vk)
+{
+    if (vk <= 0 || vk == 0x07 || vk == 0x09 || vk == 0x12 || vk == 0x2c || vk == 0xa4 || vk == 0xa5)
+        return false;
+    return !(vk >= 0x5b && vk <= 0x5f) && !(vk >= 0xa6 && vk <= 0xb7) && !(vk >= 0xc3 && vk <= 0xda) && vk < 0xe5;
+}
+
+// What the player holds on one frame: keys and mouse buttons by virtual key, XInput pads and the wheels and joysticks
+// the game reads, by the slot they were first read in.
+struct Held {
+    static constexpr int JOYS = 8;
+    uint64_t keys[4] = {};
+    uint32_t pads = 0;
+    uint32_t joys[JOYS] = {};
+    bool joy_read[JOYS] = {};
+};
+
+// Whether the player pressed something new. What is already held when the watch starts or the game comes to the front
+// does not count, nor does a switch a wheel holds for good.
+class Touch {
+public:
+    bool pressed(const Held &now, bool in_front)
+    {
+        if (!in_front) {
+            seen_ = false;
+            return false;
+        }
+        bool fresh = (now.pads & ~last_.pads) != 0;
+        for (int i = 0; i < Held::JOYS; i++)
+            fresh |= last_.joy_read[i] && (now.joys[i] & ~last_.joys[i]) != 0;
+        for (int i = 0; i < 4; i++)
+            fresh |= (now.keys[i] & ~last_.keys[i]) != 0;
+        fresh &= seen_;
+        seen_ = true;
+        last_ = now;
+        return fresh;
+    }
+
+private:
+    Held last_;
+    bool seen_ = false;
+};
+
+// Who has the shown game. A stalled start still presses the title, which passes a slow one after minutes, until the
+// player presses something, asks for the game or gets a question about a device.
+class Hand {
+public:
+    void lifted(Lift why)
+    {
+        why_ = why;
+        taken_ = why != Lift::stalled;
+    }
+
+    // True when the player gets the game with this.
+    bool take(Lift why)
+    {
+        if (why == Lift::none || (taken_ && why != Lift::device))
+            return false;
+        why_ = why;
+        return !std::exchange(taken_, true);
+    }
+
+    bool taken() const { return taken_; }
+    Lift why() const { return why_; }
+
+private:
+    Lift why_ = Lift::none;
+    bool taken_ = false;
 };
 
 inline const char *why_name(Why w)

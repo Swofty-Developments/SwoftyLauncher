@@ -2,6 +2,7 @@
 // Built and run by native/test/run_tests.sh room_cover.
 
 #include "core/hud/room_cover_logic.hpp"
+#include "core/testing/pad_gate_logic.hpp"
 #include "core/services/session_message.hpp"
 
 #include <cstdio>
@@ -18,6 +19,54 @@ static void expect(bool ok, const char *what)
     if (!ok)
         failed++;
 }
+
+// A room's start at the title as room_cover.cpp and title_skip.cpp run it: one frame draws and one title update presses.
+struct Start {
+    rc::Cover cover;
+    rc::Watch watch;
+    rc::Touch touch;
+    rc::Hand hand;
+    runtime::pad::Gate gate;
+    runtime::pad::Presser presser;
+    rc::Signal signal = rc::Signal::waiting;
+    bool device = false;
+
+    Start()
+    {
+        cover.arm();
+        cover.frame(0, signal);
+        watch.begin(0);
+        watch.screen("splash", 0);
+    }
+
+    void message(const char *id)
+    {
+        if (rc::device_message(id)) {
+            gate.block(true);
+            device = true;
+        }
+    }
+
+    void frame(uint64_t now, const rc::Held &held = {})
+    {
+        rc::Lift why = device ? rc::Lift::device : watch.stalled(now) ? rc::Lift::stalled : rc::Lift::none;
+        if (cover.up() && why != rc::Lift::none && cover.lift(now)) {
+            hand.lifted(why);
+            gate.block(hand.taken());
+        } else if (cover.lifted() && (device || touch.pressed(held, true)) && hand.take(device ? why : rc::Lift::stalled)) {
+            gate.block(true);
+        }
+        cover.frame(now, signal);
+        presser.tick(now + 1, gate, 0x1000);
+    }
+
+    uint32_t held()
+    {
+        uint32_t word = 0, packet = 0;
+        gate.read(word, packet);
+        return word;
+    }
+};
 
 int main()
 {
@@ -287,6 +336,89 @@ int main()
         expect(ev == rc::Event::came_off && c.why() == rc::Why::timeout, "then the wait ends");
     }
     {
+        // A title that takes its press only after a while: the game is shown after 25 s, the presses go on, and the start
+        // ends as it always does.
+        for (uint64_t passes : {30000, 60000, 160000}) {
+            Start s;
+            uint64_t shown_at = 0;
+            for (uint64_t t = 0; t < passes; t += 50) {
+                s.frame(t);
+                if (!shown_at && s.cover.lifted())
+                    shown_at = t;
+            }
+            int before = s.presser.count();
+            expect(shown_at == rc::STALL_MS && !s.hand.taken(), "a slow title is shown after 25 s and still starts by itself");
+            expect(before >= int(passes / 2000) - 1, "and is pressed every two seconds all the while");
+            s.watch.screen("render_badge", passes);
+            s.watch.screen("fe_home", passes + 15000);
+            s.signal = rc::Signal::shown;
+            s.frame(passes + 40000);
+            expect(!s.cover.drawing() && s.cover.why() == rc::Why::shown, "it passes without the player");
+        }
+    }
+    {
+        Start s;
+        for (uint64_t t = 0; t < 26050; t += 50)
+            s.frame(t);
+        expect(s.held() == 0x1000 && s.cover.lifted(), "a press is under way when the player presses something");
+        rc::Held key;
+        key.keys[0] = 1ull << 0x20;
+        s.frame(26050, key);
+        expect(s.hand.taken() && s.held() == 0, "the player takes over, and a is let go at once");
+        int presses = s.presser.count();
+        for (uint64_t t = 26100; t < 60000; t += 50)
+            s.frame(t);
+        expect(s.presser.count() == presses && s.held() == 0, "nothing is pressed after that");
+        s.gate.block(false);
+        s.frame(60000);
+        expect(s.held() == 0x1000, "unblocked it presses again");
+    }
+    {
+        Start s;
+        for (uint64_t t = 0; t < 2050; t += 50)
+            s.frame(t);
+        expect(s.held() == 0x1000 && s.cover.up(), "a device question comes up during a press");
+        s.message("device_not_supported_msg");
+        expect(s.held() == 0, "a is let go before the next frame");
+        expect(!s.gate.set(0x1000, 0, 0) && s.held() == 0, "and a press that was already on its way does not get in");
+        s.frame(2050);
+        expect(s.cover.lifted() && s.hand.taken() && s.hand.why() == rc::Lift::device && s.held() == 0, "the game is shown");
+    }
+    {
+        Start s;
+        for (uint64_t t = 0; t < 26050; t += 50)
+            s.frame(t);
+        s.message("device_unplugged");
+        s.frame(26050);
+        expect(s.hand.taken() && s.hand.why() == rc::Lift::device && s.held() == 0, "a question after the lift hands over too");
+    }
+    {
+        rc::Touch t;
+        rc::Held none, key, wheel;
+        key.keys[1] = 1;
+        expect(!t.pressed(key, true) && !t.pressed(key, true), "a key held since before does not count");
+        expect(!t.pressed(none, true) && t.pressed(key, true), "a new press does");
+        expect(!t.pressed(none, false) && !t.pressed(key, false) && !t.pressed(key, true),
+               "the click that brings the game to the front does not");
+        wheel.joy_read[0] = true;
+        wheel.joys[0] = 4;
+        expect(!t.pressed(none, true) && !t.pressed(wheel, true), "nor does a switch a wheel holds when it is first read");
+        wheel.joys[0] = 5;
+        expect(t.pressed(wheel, true) && !t.pressed(wheel, true), "a wheel's button does, once");
+        none.pads = 0x1000;
+        expect(t.pressed(none, true), "and a pad's");
+        expect(rc::takeover_key(0x20) && rc::takeover_key(1) && !rc::takeover_key(0x09) && !rc::takeover_key(0x12) &&
+                   !rc::takeover_key(0x5b) && !rc::takeover_key(0xc3),
+               "alt, tab and the windows key do not take over");
+    }
+    {
+        rc::Hand h;
+        h.lifted(rc::Lift::stalled);
+        expect(!h.take(rc::Lift::none) && h.take(rc::Lift::asked) && !h.take(rc::Lift::stalled),
+               "f8 or the button takes over once");
+        expect(!h.take(rc::Lift::device) && h.why() == rc::Lift::device, "a device question after that only changes the line");
+    }
+    {
         rc::KeyEdge k;
         expect(!k.pressed(true) && !k.pressed(false), "a key held since before the cover shows nothing");
         expect(k.pressed(true) && !k.pressed(true) && !k.pressed(false) && k.pressed(true), "each new press counts once");
@@ -295,9 +427,13 @@ int main()
            "the game's device messages are known");
     expect(!rc::device_message("network_joining_session") && !rc::device_message(""), "and no other message is one");
     {
-        std::string stalled = rc::lift_line(rc::Lift::stalled, false), device = rc::lift_line(rc::Lift::device, false);
-        expect(stalled != device && device.find("device") != std::string::npos, "the line says what the game waits for");
-        expect(std::string(rc::lift_line(rc::Lift::asked, true)).find("main menu") == std::string::npos,
+        std::string pressing = rc::lift_line(rc::Lift::stalled, false, false),
+                    stalled = rc::lift_line(rc::Lift::stalled, false, true),
+                    device = rc::lift_line(rc::Lift::device, false, true);
+        expect(pressing == "Still starting by itself. Press any button to take over.", "while it presses, the line says so");
+        expect(stalled != pressing && stalled != device && device.find("device") != std::string::npos,
+               "then the line says what the game waits for");
+        expect(std::string(rc::lift_line(rc::Lift::asked, true, true)).find("main menu") == std::string::npos,
                "past the main menu it no longer sends the player there");
     }
     {

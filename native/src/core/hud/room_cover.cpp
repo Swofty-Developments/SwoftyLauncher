@@ -2,6 +2,7 @@
 
 #include "core/hud/room_cover.hpp"
 #include "core/hud/room_cover_logic.hpp"
+#include "core/hud/overlay/joy.hpp"
 #include "core/testing/title_skip.hpp"
 #include "core/testing/virtual_pad.hpp"
 
@@ -66,7 +67,6 @@ public:
     void reveal_dialog() { dialog.store(true); }
     void screen_opened(const char *name);
     void message(const char *id);
-    bool player_has_game() { return lifted.load(); }
     void paint(hud::drawlist::Frame &f, uint64_t now);
 
 private:
@@ -74,6 +74,8 @@ private:
     void draw_line(hud::drawlist::Frame &f);
     Lift lift_due(uint64_t now);
     void lift(Lift why, uint64_t now);
+    void take(Lift why, uint64_t now);
+    bool touched();
 
     std::mutex lock;
     Cover cover;
@@ -86,8 +88,9 @@ private:
 
     Watch watch;
     KeyEdge key;
-    Lift lifted_for = Lift::none;
-    std::atomic<bool> lifted{false}, device{false};
+    Touch touch;
+    Hand hand;
+    std::atomic<bool> device{false};
     uint64_t up_at = 0, request_at = 0;
     char last_screen[64] = {}, last_message[64] = {};
 };
@@ -158,7 +161,7 @@ void CoverScreen::draw_line(hud::drawlist::Frame &f)
     hud::drawlist::reset_state(f);
     float W = f.width, H = f.height, u = H / 1080.0f, band = 150 * u;
     hud::drawlist::rect_gradient(f, 0, H - band, W, band, 0, with_alpha(BG_TOP, 0), with_alpha(BG_TOP, 0.92f), 0);
-    std::string line = lift_line(lifted_for, watch.menus());
+    std::string line = lift_line(hand.why(), watch.menus(), hand.taken());
     hud::drawlist::TextStyle st = style(28 * u, TEXT, 0.02f);
     hud::drawlist::text(f, (W - text_width(st, line)) * 0.5f, H - 74 * u, st, line);
 }
@@ -186,8 +189,10 @@ void CoverScreen::message(const char *id)
     if (kind != Kind::room)
         return;
     snprintf(last_message, sizeof last_message, "%s", id);
-    if (device_message(id))
+    if (device_message(id)) {
+        runtime::pad::gate().block(true);
         device.store(true);
+    }
 }
 
 Lift CoverScreen::lift_due(uint64_t now)
@@ -208,20 +213,52 @@ void CoverScreen::lift(Lift why, uint64_t now)
 {
     if (!cover.lift(now))
         return;
-    lifted_for = why;
-    lifted.store(true);
-    runtime::pad::release();
+    hand.lifted(why);
+    if (hand.taken())
+        runtime::pad::gate().block(true);
+    else
+        hud::overlay::joy::want();
     runtime::pad::Stats pad = runtime::pad::stats();
     DeleteFileW(show_request().c_str());
     swofty::log(
         "[cover] room launch cover lifted after %llu s: %s; step '%s' (%d%%), no new screen or step for %llu s, last screen "
         "'%s', last game message '%s', title %s, main menu %s, virtual pad %s (%llu read(s) of a press by the game), the game is "
-        "%s; the player has the game and nothing presses buttons for them; the room goes on from the main menu",
+        "%s; %s; the room goes on from the main menu",
         (unsigned long long)((now - up_at) / 1000), lift_name(why), progress.label().c_str(), progress.target_percent(),
         (unsigned long long)(watch.idle(now) / 1000), last_screen[0] ? last_screen : "none",
         last_message[0] ? last_message : "none", runtime::title::engaged() ? "passed" : "not passed",
         watch.menus() ? "reached" : "not reached", runtime::pad::why().empty() ? "on" : runtime::pad::why().c_str(),
-        (unsigned long long)pad.set, runtime::game_in_front() ? "in front" : "not in front");
+        (unsigned long long)pad.set, runtime::game_in_front() ? "in front" : "not in front",
+        hand.taken() ? "nothing presses buttons for the player any more"
+                     : "the title is still pressed until the player presses something");
+}
+
+void CoverScreen::take(Lift why, uint64_t now)
+{
+    if (!hand.take(why))
+        return;
+    runtime::pad::gate().block(true);
+    DeleteFileW(show_request().c_str());
+    swofty::log("[cover] room launch: the player has the game after %llu s: %s; nothing presses buttons for them any more",
+                (unsigned long long)((now - up_at) / 1000), why == Lift::stalled ? "they pressed something" : lift_name(why));
+}
+
+bool CoverScreen::touched()
+{
+    Held held;
+    bool front = runtime::game_in_front();
+    if (front) {
+        for (int vk = 1; vk < 256; vk++)
+            if (takeover_key(vk) && (GetAsyncKeyState(vk) & 0x8000))
+                held.keys[vk >> 6] |= 1ull << (vk & 63);
+        held.pads = runtime::pad::real_buttons();
+        const auto &slots = hud::overlay::joy::devices().slots;
+        for (int i = 0; i < std::min(Held::JOYS, hud::input::JOY_SLOTS); i++) {
+            held.joy_read[i] = slots[i].seen.load(std::memory_order_relaxed) != 0;
+            held.joys[i] = slots[i].held.load(std::memory_order_relaxed);
+        }
+    }
+    return touch.pressed(held, front);
 }
 
 void CoverScreen::step(const char *what, float fraction, float ceiling)
@@ -243,7 +280,7 @@ Snapshot CoverScreen::snapshot()
         return out;
     std::lock_guard<std::mutex> g(lock);
     out.active = true;
-    out.label = cover.lifted() ? std::string(LIFTED_STEP) : progress.label();
+    out.label = cover.lifted() && hand.taken() ? std::string(LIFTED_STEP) : progress.label();
     out.percent = progress.target_percent();
     return out;
 }
@@ -309,9 +346,17 @@ void CoverScreen::paint(hud::drawlist::Frame &f, uint64_t now)
             last = plugin_signal(runtime::direct_start_cover_signal(), runtime::session_host_cover_signal());
         }
     }
-    if (kind == Kind::room && cover.up() && last == Signal::waiting)
-        if (Lift why = lift_due(now); why != Lift::none)
-            lift(why, now);
+    if (kind == Kind::room && last == Signal::waiting && (cover.up() || cover.lifted())) {
+        Lift why = lift_due(now);
+        if (cover.up()) {
+            if (why != Lift::none)
+                lift(why, now);
+        } else if (why == Lift::asked || why == Lift::device) {
+            take(why, now);
+        } else if (!hand.taken() && touched()) {
+            take(Lift::stalled, now);
+        }
+    }
     Event ev = Event::none;
     float alpha = cover.frame(now, last, &ev);
     const char *what = kind == Kind::session ? "test session" : "room launch";
@@ -325,8 +370,8 @@ void CoverScreen::paint(hud::drawlist::Frame &f, uint64_t now)
         swofty::log("[cover] %s cover off: %s", what, why_name(cover.why()));
     if (!cover.drawing()) {
         armed.store(false);
-        if (cover.why() == Why::shown)
-            lifted.store(false);
+        if (kind == Kind::room && cover.why() == Why::shown)
+            runtime::pad::gate().block(false);
         return;
     }
     if (cover.lifted())
@@ -355,8 +400,6 @@ void reveal_dialog() { cover_screen.reveal_dialog(); }
 void screen(const char *name) { cover_screen.screen_opened(name); }
 
 void message(const char *id) { cover_screen.message(id); }
-
-bool player_has_game() { return cover_screen.player_has_game(); }
 
 void paint(hud::drawlist::Frame &f, uint64_t now) { cover_screen.paint(f, now); }
 
