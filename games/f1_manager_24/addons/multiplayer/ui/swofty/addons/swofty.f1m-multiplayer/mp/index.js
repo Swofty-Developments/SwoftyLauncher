@@ -6,7 +6,7 @@ define([], function () {
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
         { id: "teams" },
-        { id: "menu", on: false },
+        { id: "menu" },
         { id: "hub" },
         { id: "days" },
         { id: "deals" },
