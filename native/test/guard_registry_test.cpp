@@ -212,6 +212,7 @@ const std::vector<std::string> HOOKED = {
     "sequencer_records",
     "activity_resume",
     "grid_reveal",
+    "track_probe",
 };
 
 int failures = 0;
