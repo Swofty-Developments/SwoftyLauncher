@@ -2,7 +2,7 @@
 .f1m-mp-code-label { font-size: 0.75rem; letter-spacing: 0.15rem; opacity: 0.7; }
 .f1m-mp-code { font-size: 1.8rem; font-weight: bold; letter-spacing: 0.3rem; }
 .f1m-mp-role { opacity: 0.85; }
-.f1m-mp-live, .f1m-mp-race, .f1m-mp-gate, .f1m-mp-players, .f1m-mp-car, .f1m-mp-banner { display: flex; flex-direction: column; gap: 0.4rem; }
+.f1m-mp-live, .f1m-mp-race, .f1m-mp-gate, .f1m-mp-players, .f1m-mp-banner { display: flex; flex-direction: column; gap: 0.4rem; }
 .f1m-mp-seats { display: flex; flex-direction: column; gap: 0.15rem; margin: 0.2rem 0; }
 .f1m-mp-seat { display: flex; align-items: center; gap: 0.6rem; padding: 0.15rem 0.6rem; background-color: rgba(255, 255, 255, 0.06); }
 .f1m-mp-seat-name { font-weight: bold; }
@@ -59,11 +59,7 @@
 .f1m-mp-seat-me { outline: 0.1rem solid rgba(255, 255, 255, 0.35); }
 .f1m-mp-badge-sync { background-color: rgba(63, 169, 245, 0.45); }
 .f1m-mp-chip { font-size: 0.72rem; letter-spacing: 0.08rem; padding: 0.2rem 0.5rem; color: #ffffff; background-color: rgba(255, 255, 255, 0.12); cursor: pointer; pointer-events: auto; }
-.f1m-mp-chip-on { background-color: #ffffff; color: #000000; }
-.f1m-mp-chip-off { opacity: 0.4; cursor: default; }
 .f1m-mp-chip-wait { background-color: rgba(255, 196, 0, 0.35); cursor: default; }
-.f1m-mp-chip-label { font-size: 0.7rem; letter-spacing: 0.1rem; opacity: 0.6; align-self: center; }
-.f1m-mp-car { padding: 0.4rem 0.6rem; background-color: rgba(255, 255, 255, 0.05); }
 .f1m-mp-banner { padding: 0.5rem 0.7rem; background-color: rgba(255, 255, 255, 0.06); border-left: 0.25rem solid rgba(255, 255, 255, 0.4); }
 .f1m-mp-banner-wait { border-left-color: #ffc400; }
 .f1m-mp-moment { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.6rem 0.8rem; background-color: rgba(255, 255, 255, 0.1); }
@@ -94,3 +90,5 @@
 .f1m-mp-icon-strip { width: 3.2vh; height: 3.2vh; }
 .f1m-mp-icon-sm { width: 0.95rem; height: 0.95rem; flex-shrink: 0; vertical-align: middle; margin-right: 0.3rem; }
 .f1m-mp-badge-host { background-color: rgba(255, 196, 0, 0.22); }
+/* The race runs in the host's game, which has the only radio question that can be answered. */
+.f1m-mp-guest .TeamCommSkin_buttons { display: none; }
