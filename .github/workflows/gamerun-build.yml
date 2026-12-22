@@ -17,10 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - side: before
-            ref: 048592de38cc9c2d3089fe26e0ef3e9165261283
           - side: after
-            ref: e5e8b22ef58609fb039f721eaf5f64550b7d9719
+            ref: fc23a6dc486800e85dc175b85d47c349cf07c862
     steps:
       - uses: actions/checkout@v7
         with:
