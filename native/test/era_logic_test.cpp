@@ -1242,6 +1242,41 @@ static void replay_refusals()
            "the refusal names a room's ids and does not say the game closes");
 }
 
+static void replay_again_and_after_a_press()
+{
+    const era::ReplayIds none, bad{{657, 658}, {700, 701}, {1, 2}}, own{{500, 501}, {510, 511}, {1, 2}};
+    expect(era::replay_entrants(bad, none, none), "entrants that changed with the read are the replay's");
+    expect(!era::replay_entrants(own, own, none), "entrants the read left alone are not");
+    expect(era::replay_entrants(bad, none, bad), "a refused replay opened again is judged again");
+    expect(era::replay_entrants(bad, bad, bad), "also when the first try left its entrants behind");
+    expect(!era::replay_entrants(own, own, bad) && !era::replay_entrants(none, none, none),
+           "a refusal says nothing about other entrants, or about none");
+
+    uint8_t esm[0x240] = {}, other[0x240] = {};
+    int a = 0, b = 0, c = 0;
+    void *all[] = {&a, &b, &c};
+    era::ListCut cut;
+    cut.setup = esm;
+    cut.count = 3;
+    cut.kept = 1;
+    memcpy(cut.lists, all, sizeof all);
+    cut.kept_lists[0] = &b;
+    era::esm_lists(esm)[0] = &b;
+    era::esm_list_count(esm) = 1;
+    std::vector<void *> out = era::left_out_of(&cut, 1, esm);
+    expect(out == std::vector<void *>{&a, &c} && era::esm_list_count(esm) == 1,
+           "after a box press the other seasons' lists are found, and stay out");
+    expect(era::left_out_of(&cut, 1, other).empty() && era::left_out_of(&cut, 0, esm).empty(),
+           "another mode, or no press, leaves none out");
+
+    const era::ReplayIds replay{{510}, {41}, {1}};
+    const era::ReplayList pressed{"season_a", {{500}, {31}, {1}}, false}, season{"season_b", {{510}, {41}, {1}}, false};
+    era::ReplayRestored r{true, false, era::replay_list({pressed}, replay, "swofty_f1").index >= 0, 0, "swofty_f1"};
+    expect(era::replay_refused(r), "judged on the pressed season alone, another season's replay would be refused");
+    r.list_found = era::replay_list({pressed, season}, replay, "swofty_f1").index == 1;
+    expect(!era::replay_refused(r), "with the lists the press left out it is not");
+}
+
 static void replay_then_grand_prix()
 {
     era::ReplayHold hold;
@@ -1277,6 +1312,7 @@ int main()
 {
     replay_load_lists();
     replay_refusals();
+    replay_again_and_after_a_press();
     replay_then_grand_prix();
     std::vector<era::Box> have;
 

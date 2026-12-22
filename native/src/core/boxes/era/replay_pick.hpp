@@ -28,6 +28,8 @@ constexpr int64_t REPLAY_LOAD_WINDOW_MS = 60000;
 
 struct ReplayIds {
     std::vector<uint16_t> teams, vehicles, drivers;
+
+    bool operator==(const ReplayIds &) const = default;
 };
 
 struct ReplayList {
@@ -132,6 +134,13 @@ struct ReplayRestored {
     uint8_t list_kind = 0xff;
     std::string setup_mode;
 };
+
+// Whether the session entrants after a read are the replay's. The game puts the ones from before back when a load is
+// refused; should it not, the same replay opened again finds its own entrants there, so those count as the replay's too.
+inline bool replay_entrants(const ReplayIds &now, const ReplayIds &before, const ReplayIds &refused)
+{
+    return now != before || (!now.teams.empty() && now == refused);
+}
 
 // Only a load that is certain to crash is refused. Anything unsure goes on to the check at StateLoadSession.
 inline bool replay_refused(const ReplayRestored &r)

@@ -301,7 +301,8 @@ struct ReplayLoad {
     bool selected_holds() const { return std::get<0>(logic::replay_fit(replay, selected)); }
 };
 
-bool read_replay(uintptr_t ctx, ReplayLoad &r)
+// left_out: also against the lists a box press or a Time Trial guard keeps out of the setup mode now.
+bool read_replay(uintptr_t ctx, ReplayLoad &r, bool left_out = false)
 {
     uintptr_t holder = 0, gsm = 0, gsm_holder = 0, gsm_name = 0;
     if (!mem::read(ctx + MODE_SETUP, holder) || !holder || !mem::read(holder + SETUP_MODES, r.setup) || !r.setup ||
@@ -331,6 +332,12 @@ bool read_replay(uintptr_t ctx, ReplayLoad &r)
                 time_trial_lists.insert(box.time_trial);
     }
     r.cars = lists_of(reinterpret_cast<const uint8_t *>(r.entrant_setup), r.ptrs);
+    if (left_out)
+        for (void *list :
+             logic::left_out_of(picker.narrowed, picker.narrowed_count, reinterpret_cast<const uint8_t *>(r.entrant_setup))) {
+            r.ptrs.push_back(list);
+            r.cars.push_back(list_cars(list));
+        }
     std::vector<logic::ReplayList> lists;
     for (size_t i = 0; i < r.ptrs.size(); ++i)
         lists.push_back(
@@ -362,6 +369,16 @@ void replay_load(uintptr_t ctx)
     ReplayLoad r;
     if (!read_replay(ctx, r))
         return;
+    if (r.pick.index < 0 && !r.selected_holds() && picker.narrowed_count) {
+        ReplayLoad whole;
+        if (read_replay(ctx, whole, true) && whole.pick.index >= 0) {
+            swofty::log("[era] replay load: the box pressed before keeps the replay's list out; the lists are back");
+            restore_lists();
+            r = {};
+            if (!read_replay(ctx, r))
+                return;
+        }
+    }
     if (r.aliased) {
         uint32_t n = remap_entrants(r.begin, r.end, id_aliases());
         swofty::log("[era] replay load: mapped %u saved entrant id(s) to the ids the rows have now", n);
@@ -413,19 +430,19 @@ void replay_finished(void *progress, uint64_t read)
 {
     ReplayLoad r;
     const uintptr_t ctx = (read & 0xff) ? mode_context() : 0;
-    if (ctx && read_replay(ctx, r)) {
-        const auto &was = replay_guard.before;
-        logic::ReplayRestored state{r.replay.teams != was.teams || r.replay.vehicles != was.vehicles ||
-                                        r.replay.drivers != was.drivers,
-                                    r.list != 0, r.pick.index >= 0 || r.selected_holds(), r.list_kind, r.setup_mode};
+    if (ctx && read_replay(ctx, r, true)) {
+        logic::ReplayRestored state{logic::replay_entrants(r.replay, replay_guard.before, replay_guard.last_refused), r.list != 0,
+                                    r.pick.index >= 0 || r.selected_holds(), r.list_kind, r.setup_mode};
         replay_guard.refused = logic::replay_refused(state);
         swofty::log("[era] replay read: teams %s, setup mode %s (list kind %u), entrants %s, list %s, %s",
                     logic::team_text(logic::distinct_teams(r.replay.teams)).c_str(),
                     r.setup_mode.empty() ? "?" : r.setup_mode.c_str(), unsigned(r.list_kind),
                     state.entrants_changed ? "from the replay" : "as before the read", r.list ? "set" : "empty",
                     state.list_found ? "one holds its teams" : "none holds its teams");
-        if (replay_guard.refused)
+        if (replay_guard.refused) {
+            replay_guard.last_refused = r.replay;
             swofty::log("[era] %s", logic::replay_refusal(r.pick.line).c_str());
+        }
     }
     replay_guard.finished(progress, replay_guard.refused ? 0 : read);
 }
@@ -433,15 +450,22 @@ void replay_finished(void *progress, uint64_t read)
 // Puts replay_finished in the progress object's table for one load. The object keeps its own functions for the rest.
 class ProgressWatch {
 public:
-    explicit ProgressWatch(void *progress)
+    ProgressWatch(void *progress, bool full)
     {
         replay_guard.refused = false;
+        if (!full)
+            return;
         uintptr_t table = 0, end = 0;
         if (!progress || !mem::read(reinterpret_cast<uintptr_t>(progress), table) || !table ||
             !mem::readable(reinterpret_cast<const void *>(table), sizeof(slots_)) ||
             !mem::read(table + logic::PROGRESS_FINISHED * sizeof(void *), end) ||
-            !runtime::options_store::code_ptr(reinterpret_cast<const void *>(end)))
+            !runtime::options_store::code_ptr(reinterpret_cast<const void *>(end))) {
+            if (lines.replay_unwatched.note())
+                swofty::log("[era] replay load: %s, so a replay no entrant list holds is not refused before its session loads",
+                            progress ? "the load's progress object does not read as expected"
+                                     : "the load has no progress object");
             return;
+        }
         memcpy(slots_, reinterpret_cast<const void *>(table), sizeof(slots_));
         slots_[logic::PROGRESS_FINISHED] = reinterpret_cast<uintptr_t>(&replay_finished);
         replay_guard.finished = reinterpret_cast<void (*)(void *, uint64_t)>(end);
@@ -791,7 +815,7 @@ uint64_t replay_load_entry(void *manager, void *path, uint64_t keep_slot, uint64
     read.reading += full;
     uint64_t result = 0;
     {
-        ProgressWatch watch(full ? progress : nullptr);
+        ProgressWatch watch(progress, full);
         result = replay_guard.orig(manager, path, keep_slot, deserialise, header, info, progress);
     }
     read.reading -= full;

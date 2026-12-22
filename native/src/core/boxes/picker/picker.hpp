@@ -231,6 +231,8 @@ struct ReplayGuard {
     void (*finished)(void *progress, uint64_t read) = nullptr;
     logic::ReplayIds before;
     bool refused = false;
+    // The session entrants of the last load that was refused.
+    logic::ReplayIds last_refused;
 };
 
 extern ReplayGuard replay_guard;
