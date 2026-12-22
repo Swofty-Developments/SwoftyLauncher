@@ -79,7 +79,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     function drives(m) {
-        return !m.spectator && typeof m.team === "number";
+        return !m.spectator && typeof m.team === "number" && m.team > 0;
     }
 
     // Start places of the whole field, counted from 1. The game counts them from 0 in some lists and from 1 in others:
