@@ -147,6 +147,9 @@ define(["./native", "./teams"], function (Native, Teams) {
 
     function fromNotify(o) {
         var opts = o || {};
+        // Offers and their results are told by deals alone.
+        if (opts.kind === "offer")
+            return null;
         var rule = NOTIFY[opts.kind];
         var body = text(opts.body);
         var title = text(opts.title);
@@ -436,8 +439,10 @@ define(["./native", "./teams"], function (Native, Teams) {
         show: function (o) {
             var e = fromNotify(o);
             var id = o && o.id !== undefined && o.id !== null && String(o.id) !== "" ? String(o.id) : "toast-" + (++toastSerial);
+            if (!e)
+                return id;
             if (e.place !== MAIL) {
-                if (current && e.text)
+                if (current && (e.text || text(o.title)))
                     current.tell(e);
                 return id;
             }

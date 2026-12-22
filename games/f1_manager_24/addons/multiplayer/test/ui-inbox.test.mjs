@@ -38,6 +38,21 @@ test("each kind of notice has one place, and what other screens already tell has
     assert.equal(m.fromNotice({ id: 1, kind: "deadline", text: "x".repeat(200), at: 5 }, {}, true).place, "mail", "a toast has no room for it");
 });
 
+test("the old offer messages are left to deals, with or without buttons", async () => {
+    const w = world("TeamManagement");
+    const stop = w.lane.mount(w.std, w.store);
+    await settle();
+    w.lane.notify.show({ kind: "offer", title: "Offer", body: "Jo offers a driver." });
+    w.lane.notify.show({ id: "deal-1", kind: "offer", title: "Offer", actions: [{ id: "accept", label: "Accept" }] });
+    w.run(9000);
+    assert.equal(w.log.toasts.length, 0);
+    assert.equal(w.log.wraps.InboxNavTab.render({ attributes: {} }, { state: {} }).attributes.showNotification, undefined);
+    w.lane.notify.show({ kind: "warn", title: "Only a title" });
+    w.run(9000);
+    assert.deepEqual(w.log.toasts.map((t) => t[0]), ["Only a title"]);
+    stop();
+});
+
 test("a mail about the career comes from the host", () => {
     const e = m.fromNotice({ id: 1, kind: "host_edit", text: "Budget raised.", at: 5 }, room([jo({ host: true, team: 4 })]), true);
     assert.deepEqual([e.from, e.team], ["Jo", 4]);
