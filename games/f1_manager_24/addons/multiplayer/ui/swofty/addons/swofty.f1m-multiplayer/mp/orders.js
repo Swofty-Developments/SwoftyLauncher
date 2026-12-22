@@ -80,6 +80,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/do not change during a race/, "Fixed during a race"],
         [/set[- ]up (another player's car )?during a session/, "Set-up only before a session"],
         [/not in its garage/, "Car must be in its garage"],
+        [/enough fuel left/, "Not enough fuel for a run"],
         [/still being fitted/, "Last set-up still being fitted"],
         [/not captured yet|not there yet|unavailable/, "Host isn't ready yet"],
         [/did not take/, "Host's game didn't take it"]
