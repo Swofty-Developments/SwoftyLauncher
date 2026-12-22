@@ -105,6 +105,10 @@ void Swapchains::created(const char *how, IUnknown *device, void *sc, UINT w, UI
     if (qd.Type != D3D12_COMMAND_LIST_TYPE_DIRECT && (c.fg.empty() || hud::arm_policy::ffx_loader(c.fg)))
         c.fg = "a non-direct present queue";
     store(c);
+    void *held = held_queue(static_cast<IDXGISwapChain3 *>(sc));
+    if (held)
+        swofty::log("[d3d12] swapchain %p object holds %s at the probe's queue offset", sc,
+                    held == q ? "the queue it was created with" : "another pointer than the queue it was created with");
     swofty::log("[d3d12] swapchain %p created through %s on queue %p (type %d, %ux%u, format %d, %u buffer(s)); "
                 "created by %s%s%s",
                 sc, how, static_cast<void *>(q), int(qd.Type), w, h, int(fmt), buffers, by.c_str(),
