@@ -196,6 +196,7 @@ UNITS = [
     Unit('srv_hook', 'Shader resource view addon callbacks unit test'),
     Unit('rtas_guard', 'Ray tracing build guard unit test'),
     Unit('d3d12_probe', 'D3D12 probe device sharing unit test'),
+    Unit('window_wait', 'Window thread wait during a stuck Present unit test'),
     Unit('arm_gate', 'D3D12 arm gate unit test'),
     Unit('asset_template', 'Asset group template archives unit test'),
     Unit('fs_snapshot', 'Asset manifest file system snapshot unit test'),
