@@ -141,6 +141,22 @@ pub(crate) fn run(inputs: Inputs) -> Checked {
                 timings.time("lonely", || {
                     notes.extend(lonely(&store, &p, &installed, &catalog))
                 });
+                let bad = timings.time("sounds", || {
+                    swofty_core::games::def(swofty_core::game::GameId::F1_25)
+                        .build
+                        .map(|build| build.unsupplied_sound_files(&game, &store, &p.name))
+                        .unwrap_or_default()
+                });
+                if !bad.is_empty() {
+                    let mut line = String::new();
+                    let _ = write!(
+                        line,
+                        "[play] not a sound bundle in the game folder: {}",
+                        bad.join(", ")
+                    );
+                    lines.push(line);
+                    notes.push(sound_bundle_note(&bad));
+                }
                 if !p.is_vanilla() {
                     let found = timings.time("withdrawn", || {
                         swofty_core::catalog::withdrawn::enabled(&store, p.enabled())
@@ -442,6 +458,16 @@ fn withdrawn_note(labels: &[String]) -> Note {
             ),
         ),
     }
+}
+
+fn sound_bundle_note(files: &[String]) -> Note {
+    Note::warning(
+        tr("A game sound file is damaged"),
+        trf!(
+            "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.",
+            files = files.join(", ")
+        ),
+    )
 }
 
 fn lonely_note(base: &str, family: &[String]) -> Note {
@@ -962,6 +988,34 @@ mod tests {
             on(&["a.needs"]).verdict,
             Verdict::Go,
             "the build reports the other resolver errors"
+        );
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn play_warns_of_a_damaged_game_sound_file_and_goes_on() {
+        let root = std::env::temp_dir().join(format!("swofty-play-sounds-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        let bundles = root.join("game/audio/2025/bundles");
+        std::fs::create_dir_all(&bundles).unwrap();
+        std::fs::write(bundles.join("ferrari_2025.bdl"), b"RIFF").unwrap();
+        let checked = run(Inputs {
+            store,
+            profile: "p".into(),
+            game: root.join("game"),
+            build_id: None,
+        });
+        assert!(
+            !matches!(checked.verdict, Verdict::Stop(_)),
+            "{:?}",
+            checked.verdict
+        );
+        assert!(
+            checked.notes.iter().any(|n| n.body.contains("ferrari_2025.bdl")),
+            "{:?}",
+            checked.notes
         );
         std::fs::remove_dir_all(&root).ok();
     }

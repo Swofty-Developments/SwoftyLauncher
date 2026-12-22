@@ -1797,5 +1797,7 @@
   "Your game was still open, so the room goes on with it.": "Seu jogo ainda estava aberto, então a sala continua com ele.",
   "F1 Manager 2024 is already open. Close it, then press Play.": "O F1 Manager 2024 já está aberto. Feche-o e clique em Jogar.",
   "Play opens the room's career by itself: {team}, {date} or later ({save}). You don't need to load it in the game.": "Jogar abre a carreira da sala automaticamente: {team}, {date} ou depois ({save}). Você não precisa carregá-la no jogo.",
-  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Jogar abre a carreira da sala automaticamente: {team} ({save}). Você não precisa carregá-la no jogo."
+  "Play opens the room's career by itself: {team} ({save}). You don't need to load it in the game.": "Jogar abre a carreira da sala automaticamente: {team} ({save}). Você não precisa carregá-la no jogo.",
+  "A game sound file is damaged": "Um arquivo de som do jogo está danificado",
+  "Damaged in the game folder (audio/2025/bundles): {files}. F1 25 crashes when it loads a car that uses such a sound file. Verify the game files in Steam, or repair F1 25 in the EA app.": "Danificado na pasta do jogo (audio/2025/bundles): {files}. O F1 25 trava ao carregar um carro que usa um arquivo de som assim. Verifique os arquivos do jogo na Steam ou repare o F1 25 no EA app."
 }
