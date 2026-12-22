@@ -259,14 +259,14 @@ fn focus(
         }
         Mark::Active | Mark::Done | Mark::Pending => {
             let waits = partner_wait(&row.id, row.detail.as_deref(), state).filter(|_| mark == Mark::Active);
-            let after = waits.as_ref().map(|(_, after)| (*after).to_owned());
-            let title = waits.map_or_else(|| doing(row, state, here), |(title, _)| title);
+            let (title, after) = waits.unwrap_or_else(|| (doing(row, state, here), Vec::new()));
             push_new(&mut lines, launcher_line(row, state, here), &[title.as_str()]);
             push_new(
                 &mut lines,
-                after.or_else(|| row.detail.clone().filter(|d| !restated(d))),
+                row.detail.clone().filter(|d| after.is_empty() && !restated(d)),
                 &[title.as_str(), subtitle],
             );
+            lines.extend(after.into_iter().map(str::to_owned));
             if is_career(state) {
                 let wait = row.detail.as_deref().filter(|d| !restated(d));
                 let more = career_wait_lines(&row.id, wait, state, here.entered);

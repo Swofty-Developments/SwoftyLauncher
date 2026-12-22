@@ -462,6 +462,8 @@ fn career_story(name: &str) -> (String, Vec<String>) {
 fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
     let lobby = "Wait in the career's lobby until your partner joins.";
     let by_hand = "If F1 25 stays on its main menu, open Career > Two Player Career.";
+    let skip = "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby.";
+    let host_skips = "They need to choose Skip at \"Add Friend to Game\" and confirm to the end.";
     let story = |title: &str, lines: &[&str]| {
         (
             title.to_owned(),
@@ -474,7 +476,7 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
             "Open Two Player Career in F1 25 and create the career",
             &[
                 "F1 25 opens the new career wizard by itself: create the career there.",
-                lobby,
+                skip,
                 by_hand
             ]
         )
@@ -515,7 +517,7 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
         career_story("career-partner-new"),
         story(
             "Waiting for Ana to create the career",
-            &["F1 25 opens Two Player Career by itself after that."]
+            &[host_skips, "F1 25 opens Two Player Career by itself after that."]
         )
     );
     assert_eq!(
@@ -532,6 +534,14 @@ fn a_career_rooms_wait_is_its_live_status_with_what_the_session_leaves_out() {
         title(&page(&state, here)),
         Some("Ana is creating the career"),
         "a room with no career yet"
+    );
+    assert_eq!(
+        page(&state, here).tracker.focus.unwrap().lines,
+        [
+            host_skips,
+            "Your F1 25 starts by itself after that, please stay in the room."
+        ],
+        "with what the host has to press, only for a new career"
     );
     state.host = true;
     assert_eq!(

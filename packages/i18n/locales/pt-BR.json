@@ -864,6 +864,8 @@
   "Show the latest Swofty video in the bottom right of the F1 25 home screen. A change shows the next time you press Play.": "Mostra o vídeo mais recente do Swofty no canto inferior direito da tela inicial do F1 25. A alteração aparece na próxima vez que você pressionar Jogar.",
   "Your F1 25 starts by itself after that, please stay in the room.": "Depois disso, seu F1 25 inicia sozinho; fique na sala.",
   "{host} is opening the career": "{host} está abrindo a carreira",
+  "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby.": "Em “Adicionar amizade ao jogo”, escolha “Pular” e confirme até o fim. Seu parceiro entra sozinho quando você estiver no lobby.",
+  "They need to choose Skip at \"Add Friend to Game\" and confirm to the end.": "É preciso escolher “Pular” em “Adicionar amizade ao jogo” e confirmar até o fim.",
   "{host} is creating the career": "{host} está criando a carreira",
   "Show the log in the file manager": "Mostrar o log no gerenciador de arquivos",
   "Show the room in the list again": "Mostrar a sala na lista de novo",

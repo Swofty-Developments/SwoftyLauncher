@@ -907,6 +907,8 @@
   "Show the latest Swofty video in the bottom right of the F1 25 home screen. A change shows the next time you press Play.": "Muestra el último video de Swofty en la esquina inferior derecha de la pantalla de inicio de F1 25. Los cambios se ven la próxima vez que pulses Jugar.",
   "Your F1 25 starts by itself after that, please stay in the room.": "Tu F1 25 se inicia solo después; quédate en la sala.",
   "{host} is opening the career": "{host} está abriendo la carrera",
+  "At \"Add Friend to Game\" choose Skip, then confirm to the end. Your partner joins by themselves once you're in the lobby.": "En «Añadir amistad a la partida» elige «Saltar» («Omitir» en el español de Latinoamérica) y confirma hasta el final. Tu compañero se une solo cuando estés en la sala de espera.",
+  "They need to choose Skip at \"Add Friend to Game\" and confirm to the end.": "Tiene que elegir «Saltar» («Omitir» en el español de Latinoamérica) en «Añadir amistad a la partida» y confirmar hasta el final.",
   "{host} is creating the career": "{host} está creando la carrera",
   "Show the log in the file manager": "Mostrar el registro en el explorador de archivos",
   "Show {count} older version": ["Mostrar {count} versión anterior", "Mostrar {count} versiones anteriores"],
