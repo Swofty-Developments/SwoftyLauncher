@@ -9,7 +9,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var LIGHTS_MS = 1500;
     var LIGHTS_REDUCED_MS = 900;
     var PARTS_MIN = 3;
-    var ROWS = { overview: 4, setup: 2 };
+    var ROWS = { overview: 4, setup: 3 };
     var NAVIGATION = "project/utils/RaceWeekendNavigation";
     var SCREENS = "project/data/RaceWeekendScreens";
     var CONTINUE = "project/components/ContinueButton";
@@ -312,7 +312,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var room = kind === "overview" && has(TIGHT, r.stage) ? 2 : ROWS[kind];
         var rest = all.slice(all.length > room ? room - 1 : room);
         v.players = all.slice(0, all.length - rest.length);
-        v.rest = rest.length ? { count: rest.length, ready: rest.every(function (p) { return p.tone === "ready"; }) } : null;
+        v.rest = rest.length ? { count: rest.length, ready: rest.filter(function (p) { return p.tone === "ready"; }).length } : null;
         return v;
     }
 
@@ -453,7 +453,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                         body.push(h(Kit.Value, { key: p.id, team: p.team, label: p.name + (p.me ? " (you)" : ""), value: p.text || "-", tone: p.tone === "idle" ? undefined : p.tone }));
                     });
                 if (!tight && v.rest)
-                    body.push(h(Kit.Value, { key: "rest", label: v.rest.count + " more", value: v.rest.ready ? "Ready" : "-", tone: v.rest.ready ? "ready" : undefined }));
+                    body.push(h(Kit.Value, { key: "rest", label: v.rest.count + " more", value: v.rest.ready + " ready", tone: v.rest.ready === v.rest.count ? "ready" : undefined }));
                 if (v.countdown)
                     body.push(h("div", { key: "clock", className: "f1m-wait-clock", ref: api.clock }));
                 v.actions.forEach(function (a) {

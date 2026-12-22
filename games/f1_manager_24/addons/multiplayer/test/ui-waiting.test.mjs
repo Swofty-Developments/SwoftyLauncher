@@ -119,7 +119,7 @@ test("the host waits at the start: who, the countdown and what helps", () => {
     assert.match(v.help, /or start without them/);
     assert.equal(row(v, "a"), "Setting up");
     assert.equal(v.players[0].id, "a", "who is waited for comes first");
-    assert.deepEqual(v.rest, { count: 2, ready: true });
+    assert.equal(v.rest, null);
 });
 
 test("missing parts are named, hold the start, and give no countdown", () => {
@@ -345,7 +345,7 @@ test("the parts stand inside the game's own column: rows under the session's det
     assert.equal(setup.kids[0], "stock", "the game's own panel stays first and as it was");
     const tree = w.column();
     assert.equal(find(tree, (n) => n.type.part === "InfoPanel")[0].props.title, "Players");
-    assert.equal(find(tree, (n) => n.type.part === "Value").length, 2);
+    assert.equal(find(tree, (n) => n.type.part === "Value").length, 3);
     assert.equal(w.screenOf("overview").kids.length, 1);
     w.go("SessionOverview");
     assert.equal(w.screenOf("setup").kids.length, 1);
@@ -498,7 +498,7 @@ test("a full room keeps it short: the waited for are listed, the rest is a numbe
     const s = state("p0", Object.assign({ members: many }, gate(["p8", "p9"])));
     const over = see(s, { screen: "SessionOverview", stage: 9 });
     assert.deepEqual(over.players.map((p) => p.id), ["p8", "p9", "p0"]);
-    assert.deepEqual(over.rest, { count: 7, ready: true });
-    assert.equal(see(s).players.length, 1);
+    assert.deepEqual(over.rest, { count: 7, ready: 7 });
+    assert.equal(see(s).players.length, 2);
     assert.equal(see(s, { screen: "SessionOverview", stage: 14 }).players.length, 1, "qualifying has more rows of its own");
 });
