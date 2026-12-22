@@ -1322,6 +1322,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         return Status::unavailable(c->row);
     if (c->args == CommandArgs::session_rate)
         return rate_command(*c, car, args, std::move(done));
+    if (c->args == CommandArgs::session_pause)
+        return pause_command(*c, car, args, std::move(done));
     if (car == NO_CAR)
         return Status::refused(std::string(c->name) + " is a car's order: car is the sim index");
     std::string why;
@@ -1548,6 +1550,37 @@ Status Live::rate_command(const Command &c, int32_t car, std::string_view args, 
         o["via"] = std::string("handler");
         o["rate"] = static_cast<double>(r);
         o["puppeted"] = puppeted();
+        done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
+    });
+}
+
+Status Live::pause_command(const Command &c, int32_t car, std::string_view args, Done done)
+{
+    if (car != NO_CAR)
+        return Status::refused(std::string(c.name) + " is session-wide: car is null");
+    std::string why;
+    auto on = command_pause(args, &why);
+    if (!on)
+        return Status::refused(why);
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, row = row(c.row), on = *on, done = std::move(done)] {
+        if (puppeted()) {
+            done(Status::refused("this game shows the host's session, and only the host's game pauses it"), {});
+            return;
+        }
+        uintptr_t handlers = command_handlers(), ret = 0;
+        if (!sim() || !handlers) {
+            done(Status::unavailable("no race weekend session is loaded"), {});
+            return;
+        }
+        if (!p_->call(row, handlers, on ? 1 : 0, USER_PAUSE, &ret)) {
+            done(Status::failed("the game's SimPauseChange faulted"), {});
+            return;
+        }
+        swofty::json::Object o;
+        o["via"] = std::string("handler");
+        o["paused"] = on;
         done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
     });
 }

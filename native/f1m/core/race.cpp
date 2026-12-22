@@ -200,6 +200,7 @@ const std::vector<Command> &commands()
         {"quali_replace_part", "race.cmd.quali_replace_part", CommandArgs::part_toggle, nullptr},
         {"radio", "race.cmd.comms_response", CommandArgs::radio, nullptr},
         {"playback_rate", "race.cmd.set_playback_rate", CommandArgs::session_rate, nullptr},
+        {"pause", "race.cmd.sim_pause", CommandArgs::session_pause, nullptr},
     };
     return list;
 }
@@ -222,6 +223,18 @@ std::optional<float> command_rate(std::string_view args, std::string *why)
         return std::nullopt;
     }
     return static_cast<float>(value->as_double());
+}
+
+std::optional<bool> command_pause(std::string_view args, std::string *why)
+{
+    swofty::json::Error err;
+    auto v = swofty::json::parse(args.empty() ? std::string_view("null") : args, &err);
+    const swofty::json::Value *value = v.is_object() ? &v["value"] : &v;
+    if (!err.ok() || !value->is_bool()) {
+        *why = "pause takes {\"value\": true | false}";
+        return std::nullopt;
+    }
+    return value->as_bool();
 }
 
 std::optional<uint8_t> command_value(const Command &c, std::string_view args, std::string *why)

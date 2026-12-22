@@ -881,8 +881,8 @@ static void race()
             return uintptr_t(0);
         };
     };
-    for (const char *r : {"race.cmd.pit_release", "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.fuel_load",
-                          "race.cmd.quali_replace_part"})
+    for (const char *r : {"race.cmd.pit_release", "race.cmd.setup_submit", "race.cmd.set_playback_rate", "race.cmd.sim_pause",
+                          "race.cmd.fuel_load", "race.cmd.quali_replace_part"})
         record(r);
     // These write the car's pending order, as the game's own do.
     auto writes = [&](const char *row, uintptr_t value_at, int fixed = -1) {
@@ -1005,6 +1005,27 @@ static void race()
     l.on_engine_tick();
     expect(a.status.ok() && p.last_float == 0.5f && has(a.result, "\"puppeted\":true"),
            "while puppeted a member applies the host's rate to its own game, and says it is puppeted");
+    l.puppet(false);
+    a = {};
+    expect(l.command(NO_CAR, "pause", "{\"value\": true}", a.done()).ok(), "pause with car null is queued");
+    l.on_engine_tick();
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 1, 2} && has(a.result, "\"paused\":true"),
+           "pause sets the pause of the player's own button, so the player can end it");
+    a = {};
+    l.command(NO_CAR, "pause", "{\"value\": false}", a.done());
+    l.on_engine_tick();
+    expect(a.status.ok() && calls.back() == std::vector<uintptr_t>{handlers, 0, 2} && has(a.result, "\"paused\":false"),
+           "pause with false ends it");
+    expect(l.command(1, "pause", "{\"value\": true}", a.done()).code == Code::refused, "pause with a car is refused");
+    expect(l.command(NO_CAR, "pause", "{}", a.done()).code == Code::refused &&
+               l.command(NO_CAR, "pause", "{\"value\": 1}", a.done()).code == Code::refused,
+           "pause takes true or false only");
+    l.puppet(true);
+    a = {};
+    auto before_pause = calls.size();
+    l.command(NO_CAR, "pause", "{\"value\": true}", a.done());
+    l.on_engine_tick();
+    expect(a.status.code == Code::refused && calls.size() == before_pause, "a game that shows the host's session is not paused");
     l.puppet(false);
     expect(l.command(1, "pace", "null", a.done()).code == Code::refused, "pace needs a value");
     expect(l.command(1, "warp", "null", a.done()).code == Code::refused, "an unknown command is refused");
