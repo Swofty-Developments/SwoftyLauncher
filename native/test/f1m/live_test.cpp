@@ -1834,6 +1834,15 @@ static void game_state()
                                                                                                        in_id;
     uintptr_t save = w.obj(0x290, 0, "CareerSaveGame_0"), name_holder = w.obj(0x50, 0, "holder");
     p.allow(reinterpret_cast<void *>(save), 0x290);
+    p.allow(reinterpret_cast<void *>(name_holder), 0x50);
+    // The object array holds the save handler, which the calls in place and the export look up there.
+    std::vector<uint8_t> chunk(ue::ITEM_SIZE, 0);
+    uintptr_t chunks[1] = {reinterpret_cast<uintptr_t>(chunk.data())};
+    std::memcpy(chunk.data(), &handler, sizeof handler);
+    p.allow(chunk.data(), chunk.size());
+    p.allow(chunks, sizeof chunks);
+    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_OBJECTS, reinterpret_cast<uintptr_t>(chunks));
+    w.put(reinterpret_cast<uintptr_t>(w.arr.data()) + ue::ARRAY_COUNT, int32_t{1});
     w.put(handler + career::HANDLER_SAVE, save);
     w.put(handler + career::HANDLER_NAME, name_holder);
     w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
