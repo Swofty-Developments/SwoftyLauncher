@@ -54,4 +54,4 @@
 
 .mp-deals .SimpleButton_root.mp-button.mp-button-quiet { padding: 0.6vh 0; border-bottom: 0.3vh solid var(--grayColor); cursor: pointer; }
 .mp-deals .SimpleButton_root.mp-button.mp-button-quiet.hover, .mp-deals .SimpleButton_root.mp-button.mp-button-quiet.focused { border-bottom-color: var(--whiteColor); }
-.mp-deals .SimpleButton_root.mp-button.mp-button-main { border-bottom: 0.3vh solid var(--whiteColor); font-family: DisplayFont; cursor: pointer; }
+.mp-deals .SimpleButton_root.mp-button.mp-button-main { padding-top: 0.6vh; padding-bottom: 0.6vh; border-bottom: 0.3vh solid var(--whiteColor); font-family: DisplayFont; cursor: pointer; }
