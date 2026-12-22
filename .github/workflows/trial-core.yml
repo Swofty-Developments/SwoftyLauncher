@@ -1,0 +1,31 @@
+name: Trial core
+
+on:
+  push:
+    branches: [trial/f125-season-proof]
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+          use-cache: false
+          use-tool-cache: true
+      - name: Ninja
+        uses: ./.github/actions/ninja
+      - name: Build version.dll and swofty_core.dll
+        run: native/build.sh
+      - name: Host tests of the season track guards
+        run: native/test/run_tests.sh season_track core_sites_exported
+      - name: Checksums
+        run: cd native/dist && find . -type f -print0 | sort -z | xargs -0 sha256sum | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trial-core
+          path: native/dist
+          if-no-files-found: error
+          retention-days: 7
