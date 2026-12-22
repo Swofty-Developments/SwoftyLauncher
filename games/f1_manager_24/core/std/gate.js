@@ -6,6 +6,8 @@
 // the native core is asked to hold the game to 60 fps (race.control frame_limit): the game draws that screen as fast as
 // it can, and a wait for the room can be long. A press stays kept when the player goes back from that screen, and the
 // request ends there until he returns. The core puts the limit back by itself once nobody renews the request.
+// Its answer also says when no launcher is connected any more: nobody is left to send start or release then, so after a
+// minute of that the hold ends by itself (alone) and the player's next press is the game's own.
 define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "../lib/game", "./native"], function (require, exports, log, trigger, data, game, native) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -16,6 +18,9 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
     const NEEDED = "race.control";
     const LIMIT_CHECK_MS = 1000;
     const LIMIT_RENEW_MS = 5000;
+    // The native core's own words (core.cpp), and as long as it keeps Continue for a launcher that comes back.
+    const NO_LAUNCHER = "no launcher is connected";
+    const ALONE_MS = 60000;
     const PART_TYPES = ["Engine", "ERS", "Gearbox", "Body", "FrontWing", "RearWing", "SidePods", "Floor", "Suspension"];
     const POWERTRAIN = [0, 1, 2];
     const DESTROYED = 3;
@@ -30,10 +35,11 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
     let limitTimer = 0;
     let limitAt = 0;
     let limitRefused = null;
+    let aloneSince = 0;
     let filter = null;
     let pollTimer = 0;
     let lastNeeds = null;
-    const listeners = { start_pressed: [], pre_session: [] };
+    const listeners = { start_pressed: [], pre_session: [], alone: [] };
 
     function emit(event, payload) {
         for (const l of listeners[event].slice()) {
@@ -62,6 +68,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
             if (limitAt)
                 native.callFor(holder, NEEDED, "frame_limit", { on: false });
             limitAt = 0;
+            aloneSince = 0;
             return;
         }
         if (limitRefused === kept || (limitAt && Date.now() - limitAt < LIMIT_RENEW_MS))
@@ -72,6 +79,17 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
             if (r.status === "refused" && kept === press) {
                 limitRefused = press;
                 limitAt = 0;
+            }
+            if (kept !== press)
+                return;
+            if (r.status !== "unavailable" || r.reason !== NO_LAUNCHER)
+                aloneSince = 0;
+            else if (!aloneSince)
+                aloneSince = Date.now();
+            else if (Date.now() - aloneSince >= ALONE_MS) {
+                log.core.warn("std.gate stops holding for " + reason + ": no launcher has been connected for a minute");
+                release();
+                emit("alone", {});
             }
         });
     }
@@ -256,6 +274,7 @@ define(["require", "exports", "../lib/log", "../lib/trigger", "../lib/data", "..
             needs: () => needs(),
             onStartPressed: (fn) => on("start_pressed", fn),
             onPreSession: (fn) => on("pre_session", fn),
+            onAlone: (fn) => on("alone", fn),
         });
     }
 

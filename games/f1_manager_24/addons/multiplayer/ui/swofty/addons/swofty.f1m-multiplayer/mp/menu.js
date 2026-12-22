@@ -328,7 +328,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         function draw(tree) {
             var state = store.get();
-            if (!state || !state.room)
+            if (!state || !state.room || (state.link && state.link.state === "closed"))
                 return tree;
             var s = now(state);
             var me = mine(state);

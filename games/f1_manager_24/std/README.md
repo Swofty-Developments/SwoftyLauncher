@@ -424,6 +424,7 @@ limit from before is back once the start goes out or is dropped.
 | `std.gate.drop(why)` | Forget a kept start and keep holding. `std.race.puppet.begin()` does this too, since it steps the game into another game's session |
 | `std.gate.held`, `std.gate.kept`, `std.gate.needs()` | Whether it holds, whether a start is kept, and what the pre-session screen asks for now |
 | `std.gate.onStartPressed(fn)` | `{ session_type, stage }`: the kept press, with `Weekend.currentStage` and its `EWeekendStage` name |
+| `std.gate.onAlone(fn)` | the hold ended by itself: a press was kept and no launcher had been connected for a minute |
 | `std.gate.onPreSession(fn)` | `{ needs: [{ car, player_car, part, why }] }` in the race weekend view: first what it asks for now, then each change. `car` is the sim's car index (`Weekend.PlayerDrivers.Driver<n>.driverSimID`, else `n`), `player_car` 1 or 2, `part` the `EPartType` name in snake case (`engine`, `ers`, `gearbox`, `body`, `front_wing`, ...), `why` `missing` (the car misses parts and has no item of that type fitted) or `destroyed` (a powertrain part fitted with `damageState` Destroyed). `needs` is `[]` when the screen asks for nothing or isn't open |
 
 `hold` resolves to `{ held: true, hooked }` (`hooked`: whether `engine.trigger` is wrapped yet; std keeps trying for

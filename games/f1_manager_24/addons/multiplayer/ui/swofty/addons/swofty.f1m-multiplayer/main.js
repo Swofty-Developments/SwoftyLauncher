@@ -756,6 +756,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         self.shown = {};
         self.moment = null;
         self.askBack = null;
+        self.goneAt = 0;
         self.dayDate = null;
         self.teamModule = null;
         self.toastSeen = {};
@@ -789,13 +790,25 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         self.socket.on("gate.release", function () { gate.release().then(held, quiet); });
         self.socket.on("gate.start", function () { gate.start().catch(quiet); });
         self.socket.on("gate.drop", function () { gate.drop("the room").catch(quiet); });
+        if (gate.onAlone)
+            gate.onAlone(function () { self.goneAt = Date.now(); });
         gate.onStartPressed(function (d) { self.socket.call("gate.start_pressed", d || {}); });
         gate.onPreSession(function (d) { self.socket.call("gate.pre_session", { needs: (d && d.needs) || [] }); });
+    };
+
+    // The module says nothing to the gate when the room ends for this player, so a held session start is let go here.
+    Client.prototype.leaveGate = function (doc) {
+        var gone = (doc.room !== undefined && !doc.room) || (!!doc.link && doc.link.state === "closed");
+        if (!gone || !this.gate || !this.gate.held)
+            return;
+        this.gate.release().then(null, function () { });
+        this.goneAt = Date.now();
     };
 
     Client.prototype.take = function (doc, pushed) {
         if (!doc || typeof doc !== "object")
             return;
+        this.leaveGate(doc);
         this.doc = doc;
         this.docAt = Date.now();
         this.error = doc.error || null;
@@ -1349,6 +1362,13 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return { text: pausedText(live), kind: "paused" };
     }
 
+    var ALONE = "The room is gone. You can go on alone.";
+    var ALONE_MS = 15000;
+
+    function aloneText(c, now) {
+        return c && c.goneAt && now - c.goneAt < ALONE_MS ? ALONE : null;
+    }
+
     // No screen says that the game opened an older day, so this line always does.
     function lineText(live) {
         if (inTrouble(live) && !troubleTold())
@@ -1389,7 +1409,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     // Nothing of the room lies over the game, except this one line while its own screen can't say it.
     function Strip(props) {
         var live = client ? client.live() : null;
-        var line = lineText(live);
+        var line = aloneText(client, Date.now()) || lineText(live);
         return line ? props.std.h("div", { className: "f1m-mp-line" }, line) : null;
     }
 
@@ -1493,6 +1513,8 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         dayLabel: dayLabel,
         dayChoice: dayChoice,
         lineText: lineText,
+        aloneText: aloneText,
+        Client: Client,
         dayChoiceBlock: dayChoiceBlock,
         playerState: playerState,
         chatUpdate: chatUpdate,

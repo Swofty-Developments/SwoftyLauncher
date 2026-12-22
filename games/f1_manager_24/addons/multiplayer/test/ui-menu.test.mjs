@@ -295,6 +295,17 @@ test("without a room the menu is the game's own", async () => {
     assert.equal(shape(r.menu.tree), shape(menuTree()));
 });
 
+test("a room that is closed for this player gives the game's own Continue tile back", async () => {
+    const r = rig(state());
+    r.off();
+    await settle();
+    assert.ok(tileOf(r.menu.tree).attributes.f1mRoom);
+    r.set(state({ link: { state: "closed", why: "x" } }));
+    assert.equal(shape(r.menu.tree), shape(menuTree()));
+    r.set(state());
+    assert.ok(tileOf(r.menu.tree).attributes.f1mRoom);
+});
+
 test("one press opens the room's save once, and a refusal is shown with another try", async () => {
     const asked = [];
     let answer;

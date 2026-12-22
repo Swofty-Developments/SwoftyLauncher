@@ -22,7 +22,7 @@ function load(answer) {
         "../lib/trigger": trigger,
         "../lib/data": { get: (at, name, other) => other, available: () => false },
         "../lib/game": { peek: (id) => (screen.now === null ? null : modules[id] || null) },
-        "./native": { callFor: (addon, capability, method, args) => { calls.push({ addon, capability, method, on: args.on }); return Promise.resolve(answer || { status: "ok" }); } },
+        "./native": { callFor: (addon, capability, method, args) => { calls.push({ addon, capability, method, on: args.on }); return Promise.resolve((typeof answer === "function" ? answer() : answer) || { status: "ok" }); } },
     };
     let deps = null;
     let factory = null;
@@ -91,6 +91,39 @@ test("one that can't take it now is asked again", async (t) => {
     await flush();
     for (let i = 0; i < 5; i++) t.mock.timers.tick(1000);
     assert.strictEqual(w.calls.length, 2);
+});
+
+test("a start kept for a room whose launcher is gone for a minute is let go and said once", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const seconds = async (n) => { for (let i = 0; i < n; i++) { t.mock.timers.tick(1000); await flush(); } };
+    const gone = { status: "unavailable", reason: "no launcher is connected" };
+    let answer = gone;
+    let alone = 0;
+    const w = load(() => answer);
+    w.gate.onAlone(() => { alone += 1; });
+    await w.gate.hold("the room");
+    w.press();
+    await flush();
+    await seconds(40);
+    answer = null;
+    await seconds(10);
+    answer = gone;
+    await seconds(55);
+    assert.ok(w.gate.kept && w.gate.held && alone === 0, "a launcher that came back starts the minute again");
+    await seconds(15);
+    assert.strictEqual(alone, 1);
+    assert.strictEqual(w.sent.length, 0);
+    assert.ok(!w.gate.kept && !w.gate.held);
+    assert.ok(!w.press(), "the next press is the game's own");
+});
+
+test("a start stays kept while the frame limit is unavailable for another reason", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+    const w = load({ status: "unavailable", reason: "ue.gengine" });
+    await w.gate.hold("the room");
+    w.press();
+    for (let i = 0; i < 200; i++) { t.mock.timers.tick(1000); await flush(); }
+    assert.ok(w.gate.kept && w.sent.length === 0);
 });
 
 test("leaving the pre-session screen lets the limit go, and coming back asks again", async (t) => {

@@ -14,7 +14,7 @@ function addon() {
     return factory();
 }
 
-const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, dayChoice, dayChoiceBlock, lineText, screensOff } = addon();
+const { isEscape, createToasts, dayLabel, playerState, chatEscapeGuard, notLiveLine, dayChoice, dayChoiceBlock, lineText, screensOff, aloneText, Client } = addon();
 
 test("only the Escape key counts as Escape in the chat field", () => {
     assert.equal(isEscape({ keyCode: 27 }), true);
@@ -125,6 +125,43 @@ test("going back takes two presses, and another older day asks from the start", 
     assert.deepEqual(acts, ["go_back"]);
     assert.equal(c.askBack, null);
     assert.equal(dayChoiceBlock(h, c, {}), null);
+});
+
+test("a session start held for the room is let go once the room is left, closed or without a launcher", () => {
+    const enter = () => {
+        const w = { released: 0 };
+        const gate = {
+            held: true, release: () => { w.released += 1; gate.held = false; return Promise.resolve({}); },
+            onStartPressed: () => {}, onPreSession: () => {}, onAlone: (fn) => { w.alone = fn; },
+        };
+        const socket = { on: () => {}, call: () => Promise.resolve(null) };
+        w.client = new Client({ gate, native: { plugin: () => socket } });
+        w.gate = gate;
+        return w;
+    };
+    const live = { me: "a", members: [] };
+    const room = { code: "F1-ABCD" };
+    for (const doc of [{ room: null, link: null, live: null }, { room, link: { state: "closed" }, live }]) {
+        const w = enter();
+        w.client.take({ room, link: { state: "live" }, live }, true);
+        w.client.take({ error: "The launcher is busy." }, false);
+        w.client.take({ room, link: { state: "retrying" }, live: null }, true);
+        assert.equal(w.released, 0, "a room that is only out of reach keeps it");
+        assert.equal(aloneText(w.client, Date.now()), null);
+        w.client.take(doc, true);
+        w.client.take(doc, true);
+        assert.equal(w.released, 1);
+        assert.equal(aloneText(w.client, Date.now()), "The room is gone. You can go on alone.");
+        assert.equal(aloneText(w.client, Date.now() + 20000), null);
+        w.gate.held = false;
+    }
+    const w = enter();
+    w.alone();
+    assert.equal(aloneText(w.client, Date.now()), "The room is gone. You can go on alone.");
+    const quiet = enter();
+    quiet.gate.held = false;
+    quiet.client.take({ room: null }, true);
+    assert.equal(aloneText(quiet.client, Date.now()), null, "nothing is said when no start was held");
 });
 
 test("the room's list turns screens off next to the player's own option", () => {
