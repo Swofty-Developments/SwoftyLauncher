@@ -45,6 +45,7 @@ function world() {
         cls: (...a) => a.filter(Boolean).join(" "),
         names: (all) => { const n = all.length > 3 ? [...all.slice(0, 2), all.length - 2 + " more"] : all; return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n.at(-1); },
         nameTail: (who) => [who.me && "(you)", who.host && "\u00b7 Host"].filter(Boolean).join(" "),
+        model: { gameText: (s) => { (w.read = w.read || []).push(s); return "[STRING_LITERAL:Value=|" + s + "|]"; } },
         use: () => { w.kitUsers = (w.kitUsers || 0) + 1; return () => { w.kitUsers -= 1; }; },
     };
     for (const name of ["Text", "Button", "Panel", "InfoPanel", "SubTitle", "Value"])
@@ -263,10 +264,14 @@ test("the start button gets our words only while there are some and the set-up i
     await new Promise((r) => setTimeout(r, 0));
     const b = new w.Button();
     const props = { label: "Start", subLabel: "Bahrain" };
-    assert.notEqual(b.render(props, {}).subLabel, "Bahrain");
+    const ours = b.render(props, {});
+    assert.equal(ours.subLabel, "[STRING_LITERAL:Value=|Waiting for Bo|]");
+    assert.equal(ours.rootClassName, "f1m-wait-continue");
+    assert.ok(w.read.includes("Waiting for Bo"), "the kit sees the letters and loads their font");
     assert.equal(props.subLabel, "Bahrain");
     w.screen.weekend = "Race";
     assert.equal(b.render(props, {}).subLabel, "Bahrain");
+    assert.ok(!b.render(props, {}).rootClassName, "the game's own text keeps the game's own look");
     w.stop();
     assert.equal(w.Button.prototype.render, w.stockRender);
 });

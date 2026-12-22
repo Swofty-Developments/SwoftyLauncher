@@ -824,7 +824,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         if (weekend && std.game && std.game.require)
             patch = native.wrap(CONTINUE, "_ContinueButton", {
                 when: function () { return !!words && !!screenKind(context()); },
-                props: function (props) { return Object.assign(props, words); }
+                props: function (props) {
+                    Object.keys(words).forEach(function (k) { props[k] = Kit.model.gameText(words[k]); });
+                    props.rootClassName = Kit.cls(props.rootClassName, "f1m-wait-continue");
+                    return props;
+                }
             });
         function addTo(place, id, name, inner, box) {
             places[place] = native.wrap(id, name, {
