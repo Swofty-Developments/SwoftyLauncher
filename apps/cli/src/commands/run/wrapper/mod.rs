@@ -24,6 +24,21 @@ use crate::signals::{end_on_signals, ending};
 use platform::{become_subreaper, set_affinity};
 use play::play;
 
+/// Keeps the ids a room's host lent for this start, which a replay recorded in the room holds. A start goes on
+/// without it.
+fn note_room_ids(store: &Store) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let lent = swofty_core::row_ids::lent();
+    if let Err(e) = swofty_core::row_ids::note_start(&store.root, lent.as_ref(), now) {
+        say(
+            "warning",
+            &format!("the ids of the room's host couldn't be kept for its replays: {e}"),
+        );
+    }
+}
+
 pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Result<ExitCode> {
     if let Some(running) = game_processes().first() {
         return Err(already_running(
@@ -84,6 +99,7 @@ pub(crate) fn run(store: &Store, profile: &str, args: &RunArgs, g: &Game) -> Res
             ),
         }
     }
+    note_room_ids(store);
     let profile = request.profile.clone().unwrap_or_else(|| profile.to_owned());
     let build_blocked = swofty_core::build_support::blocked(&g.dir.join(GAME_EXE));
     let scoped = if let Some(revision) = &request.tool_content
