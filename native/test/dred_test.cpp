@@ -128,10 +128,16 @@ int main()
     std::string line = dr::debug_line(3, 1, 9, 1234, "bad call\r\n");
     CHECK(line == "[d3d-debug] #3 ERROR EXECUTION id=1234: bad call");
     CHECK(dr::debug_line(1, 0, 99, 7, nullptr).find("CORRUPTION UNKNOWN_CATEGORY id=7") != std::string::npos);
-    CHECK(dr::debug_missing_note(dr::kSdkLayersMissing).find("0x887a002b") != std::string::npos);
+    CHECK(dr::debug_missing_note(dr::kSdkLayersMissing).find("0x887a002d") != std::string::npos);
     CHECK(dr::debug_missing_note(0).find("Graphics Tools") != std::string::npos);
     CHECK(dr::report_shows_removal("rbp 0x00000000887A0001 rdi 0x887a0005"));
     CHECK(dr::report_shows_removal("rdi=0x887a0020"));
+    CHECK(dr::report_shows_removal("GetDeviceRemovedReason 0x887a002b"));
+    CHECK(dr::is_removal_hresult(0x887a002b));
+    CHECK(dr::is_removal_hresult(0xffffffff887a002bull));
+    CHECK(std::string(dr::removal_name(0x887a002b)) == "DXGI_ERROR_ACCESS_DENIED");
+    CHECK(!dr::is_removal_hresult(dr::kSdkLayersMissing));
+    CHECK(!dr::report_shows_removal("rdi=0x887a002d"));
     CHECK(!dr::report_shows_removal("rdi=0x887a0002 rax=0x1"));
     CHECK(!dr::report_shows_removal("Ne_FatalAbort only"));
     CHECK(dr::report_shows_removal("#1 Ne_FatalAbort\n#2 Render_Check_GfxResult+0x40"));
