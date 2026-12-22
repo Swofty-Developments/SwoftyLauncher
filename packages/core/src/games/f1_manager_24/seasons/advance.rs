@@ -136,7 +136,9 @@ const CALENDAR: &str = include_str!("advance_70_calendar.sql");
 const CALENDAR_EXTRA: &str = include_str!("advance_71_calendar_extra.sql");
 pub(super) const FEEDER_WEEKENDS: &str = include_str!("advance_72_feeder_weekends.sql");
 const STANDINGS: &str = include_str!("advance_80_standings.sql");
+#[cfg(test)]
 pub(super) const CTX_STEP: &str = CTX;
+#[cfg(test)]
 pub(super) const STAFF_STEP: &str = STAFF;
 pub(super) const MARKER_STEP: &str = include_str!("advance_90_marker.sql");
 
