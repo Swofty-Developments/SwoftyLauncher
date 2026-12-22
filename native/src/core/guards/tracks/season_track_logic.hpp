@@ -41,8 +41,7 @@ template <typename Context, typename Zero> void fill(Context &c, uint64_t track,
 
 // The past-the-end site: rdi becomes `no_track` and `zero` clears the event's stored byte, whether or not `tell` finds a
 // listener that ends the join. Without one the player goes on with the first track in place of the host's.
-template <typename Context, typename Tell, typename Zero>
-Fix fill_past_end(Context &c, uint64_t no_track, Tell tell, Zero zero)
+template <typename Context, typename Tell, typename Zero> Fix fill_past_end(Context &c, uint64_t no_track, Tell tell, Zero zero)
 {
     uint64_t track = c.r8 & 0xff;
     tell(uint32_t(track), uint32_t(c.rbp));
@@ -52,8 +51,7 @@ Fix fill_past_end(Context &c, uint64_t no_track, Tell tell, Zero zero)
 
 // The empty row site: only a row without a record is the guard's, and only when a listener ends the join. Otherwise the
 // game's code runs unchanged.
-template <typename Context, typename Tell, typename Zero>
-Fix fill_empty_row(Context &c, uint64_t no_track, Tell tell, Zero zero)
+template <typename Context, typename Tell, typename Zero> Fix fill_empty_row(Context &c, uint64_t no_track, Tell tell, Zero zero)
 {
     uint64_t track = track_of_offset(c.r8);
     if (row_of(track, c.rdx, c.rdi) != Row::empty)

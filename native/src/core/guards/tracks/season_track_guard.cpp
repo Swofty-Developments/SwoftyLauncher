@@ -76,8 +76,7 @@ uint64_t no_track_record() { return reinterpret_cast<uintptr_t>(no_track); }
 void missing_track(SwoftyContext *c)
 {
     uint64_t track = c->r8 & 0xff;
-    st::fill_past_end(*c, no_track_record(), runtime::session_host_track_missing,
-                      [c](uint64_t t) { zero_event_track(c, t); });
+    st::fill_past_end(*c, no_track_record(), runtime::session_host_track_missing, [c](uint64_t t) { zero_event_track(c, t); });
     if (auto line = missing.note())
         swofty::log("[season] championship event %llu names track %llu, and this game has %llu tracks (the host has a "
                     "track this game does not); the season document lists it as track byte 0 instead of faulting%s",
