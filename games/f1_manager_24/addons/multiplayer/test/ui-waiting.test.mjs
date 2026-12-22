@@ -259,6 +259,13 @@ test("a host who left and a paused room name the next step", () => {
     assert.match(see(state("a", p)).next, /press Play/);
 });
 
+test("from three players on the title counts them, since the rows name them", () => {
+    const cy = { ...BO, id: "c", name: "Cy" };
+    const v = see(state("h", { members: [JO, ARI, BO, cy], ...gate(["a", "b", "c"]) }));
+    assert.equal(v.title, "Waiting for 3 players");
+    assert.equal(see(state("h", gate(["a", "b"]))).title, "Waiting for Ari and Bo");
+});
+
 test("nobody is told that the room can go on without its host", () => {
     const v = see(state("a", { paused: { member: "h", name: "Jo", capability: "race.read" } }));
     assert.equal(v.title, "Waiting for Jo");
