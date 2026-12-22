@@ -101,6 +101,10 @@ define([], function () {
         return shown.slice(0, -1).join(", ") + " and " + shown[shown.length - 1];
     }
 
+    function nameTail(who) {
+        return [who && who.me ? "(you)" : "", who && who.host ? "\u00b7 Host" : ""].filter(Boolean).join(" ");
+    }
+
     function oneOf(list, value, otherwise) {
         return list.indexOf(value) >= 0 ? value : otherwise;
     }
@@ -349,14 +353,14 @@ define([], function () {
         var body = part(props.focus ? "PanelWithFocusableChildren" : "PanelWithFocusAppearance", "PanelWithFocusableChildren_root", {
             rootClassName: "mp-panel-frame",
             modifiers: cls(props.light && "altBackground", props.modifiers)
-        }, null, [h(PanelHead, props)].concat(props.children));
+        }, null, [h(PanelHead, Object.assign({}, props, { children: undefined }))].concat(props.children));
         return h("div", { className: cls("mp-panel", props.className), style: steady(props.width ? { width: props.width } : null, props.style), ref: props.elRef }, body);
     }
 
     function InfoPanel(props) {
         var body = part("InfoPanel", "InfoPanel_root", {
             title: props.title ? gameText(props.title) : undefined, subTitle: props.sub ? gameText(props.sub) : undefined,
-            description: props.text, modifiers: cls("noAnimate", props.modifiers)
+            description: props.text ? richText(props.text) : undefined, modifiers: cls("noAnimate", props.modifiers)
         }, game.InfoPanel ? null : [props.title, props.sub, props.text].filter(Boolean).map(function (t) { return h("div", null, t); }), props.children);
         return h("div", { className: cls("mp-panel", props.className), style: steady(props.width ? { width: props.width } : null, props.style), ref: props.elRef }, body);
     }
@@ -481,9 +485,9 @@ define([], function () {
             return { label: gameText(b.label), icon: iconPath(b.icon), onSelect: b.onSelect };
         });
         return part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
-            showDialog: props.show !== false, title: props.title, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
+            showDialog: props.show !== false, title: props.title ? richText(props.title) : undefined, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
             modifiers: cls("whiteText", props.modifiers), onCloseAnimationFinished: props.onClosed
-        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, b); })), props.children);
+        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, Object.assign({}, b)); })), props.children);
     }
 
     function toast(title, options) {
@@ -619,7 +623,7 @@ define([], function () {
         return h("div", { className: cls("mp-name", "mp-name-" + size, props.me && "mp-name-me", props.away && "mp-name-away", props.className), style: steady(props.style), ref: props.elRef },
             props.mark && isTeam(props.team) ? h(TeamMark, { team: props.team, size: size === "s" ? "s" : "m" }) : null,
             h("div", { className: "mp-name-text", style: colourStyle({ team: props.team, tinted: props.tinted }) }, props.name || "Player"),
-            props.me || props.host ? h("div", { className: "mp-name-tail" }, props.me && props.host ? "you, host" : props.me ? "you" : "host") : null);
+            props.me || props.host ? h("div", { className: "mp-name-tail" }, nameTail(props)) : null);
     }
 
     function fraction(value) {
@@ -681,6 +685,10 @@ define([], function () {
         return !text || /^\[[A-Z0-9_]+(:.*)?\]$/.test(text) ? text : "[STRING_LITERAL:Value=|" + text.replace(/\|/g, "/") + "|]";
     }
 
+    function richText(text) {
+        return String(text === undefined || text === null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/^\[/, "&#91;");
+    }
+
     function Button(props) {
         var size = oneOf(["m", "l"], props.size, "m");
         var press = function () { if (!props.disabled && typeof props.onSelect === "function") props.onSelect(props.userData); };
@@ -707,6 +715,7 @@ define([], function () {
         h: h,
         cls: cls,
         names: names,
+        nameTail: nameTail,
         Title: Title,
         Text: Text,
         State: State,
@@ -736,6 +745,6 @@ define([], function () {
         ICONS: ICONS,
         teamColour: teamColour,
         teamVar: teamVar,
-        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText, titleParts: titleParts, fitTitle: fitTitle }
+        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText, richText: richText, titleParts: titleParts, fitTitle: fitTitle }
     };
 });
