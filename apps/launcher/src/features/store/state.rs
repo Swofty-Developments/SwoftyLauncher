@@ -83,6 +83,10 @@ pub(crate) enum StoreChange {
     Images(Vec<String>),
     /// An email account paid for this tier, which waits for a Discord sign-in.
     Waiting(String),
+    /// A payment page was opened in the browser.
+    Paying,
+    /// A payment was claimed for this account.
+    Claimed,
 }
 
 impl Hosted for StorePage {
@@ -234,6 +238,7 @@ impl StorePage {
             this.update(cx, |host, cx| {
                 if let Some(url) = host.split().0.take_link(url) {
                     cx.open_url(&url);
+                    host.changed(StoreChange::Paying, cx);
                 }
                 cx.notify();
             })
@@ -258,6 +263,7 @@ impl StorePage {
             this.update(cx, |host, cx| {
                 if let Some(url) = host.split().0.take_link(url) {
                     cx.open_url(&url);
+                    host.changed(StoreChange::Paying, cx);
                 }
                 cx.notify();
             })
@@ -289,6 +295,7 @@ impl StorePage {
                 .await;
             this.update(cx, |host, cx| {
                 if host.split().0.take_claim(got) {
+                    host.changed(StoreChange::Claimed, cx);
                     Self::reload(host, cx);
                 }
                 cx.notify();
@@ -437,6 +444,8 @@ impl Host<StorePage> for Shell {
             StoreChange::Images(images) => {
                 crate::features::multiplayer::Multiplayer::load_faces(self, images, cx)
             }
+            StoreChange::Paying => self.account.checks.after_checkout(std::time::Instant::now()),
+            StoreChange::Claimed => self.account.checks.after_claim(std::time::Instant::now()),
             StoreChange::Waiting(tier) => {
                 let shell = cx.entity().downgrade();
                 let note = Notification::warning(trf!(

@@ -4,30 +4,16 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use swofty_core::online::server::api::{Api, ApiError};
-use swofty_core::online::server::pool::spread;
 use swofty_core::online::server::sign_in::{self, Ban, Refreshed, Session, SignInError};
 use swofty_core::online::server::support::{Moved, tier_name};
 use swofty_i18n::{tr, trf};
 
 use super::Shell;
+use super::account_checks::Checks;
 use super::host::{Host, Hosted};
 
-/// How often the signed-in account is checked, so a role given or taken away shows soon: while the player looks at the
-/// launcher, while they don't or a game runs, and at the least once they come back to it.
-const CHECK_HERE: Duration = Duration::from_secs(60);
-const CHECK_AWAY: Duration = Duration::from_secs(5 * 60);
-const CHECK_BACK: Duration = Duration::from_secs(10);
-/// How often it is looked at whether a check is due.
+/// How often it is looked at whether a check of the account is due.
 const CHECK_TICK: Duration = Duration::from_secs(2);
-
-/// How long after the last check the next one is due.
-fn check_after(away: bool, back: bool) -> Duration {
-    match (away, back) {
-        (true, _) => CHECK_AWAY,
-        (false, true) => CHECK_BACK,
-        (false, false) => CHECK_HERE,
-    }
-}
 
 #[derive(Default)]
 pub(crate) struct Account {
@@ -38,6 +24,7 @@ pub(crate) struct Account {
     pub(crate) avatar: Option<Arc<Image>>,
     pub(crate) avatar_link: Option<String>,
     pub(crate) picture_busy: bool,
+    pub(crate) checks: Checks,
 }
 
 impl Account {
@@ -167,6 +154,8 @@ pub(crate) struct AccountNeeds<'a> {
     pub(crate) game_busy: bool,
     /// The player isn't looking at the launcher ([`Shell::away`]).
     pub(crate) away: bool,
+    /// They look at the page that says they have no access ([`Shell::access_page_open`]).
+    pub(crate) waiting: bool,
 }
 
 /// What the shell follows when the account changes.
@@ -336,30 +325,20 @@ impl Account {
         cx.notify();
     }
 
-    /// Checks the session with the server as often as [`check_after`] says, for as long as the host lives.
+    /// Checks the session with the server as often as [`Checks`] says, for as long as the host lives.
     pub(crate) fn keep_checked<H: Host<Self>>(cx: &mut Context<H>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let mut checked = Instant::now();
-            let (mut was_away, mut back) = (false, false);
-            let mut wait = spread(CHECK_HERE).div_duration_f64(CHECK_HERE);
             loop {
                 cx.background_executor().timer(CHECK_TICK).await;
-                let (current, away) = match this.update(cx, |host, _| {
+                let current = match this.update(cx, |host, _| {
                     let (account, needs) = host.split();
-                    let current = account.session.clone().map(|s| (needs.data.to_path_buf(), s));
-                    (current, needs.away)
+                    let due = account.checks.due(Instant::now(), needs.away, needs.waiting);
+                    let session = account.session.clone().filter(|_| due);
+                    session.map(|s| (needs.data.to_path_buf(), s))
                 }) {
                     Ok(c) => c,
                     Err(_) => break,
                 };
-                back |= was_away && !away;
-                was_away = away;
-                if checked.elapsed() < check_after(away, back).mul_f64(wait) {
-                    continue;
-                }
-                checked = Instant::now();
-                back = false;
-                wait = spread(CHECK_HERE).div_duration_f64(CHECK_HERE);
                 let Some((dir, session)) = current else {
                     continue;
                 };
@@ -483,12 +462,14 @@ impl Shell {
 impl Host<Account> for Shell {
     fn split(&mut self) -> (&mut Account, AccountNeeds<'_>) {
         let (game_busy, away) = (self.game_busy(), self.away());
+        let waiting = !away && self.access_page_open();
         (
             &mut self.account,
             AccountNeeds {
                 data: &self.store.root,
                 game_busy,
                 away,
+                waiting,
             },
         )
     }
@@ -599,19 +580,5 @@ mod account_tests {
         assert!(account.avatar_link.is_none());
         assert!(account.session.is_none());
         assert!(account.toasts.is_empty());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_account_is_checked_less_while_nobody_looks_and_soon_after_they_come_back() {
-        assert_eq!(check_after(false, false), CHECK_HERE);
-        assert_eq!(check_after(true, false), CHECK_AWAY);
-        assert_eq!(check_after(true, true), CHECK_AWAY);
-        assert_eq!(check_after(false, true), CHECK_BACK);
-        assert!(CHECK_BACK < CHECK_HERE && CHECK_HERE < CHECK_AWAY);
     }
 }
