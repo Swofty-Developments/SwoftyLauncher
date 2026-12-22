@@ -395,6 +395,19 @@ test("while nothing changes there is no timer but the one for help, and nothing 
     w.stop();
 });
 
+test("the countdown is written again when a redraw has emptied it", async () => {
+    const w = run(state("h", gate(["a"])));
+    await w.settle();
+    const [clock] = find(w.column(), (n) => n.type === "div" && n.props.className === "f1m-wait-clock");
+    const el = { textContent: "" };
+    clock.props.ref(el);
+    assert.equal(el.textContent, "Starts without them in 30 s");
+    el.textContent = "";
+    w.columns.at(-1).componentDidUpdate();
+    assert.equal(el.textContent, "Starts without them in 30 s");
+    w.stop();
+});
+
 test("without room in the column the players go and the rest stays", async () => {
     const w = run(state("h", gate(["a"], { can_start_without: ["a"] })));
     await w.settle();

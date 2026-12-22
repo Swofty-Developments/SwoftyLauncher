@@ -447,7 +447,9 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 this.fit();
             }
 
+            // The game's Preact empties the countdown at every redraw, because it didn't write that text itself.
             componentDidUpdate() {
+                api.tick();
                 this.fit();
             }
 
@@ -567,7 +569,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var stage = data ? data.get(["Weekend"], "currentStage", null) : null;
         var order = data ? data.get(["Weekend"], "weekendStageOrder", null) : null;
         var Column = buildColumn(std, {
-            clock: setClock, press: press, now: function () { return feed; },
+            clock: setClock, tick: tick, press: press, now: function () { return feed; },
             join: function (c) { columns.push(c); },
             leave: function (c) { columns = columns.filter(function (x) { return x !== c; }); }
         });
