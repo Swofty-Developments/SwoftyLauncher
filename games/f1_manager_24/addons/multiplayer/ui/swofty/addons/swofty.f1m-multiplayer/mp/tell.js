@@ -96,14 +96,19 @@ define([], function () {
         return lap !== null && lap > 0 ? lap : null;
     }
 
-    // Whether the player has already called this car in. Unknown counts as ordered: better no word than a wrong one.
-    function stopOrdered(data, car) {
+    // The game's state of the order that calls this car in, or null when it can't be read.
+    function orderState(data, car) {
         for (var n = 1; n <= 2; n++) {
             var at = ["RaceSim", "PlayerCar" + n];
             if (whole(data.get(at, "index", null)) === car)
-                return whole(data.get(at.concat("CarInteraction"), "pitStopState", null)) !== NO_STOP_ORDERED;
+                return whole(data.get(at.concat("CarInteraction"), "pitStopState", null));
         }
-        return true;
+        return null;
+    }
+
+    // Whether the player has already called this car in. Unknown counts as ordered: better no word than a wrong one.
+    function stopOrdered(data, car) {
+        return orderState(data, car) !== NO_STOP_ORDERED;
     }
 
     function places(n) {
@@ -149,6 +154,8 @@ define([], function () {
         var cars = [];
         var told = {};
         var made = createStops();
+        // Cars whose order has been taken for a planned stop. It can outlast that stop and is not one for the next.
+        var called = {};
         var undo = [];
 
         function quiet(now) {
@@ -158,6 +165,7 @@ define([], function () {
                 session = id;
                 told = {};
                 made = createStops();
+                called = {};
                 quietUntil = id === null ? 0 : now + QUIET_MS;
             }
             if (!s)
@@ -208,6 +216,28 @@ define([], function () {
             return true;
         }
 
+        // A planned stop that was ordered once is never told again, also when the stop itself goes unseen.
+        function orders(own) {
+            if (!data || typeof data.get !== "function")
+                return;
+            own.forEach(function (c) {
+                var state = orderState(data, c.car);
+                if (state === NO_STOP_ORDERED)
+                    called[c.car] = false;
+                if (state === null || state === NO_STOP_ORDERED || called[c.car])
+                    return;
+                var lap = plannedStop(data, c.car, made.of(c.car));
+                if (lap === null)
+                    return;
+                called[c.car] = true;
+                told[reminder(c.car, lap, true)] = told[reminder(c.car, lap, false)] = true;
+            });
+        }
+
+        function reminder(car, lap, early) {
+            return "stop-" + car + "-" + lap + (early ? "-early" : "");
+        }
+
         function stops() {
             var s = sessionOf(std.race);
             if (!s || s.kind !== "race" || s.state !== "active" || !racesForMe(store.get()))
@@ -221,7 +251,7 @@ define([], function () {
                 if (lap === null || c.lap < 1 || c.lap < lap - 1 || stopOrdered(data, c.car))
                     return;
                 var early = c.lap < lap;
-                if (!once("stop-" + c.car + "-" + lap + (early ? "-early" : "")))
+                if (!once(reminder(c.car, lap, early)))
                     return;
                 toast(c.name + (early ? " is due to stop next lap" : " is due to stop"), "No stop is ordered yet. Order it now.", "timer", function () {
                     var now = cars.filter(function (o) { return o.car === c.car; })[0];
@@ -235,8 +265,10 @@ define([], function () {
             if (own.length)
                 cars = own;
             pump();
-            if (own.length && sessionOf(std.race))
+            if (own.length && sessionOf(std.race)) {
+                orders(own);
                 made.look(own);
+            }
             if (service && !quiet(Date.now()))
                 stops();
         }

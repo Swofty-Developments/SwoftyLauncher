@@ -160,6 +160,46 @@ test("a stop made counts although the game's own count stands still, also an ear
     assert.deepEqual(only(w, "Moss"), ["Moss is due to stop next lap"]);
 });
 
+const order = (w, state) => { w.values["RaceSim/PlayerCar1/CarInteraction/pitStopState"] = state; };
+
+test("a planned stop that was ordered is not told again when the stop itself goes unseen", async () => {
+    for (const tyreWear of [10, null]) {
+        const w = await world();
+        w.race.cars[0].tyreWear = tyreWear;
+        w.run(30000);
+        w.lap(19);
+        w.run(20000);
+        assert.deepEqual(only(w, "Moss"), ["Moss is due to stop next lap"]);
+        order(w, 1);
+        w.run(1000);
+        w.pit(3, {});
+        order(w, 0);
+        w.run(20000);
+        w.lap(20);
+        w.run(60000);
+        w.lap(21);
+        w.run(60000);
+        assert.deepEqual(only(w, "Moss"), ["Moss is due to stop next lap"]);
+    }
+});
+
+test("an order that outlasts its stop does not count for the next one", async () => {
+    const w = await world();
+    w.plan(3, 20, 40);
+    w.run(30000);
+    w.lap(18);
+    order(w, 1);
+    w.run(1000);
+    w.pit(3, { tyreWear: 0 });
+    w.run(2000);
+    order(w, 0);
+    w.lap(39);
+    w.run(60000);
+    w.lap(40);
+    w.run(60000);
+    assert.deepEqual(only(w, "Moss"), ["Moss is due to stop next lap", "Moss is due to stop"]);
+});
+
 test("a drive through the pit lane is no stop", async () => {
     const w = await world();
     w.plan(3, 20, 40);
