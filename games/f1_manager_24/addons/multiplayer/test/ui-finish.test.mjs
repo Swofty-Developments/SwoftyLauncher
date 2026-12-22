@@ -185,7 +185,7 @@ function fakeGame(state, opts = {}) {
     const classes = new Set();
     const windowListeners = [];
     const globals = {
-        document: { body: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } } },
+        document: { getElementsByClassName: () => opts.panel || [], body: { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) } } },
         window: { addEventListener: (e, f) => windowListeners.push(f), removeEventListener: (e, f) => windowListeners.splice(windowListeners.indexOf(f), 1) },
     };
     const lane = setup(globals);
@@ -371,6 +371,22 @@ test("crossing the line mounts one moment, a key skips it, and stop leaves nothi
     assert.equal(g.mounts.length, 0);
     assert.equal(g.proto.render, g.original);
     assert.deepEqual([Object.keys(g.bus), Object.keys(g.heard), g.watchers.length, g.kit.uses], [[], [], 0, 0]);
+});
+
+test("the line steps aside while the room's race control panel is open", async () => {
+    const opts = { panel: [] };
+    const g = fakeGame(room("g"), opts);
+    await tick();
+    g.race.session.state = "chequered";
+    g.bus.poll();
+    assert.match(g.mounts[0].props.line, /Not final yet/);
+    opts.panel = [{}];
+    g.bus.poll();
+    assert.equal(g.mounts.length, 0);
+    opts.panel = [];
+    g.bus.poll();
+    assert.equal(g.mounts.length, 1);
+    g.stop();
 });
 
 test("a moment never covers a dialog of the game", async () => {
