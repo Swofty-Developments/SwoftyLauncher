@@ -185,7 +185,7 @@ uint64_t season_complete(uintptr_t entity, uint64_t b, uint64_t c, uint64_t d)
 
 const runtime::Sig S_CURRENT_WEEKEND_STATE{"site_Career_Championship_WhereToNextWeekendState",
                                            "49 8B 06 4C 89 F1 FF 90 90 00 00 00 83 B8 3C 02 00 00 02 0F 85",
-                                           0x7baeab,
+                                           0,
                                            runtime::Sig::addr,
                                            0,
                                            12,
@@ -205,7 +205,9 @@ void weekend_state(safetyhook::Context &c)
 
 uintptr_t weekend_state_site()
 {
-    uintptr_t at = runtime::find(S_CURRENT_WEEKEND_STATE, "career", "career");
+    const runtime::Sig &sig = S_CURRENT_WEEKEND_STATE;
+    uintptr_t at = 0;
+    at = swofty::api->scan(sig.section, sig.pattern, &at) == 1 && at ? at + sig.anchor : 0;
     std::array<uint8_t, tl::TEAM_HQ_EXIT_SPAN> before{};
     size_t back = at && swofty::mem::read(at - before.size(), before) ? tl::team_hq_exit_back(before.data(), before.size()) : 0;
     if (!back) {
