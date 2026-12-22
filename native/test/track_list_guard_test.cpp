@@ -30,7 +30,7 @@ static std::vector<size_t> load(const std::vector<uint8_t> &rows, const std::vec
                                 size_t season, tl::Load *done = nullptr, uintptr_t component = 1, size_t weekends = 0)
 {
     std::vector<size_t> calendar;
-    std::vector<uintptr_t> matches;
+    std::vector<tl::Candidate> matches;
     for (size_t e = 0; e < stored.size(); e++) {
         for (size_t r = 0; r < rows.size(); r++) {
             if (rows[r] != stored[e])
@@ -46,7 +46,7 @@ static std::vector<size_t> load(const std::vector<uint8_t> &rows, const std::vec
             matches.clear();
             for (size_t m = r; m < rows.size(); m++)
                 if (rows[m] == stored[e])
-                    matches.push_back(addr(m));
+                    matches.push_back({addr(m)});
             r = (tl::choose(*guard, matches) - 0x10000) / tl::ENTRY;
             calendar.push_back(r);
         }
@@ -156,6 +156,50 @@ static void completion_case()
            "a current weekend past the end has no state");
 }
 
+struct Dated {
+    uint16_t activity;
+    int date;
+};
+
+static const Dated SHARED_IDS_2017[20][3] = {
+    {{846, 321}, {6, 326}, {835, 1022}},   {{829, 409}, {14, 409}, {838, 1029}},  {{12, 416}, {818, 512}, {830, 1105}},
+    {{97, 430}, {817, 519}, {845, 1112}},  {{2, 519}, {819, 528}, {832, 1126}},   {{816, 319}, {8, 528}, {820, 604}},
+    {{843, 326}, {9, 611}, {833, 618}},    {{814, 409}, {1, 625}, {822, 627}},    {{828, 416}, {831, 704}, {0, 709}},
+    {{829, 423}, {15, 716}, {824, 716}},   {{844, 507}, {825, 723}, {4, 730}},    {{840, 514}, {19, 827}, {826, 827}},
+    {{819, 528}, {10, 903}, {827, 910}},   {{820, 618}, {17, 917}, {828, 924}},   {{817, 625}, {99, 1001}, {829, 1003}},
+    {{836, 702}, {20, 1008}, {834, 1024}}, {{822, 709}, {22, 1022}, {832, 1031}}, {{824, 730}, {7, 1029}, {830, 1105}},
+    {{814, 312}, {825, 827}, {5, 1112}},   {{846, 321}, {842, 903}, {24, 1126}},
+};
+
+static std::vector<uint16_t> load_2017(std::vector<uint16_t> weekends, tl::Load &guard)
+{
+    tl::reset(guard, 1, 20, 24, weekends.size());
+    guard.unraced = weekends;
+    std::vector<uint16_t> picked;
+    for (size_t e = 0; e < 20; e++) {
+        std::vector<tl::Candidate> matches;
+        for (size_t m = 0; m < 3; m++)
+            matches.push_back({addr(e * 3 + m), SHARED_IDS_2017[e][m].activity, SHARED_IDS_2017[e][m].date});
+        size_t row = (tl::choose(guard, matches) - 0x10000) / tl::ENTRY;
+        picked.push_back(SHARED_IDS_2017[e][row - e * 3].activity);
+    }
+    return picked;
+}
+
+static void stat_ids_shared_past_a_byte()
+{
+    const std::vector<uint16_t> round_tracks = {6, 14, 12, 97, 2, 8, 9, 1, 0, 15, 4, 19, 10, 17, 99, 20, 22, 7, 5, 24};
+    const std::vector<uint16_t> weekends = {6, 14, 12, 2, 8, 9, 1, 0, 15, 4, 19, 10, 17, 20, 22, 7, 5, 24};
+    tl::Load guard;
+    expect(load_2017(weekends, guard) == round_tracks,
+           "ids 54..73 shared with rows 256 and 512 above load the 2017 rounds the career calendar races");
+    expect(guard.moved == 17 && tl::load_line(1, 20, 20, &guard).find("17 entries took a later event") != std::string::npos,
+           "the load line counts the entries that passed over an earlier row");
+    const std::vector<uint16_t> earliest = {846, 829, 12,  97,  2,   816, 843, 814, 828, 829,
+                                            844, 840, 819, 820, 817, 836, 822, 824, 814, 846};
+    expect(load_2017({}, guard) == earliest && !guard.moved, "without race weekends to read each entry takes its first row");
+}
+
 static void team_hq_exit_is_found_once()
 {
     std::vector<uint8_t> code(tl::TEAM_HQ_EXIT_SPAN, 0x90);
@@ -171,6 +215,7 @@ int main()
     team_hq_exit_is_found_once();
     mismatch_case();
     completion_case();
+    stat_ids_shared_past_a_byte();
     std::vector<uint8_t> stock;
     for (uint8_t id = 0; id < 24; id++)
         stock.push_back(id);
