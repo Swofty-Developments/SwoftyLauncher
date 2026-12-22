@@ -1212,3 +1212,48 @@ fn a_season_pack_with_the_broken_junior_trigger_gives_the_career_the_readable_on
         .unwrap();
     assert_eq!(held, readable(broken()));
 }
+
+#[test]
+fn a_season_change_never_calculates_with_an_engine_supplier() {
+    let history: Vec<&str> = include_str!("advance_10_identity.sql")
+        .lines()
+        .filter(|l| l.contains("Parts_TeamHistory"))
+        .collect();
+    for (from, to) in [(2020, 2021), (2025, 2026)] {
+        let c = Connection::open_in_memory().unwrap();
+        let table = "Parts_TeamHistory (SeasonID INTEGER, TeamID INTEGER, EngineManufacturer INTEGER, PRIMARY KEY (SeasonID, TeamID))";
+        c.execute_batch(&format!(
+            "ATTACH DATABASE ':memory:' AS s; ATTACH DATABASE ':memory:' AS v;\
+             CREATE TABLE main.{table}; CREATE TABLE s.{table}; CREATE TABLE v.{table};\
+             CREATE TABLE s.Parts_Enum_EngineManufacturers (Value INTEGER PRIMARY KEY);\
+             INSERT INTO s.Parts_Enum_EngineManufacturers VALUES (1), (2), (3), (4);\
+             CREATE TEMP TABLE _cat (TeamID INTEGER PRIMARY KEY);\
+             INSERT INTO temp._cat VALUES (32);\
+             CREATE TEMP TABLE _p (k TEXT, v INTEGER);\
+             INSERT INTO temp._p VALUES ('from', {from}), ('to', {to});\
+             INSERT INTO v.Parts_TeamHistory VALUES ({from}, 1, 2), ({from}, 2, 2), ({from}, 3, 2), ({from}, 32, 2);\
+             INSERT INTO s.Parts_TeamHistory VALUES ({from}, 1, 4), ({from}, 2, 4), ({from}, 3, 4), ({to}, 1, 4), ({to}, 2, 4), ({to}, 3, 4);\
+             INSERT INTO main.Parts_TeamHistory VALUES ({from}, 1, 3), ({from}, 2, 2), ({from}, 3, 9), ({from}, 32, 3), ({to}, 32, 3);"
+        ))
+        .unwrap();
+        for line in &history {
+            c.execute_batch(line).unwrap();
+        }
+        let used = |season: i64, team: i64| -> i64 {
+            c.query_row(
+                "SELECT EngineManufacturer FROM main.Parts_TeamHistory WHERE SeasonID = ?1 AND TeamID = ?2",
+                [season, team],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!((used(from, 1), used(to, 1)), (3, 3), "edited, {from} to {to}");
+        assert_eq!((used(from, 2), used(to, 2)), (4, 4), "untouched, {from} to {to}");
+        assert_eq!(
+            (used(from, 3), used(to, 3)),
+            (4, 4),
+            "unknown supplier, {from} to {to}"
+        );
+        assert_eq!(used(to, 32), 3);
+    }
+}
