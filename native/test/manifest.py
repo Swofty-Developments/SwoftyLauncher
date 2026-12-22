@@ -377,7 +377,7 @@ JSON_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullabil
 F1M_FLAGS = ['-std=c++23', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-nullability-completeness', SDK, '-Iinclude',
              '-Isrc/loader', '-If1m/common', '-If1m/core']
 F1M_PORTABLE = [f'f1m/core/{f}.cpp' for f in ('abi', 'arm', 'bridge', 'capabilities', 'career', 'conflicts', 'core', 'crash', 'gui', 'guard', 'humans', 'live',
-                                             'looks', 'looks_guard', 'log', 'net', 'queue', 'race', 'race_rules', 'sites', 'state', 'status', 'ue', 'ws')]
+                                             'looks', 'looks_guard', 'log', 'net', 'queue', 'race', 'race_rules', 'recording', 'sites', 'state', 'status', 'ue', 'ws')]
 F1M_CORE = Objects(F1M_PORTABLE, F1M_FLAGS)
 F1M = [
     Program('f1m_gate_test', [Objects(['test/f1m/gate_test.cpp'], F1M_FLAGS)]),

@@ -22,6 +22,7 @@
 #include "race_rules.hpp"
 #include "platform.hpp"
 #include "race.hpp"
+#include "recording.hpp"
 #include "track_fallback.hpp"
 #include "sites.hpp"
 #include "state.hpp"
@@ -52,10 +53,10 @@ public:
     // Hook callbacks, on the game thread.
     void on_engine_tick(float delta = 0);
     void on_race_tick(uintptr_t sim);
-    // Whether the game's step of the sim runs (not while puppeted).
+    // Whether the game's step of the sim runs (not while it shows a host's race: that second is written instead).
     bool on_sim_step(uintptr_t sim);
-    // Whether the game refreshes this car's FCarData from the sim (not while puppeted).
-    bool on_car_update(uintptr_t actor);
+    // The game refreshed this car's FCarData from the sim's recording.
+    void on_car_updated(uintptr_t actor);
     // The controller byte for a car the sim sets up: the core's choice when it has one, else the game's.
     uint8_t on_controller_for(uint8_t car, bool is_player_team, uint8_t game_value);
     bool on_time_scale_push(uint8_t layer, bool on, float scale);
@@ -140,13 +141,13 @@ public:
     // race.read debug_read {what: "sim" | "car", car, offset, len}: bytes of the sim object or one car block, inside
     // that object only (the box-only mapping read; gated by race.read.debug in shipped builds).
     Status debug_read(std::string_view json, std::string *result);
-    // race.puppet apply: the host's frame and poses onto this game's cars (on the game thread, while puppeted); answers
-    // {cars, fields, held, reverted} once written.
-    Status apply(std::string frame, std::string poses, Done done);
+    // race.puppet apply: the host's frame, whose recorded seconds the sim's step writes in place of its own; answers
+    // {cars, seconds (new ones taken), buffered, second (the last written), attached (whether this game shows them)}.
+    Status apply(std::string frame, Done done);
     // race.puppet incidents rows: the local race control's response rows (read), and the host's written onto them.
     Status incident_rows_json(std::string *json);
     Status incident_rows_apply(std::string json, Done done);
-    bool puppeted() const { return puppet_; }
+    bool puppeted() const { return puppet_.on(); }
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
     Status career_import(std::string bytes, int mode, Done done);
@@ -211,7 +212,14 @@ private:
     bool race_read_ = false;
 
     std::atomic<uintptr_t> sim_{0}, handlers_{0}, save_handler_{0};
-    std::atomic<bool> puppet_{false}, career_busy_{false};
+    std::atomic<bool> career_busy_{false}, writes_ok_{false};
+    recording::Puppet puppet_;
+    std::string puppet_problem_;
+    bool puppet_shown_ = false;
+    std::optional<int64_t> weekend_stage();
+    // The sim whose recording was checked, and the last second of it a frame carried.
+    uintptr_t checked_sim_ = 0, recorded_sim_ = 0;
+    unsigned recorded_ = 0;
     std::atomic<int64_t> last_tick_ms_{0};
     float last_second_ = -1;
     int64_t last_pose_ms_ = 0;

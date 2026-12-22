@@ -611,10 +611,10 @@ void Core::run(const Call &call, Reply reply)
         s = live().puppet(m == "begin");
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "apply") {
         if (!args["frame"].is_object()) {
-            reply(Status::refused("apply takes {\"frame\": <race.read frame>, \"poses\": [...] | {\"poses\": [...]}}"), {});
+            reply(Status::refused("apply takes {\"frame\": <the host's race.tick>}"), {});
             return;
         }
-        s = live().apply(swofty::json::dump(args["frame"]), swofty::json::dump(args["poses"]), queued);
+        s = live().apply(swofty::json::dump(args["frame"]), queued);
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_RACE_PUPPET && m == "incident_rows") {

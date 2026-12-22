@@ -236,21 +236,9 @@ uintptr_t car_block(uintptr_t sim, unsigned car);
 
 // One race.read frame of the sim: the session-level fields and each car's index, team, controller and driver-command
 // bytes, and with `fields_missing` empty each car's FCarData fields; otherwise unavailable.fields says why not.
-// `applied` names the cars the core gave a controller.
+// `applied` names the cars the core gave a controller; `recording` is recording::frame_recording's text, left out when empty.
 std::string frame_json(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &applied,
-                       const std::string &fields_missing);
-// The race.puppet.apply write: the host's frame (race.read's frame shape) onto this game's cars. Each car's FCarData
-// (its ACarActor's +CAR_DATA, the UI's source) takes the frame's race fields and the pose from `poses_json` (the
-// race.pose shape, matched by car). The sim's session second is written too. Refuses a frame whose car count differs
-// from the session's, or a car whose actor does not read as that car. Answers the cars written; `held` counts the
-// fields that read back as written, `reverted` those that did not.
-struct ApplyResult {
-    unsigned cars = 0, fields = 0, held = 0, reverted = 0;
-    // The host's frame says the race is over ("finished": true): the puppet ends after this apply.
-    bool finished = false;
-};
-std::optional<ApplyResult> apply_frame(Platform &p, uintptr_t sim, std::string_view frame_json, std::string_view poses_json,
-                                       std::string *why);
+                       const std::string &fields_missing, const std::string &recording = {});
 // The race control's incident rows as the frame carries them: [{severity, location, practice, qualifying, race}] in
 // incident_rows order, so a host's list lines up with a member's by index (severity and location checked on apply).
 std::string incidents_json(Platform &p, uintptr_t sim, const IsA &is_a);
@@ -258,7 +246,7 @@ std::string incidents_json(Platform &p, uintptr_t sim, const IsA &is_a);
 std::optional<unsigned> apply_incidents(Platform &p, uintptr_t sim, std::string_view json, const IsA &is_a, std::string *why);
 
 // The race.pose event: {"poses": [{car, at, position: [x, y, z] (world cm), orientation: [x, y, z, w]}]}, `at` the
-// sim clock in ms; the shape race.puppet.apply takes. Cars whose FCarData does not read are left out.
+// sim clock in ms. Cars whose FCarData does not read are left out.
 std::string poses_json(Platform &p, uintptr_t sim);
 
 } // namespace f1m

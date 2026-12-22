@@ -154,9 +154,9 @@ uintptr_t car_update(void *actor)
     f1m::Reentry in(f1m::ReentryDepth<CarUpdateTag>::value);
     if (cut(in, "car update"))
         return 0;
-    if (!f1m::live().on_car_update(reinterpret_cast<uintptr_t>(actor)))
-        return 0;
-    return g_car_update.call<uintptr_t>(actor);
+    auto r = g_car_update.call<uintptr_t>(actor);
+    f1m::live().on_car_updated(reinterpret_cast<uintptr_t>(actor));
+    return r;
 }
 
 uintptr_t time_scale_push(void *sim, uint8_t layer, bool on, float scale)

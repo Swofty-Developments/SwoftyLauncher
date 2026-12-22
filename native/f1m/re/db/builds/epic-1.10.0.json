@@ -391,7 +391,21 @@
   "career.advance.deadline_today": "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only",
   "career.advance.lock_check": "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only",
   "career.advance.lock_write": "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only",
-  "career.advance.day_body": "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only"
+  "career.advance.day_body": "not ported to this Epic build: the row came with career.advance_lock, found on Steam 1.11.0 and Epic 1.11.0 only",
+  "race.puppet.writes": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.poses": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.safety_car": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.records_grow": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.second_rows": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.timeline": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.commit": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.published": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.clock": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.rewind": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.tyre_rows": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.tyre_rows_num": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.order": "not ported to this Epic build: race.puppet is not available on it",
+  "race.puppet.order_cars": "not ported to this Epic build: race.puppet is not available on it"
  },
  "capabilities": {
   "game": true,
@@ -412,6 +426,7 @@
   "track.entry": false,
   "track.fallback": false,
   "career.advance_lock": false,
-  "string.guard": false
+  "string.guard": false,
+  "race.puppet.writes": false
  }
 }
