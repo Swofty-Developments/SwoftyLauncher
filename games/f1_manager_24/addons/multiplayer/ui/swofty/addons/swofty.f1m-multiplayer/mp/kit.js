@@ -6,6 +6,38 @@ define([], function () {
     var PRESS = "common/components/ButtonBehaviour";
     var FOCUS = "common/components/Focusable";
     var LOGO = "project/components/TeamLogo";
+    var TABLE = "project/components/dataTable/DSCollectionFocusableRow";
+    var STYLES = "common/util/CSSUtil";
+    var PANELS = "project/components/PanelWithFocusableChildren";
+    var PARTS = [
+        [PANELS, "PanelWithFocusAppearance"],
+        [PANELS, "PanelWithFocusableChildren"],
+        [TABLE, "DSCollectionRowBase"],
+        ["common/components/Tab", "Tab"],
+        ["project/components/TabBarWithInputIcons", "TabBarWithInputIcons"],
+        ["project/components/ButtonTile", "ButtonTile"],
+        ["project/components/IconButton", "IconButton"],
+        ["project/modules/raceWeekend/SmallNavButton", "SmallNavButton"],
+        ["project/components/BackButton", "BackButton"],
+        ["project/components/BreadcrumbBar", "BreadcrumbBar"],
+        ["project/components/InfoPanel", "InfoPanel"],
+        ["project/components/InfoPanelSubTitle", "InfoPanelSubTitle"],
+        ["project/components/IconLabel", "IconLabel"],
+        ["project/components/LineDivider", "LineDivider"],
+        ["project/components/TeamLabel", "TeamLabel"],
+        ["project/components/StaffBanner", "StaffBannerSkin"],
+        ["project/modules/DialogsModule/components/HorizontalDialogBox", "ModalHorizontalDialogBox"],
+        ["project/utils/NotificationsService", "show"]
+    ];
+    var SHEETS = [
+        "project/components/standings/TeamManagementStandings",
+        "project/components/DSCollectionTable",
+        "project/components/NavTab",
+        "project/components/raceWeekend/notifications/RaceControlNotification"
+    ];
+    var WIDTHS = ["flex", "width0", "width1", "width2", "width3", "width4", "width5", "width6", "width7", "width8", "width9"];
+    var VALUES = { ready: "positiveValue", waiting: "highlightValue", live: "highlightValue", warning: "warningValue", lost: "negativeValue", idle: "faded" };
+    var TOASTS = { waiting: 0, live: 1, idle: 1, text: 1, ready: 2, warning: 0, lost: 3 };
     var DARK = "#15151E";
     var LIGHT = "#F7F4F1";
     var READABLE = 4.5;
@@ -24,7 +56,7 @@ define([], function () {
         pause: "pause", watch: "eye", info: "info", next: "continueArrow", mail: "inbox", leave: "quit"
     };
     var TITLE_SIZES = ["hero", "xl", "l", "m", "s"];
-    var TITLE_VH = { hero: 9, xl: 6, l: 4, m: 2.8, s: 2.2 };
+    var TITLE_VH = { hero: 3.334, xl: 2.963, l: 2.223, m: 2.037, s: 1.852 };
     var TITLE_LINES = 2;
     var WORD_GAP = 0.26;
     var WIDTH_SAFE = 0.97;
@@ -192,7 +224,8 @@ define([], function () {
     function pickRow() {
         return game.decorate(class MultiplayerRow extends game.ButtonBehaviour {
             render(props, state) {
-                var root = super.render(props, state);
+                var on = !!(props.focused || props.toggled || state && state.hover && !props.disabled);
+                var root = super.render(props.paint ? Object.assign({}, props, { modifiers: cls(props.modifiers, on && "focused"), children: props.paint(on) }) : props, state);
                 root.attributes.style = props.look;
                 root.attributes.ref = props.elRef;
                 return root;
@@ -215,8 +248,11 @@ define([], function () {
             take(BUTTON, "SimpleButton"),
             take(LOGO, "TeamLogoSmall"),
             take(PRESS, "ButtonBehaviour"),
-            take(FOCUS, "decorate")
-        ]).then(function (all) {
+            take(FOCUS, "decorate"),
+            std.game.require(STYLES).then(function (m) {
+                SHEETS.forEach(function (path) { m.loadCSS(path); });
+            }).then(null, function () { game.unstyled = true; })
+        ].concat(PARTS.map(function (part) { return take(part[0], part[1]); }))).then(function (all) {
             game.logos = game.TeamLogoSmall ? all[1] : null;
             try {
                 game.PickRow = game.ButtonBehaviour && game.decorate ? game.PickRow || pickRow() : null;
@@ -261,6 +297,224 @@ define([], function () {
 
     function colourStyle(props) {
         return steady(isTeam(props.team) && props.tinted ? { color: teamColour(props.team).text } : null, props.style);
+    }
+
+    function part(name, look, props, label, inner) {
+        if (game[name])
+            return h(game[name], props, inner);
+        if (game[name] === null)
+            return null;
+        return h("div", {
+            className: cls(look, props.rootClassName, props.modifiers, { disabled: props.disabled, toggled: props.toggled }),
+            onClick: props.disabled ? undefined : props.onSelect
+        }, label, inner);
+    }
+
+    function iconPath(name) {
+        return name ? "img/icons/" + (ICONS[name] || name) + ".svg" : undefined;
+    }
+
+    function pressed(props) {
+        return typeof props.onSelect === "function" && !props.disabled ? function () { props.onSelect(props.userData); } : undefined;
+    }
+
+    function pads(props) {
+        return { focusable: !!props.focus, focusOnHover: !!props.focus, defaultFocus: !!props.defaultFocus, outcome: props.outcome || "open" };
+    }
+
+    function Header(props) {
+        var crumbs = [props.text, props.sub].filter(Boolean).map(function (label) { return { label: label }; });
+        var bar = part("BreadcrumbBar", "BreadcrumbBar_root", { breadcrumbs: crumbs, hasAccentVisual: true, modifiers: props.modifiers }, crumbs.map(function (c) { return c.label; }).join(" / "));
+        return h("div", { className: cls("mp-header", props.className), style: steady(props.style), ref: props.elRef },
+            props.onBack ? h(Back, { onSelect: props.onBack, focus: props.focus }) : null, bar);
+    }
+
+    function Back(props) {
+        return h("div", { className: "mp-press" }, part("BackButton", "BackButton_root", Object.assign(pads(props), { onSelect: pressed(props), outcome: "back" })));
+    }
+
+    function PanelHead(props) {
+        if (!props.title && !props.end && !props.onBack && !props.onClose)
+            return null;
+        return h("div", { className: "TeamManagementStandings_header" },
+            props.onBack ? h("div", { className: "mp-panel-back" }, h(Back, { onSelect: props.onBack, focus: props.focus })) : null,
+            h("div", { className: "TeamManagementStandings_headerText" },
+                props.title ? h("div", { className: "TeamManagementStandings_headerTop" }, props.title) : null,
+                props.sub ? h("div", { className: "TeamManagementStandings_headerBottom" }, props.sub) : null),
+            props.end || props.onClose ? h("div", { className: "mp-panel-end" }, props.end,
+                props.onClose ? h(IconButton, { icon: "cross", onSelect: props.onClose, focus: props.focus, outcome: "close" }) : null) : null);
+    }
+
+    function Panel(props) {
+        var body = part(props.focus ? "PanelWithFocusableChildren" : "PanelWithFocusAppearance", "PanelWithFocusableChildren_root", {
+            rootClassName: "mp-panel-frame",
+            modifiers: cls(props.light && "altBackground", props.modifiers)
+        }, null, [h(PanelHead, props)].concat(props.children));
+        return h("div", { className: cls("mp-panel", props.className), style: steady(props.width ? { width: props.width } : null, props.style), ref: props.elRef }, body);
+    }
+
+    function InfoPanel(props) {
+        var body = part("InfoPanel", "InfoPanel_root", {
+            title: props.title ? gameText(props.title) : undefined, subTitle: props.sub ? gameText(props.sub) : undefined,
+            description: props.text, modifiers: cls("noAnimate", props.modifiers)
+        }, game.InfoPanel ? null : [props.title, props.sub, props.text].filter(Boolean).map(function (t) { return h("div", null, t); }), props.children);
+        return h("div", { className: cls("mp-panel", props.className), style: steady(props.width ? { width: props.width } : null, props.style), ref: props.elRef }, body);
+    }
+
+    function SubTitle(props) {
+        return part("InfoPanelSubTitle", "InfoPanelSubTitle_root", {
+            label: gameText(props.text), icon: iconPath(props.icon), rootClassName: props.className, modifiers: cls("unfocusablePanel", props.modifiers)
+        }, props.text, props.children);
+    }
+
+    function Value(props) {
+        var tone = toneOf(props.tone);
+        return part("IconLabel", "IconLabel_root", {
+            icon: iconPath(props.icon), label: gameText(props.label), sublabel: props.note ? gameText(props.note) : undefined,
+            value: props.value === undefined || props.value === null ? undefined : gameText(props.value),
+            teamID: isTeam(props.team) ? props.team : undefined, rootClassName: props.className, modifiers: props.modifiers,
+            valueModifiers: VALUES[tone]
+        }, [props.label, props.note, props.value].filter(function (t) { return t !== undefined && t !== null; }).map(function (t) { return h("div", null, t); }), props.children);
+    }
+
+    function Divider(props) {
+        return part("LineDivider", "LineDivider_root", { rootClassName: props.className, modifiers: props.modifiers });
+    }
+
+    function TeamLabel(props) {
+        return isTeam(props.team) ? part("TeamLabel", "TeamLabel_root", {
+            teamID: props.team, longTeamName: !!props.long, showIcon: props.logo !== false, showColour: !!props.line, rootClassName: props.className, modifiers: props.modifiers
+        }) : null;
+    }
+
+    function Driver(props) {
+        return part("StaffBannerSkin", "StaffBanner_root", {
+            staffID: typeof props.staff === "number" ? props.staff : -1, teamID: isTeam(props.team) ? props.team : -1, staffName: props.name ? gameText(props.name) : "",
+            label: gameText(props.note), showAnimation: false, rootClassName: props.className,
+            modifiers: cls("reverseLabels bold borderTopRight tall", props.modifiers)
+        }, [props.name, props.note].filter(Boolean).map(function (t) { return h("div", null, t); }), props.children);
+    }
+
+    function Count(props) {
+        var n = Number(props.value) || 0;
+        return n > 0 && !game.unstyled ? h("div", { className: cls("NavTab_notification", props.className) },
+            h("div", { className: "NavTab_notificationContent" }, h("div", { className: "NavTab_notificationValue" }, n > 99 ? "99" : String(n)))) : null;
+    }
+
+    function IconButton(props) {
+        var name = props.view ? "SmallNavButton" : "IconButton";
+        return h("div", { className: cls("mp-press", props.className), style: steady(props.style), ref: props.elRef },
+            part(name, "IconButton_root", Object.assign(pads(props), {
+                icon: iconPath(props.icon), toggled: !!props.selected, disabled: !!props.disabled, onSelect: pressed(props), modifiers: props.modifiers
+            }), null, h(Count, { value: props.count })));
+    }
+
+    function Tile(props) {
+        var filled = [].concat(props.children || []).length > 0;
+        var line = isTeam(props.team) ? h("div", { className: "mp-tile-team", style: steady({ backgroundColor: teamVar(props.team) }) }) : null;
+        return h("div", { className: cls("mp-press", "mp-tile", props.className), style: steady(props.style), ref: props.elRef },
+            part("ButtonTile", "ButtonTile_root", Object.assign(pads(props), {
+                rootClassName: "mp-tile-root", contentClass: "mp-tile-content", label: filled && props.label ? gameText(props.label) : undefined,
+                toggled: !!props.selected, disabled: !!props.disabled, onSelect: pressed(props), modifiers: props.modifiers
+            }), filled && !game.ButtonTile ? props.label : null, [line].concat(filled ? props.children : h("div", { className: "mp-tile-label" }, props.label))));
+    }
+
+    function Tabs(props) {
+        var tabs = props.tabs || [];
+        var at = tabs.findIndex(function (t) { return t.id === props.selected; });
+        var pick = function (id) { if (id !== props.selected && typeof props.onChange === "function") props.onChange(id); };
+        if (game.Tab === null)
+            return null;
+        return h("div", { className: cls("mp-press", "mp-tabs", props.className), style: steady(props.style), ref: props.elRef },
+            part("TabBarWithInputIcons", "TabBar_root", { toggledIndex: at, onChange: pick, focusable: !!props.focus, hideIcons: !props.focus }, null, tabs.map(function (t) {
+                return part("Tab", "Tab_root", {
+                    key: String(t.id), tabID: t.id, label: gameText(t.label), icon: iconPath(t.icon), disabled: !!t.disabled, notificationIcon: !!t.news,
+                    toggled: t.id === props.selected, focusable: !!props.focus, focusOnHover: !!props.focus, onSelect: game.Tab ? undefined : function () { pick(t.id); }
+                }, t.label);
+            })));
+    }
+
+    function cellLook(column, i, count) {
+        return cls(oneOf(WIDTHS, column.width, "flex"), column.center && "center", i === 0 && "firstColumn", i === count - 1 && "lastColumn");
+    }
+
+    function Table(props) {
+        if (game.unstyled || game.DSCollectionRowBase === null)
+            return null;
+        var columns = props.columns || [];
+        var draw = function (row) {
+            return function (on) {
+                return columns.map(function (c, i) {
+                    var value = row.cells ? row.cells[c.id] : null;
+                    var tone = toneOf(row.tones && row.tones[c.id]);
+                    var inner = c.team && isTeam(value) ? h(TeamLabel, { team: value, modifiers: cls("header-18 large", on && "focused", !on && "noIconBackground") })
+                        : value === undefined || value === null || value === "" ? "-" : value;
+                    return h("div", { key: c.id, className: cls("DSCollectionTable_cell", cellLook(c, i, columns.length), c.strong && "points", c.dim && !on && "faded", !on && tone && VALUES[tone], on && "focused") }, inner);
+                });
+            };
+        };
+        return h("div", { className: cls("DSCollectionTable_root", props.className), style: steady(props.style), ref: props.elRef },
+            props.head === false ? null : h("div", { className: "DSCollectionTable_header" }, columns.map(function (c, i) {
+                return h("div", { key: c.id, className: cls("DSCollectionTable_headerCell", cellLook(c, i, columns.length)) }, c.label || "");
+            })),
+            h("div", { className: "DSCollectionTable_rows" }, (props.rows || []).map(function (row) {
+                var on = !!row.selected;
+                var act = row.onSelect || props.onSelect;
+                var pick = typeof act === "function" && !row.disabled ? function () { act(row.id); } : undefined;
+                var look = cls({ highlightedRow: row.mine && !on, focused: on, faded: row.disabled });
+                var paint = draw(row);
+                if (pick && game.PickRow)
+                    return h(game.PickRow, {
+                        key: String(row.id), rootClassName: "DSCollectionTable_row mp-press", modifiers: look, paint: function (lit) { return [
+                            h("div", { key: "bar", className: cls("DSCollectionTable_rowLeftBar", look) }), lit ? h("div", { key: "stripes", className: "DSCollectionTable_focusStripes" }) : null
+                        ].concat(paint(lit)); },
+                        toggled: on, onSelect: pick, focusable: !!props.focus, defaultFocus: !!row.defaultFocus, outcome: "open"
+                    });
+                var inner = [on ? h("div", { key: "stripes", className: "DSCollectionTable_focusStripes" }) : null].concat(paint(on));
+                return game.DSCollectionRowBase ? h(game.DSCollectionRowBase, { key: String(row.id), modifiers: look }, inner)
+                    : h("div", { key: String(row.id), className: cls("DSCollectionTable_row", look), onClick: pick }, inner);
+            })));
+    }
+
+    function MessageBox(props) {
+        var buttons = (props.buttons || []).map(function (b) {
+            return { label: gameText(b.label), icon: iconPath(b.icon), onSelect: b.onSelect };
+        });
+        return part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
+            showDialog: props.show !== false, title: props.title, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
+            modifiers: cls("whiteText", props.modifiers), onCloseAnimationFinished: props.onClosed
+        }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, b); })), props.children);
+    }
+
+    function toast(title, options) {
+        var o = options || {};
+        if (!game.show)
+            return false;
+        try {
+            game.show(String(title), TOASTS[toneOf(o.tone) || "text"], iconPath(o.icon), undefined, o.text ? { description: String(o.text) } : undefined);
+            return true;
+        }
+        catch (e) {
+            return false;
+        }
+    }
+
+    function Banner(props) {
+        if (game.unstyled)
+            return null;
+        var tone = toneOf(props.tone) || "text";
+        var progress = markStyle(props);
+        return h("div", { className: cls("RaceControlNotification_root", "mp-banner", "mp-banner-" + tone, props.className), style: steady(props.style), ref: props.elRef },
+            h("div", { className: "RaceControlNotification_glassBorder" }),
+            h("div", { className: "RaceControlNotification_container" },
+                props.text ? h("div", { className: "RaceControlNotification_right" },
+                    h("div", { className: "RaceControlNotification_rightBackgroundColor" }),
+                    h("div", { className: "RaceControlNotification_rightBackground" }),
+                    h("div", { className: "RaceControlNotification_label" }, props.text)) : null,
+                h("div", { className: "RaceControlNotification_left" },
+                    props.icon ? h(Icon, { name: props.icon, tone: tone, className: "mp-banner-icon" }) : null,
+                    h("div", { className: "RaceControlNotification_titleContainer" }, h("div", { className: "RaceControlNotification_title" }, props.title)))),
+            progress ? h(Rule, { className: "mp-banner-rule", tone: tone, value: props.value, at: props.at, of: props.of, markRef: props.markRef }) : null);
     }
 
     function Icon(props) {
@@ -404,7 +658,7 @@ define([], function () {
     function Row(props) {
         var can = typeof props.onSelect === "function" && !props.disabled;
         var tone = toneOf(props.state);
-        var look = cls("mp-row", "mp-row-" + oneOf(["l", "m", "s"], props.size, "m"), can && "mp-row-can", props.selected && "mp-row-selected", props.dim && "mp-dim", props.disabled && "mp-row-disabled", props.className);
+        var look = cls("mp-row", "mp-row-" + oneOf(["l", "m", "s"], props.size, "m"), can && "mp-row-can", props.selected && "mp-row-selected", props.mine && "mp-row-mine", props.dim && "mp-dim", props.disabled && "mp-row-disabled", props.className);
         var style = steady(props.style);
         var pick = can ? function () { props.onSelect(props.userData); } : undefined;
         var type = can && game.PickRow ? game.PickRow : "div";
@@ -419,8 +673,7 @@ define([], function () {
                 props.note ? h("div", { className: "mp-row-note" }, props.note) : null,
                 props.children),
             props.stateText ? h(State, { tone: tone, text: props.stateText, icon: props.stateIcon }) : null,
-            props.end !== undefined && props.end !== null ? h("div", { className: "mp-row-end", onMouseDown: can ? halt : undefined, onClick: can ? halt : undefined }, props.end) : null,
-            h("div", { className: "mp-row-line" }));
+            props.end !== undefined && props.end !== null ? h("div", { className: "mp-row-end", onMouseDown: can ? halt : undefined, onClick: can ? halt : undefined }, props.end) : null);
     }
 
     function gameText(label) {
@@ -429,16 +682,15 @@ define([], function () {
     }
 
     function Button(props) {
-        var kind = oneOf(["main", "quiet", "danger"], props.kind, "main");
         var size = oneOf(["m", "l"], props.size, "m");
         var press = function () { if (!props.disabled && typeof props.onSelect === "function") props.onSelect(props.userData); };
         var label = props.label === undefined ? [].concat(props.children || []).join("") : props.label;
-        var icon = props.icon ? "img/icons/" + (ICONS[props.icon] || props.icon) + ".svg" : undefined;
-        var look = cls("mp-button", "mp-button-" + kind, props.className);
+        var icon = iconPath(props.icon);
+        var look = cls("mp-button", props.className);
         var body = game.SimpleButton ? h(game.SimpleButton, {
-            rootClassName: look, label: gameText(label), icon: icon, disabled: !!props.disabled, toggled: !!props.toggled,
+            rootClassName: look, label: gameText(label), icon: icon, disabled: !!props.disabled, toggled: !!(props.toggled || props.selected),
             modifiers: cls(size === "l" && "height-60", props.modifiers), onSelect: press,
-            focusable: !!props.focus, defaultFocus: !!props.defaultFocus,
+            focusable: !!props.focus, focusOnHover: !!props.focus, defaultFocus: !!props.defaultFocus,
             outcome: props.outcome || "open",
             shortcutControlContextID: props.controlContext, inputName: props.inputName
         }) : h("div", { className: cls("SimpleButton_root", look, { disabled: props.disabled, toggled: props.toggled, "height-60": size === "l" }), onClick: press },
@@ -464,6 +716,22 @@ define([], function () {
         Rule: Rule,
         Button: Button,
         Icon: Icon,
+        Header: Header,
+        Panel: Panel,
+        InfoPanel: InfoPanel,
+        SubTitle: SubTitle,
+        Value: Value,
+        Divider: Divider,
+        Table: Table,
+        Tabs: Tabs,
+        Tile: Tile,
+        IconButton: IconButton,
+        Count: Count,
+        MessageBox: MessageBox,
+        toast: toast,
+        Banner: Banner,
+        TeamLabel: TeamLabel,
+        Driver: Driver,
         TONES: TONES,
         ICONS: ICONS,
         teamColour: teamColour,
