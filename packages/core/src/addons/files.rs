@@ -1,7 +1,7 @@
 //! The list of files an install writes into an addon's folder, with each file's size, CRC-32,
 //! first bytes and write time, and the checks that compare the folder with it. Play stats the
-//! files and reads the first bytes of the ones the build and the game load; Verify reads every
-//! file.
+//! files, reads the first bytes of the ones the build and the game load and the whole of the
+//! data files under `registry/`; Verify reads every file.
 //!
 //! A file that differs from the list and was not written since stops Play when the build or
 //! the game loads it. An addon installed before installs wrote lists, and a listed file written
@@ -378,12 +378,27 @@ impl Reads {
     }
 }
 
+/// Whether `rel` is one of the addon's data files, which the core reads in game.
+fn data_file(rel: &str) -> bool {
+    rel.strip_prefix(crate::stdlib::data::DIR)
+        .is_some_and(|r| r.starts_with('/'))
+        && rel.to_ascii_lowercase().ends_with(".json")
+}
+
+/// Whether the file at `path` still has the CRC-32 its install listed.
+fn same_bytes(path: &Path, listed: &Listed) -> bool {
+    File::open(path)
+        .and_then(|mut f| digest(&mut f))
+        .is_ok_and(|(e, _)| e.crc32 == listed.crc32)
+}
+
 /// What a look at the file of `rel` alone finds, with no list to compare it with, and whether
 /// that stops Play.
 fn sniff(dir: &Path, rel: &str, reads: &Reads) -> Option<(Problem, bool)> {
     let named = reads.named(rel);
     let kind = magic(rel);
-    if !named && kind.is_none() {
+    let data = data_file(rel);
+    if !named && kind.is_none() && !data {
         return None;
     }
     let path = dir.join(rel);
@@ -391,12 +406,12 @@ fn sniff(dir: &Path, rel: &str, reads: &Reads) -> Option<(Problem, bool)> {
         return named.then_some((Problem::Missing, true));
     };
     if meta.len() == 0 {
-        return Some((Problem::Empty, named));
+        return Some((Problem::Empty, named || data));
     }
     let head = first_bytes(&path, PEEK)?;
     if head.iter().all(|b| *b == 0) {
         let archive = kind.is_some_and(|(_, expected)| expected == "ERPK");
-        return Some((Problem::Zeros, named || archive && reads.erp));
+        return Some((Problem::Zeros, named || data || archive && reads.erp));
     }
     if reads.ops.contains(rel) && meta.len() <= PEEK as u64 && head.iter().all(u8::is_ascii_whitespace) {
         return Some((Problem::Blank, false));
@@ -427,8 +442,10 @@ pub fn check(dir: &Path, m: &AddonManifest) -> Vec<Damage> {
             unlisted.retain(|rel| !index.files.contains_key(rel));
             for (rel, listed) in &index.files {
                 let path = dir.join(rel);
+                let data = data_file(rel);
+                let loads = reads.loads(rel) || data;
                 let Ok(meta) = std::fs::metadata(&path) else {
-                    note(rel, Problem::Missing, reads.loads(rel));
+                    note(rel, Problem::Missing, loads);
                     continue;
                 };
                 if listed.modified == 0 || modified(&meta) != listed.modified {
@@ -452,10 +469,12 @@ pub fn check(dir: &Path, m: &AddonManifest) -> Vec<Damage> {
                         .is_none_or(|h| crate::game_folder::baseline::hex(&h) != listed.head)
                 {
                     Problem::Head
+                } else if data && !same_bytes(&path, listed) {
+                    Problem::Content
                 } else {
                     continue;
                 };
-                note(rel, problem, reads.loads(rel));
+                note(rel, problem, loads);
             }
         }
         None => unlisted.extend(walk(dir).into_iter().filter(|rel| magic(rel).is_some())),
@@ -773,6 +792,33 @@ pub(crate) mod tests {
             [damage("assets/cars.erp", Problem::Empty, false)]
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_data_file_that_changed_without_a_write_stops_play() {
+        let dir = addon("data-damaged");
+        std::fs::create_dir_all(dir.join("registry")).unwrap();
+        let path = dir.join("registry/content.json");
+        std::fs::write(&path, br#"{"engine_sound":{}}"#).unwrap();
+        seal(&dir).unwrap();
+        assert!(check(&dir, &lang()).is_empty());
+        corrupt(&path, &[0; 19]);
+        assert_eq!(
+            check(&dir, &lang()),
+            [damage("registry/content.json", Problem::Head, true)]
+        );
+        corrupt(&path, br#"{"engine_sound":[]}"#);
+        assert_eq!(
+            check(&dir, &lang()),
+            [damage("registry/content.json", Problem::Content, true)]
+        );
+        rewrite(&path, b"{}");
+        assert!(check(&dir, &lang()).is_empty());
+        rewrite(&path, &[0; 19]);
+        assert_eq!(
+            check(&dir, &lang()),
+            [damage("registry/content.json", Problem::Zeros, true)]
+        );
     }
 
     #[test]
