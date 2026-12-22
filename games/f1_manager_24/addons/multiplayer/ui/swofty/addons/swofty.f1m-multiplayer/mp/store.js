@@ -541,6 +541,10 @@ define([], function () {
                     open = false;
                 };
             },
+            // When the launcher last said anything, even if it was the same as before.
+            heardAt: function () {
+                return client.docAt || 0;
+            },
             advanceLeft: function () {
                 var d = day(state);
                 if (!d || typeof d.without_after_s !== "number")

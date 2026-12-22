@@ -23,6 +23,8 @@ define([], function () {
         { id: "orders", on: false },
         { id: "tell", css: false },
         { id: "keepteam", css: false },
+        // After waiting, whose words in the same button it replaces.
+        { id: "loadlock", css: false },
         { id: "here", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
