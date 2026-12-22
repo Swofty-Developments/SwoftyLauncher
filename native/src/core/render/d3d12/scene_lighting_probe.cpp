@@ -56,7 +56,7 @@ Kind name_kind(LPCWSTR name)
         return Kind::probes;
     if (n == L"eaid://ego_package/g_skyShadowTex.image")
         return Kind::shadow;
-    if (n.starts_with(L"eaid://environment_package/tracks/") && n.ends_with(L"/terrain/textures/ws_lightmap.dds.image"))
+    if (is_baked_lightmap_name(n))
         return Kind::baked;
     return Kind::none;
 }

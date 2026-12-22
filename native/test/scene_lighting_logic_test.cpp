@@ -70,6 +70,19 @@ void test_resource_state()
     assert(single.readable_on(1, non_pixel));
 }
 
+void test_baked_resource_names()
+{
+    assert(is_baked_lightmap_name(L"eaid://environment_package/tracks/monaco/terrain/textures/ws_lightmap.dds.image"));
+    assert(is_baked_lightmap_name(
+        L"eaid://environment_package/tracks/singapore/terrain/textures/world_space_light_map_d.dds.image"));
+    assert(
+        is_baked_lightmap_name(L"eaid://environment_package/tracks/bahrain/terrain/textures/world_space_light_map_d.dds.image"));
+    assert(!is_baked_lightmap_name(L"eaid://ego_package/default_lightmap"));
+    assert(!is_baked_lightmap_name(L"eaid://environment_package/tracks/singapore/terrain/textures/world_space_light_map_d.dds"));
+    assert(!is_baked_lightmap_name(
+        L"eaid://environment_package/tracks/singapore/objects/textures/world_space_light_map_d.dds.image"));
+}
+
 void test_baked_resource_state()
 {
     constexpr uint32_t non_pixel = 0x40, pixel = 0x80;
@@ -227,6 +240,7 @@ int main()
     test_validity();
     test_submit_order();
     test_resource_state();
+    test_baked_resource_names();
     test_baked_resource_state();
     test_address_filter();
     // Captured root signatures 17498 and 21331, reconstituted from PIX C++.

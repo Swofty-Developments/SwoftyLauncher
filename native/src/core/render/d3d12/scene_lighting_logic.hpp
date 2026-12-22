@@ -5,10 +5,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace render::d3d12::scene_lighting {
+
+// Stock tracks use either filename for the same world-space map SRV.
+inline constexpr bool is_baked_lightmap_name(std::wstring_view name)
+{
+    return name.starts_with(L"eaid://environment_package/tracks/") &&
+           (name.ends_with(L"/terrain/textures/ws_lightmap.dds.image") ||
+            name.ends_with(L"/terrain/textures/world_space_light_map_d.dds.image"));
+}
 
 // The engine's primary forward and tone-map draws may use different CBV
 // allocations. Match the actual camera values, not those allocation identities.
