@@ -207,6 +207,7 @@ impl Shell {
             }
             return;
         };
+        self.rooms.load_again();
         self.rooms.careers.preparing = Some(career.career_id.clone());
         cx.notify();
         let store = self.store.clone();
@@ -622,6 +623,7 @@ impl Multiplayer {
                 .and_then(matching::listed_addons),
             Start::Create(_) => None,
         };
+        m.load_again();
         m.starting = Some(starting(&start));
         m.error = None;
         m.careers.asks(match &start {

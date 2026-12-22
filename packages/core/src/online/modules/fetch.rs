@@ -10,7 +10,7 @@
 //! 4. else download it from the offer's `cdn_url`, when it has one the launcher follows and the bytes there
 //!    verify, else from the server;
 //! 5. when the server can't be reached for the offer or the download, the newest cached copy whose stored
-//!    offer and bytes still verify.
+//!    offer and bytes still verify; a download that broke off is then not started again for [`PAUSE`].
 //!
 //! The offer is kept as `offer.json` beside each cached copy so step 5 can verify it again offline.
 
@@ -30,6 +30,10 @@ use crate::online::server::integrity::{ML_DSA_PUBLIC_KEY, PUBLIC_KEY, decode, va
 
 pub(crate) const OFFER_FILE: &str = "offer.json";
 const KEEP: usize = 2;
+/// Beside the cached versions: the sha256 of the file whose download broke off, written when it did.
+const BROKE_OFF: &str = ".broke-off";
+/// How long the cached copy is used at once after the download of that file broke off.
+const PAUSE: Duration = Duration::from_secs(15 * 60);
 /// The usual timeout of an offer request.
 const CALL: Duration = Duration::from_secs(4);
 
@@ -269,6 +273,11 @@ pub(crate) fn ensure<S: Source>(
     let path = folder.join(offer.file());
     let mut origin = Origin::Cache;
     if !matches(&path, &offer) {
+        if kept.is_some() && paused(&base, offer.sha256()) {
+            return offline(ApiError::network(
+                "its download broke off a short while ago".to_owned(),
+            ));
+        }
         origin = Origin::Cdn;
         let limits = match &kept {
             Some(_) => Limits::spare(),
@@ -283,6 +292,9 @@ pub(crate) fn ensure<S: Source>(
                     bytes
                 }
                 Err(e) if unreachable(&e) => {
+                    if kept.is_some() && e.status == 0 {
+                        std::fs::write(base.join(BROKE_OFF), offer.sha256()).ok();
+                    }
                     return offline(e).map_err(|e| Unavailable { broke_off: true, ..e });
                 }
                 Err(e) => return Err(Unavailable::answered(e)),
@@ -315,6 +327,15 @@ pub(crate) fn ensure<S: Source>(
         fallback: None,
         origin,
     })
+}
+
+/// Whether the download of the file `sha256` broke off less than [`PAUSE`] ago.
+fn paused(base: &Path, sha256: &str) -> bool {
+    let note = base.join(BROKE_OFF);
+    std::fs::read_to_string(&note).is_ok_and(|s| s == sha256)
+        && std::fs::metadata(&note)
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < PAUSE))
 }
 
 /// The newest cached version under `base` whose stored offer passes `source`'s checks, was offered within
