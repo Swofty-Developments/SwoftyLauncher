@@ -23,7 +23,7 @@ function load(document) {
     let factory = null;
     vm.runInNewContext(source, { define: (_deps, f) => { factory = f; }, Promise, setTimeout, clearTimeout, document });
     const named = (n) => Object.defineProperty(() => {}, "name", { value: n });
-    const kit = { h, names, uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
+    const kit = { h, names, ready: () => new Promise((ok) => { kit.loaded = ok; }), uses: 0, use: () => { kit.uses += 1; return () => { kit.uses -= 1; }; } };
     for (const n of ["Title", "State", "Text", "TeamMark", "Row", "PlayerName"]) kit[n] = named(n);
     return { lane: factory(kit, { enter() {}, stop() {} }, nativeModule(document)), kit };
 }
@@ -255,6 +255,24 @@ test("nine players stand in one list, also when the launcher has no parts of its
     const bare = h("div", { className: "MainMenu_root" }, menuTree(undefined, false).children[1]);
     const out = model.place(bare, { tile: {}, players: h("players", {}) });
     assert.equal(out.children[0].children[1].children[1].children[0].nodeName, "players");
+});
+
+test("the menu is drawn again when the team logos have loaded, but not once it is gone", async () => {
+    const r = rig(state());
+    r.off();
+    await settle();
+    const before = r.calls.redraws;
+    r.kit.loaded(true);
+    await settle();
+    assert.equal(r.calls.redraws, before + 1);
+    const gone = rig(state());
+    const stop = gone.off();
+    await settle();
+    stop();
+    const last = gone.calls.redraws;
+    gone.kit.loaded(true);
+    await settle();
+    assert.equal(gone.calls.redraws, last);
 });
 
 test("without any save the room gets the layout the game uses with one", async () => {

@@ -390,6 +390,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 return s && s.room ? JSON.stringify([s.room.code, now(s), people(s), waits(s)]) : null;
             }, redraw));
             redraw();
+            // The team logos are the game's and may load after the first drawing.
+            Kit.ready().then(function () {
+                if (!off)
+                    redraw();
+            });
         }
 
         var ids = Object.keys(MODULES);
