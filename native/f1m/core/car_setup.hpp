@@ -62,10 +62,24 @@ std::optional<Values> read(Platform &p, uintptr_t sim, uintptr_t handlers, unsig
 std::string dump(const Values &v);
 std::optional<Values> parse(std::string_view args, std::string *why);
 
+// A change during a session: the second the car is ready in RaceSimCar, on sim::SECOND and the stage's own clock added up (rva 0x22881cf),
+// and in each team's record what a change takes: seconds a unit of fuel, a tyre set, then each part of Values::parts.
+inline constexpr uintptr_t CAR_READY = 0x908, STAGE_CLOCK = 0x99af2c;
+inline constexpr uintptr_t TEAM_FUEL_TIME = 0x88, TEAM_TYRE_TIME = 0x8c, TEAM_PART_TIMES = 0x90;
+inline constexpr float FUEL_UNIT = 1.0f / 110, SAME = 1e-4f, MAX_FITTING = 3600;
+// What the sim keeps for its player's two cars alone, by the car's seat: the parts it has and the parts it is to get.
+inline constexpr uintptr_t SEATS = 0x99acb0, SEAT_STRIDE = 0x130, SEAT_WANTED_COUNT = 0x128;
+
 struct Calls {
     // The game's UpdateCarSetup and SubmitActiveSessionSetup handlers.
     uintptr_t update = 0, submit = 0;
+    // Works out which cars start from the pit lane (rva 0x22fd7d0); 0 where it isn't known.
+    uintptr_t pit_lane = 0;
+    // Whether another player's car can be set up while a session runs (race.control.session_setup).
+    bool session = false;
 };
+// The seconds the crew needs for the change, as the game counts them (rva 0x138b51f0) but for the car's own team.
+std::optional<float> fitting_time(Platform &p, uintptr_t sim, unsigned car, const Values &v);
 // Gives the car the values and reads them back; why not, when they are not there.
 std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers, const Calls &calls, unsigned car,
                                  const Values &v);

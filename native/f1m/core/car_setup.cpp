@@ -1,5 +1,6 @@
 #include "car_setup.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -201,6 +202,101 @@ std::optional<Values> parse(std::string_view args, std::string *why)
     return v;
 }
 
+std::optional<float> fitting_time(Platform &p, uintptr_t sim, unsigned car, const Values &v)
+{
+    uintptr_t session = 0;
+    uint8_t team = 0, teams = 0;
+    Bytes b{};
+    if (!p.get(sim + sim::SESSION, &session) || !session || !p.get(session + sim::TEAM_COUNT, &teams) ||
+        !p.get(car_at(sim, car) + sim::CAR_TEAM, &team) || team >= teams ||
+        !p.read(car_at(sim, car) + CAR_SETUP, b.data(), b.size()))
+        return std::nullopt;
+    const uintptr_t record = session + sim::TEAMS + team * sim::TEAM_STRIDE;
+    float fuel = 0, tyre = 0;
+    std::array<float, 5> parts{};
+    if (!p.get(record + TEAM_FUEL_TIME, &fuel) || !p.get(record + TEAM_TYRE_TIME, &tyre) ||
+        !p.read(record + TEAM_PART_TIMES, parts.data(), sizeof parts))
+        return std::nullopt;
+    const Values now = from_bytes(b);
+    float needs = 0;
+    if (float change = std::abs(v.fuel - now.fuel); change > SAME)
+        needs = change * FUEL_UNIT * fuel;
+    if (v.tyre_id != now.tyre_id)
+        needs = std::max(needs, tyre);
+    for (size_t i = 0; i < parts.size(); i++)
+        if (std::abs(v.parts[i] - now.parts[i]) > SAME)
+            needs = std::max(needs, parts[i]);
+    if (!(needs >= 0 && needs <= MAX_FITTING))
+        return std::nullopt;
+    return needs;
+}
+
+namespace {
+
+std::optional<std::string> update(Platform &p, uintptr_t weekend, uintptr_t handlers, const Calls &calls, unsigned car,
+                                  const Values &v)
+{
+    uintptr_t at = setup::block(weekend, car), ret = 0;
+    Bytes now{};
+    if (!p.read(at, now.data(), now.size()))
+        return "the car's set-up does not read";
+    const Bytes want = with(now, v);
+    Bytes given = want;
+    if (!p.call(calls.update, handlers, car, reinterpret_cast<uintptr_t>(given.data()), &ret))
+        return "the game's own set-up change faulted";
+    if (!p.read(at, now.data(), now.size()) || now != want)
+        return "the game did not take the set-up for this car";
+    return std::nullopt;
+}
+
+// The game looks for a pit lane start when its player moves a slider, which another player's change never does. It asks
+// by seat for parts still to be fitted as well, which are this game's player's: his list counts as empty meanwhile.
+std::optional<std::string> check_pit_lane(Platform &p, uintptr_t sim, uintptr_t weekend, const Calls &calls, unsigned car)
+{
+    if (!calls.pit_lane || orders::own_car(p, sim, car))
+        return std::nullopt;
+    const uintptr_t wanted = sim + SEATS + (car & 1) * SEAT_STRIDE + SEAT_WANTED_COUNT;
+    int32_t count = 0;
+    if (!p.get(wanted, &count) || !p.put(wanted, int32_t(0)))
+        return "the game's part lists do not read";
+    const std::array<uint8_t, 2> one = {static_cast<uint8_t>(car), 1};
+    uintptr_t ret = 0;
+    const bool ran = p.call(calls.pit_lane, weekend, reinterpret_cast<uintptr_t>(one.data()), 0, &ret);
+    if (!p.put(wanted, count) || !ran)
+        return "the game's own check for a pit lane start faulted";
+    return std::nullopt;
+}
+
+// Another player's car between two runs. The game's own confirm goes through the records of its player's two cars and
+// past them for any other (rva 0x2288160); this is what it does to the car itself, and the time its crew needs.
+std::optional<std::string> between_runs(Platform &p, uintptr_t sim, uintptr_t weekend, uintptr_t handlers, const Calls &calls,
+                                        unsigned car, const Values &v)
+{
+    if (!calls.session || !calls.pit_lane)
+        return "this game version can't set up another player's car during a session";
+    const uintptr_t at = car_at(sim, car);
+    uint8_t run = 0, leaving = 0;
+    float ready = 0, session = 0, stage = 0;
+    if (!p.get(at + orders::CAR_PIT_RUN, &run) || !p.get(orders::block(sim, car) + orders::RELEASE, &leaving) ||
+        !p.get(at + CAR_READY, &ready) || !p.get(sim + sim::SECOND, &session) || !p.get(sim + STAGE_CLOCK, &stage))
+        return "the car's pit state does not read";
+    if (run != orders::IN_GARAGE || leaving)
+        return "the car is not in its garage";
+    const float now = stage + session;
+    if (now < ready)
+        return "the car's last set-up is still being fitted";
+    auto needs = fitting_time(p, sim, car, v);
+    if (!needs)
+        return "the time the car's crew needs does not read";
+    if (auto why = update(p, weekend, handlers, calls, car, v))
+        return why;
+    if (!p.put(at + CAR_READY, now + *needs))
+        return "the car does not take the time its crew needs";
+    return check_pit_lane(p, sim, weekend, calls, car);
+}
+
+} // namespace
+
 std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers, const Calls &calls, unsigned car,
                                  const Values &v)
 {
@@ -218,16 +314,13 @@ std::optional<std::string> apply(Platform &p, uintptr_t sim, uintptr_t handlers,
     if (auto stage = stage_of(p, sim); !before && (!stage || *stage == RACE || *stage == SPRINT))
         return "the fuel and set-up of a car do not change during a race";
     if (before) {
-        uintptr_t at = setup::block(weekend, car), ret = 0;
-        Bytes now{};
-        if (!p.read(at, now.data(), now.size()))
-            return "the car's set-up does not read";
-        const Bytes want = with(now, v);
-        Bytes given = want;
-        if (!p.call(calls.update, handlers, car, reinterpret_cast<uintptr_t>(given.data()), &ret))
-            return "the game's own set-up change faulted";
-        if (!p.read(at, now.data(), now.size()) || now != want)
-            return "the game did not take the set-up for this car";
+        if (auto why = update(p, weekend, handlers, calls, car, v))
+            return why;
+        if (auto why = check_pit_lane(p, sim, weekend, calls, car))
+            return why;
+    } else if (!orders::own_car(p, sim, car)) {
+        if (auto why = between_runs(p, sim, weekend, handlers, calls, car, v))
+            return why;
     } else {
         uintptr_t at = orders::block(sim, car), ret = 0;
         uint8_t waiting = 0;

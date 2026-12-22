@@ -84,7 +84,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         [/did not take/, "Host's game didn't take it"]
     ];
     var REFUSED = "Host's game said no";
-    // The core keeps the confirm of a set-up in a guest's game: the host's game can't take one during a session.
+    // The core keeps the confirm of a set-up in a guest's game unless the room says that the host's game can take one.
     var NO_SET_UP = "You can't change the set-up during a session yet. Set the car up before the session starts.";
     var NOTICE = /^The host's game refused your (\S*) order: ([\s\S]*)$/;
 
@@ -599,7 +599,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             }
 
             me.tracker = createTracker({
-                read: read, clock: clock, paused: pausedByRoom, fixed: function () { return true; },
+                read: read, clock: clock, paused: pausedByRoom, fixed: fixed,
                 changed: function (list) {
                     if (on !== me)
                         return;
@@ -648,7 +648,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 },
                 // Says why at once, in place of a screen whose confirm would go nowhere.
                 render: function (vnode, it) {
-                    return mapRows(vnode, "outcome", function (outcome) {
+                    return !fixed() ? vnode : mapRows(vnode, "outcome", function (outcome) {
                         return outcome !== "Reconfigure" ? {} : { onSelect: function () {
                             var car = indexOf(carIn(it.props.context));
                             if (on !== me || car === null)
@@ -690,6 +690,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             me.lines.forEach(function (l) { if (l.base) Motion.stop(l.base); });
             me.tracker.clear();
             me.native.remove();
+        }
+
+        function fixed() {
+            var l = live();
+            return !(l && l.race && l.race.session_setup === true);
         }
 
         function follow(guest) {

@@ -1148,6 +1148,84 @@
    "match_count": 1
   },
   {
+   "id": "race.setup.pit_lane",
+   "section": ".udata",
+   "pattern": "48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 60 FF FF FF 48 81 EC A0 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 90 00 00 00 45 32 F6 48 89 54 24 70 48 8B F1 44 88 74 24 32 48 8B 89 B8 E8 02 00 45 32 FF 45 33 ED 48 8B 81 B0 01 00 00 44 0F B6 A0 0C D6 05 00 44 88 64 24 30 44 38 6A 01 0F 84 ?? ?? ?? ?? 44 0F B6 32 48 8D 55 08 45 0F B6 C6 44 88 74 24 32 41 0F B6 DE 41 D0 E8 80 E3 01 FE C3",
+   "match": "0x1422fd7d0",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422fd7d0",
+   "kind": "func_start",
+   "names": [
+    "RaceWeekend_CheckPitLaneStarts"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-epic",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
+   "id": "race.setup.ready",
+   "section": ".udata",
+   "pattern": "F3 41 0F 10 87 2C AF 99 00 8D 43 FF F3 41 0F 58 87 1C AF 99 00 0F B6 D0 4D 8D A7 48 AD 99 00 49 8B CF F3 0F 58 44 24 60 48 8D 82 69 81 00 00 48 69 C0 30 01 00 00 F3 0F 11 86 08 09 00 00 49 8B 9F B0 01 00 00 49 03 C7 48 89 44 24 38 48 69 C2 30 01 00 00",
+   "match": "0x1422881cf",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1422881cf",
+   "kind": "mid",
+   "names": [
+    "RaceSimManager_FitCarSetup"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-epic",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
+   "id": "race.setup.times",
+   "section": ".xtext",
+   "pattern": "F3 41 0F 59 43 24 F3 0F 11 42 0C 0F B6 47 05 42 38 84 13 D5 CA 95 00 74 06 41 8B 43 28 89 02 F3 0F 10 47 08 0F 57 D2",
+   "match": "0x1538b52d9",
+   "anchor": "0x0",
+   "resolve": {
+    "kind": "addr"
+   },
+   "target": "0x1538b52d9",
+   "kind": "mid",
+   "names": [
+    "RaceSimManager_FittingTimes"
+   ],
+   "verified": [
+    {
+     "build": "1198feb7b1f39653",
+     "date": "2026-12-23",
+     "by": "f1m-epic",
+     "how": "static"
+    }
+   ],
+   "used_by": [],
+   "capability": "race.control",
+   "match_count": 1
+  },
+  {
    "id": "race.time_scale_pop",
    "section": ".udata",
    "pattern": "E9 ?? ?? ?? ?? 0F 80 55 04 AB FE 0F 85",

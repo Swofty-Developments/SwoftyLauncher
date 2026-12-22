@@ -358,11 +358,12 @@ static void database()
     expect(patterns >= 79 && pending >= 1, "the database has the RE lane's rows and the core's pending ones");
     expect(known_build("1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356") != nullptr,
            "the RE lane's build file is the known build");
-    expect(capability_defs().size() == 23, "twenty-three capabilities, with career.import_file, race.control.no_pause, "
-                                           "race.control.practice_drivers, race.puppet.writes, career.humans, "
-                                           "career.looks, career.guard, track.slots, "
-                                           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
-                                           "career.advance_lock and string.guard");
+    expect(capability_defs().size() == 24,
+           "twenty-four capabilities, with career.import_file, race.control.no_pause, "
+           "race.control.practice_drivers, race.control.session_setup, race.puppet.writes, career.humans, "
+           "career.looks, career.guard, track.slots, "
+           "track.ai_base, track.guard, heap.guard, sql.guard, track.entry, track.fallback and "
+           "career.advance_lock and string.guard");
     auto t = table();
     expect(t.status("game").ok() && t.status("career.live").ok() && t.status("race.read").ok() && t.status("race.control").ok() &&
                t.status("race.puppet").ok() && t.status("career.flow").ok() && t.status("career.humans").ok(),
@@ -383,6 +384,9 @@ static void database()
     expect(t.status("race.control.practice_drivers").ok() &&
                !table(arm_of({"race.puppet"})).status("race.control.practice_drivers").ok(),
            "race.control.practice_drivers is told with race.control, and only with it");
+    expect(t.status("race.control.session_setup").ok() &&
+               !table(arm_of({"race.puppet"})).status("race.control.session_setup").ok(),
+           "race.control.session_setup is told with race.control, and only with it");
     for (const auto &d : capability_defs())
         if (d.name == "race.puppet.writes")
             for (const auto &row : d.rows)
@@ -3074,6 +3078,17 @@ static void car_setups()
            "a change before a session says all the screen shows, sliders 0..1 and the plan with it");
 
     std::memcpy(stored - car_setup::STORED + car_setup::SHOWN, std::array<float, 5>{}.data(), 20);
+    const uintptr_t wanted = car_setup::SEATS + car_setup::SEAT_WANTED_COUNT;
+    put(wanted, int32_t(9));
+    std::vector<unsigned> checked;
+    int32_t seen = -1;
+    p.fns[at(rows, "race.setup.pit_lane")] = [&](uintptr_t object, uintptr_t one, uintptr_t) {
+        const auto *car = reinterpret_cast<const uint8_t *>(one);
+        if (object == w && car[1])
+            checked.push_back(car[0]);
+        std::memcpy(&seen, sim.data() + wanted, 4);
+        return uintptr_t(0);
+    };
     bool takes = true;
     p.fns[at(rows, "race.cmd.setup_update")] = [&](uintptr_t, uintptr_t car, uintptr_t from) {
         if (takes)
@@ -3093,6 +3108,7 @@ static void car_setups()
     v->fuel = 30;
     expect(give(car_setup::dump(*v)).ok() && !std::memcmp(stored + setup::TOE, shown.data(), sizeof shown),
            "the host's game takes it");
+    expect(checked == std::vector<unsigned>{2}, "and looks for a pit lane start of the car");
     uint32_t kept = 0;
     std::memcpy(&kept, stored + setup::DRIVER, 4);
     int32_t laps = 0;
@@ -3115,18 +3131,108 @@ static void car_setups()
     expect(ask(false).empty(), "in a session only the confirm changes the car");
     expect(give(car_setup::dump(*v)).code == Code::refused, "a set-up for the start is late once it runs");
     v->submit = true;
-    uint8_t *block = sim.data() + sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE;
-    p.fns[at(rows, "race.cmd.setup_submit")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+    unsigned submits = 0;
+    uint8_t *block = nullptr;
+    p.fns[at(rows, "race.cmd.setup_submit")] = [&](uintptr_t, uintptr_t car, uintptr_t) {
+        submits++;
+        block = sim.data() + sim::DRIVER_COMMANDS + car * sim::COMMAND_STRIDE;
         block[car_setup::SUBMITTED] = 1;
         return uintptr_t(0);
     };
-    expect(give(car_setup::dump(*v)).ok() && block[car_setup::FUEL_ON] && block[car_setup::TYRE_ID] == 3 &&
-               block[car_setup::PARTS_ON],
-           "between runs it waits on the car for its crew");
+
+    // Another player's car: never the game's own confirm, whose records are the host's two cars'.
+    const uintptr_t car_at = sim::CARS + 2 * sim::CAR_STRIDE;
+    session[sim::TEAM_COUNT] = 2;
+    const uintptr_t team = sim::TEAMS + sim::TEAM_STRIDE;
+    auto time_of = [&](uintptr_t off, float x) { std::memcpy(session.data() + team + off, &x, 4); };
+    time_of(car_setup::TEAM_FUEL_TIME, 110);
+    time_of(car_setup::TEAM_TYRE_TIME, 20);
+    for (unsigned i = 0; i < 5; i++)
+        time_of(car_setup::TEAM_PART_TIMES + i * 4, 30.0f + static_cast<float>(i) * 10);
+    auto fitted = [&](float fuel, uint8_t tyre, const std::array<float, 5> &parts) {
+        put(car_at + car_setup::CAR_SETUP, fuel);
+        put(car_at + car_setup::CAR_SETUP + setup::TYRE_ID, tyre);
+        std::memcpy(sim.data() + car_at + car_setup::CAR_SETUP + setup::TOE, parts.data(), sizeof parts);
+    };
+    auto ready = [&] {
+        float x = 0;
+        std::memcpy(&x, sim.data() + car_at + car_setup::CAR_READY, 4);
+        return x;
+    };
+    takes = true;
+    fitted(v->fuel, v->tyre_id, v->parts);
+    put(sim::SECOND, 100.0f);
+    put(car_setup::STAGE_CLOCK, 1000.0f);
+    checked.clear();
+    for (uint8_t run : {0, 1, 2, 5, 8, 9}) {
+        put(car_at + orders::CAR_PIT_RUN, run);
+        expect(has(give(car_setup::dump(*v)).reason, "not in its garage"), "a car that is not in its garage is refused");
+    }
+    put(car_at + orders::CAR_PIT_RUN, orders::IN_GARAGE);
+    uint8_t *orders_of = sim.data() + sim::DRIVER_COMMANDS + 2 * sim::COMMAND_STRIDE;
+    orders_of[orders::RELEASE] = 1;
+    expect(has(give(car_setup::dump(*v)).reason, "not in its garage"), "nor one that was just sent out");
+    orders_of[orders::RELEASE] = 0;
+    expect(checked.empty() && ready() == 0, "and a refused order changes nothing");
+
+    v->fuel += 10;
+    expect(give(car_setup::dump(*v)).ok() && ready() == 1110 && submits == 0 && !orders_of[car_setup::SUBMITTED],
+           "in its garage the car gets it at once, with the time the fuel takes, past the game's own confirm");
+    int32_t back = 0;
+    std::memcpy(&back, sim.data() + wanted, 4);
+    expect(checked == std::vector<unsigned>{2} && seen == 0 && back == 9,
+           "the game looks for a pit lane start of this car, without the host's own parts still to be fitted");
+    fitted(v->fuel, v->tyre_id, v->parts);
+    expect(has(give(car_setup::dump(*v)).reason, "being fitted") && checked.size() == 1, "one at a time");
+    put(sim::SECOND, 109.0f);
+    expect(has(give(car_setup::dump(*v)).reason, "being fitted"), "until the crew is done");
+    put(sim::SECOND, 110.0f);
+    v->fuel += 10;
+    v->parts[1] += 0.1f;
+    v->parts[3] += 0.1f;
+    expect(give(car_setup::dump(*v)).ok() && ready() == 1110 + 60, "the slowest change is the time it takes");
+    fitted(v->fuel, v->tyre_id + 1, v->parts);
+    put(sim::SECOND, 170.0f);
+    expect(give(car_setup::dump(*v)).ok() && ready() == 1170 + 20, "a tyre set takes its own time");
+    fitted(v->fuel, v->tyre_id, v->parts);
+    // Paused, the clocks stand and the time starts with them.
+    put(sim::SECOND, 190.0f);
+    v->fuel += 5;
+    expect(give(car_setup::dump(*v)).ok() && ready() == 1190 + 5, "an order in a pause waits from where the session stopped");
+    put(sim::SECOND, 500.0f);
+    time_of(car_setup::TEAM_FUEL_TIME, std::numeric_limits<float>::quiet_NaN());
+    v->fuel += 5;
+    const size_t before = checked.size();
+    expect(has(give(car_setup::dump(*v)).reason, "time the car's crew needs") && checked.size() == before,
+           "a time that makes no sense stops it before anything changes");
+    time_of(car_setup::TEAM_FUEL_TIME, 110);
+    {
+        auto one = table();
+        one.set_unavailable("race.control.session_setup", "race.setup.times");
+        car_setup::Calls calls{at(rows, "race.cmd.setup_update"), at(rows, "race.cmd.setup_submit"),
+                               at(rows, "race.setup.pit_lane"), one.status("race.control.session_setup").ok()};
+        auto refused = car_setup::apply(p, s, h, calls, 2, *v);
+        expect(refused && has(*refused, "this game version") && submits == 0,
+               "a game version without the addresses refuses it, and never falls back to the confirm");
+    }
+
+    // The host's own car stays with the game's own confirm.
+    put(sim::PLAYER_TEAM, uint8_t(1));
+    fitted(v->fuel, v->tyre_id, v->parts);
+    const float left = ready();
+    expect(give(car_setup::dump(*v)).ok() && submits == 1 && block[car_setup::FUEL_ON] && block[car_setup::TYRE_ID] == 3 &&
+               block[car_setup::PARTS_ON] && ready() == left && checked.size() == before,
+           "the player's own car waits for its crew the game's way");
     auto read = car_setup::parse(ask(true), &why);
-    expect(read && read->submit && read->fuel == 31 && read->parts == v->parts, "a confirm says what waits on the car");
+    expect(read && read->submit && read->fuel == v->fuel && read->parts == v->parts, "a confirm says what waits on the car");
     l.puppet(true);
     expect(ask(true).empty(), "a guest's confirm never leaves its game");
+    expect(l.session_setup(true, 7).ok() && !ask(true).empty(), "unless the room says that the host's game can take it");
+    l.closed(8);
+    expect(!ask(true).empty(), "another connection's end changes nothing");
+    l.closed(7);
+    expect(ask(true).empty(), "it ends with the connection that said so");
+    expect(l.session_setup(true, 7).ok() && l.session_setup(false, 7).ok() && ask(true).empty(), "or when it is taken back");
     l.puppet(false);
     expect(!ask(true).empty(), "the player's own game keeps its confirm");
     expect(has(give(car_setup::dump(*v)).reason, "being fitted"), "one at a time");
