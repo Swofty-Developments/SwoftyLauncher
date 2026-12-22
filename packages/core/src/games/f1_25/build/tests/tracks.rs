@@ -2274,6 +2274,14 @@ fn team_edits_follow_the_track_archive_through_a_build_that_edits_it() {
 
     let put = format!(r#"{{"op":"file.put","source":"whole.erp","target":"{main}"}}"#);
     install_ops(&store, &root, "mod.put", "Put", &put, &[("whole.erp", whole)]);
+    install_ops(
+        &store,
+        &root,
+        "mod.later",
+        "Later",
+        &replace(&main, world, "later.bin"),
+        &[("later.bin", vec![3; 5])],
+    );
     let built = build(&store, "default", &game).unwrap();
     assert!(
         built.warnings.iter().any(|w| w
