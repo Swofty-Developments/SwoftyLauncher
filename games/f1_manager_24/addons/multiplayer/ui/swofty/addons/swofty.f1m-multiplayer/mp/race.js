@@ -736,13 +736,16 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             return !!(f && f.racing) || !!(s && s.inSession);
         }
 
-        off(std.game.engine.on("OnNotificationChanged", function (context) {
-            if (!context)
-                return;
-            gameUntil = Date.now() + RETRY_MS;
-            stage.yieldNow();
-        }));
-        off(std.game.engine.on("NotificationEnded", function () { stage.poke(); }));
+        var engine = std.game && std.game.engine;
+        if (engine) {
+            off(engine.on("OnNotificationChanged", function (context) {
+                if (!context)
+                    return;
+                gameUntil = Date.now() + RETRY_MS;
+                stage.yieldNow();
+            }));
+            off(engine.on("NotificationEnded", function () { stage.poke(); }));
+        }
 
         off(store.watch(facts, function (next) {
             var said = changes(before, next);
