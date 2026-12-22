@@ -955,6 +955,7 @@ static void race()
                l.on_time_scale_push(2, true, 0.0f),
            "no_pause_layers takes the documented names");
     expect(l.no_pause_layers("[\"menus\"]").code == Code::refused, "an unknown layer name refuses the call");
+    expect(l.frame_limit(false).ok(), "a frame limit nobody asked for can be let go");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
 }
 
