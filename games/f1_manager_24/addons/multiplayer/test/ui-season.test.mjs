@@ -154,7 +154,7 @@ function stage(world, state, options = {}) {
         set: (next) => { now = next; [...watchers].forEach((w) => w()); },
     };
     const module = options.module || load(native, options.storage);
-    const off = module.mount(std, store, {});
+    const off = module.mount(std, store, options.act || {});
     return { module, std, store, native, mounts, events, blockers, watchers, errors, off };
 }
 
@@ -196,6 +196,7 @@ test("the season comes from the career: order, gap, a line through the races and
     assert.deepEqual([second.best, second.dnf, second.poles], [1, 2, 1]);
     assert.match(s.words(), /After race 3 of 5/);
     assert.match(s.words(), /15 behind Ash/);
+    assert.match(s.words(), /Ferrari, 2nd overall/);
     assert.match(s.words(), /Races ahead/);
     s.off();
 });
@@ -294,6 +295,38 @@ test("chart lines join up, stay inside, and names at the end never cover each ot
         assert.ok(c.rounds.length <= 13);
     }
     assert.equal(plain(model.chart({ finished: 1, total: 1, players: [{ line: [0, 0] }] }, 84, 26)).lines[0].y, 26, "no points at all");
+});
+
+test("the page fits the room page's column with any number of players", () => {
+    const { model } = load();
+    for (let n = 1; n <= 11; n++) {
+        for (const over of [false, true]) {
+            const f = model.fit(n, over);
+            assert.ok(f.head + f.row * n + 2 + f.block <= 56.001, n + " players");
+            assert.ok(f.row >= 2.8 && f.block >= 16, n + " players: " + f.block);
+        }
+    }
+    const rounds = plain(model.chart({ finished: 9, total: 24, players: [{ line: [0, 1] }] }, 47, 26)).rounds.map((r) => r.round);
+    assert.deepEqual(rounds, [3, 6, 9, 12, 15, 18, 21, 24]);
+});
+
+test("the room remembers a closed season for a player who starts the game again", async () => {
+    const seen = [];
+    const mounted = async (season_seen) => {
+        const room = roomOf([member("a", "Robin", 1), member("b", "Ash", 2)]);
+        room.room.season_seen = season_seen;
+        const s = stage(career(RACES), room, { act: { seasonSeen: (a) => seen.push(plain(a)) } });
+        await wait(300);
+        return s;
+    };
+    const old = await mounted(2023);
+    assert.equal(old.mounts.length, 1);
+    [...old.blockers][0]({ inputName: 7 });
+    assert.deepEqual(seen, [{ season: 2024 }]);
+    old.off();
+    const again = await mounted(2024);
+    assert.equal(again.mounts.length, 0);
+    again.off();
 });
 
 test("the gap says who is ahead, and level when they are level", () => {

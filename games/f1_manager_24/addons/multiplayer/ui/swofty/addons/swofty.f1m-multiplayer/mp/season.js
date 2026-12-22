@@ -12,8 +12,14 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     var DIALOG_MS = 3000;
     var DIALOG_TRIES = 40;
     var CHART_W = 84;
-    var CHART_H = 26;
+    // The room page gives the season this much height, next to its latest events, and cuts off the rest.
+    var PAGE_H = 56;
+    var SPLIT = 0.56;
+    var DUEL_ROWS = 7;
+    var ALL_NAMES = 7;
     var CHART_NAMES = 20;
+    var CHART_NAMES_SMALL = 13;
+    var CHART_SMALL = 60;
     var NAME_GAP = 2.6;
     var SEEN = "swofty.f1m.mp.season.seen";
     var CELLS = "project/components/dataTable/";
@@ -231,7 +237,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
     // Everything in vh, measured from the top left. A line is a row of straight pieces, each a turned thin box.
     function chart(s, width, height) {
-        var plot = width - CHART_NAMES;
+        var small = width < CHART_SMALL;
+        var plot = width - (small ? CHART_NAMES_SMALL : CHART_NAMES);
         var most = 1;
         s.players.forEach(function (p) { p.line.forEach(function (v) { most = Math.max(most, v); }); });
         var every = step(most);
@@ -241,10 +248,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var levels = [];
         for (var v = 0; v <= top; v += every)
             levels.push({ value: v, y: y(v) });
-        var skip = Math.max(1, Math.ceil(s.total / 12));
+        var skip = Math.max(1, Math.ceil(s.total / (small ? 8 : 12)));
         var rounds = [];
         for (var r = 1; r <= s.total; r++)
-            if (r === 1 || r % skip === 0)
+            if (r % skip === 0)
                 rounds.push({ round: r, x: r * wide, done: r <= s.finished });
         var lines = s.players.map(function (p) {
             var pieces = [];
@@ -257,6 +264,13 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var names = spread(lines.map(function (l) { return l.y; }), NAME_GAP, height);
         lines.forEach(function (l, i) { l.nameY = names[i]; });
         return { width: width, height: height, plot: plot, levels: levels, rounds: rounds, lines: lines };
+    }
+
+    // Everything fits the page's height for any number of players: rows get lower first, then the chart and the comparison.
+    function fit(count, over) {
+        var head = over ? 5.6 : 4.4;
+        var row = Math.max(2.8, Math.min(4.8, 28 / Math.max(1, count)));
+        return { head: head, row: row, block: Math.min(29, PAGE_H - head - 2 - row * count) };
     }
 
     function closing(s) {
@@ -563,6 +577,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var h = Kit.h;
         var c = chart(props.season, props.width, props.height);
         var bright = props.pair ? [props.pair[0].team, props.pair[1].team] : null;
+        var named = function (l) { return !bright || c.lines.length <= ALL_NAMES || l.me || bright.indexOf(l.team) >= 0; };
         return h("div", { className: "mp-season-chart", style: { width: c.width + "vh", height: c.height + 3 + "vh" } },
             c.levels.map(function (l) {
                 return h("div", { key: "l" + l.value, className: "mp-season-level", style: { top: l.y + "vh", width: c.plot + "vh" } },
@@ -574,12 +589,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
             c.lines.map(function (l) {
                 var thick = l.me ? 0.5 : 0.3;
                 var fill = Kit.teamVar(l.team);
-                return h("div", { key: "t" + l.team, className: Kit.cls("mp-season-line", bright && bright.indexOf(l.team) < 0 && "mp-season-back") },
-                    l.pieces.map(function (p, i) {
+                return h("div", { key: "t" + l.team, className: "mp-season-line" },
+                    h("div", { className: Kit.cls("mp-season-line", bright && bright.indexOf(l.team) < 0 && "mp-season-back") }, l.pieces.map(function (p, i) {
                         return h("div", { key: i, className: "mp-season-piece", style: { left: p.x + "vh", top: p.y - thick / 2 + "vh", width: p.length + thick / 2 + "vh", height: thick + "vh", backgroundColor: fill, transform: "rotate(" + p.angle.toFixed(3) + "deg)" } });
-                    }),
-                    h("div", { className: "mp-season-end", style: { left: l.x - 0.45 + "vh", top: l.y - 0.45 + "vh", backgroundColor: fill } }),
-                    h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.name));
+                    }), h("div", { className: "mp-season-end", style: { left: l.x - 0.45 + "vh", top: l.y - 0.45 + "vh", backgroundColor: fill } })),
+                    !named(l) ? null : h("div", { className: Kit.cls("mp-season-name", l.me && "mp-season-name-me"), style: { left: l.x + 1.2 + "vh", top: l.nameY - 1.2 + "vh", maxWidth: c.width - l.x - 1.2 + "vh", color: Kit.teamColour(l.team).text } }, l.name));
             }));
     }
 
@@ -587,29 +601,38 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         var h = Kit.h;
         var a = props.pair[0];
         var b = props.pair[1];
+        var row = { height: props.height / DUEL_ROWS + "vh" };
         return h("div", { className: "mp-season-duel" },
-            h("div", { className: "mp-season-heads" },
+            h("div", { className: "mp-season-heads", style: row },
                 h("div", { className: "mp-season-left", style: { color: Kit.teamColour(a.team).text } }, a.name),
                 h("div", { className: "mp-season-figure" }),
                 h("div", { className: "mp-season-right", style: { color: Kit.teamColour(b.team).text } }, b.name)),
             compare(a, b).map(function (f) {
-                return h("div", { key: f.label, className: "mp-season-duel-row" },
+                return h("div", { key: f.label, className: "mp-season-duel-row", style: row },
                     h("div", { className: Kit.cls("mp-season-left", f.better === "b" && "mp-season-less") }, f.a),
                     h("div", { className: "mp-season-figure" }, f.label),
                     h("div", { className: Kit.cls("mp-season-right", f.better === "a" && "mp-season-less") }, f.b));
             }));
     }
 
-    function order(s, chosen, choose) {
+    // One line a player on the room page; two on the closing screen, which has the room for it.
+    function order(s, chosen, choose, height) {
         var h = Kit.h;
         return s.players.map(function (p, i) {
+            var gap = s.finished && s.players.length > 1 ? gapText(s.players, i) : "";
+            var place = p.pos !== null && s.finished ? ordinal(p.pos) : "";
+            var name = h(Kit.PlayerName, { name: p.name, team: p.team, mark: true, me: p.me, away: p.away, size: height ? "s" : "m" });
             return h(Kit.Row, {
-                key: p.team, team: p.team, lead: h("div", { className: "mp-season-pos" }, String(i + 1)),
-                title: h(Kit.PlayerName, { name: p.name, team: p.team, mark: true, me: p.me, away: p.away }),
-                note: p.teamName + (p.pos !== null && s.finished ? ", " + ordinal(p.pos) + " in the constructors' championship" : ""),
-                end: h("div", { className: "mp-season-score" },
-                    h("div", { className: "mp-season-points" }, points(p.points)),
-                    s.finished && s.players.length > 1 ? h("div", { className: "mp-season-gap" }, gapText(s.players, i)) : null),
+                key: p.team, team: p.team, size: height ? "s" : "m", style: height ? { height: height + "vh" } : undefined, className: height ? "mp-season-row" : undefined,
+                lead: h("div", { className: "mp-season-pos" }, String(i + 1)), title: name,
+                note: height ? undefined : p.teamName + (place ? ", " + place + " in the constructors' championship" : ""),
+                end: height ? h("div", { className: "mp-season-cells" },
+                    h("div", { className: "mp-season-team" }, p.teamName + (place ? ", " + place + " overall" : "")),
+                    h("div", { className: "mp-season-behind" }, gap),
+                    h("div", { className: "mp-season-points" }, points(p.points)))
+                    : h("div", { className: "mp-season-score" },
+                        h("div", { className: "mp-season-points" }, points(p.points)),
+                        gap ? h("div", { className: "mp-season-gap" }, gap) : null),
                 selected: chosen === p.team, userData: p.team, onSelect: choose && !p.me ? choose : undefined
             });
         });
@@ -655,20 +678,27 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                 var s = state.season;
                 if (!s)
                     return h("div", { className: "mp-season" }, h(Kit.Title, { size: "m" }, "Season"), h(Kit.Text, { dim: true }, "The standings show here once your career is open."));
+                var many = s.players.length > 2;
                 var two = pair(s.players, state.chosen);
-                return h("div", { className: "mp-season" },
-                    h(Kit.Title, { size: "m", sub: progressText(s) }, s.season + " season"),
-                    s.players.length ? order(s, two && s.players.length > 2 ? two[1].team : null, s.players.length > 2 ? this.choose : null)
+                var room = fit(s.players.length, s.over);
+                var width = props.width || CHART_W;
+                var charted = two ? width * SPLIT : width;
+                return h("div", { className: "mp-season", style: { width: width + "vh" } },
+                    h("div", { className: "mp-season-top", style: { height: room.head + "vh" } },
+                        h(Kit.Title, { size: "m" }, s.season + " season"),
+                        s.over && s.players.length ? h(Kit.Button, { kind: "quiet", label: "See the final result", onSelect: function () { finale.show(s); } })
+                            : h(Kit.Text, { size: "m", dim: true }, progressText(s))),
+                    s.players.length ? order(s, two && many ? two[1].team : null, many ? this.choose : null, room.row)
                         : h(Kit.Text, { dim: true }, "No player has a team yet."),
-                    s.finished && s.players.length ? h(Chart, { season: s, pair: s.players.length > 2 ? two : null, width: props.width || CHART_W, height: CHART_H }) : null,
-                    s.finished && two ? h("div", { ref: this.keepCompare }, h(Duel, { pair: two })) : null,
-                    s.over && s.players.length ? h("div", { className: "mp-season-again" }, h(Kit.Button, { kind: "quiet", label: "See the final result", onSelect: function () { finale.show(s); } })) : null);
+                    s.finished && s.players.length ? h("div", { className: "mp-season-block", style: { height: room.block + "vh" } },
+                        h(Chart, { season: s, pair: many ? two : null, width: charted, height: room.block - 3 }),
+                        two ? h("div", { className: "mp-season-side", ref: this.keepCompare }, h(Duel, { pair: two, height: room.block })) : null) : null);
             }
         };
     }
 
     // The closing screen. It covers the hub until the player closes it, and never holds the room.
-    function createFinale(std, store, reader, dialogOpen) {
+    function createFinale(std, store, reader, dialogOpen, act) {
         var data = std.game.data;
         var open = null;
         var closeReader = null;
@@ -690,6 +720,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function seen(season, mark) {
+            var room = store.get() && store.get().room;
+            if (mark && act && typeof act.seasonSeen === "function")
+                act.seasonSeen({ season: season });
+            else if (!mark && room && typeof room.season_seen === "number" && room.season_seen >= season)
+                return true;
             try {
                 if (mark)
                     window.localStorage.setItem(SEEN, seenKey(season));
@@ -881,7 +916,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     return {
         id: "season",
         model: {
-            players: players, raceTeams: raceTeams, sprintIsApart: sprintIsApart, summary: summary, gapText: gapText,
+            players: players, raceTeams: raceTeams, sprintIsApart: sprintIsApart, summary: summary, gapText: gapText, fit: fit,
             progressText: progressText, compare: compare, pair: pair, spread: spread, chart: chart, closing: closing,
             isF1Standings: isF1Standings, points: points, ordinal: ordinal
         },
@@ -889,12 +924,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         Page: function (props) {
             return shown ? Kit.h(shown, { width: props && props.width }) : null;
         },
-        mount: function (std, store) {
+        mount: function (std, store, act) {
             var on = true;
             var release = Kit.use(std);
             var reader = createReader(std, store);
             var marks = createMarks(std, store);
-            var finale = createFinale(std, store, reader, marks.dialogOpen);
+            var finale = createFinale(std, store, reader, marks.dialogOpen, act);
             shown = buildPage(std, reader, finale);
             return function () {
                 if (!on)
