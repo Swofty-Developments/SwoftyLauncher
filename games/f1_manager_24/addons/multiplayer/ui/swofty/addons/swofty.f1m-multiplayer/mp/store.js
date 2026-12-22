@@ -269,6 +269,7 @@ define([], function () {
                 continued: client.continued || 0,
                 standings: client.snap || null,
                 recap: client.recap || null,
+                launch: client.launch || null,
                 chat: chat,
                 racecontrol: {
                     queue: rc && rc.queue ? rc.queue() : [],
@@ -282,7 +283,7 @@ define([], function () {
             var c = client;
             var r = c.recap;
             var mark = [c.doc, c.error, c.busy, c.moment, c.continued, c.snap, r, r && r.dismissed, c.rc,
-                c.rc && c.rc.queue ? c.rc.queue() : null, c.notices.length, c.notices[0], topics, chat, entrants];
+                c.rc && c.rc.queue ? c.rc.queue() : null, c.notices.length, c.notices[0], topics, chat, entrants, c.launch];
             var same = !!last && mark.every(function (v, i) { return v === last[i]; });
             last = mark;
             return !same;

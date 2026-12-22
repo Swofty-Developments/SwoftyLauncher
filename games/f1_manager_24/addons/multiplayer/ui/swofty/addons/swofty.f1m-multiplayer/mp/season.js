@@ -668,7 +668,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     // The closing screen. It covers the hub until the player closes it, and never holds the room.
-    function createFinale(std, store, reader, dialogOpen) {
+    function createFinale(std, store, reader, dialogOpen, act) {
         var data = std.game.data;
         var open = null;
         var closeReader = null;
@@ -690,6 +690,11 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         }
 
         function seen(season, mark) {
+            var room = store.get() && store.get().room;
+            if (mark && act && typeof act.seasonSeen === "function")
+                act.seasonSeen({ season: season });
+            else if (!mark && room && typeof room.season_seen === "number" && room.season_seen >= season)
+                return true;
             try {
                 if (mark)
                     window.localStorage.setItem(SEEN, seenKey(season));
@@ -889,12 +894,12 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         Page: function (props) {
             return shown ? Kit.h(shown, { width: props && props.width }) : null;
         },
-        mount: function (std, store) {
+        mount: function (std, store, act) {
             var on = true;
             var release = Kit.use(std);
             var reader = createReader(std, store);
             var marks = createMarks(std, store);
-            var finale = createFinale(std, store, reader, marks.dialogOpen);
+            var finale = createFinale(std, store, reader, marks.dialogOpen, act);
             shown = buildPage(std, reader, finale);
             return function () {
                 if (!on)

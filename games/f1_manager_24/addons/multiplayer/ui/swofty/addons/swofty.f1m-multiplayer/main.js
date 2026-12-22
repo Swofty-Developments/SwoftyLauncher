@@ -10,6 +10,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
     var client = null;
     var Page = null;
     var UI = null;
+    var LAUNCH = null;
     var PLAYERS = { from: "teams", of: null };
     var CHAT = { from: "chat", of: function (chat) { return chat.Entry; } };
 
@@ -29,6 +30,15 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         return make.type;
     }
 
+    // For what the room may know but nobody waits for. An older launcher refuses these calls.
+    function tell(name, body) {
+        if (!client || !client.socket || !client.std.native.available)
+            return Promise.resolve({ ok: false, reason: null });
+        return Promise.resolve(client.socket.call(name, body || {})).then(function (r) {
+            return { ok: !!r && r.status === "ok", reason: (r && r.reason) || null };
+        }, function (e) { return { ok: false, reason: (e && e.message) || null }; });
+    }
+
     function startUi(std) {
         if (typeof load !== "function" || !Frame)
             return;
@@ -40,7 +50,10 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 UI = Frame.create({
                     std: std,
                     store: store,
-                    act: store.act,
+                    act: Object.assign({}, store.act, {
+                        here: function (a) { return tell("here", a); },
+                        seasonSeen: function (a) { return tell("season_seen", a); }
+                    }, LAUNCH ? { openCareer: function (a) { return LAUNCH.open(a && a.slot); } } : {}),
                     log: warn,
                     load: function (id, ok, failed) { load([id], ok, failed); },
                     off: function () { return std.option ? std.option("ui_off", "") : ""; },
@@ -198,8 +211,16 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
         var busy = false;
         var resumed = false;
         var trace = deps.trace || function () {};
+        var info = { state: "pending", action: null, slot: null, step: null, why: null };
+
+        function now(state, more) {
+            info = Object.assign({}, info, { state: state, step: null, why: null }, more || {});
+            if (deps.changed)
+                deps.changed(info);
+        }
 
         function fail(step, why) {
+            now("failed", { step: step, why: String(why) });
             trace("failed at " + step + ": " + why);
             deps.log("room launch failed at " + step + ": " + why);
             return deps.post("/room/failed", { step: step, why: String(why) }).then(null, function () { return null; })
@@ -208,7 +229,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
 
         function report(path, slot, step) {
             trace("report " + path + " " + slot);
-            return deps.post(path, { slot: slot }).then(function () { return step; },
+            return deps.post(path, { slot: slot }).then(function () { now(step, { slot: slot || info.slot }); return step; },
                 function (e) { return fail("report", (e && e.message) || e); });
         }
 
@@ -308,9 +329,31 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             });
         }
 
+        // The menu's button. It never runs beside the start the launcher asks for, and only ever loads a save.
+        function open(slot) {
+            var name = String(slot || info.slot || "");
+            if (busy)
+                return Promise.resolve({ ok: false, reason: "The career is opening already." });
+            if (!deps.atMenu())
+                return Promise.resolve({ ok: false, reason: "Go back to the main menu first." });
+            if (!SLOT.test(name))
+                return Promise.resolve({ ok: false, reason: "The launcher named no save. Close the game and press Play on the room page." });
+            busy = true;
+            return Promise.resolve().then(function () { return act({ action: "load", slot: name }); }).then(function (r) {
+                busy = false;
+                return r === "failed" ? { ok: false, reason: info.why } : { ok: true, reason: null };
+            }, function (e) {
+                busy = false;
+                return { ok: false, reason: String((e && e.message) || e) };
+            });
+        }
+
         function act(intent) {
-            if (intent.action === "none")
+            if (intent.action === "none") {
+                now("none", { action: null });
                 return Promise.resolve("none");
+            }
+            now("opening", { action: intent.action, slot: SLOT.test(String(intent.slot || "")) ? intent.slot : null });
             var api = deps.api();
             if (!api)
                 return fail("api", "std.career.newCareer or std.career.loadGame missing");
@@ -335,13 +378,14 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                     tries += 1;
                     if (tries >= FETCH_TRIES)
                         started = true;
+                    now("none");
                     deps.log("room launch not asked: " + ((e && e.message) || e));
                     return "unanswered";
                 });
             }).then(function (r) { busy = false; return r; }, function (e) { busy = false; throw e; });
         }
 
-        return { run: run, resume: resume, started: function () { return started; } };
+        return { run: run, resume: resume, open: open, info: function () { return info; }, started: function () { return started; } };
     }
 
     function wire(std) {
@@ -360,6 +404,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
             api: function () { return seasonsApi(std); },
             log: function (line) { std.log.info(line); },
             trace: say,
+            changed: function (info) { if (client) client.launch = info; },
             waitHub: function (ms) {
                 return new Promise(function (resolve) {
                     var sub = null;
@@ -1562,7 +1607,7 @@ define(["./deals", "./racecontrol", "require", "./mp/index"], function (Deals, R
                 send: function (m) { if (client && client.socket) client.socket.call("topic", m); },
             }) : null;
             Page = build(std);
-            wire(std);
+            LAUNCH = wire(std);
             client.topicIds = {};
             client.rc = RC.mount(std, { host: false, read: function (name, body) { return client && client.socket && std.native.available ? client.socket.call(name, body || {}) : Promise.resolve(null); }, send: function (topic, body) { return client && client.socket && std.native.available ? client.socket.call("topic", { topic: topic, body: body || {} }).then(function (reply) { return reply && reply.status === "ok" ? reply.result || null : { error: reply && reply.error ? reply.error : "the room refused it" }; }) : Promise.resolve({ error: "the room is not connected" }); } });
             if (std.game && typeof std.game.require === "function")

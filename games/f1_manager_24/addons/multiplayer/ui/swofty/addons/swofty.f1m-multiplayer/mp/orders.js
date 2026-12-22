@@ -476,8 +476,8 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
 
         function pausedByRoom() {
             var l = live();
-            var is = l && l.race ? l.race.host_paused : undefined;
-            return typeof is === "boolean" ? is : null;
+            var is = l && l.race ? l.race.paused : undefined;
+            return is === undefined ? null : !!is;
         }
 
         function text(key) {

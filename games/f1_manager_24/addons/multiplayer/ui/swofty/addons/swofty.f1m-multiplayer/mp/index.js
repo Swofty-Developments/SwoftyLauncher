@@ -6,7 +6,7 @@ define([], function () {
     var SHARED = [{ id: "kit" }, { id: "motion", css: true }];
     var MODULES = [
         { id: "teams" },
-        { id: "menu", on: false },
+        { id: "menu" },
         { id: "hub" },
         { id: "days" },
         { id: "deals" },
@@ -19,6 +19,7 @@ define([], function () {
         { id: "race", on: false },
         { id: "season" },
         { id: "orders" },
+        { id: "here", css: false },
     ];
     // The parts of the old interface, and the screens that together replace each. One of them missing keeps the old part.
     var PLACES = {
