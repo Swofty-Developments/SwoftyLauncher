@@ -14,8 +14,10 @@ use swofty_addon::game::GameInfo;
 
 use crate::catalog::requires::Event;
 use crate::catalog::{self, Addon, Stage, Version};
+use crate::diagnostics::long_work;
 use crate::games::{Addons, Conflict, CoreOption, Installed, Listing, Unreadable};
 use crate::manifest::AddonManifest;
+use crate::store::swap::SwapLock;
 use crate::{Error, Result, io_err};
 
 pub const GAMES_DIR: &str = "games";
@@ -385,12 +387,13 @@ impl<M> Store<M> {
     fn scratch(&self) -> Result<Scratch> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = self
-            .downloads_dir()
-            .join(format!(".unpack-{}-{n}", std::process::id()));
+        let downloads = self.downloads_dir();
+        let name = format!("{}{}-{n}", folders::UNPACK, std::process::id());
+        let lock = folders::lock(&downloads, &name).flatten();
+        let dir = downloads.join(&name);
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).map_err(io_err(&dir))?;
-        Ok(Scratch(dir))
+        Ok(Scratch(dir, lock))
     }
 
     fn unpack(&self, archive: &Path) -> Result<Scratch> {
@@ -539,6 +542,16 @@ impl<M: Shelved> Store<M> {
 
     /// Installs the addon folder `src`; `listed` is the id and version the catalog says it holds.
     pub fn install_folder(&self, src: &Path, listed: Option<(&str, &semver::Version)>) -> Result<Stored<M>> {
+        self.install_folder_stepping(src, listed, &|_| {})
+    }
+
+    /// [`Store::install_folder`], naming each part to `step` as it starts it.
+    fn install_folder_stepping(
+        &self,
+        src: &Path,
+        listed: Option<(&str, &semver::Version)>,
+        step: &dyn Fn(&str),
+    ) -> Result<Stored<M>> {
         let m = M::load(src)?;
         if let Some((id, version)) = listed
             && (m.id() != id || m.version() != version)
@@ -560,8 +573,19 @@ impl<M: Shelved> Store<M> {
         let addons = self.addons_dir();
         std::fs::create_dir_all(&addons).map_err(io_err(&addons))?;
         let dest = addons.join(m.id());
-        let staging = addons.join(format!(".staging-{}", m.id()));
+        let staged = format!("{}{}", folders::STAGING, m.id());
+        let staging = addons.join(&staged);
+        let _staging = match folders::lock(&addons, &staged) {
+            Some(None) => {
+                return Err(Error::Other(format!(
+                    "Couldn't install {}: another Swofty Launcher is installing it right now",
+                    m.id()
+                )));
+            }
+            held => held,
+        };
         std::fs::remove_dir_all(&staging).ok();
+        step("copying");
         copy_dir(src, &staging).inspect_err(|_| {
             std::fs::remove_dir_all(&staging).ok();
         })?;
@@ -572,7 +596,9 @@ impl<M: Shelved> Store<M> {
                 m.id()
             )));
         }
+        step("waiting to replace the installed copy");
         let quiet = M::changing_addons();
+        step("replacing the installed copy");
         folders::swap_in(&staging, &dest).inspect_err(|_| {
             std::fs::remove_dir_all(&staging).ok();
         })?;
@@ -600,12 +626,17 @@ impl<M: Shelved> Store<M> {
         let downloads = self.downloads_dir();
         std::fs::create_dir_all(&downloads).map_err(io_err(&downloads))?;
         let file = downloads.join(catalog::file_name(addon, v));
+        let watched = long_work::watch(root, format!("install {} {}", addon.id, v.version));
+        watched.step("downloading");
         catalog::download_resumable(v, &file, root, &|s| progress(Event::Stage(s)))?;
         progress(Event::Stage(Stage::Installing));
+        watched.step("unpacking");
         let installed = self.unpack(&file).and_then(|scratch| {
             let found = crate::addons::import::found_addons(&scratch.0);
             match found.as_slice() {
-                [one] => self.install_folder(one, Some((&addon.id, &v.version))),
+                [one] => {
+                    self.install_folder_stepping(one, Some((&addon.id, &v.version)), &|s| watched.step(s))
+                }
                 _ => Err(Error::Other(format!(
                     "the download of {} holds {} addons, not one",
                     addon.id,
@@ -655,7 +686,7 @@ fn copy_dir(src: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-struct Scratch(PathBuf);
+struct Scratch(PathBuf, #[allow(dead_code)] Option<SwapLock>);
 
 impl Drop for Scratch {
     fn drop(&mut self) {

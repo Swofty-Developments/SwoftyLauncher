@@ -287,6 +287,11 @@ pub trait Launch: Sync {
         CareerFix::default()
     }
 
+    /// [`Launch::fix_stuck_career`] again after a room's session start, for the career it put into a slot.
+    fn fix_placed_career(&self, _root: &Path, _game_dir: &Path) -> CareerFix {
+        CareerFix::default()
+    }
+
     /// The careers with rounds in a free stock slot that an addon on now has at an id of its own.
     fn careers_to_migrate(&self, _root: &Path) -> Vec<CareerMigration> {
         Vec::new()
@@ -698,10 +703,13 @@ pub struct UnloadableCareer {
     pub blocked_by_community_mod: bool,
 }
 
-/// What [`Launch::fix_stuck_career`] did: `notice` is for the player, `log` lines only for the launcher's log.
+/// What [`Launch::fix_stuck_career`] did: `repaired`, `tutorial` and `warning` are for the player, `log` lines only
+/// for the launcher's log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CareerFix {
-    pub notice: Option<String>,
+    pub repaired: Option<String>,
+    pub tutorial: Option<String>,
+    pub warning: Option<String>,
     pub log: Vec<String>,
 }
 
@@ -992,6 +1000,27 @@ impl GameDef {
 }
 
 pub static ALL: [&GameDef; 3] = [&f1_25::DEF, &overcooked_2::DEF, &f1_manager_24::DEF];
+
+/// Puts back the add-on and level folders a game's own store was replacing when the launcher closed, then
+/// deletes what installs cut short left behind.
+pub fn recover_interrupted_installs(root: &Path) -> Vec<String> {
+    let shelves = ALL.iter().filter_map(|d| d.addons);
+    let levels = overcooked_2::levels::Store::new(root).dir_of(overcooked_2::levels::Origin::Downloaded);
+    let parents: Vec<PathBuf> = shelves
+        .clone()
+        .map(|s| s.addons_dir(root))
+        .chain([levels])
+        .collect();
+    let mut notes: Vec<String> = parents.iter().flat_map(|d| store::folders::recover(d)).collect();
+    let downloads = shelves.map(|s| s.dir(root).join(store::DOWNLOADS_DIR));
+    notes.extend(
+        parents
+            .into_iter()
+            .chain(downloads)
+            .flat_map(|d| store::folders::sweep(&d)),
+    );
+    notes
+}
 
 pub fn def(game: GameId) -> &'static GameDef {
     ALL.iter()
