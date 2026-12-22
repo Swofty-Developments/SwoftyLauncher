@@ -1037,6 +1037,32 @@ static void race()
            "an empty list lets every layer pause again");
     l.puppet(false);
     l.on_engine_tick();
+    auto clock = [&](float second) {
+        p.put(s, sim::SECOND, second);
+        l.on_race_tick(s);
+    };
+    clock(100);
+    expect(!l.red_flag_open(), "no red flag is open");
+    expect(l.on_time_scale_push(8, true, 0.0f) && l.on_time_scale_push(3, true, 0.0f) && !l.red_flag_open(),
+           "the player's own pauses are not a red flag");
+    expect(l.on_time_scale_push(6, false, 0.0f), "the red flag's pause goes through");
+    clock(101);
+    clock(101);
+    clock(101);
+    expect(l.red_flag_open(), "a red flag is open while its pause holds the race");
+    clock(101.5f);
+    expect(!l.red_flag_open(), "and over once the race moves");
+    l.on_time_scale_push(6, false, 0.0f);
+    clock(200);
+    l.on_time_scale_push(8, true, 0.0f);
+    clock(200);
+    expect(l.red_flag_open(), "the player opening the pit options does not end it");
+    l.on_time_scale_push(8, false, 0.0f);
+    expect(!l.red_flag_open(), "the game opening a car's pit options after the dialog does");
+    l.on_time_scale_push(6, false, 0.0f);
+    clock(300);
+    clock(0);
+    expect(!l.red_flag_open(), "a new session has none");
     expect(pit_release_refusal(0, 0) == std::nullopt, "no block, no hold: the game releases");
 }
 

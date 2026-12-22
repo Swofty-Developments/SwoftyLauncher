@@ -95,6 +95,7 @@ std::optional<Controllers> parse_controllers(std::string_view json, std::string 
 std::vector<int64_t> car_teams(Platform &p, uintptr_t sim);
 // The game's PauseLayer ids (the second argument of its SimPauseChange event, GameTypes.js PauseLayer).
 constexpr uint8_t PAUSE_NOTIFICATIONS = 3;
+constexpr uint8_t PAUSE_RED_FLAG_UI = 6;
 constexpr uint8_t PAUSE_EDIT_STRATEGY_UI = 7;
 constexpr uint8_t PAUSE_PIT_OPTIONS_UI = 8;
 constexpr uint8_t PAUSE_CAR1_MODAL = 17;

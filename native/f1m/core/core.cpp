@@ -556,7 +556,7 @@ void Core::core_method(const Call &call, Reply reply)
             s = Status::refused("missed_dialogs takes {\"on\": true | false}");
         if (s.ok())
             set_missed_dialogs(call.conn, args["on"].as_bool());
-        reply(s, {});
+        reply(s, !s.ok() ? std::string() : live().red_flag_open() ? "{\"red_flag\":true}" : "{\"red_flag\":false}");
         return;
     }
     if (m == "serve") {

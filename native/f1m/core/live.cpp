@@ -450,6 +450,7 @@ void Live::on_race_tick(uintptr_t sim)
     if (p_)
         puppet_.ticked(*p_, sim);
     check_session(sim);
+    watch_red_flag(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
@@ -563,7 +564,30 @@ uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
     return controller_value(it->second, car);
 }
 
-bool Live::on_time_scale_push(uint8_t layer, bool on, float scale) { return pause_.push(layer, on, scale); }
+bool Live::on_time_scale_push(uint8_t layer, bool on, float scale)
+{
+    if (!pause_.push(layer, on, scale))
+        return false;
+    if (layer == PAUSE_RED_FLAG_UI && scale == 0.0f) {
+        red_flag_at_.reset();
+        red_flag_ = true;
+    } else if (layer == PAUSE_PIT_OPTIONS_UI && !on) {
+        // The game opens a car's pit options after the dialog's button.
+        red_flag_ = false;
+    }
+    return true;
+}
+
+void Live::watch_red_flag(uintptr_t sim)
+{
+    float second = 0;
+    if (!red_flag_ || !p_ || !p_->get(sim + sim::SECOND, &second))
+        return;
+    if (!red_flag_at_)
+        red_flag_at_ = second;
+    else if (*red_flag_at_ != second)
+        red_flag_ = false;
+}
 
 void Live::on_registrar(uintptr_t handlers) { handlers_ = handlers; }
 

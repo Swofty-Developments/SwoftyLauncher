@@ -139,6 +139,7 @@ public:
     Status setup_changed(int32_t car, bool submit, std::function<void(std::string)> done);
     // The layers stop pausing until another list, or until the connection that gave them closes.
     Status no_pause_layers(std::string_view json, uint64_t conn = 0);
+    bool red_flag_open() const { return red_flag_; }
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -318,6 +319,11 @@ private:
     orders::Drivers drivers_;
     void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
+    // A red flag whose dialog was not answered: its pause is on and no sim time has passed since. The clock is read at
+    // the end of the tick that set the pause, on the game thread.
+    std::atomic<bool> red_flag_{false};
+    std::optional<float> red_flag_at_;
+    void watch_red_flag(uintptr_t sim);
     // The connection that gave pause_'s layers, 0 for a plugin; under m_.
     uint64_t pause_conn_ = 0;
 

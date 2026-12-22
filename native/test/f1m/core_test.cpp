@@ -852,7 +852,8 @@ static void relay()
         ws_client::Client weekend;
         expect(weekend.open(first), "a race weekend's page connects");
         a = call(weekend, 1, "swofty.mp", "", "missed_dialogs", "{\"on\": true}");
-        expect(a["status"].as_string() == "ok", "it reports that it shows a missed dialog again");
+        expect(a["status"].as_string() == "ok" && a["result"]["red_flag"].is_bool() && !a["result"]["red_flag"].as_bool(),
+               "it reports that it shows a missed dialog again, and hears that no red flag is open");
         a = json(module.message());
         expect(a["event"].as_string() == missed && a["data"]["on"].as_bool(), "the module is told");
         expect(json(page.message())["event"].as_string() == missed, "and so are the other pages");
