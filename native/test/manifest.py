@@ -541,6 +541,7 @@ SCRIPTS = [
     Script('guard', 'Handler guard Wine test', ['bash', 'native/test/run_guard_test.sh'], wine=True),
     Script('pdh', 'GPU Engine counter calls Wine test (pinned pdh.dll, faults kept)', ['bash', 'native/test/run_pdh_test.sh'], wine=True),
     Script('mem_pages', 'Memory page checks Wine test', ['bash', 'native/test/run_mem_pages_test.sh'], wine=True),
+    Script('vq_answer', 'Short VirtualQuery answers Wine test', ['bash', 'native/test/run_vq_answer_test.sh'], wine=True),
     Script('phys_nonfinite_wine', "Physics non-finite log on the game's own code (each game image on disk; perf)",
            ['bash', 'native/test/run_phys_nonfinite_test.sh'], wine=True),
     Script('pe_imports_wine', 'Import table walk Wine test (rewritten entries skipped, valid slots patched)',
