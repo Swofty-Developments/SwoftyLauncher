@@ -367,25 +367,26 @@ void replay_load(uintptr_t ctx)
     if (!replay_guard.hold.take(int64_t(GetTickCount64())))
         return;
     ReplayLoad r;
-    if (!read_replay(ctx, r))
+    if (!logic::read_replay_whole(
+            r, picker.narrowed_count != 0, [&](ReplayLoad &load, bool left_out) { return read_replay(ctx, load, left_out); },
+            [] {
+                swofty::log("[era] replay load: %s was pressed before, and a list it leaves out fits the replay better; the "
+                            "lists are back",
+                            picker.last_press.empty() ? "a box" : picker.last_press.c_str());
+                restore_lists();
+            }))
         return;
-    if (r.pick.index < 0 && !r.selected_holds() && picker.narrowed_count) {
-        ReplayLoad whole;
-        if (read_replay(ctx, whole, true) && whole.pick.index >= 0) {
-            swofty::log("[era] replay load: the box pressed before keeps the replay's list out; the lists are back");
-            restore_lists();
-            r = {};
-            if (!read_replay(ctx, r))
-                return;
-        }
-    }
     if (r.aliased) {
         uint32_t n = remap_entrants(r.begin, r.end, id_aliases());
         swofty::log("[era] replay load: mapped %u saved entrant id(s) to the ids the rows have now", n);
     }
     if (r.pick.index < 0) {
-        if (r.selected_holds())
+        if (r.selected_holds()) {
+            const char *n = name_of(reinterpret_cast<void *>(r.list), LIST_NAME);
+            swofty::log("[era] replay load: %s, selected already, holds the replay's teams and no other list fits it better",
+                        n ? n : "the list");
             return;
+        }
         if (!r.list && logic::replay_crashes_without_list(r.list_kind))
             stop_session_load(logic::replay_stop(r.pick.line.empty() ? "no entrant list holds the replay's teams" : r.pick.line));
         const char *n = r.list ? name_of(reinterpret_cast<void *>(r.list), LIST_NAME) : nullptr;

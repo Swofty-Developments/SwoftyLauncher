@@ -1277,6 +1277,100 @@ static void replay_again_and_after_a_press()
     expect(!era::replay_refused(r), "with the lists the press left out it is not");
 }
 
+// A setup mode's list array as the session load reads it, with the core's cut stack over it.
+struct PressedMode {
+    struct Load {
+        std::vector<void *> ptrs;
+        era::ReplayPick pick;
+        bool selected_holds = false;
+    };
+
+    uint8_t esm[0x240] = {};
+    era::ListCut stack[2];
+    size_t used = 0;
+    int restored = 0;
+    const era::ReplayList *selected = nullptr;
+
+    explicit PressedMode(std::vector<const era::ReplayList *> lists)
+    {
+        for (size_t i = 0; i < lists.size(); ++i)
+            era::esm_lists(esm)[i] = const_cast<era::ReplayList *>(lists[i]);
+        era::esm_list_count(esm) = int64_t(lists.size());
+    }
+
+    void press(const era::ReplayList &list)
+    {
+        era::ListCut &n = stack[used++];
+        n.setup = esm;
+        n.count = era::esm_list_count(esm);
+        n.kept = 1;
+        memcpy(n.lists, era::esm_lists(esm), size_t(n.count) * sizeof(void *));
+        n.kept_lists[0] = const_cast<era::ReplayList *>(&list);
+        era::esm_lists(esm)[0] = n.kept_lists[0];
+        era::esm_list_count(esm) = 1;
+        selected = &list;
+    }
+
+    // The list the replay loads with.
+    std::string load(const era::ReplayIds &replay)
+    {
+        Load r;
+        auto read = [&](Load &l, bool left_out) {
+            l.ptrs.assign(era::esm_lists(esm), era::esm_lists(esm) + era::esm_list_count(esm));
+            if (left_out)
+                for (void *list : era::left_out_of(stack, used, esm))
+                    l.ptrs.push_back(list);
+            std::vector<era::ReplayList> lists;
+            for (void *list : l.ptrs)
+                lists.push_back(*static_cast<era::ReplayList *>(list));
+            l.pick = era::replay_list(lists, replay, "swofty_f1", selected ? &selected->ids : nullptr);
+            l.selected_holds = selected && std::get<0>(era::replay_fit(replay, selected->ids));
+            return true;
+        };
+        era::read_replay_whole(r, used != 0, read, [&] {
+            restored++;
+            era::put_back_cuts(stack, used, false, [](const era::ListCut &) {});
+        });
+        if (r.pick.index >= 0)
+            return static_cast<era::ReplayList *>(r.ptrs[size_t(r.pick.index)])->name;
+        return r.selected_holds ? selected->name : "";
+    }
+};
+
+static void replay_after_a_press()
+{
+    const era::ReplayList a{"season_a", {{500, 501}, {510, 511}, {1, 2}}, false};
+    const era::ReplayList same_teams{"season_b", {{500, 501}, {520, 521}, {1, 3}}, false};
+    const era::ReplayList other{"season_c", {{502, 503}, {530, 531}, {4, 5}}, false};
+    const era::ReplayList copy{"copy_of_a", {{500, 501}, {510, 511}, {1, 2}}, false};
+
+    for (bool selected : {true, false}) {
+        const std::string how = selected ? " (its list still selected)" : " (no list selected)";
+        PressedMode m({&a, &same_teams, &other});
+        m.press(a);
+        if (!selected)
+            m.selected = nullptr;
+        expect(m.load(same_teams.ids) == "season_b" && m.restored == 1 && era::esm_list_count(m.esm) == 3 && !m.used,
+               "a season with the same teams as the pressed one loads with its own cars" + how);
+        PressedMode n({&a, &same_teams, &other});
+        n.press(a);
+        if (!selected)
+            n.selected = nullptr;
+        expect(n.load(other.ids) == "season_c" && n.restored == 1, "so does one with other teams" + how);
+        PressedMode k({&copy, &a, &other});
+        k.press(a);
+        if (!selected)
+            k.selected = nullptr;
+        expect(k.load(a.ids) == "season_a" && !k.restored && era::esm_list_count(k.esm) == 1 && k.used == 1,
+               "the pressed season's own replay leaves the press as it is, also beside one with the same ids" + how);
+    }
+    PressedMode none({&a, &same_teams});
+    none.press(a);
+    expect(none.load({{900}, {1}, {1}}).empty() && !none.restored, "a replay no list holds leaves the press as it is");
+    PressedMode open({&a, &same_teams});
+    expect(open.load(same_teams.ids) == "season_b" && !open.restored, "with no box pressed there is nothing to put back");
+}
+
 static void replay_then_grand_prix()
 {
     era::ReplayHold hold;
@@ -1313,6 +1407,7 @@ int main()
     replay_load_lists();
     replay_refusals();
     replay_again_and_after_a_press();
+    replay_after_a_press();
     replay_then_grand_prix();
     std::vector<era::Box> have;
 

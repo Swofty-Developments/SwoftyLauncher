@@ -101,6 +101,22 @@ inline ReplayPick replay_list(const std::vector<ReplayList> &lists, const Replay
     return p;
 }
 
+// Reads the replay against the lists of its setup mode. With some left out (a box press leaves one), the one that is
+// left can hold the replay's teams and still be another season's, so the lists left out are compared too: read(load,
+// true) puts them behind the others, where a list is picked only when it fits better than all of those. Then restore()
+// puts them back and the replay is read again. False when it can't be read.
+template <class Load, class Read, class Restore> bool read_replay_whole(Load &r, bool narrowed, Read read, Restore restore)
+{
+    if (!read(r, false))
+        return false;
+    Load whole;
+    if (!narrowed || !read(whole, true) || whole.pick.index < int64_t(r.ptrs.size()))
+        return true;
+    restore();
+    r = {};
+    return read(r, false);
+}
+
 inline bool replay_crashes_without_list(uint8_t list_kind) { return list_kind == 0 || list_kind == 3; }
 
 inline std::string replay_cause()
