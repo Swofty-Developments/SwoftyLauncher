@@ -156,6 +156,20 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         return name + ": " + (said || "a decision was made");
     }
 
+    function rulingOffer(body, driver) {
+        var name = clean(driver, NAME_MAX) || "Car " + body.car;
+        return {
+            none: "No further action for " + name,
+            warning: "Warn " + name,
+            time_penalty: "Give " + name + " a " + body.seconds + " second penalty",
+            drive_through: "Give " + name + " a drive-through penalty",
+            stop_go: "Give " + name + " a stop-go penalty",
+            position_drop: "Drop " + name + " " + plural(body.grid_places || 0, "place", "places") + " on the grid",
+            lap_deleted: "Delete lap " + body.lap + " of " + name,
+            disqualified: "Disqualify " + name
+        }[body.decision];
+    }
+
     function topicMessage(t, isHost, driverOf) {
         var body = (t && t.body) || {};
         var id = "topic-" + (t && t.id);
@@ -470,7 +484,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var model = {
         KINDS: KINDS, RULINGS: RULINGS, facts: facts, changes: changes, topicMessage: topicMessage, ending: ending,
         createQueue: createQueue, compose: compose, createStage: createStage, openCases: openCases, rulingsFor: rulingsFor,
-        rulingBody: rulingBody, rulingText: rulingText, playerRows: playerRows, pageModel: pageModel, clean: clean
+        rulingBody: rulingBody, rulingText: rulingText, rulingOffer: rulingOffer, playerRows: playerRows, pageModel: pageModel, clean: clean
     };
 
     function Banner(props) {
@@ -610,10 +624,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                 return h("div", { className: "mp-rc-stewards" },
                     h(Kit.Title, { key: "title", size: "m" }, "Decisions"),
                     cases.length ? h("div", { key: "reports", className: "mp-rc-label" }, "Reports") : null,
-                    cases.map(function (c) {
+                    cases.length ? h("div", { key: "cases", className: "mp-rc-cases" }, cases.map(function (c) {
                         return h(Kit.Row, { key: c.key, size: "l", title: c.text + (c.lap ? ", lap " + c.lap : ""), note: c.note || null, selected: !!target && target.key === c.key,
                             onSelect: function () { self.chooseCase(c, cars); } });
-                    }),
+                    })) : null,
                     h("div", { key: "choose", className: "mp-rc-label" }, "Choose a driver"),
                     h("div", { key: "cars", className: "mp-rc-cars" }, cars.map(function (c) {
                         return h("div", { key: c.key, className: Kit.cls("mp-rc-car", target && target.car === c.car && "mp-rc-car-on"), onClick: function () { self.choose(c); } },
@@ -625,7 +639,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
                         h("div", { className: "mp-rc-choices" }, rulings.map(function (r) {
                             return h("div", { key: r.id, className: Kit.cls("mp-rc-choice", chosen === r && "mp-rc-choice-on"), onClick: function () { self.setState({ ruling: r.id, said: null }); } }, r.label);
                         })),
-                        chosen ? h(Kit.Button, { size: "l", kind: chosen.decision === "disqualified" ? "danger" : "main", disabled: busy, label: "Send: " + rulingText(rulingBody(target, chosen, race), target.name),
+                        chosen ? h(Kit.Button, { size: "l", kind: chosen.decision === "disqualified" ? "danger" : "main", disabled: busy, label: rulingOffer(rulingBody(target, chosen, race), target.name),
                             onSelect: function () {
                                 self.send("decision", act.topic({ topic: "racecontrol.decision", body: rulingBody(target, chosen, race) }), { target: null, ruling: null });
                             } }) : null,

@@ -13,7 +13,7 @@
 .mp-rc-head-logo { width: 100%; height: 100%; background-repeat: no-repeat; background-size: contain; background-position: center; }
 .mp-rc-head-text { font-family: DisplayFont; font-size: 4vh; text-transform: uppercase; color: var(--whiteColor); }
 .mp-rc-head-close { margin-left: auto; }
-.mp-rc-body { display: flex; flex-direction: row; flex: 1 1 0; min-height: 0; padding: 4vh 6vh; }
+.mp-rc-body { display: flex; flex-direction: row; flex: 1 1 0; min-height: 0; padding: 3vh 6vh; }
 .mp-rc-side { display: flex; flex-direction: column; width: 66vh; flex-shrink: 0; margin-right: 8vh; }
 .mp-rc-pause { display: flex; margin-top: 2.4vh; }
 .mp-rc-rates { display: flex; flex-direction: row; margin-top: 2.4vh; }
@@ -27,12 +27,14 @@
 .mp-rc-players { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; margin-top: 4vh; overflow-y: auto; }
 .mp-rc-players .mp-row { flex-shrink: 0; }
 .mp-rc-without { display: flex; margin-top: 2vh; }
-.mp-rc-stewards { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow-y: auto; }
-.mp-rc-stewards .mp-row { flex-shrink: 0; }
+.mp-rc-stewards { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+/* The reports give way and scroll, so the ruling and its button are always on the screen. */
+.mp-rc-cases { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 10vh; overflow-y: auto; }
+.mp-rc-cases .mp-row { flex-shrink: 0; }
 .mp-rc-stewards > .mp-title { margin-bottom: 1.2vh; }
 .mp-rc-label { flex-shrink: 0; margin-top: 2vh; font-family: F1Font; font-size: 2vh; color: var(--lightGrayColor); }
 .mp-rc-cars { display: flex; flex-direction: row; flex-wrap: wrap; flex-shrink: 0; margin: 1vh 0 2vh 0; }
-.mp-rc-car { position: relative; width: 12vh; height: 6vh; display: flex; flex-direction: row; align-items: center; padding-left: 1.6vh; cursor: pointer; }
+.mp-rc-car { position: relative; width: 12vh; height: 5.2vh; display: flex; flex-direction: row; align-items: center; padding-left: 1.6vh; cursor: pointer; }
 .mp-rc-car-edge { position: absolute; left: 0; top: 0.4vh; bottom: 0.4vh; width: 0.4vh; transform: scaleY(0.62); transition: transform 0.15s ease-out; }
 .mp-rc-car-code { font-family: F1Font; font-size: 2.6vh; color: var(--lightGrayColor); }
 .mp-rc-car:hover .mp-rc-car-code { color: var(--whiteColor); }
@@ -41,7 +43,7 @@
 .mp-rc-ruling { display: flex; flex-direction: column; align-items: flex-start; flex-shrink: 0; }
 .mp-rc-ruling .mp-button-wrap, .mp-rc-ruling .mp-text { margin-top: 1.6vh; }
 .mp-rc-choices { display: flex; flex-direction: row; flex-wrap: wrap; margin-top: 1.6vh; }
-.mp-rc-choice { margin: 0 4vh 1.4vh 0; padding: 0.6vh 0; border-bottom: 0.3vh solid var(--mp-line); font-family: F1Font; font-size: 2.6vh; color: var(--lightGrayColor); cursor: pointer; }
+.mp-rc-choice { margin: 0 3vh 1.2vh 0; padding: 0.6vh 0; border-bottom: 0.3vh solid var(--mp-line); font-family: F1Font; font-size: 2.4vh; color: var(--lightGrayColor); cursor: pointer; }
 .mp-rc-choice:hover { color: var(--whiteColor); }
 .mp-rc-choice-on { font-family: DisplayFont; color: var(--whiteColor); border-bottom-color: var(--whiteColor); }
 .mp-rc-said { flex-shrink: 0; padding: 0 6vh 3vh 6vh; }

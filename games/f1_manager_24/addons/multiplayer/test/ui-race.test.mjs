@@ -275,7 +275,7 @@ test("mount draws the banner, opens the page for the host, pauses through the ga
     nodes().find((n) => /mp-rc-car( |$)/.test(n.props.className)).props.onClick();
     assert.equal(nodes().filter((n) => /mp-rc-choice( |$)/.test(n.props.className)).length, 2, "no penalties without the career's ids");
     nodes().filter((n) => /mp-rc-choice( |$)/.test(n.props.className))[1].props.onClick();
-    nodes().find((n) => n.type === "Button" && /^Send/.test(n.props.label)).props.onSelect();
+    nodes().find((n) => n.type === "Button" && n.props.label === "Warn Norris").props.onSelect();
     assert.deepEqual(plain(acts[1]), { topic: "racecontrol.decision", body: { report: null, car: 3, decision: "warning" } });
 
     assert.equal(w.cancel.f[0]({ inputName: "UI_Confirm" }), false);
@@ -317,4 +317,12 @@ test("a game script that isn't loaded yet is never asked for, only met once the 
     remove();
     assert.equal(w.live.signals, 0);
     assert.ok(!/game\.require\(/.test(source));
+});
+
+test("every ruling has a button that says what it does", () => {
+    const target = { report: 1, car: 3, driver: 77, lap: 12 };
+    const said = rulingsFor(target, 127).map((r) => model.rulingOffer(rulingBody(target, r, 127), "Norris"));
+    assert.equal(said.length, 10);
+    assert.ok(said.every((x) => /Norris/.test(x) && !/undefined|null|NaN/.test(x)), said.join());
+    assert.equal(said[2], "Give Norris a 5 second penalty");
 });
