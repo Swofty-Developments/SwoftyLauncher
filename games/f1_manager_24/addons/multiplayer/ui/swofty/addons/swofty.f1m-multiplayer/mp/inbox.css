@@ -6,8 +6,10 @@
 .f1m-inbox-folders-words { display: flex; flex-direction: row; }
 .f1m-inbox-folder { display: flex; flex-direction: row; justify-content: center; align-items: center; width: 50%; padding: 0.8vh 0; opacity: 0.55; cursor: pointer; transition: opacity 0.15s; }
 .f1m-inbox-folder:hover, .f1m-inbox-folder-on { opacity: 1; }
-.f1m-inbox-folder-word { font-family: DisplayFont; font-size: 2.2vh; text-transform: uppercase; color: var(--whiteColor); }
-.f1m-inbox-folder-count { margin-left: 1vh; font-family: F1Font; font-size: 2vh; color: var(--caution); }
+.f1m-inbox-folder-word { font-family: DisplayFont; font-size: 2.2vh; text-transform: uppercase; color: var(--interactive); }
+.f1m-inbox-folder-count { margin-left: 1vh; font-family: F1Font; font-size: 2vh; color: var(--f1Red); }
+.f1m-inbox-folders .mp-rule { background-color: rgba(var(--interactive-triplet), 0.2); }
+.f1m-inbox-folders .mp-rule-mark { background-color: var(--f1Red); }
 .f1m-inbox-folders-key { margin-left: 1vh; }
 
 .f1m-inbox-list { display: flex; flex-direction: column; width: 32.2222222222rem; height: 45.7777777778rem; padding: 1.1111111111rem; overflow-y: scroll; background-color: rgba(var(--panel-triplet), 0.97); }
