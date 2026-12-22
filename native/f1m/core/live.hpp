@@ -188,9 +188,8 @@ public:
     std::string set_saved_dir(std::filesystem::path dir);
     // The page shows `id`, a screen's name ("hub" is the career's). From any thread.
     void page_screen(std::string_view id);
-    // For the tests: how long the hub has to be up before a received career is loaded over its career, and how long after
-    // that career opened it is loaded anyway.
-    void set_hub_wait(int64_t quiet_ms, int64_t limit_ms) { hub_quiet_ms_ = quiet_ms, hub_limit_ms_ = limit_ms; }
+    // For the tests: how long the screen has to stand still before a load, and how long a load waits for that at most.
+    void set_settle(int64_t quiet_ms, int64_t limit_ms) { quiet_ms_ = quiet_ms, settle_limit_ms_ = limit_ms; }
     // The game's own save to, and load of, a std-owned slot; each answers {name, slot} once the game finished.
     Status save_slot(std::string_view name, Done done);
     Status load_slot(std::string_view name, Done done);
@@ -420,23 +419,25 @@ private:
         Done done;
         ImportAs as;
     };
-    // A received career whose load waits for the hub of the career it replaces: a load while that hub is still being made
-    // interrupts the game there. Game thread, as all of these but page_seen_.
-    std::optional<Import> import_;
-    static constexpr int64_t HUB_QUIET_MS = 5000, HUB_LIMIT_MS = 30000;
-    int64_t hub_quiet_ms_ = HUB_QUIET_MS, hub_limit_ms_ = HUB_LIMIT_MS;
-    // What the page said since the last look: 0 nothing, 1 a screen, 2 the hub.
-    std::atomic<int> page_seen_{0};
-    // Without a page that names its screens there is nothing to wait for.
-    bool page_speaks_ = false;
-    // The world that runs and since when, the one whose hub was seen, and the one whose career was replaced in place.
+    // A load over a career or a weekend waits until the game's screen has settled: one that comes while the game still
+    // makes a screen leaves it broken. Game thread, as all of these but page_says_ and page_hub_.
+    std::function<void()> waiting_load_;
+    int64_t waiting_since_ms_ = 0;
+    static constexpr int64_t QUIET_MS = 5000, SETTLE_LIMIT_MS = 30000;
+    int64_t quiet_ms_ = QUIET_MS, settle_limit_ms_ = SETTLE_LIMIT_MS;
+    // How often the page named its screen, and whether the last one was the hub. A page that names none is not waited for.
+    std::atomic<uint32_t> page_says_{0};
+    std::atomic<bool> page_hub_{false};
+    uint32_t page_heard_ = 0;
+    // The world that runs, the one whose hub was seen, and the one whose career was replaced in place.
     uintptr_t world_ = 0, hub_world_ = 0, changed_world_ = 0;
-    int64_t world_at_ms_ = 0, hub_at_ms_ = 0, world_look_ms_ = 0;
+    int64_t world_at_ms_ = 0, page_at_ms_ = 0, world_look_ms_ = 0;
     void see_world(const GameState &g);
-    bool hub_waits(const GameState &g) const;
+    bool settled(const GameState &g) const;
+    void when_settled(const GameState &g, std::function<void()> load);
+    void poll_settled();
     // Whether the game has loaded the very career that came in.
     bool holds_already(const GameState &g, const Import &in);
-    void poll_import();
     void load_import(Import in);
     // The game's committed memory, once a minute and around each load.
     int64_t memory_at_ms_ = 0, memory_mb_ = 0;

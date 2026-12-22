@@ -3776,7 +3776,7 @@ static void game_state()
         expect(a.called && a.status.ok() && autosave() == 0, "own without a career changes nothing: autosaves are held");
         in_db = mine;
     }
-    // The page names its screens from here on: a received career waits for the hub, unless the game has it already.
+    // The page names its screens from here on: a load waits until they stand still, unless the game has that career.
     put_file(auto_file, own_auto);
     p.memory = uint64_t{5000} << 20;
     std::string game_db(512, '\0');
@@ -3798,58 +3798,82 @@ static void game_state()
         wait();
         expect(a.called && a.status.ok(), "and the load ends as ever");
     };
-    l.set_hub_wait(300, 60000);
+    auto shows = [&](const char *screen) {
+        l.page_screen(screen);
+        l.on_engine_tick();
+    };
+    const char *WAITS = "waits until the game's screen has settled";
+    l.set_settle(300, 60000);
     l.page_screen("mainmenu");
     arrives(save, mgmt);
     receive(db_image);
-    expect(!a.called && order.empty() && logged("waits until the career's hub is up"),
-           "a received career is not loaded over a career whose hub is not up");
+    expect(!a.called && order.empty() && logged(WAITS), "a received career is not loaded over a career whose hub is not up");
     expect(logged("memory: the game has 5000 MB committed (a career opened"), "the game's memory is logged when a career opens");
     wait();
-    expect(!a.called && order.empty(), "however often the game ticks");
-    a = {};
-    expect(l.import_file(db_image, a.done()).code == Code::busy, "another career call is busy meanwhile");
-    l.page_screen("hub");
-    l.page_screen("other");
-    l.on_engine_tick();
+    expect(!a.called && order.empty(), "however long it takes");
+    expect(l.import_file(db_image, [](const Status &, std::string) {}).code == Code::busy,
+           "another career call is busy meanwhile");
+    shows("hub");
     expect(order.empty(), "nor in the moment the hub comes up");
     wait();
-    expect(order.size() == 1 && logged("its hub is up") && logged("(a load begins"),
+    expect(order.size() == 1 && logged("has settled") && logged("(a load begins"),
            "it is loaded once the hub was up for a while, and the log says so and what memory the game had");
-    arrives(fifth, mgmt);
-    wait();
-    receive(db_image);
-    expect(order.empty() && logged("waits until"), "the hub of the career before does not count for the next one");
-    l.page_screen("hub");
-    l.on_engine_tick();
-    wait();
-    l.page_screen("other");
-    l.page_screen("hub");
-    finish(save);
-    l.page_screen("hub");
-    l.on_engine_tick();
-    wait();
-    l.page_screen("hub");
-    receive(db_image);
-    expect(order.size() == 1 && !logged("waits until"), "a hub that was up long ago is not waited for again");
     finish(fifth);
-    l.set_hub_wait(300, 0);
     receive(db_image);
-    expect(order.size() == 1, "past the limit it is loaded without a hub");
+    expect(order.empty() && logged(WAITS), "a later career is not loaded over in its first moment either");
+    wait();
+    expect(order.size() == 1, "but once it stands still");
     finish(save);
-    l.set_hub_wait(300, 60000);
+    wait();
+    receive(db_image);
+    expect(order.size() == 1 && !logged(WAITS), "a screen that has stood still for long is not waited for");
+    finish(fifth);
+    wait();
+    shows("other");
+    receive(db_image);
+    expect(order.empty() && logged(WAITS), "a screen the player just left is waited for in any career");
+    wait();
+    expect(order.size() == 1, "until the one after it stands still");
+    arrives(save, sim_mode);
+    wait();
+    expect(a.called && a.status.ok(), "the load may end in a weekend");
+    wait();
+    shows("weekend");
+    receive(db_image);
+    expect(order.empty() && logged(WAITS), "leaving the weekend's preparation is such a change too");
+    wait();
+    expect(order.size() == 1, "and the race's own screen is enough there");
+    finish(fifth);
+    shows("hub");
+    a = {};
+    order.clear();
+    auto received_start = p.fns[at(all, "career.slots.start_game")];
+    p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
+        order.push_back("start " + loaded);
+        return uintptr_t(0);
+    };
+    l.load_slot("mp-base", a.done());
+    game_queue().drain();
+    expect(!a.called && order.empty(), "a slot's load waits like that as well");
+    l.set_settle(60000, 0);
+    wait();
+    expect(logged("did not settle") && order == std::vector<std::string>{"start swofty_mp-base"}, "but only up to the limit");
+    p.fns[at(all, "career.slots.start_game")] = received_start;
+    finish(save);
+    l.set_settle(300, 60000);
     in_db = game_db;
     receive(game_db);
     expect(a.called && a.status.ok() && order.empty() && has(a.result, "\"loaded\":false") && logged("it is not loaded again") &&
                logged("compared in") && autosave() == 0,
            "the career the game has loaded already is not loaded a second time, hub or not, and its autosaves are held");
     receive(game_db, {std::string(32, 'F'), false});
-    expect(!a.called && order.empty() && logged("another CareerID") && logged("waits until"),
+    expect(!a.called && order.empty() && logged("another CareerID") && logged(WAITS),
            "the same tables under another CareerID are another career");
-    l.set_hub_wait(300, 0);
-    l.on_engine_tick();
-    expect(order.size() == 1 && logged("its hub was not seen"), "and that one goes in at the limit");
+    l.set_settle(60000, 0);
+    wait();
+    expect(order.size() == 1 && logged("did not settle"), "and that one goes in at the limit");
     finish(fifth);
+    l.set_settle(0, 60000);
     std::string other_db = game_db;
     other_db[400] = 1;
     receive(other_db);

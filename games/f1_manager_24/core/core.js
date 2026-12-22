@@ -1283,7 +1283,7 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
         return weekendScreen !== null && UNCOVERED.indexOf(weekendScreen) < 0;
     }
 
-    // The native side loads a received career only over a hub that is up.
+    // The native side loads a career only over a screen that stands still, so it hears of every change.
     function tellScreen() {
         native.tell("screen", { id: screen || "other" });
     }
@@ -1301,8 +1301,8 @@ define(["require", "exports", "./lib/log", "./lib/quiet", "./lib/game", "./lib/d
             style.setScreen(next);
             slots.setScreen(next);
             entry.setScreen(next);
-            tellScreen();
         }
+        tellScreen();
         bus.emit("screen", { id: next, previous, view: status.view, weekend: nextWeekend, previousWeekend, covered: covered() });
     }
 
