@@ -76,7 +76,24 @@ const motion = () => {
     return { seen, enter: (el, kind) => { seen.push([el, kind]); }, swap: (el) => { seen.push([el, "swap"]); }, stop: (el) => { seen.push([el, "stop"]); } };
 };
 
-const model = amd("hub.js", [kit(), motion(), { model: storeModel() }]).model;
+// What hub.js uses of mp/native.js: one wrap of a game component, applied to its prototype like the real one.
+const native = (missing) => {
+    const calls = { redraws: 0, removed: 0 };
+    return {
+        calls,
+        append: (v, child) => Object.assign({}, v, { children: v.children.concat([child]) }),
+        create: () => ({
+            wrap: (id, name, spec) => {
+                calls.wrapped = [id, name];
+                calls.draw = (props, tree) => (spec.when(props) ? spec.render(tree) : tree);
+                return { ready: Promise.resolve(!missing), redraw: () => { calls.redraws++; } };
+            },
+            remove: () => { calls.removed++; },
+        }),
+    };
+};
+
+const model = amd("hub.js", [kit(), motion(), { model: storeModel() }, native()]).model;
 const same = (a, b, why) => assert.equal(JSON.stringify(a), JSON.stringify(b), why);
 
 const ari = { id: "a", name: "Ari", team: 1, host: true, connected: true, ready: false };
@@ -130,7 +147,7 @@ test("the game's screens map to places", () => {
         ["home", "inbox", "factory", "facilities", "staff", "factory", "weekend", "scouting", null]);
 });
 
-test("a full room keeps the players it waits for in the header", () => {
+test("a full room keeps the players it waits for in the line", () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ id: "p" + i, name: "P" + i, team: i + 1, connected: true, ready: i !== 8, host: i === 0 }));
     const v = model.line(room({ me: "p0", members: many, day: { waiting_for: ["p8"] } }));
     same(v.players.map((p) => p.id), ["p0", "p1", "p8"]);
@@ -185,7 +202,8 @@ function start(g, options) {
     const o = options || {};
     const Kit = kit();
     const Motion = motion();
-    const hub = amd("hub.js", [Kit, Motion, { model: storeModel() }]);
+    const Native = native(o.noStatusBar);
+    const hub = amd("hub.js", [Kit, Motion, { model: storeModel() }, Native]);
     const state = { value: room({}) };
     const watchers = [];
     const errors = [];
@@ -200,27 +218,25 @@ function start(g, options) {
     const act = { advance: (a) => { sent.push(a); return Promise.resolve(o.answer || { ok: true }); } };
     const stop = hub.mount(std, store, act);
     const push = (s) => { state.value = s; watchers.slice().forEach((w) => w.fn(w.select(s))); };
-    return { hub, stop, watchers, errors, mounts, sent, push, Kit, Motion };
+    return { hub, stop, watchers, errors, mounts, sent, push, Kit, Motion, Native };
 }
 const settle = () => new Promise((r) => setImmediate(r));
-const header = (g, props) => { const x = new g.TeamManagementHeader(props); x.props = props; return x.render().children[0].children; };
+const statusBar = (s, props) => s.Native.calls.draw(props || {}, h("div", null, h("i"))).children;
 
-test("the line joins the game's header and leaves it as it was", async () => {
+test("the line joins the game's status bar, and leaving the room takes everything back", async () => {
     const g = game();
-    const original = g.TeamManagementHeader.prototype.render;
     const set = g.nav.set;
     const s = start(g);
     await settle();
-    const kids = header(g, { breadcrumbs: [{}] });
-    assert.equal(kids.length, 3);
-    assert.equal(kids[0].attributes.key, "mp-hub");
-    assert.equal(kids[0].attributes.light, true);
-    assert.equal(header(g, { breadcrumbs: [{}], modifiers: "whiteText" })[0].attributes.light, false);
-    assert.equal(header(g, { breadcrumbs: [] }).length, 2);
-    assert.equal(header(g, { breadcrumbs: [{}], hasStatusBar: true }).length, 2);
+    same(s.Native.calls.wrapped, ["project/modules/teamManagement/TeamManagementStatusBar", "TeamManagementStatusBar"]);
+    assert.equal(statusBar(s).length, 2);
+    assert.equal(statusBar(s)[1].attributes.key, "mp-hub");
+    assert.equal(statusBar(s, { modifiers: "preseason" }).length, 1, "the bar of another screen stays the game's");
+    assert.equal(statusBar(s, { options: true }).length, 1);
+    assert.equal(g.data.screens.length, 3);
     s.stop();
     s.stop();
-    assert.equal(g.TeamManagementHeader.prototype.render, original);
+    assert.equal(s.Native.calls.removed, 1);
     assert.equal(g.nav.set, set);
     assert.equal(g.data.screens.length, 2);
     same(Object.keys(g.data.screensLUT), ["1", "3"]);
@@ -229,23 +245,26 @@ test("the line joins the game's header and leaves it as it was", async () => {
     same(s.errors, []);
 });
 
-test("nothing is patched when the room is left before the game's modules arrive, or in another view", async () => {
+test("nothing is changed when the room is left before the game's modules arrive, or in another view", async () => {
     const g = game();
-    const original = g.TeamManagementHeader.prototype.render;
-    start(g).stop();
+    const early = start(g);
+    early.stop();
     await settle();
-    assert.equal(g.TeamManagementHeader.prototype.render, original);
     assert.equal(g.data.screens.length, 2);
+    assert.equal(early.Native.calls.removed, 1);
     const s = start(g, { view: "RaceWeekend" });
     await settle();
-    assert.equal(g.TeamManagementHeader.prototype.render, original);
+    assert.equal(s.Native.calls.wrapped, undefined);
     assert.equal(s.Kit.calls.used, 0);
 });
 
-test("without the game's header the line stands in hub.top", async () => {
-    const s = start(game(), { noHeader: true });
+test("without the game's status bar the line stands in the corner, without its header there is no tab", async () => {
+    const g = game();
+    const s = start(g, { noStatusBar: true, noHeader: true });
     await settle();
-    same(s.mounts, ["hub.top"]);
+    same(s.mounts, ["hub.bottom-right"]);
+    assert.equal(g.data.screens.length, 2);
+    assert.equal(s.errors.length, 1);
     s.stop();
     same(s.mounts, []);
 });
@@ -258,8 +277,11 @@ test("the page opens as a screen, the game keeps its own place, and every way ba
     g.nav.set(s.hub.SCREEN);
     g.nav.set(s.hub.SCREEN);
     same(g.heard, [s.hub.SCREEN]);
+    assert.equal(statusBar(s).length, 1, "the page says it all, so the line is gone there");
+    assert.equal(s.Native.calls.redraws, 1);
     assert.equal(g.nav.get(), 1, "the game's code never sees the page's id");
     g.nav.set(1);
+    assert.equal(statusBar(s).length, 2);
     same(g.heard, [s.hub.SCREEN, 1], "Home leads back although the game never left it");
     g.nav.set(1);
     assert.equal(g.heard.length, 2);
@@ -294,7 +316,7 @@ test("the line redraws only on a change and animates only the player who changed
     const g = game();
     const s = start(g);
     await settle();
-    const l = draw(header(g, { breadcrumbs: [{}] })[0]);
+    const l = draw(statusBar(s)[1]);
     assert.match(text(l.tree), /Ari.*Jo.*Kim.*0 of 3 ready/);
     s.Motion.seen.length = 0;
     l.update();
@@ -314,7 +336,7 @@ test("the page draws now, players and events, and says why the room refused", as
     await settle();
     const Screen = g.data.screensLUT[s.hub.SCREEN].component;
     const screen = new Screen({}).render();
-    assert.equal(screen.children[0].attributes.f1mRoomPage, true);
+    assert.equal(screen.children[0].nodeName, g.TeamManagementHeader);
     s.push(room({ members: [ready(ari), jo], day: { date: "2026-02-23", waiting_for: ["b"], can_advance_without: true } }, { notices: [{ id: 1, text: "Jo joined.", at: 10 }] }));
     const p = draw(screen.children[1]);
     assert.match(text(p.tree), /Room TEST01, 23 Feb 2026.*Waiting for Jo.*Go on without Jo.*Players.*Ferrari.*Red Bull.*Latest.*Jo joined\./);

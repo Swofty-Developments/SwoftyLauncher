@@ -1,9 +1,10 @@
-define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
+define(["./kit", "./motion", "./store", "./native"], function (Kit, Motion, Store, Native) {
     "use strict";
 
     var S = Store.model;
     var SCREEN = 9001;
     var HOME = 1;
+    var STATUS = "project/modules/teamManagement/TeamManagementStatusBar";
     var HEADER = "project/modules/teamManagement/TeamManagementHeader";
     var NAV = "project/utils/TeamManagementNavigation";
     var SCREENS = "project/data/TeamManagementData";
@@ -92,7 +93,7 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
         return S.byIds(state, ids).map(function (m) { return m.name || "A player"; });
     }
 
-    // The room's one state: title fits the header, note says what to do.
+    // The room's one state: title fits the status bar's line, note says what to do.
     function now(state) {
         var live = S.live(state);
         var me = S.me(state);
@@ -160,7 +161,7 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
         };
     }
 
-    // The players the header names: everyone in seat order while they fit, else first those the room waits for.
+    // The players the line names: everyone in seat order while they fit, else first those the room waits for.
     function fold(players, max) {
         if (players.length <= max)
             return { shown: players, more: 0 };
@@ -218,7 +219,7 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
         };
     }
 
-    // What changed between two header lines, so only that moves.
+    // What changed between two lines, so only that moves.
     function changes(before, after) {
         var out = { joined: [], ready: [], left: [], back: [], title: false, all: false };
         if (!before || !after)
@@ -242,10 +243,6 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
         out.title = before.title !== after.title;
         out.all = out.title && after.all && !before.all;
         return out;
-    }
-
-    function fits(props) {
-        return !!props && !props.f1mRoomPage && !props.hideBreadcrumb && !props.hasStatusBar && !!props.breadcrumbs && props.breadcrumbs.length > 0;
     }
 
     // Other lanes: fill(name, draw). draw(el) runs when the page opens and returns what takes it out again.
@@ -272,6 +269,9 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
         var entered = false;
         var fallback = null;
         var nav = null;
+        var bar = null;
+        var showing = false;
+        var native = Native.create(std);
         var release = Kit.use(std);
 
         function fail(what, e) {
@@ -361,17 +361,17 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
                 var view = state.view;
                 if (!view)
                     return h("div", { className: "mp-hub-none" });
-                return h("div", { className: Kit.cls("mp-hub-line", props.light && "mp-hub-light", props.alone && "mp-hub-alone"), onClick: openPage },
+                return h("div", { className: Kit.cls("mp-hub-row", props.alone && "mp-hub-alone") }, h("div", { className: "mp-hub-line", onClick: openPage },
                     h("div", { className: "mp-hub-people" },
                         view.players.map(function (p) {
                             return h("div", { key: p.id, className: Kit.cls("mp-hub-player", p.away && "mp-hub-away", p.awaited && "mp-hub-awaited"), ref: self.keep("p" + p.id) },
                                 h("div", { className: "mp-hub-edge", style: { backgroundColor: Kit.teamVar(p.team) } }),
                                 h("div", { className: "mp-hub-name" }, p.name),
-                                h("div", { className: "mp-hub-state", ref: self.keep("s" + p.id) }, p.text || "\u00a0"),
+                                h("div", { className: "mp-hub-state", ref: self.keep("s" + p.id) }, p.text),
                                 h("div", { className: Kit.cls("mp-hub-under", p.ready && "mp-hub-under-on"), style: { backgroundColor: Kit.teamVar(p.team) } }));
                         }),
                         view.more ? h("div", { key: "more", className: "mp-hub-more" }, "+" + view.more) : null),
-                    h("div", { className: "mp-hub-now", ref: self.keep("title") }, view.title));
+                    h("div", { className: "mp-hub-now", ref: self.keep("title") }, view.title)));
             }
         }
 
@@ -491,45 +491,27 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
             }
         }
 
-        function patchHeader(Header) {
-            var proto = Header.prototype;
-            var original = proto.render;
-            var on = true;
-            var mine = function () {
-                var tree = original.apply(this, arguments);
-                if (!on || !fits(this.props))
-                    return tree;
-                try {
-                    var content = tree && tree.children && tree.children[0];
-                    if (content && content.children) {
-                        var light = !/(?:^|\s)whiteText(?:\s|$)/.test(String(this.props.modifiers || ""));
-                        // The game lays this row out from right to left, so the first child stands after the title.
-                        content.children = [h(Line, { key: "mp-hub", light: light })].concat(content.children);
-                    }
-                } catch (e) {
-                    on = false;
-                    fail("header", e);
-                }
-                return tree;
-            };
-            proto.render = mine;
-            undo.push(function () {
-                on = false;
-                if (proto.render === mine)
-                    proto.render = original;
+        // One more row on top of the game's status bar (next race, date, money), on every hub screen that has it.
+        function joinStatusBar() {
+            bar = native.wrap(STATUS, "TeamManagementStatusBar", {
+                when: function (props) { return !showing && !props.modifiers && !props.options; },
+                render: function (vnode) { return Native.append(vnode, h(Line, { key: "mp-hub" })); }
+            });
+            bar.ready.then(function (there) {
+                if (alive && !there)
+                    fallback = std.ui.mount("hub.bottom-right", Line, { alone: true }, { live: false });
             });
         }
 
         // The page is a screen of the hub with its own tab. The game's code outside the interface never hears its id.
         function addScreen(Nav, Data, Header) {
-            var showing = false;
             var on = true;
             var original = Nav.set;
             class RoomScreen extends Component {
                 render() {
                     try {
                         return h("div", { className: "mp-hub-screen" },
-                            h(Header, { breadcrumbs: [{ label: TITLE, descr: "" }], modifiers: "whiteText", f1mRoomPage: true }),
+                            h(Header, { breadcrumbs: [{ label: TITLE, descr: "" }], modifiers: "whiteText" }),
                             h(RoomPage, {}));
                     } catch (e) {
                         fail("page", e);
@@ -541,7 +523,12 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
                 id: SCREEN, parent: 0, label: TITLE, descr: "", icon: "/img/icons/team.svg", isMenu: true,
                 hasUIBackground: true, useDarkUIBackground: true, uiBackgroundModifier: "teamManagement", component: RoomScreen
             };
-            var heard = function (request) { showing = !!request && request.screenID === SCREEN; };
+            var heard = function (request) {
+                var was = showing;
+                showing = !!request && request.screenID === SCREEN;
+                if (was !== showing && bar)
+                    bar.redraw();
+            };
             var mine = function (screenID, extraProps, parentOverride) {
                 if (on && screenID === SCREEN) {
                     if (!showing)
@@ -575,32 +562,26 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
             });
         }
 
-        // The hub draws its header and tabs again only when it changes screen. On Home it can do that at once.
+        // The hub draws its tabs again only when it changes screen. On Home it can do that at once.
         function redraw(Nav) {
             if (Nav && Nav.onChange && (Nav.get() || HOME) === HOME)
                 Nav.onChange.dispatch({ screenID: HOME, extraProps: {}, parentOverride: 0 });
         }
 
-        function alone() {
-            fallback = std.ui.mount("hub.top", Line, { alone: true }, { live: false });
-        }
-
         var game = std.game && typeof std.game.require === "function"
             ? Promise.all([HEADER, NAV, SCREENS].map(function (id) { return std.game.require(id).then(null, function () { return null; }); }))
             : Promise.resolve([]);
+        joinStatusBar();
         game.then(function (found) {
             if (!alive)
                 return;
             var Header = found[0] && found[0].TeamManagementHeader;
             var Nav = found[1];
             var Data = found[2];
-            if (Header && Nav && Nav.onChange && Data && Data.screens && Data.screensLUT)
-                addScreen(Nav, Data, Header);
-            if (Header)
-                patchHeader(Header);
-            else
-                alone();
+            if (!Header || !Nav || !Nav.onChange || !Data || !Data.screens || !Data.screensLUT)
+                return fail("page", "this game version has other hub screens, so the room page has no tab");
             undo.push(function () { redraw(Nav); });
+            addScreen(Nav, Data, Header);
             redraw(Nav);
         }).then(null, function (e) { fail("start", e); });
 
@@ -608,17 +589,18 @@ define(["./kit", "./motion", "./store"], function (Kit, Motion, Store) {
             if (!alive)
                 return;
             alive = false;
-            undo.splice(0).forEach(function (fn) { tidy("stop", fn); });
+            undo.splice(0).reverse().forEach(function (fn) { tidy("stop", fn); });
             if (fallback)
                 fallback.remove();
             fallback = null;
+            native.remove();
             release();
         };
     }
 
     return {
         id: "hub",
-        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, goOn: goOn, changes: changes, clock: clock, fits: fits },
+        model: { placeOf: placeOf, playerState: playerState, now: now, line: line, page: page, fold: fold, goOn: goOn, changes: changes, clock: clock },
         SCREEN: SCREEN,
         PLACES: PLACES,
         fill: fill,
