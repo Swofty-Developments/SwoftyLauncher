@@ -360,7 +360,7 @@ define([], function () {
     function InfoPanel(props) {
         var body = part("InfoPanel", "InfoPanel_root", {
             title: props.title ? gameText(props.title) : undefined, subTitle: props.sub ? gameText(props.sub) : undefined,
-            description: props.text, modifiers: cls("noAnimate", props.modifiers)
+            description: props.text ? richText(props.text) : undefined, modifiers: cls("noAnimate", props.modifiers)
         }, game.InfoPanel ? null : [props.title, props.sub, props.text].filter(Boolean).map(function (t) { return h("div", null, t); }), props.children);
         return h("div", { className: cls("mp-panel", props.className), style: steady(props.width ? { width: props.width } : null, props.style), ref: props.elRef }, body);
     }
@@ -485,7 +485,7 @@ define([], function () {
             return { label: gameText(b.label), icon: iconPath(b.icon), onSelect: b.onSelect };
         });
         return part("ModalHorizontalDialogBox", "DialogHorizontalBox_contentRoot", {
-            showDialog: props.show !== false, title: props.title, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
+            showDialog: props.show !== false, title: props.title ? richText(props.title) : undefined, description: props.text, icon: iconPath(props.icon), defaultButtons: buttons,
             modifiers: cls("whiteText", props.modifiers), onCloseAnimationFinished: props.onClosed
         }, game.ModalHorizontalDialogBox || props.show === false ? null : [props.title, props.text].map(function (t) { return h("div", null, t); }).concat((props.buttons || []).map(function (b) { return h(Button, Object.assign({}, b)); })), props.children);
     }
@@ -685,6 +685,10 @@ define([], function () {
         return !text || /^\[[A-Z0-9_]+(:.*)?\]$/.test(text) ? text : "[STRING_LITERAL:Value=|" + text.replace(/\|/g, "/") + "|]";
     }
 
+    function richText(text) {
+        return String(text === undefined || text === null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/^\[/, "&#91;");
+    }
+
     function Button(props) {
         var size = oneOf(["m", "l"], props.size, "m");
         var press = function () { if (!props.disabled && typeof props.onSelect === "function") props.onSelect(props.userData); };
@@ -741,6 +745,6 @@ define([], function () {
         ICONS: ICONS,
         teamColour: teamColour,
         teamVar: teamVar,
-        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText, titleParts: titleParts, fitTitle: fitTitle }
+        model: { shades: shades, contrast: contrast, readable: readable, inkOn: inkOn, markStyle: markStyle, gameText: gameText, richText: richText, titleParts: titleParts, fitTitle: fitTitle }
     };
 });
