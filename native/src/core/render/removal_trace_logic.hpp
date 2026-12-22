@@ -24,8 +24,9 @@ struct Decision {
 };
 
 // The trace arms on the launch after a session that ended with a removed device, or on SWOFTY_GPU_TRACE=1. `rival`
-// names a module that hooks the same D3D12 entry points, empty when there is none.
-inline Decision decide(const char *env, bool prior_removed, const std::string &rival)
+// names a module that hooks the same D3D12 entry points, empty when there is none. `repeats` says the marker of that
+// removal could not be cleared or saved, so every later launch would read it again.
+inline Decision decide(const char *env, bool prior_removed, bool repeats, const std::string &rival)
 {
     if (env && env[0] == '0' && !env[1])
         return {false, prior_removed, std::string(ENV) + "=0"};
@@ -33,6 +34,10 @@ inline Decision decide(const char *env, bool prior_removed, const std::string &r
         return {true, true, std::string(ENV) + "=1"};
     if (!prior_removed)
         return {};
+    if (repeats)
+        return {false, true,
+                std::string("the removal marker cannot be cleared or saved, so it would arm on every launch (") + ENV +
+                    "=1 arms it anyway)"};
     if (!rival.empty())
         return {false, true, rival + " hooks the same D3D12 entry points (" + ENV + "=1 arms it anyway)"};
     return {true, true, "the previous session ended with a removed GPU device"};
@@ -121,7 +126,9 @@ inline std::string hresult_text(int32_t hr)
 {
     uint32_t h = uint32_t(hr);
     const char *name = runtime::dred::removal_name(h);
-    if (h == 0x80004005)
+    if (!h)
+        name = "S_OK";
+    else if (h == 0x80004005)
         name = "E_FAIL";
     else if (h == 0x80070057)
         name = "E_INVALIDARG";
@@ -141,20 +148,27 @@ struct Call {
     // Command lists submitted, for ExecuteCommandLists; 0 for every other call.
     uint32_t lists = 0;
     bool submitted_failed = false;
+    // What the call itself returned: unset when it returns no HRESULT or had not run yet.
+    bool returned = false;
+    int32_t result = 0;
 };
 
-// The one line that says where the device was lost. `last_healthy` is the last checked call that returned with the
+// The one line that says where the removal was first seen, which need not be the call that caused it. `last_healthy` is the last checked call that returned with the
 // device healthy.
 inline std::string removal_line(Verdict v, const Call &c, int32_t reason, const char *last_healthy, const std::string &failed)
 {
     char at[64];
     std::snprintf(at, sizeof at, " on 0x%llx ", (unsigned long long)c.object);
     std::string out = std::string(TAG) + "removal: ";
-    if (v == Verdict::flipped)
-        out += "first failing call " + std::string(c.name) + at + named(c.object_name) + ", reason " + hresult_text(reason);
-    else
-        out += "already removed before " + std::string(c.name) + at + named(c.object_name) + ", reason " + hresult_text(reason) +
-               "; the last checked call that left it healthy was " + last_healthy;
+    out += std::string("device removed, first seen ") + (v == Verdict::flipped ? "during " : "before ") + c.name + at +
+           named(c.object_name);
+    if (c.returned)
+        out += " (that call returned " + hresult_text(c.result) + ")";
+    else if (v == Verdict::flipped)
+        out += " (that call returns no HRESULT)";
+    out += ", reason " + hresult_text(reason);
+    if (v != Verdict::flipped)
+        out += std::string("; the last checked call that left it healthy was ") + last_healthy;
     if (c.lists)
         out += "; " + std::to_string(c.lists) +
                " list(s) submitted, one with a failed Close: " + (c.submitted_failed ? "yes" : "no");

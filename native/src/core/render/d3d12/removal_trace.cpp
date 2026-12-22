@@ -159,6 +159,7 @@ HRESULT STDMETHODCALLTYPE signal_hook(ID3D12CommandQueue *q, ID3D12Fence *fence,
 {
     TraceCheck check("ID3D12CommandQueue::Signal", q);
     HRESULT hr = hooks.signal.unsafe_call<HRESULT>(q, fence, value);
+    check.returned(hr);
     if (FAILED(hr))
         log_queue_failure("Signal", q, hr);
     return hr;
@@ -168,6 +169,7 @@ HRESULT STDMETHODCALLTYPE wait_hook(ID3D12CommandQueue *q, ID3D12Fence *fence, U
 {
     TraceCheck check("ID3D12CommandQueue::Wait", q);
     HRESULT hr = hooks.wait.unsafe_call<HRESULT>(q, fence, value);
+    check.returned(hr);
     if (FAILED(hr))
         log_queue_failure("Wait", q, hr);
     return hr;
@@ -203,6 +205,7 @@ HRESULT STDMETHODCALLTYPE committed_hook(ID3D12Device *dev, const D3D12_HEAP_PRO
 {
     TraceCheck check("ID3D12Device::CreateCommittedResource", dev);
     HRESULT hr = hooks.committed.unsafe_call<HRESULT>(dev, heap, heap_flags, desc, state, clear, riid, out);
+    check.returned(hr);
     if (FAILED(hr))
         log_create(committed_cap, "CreateCommittedResource", dev, hr,
                    shape_text(desc) + " heap type " + std::to_string(heap ? int(heap->Type) : -1) + " heap flags " +
@@ -214,6 +217,7 @@ HRESULT STDMETHODCALLTYPE heap_hook(ID3D12Device *dev, const D3D12_HEAP_DESC *de
 {
     TraceCheck check("ID3D12Device::CreateHeap", dev);
     HRESULT hr = hooks.heap.unsafe_call<HRESULT>(dev, desc, riid, out);
+    check.returned(hr);
     if (FAILED(hr))
         log_create(heap_cap, "CreateHeap", dev, hr,
                    desc ? std::to_string(desc->SizeInBytes >> 10) + " KiB, type " + std::to_string(int(desc->Properties.Type)) +
@@ -227,6 +231,7 @@ HRESULT STDMETHODCALLTYPE placed_hook(ID3D12Device *dev, ID3D12Heap *heap, UINT6
 {
     TraceCheck check("ID3D12Device::CreatePlacedResource", dev);
     HRESULT hr = hooks.placed.unsafe_call<HRESULT>(dev, heap, offset, desc, state, clear, riid, out);
+    check.returned(hr);
     if (FAILED(hr)) {
         std::string where = " at offset " + std::to_string(offset);
         if (heap)
@@ -242,6 +247,7 @@ HRESULT STDMETHODCALLTYPE graphics_hook(ID3D12Device *dev, const D3D12_GRAPHICS_
 {
     TraceCheck check("ID3D12Device::CreateGraphicsPipelineState", dev);
     HRESULT hr = hooks.graphics.unsafe_call<HRESULT>(dev, desc, riid, out);
+    check.returned(hr);
     if (FAILED(hr))
         log_create(pipeline_cap, "CreateGraphicsPipelineState", dev, hr,
                    desc ? "VS " + std::to_string(desc->VS.BytecodeLength) + " B, PS " + std::to_string(desc->PS.BytecodeLength) +
@@ -256,6 +262,7 @@ HRESULT STDMETHODCALLTYPE compute_hook(ID3D12Device *dev, const D3D12_COMPUTE_PI
 {
     TraceCheck check("ID3D12Device::CreateComputePipelineState", dev);
     HRESULT hr = hooks.compute.unsafe_call<HRESULT>(dev, desc, riid, out);
+    check.returned(hr);
     if (FAILED(hr))
         log_create(pipeline_cap, "CreateComputePipelineState", dev, hr,
                    desc ? "CS " + std::to_string(desc->CS.BytecodeLength) + " B" : std::string("no description"));
@@ -266,6 +273,7 @@ HRESULT STDMETHODCALLTYPE stream_hook(ID3D12Device2 *dev, const D3D12_PIPELINE_S
 {
     TraceCheck check("ID3D12Device2::CreatePipelineState", static_cast<ID3D12Device *>(dev));
     HRESULT hr = hooks.stream.unsafe_call<HRESULT>(dev, desc, riid, out);
+    check.returned(hr);
     if (FAILED(hr))
         log_create(pipeline_cap, "CreatePipelineState", dev, hr,
                    desc ? "a " + std::to_string(desc->SizeInBytes) + " B pipeline stream" : std::string("no description"));
@@ -285,16 +293,21 @@ ID3D12Device *device_of(IDXGISwapChain3 *sc)
     return dev;
 }
 
-void present_check(IDXGISwapChain3 *sc, rt::Verdict if_removed)
+void present_check(IDXGISwapChain3 *sc, rt::Verdict if_removed, const HRESULT *result = nullptr)
 {
     ID3D12Device *dev = device_of(sc);
     if (!dev)
         return;
     remember(dev);
     HRESULT reason = dev->GetDeviceRemovedReason();
-    if (FAILED(reason))
-        report_removal(if_removed, rt::Call{"IDXGISwapChain::Present", uint64_t(reinterpret_cast<uintptr_t>(sc)), {}, 0, false},
-                       reason);
+    if (FAILED(reason)) {
+        rt::Call call{"IDXGISwapChain::Present", uint64_t(reinterpret_cast<uintptr_t>(sc))};
+        if (result) {
+            call.returned = true;
+            call.result = *result;
+        }
+        report_removal(if_removed, call, reason);
+    }
     release(dev);
 }
 
@@ -315,7 +328,7 @@ void presented(IDXGISwapChain3 *sc, HRESULT hr)
     if (FAILED(hr))
         if (uint32_t n = queue_cap.take())
             swofty::log("%sPresent returned %s%s", rt::TAG, rt::hresult_text(hr).c_str(), queue_cap.suffix(n));
-    present_check(sc, present_healthy ? rt::Verdict::flipped : rt::Verdict::already_removed);
+    present_check(sc, present_healthy ? rt::Verdict::flipped : rt::Verdict::already_removed, &hr);
     present_healthy = false;
     if (watching.load(std::memory_order_relaxed))
         last_healthy.store("IDXGISwapChain::Present", std::memory_order_relaxed);
@@ -383,8 +396,8 @@ void arm_removal_trace()
     char env[8] = {};
     DWORD n = GetEnvironmentVariableA(rt::ENV, env, sizeof env);
     bool prior = runtime::dred::prior_removal();
-    rt::Decision d =
-        rt::decide(n && n < sizeof env ? env : nullptr, prior, prior ? hud::overlay::device_hook_rival() : std::string());
+    rt::Decision d = rt::decide(n && n < sizeof env ? env : nullptr, prior, runtime::dred::prior_removal_repeats(),
+                                prior ? hud::overlay::device_hook_rival() : std::string());
     if (!d.on) {
         if (d.told)
             swofty::log("%snot armed: %s", rt::TAG, d.why.c_str());
@@ -462,10 +475,10 @@ TraceCheck::~TraceCheck()
     if (verdict == rt::Verdict::healthy)
         last_healthy.store(call_, std::memory_order_relaxed);
     else if (watching.load(std::memory_order_relaxed))
-        report_removal(
-            verdict,
-            rt::Call{call_, uint64_t(reinterpret_cast<uintptr_t>(object_)), debug_name(object_), count_, submitted_failed_},
-            after);
+        report_removal(verdict,
+                       rt::Call{call_, uint64_t(reinterpret_cast<uintptr_t>(object_)), debug_name(object_), count_,
+                                submitted_failed_, returned_, result_},
+                       after);
     device_->Release();
 }
 

@@ -17,13 +17,17 @@ bool has(const std::string &text, const char *part) { return text.find(part) != 
 
 int main()
 {
-    expect(!rt::decide(nullptr, false, "").on && !rt::decide(nullptr, false, "").told, "a normal launch arms nothing, silently");
-    expect(rt::decide(nullptr, true, "").on, "the launch after a removed device arms");
-    expect(rt::decide("1", false, "").on, "SWOFTY_GPU_TRACE=1 arms on purpose");
-    expect(!rt::decide("0", true, "").on, "SWOFTY_GPU_TRACE=0 keeps it off after a removal");
-    expect(!rt::decide(nullptr, true, "rtss").on && rt::decide(nullptr, true, "rtss").told,
+    expect(!rt::decide(nullptr, false, false, "").on && !rt::decide(nullptr, false, false, "").told,
+           "a normal launch arms nothing, silently");
+    expect(rt::decide(nullptr, true, false, "").on, "the launch after a removed device arms");
+    expect(rt::decide("1", false, false, "").on, "SWOFTY_GPU_TRACE=1 arms on purpose");
+    expect(!rt::decide("0", true, false, "").on, "SWOFTY_GPU_TRACE=0 keeps it off after a removal");
+    expect(!rt::decide(nullptr, true, false, "rtss").on && rt::decide(nullptr, true, false, "rtss").told,
            "another hooker of the same entry points keeps it off, with a line");
-    expect(rt::decide("1", true, "rtss").on, "SWOFTY_GPU_TRACE=1 arms beside it anyway");
+    expect(rt::decide("1", true, false, "rtss").on, "SWOFTY_GPU_TRACE=1 arms beside it anyway");
+    expect(!rt::decide(nullptr, true, true, "").on && rt::decide(nullptr, true, true, "").told,
+           "a marker that cannot be cleared keeps it off, with a line");
+    expect(rt::decide("1", true, true, "").on, "SWOFTY_GPU_TRACE=1 arms despite the marker");
 
     const int32_t ok = 0, lost = int32_t(0x887a0001);
     expect(rt::judge(ok, ok) == rt::Verdict::healthy, "a healthy call");
@@ -48,14 +52,19 @@ int main()
 
     rt::Call call{"ID3D12CommandQueue::ExecuteCommandLists", 0xabc, "direct", 3, true};
     std::string line = rt::removal_line(rt::Verdict::flipped, call, lost, "none", "0x10");
-    expect(has(line, "[gpu-trace] removal: first failing call ID3D12CommandQueue::ExecuteCommandLists on 0xabc \"direct\""),
+    expect(has(line, "[gpu-trace] removal: device removed, first seen during ID3D12CommandQueue::ExecuteCommandLists on 0xabc "
+                     "\"direct\" (that call returns no HRESULT)"),
            "the flipped line names the call and the queue");
+    rt::Call create{"ID3D12Device::CreatePlacedResource", 2, {}, 0, false, true, ok};
+    expect(has(rt::removal_line(rt::Verdict::flipped, create, lost, "none", "none"),
+               "first seen during ID3D12Device::CreatePlacedResource on 0x2 unnamed (that call returned 0x00000000 S_OK)"),
+           "with what the call itself returned");
     expect(has(line, "0x887a0001 DXGI_ERROR_INVALID_CALL"), "with the reason");
     expect(has(line, "3 list(s) submitted, one with a failed Close: yes; lists with a failed Close: 0x10"),
            "and the failed lists");
     std::string gone = rt::removal_line(rt::Verdict::already_removed, {"ID3D12CommandQueue::Signal", 1, {}, 0, false}, lost,
                                         "ID3D12CommandQueue::Wait", "none");
-    expect(has(gone, "removal: already removed before ID3D12CommandQueue::Signal") &&
+    expect(has(gone, "removal: device removed, first seen before ID3D12CommandQueue::Signal") && !has(gone, "that call") &&
                has(gone, "left it healthy was ID3D12CommandQueue::Wait") && has(gone, "unnamed") && !has(gone, "submitted"),
            "a removal found late names the last healthy call");
 

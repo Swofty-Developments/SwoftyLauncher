@@ -26,6 +26,7 @@ constexpr int kDevices = 8;
 
 bool armed;
 bool removed_before;
+bool removal_repeats;
 HMODULE core_module;
 ID3D12Device *devices[kDevices];
 LONG ndevices;
@@ -159,8 +160,9 @@ void arm(const std::wstring &swofty_dir, void (*log)(const char *, ...), HMODULE
     char env[16] = {0}, denv[16] = {0};
     GetEnvironmentVariableA("SWOFTY_DRED", env, sizeof env);
     GetEnvironmentVariableA("SWOFTY_D3D_DEBUG", denv, sizeof denv);
-    const char *how_prior = "";
-    removed_before = prior_session_removed(&how_prior);
+    Prior prior = prior_session_removed();
+    removed_before = prior.removed;
+    removal_repeats = prior.removed && !prior.once;
     Decision d = decide(env, removed_before);
     bool want_debug = debug_requested(denv);
     if (!d.on && !want_debug) {
@@ -237,6 +239,8 @@ void arm(const std::wstring &swofty_dir, void (*log)(const char *, ...), HMODULE
 }
 
 bool prior_removal() { return removed_before; }
+
+bool prior_removal_repeats() { return removal_repeats; }
 
 static std::string debug_section()
 {

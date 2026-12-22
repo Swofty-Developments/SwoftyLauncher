@@ -57,7 +57,7 @@ void STDMETHODCALLTYPE exec_hook(ID3D12CommandQueue *q, UINT n, ID3D12CommandLis
         perf::Pause game;
         submit_with_depth(queue, count, first, [&] {
             TraceCheck check("ID3D12CommandQueue::ExecuteCommandLists", queue, count, first);
-            hooks.exec.call<void>(queue, count, first);
+            hooks.exec.unsafe_call<void>(queue, count, first);
         });
     });
 }
@@ -169,7 +169,7 @@ void exec_original(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *const *list
     const auto run = [&] {
         if (hooks.exec && hud::arm_policy::vtable_slot_is(q, EXEC_SLOT, hooks.exec.target())) {
             TraceCheck check("ID3D12CommandQueue::ExecuteCommandLists", q, n, lists);
-            hooks.exec.call<void>(q, n, lists);
+            hooks.exec.unsafe_call<void>(q, n, lists);
         } else
             q->ExecuteCommandLists(n, lists);
     };

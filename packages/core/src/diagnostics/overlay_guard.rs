@@ -52,8 +52,6 @@ pub struct SessionOverlay {
     pub off: Option<String>,
     pub removed: Option<String>,
     pub removal: Option<Removal>,
-    /// The core's GPU call trace line, which names the call the device was lost at.
-    pub lost_at: Option<String>,
 }
 
 /// How long before the graphics device was lost the overlay last drew, as the core's
@@ -93,17 +91,19 @@ impl Removal {
 const TAG: &str = "[overlay] ";
 const TRACE_REMOVAL: &str = "[gpu-trace] removal: ";
 
+/// What the core's GPU call trace says about where the device removal was first seen.
+pub fn device_lost_at(log: &str) -> Option<String> {
+    log.lines()
+        .find_map(|line| line.split_once(TRACE_REMOVAL))
+        .map(|(_, said)| clip(said, 240))
+}
+
 impl SessionOverlay {
     /// `None` when the log has no `[overlay]` line.
     pub fn scan(log: &str) -> Option<Self> {
         let mut s = Self::default();
         let mut any = false;
         for line in log.lines() {
-            if let Some((_, said)) = line.split_once(TRACE_REMOVAL) {
-                any = true;
-                s.lost_at.get_or_insert_with(|| clip(said, 240));
-                continue;
-            }
             let Some(at) = line.find(TAG) else {
                 continue;
             };
@@ -165,9 +165,6 @@ impl SessionOverlay {
         if let Some(r) = &self.removed {
             parts.push(r.clone());
         }
-        if let Some(at) = &self.lost_at {
-            parts.push(at.clone());
-        }
         parts.join("; ")
     }
 }
@@ -202,16 +199,15 @@ mod tests {
 ";
 
     #[test]
-    fn the_call_the_device_was_lost_at_is_shown() {
-        let log = "2026-12-22 16:54:47.100 [1] [gpu-trace] removal: first failing call \
-                   ID3D12CommandQueue::ExecuteCommandLists on 0x1 unnamed\n";
-        let s = SessionOverlay::scan(log).unwrap();
-        assert!(
-            s.describe()
-                .ends_with("first failing call ID3D12CommandQueue::ExecuteCommandLists on 0x1 unnamed"),
-            "{}",
-            s.describe()
+    fn the_trace_line_is_not_the_overlay() {
+        let log = "2026-12-22 16:54:47.100 [1] [gpu-trace] removal: device removed, first seen during \
+                   ID3D12CommandQueue::Signal on 0x1 unnamed\n";
+        assert_eq!(SessionOverlay::scan(log), None);
+        assert_eq!(
+            device_lost_at(log).as_deref(),
+            Some("device removed, first seen during ID3D12CommandQueue::Signal on 0x1 unnamed")
         );
+        assert_eq!(device_lost_at("1 [overlay] present hook armed\n"), None);
     }
 
     #[test]
