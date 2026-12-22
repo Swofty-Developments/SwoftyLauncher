@@ -60,6 +60,19 @@ bool servable(std::string_view name)
     return true;
 }
 
+// The `career` and `own` of an import.
+Status import_as(const swofty::json::Value &args, ImportAs *as)
+{
+    const auto &career = args["career"], &own = args["own"];
+    if (!career.is_null() && (!career.is_string() || !valid_career_id(career.as_string())))
+        return Status::refused("an import's career is a CareerID, 32 hex digits");
+    if (!own.is_null() && !own.is_bool())
+        return Status::refused("an import's own is true or false");
+    as->career = std::string(career.as_string());
+    as->own = own.as_bool();
+    return Status::good();
+}
+
 } // namespace
 
 // On an exe that is not a known file a row also needs this many bytes after its site inside the section.
@@ -431,6 +444,11 @@ std::string Core::hello_json() const
             caps.emplace_back(c);
     g["capabilities"] = std::move(caps);
     o["session"] = std::move(g);
+    // What both import methods take besides the image; a core without the field ignores them.
+    swofty::json::Array import_args;
+    import_args.emplace_back(std::string("career"));
+    import_args.emplace_back(std::string("own"));
+    o["import_args"] = std::move(import_args);
     return swofty::json::dump(swofty::json::Value(std::move(o)));
 }
 
@@ -707,16 +725,26 @@ void Core::run(const Call &call, Reply reply)
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_IMPORT_FILE && m == "import") {
         std::string bytes;
+        ImportAs as;
+        if (Status st = import_as(args, &as); !st.ok()) {
+            reply(st, {});
+            return;
+        }
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
             reply(Status::refused("import takes {\"bytes\": \"<base64>\"}"), {});
             return;
         }
-        s = live().import_file(std::move(bytes), queued);
+        s = live().import_file(std::move(bytes), queued, std::move(as));
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_LIVE && m == "import") {
         std::string bytes;
         std::string_view mode = args["mode"].as_string("live");
+        ImportAs as;
+        if (Status st = import_as(args, &as); !st.ok()) {
+            reply(st, {});
+            return;
+        }
         if (!ws::unbase64(args["bytes"].as_string(), &bytes) || bytes.empty()) {
             reply(Status::refused("import takes {\"bytes\": \"<base64>\", \"mode\": \"live\" | \"reload\"}"), {});
             return;
@@ -725,7 +753,7 @@ void Core::run(const Call &call, Reply reply)
                                  mode == "reload" ? SWOFTY_F1M_IMPORT_RELOAD
                                  : mode == "live" ? SWOFTY_F1M_IMPORT_LIVE
                                                   : -1,
-                                 queued);
+                                 queued, std::move(as));
         if (s.ok())
             return;
     }

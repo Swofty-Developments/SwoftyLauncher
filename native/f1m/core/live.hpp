@@ -154,10 +154,10 @@ public:
     bool puppeted() const { return puppet_; }
     // career.live; the export answers the image's bytes, raw.
     Status career_export(Done done);
-    Status career_import(std::string bytes, int mode, Done done);
+    Status career_import(std::string bytes, int mode, Done done, ImportAs as = {});
     // career.import_file: the image as a save file in a std-owned slot, then the game's own load of it; answers
     // {name, slot} once the career is in. The reload mode of career_import is the same.
-    Status import_file(std::string bytes, Done done);
+    Status import_file(std::string bytes, Done done, ImportAs as = {});
     // The game's Saved folder.
     // A received career's slot left there by a game that ended during its load is removed: Continue would open it.
     // Undoes what a game that ended during a received career's load left there, and says what it did ("" for nothing).
@@ -316,6 +316,7 @@ private:
         Done done;
         int64_t started_ms = 0;
         uintptr_t world = 0, handler = 0;
+        bool own = false;
     };
     std::optional<SlotJob> slot_job_;
     int64_t last_slot_poll_ms_ = 0;
@@ -334,6 +335,8 @@ private:
     void hold_autosave(uintptr_t handler);
     void keep_autosave();
     void release_autosave();
+    // Ends any hold and turns the game's autosave on, for a career the player owns.
+    void own_autosave(uintptr_t handler);
     void poll_slot();
     void finish_slot(const Status &s);
 };

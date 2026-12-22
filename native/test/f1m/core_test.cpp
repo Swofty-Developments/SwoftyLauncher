@@ -648,6 +648,9 @@ static void core_start()
                    hello["session"]["state"].as_string() == "fresh" &&
                    hello["session"]["capabilities"][0].as_string() == "career.live",
                "the hello: name, build, api, capability table and session");
+        expect(hello["import_args"].size() == 2 && hello["import_args"][0].as_string() == "career" &&
+                   hello["import_args"][1].as_string() == "own",
+               "the hello lists what the imports take besides the image");
         expect(hello["track_slots"].is_array() && hello["track_slots"].size() == 0,
                "the hello lists no track names while track.slots is not ok");
 

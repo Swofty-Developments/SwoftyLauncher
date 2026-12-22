@@ -1075,6 +1075,14 @@ struct CareerGame {
     uintptr_t step = 0;
     std::string db, seen, weekend = "mine", bad;
     std::u16string career_id = std::u16string(u"0123ABCD") + u'\0';
+    std::vector<std::u16string> ids;
+    uintptr_t named = 0;
+    // The running career's id, and what is on the heap besides its string.
+    std::u16string running()
+    {
+        return reinterpret_cast<const char16_t *>(*reinterpret_cast<uintptr_t *>(name.data() + f1m::career::NAME_STRING));
+    }
+    size_t left() const { return heap.blocks.size() - 1; }
     std::vector<int32_t> backups;
     int saves = 0;
     f1m::CareerSites sites{EXPORT, RELEASE, LOAD, FAILED, REBUILD, MALLOC, FREE, TAKE, REFRESH, TO_MEMORY};
@@ -1103,9 +1111,10 @@ struct CareerGame {
         put(handler, career::HANDLER_DBM, addr(dbm));
         put(handler, career::HANDLER_SAVE, addr(save));
         put(handler, career::HANDLER_NAME, addr(name));
-        put(name, career::NAME_STRING, addr(career_id));
+        named = p.fns[MALLOC](career_id.size() * 2, 0, 0);
+        std::memcpy(reinterpret_cast<void *>(named), career_id.data(), career_id.size() * 2);
+        put(name, career::NAME_STRING, named);
         put(name, career::NAME_STRING + 8, static_cast<int32_t>(career_id.size()));
-        p.allow(career_id.data(), career_id.size() * 2);
         put(handler, career::HANDLER_AUTOSAVE, uint8_t{1});
         put(save, career::SAVE_BACKUPS[0], int32_t{7});
         put(save, career::SAVE_BACKUPS[1], int32_t{9});
@@ -1156,8 +1165,8 @@ struct CareerGame {
         };
         p.fns[REFRESH] = [this](uintptr_t, uintptr_t, uintptr_t n) {
             uintptr_t data = *reinterpret_cast<uintptr_t *>(n);
-            expect(heap.owns(data) && std::memcmp(reinterpret_cast<void *>(data), career_id.data(), career_id.size() * 2) == 0,
-                   "the save's description gets a copy of the running career's id, which the game frees");
+            expect(heap.owns(data) && data != named, "the save's description gets a copy of a career id, which the game frees");
+            ids.emplace_back(reinterpret_cast<const char16_t *>(data));
             p.fns[FREE](data, 0, 0);
             seen = db;
             return uintptr_t(0);
@@ -1300,6 +1309,48 @@ static void autosave_copy()
         expect(d.back() && d.has(solo) && d.clean(), "their first solo autosave stays");
     }
     {
+        auto career = [](int n) { return std::string(31, '0') + "0123456789ABCDEF"[n]; };
+        auto old = [](const Disk &d, const std::string &c) { return d.ours / ("autosave-before-room-" + c + ".sav"); };
+        const std::string x5 = career_save(career(1), 5, "five"), x6 = career_save(career(1), 6, "six"), mine = career(0);
+        Disk d(x5);
+        AutosaveCopy keep(d.saves, d.ours);
+        expect(keep.keep_old(career(1)).ok() && !fs::exists(d.ours), "an owned career's own autosave needs no copy");
+        expect(keep.keep_old(mine).ok() && check::read(old(d, career(1))) == x5 &&
+                   fs::last_write_time(old(d, career(1))) == d.time && d.has(x5),
+               "an autosave of another career is kept before an owned one goes in");
+        d.put(career_save(mine, 9, "the room's"), 1);
+        expect(keep.keep_old(mine).ok() && check::read(old(d, career(1))) == x5 && !fs::exists(old(d, mine)),
+               "the room's career never replaces it");
+        d.put(x6, 2);
+        expect(keep.keep_old(mine).ok() && check::read(old(d, career(1))) == x6, "a later save of that career does");
+        d.put(x5, 1);
+        expect(keep.keep_old(mine).ok() && check::read(old(d, career(1))) == x6, "an earlier one does not");
+        for (int n = 2; n < 12; n++) {
+            d.put(career_save(career(n), 1, "another"), n + 1);
+            expect(keep.keep_old(mine).ok(), "each other career has its own copy");
+        }
+        size_t files = 0;
+        for (const auto &e : fs::directory_iterator(d.ours))
+            files += e.path().extension() == ".sav";
+        expect(files == AutosaveCopy::MAX_OLD && !fs::exists(old(d, career(1))) && fs::exists(old(d, career(11))),
+               "eight at most: the oldest go");
+        d.put(career_save("../../x", 1, "odd"), 20);
+        expect(keep.keep_old(mine).ok() && fs::exists(old(d, "unknown")), "an id that is not one is not part of a file name");
+    }
+    {
+        Disk d(own);
+        expect(d.take(room).ok(), "a copy is made");
+        d.put(room, 1);
+        const std::string mine(32, 'A');
+        expect(AutosaveCopy(d.saves, d.ours).keep_old(mine).ok() && d.has(own) && d.clean() &&
+                   check::read(d.ours / "autosave-before-room-unknown.sav") == own,
+               "a copy from an earlier kill goes back first, and that is what is kept");
+        fs::remove_all(d.ours);
+        fs::create_directories(d.ours / "autosave-before-room-unknown.sav.tmp" / "in the way");
+        expect(AutosaveCopy(d.saves, d.ours).keep_old(mine).code == Code::failed && d.has(own),
+               "no copy, no import of an owned career");
+    }
+    {
         Disk d(own);
         expect(d.take(room).ok(), "a copy is made");
         d.put(room, 1);
@@ -1318,11 +1369,11 @@ static void career_file()
         std::string host = CareerGame::image("host");
         for (int i = 0; i < 3; i++)
             expect(import_career(g.p, g.sites, g.h(), host.data(), host.size()).ok() && g.db == host, "an import goes in");
-        expect(g.stored() == 0 && g.heap.blocks.empty() && g.heap.bad_frees == 0,
+        expect(g.stored() == 0 && g.left() == 0 && g.heap.bad_frees == 0,
                "no image stays in the game's file store or on its heap after an import");
         g.bad = CareerGame::image("bad");
         expect(!import_career(g.p, g.sites, g.h(), g.bad.data(), g.bad.size()).ok() && g.db == host && g.stored() == 0 &&
-                   g.heap.blocks.empty(),
+                   g.left() == 0,
                "nor after a refused one, which leaves the career that was in");
     }
     {
@@ -1331,7 +1382,7 @@ static void career_file()
         std::string bytes;
         expect(export_career(g.p, g.sites, g.h(), &bytes).ok() && bytes == CareerGame::image("mine+weekend mine"),
                "an export runs the game's step before a save, so the Save_ tables are the session's");
-        expect(g.heap.blocks.empty() && g.p.locks == 1 && g.p.unlocks == 1, "under the lock, with nothing left over");
+        expect(g.left() == 0 && g.p.locks == 1 && g.p.unlocks == 1, "under the lock, with nothing left over");
     }
     {
         CareerGame g;
@@ -1343,7 +1394,7 @@ static void career_file()
         expect(g.backups == std::vector<int32_t>{0, 0} && g.save[career::SAVE_BACKUPS[0]] == 7 &&
                    g.save[career::SAVE_BACKUPS[1]] == 9,
                "this career's backups are not in the file and still in the save");
-        expect(g.stored() == 0 && g.heap.blocks.empty() && g.heap.bad_frees == 0 && g.p.locks == g.p.unlocks,
+        expect(g.stored() == 0 && g.left() == 0 && g.heap.bad_frees == 0 && g.p.locks == g.p.unlocks,
                "and nothing is left allocated");
         g.bad = host;
         expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file).code == Code::failed && file.empty() &&
@@ -1351,6 +1402,30 @@ static void career_file()
                "an image the game refuses makes no file");
         g.handler[career::HANDLER_SAVE_STATE] = 1;
         expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file).code == Code::busy, "busy during a save");
+    }
+    {
+        CareerGame g;
+        const std::string id = "00112233445566778899AABBCCDDEEFF";
+        const std::u16string wide(id.begin(), id.end());
+        std::string host = CareerGame::image("host"), file;
+        expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file, id).ok() &&
+                   g.ids == std::vector<std::u16string>{wide, u"0123ABCD"} && g.running() == u"0123ABCD",
+               "a received career's save has its own id when the caller gives it, and the running career keeps its id");
+        g.ids.clear();
+        expect(career_to_save(g.p, g.sites, g.h(), host.data(), host.size(), &file).ok() && g.ids[0] == u"0123ABCD",
+               "and the running career's when not");
+        expect(import_career(g.p, g.sites, g.h(), host.data(), host.size()).ok() && g.running() == u"0123ABCD",
+               "an import in place without an id leaves the running one");
+        g.bad = CareerGame::image("bad");
+        expect(!import_career(g.p, g.sites, g.h(), g.bad.data(), g.bad.size(), id).ok() && g.running() == u"0123ABCD" &&
+                   g.left() == 0,
+               "and so does a refused one");
+        expect(import_career(g.p, g.sites, g.h(), host.data(), host.size(), id).ok() && g.running() == wide && g.left() == 0 &&
+                   g.heap.bad_frees == 0,
+               "one with an id gives it to the running career and frees the old string");
+        expect(valid_career_id(id) && !valid_career_id("") && !valid_career_id(id + "0") &&
+                   !valid_career_id("..\\..\\..\\..\\..\\..\\..\\..\\..\\..\\xx") && !valid_career_id(std::string(32, 'G')),
+               "a career id is 32 hex digits");
     }
     {
         check::TempDir dir("f1m-slot");
@@ -1719,7 +1794,8 @@ static void game_state()
     check::TempDir dir("f1m-reload");
     l.set_saved_dir(dir.path);
     auto slot_file = dir.path / "SaveGames" / "swofty_mp-reload.sav", auto_file = dir.path / "SaveGames" / "autosave.sav";
-    auto keep_file = dir.path / "Swofty" / "autosave.keep";
+    auto keep_file = dir.path / "Swofty" / "autosave.keep", old_file = dir.path / "Swofty" / "autosave-before-room-unknown.sav";
+    const std::string own_id(32, 'A');
     const std::string own_auto = career_save("OWN", 30, "the player's own");
     l.set_saved_dir({});
     put_file(slot_file, "left by a game that ended during its load");
@@ -1734,7 +1810,8 @@ static void game_state()
     auto own_time = std::filesystem::last_write_time(auto_file) - std::chrono::hours(1);
     std::filesystem::last_write_time(auto_file, own_time);
     GameHeap game_heap(p, at(all, "ue.fmemory_malloc"), at(all, "ue.fmemory_free"));
-    std::string mine("SQLite format 3\0mine", 20), db_image("SQLite format 3\0rest of the image", 33), in_db = mine, in_save;
+    std::string mine("SQLite format 3\0mine", 20), db_image("SQLite format 3\0rest of the image", 33), in_db = mine, in_save,
+                                                                                                       in_id;
     uintptr_t save = w.obj(0x290, 0, "CareerSaveGame_0"), name_holder = w.obj(0x50, 0, "holder");
     p.allow(reinterpret_cast<void *>(save), 0x290);
     w.put(handler + career::HANDLER_SAVE, save);
@@ -1753,13 +1830,19 @@ static void game_state()
         in_db.assign(*reinterpret_cast<char **>(arr), static_cast<size_t>(*reinterpret_cast<int32_t *>(arr + 8)));
         return uintptr_t(1);
     };
-    p.fns[at(all, "career.save_refresh")] = [&](uintptr_t s, uintptr_t d, uintptr_t) {
-        expect(s == save && d == db, "the career save object is filled from the database manager");
+    p.fns[at(all, "career.save_refresh")] = [&](uintptr_t s, uintptr_t d, uintptr_t id) {
+        expect(s && d == db, "the career save object is filled from the database manager");
         in_save = in_db;
+        std::u16string text;
+        if (uintptr_t data = *reinterpret_cast<uintptr_t *>(id)) {
+            text = reinterpret_cast<const char16_t *>(data);
+            p.fns[at(all, "ue.fmemory_free")](data, 0, 0);
+        }
+        in_id = text.empty() ? std::string("ROOM") : std::string(text.begin(), text.end());
         return uintptr_t(0);
     };
     p.fns[at(all, "career.save_to_memory")] = [&](uintptr_t, uintptr_t out, uintptr_t) {
-        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), career_save("ROOM", 90, in_save));
+        uintptr_t arr = game_heap.array(p, at(all, "ue.fmemory_malloc"), career_save(in_id, 90, in_save));
         std::memcpy(reinterpret_cast<void *>(out), reinterpret_cast<void *>(arr), 16);
         p.fns[at(all, "ue.fmemory_free")](arr, 0, 0);
         return uintptr_t(1);
@@ -1775,7 +1858,12 @@ static void game_state()
     p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) {
         std::string file = check::read(slot_file);
         order.push_back("start " + loaded + ": " + file.substr(file.rfind('\0') + 1));
-        expect(check::read(keep_file) == own_auto, "the copy of the player's autosave is whole before the load starts");
+        auto id = read_save_id(file);
+        if (id && id->career == own_id)
+            expect(!std::filesystem::exists(keep_file) && check::read(old_file) == own_auto,
+                   "before an owned career loads, the autosave it replaces is kept under its own name");
+        else
+            expect(check::read(keep_file) == own_auto, "the copy of the player's autosave is whole before the load starts");
         return uintptr_t(0);
     };
     auto autosave = [&] {
@@ -1855,6 +1943,47 @@ static void game_state()
         l.on_engine_tick();
         expect(autosave() == 1, "and keeps them");
     }
+    uintptr_t third = w.obj(0x290, 0, "CareerSaveGame_m");
+    p.allow(reinterpret_cast<void *>(third), 0x290);
+    for (uintptr_t mode : {mgmt, sim_mode}) {
+        put_file(auto_file, own_auto);
+        w.put(handler + career::HANDLER_SAVE, save);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{1});
+        a = {};
+        expect(l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done()).ok(), "an import in place is queued");
+        game_queue().drain();
+        expect(a.called && a.status.ok() && autosave() == 0, "a received career in place holds autosaves");
+        in_db = mine;
+        a = {};
+        l.import_file(db_image, a.done(), {own_id, true});
+        game_queue().drain();
+        expect(!a.called && autosave() == 0, "that hold lasts until the player's own career is in");
+        const std::string room_auto = career_save(own_id, 91, "the player's own room");
+        put_file(auto_file, room_auto);
+        arrives(third, mode);
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+        wait();
+        expect(a.called && a.status.ok() && autosave() == 1 && check::read(auto_file) == room_auto,
+               "then the game's autosave is on, in the career and in a weekend, and its file stays");
+        l.on_engine_tick();
+        expect(autosave() == 1, "with no hold left");
+        w.put(handler + career::HANDLER_AUTOSAVE, uint8_t{0});
+        a = {};
+        l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {own_id, true});
+        game_queue().drain();
+        l.on_engine_tick();
+        expect(a.called && a.status.ok() && autosave() == 1 && check::read(auto_file) == room_auto,
+               "an owned career in place has them on as well");
+        in_db = mine;
+        a = {};
+        l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"", true});
+        game_queue().drain();
+        expect(a.called && a.status.ok() && autosave() == 0, "own without a career changes nothing: autosaves are held");
+        in_db = mine;
+    }
+    expect(l.import_file(db_image, a.done(), {"..", false}).code == Code::refused &&
+               l.career_import(db_image, SWOFTY_F1M_IMPORT_LIVE, a.done(), {"..", false}).code == Code::refused,
+           "a career that is not an id is refused");
     w.put(world + state::WORLD_GAME_MODE, menu);
     w.put(viewport + state::VIEWPORT_WORLD, world);
     a = {};

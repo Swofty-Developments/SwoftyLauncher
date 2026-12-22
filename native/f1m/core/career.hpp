@@ -75,13 +75,27 @@ Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::
 // Replaces the live career database with `bytes` (one SQLite image). failed when the game's LoadImage refuses it, with the
 // career it had put back (the game's own failure step loads the database of a new game instead). LoadImage keeps the
 // image in the database manager's file store, so it is handed over in FMemory and taken out again after. busy while the
-// game saves or loads.
-Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size);
+// game saves or loads. `career_id`, when given, becomes the running career's CareerID, which the image does not hold.
+Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size,
+                     const std::string &career_id = {});
 
 // `bytes` as the save file the game would write for that career, in `file`; the running career is what it was after.
 // SaveSlot cannot make it: its delegate writes the running session into the image first. The image does go through the
-// database manager, for the save's description comes from there and the game picks the level to load by it.
-Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file);
+// database manager, for the save's description comes from there and the game picks the level to load by it. The save's
+// CareerID is `career_id`, or the running career's when that is empty: the image holds none.
+Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file,
+                      const std::string &career_id = {});
+
+// 32 hex digits, as the game makes a CareerID.
+bool valid_career_id(std::string_view id);
+
+// What the caller of an import says about its career: its CareerID, and whether this player owns it, so that the game
+// autosaves it as their own. `own` counts only with a career.
+struct ImportAs {
+    std::string career;
+    bool own = false;
+    bool owned() const { return own && !career.empty(); }
+};
 
 // Frees the images the game's own loads left in the database manager's file store; nothing when the handler is busy.
 void drop_loaded(Platform &p, const CareerSites &s, uintptr_t handler);
@@ -110,8 +124,16 @@ public:
     // the copy. With no autosave before, the received career moves to autosave.received. `over` false leaves the copy in
     // place: the load may still write.
     Status put_back(bool over, bool *changed) const;
+    // Before a career the player owns goes in and the game autosaves it: a copy still there goes back, then an autosave
+    // of any other career than `career` is copied to autosave-before-room-<its CareerID>.sav. One file a career, replaced
+    // only by a later save of that same career; the oldest go when there are more than MAX_OLD.
+    Status keep_old(const std::string &career) const;
+
+    static constexpr size_t MAX_OLD = 8;
 
 private:
+    // The autosave and its time; nothing in `file` when there is none.
+    Status read(std::optional<std::string> *file, std::filesystem::file_time_type *time) const;
     std::filesystem::path saves_, dir_;
 };
 

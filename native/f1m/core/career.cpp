@@ -120,26 +120,39 @@ Status open_career(Platform &p, uintptr_t handler, uintptr_t *dbm)
     return p.try_lock(handler + career::HANDLER_LOCK) ? Status::good() : locked_out();
 }
 
-// The FString at `from` as another one in the game's memory.
-bool copy_string(Platform &p, const CareerSites &s, uintptr_t from, ByteArray *out)
+// `text`, its closing zero included, as an FString in the game's memory, so the game may free it.
+bool game_string(Platform &p, uintptr_t malloc_at, uintptr_t free_at, const std::u16string &text, ByteArray *out)
+{
+    *out = {};
+    if (text.empty())
+        return true;
+    size_t size = text.size() * sizeof(char16_t);
+    uintptr_t data = 0, ret = 0;
+    if (!p.call(malloc_at, size, 8, 0, &data) || !data)
+        return false;
+    int32_t num = static_cast<int32_t>(text.size());
+    *out = {reinterpret_cast<uint8_t *>(data), num, num};
+    if (p.write(data, text.data(), size))
+        return true;
+    p.call(free_at, data, 0, 0, &ret);
+    *out = {};
+    return false;
+}
+
+std::u16string widen(const std::string &ascii)
+{
+    std::u16string text(ascii.begin(), ascii.end());
+    text.push_back(u'\0');
+    return text;
+}
+
+bool read_string(Platform &p, uintptr_t from, std::u16string *text)
 {
     ByteArray str{};
     if (!p.read(from, &str, sizeof str) || str.num < 0 || str.num > 4096 || (str.num && !str.data))
         return false;
-    *out = {};
-    if (!str.num)
-        return true;
-    std::u16string text(static_cast<size_t>(str.num), 0);
-    size_t size = text.size() * sizeof(char16_t);
-    uintptr_t data = 0;
-    if (!p.read(reinterpret_cast<uintptr_t>(str.data), text.data(), size) || !p.call(s.malloc, size, 8, 0, &data) || !data)
-        return false;
-    *out = {reinterpret_cast<uint8_t *>(data), str.num, str.num};
-    if (p.write(data, text.data(), size))
-        return true;
-    uintptr_t ret = 0;
-    p.call(s.free, data, 0, 0, &ret);
-    return false;
+    text->assign(static_cast<size_t>(str.num), u'\0');
+    return text->empty() || p.read(reinterpret_cast<uintptr_t>(str.data), text->data(), text->size() * sizeof(char16_t));
 }
 
 Status run_save_step(Platform &p, uintptr_t handler)
@@ -228,7 +241,8 @@ Status export_career(Platform &p, const CareerSites &s, uintptr_t handler, std::
     return st;
 }
 
-Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size)
+Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size,
+                     const std::string &career_id)
 {
     uintptr_t dbm = 0;
     if (Status st = check_image(bytes, size); !st.ok())
@@ -239,18 +253,30 @@ Status import_career(Platform &p, const CareerSites &s, uintptr_t handler, const
     Status st = export_image(p, s, dbm, &before);
     if (st.ok() && !game_image(p, s, bytes, size, &image))
         st = Status::failed("the game's FMemory::Malloc did not give the image memory");
+    // The id is ready before the career goes in, for nothing may fail after it.
+    ByteArray id{}, old{};
+    uintptr_t name = 0, ret = 0;
+    if (st.ok() && !career_id.empty() &&
+        (!p.get(handler + career::HANDLER_NAME, &name) || !name || !p.read(name + career::NAME_STRING, &old, sizeof old) ||
+         !game_string(p, s.malloc, s.free, widen(career_id), &id)))
+        st = Status::failed("the game's career id does not take the received career's");
     if (st.ok()) {
         st = load_image(p, s, dbm, image);
         if (!st.ok())
             put_back(p, s, handler, dbm, before, &st);
     }
+    if (st.ok() && id.data && p.write(name + career::NAME_STRING, &id, sizeof id))
+        id = old;
+    if (id.data)
+        p.call(s.free, reinterpret_cast<uintptr_t>(id.data), 0, 0, &ret);
     free_image(p, s, image);
     free_image(p, s, before);
     p.unlock(handler + career::HANDLER_LOCK);
     return st;
 }
 
-Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file)
+Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, const void *bytes, size_t size, std::string *file,
+                      const std::string &career_id)
 {
     uintptr_t dbm = 0, save = 0, name = 0, ret = 0;
     if (Status st = check_image(bytes, size); !st.ok())
@@ -267,15 +293,17 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
         st = Status::failed("the game's FMemory::Malloc did not give the image memory");
     if (st.ok()) {
         // The game's function frees the string it is given, so each call gets a copy, as SaveSlot's does.
-        auto refresh = [&] {
+        std::u16string running;
+        bool named = read_string(p, name + career::NAME_STRING, &running);
+        auto refresh = [&](const std::u16string &text) {
             ByteArray id{};
-            if (!copy_string(p, s, name + career::NAME_STRING, &id))
+            if (!named || !game_string(p, s.malloc, s.free, text, &id))
                 return false;
             return p.call(s.save_refresh, save, dbm, reinterpret_cast<uintptr_t>(&id), &ret);
         };
         ByteArray out{};
         st = load_image(p, s, dbm, image);
-        if (st.ok() && !refresh())
+        if (st.ok() && !refresh(career_id.empty() ? running : widen(career_id)))
             st = Status::failed("the game's save of the received career faulted");
         // The save's two backups are the running career's; none are written.
         std::array<int32_t, 2> backups{};
@@ -296,7 +324,7 @@ Status career_to_save(Platform &p, const CareerSites &s, uintptr_t handler, cons
         // A good save file replaces the running career whether or not that one came back.
         Status back = st;
         put_back(p, s, handler, dbm, before, &back);
-        refresh();
+        refresh(running);
         if (!st.ok())
             st = back;
     }
@@ -324,6 +352,7 @@ constexpr const char *AUTOSAVE_FILE = "autosave.sav";
 constexpr const char *COPY_FILE = "autosave.keep";
 constexpr const char *ROOM_FILE = "autosave.room";
 constexpr const char *RECEIVED_FILE = "autosave.received";
+constexpr const char *OLD_PREFIX = "autosave-before-room-";
 
 // Writes `bytes` to <to>.tmp, flushes them to the disk, gives the file `time`, then renames it over `to`.
 Status write_whole(const std::filesystem::path &to, const std::string &bytes, const std::filesystem::file_time_type *time)
@@ -429,6 +458,65 @@ std::optional<SaveId> read_save_id(const std::string &file)
     return std::nullopt;
 }
 
+bool valid_career_id(std::string_view id)
+{
+    return id.size() == 32 && id.find_first_not_of("0123456789ABCDEFabcdef") == std::string_view::npos;
+}
+
+Status AutosaveCopy::read(std::optional<std::string> *file, std::filesystem::file_time_type *time) const
+{
+    std::error_code ec;
+    auto autosave = saves_ / AUTOSAVE_FILE;
+    file->reset();
+    bool there = std::filesystem::exists(autosave, ec);
+    if (ec)
+        return Status::failed("the player's autosave does not read: " + ec.message());
+    if (!there)
+        return Status::good();
+    *time = std::filesystem::last_write_time(autosave, ec);
+    auto size = ec ? 0 : std::filesystem::file_size(autosave, ec);
+    if (!ec)
+        *file = read_file(autosave, MAX_SAVE);
+    if (!*file || (*file)->size() != size)
+        return Status::failed("the player's autosave does not read, so no copy of it was made");
+    return Status::good();
+}
+
+Status AutosaveCopy::keep_old(const std::string &career) const
+{
+    bool changed = false;
+    if (Status st = put_back(true, &changed); !st.ok())
+        return st;
+    std::optional<std::string> own;
+    std::filesystem::file_time_type time{};
+    if (Status st = read(&own, &time); !st.ok())
+        return st;
+    auto id = own ? read_save_id(*own) : std::nullopt;
+    if (!own || (id && id->career == career))
+        return Status::good();
+    std::string name = OLD_PREFIX + (id && valid_career_id(id->career) ? id->career : std::string("unknown")) + ".sav";
+    std::error_code ec;
+    auto to = dir_ / name;
+    if (auto at = std::filesystem::last_write_time(to, ec); !ec && at >= time)
+        return Status::good();
+    if (Status st = write_whole(to, *own, &time); !st.ok())
+        return Status::failed("the player's autosave of another career was not copied: " + st.reason);
+    std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> old;
+    for (std::filesystem::directory_iterator it(dir_, ec), end; !ec && it != end; it.increment(ec)) {
+        std::string file = utf8(it->path().filename());
+        if (file.rfind(OLD_PREFIX, 0) != 0 || !file.ends_with(".sav") || file == name)
+            continue;
+        std::error_code time_ec;
+        auto at = std::filesystem::last_write_time(it->path(), time_ec);
+        if (!time_ec)
+            old.emplace_back(at, it->path());
+    }
+    std::sort(old.begin(), old.end());
+    for (size_t i = 0; i + MAX_OLD <= old.size(); i++)
+        std::filesystem::remove(old[i].second, ec);
+    return Status::good();
+}
+
 Status AutosaveCopy::take(const std::string &received) const
 {
     auto id = read_save_id(received);
@@ -437,23 +525,16 @@ Status AutosaveCopy::take(const std::string &received) const
     bool changed = false;
     if (Status st = put_back(true, &changed); !st.ok())
         return st;
-    std::error_code ec;
-    auto autosave = saves_ / AUTOSAVE_FILE;
-    bool kept = std::filesystem::exists(autosave, ec);
-    if (ec)
-        return Status::failed("the player's autosave does not read: " + ec.message());
-    if (kept) {
-        auto time = std::filesystem::last_write_time(autosave, ec);
-        auto size = ec ? 0 : std::filesystem::file_size(autosave, ec);
-        auto own = ec ? std::nullopt : read_file(autosave, MAX_SAVE);
-        if (!own || own->size() != size)
-            return Status::failed("the player's autosave does not read, so no copy of it was made");
+    std::optional<std::string> own;
+    std::filesystem::file_time_type time{};
+    if (Status st = read(&own, &time); !st.ok())
+        return st;
+    if (own)
         if (Status st = write_whole(dir_ / COPY_FILE, *own, &time); !st.ok())
             return Status::failed("the player's autosave was not copied: " + st.reason);
-    }
     // Written last: a copy without it is from a load that never started.
     Status st =
-        write_whole(dir_ / ROOM_FILE, id->career + " " + std::to_string(id->day) + (kept ? " kept\n" : " none\n"), nullptr);
+        write_whole(dir_ / ROOM_FILE, id->career + " " + std::to_string(id->day) + (own ? " kept\n" : " none\n"), nullptr);
     return st.ok() ? st : Status::failed("the note beside the player's autosave copy was not written: " + st.reason);
 }
 
@@ -528,16 +609,10 @@ namespace {
 // terminating 0.
 bool game_fstring(Platform &p, const SlotSites &s, const std::string &text, uint8_t out[career::FSTRING_SIZE])
 {
-    std::u16string wide(text.begin(), text.end());
-    wide.push_back(0);
-    size_t bytes = wide.size() * sizeof(char16_t);
-    uintptr_t data = 0;
-    if (!p.call(s.malloc, bytes, 8, 0, &data) || !data || !p.write(data, wide.data(), bytes))
+    ByteArray str{};
+    if (!game_string(p, s.malloc, s.free, widen(text), &str))
         return false;
-    int32_t n = static_cast<int32_t>(wide.size());
-    std::memcpy(out, &data, 8);
-    std::memcpy(out + 8, &n, 4);
-    std::memcpy(out + 12, &n, 4);
+    std::memcpy(out, &str, career::FSTRING_SIZE);
     return true;
 }
 
