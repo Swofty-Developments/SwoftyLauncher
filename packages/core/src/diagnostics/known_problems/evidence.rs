@@ -128,6 +128,7 @@ impl Evidence {
             .map(|(id, m)| (id.clone(), m.version.to_string()))
             .collect();
         let profile = store.active_profile();
+        crate::build::sound_bundles::drop_supplied(&mut self.sound_bundles, store, &profile);
         if let Ok(p) = store.profile(&profile) {
             self.off = p
                 .addons

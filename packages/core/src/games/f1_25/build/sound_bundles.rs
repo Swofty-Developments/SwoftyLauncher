@@ -9,6 +9,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::game_folder::stock::STEAM_VERIFY_URL;
+use crate::store::Store;
 
 const DIR: &str = "audio/2025/bundles";
 const MAGIC: [u8; 4] = *b"bndl";
@@ -73,6 +74,43 @@ fn supplied<'a>(
         .collect()
 }
 
+/// The bad bundles in the game folder that `profile`'s addons don't supply.
+pub fn unsupplied(game: &Path, store: &Store, profile: &str) -> Vec<String> {
+    let mut files = damaged(game);
+    drop_supplied(&mut files, store, profile);
+    files
+}
+
+/// Takes out of `files` the bundles `profile`'s addons supply: those its last build replaces or adds, and the
+/// stock sounds its on addons' data files give a file of their own.
+pub fn drop_supplied(files: &mut Vec<String>, store: &Store, profile: &str) {
+    if files.is_empty() {
+        return;
+    }
+    let plan = crate::cache::latest_plan(&store.overlays_dir(profile))
+        .and_then(|path| crate::read_json::<Value>(&path).ok())
+        .unwrap_or_default();
+    let rels: Vec<String> = ["replace", "add", "loader"]
+        .iter()
+        .filter_map(|key| plan.get(key).and_then(Value::as_object))
+        .flat_map(|files| files.keys().cloned())
+        .collect();
+    let dirs = store
+        .profile(profile)
+        .map(|p| p.enabled().map(|id| store.addon_dir(id)).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let supplied = supplied(rels.iter(), data_files(dirs.into_iter()));
+    files.retain(|f| !supplied.contains(&f.to_ascii_lowercase()));
+}
+
+fn data_files(addon_dirs: impl Iterator<Item = std::path::PathBuf>) -> impl Iterator<Item = String> {
+    addon_dirs.flat_map(|dir| {
+        crate::stdlib::data::files(&dir)
+            .into_iter()
+            .filter_map(move |rel| std::fs::read_to_string(dir.join(rel)).ok())
+    })
+}
+
 /// What to tell a player about the bundles `files`, or `None` when there are none.
 pub fn warning(files: &[String]) -> Option<String> {
     let (what, which) = match files {
@@ -105,12 +143,7 @@ pub(super) fn check(
     if files.is_empty() {
         return None;
     }
-    let data = addon_dirs.flat_map(|dir| {
-        crate::stdlib::data::files(&dir)
-            .into_iter()
-            .filter_map(move |rel| std::fs::read_to_string(dir.join(rel)).ok())
-    });
-    let supplied = supplied(plan.into_iter().flat_map(BTreeMap::keys), data);
+    let supplied = supplied(plan.into_iter().flat_map(BTreeMap::keys), data_files(addon_dirs));
     files.retain(|f| !supplied.contains(&f.to_ascii_lowercase()));
     warning(&files)
 }
@@ -194,6 +227,29 @@ mod tests {
         let replaced = BTreeMap::from([("audio/2025/bundles/ferrari_2025.bdl".to_owned(), addon.clone())]);
         let plan = [&replaced, &BTreeMap::new(), &BTreeMap::new()];
         assert_eq!(check(&root, plan, std::iter::once(addon)), None);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn a_profiles_last_build_tells_which_bundles_its_addons_supply() {
+        let root = game(
+            "profile",
+            &[("ferrari_2025.bdl", b"RIFF"), ("honda_2025.bdl", b"RIFF")],
+        );
+        let store = Store::new(root.join("data"));
+        store.create_profile("p", None).unwrap();
+        assert_eq!(
+            unsupplied(&root, &store, "p"),
+            ["ferrari_2025.bdl", "honda_2025.bdl"]
+        );
+        let build = store.overlay_dir("p", "h1");
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::write(
+            build.join(crate::build::PLAN_FILE),
+            r#"{ "replace": { "audio/2025/bundles/ferrari_2025.bdl": "x" } }"#,
+        )
+        .unwrap();
+        assert_eq!(unsupplied(&root, &store, "p"), ["honda_2025.bdl"]);
         std::fs::remove_dir_all(&root).ok();
     }
 }
