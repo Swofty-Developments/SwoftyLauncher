@@ -638,6 +638,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var undo = [];
         var Texture = null;
         var hiddenUi = false;
+        var loaded = false;
         var official = "Race control";
         var gameUntil = 0;
         var before = facts(store.get());
@@ -861,13 +862,15 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             var state = store.get();
             var host = !!(before && before.isHost);
             var s = std.race && std.race.session;
-            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, open: open };
+            return { on: host && !!Kit.Panel && !page && !hiddenUi && !!(s && s.inSession), count: host ? openCases(state && state.topics).length + before.asks.length : 0, loaded: loaded, open: open };
         }
 
         var entry = std.ui.mount("weekend", Entry, entryProps(), { live: false });
         off(entry);
-        // The button may be drawn before the game's components are there, and nothing else redraws it in a quiet room.
+        // The button may be drawn before the game's components are there. Nothing else redraws it in a quiet room, and the
+        // game's Preact skips a redraw with equal props.
         Kit.ready().then(function () {
+            loaded = true;
             if (alive)
                 entry.update(entryProps());
         });
