@@ -5,6 +5,7 @@
 //! ([`host`]). Every function here does nothing, or returns the reason, while the module isn't loaded.
 
 pub mod attach;
+pub mod block;
 mod grant;
 mod host;
 pub mod launch;
@@ -223,7 +224,7 @@ fn load_for_settle(root: &Path) -> Option<Arc<Client>> {
 }
 
 /// What this computer brings to a room, as the module reads it: the game's saves folder and game folder, Steam's
-/// build of the game (none when Play starts an Epic Games copy), the addons on (by id and version) and whether the game runs.
+/// build of the game (none when Play starts a copy Steam didn't install), the addons on (by id and version) and whether the game runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Here {
     pub saves: PathBuf,
@@ -236,16 +237,23 @@ pub struct Here {
     pub running: bool,
 }
 
+/// Steam's build number of the copy in `game_dir`: none when that copy isn't the one Steam installed, so an Epic Games
+/// copy never goes by the Steam copy next to it, not even one of a version nobody knows. With no copy chosen, Steam's own.
+fn steam_build(game_dir: Option<&Path>, roots: &[PathBuf]) -> Option<u64> {
+    use crate::platform::steam;
+    let app = swofty_addon::game::F1_MANAGER_24.steam_app_id()?;
+    match game_dir {
+        Some(dir) => steam::copy_in(app, dir, roots),
+        None => roots.iter().find_map(|r| steam::find_app_in(r, app)),
+    }?
+    .build_id
+}
+
 impl Here {
     /// This computer for the data folder `root`, with the game's saves in `saves` and the copy Play starts in
     /// `game_dir`.
     pub fn read(root: &Path, saves: &Path, game_dir: Option<&Path>) -> Self {
-        let epic = game_dir.is_some_and(|d| super::build_support::check(&super::native::exe(d)).is_epic());
-        let steam_build = swofty_addon::game::F1_MANAGER_24
-            .steam_app_id()
-            .filter(|_| !epic)
-            .and_then(crate::platform::steam::find_app)
-            .and_then(|i| i.build_id);
+        let steam_build = steam_build(game_dir, &crate::platform::steam::steam_roots());
         let store = super::addons::Store::new(root);
         let ids = |list: Vec<super::addons::Stored>| -> Vec<(String, String)> {
             list.into_iter()

@@ -1685,5 +1685,16 @@
   "Loaded without its season, a career counts as a stock one. Switch to a profile with the season on first, or play anyway and leave that career alone.": "未启用对应赛季时载入的生涯会被视为原版生涯。请先切换到已启用该赛季的配置文件，或仍然开始游戏但不要载入该生涯。",
   "To play them, switch to a profile with their track and season add-ons on. Without its season, a career also counts as a stock one.": "要游玩这些生涯，请切换到已启用其赛道和赛季插件的配置文件。另外，未启用对应赛季的生涯会被视为原版生涯。",
   "{count} career save couldn't be read, so it may need Swofty's files too.": ["有 {count} 个生涯存档无法读取，它们可能也需要 Swofty 的文件。"],
-  "The saves folder couldn't be read, so careers that need Swofty's files may be missed.": "无法读取存档文件夹，因此可能会漏掉需要 Swofty 文件的生涯。"
+  "The saves folder couldn't be read, so careers that need Swofty's files may be missed.": "无法读取存档文件夹，因此可能会漏掉需要 Swofty 文件的生涯。",
+  "Your game file was changed": "游戏文件已被更改",
+  "Another multiplayer mod is installed": "已安装其他多人模组",
+  "F1Manager24.exe isn't the original file any more, so rooms can't use your game. Remove any mod that replaces it. Then open your Steam Library, right-click F1 Manager 2024 and choose Properties, Installed Files, Verify integrity of game files.": "F1Manager24.exe 已不是原始文件，因此房间无法使用你的游戏。请移除所有替换该文件的模组，然后打开 Steam 库，右键点击 F1 Manager 2024，依次选择“属性”“已安装文件”“验证游戏文件的完整性”。",
+  "F1Manager24.exe isn't the original file any more, so rooms can't use your game. Remove any mod that replaces it. Then open your Epic Games Library, click the three dots on F1 Manager 2024 and choose Manage, Verify.": "F1Manager24.exe 已不是原始文件，因此房间无法使用你的游戏。请移除所有替换该文件的模组，然后打开 Epic Games 库，点击 F1 Manager 2024 上的三个点，依次选择“管理”“验证”。",
+  "The F1M24OnlineNative multiplayer mod is in your game, and rooms can't run next to it. Move it aside or remove it to use rooms.": "你的游戏中装有多人模组 F1M24OnlineNative，房间无法与它同时运行。请将它移开或移除后再使用房间。",
+  "This launcher is missing files that rooms need. Update the launcher, then try again.": "此启动器缺少房间所需的文件。请更新启动器，然后重试。",
+  "Your version of F1 Manager 2024 ({build}) can't be used in rooms yet. Update the game and this launcher, then try again.": "你的 F1 Manager 2024 版本（{build}）暂时无法在房间中使用。请更新游戏和此启动器，然后重试。",
+  "UE4SS is in your game. Rooms usually work with it, but it can keep your game from going live. If that happens, turn it off: close the game and move {dll} out of the folder that has F1Manager24.exe.": "你的游戏中装有 UE4SS。房间通常可以与它一起运行，但它可能会使你的游戏无法联机。如果出现这种情况，请将它关闭：退出游戏，并把 {dll} 移出 F1Manager24.exe 所在的文件夹。",
+  "Move it aside": "移开",
+  "Your F1 Manager 2024 is version 1.10.0, and rooms need 1.11.0. Update the game in the Epic Games Launcher, then try again.": "你的 F1 Manager 2024 是 1.10.0 版本，而房间需要 1.11.0。请在 Epic Games Launcher 中更新游戏，然后重试。",
+  "Your version of F1 Manager 2024 ({build}) can't play live race weekends yet. You can still join or open a room, but because of your game its race weekends won't be live for anyone.": "你的 F1 Manager 2024 版本（{build}）暂时无法实时进行比赛周末。你仍然可以加入或创建房间，但由于你的游戏，房间里的比赛周末对所有人都不会是实时的。"
 }
