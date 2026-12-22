@@ -814,6 +814,7 @@ static void race()
     l.puppet(true);
     expect(l.on_sim_step(s), "a puppet with nothing from the host leaves the sim running");
     l.puppet(false);
+    l.on_engine_tick();
     expect(l.no_pause_layers("[2]").ok() && !l.on_time_scale_push(2, true, 0.0f) && !l.on_time_scale_pop(2),
            "no_pause_layers filters the shared time-scale setter");
     expect(l.no_pause_layers("[\"pit_options\",\"strategy\",\"notifications\",\"car_modals\"]").ok() &&
@@ -2346,6 +2347,8 @@ struct PuppetRig {
     {
         l.start(&p, rows, t, ev.emit(), [this](const std::string &s) { lines.push_back(s); });
     }
+    // The queue outlives this Live: what puppet(false) left in it runs while there is still one.
+    ~PuppetRig() { l.on_engine_tick(); }
     f1m::Status apply(const std::string &frame, std::string *result = nullptr)
     {
         Answer a;
