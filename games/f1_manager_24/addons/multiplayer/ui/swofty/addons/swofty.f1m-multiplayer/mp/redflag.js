@@ -8,6 +8,7 @@ define([], function () {
     var REPORT = "racecontrol.report";
     var STOPS = ["pit_request", "pit_call_in", "pit_cancel"];
     var BUTTON = "project/components/SimpleButton";
+    var INPUT = "common/core/Input";
     var DIALOG = ".PitOptionsRedFlagModal_content";
     var SCREENS = ".StrategyView_root, .DataViewContent_root";
     var AGAIN_MS = 2000;
@@ -157,6 +158,7 @@ define([], function () {
         // The cars this player said need no stop: { flag, cars: { car: true } }.
         var skips = { flag: null, cars: {} };
         var Button = null;
+        var pad = function () { return false; };
 
         function flag() {
             return flagOf(store.get().topics);
@@ -308,9 +310,9 @@ define([], function () {
             look();
         }
 
-        // Under the page's line. A mouse presses them: the race's own controls have the pad.
+        // Under the page's line. Only a mouse presses them, for the race's own controls have the pad, so a pad's player sees none.
         function Skips() {
-            var left = Button && mine(false) ? open() : [];
+            var left = Button && !pad() && mine(false) ? open() : [];
             return !left.length ? null : std.h("div", { className: "f1m-mp-skips" }, left.map(function (it) {
                 return std.h(Button, { key: it.car, rootClassName: "f1m-mp-skip", label: "No stop for " + it.name, focusable: false, focusOnHover: false, onSelect: function () { skip(it); } });
             }));
@@ -346,8 +348,9 @@ define([], function () {
         };
         current = mine;
         if (std.ui && typeof std.ui.mount === "function" && std.game && typeof std.game.require === "function")
-            std.game.require(BUTTON).then(function (m) {
-                Button = !gone && m && m.SimpleButton;
+            Promise.all([std.game.require(BUTTON), std.game.require(INPUT)]).then(function (ms) {
+                Button = !gone && ms[0] && ms[1] && typeof ms[1].getInputMethod === "function" && ms[0].SimpleButton;
+                pad = function () { return ms[1].getInputMethod() === "Gamepad"; };
                 if (!Button)
                     return;
                 var shownSkips = std.ui.mount("raceweekend.top", Skips, {}, { every: 500 });
