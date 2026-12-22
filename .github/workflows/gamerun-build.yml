@@ -20,7 +20,7 @@ jobs:
           - side: before
             ref: 048592de38cc9c2d3089fe26e0ef3e9165261283
           - side: after
-            ref: ce07f1ece61ef565fa80957a8cefcc52a407084e
+            ref: e5e8b22ef58609fb039f721eaf5f64550b7d9719
     steps:
       - uses: actions/checkout@v7
         with:
