@@ -398,6 +398,7 @@ fn a_restore_never_takes_over_what_another_data_folder_left() {
     let f = Fixture::new("two-folders");
     let other = f.root.join("other-data");
     f.put(CAREERS, "the player's");
+    f.put(OVERLAY, "the player's layout");
     f.put(
         INDEX,
         r#"[{ "career": "6f3e9a", "label": "Progressive", "addons": [] }]"#,

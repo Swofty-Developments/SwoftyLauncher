@@ -233,7 +233,9 @@ impl<'a> Installer<'a> {
             return Err(Error::Leftovers(conflicts));
         }
         let (mut j, registry) = self.open_journal(plan, &baseline, &objects, &mut placed, &after)?;
-        crate::game_folder::recovery::claim_owner(self.data, &self.game.dir);
+        if self.session {
+            crate::game_folder::recovery::claim_owner(self.data, &self.game.dir);
+        }
         let sources = sources(plan);
         crate::now_doing("copying the mods into the game folder");
         let copied = self.copy_entries(&mut j, &sources, stash, hashes, registry.as_ref())?;
