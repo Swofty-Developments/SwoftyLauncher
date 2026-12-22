@@ -568,6 +568,7 @@ mod tests {
         let mut doc: serde_json::Value =
             serde_json::from_slice(&std::fs::read(listed.join(MANIFEST_FILE)).unwrap()).unwrap();
         doc.as_object_mut().unwrap().remove("origin");
+        doc["name"] = "Igora Drive".into();
         std::fs::write(listed.join(MANIFEST_FILE), doc.to_string()).unwrap();
         store
             .install_listed(&listed, None, "mod.sepang", &"4.4.3".parse().unwrap())
@@ -581,14 +582,22 @@ mod tests {
                 item: None,
             },
         };
-        let err = crate::build::track_packages(&store, vec![add("imported-mod.sepang"), add("mod.sepang")])
-            .unwrap_err()
-            .to_string();
-        assert!(
-            err.ends_with(
-                "track sepang is added by both imported-mod.sepang and mod.sepang; turn one of them off on the Addons page"
-            ),
-            "{err}"
+        let both = || {
+            crate::build::track_packages(&store, vec![add("imported-mod.sepang"), add("mod.sepang")])
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            both(),
+            "Track sepang is added by both Track sepang and Igora Drive; turn one of them off in the Library"
+        );
+        let installed = store.addon_dir("mod.sepang").join(MANIFEST_FILE);
+        doc["name"] = "Track sepang".into();
+        std::fs::write(installed, doc.to_string()).unwrap();
+        assert_eq!(
+            both(),
+            "Track sepang is added by both Track sepang (imported-mod.sepang) and Track sepang (mod.sepang); \
+             turn one of them off in the Library"
         );
         let (one, _) = crate::build::track_packages(&store, vec![add("mod.sepang")]).unwrap();
         assert_eq!(one.len(), 1);
