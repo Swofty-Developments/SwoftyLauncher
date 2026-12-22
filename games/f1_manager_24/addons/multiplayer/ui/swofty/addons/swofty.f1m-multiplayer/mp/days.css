@@ -9,3 +9,5 @@
   --colourModifierTriplet: var(--positive-triplet);
   --colourModifierFilter: var(--positive-filter);
 }
+.ContinueButton_title.f1m-days { font-family: DisplayFont, MpDisplayRu, MpDisplayJp; }
+.ContinueButton_descr.f1m-days { font-family: F1Font, MpF1Ru, MpF1Jp; }
