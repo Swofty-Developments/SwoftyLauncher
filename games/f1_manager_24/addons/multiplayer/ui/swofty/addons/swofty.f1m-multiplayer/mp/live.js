@@ -258,7 +258,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
     }
 
     function buildLine(std) {
-        var h = std.h;
+        var h = Kit.h;
 
         return class LiveLine extends std.preact.Component {
             componentDidMount() {
