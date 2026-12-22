@@ -604,7 +604,7 @@ the supported evaluation. Contributing video/IES-driven spotlights return false.
 Each query independently reports availability for the associated scene view. Invalid light indices,
 unavailable resources and unsupported evaluations return false with zero outputs. A scene with zero
 active lights can return true with zero counts. The launcher's preview reports unavailable lighting
-with zero-valued outputs. An effect should handle unavailable inputs. A diffuse query can traverse up to 128 probes. Evaluate it in a small lighting-meter pass or at low resolution when practical. The batch query shares traversal for six normals.
+with zero-valued outputs. An effect should handle unavailable inputs. A diffuse query can traverse up to 128 probes. Evaluate it in a small lighting-meter pass or at low resolution when practical. The batch query shares traversal for six normals. The volume and probes can contain different irradiance estimates at the same position. Effects that display continuously changing illumination can apply their own temporal filtering to reduce visible jumps when the available source changes.
 
 The values come from the game's primary view, matched between its forward and tone-map draws. They
 require a qualified primary forward draw with the named exposure view to match the tone map and either ambient lighting bindings or the complete direct-light layout. Each ambient source is optional within that matched view. Values are unavailable on layouts the core does not recognise, when the cameras don't match, while a
