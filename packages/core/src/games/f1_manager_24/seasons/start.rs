@@ -703,6 +703,9 @@ pub(super) fn repair_notice(by_repair: &[(&'static str, Vec<String>)], skipped: 
         super::second_season::NAME => {
             "gave the 2021 season of a 2020 career its own calendar, 17 races from March, in place of the short one from 2020 that started in July"
         }
+        super::second_season::LATER => {
+            "set a 2020 career to get 17 races from March in the seasons after 2020, in place of the short 2020 calendar"
+        }
         shift::REALIGN => "lined the pre-season testing and sponsor selection up with the calendar",
         shift::CADILLAC => {
             "put Bottas and Perez back in the two Cadillac seats and took the other driver out of them and out of the standings"
