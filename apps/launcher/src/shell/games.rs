@@ -159,6 +159,8 @@ pub(crate) struct Side {
     pub(crate) core_problems: Vec<String>,
     /// The career types of the game's saves and addons, which the Library warns about and lists on the addon's page.
     pub(crate) careers: swofty_core::games::Careers,
+    /// The copy whose saves `careers` was read from.
+    careers_from: Option<PathBuf>,
     pub(crate) careers_open: bool,
     /// The season addon whose saves the career notice shows in full.
     pub(crate) careers_saves: Option<String>,
@@ -211,6 +213,7 @@ impl Side {
             core_options: Vec::new(),
             core_problems: Vec::new(),
             careers: swofty_core::games::Careers::default(),
+            careers_from: None,
             careers_open: false,
             careers_saves: None,
             addon_options: HashMap::new(),
@@ -238,7 +241,7 @@ impl Side {
         self.listing = self.shelf.list(root);
         self.core_options = self.shelf.core_options(root);
         self.core_problems = self.shelf.core_problems(root);
-        self.careers = self.scan_careers(root);
+        self.scan_careers(root);
         self.addon_options = self
             .listing
             .addons
@@ -255,8 +258,16 @@ impl Side {
         self.refresh_copy(root);
     }
 
-    fn scan_careers(&self, root: &Path) -> swofty_core::games::Careers {
-        self.shelf.careers(root, self.copy().map(|c| c.dir.as_path()))
+    fn scan_careers(&mut self, root: &Path) {
+        self.careers_from = self.copy().map(|c| c.dir.clone());
+        self.careers = self.shelf.careers(root, self.careers_from.as_deref());
+    }
+
+    /// Reads the careers again when the copy Play uses is no longer the one they were read from.
+    fn follow_copy(&mut self, root: &Path) {
+        if self.copy().map(|c| &c.dir) != self.careers_from.as_ref() {
+            self.scan_careers(root);
+        }
     }
 
     /// What depends on the copy Play uses: whether it takes tracks of an id of their own and which addons need the
@@ -921,15 +932,12 @@ impl Shell {
                 let root = this.store.root.clone();
                 for (game, copies, core, made) in found {
                     if let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) {
-                        let before = side.copy().map(|c| c.dir.clone());
                         side.copies = copies;
                         side.core = core;
                         side.detected = true;
                         side.made_setup = made;
                         side.refresh_copy(&root);
-                        if side.copy().map(|c| &c.dir) != before.as_ref() {
-                            side.careers = side.scan_careers(&root);
-                        }
+                        side.follow_copy(&root);
                     }
                 }
                 this.settle_career_notice();
@@ -1212,6 +1220,7 @@ impl Shell {
             start_store: self.store.config().launch.start_store,
         };
         let mut asks = Asks {
+            key: self.career_record_key(),
             played: self.play_accepted_seasons(),
             stranded_seen: self.stranded_accepted(),
             ..Asks::default()
@@ -1317,7 +1326,7 @@ impl Shell {
                     window.notify(Notification::info(line).title(title), cx);
                 }
                 if let Some(still) = asks.settled_stranded() {
-                    this.remember_stranded(still);
+                    this.remember_stranded(asks.key.clone(), still);
                 }
                 let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
                     return;
@@ -1346,12 +1355,13 @@ impl Shell {
                     }
                     Ok(Begun::Ask(setup)) => this.ask_setup(asked, setup, name, window, cx),
                     Ok(Begun::Stranded(found, seasons)) => {
-                        this.ask_stranded(asked, found, seasons, window, cx)
+                        this.reload_side(cx);
+                        this.ask_stranded(asked, asks.key, found, seasons, window, cx);
                     }
                     Ok(Begun::Migrate(found)) => this.ask_migration(asked, found, window, cx),
                     Ok(Begun::Seasons(found)) => {
                         this.reload_side(cx);
-                        this.ask_seasons(asked, accepted, found, window, cx);
+                        this.ask_seasons(asked, asks.key, accepted, found, window, cx);
                     }
                     Err(e) => {
                         crate::app::app_log::action(&format!("start {name}")).failed(&e);
@@ -1604,12 +1614,14 @@ impl Shell {
             return;
         };
         side.picked = Some(dir.clone());
+        side.follow_copy(&self.store.root);
         let id = side.def.info.id;
         let mut config = self.store.config();
         config.game_copies.insert(id.to_owned(), dir);
         if let Err(e) = self.store.save_config(&config) {
             crate::app::app_log::action("save the copy picked").failed(&e);
         }
+        self.settle_career_notice();
         self.rediscover_games(cx);
         cx.notify();
     }
@@ -1846,6 +1858,8 @@ enum Begun {
 /// What Play knows about the careers before a start, and what the player said about them before.
 #[derive(Default)]
 struct Asks {
+    /// The record of the game and profile Play was pressed in, which the answers go to.
+    key: String,
     /// The saves whose season addon is off or missing, empty when Play doesn't ask about them.
     seasons: Vec<CareerWarning>,
     played: Option<SeenSeasons>,
@@ -1981,7 +1995,7 @@ fn fix_notices(fix: games::CareerFix) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::Lookup;
-    use super::{Accepted, Asks, Opening, asks_seasons};
+    use super::{Accepted, Asks, Found, Opening, asks_seasons};
     use super::{Games, SideState, Switch, has_page, page_for, store_label, switch, tabs_of};
     use crate::shell::Page;
     use crate::shell::tabs::{Tab, group_split};
@@ -2021,10 +2035,29 @@ mod tests {
     }
 
     #[test]
-    fn a_lower_stranded_count_is_remembered_only_from_a_readable_folder() {
-        let mut asks = Asks {
-            stranded: Some(1),
-            stranded_seen: 2,
+    fn the_careers_follow_a_copy_that_was_picked_before_the_rediscovery() {
+        let root = std::env::temp_dir().join(format!("swofty-games-copy-{}", std::process::id()));
+        let mut games = Games::new(&root, &Config::default());
+        let side = games
+            .sides
+            .iter_mut()
+            .find(|s| s.game() == GameId::F1Manager24)
+            .unwrap();
+        let (first, second) = (root.join("first"), root.join("second"));
+        side.copies = [&first, &second]
+            .map(|dir| Found {
+                game: GameId::F1Manager24,
+                dir: dir.clone(),
+                store: None,
+                build_id: None,
+            })
+            .into();
+        side.follow_copy(&root);
+        assert_eq!(side.careers_from.as_ref(), Some(&first));
+        side.picked = Some(second.clone());
+        side.follow_copy(&root);
+        assert_eq!(side.careers_from.as_ref(), Some(&second));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

@@ -177,13 +177,21 @@ impl Shell {
         self.prefs.career_play_accepted.get(&key).cloned()
     }
 
+    /// The record of the active game and profile.
+    pub(crate) fn career_record_key(&self) -> String {
+        self.games.side().map_or_else(String::new, |side| {
+            record_key(side.game(), &self.lib().profile.name)
+        })
+    }
+
     pub(crate) fn accept_seasons(
         &mut self,
+        key: String,
         found: &[CareerWarning],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.remember_seasons(|c| &mut c.career_play_accepted, seen_in(found), window, cx);
+        self.remember_seasons(|c| &mut c.career_play_accepted, key, seen_in(found), window, cx);
     }
 
     /// The saves needing add-on tracks that Start anyway was chosen for, in the active profile.
@@ -199,11 +207,7 @@ impl Shell {
             .unwrap_or_default()
     }
 
-    pub(crate) fn remember_stranded(&mut self, saves: BTreeSet<String>) {
-        let Some(side) = self.games.side() else {
-            return;
-        };
-        let key = record_key(side.game(), &self.lib().profile.name);
+    pub(crate) fn remember_stranded(&mut self, key: String, saves: BTreeSet<String>) {
         let mut config = self.store.config();
         match saves.is_empty() {
             true => config.career_stranded_accepted.remove(&key),
@@ -222,20 +226,18 @@ impl Shell {
             return;
         };
         let seen = seen_in(&side.careers.warnings);
-        self.remember_seasons(|c| &mut c.career_notices_dismissed, seen, window, cx);
+        let key = self.career_record_key();
+        self.remember_seasons(|c| &mut c.career_notices_dismissed, key, seen, window, cx);
     }
 
     fn remember_seasons(
         &mut self,
         records: fn(&mut Config) -> &mut Records,
+        key: String,
         seen: SeenSeasons,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(side) = self.games.side() else {
-            return;
-        };
-        let key = record_key(side.game(), &self.lib().profile.name);
         let mut config = self.store.config();
         records(&mut config).insert(key, seen);
         match self.store.save_config(&config) {

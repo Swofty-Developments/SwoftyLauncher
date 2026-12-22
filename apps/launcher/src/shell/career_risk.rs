@@ -23,6 +23,7 @@ impl Shell {
     pub(super) fn ask_stranded(
         &mut self,
         opening: Opening,
+        key: String,
         saves: Vec<String>,
         seasons: Vec<CareerWarning>,
         window: &mut Window,
@@ -44,7 +45,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, opening, seasons) = (shell.clone(), opening.clone(), seasons.clone());
-            let saves = saves.clone();
+            let (saves, key) = (saves.clone(), key.clone());
             let footer = DialogFooter::new()
                 .justify_end()
                 .flex_wrap()
@@ -58,9 +59,9 @@ impl Shell {
                             let opening = opening.clone();
                             shell
                                 .update(cx, |s, cx| {
-                                    s.remember_stranded(saves.iter().cloned().collect());
+                                    s.remember_stranded(key.clone(), saves.iter().cloned().collect());
                                     if !seasons.is_empty() {
-                                        s.accept_seasons(&seasons, window, cx);
+                                        s.accept_seasons(key.clone(), &seasons, window, cx);
                                     }
                                     let both = Accepted {
                                         careers: true,
@@ -227,6 +228,7 @@ impl Shell {
     pub(super) fn ask_seasons(
         &mut self,
         opening: Opening,
+        key: String,
         accepted: Accepted,
         found: Vec<CareerWarning>,
         window: &mut Window,
@@ -245,6 +247,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (anyway, opening, found) = (shell.clone(), opening.clone(), found.clone());
+            let key = key.clone();
             let footer = DialogFooter::new()
                 .justify_end()
                 .flex_wrap()
@@ -258,7 +261,7 @@ impl Shell {
                             let opening = opening.clone();
                             anyway
                                 .update(cx, |s, cx| {
-                                    s.accept_seasons(&found, window, cx);
+                                    s.accept_seasons(key.clone(), &found, window, cx);
                                     let accepted = Accepted {
                                         seasons: true,
                                         ..accepted
