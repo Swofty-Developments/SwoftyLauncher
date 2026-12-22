@@ -606,7 +606,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
     var opener = null;
 
     function mount(std, store, act) {
-        var h = std.h;
+        var h = Kit.h;
         var cls = Kit.cls;
         var mounted = true;
         var release = Kit.use ? Kit.use(std) : function () { };
@@ -754,11 +754,12 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
 
         // A ref that plays its entrance once per key, however often the screen is drawn again.
         function once(key, kind, opts) {
+            var last = null;
             if (!refs[key])
                 refs[key] = function (el) {
-                    if (!el || refs[key].el === el)
+                    if (!el || last === el)
                         return;
-                    refs[key].el = el;
+                    last = el;
                     elements.push(el);
                     Motion.enter(el, kind, opts);
                 };
@@ -1278,11 +1279,11 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             return out;
         }
 
-        function Deal() {
+        function drawDeal() {
             var c = ctx();
             var deal = current();
             if (!deal)
-                return h(Frame, { crumbs: ["Deals", "Deal gone"], back: "All deals", buttons: [], aside: null,
+                return h(Frame, { key: "gone", crumbs: ["Deals", "Deal gone"], back: "All deals", buttons: [], aside: null,
                     panel: h(Kit.Panel, { title: "Deal gone", sub: "The room no longer has it", className: "mp-deals-panel" }) });
             var shown = ui.edit ? Object.assign({}, deal, { terms: ui.edit }) : deal;
             var v = view(shown, store.get(), c, ui.make ? (outbox && outbox.make === ui.make ? outbox : null) : pending[deal.id], Date.now());
@@ -1291,7 +1292,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             var error = ui.error && ui.error.id === deal.id ? ui.error.text : null;
             var title = v.kind + (ui.make ? " for " : " with ") + c.name(other);
             return h(Frame, {
-                crumbs: ["Deals", ui.edit ? "Terms" : v.kind], back: ui.edit || (ui.make && !(outbox && outbox.make === ui.make)) ? "Back" : "All deals",
+                key: "deal-" + v.id + (ui.edit ? "-edit" : ""), crumbs: ["Deals", ui.edit ? "Terms" : v.kind], back: ui.edit || (ui.make && !(outbox && outbox.make === ui.make)) ? "Back" : "All deals",
                 error: error || v.why, buttons: dealButtons(v, deal), aside: dealAside(shown, c),
                 panel: h(Kit.Panel, { title: title, sub: v.subject.title, end: h(Kit.TeamMark, { team: c.team(other), size: "l" }), focus: true, className: "mp-deals-panel" },
                     ui.make && ui.edit ? null : status(v),
@@ -1363,7 +1364,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             return side(c.me, "give").concat(side(make.who, "get"));
         }
 
-        function Maker() {
+        function drawMaker() {
             var make = ui.make;
             var c = ctx();
             var state = store.get();
@@ -1392,7 +1393,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
                 rows = whatRows(make, c);
             }
             return h(Frame, {
-                crumbs: ["Deals", "Make an offer"], back: "Back", rowsFirst: true, error: linkProblem(state),
+                key: "make-" + make.step + "-" + ui.page, crumbs: ["Deals", "Make an offer"], back: "Back", rowsFirst: true, error: linkProblem(state),
                 buttons: [make.step === "what" && make.kind === "swap" ? { key: "next", label: "Set the terms", go: function () { toTerms(null); }, off: !make.give || !make.get } : null].concat(pager(rows)),
                 aside: make.who || c.me ? teamAside(make.who || c.me, c) : null,
                 panel: h(Kit.Panel, { title: title, sub: sub, focus: true, className: "mp-deals-panel" }, rowsTable(rows, empty, [{ who: "Manager", kind: "Deal" }[make.step] || { design: "Design", engine_supply: "Engines" }[make.kind] || "Driver", ""]),
@@ -1400,7 +1401,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             });
         }
 
-        function List() {
+        function drawList() {
             var c = ctx();
             var all = deals();
             var open = all.filter(isOpen).sort(function (a, b) { return (mine(b, c.me) ? 1 : 0) - (mine(a, c.me) ? 1 : 0); });
@@ -1412,14 +1413,14 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             });
             var why = outbox && !outbox.late ? "Your last offer is still on its way." : startProblem(store.get(), all);
             return h(Frame, {
-                crumbs: ["Deals"], back: "Close", error: unsent ? unsent.text : why, rowsFirst: rows.length > 0,
+                key: "list-" + ui.page, crumbs: ["Deals"], back: "Close", error: unsent ? unsent.text : why, rowsFirst: rows.length > 0,
                 buttons: [{ key: "make", label: "Make an offer", go: start, off: !!why }, unsent ? { key: "unsent", label: "Open the unsent offer", go: reopen } : null].concat(pager(rows)),
                 aside: c.me ? teamAside(c.me, c) : null,
                 panel: h(Kit.Panel, { title: "Deals", sub: open.length + " open, " + past.length + " past", focus: true, className: "mp-deals-panel" }, rowsTable(rows, "No deals yet.", ["Deal", "", "State"]))
             });
         }
 
-        function Question() {
+        function drawQuestion() {
             var a = ui.ask;
             if (!game.Dialog || !a)
                 return null;
@@ -1431,24 +1432,26 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             }, h(Kit.Text, { size: "l" }, q.text));
         }
 
-        function Page() {
+        // The pages are called, not used as components: the game's Preact skips a component whose props are the same as before.
+        function drawPage() {
             return h("div", { key: "page", className: cls("mp-deals-root", !screen && "mp-deals-over"), ref: rootRef },
-                ui.make && !ui.make.terms ? h(Maker, null) : ui.make || ui.id !== null ? h(Deal, null) : h(List, null));
+                ui.make && !ui.make.terms ? drawMaker() : ui.make || ui.id !== null ? drawDeal() : drawList());
         }
 
         // Only where the game's own screens can't be joined: over the hub instead of as one of its screens.
         function Table() {
+            // The same outer element in every state: the mount is taken down by its first one.
             if (!ui.open)
-                return null;
-            var body = game.FDiv ? h(game.FDiv, { focusModulePriority: MODAL_FOCUS, handleInput: onInput, rootClassName: "mp-deals-focus" }, h(Page, null)) : h(Page, null);
+                return h("div", { className: "mp-deals-holder" });
+            var body = game.FDiv ? h(game.FDiv, { focusModulePriority: MODAL_FOCUS, handleInput: onInput, rootClassName: "mp-deals-focus" }, drawPage()) : drawPage();
             return h("div", { className: "mp-deals-holder" },
                 game.ModalLayer ? h(game.ModalLayer, { key: "layer", modal: true }, body) : body,
-                h(Question, null));
+                drawQuestion());
         }
 
         // Deals as a screen of the hub, without a tab. Continue and the tabs stay the game's. Its id never leaves the interface.
         function joinScreens(Nav, Data) {
-            if (screen || ui.open || !Nav || !Nav.onChange || !Data || !Data.screens || !Data.screensLUT || !std.preact)
+            if (screen || ui.open || !Nav || typeof Nav.set !== "function" || !Nav.onChange || !Data || !Array.isArray(Data.screens) || !Data.screensLUT || !std.preact)
                 return;
             var on = true;
             var showing = false;
@@ -1467,7 +1470,16 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
                 render() {
                     if (!mounted)
                         return h("div", null);
-                    var body = [h(Page, { key: "page" }), h(Question, { key: "question" })];
+                    var body;
+                    try {
+                        body = [drawPage(), drawQuestion()];
+                    }
+                    catch (e) {
+                        if (std.log && std.log.error)
+                            std.log.error("deals: page: " + ((e && e.message) || e));
+                        later(0, hide);
+                        return h("div", null);
+                    }
                     return game.FDiv ? h(game.FDiv, { handleInput: onInput, rootClassName: "mp-deals-screen" }, body) : h("div", { className: "mp-deals-screen" }, body);
                 }
             }
@@ -1546,7 +1558,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         }
 
         if (std.wayOut)
-            std.wayOut(function () { return ui.open && !screen && !(game.FDiv && game.inputs); }, back);
+            std.wayOut(function () { return ui.open && !(game.FDiv && game.inputs); }, back);
         peekGame("ModalLayer", "common/components/ModalLayer", "ModalLayer");
         peekGame("FDiv", "common/components/FDiv", "FDiv");
         peekGame("inputs", "common/core/InputTypes", "InputName");

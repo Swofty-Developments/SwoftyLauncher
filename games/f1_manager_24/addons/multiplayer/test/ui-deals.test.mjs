@@ -14,6 +14,7 @@ function load() {
     const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(9) });
     const words = (keys) => (p) => h("div", { ref: p.elRef, onClick: p.onSelect }, ...keys.map((k) => p[k]), ...(p.children || []));
     const kit = {
+        h,
         cls: (...a) => a.filter((x) => typeof x === "string").join(" "),
         teamVar: (t) => "var(--team" + t + ")",
         users: 0,
