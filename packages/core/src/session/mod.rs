@@ -137,9 +137,10 @@ pub struct Config {
     /// The same record for the seasons Play anyway was chosen for, kept apart from the dismissed notice.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub career_play_accepted: BTreeMap<String, BTreeMap<String, bool>>,
-    /// How many saves needing add-on tracks Start anyway was chosen for, by `<game>/<profile>`.
+    /// The saves needing add-on tracks that Start anyway was chosen for, as file name and career id, by
+    /// `<game>/<profile>`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub career_stranded_accepted: BTreeMap<String, usize>,
+    pub career_stranded_accepted: BTreeMap<String, BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discord_username: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

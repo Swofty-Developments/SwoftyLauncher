@@ -261,10 +261,11 @@ impl Launch for Play {
         saves::folder_for(game_dir).map_or(0, |saves| tracks::careers::needing_files(root, &saves))
     }
 
-    fn stranded_careers(&self, root: &Path, game_dir: &Path) -> usize {
+    fn stranded_careers(&self, root: &Path, game_dir: &Path) -> Vec<String> {
         match addons::Store::new(root).vanilla_active() {
-            true => self.careers_needing_files(root, Some(game_dir)),
-            false => 0,
+            true => saves::folder_for(Some(game_dir))
+                .map_or_else(Vec::new, |saves| tracks::careers::needing(root, &saves)),
+            false => Vec::new(),
         }
     }
 

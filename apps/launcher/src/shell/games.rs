@@ -2,7 +2,7 @@
 //! every other game is a [`Side`]: its copies, its own addon store and its Play, all through the services on its
 //! `GameDef`, so a new game needs a `GameDef` and nothing here.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -1316,8 +1316,8 @@ impl Shell {
                 for (title, line) in fixed {
                     window.notify(Notification::info(line).title(title), cx);
                 }
-                if let Some(found) = asks.fewer_stranded() {
-                    this.remember_stranded(found);
+                if let Some(still) = asks.settled_stranded() {
+                    this.remember_stranded(still);
                 }
                 let Some(side) = this.games.sides.iter_mut().find(|s| s.game() == game) else {
                     return;
@@ -1839,7 +1839,7 @@ enum Begun {
     Started(Box<Started>),
     Ask(Setup),
     Migrate(Vec<CareerMigration>),
-    Stranded(usize, Vec<CareerWarning>),
+    Stranded(Vec<String>, Vec<CareerWarning>),
     Seasons(Vec<CareerWarning>),
 }
 
@@ -1849,16 +1849,31 @@ struct Asks {
     /// The saves whose season addon is off or missing, empty when Play doesn't ask about them.
     seasons: Vec<CareerWarning>,
     played: Option<SeenSeasons>,
-    /// The saves needing add-on tracks, once this start counted them.
-    stranded: Option<usize>,
-    stranded_seen: usize,
+    /// The saves needing add-on tracks, once this start read them.
+    stranded: Option<Vec<String>>,
+    stranded_seen: BTreeSet<String>,
     unread: bool,
 }
 
 impl Asks {
-    /// The lower count to remember once fewer saves need add-on tracks than were accepted, so a new one asks again.
-    fn fewer_stranded(&self) -> Option<usize> {
-        self.stranded.filter(|n| !self.unread && *n < self.stranded_seen)
+    /// Whether a save needing add-on tracks was not among those accepted.
+    fn new_stranded(&self, found: &[String]) -> bool {
+        found.iter().any(|save| !self.stranded_seen.contains(save))
+    }
+
+    /// The accepted saves still affected, once some no longer are, so one that breaks again asks again.
+    fn settled_stranded(&self) -> Option<BTreeSet<String>> {
+        if self.unread {
+            return None;
+        }
+        let found = self.stranded.as_ref()?;
+        let still: BTreeSet<String> = self
+            .stranded_seen
+            .iter()
+            .filter(|save| found.contains(save))
+            .cloned()
+            .collect();
+        (still.len() < self.stranded_seen.len()).then_some(still)
     }
 }
 
@@ -1886,8 +1901,8 @@ fn start_game(
     if !set_up {
         if !accepted.careers {
             let stranded = launch.stranded_careers(root, copy);
-            asks.stranded = Some(stranded);
-            if stranded > asks.stranded_seen {
+            asks.stranded = Some(stranded.clone());
+            if asks.new_stranded(&stranded) {
                 return Ok(Begun::Stranded(stranded, asks.seasons.clone()));
             }
         }
@@ -1973,6 +1988,18 @@ mod tests {
     use swofty_core::game::{GameId, StoreId};
     use swofty_core::session::Config;
 
+    fn saves(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn accepted_saves(accepted: &[&str], found: &[&str]) -> Asks {
+        Asks {
+            stranded: Some(saves(found)),
+            stranded_seen: saves(accepted).into_iter().collect(),
+            ..Asks::default()
+        }
+    }
+
     #[test]
     fn a_lookup_keeps_only_the_latest_answer() {
         let mut lookup = Lookup::<u8>::default();
@@ -1998,16 +2025,41 @@ mod tests {
         let mut asks = Asks {
             stranded: Some(1),
             stranded_seen: 2,
+    }
+
+    #[test]
+    fn a_swapped_save_asks_again_though_the_count_is_the_same() {
+        let same = accepted_saves(&["save1/aa"], &["save1/aa"]);
+        assert!(!same.new_stranded(&saves(&["save1/aa"])));
+        assert_eq!(same.settled_stranded(), None);
+        for other in ["save2/bb", "save1/bb"] {
+            let swapped = accepted_saves(&["save1/aa"], &[other]);
+            assert!(swapped.new_stranded(&saves(&[other])));
+            assert_eq!(swapped.settled_stranded(), Some(Default::default()));
+        }
+    }
+
+    #[test]
+    fn a_save_that_is_fixed_and_breaks_again_asks_again() {
+        let fixed = accepted_saves(&["save1/aa", "save2/bb"], &["save2/bb"]);
+        assert!(!fixed.new_stranded(&saves(&["save2/bb"])));
+        let still = fixed.settled_stranded().unwrap();
+        assert_eq!(still, saves(&["save2/bb"]).into_iter().collect());
+        let broken = Asks {
+            stranded_seen: still,
             ..Asks::default()
         };
-        assert_eq!(asks.fewer_stranded(), Some(1));
+        assert!(broken.new_stranded(&saves(&["save1/aa", "save2/bb"])));
+    }
+
+    #[test]
+    fn an_unreadable_folder_keeps_the_accepted_saves() {
+        let mut asks = accepted_saves(&["save1/aa"], &[]);
         asks.unread = true;
-        assert_eq!(asks.fewer_stranded(), None);
+        assert_eq!(asks.settled_stranded(), None);
         asks.unread = false;
-        asks.stranded = Some(3);
-        assert_eq!(asks.fewer_stranded(), None);
         asks.stranded = None;
-        assert_eq!(asks.fewer_stranded(), None);
+        assert_eq!(asks.settled_stranded(), None);
     }
 
     #[test]

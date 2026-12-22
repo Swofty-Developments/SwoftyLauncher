@@ -522,13 +522,23 @@ pub fn at_risk_with(root: &Path, saves_dir: &Path, schemas: &Schemas) -> Vec<Car
     out
 }
 
-/// The careers in `saves_dir` that name tracks the game has only with the launcher's files.
-pub fn needing_files(root: &Path, saves_dir: &Path) -> usize {
+/// The careers in `saves_dir` that name tracks the game has only with the launcher's files, each as its file name
+/// and career id.
+pub fn needing(root: &Path, saves_dir: &Path) -> Vec<String> {
     let work = build::build_dir(root);
     saves::list(saves_dir)
         .iter()
         .filter(|save| referenced_in(save, &work).is_ok_and(|ids| !ids.is_empty()))
-        .count()
+        .map(|save| {
+            let career = save.meta.as_ref().map_or("", |m| m.career_id.as_str());
+            format!("{}/{career}", save.name)
+        })
+        .collect()
+}
+
+/// How many careers [`needing`] finds.
+pub fn needing_files(root: &Path, saves_dir: &Path) -> usize {
+    needing(root, saves_dir).len()
 }
 
 /// The newest career save in `saves_dir` when it names tracks with an id of their own and the copy can't take those,

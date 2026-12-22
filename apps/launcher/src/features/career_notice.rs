@@ -3,7 +3,7 @@
 //! affected. Play remembers its own question the same way. A season in either record is forgotten as soon as it stops
 //! being affected the way it was recorded.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -186,26 +186,29 @@ impl Shell {
         self.remember_seasons(|c| &mut c.career_play_accepted, seen_in(found), window, cx);
     }
 
-    /// How many saves needing add-on tracks Start anyway was last chosen for, in the active profile.
-    pub(crate) fn stranded_accepted(&self) -> usize {
+    /// The saves needing add-on tracks that Start anyway was chosen for, in the active profile.
+    pub(crate) fn stranded_accepted(&self) -> BTreeSet<String> {
         let Some(side) = self.games.side() else {
-            return 0;
+            return BTreeSet::new();
         };
         let key = record_key(side.game(), &self.lib().profile.name);
         self.prefs
             .career_stranded_accepted
             .get(&key)
-            .copied()
-            .unwrap_or(0)
+            .cloned()
+            .unwrap_or_default()
     }
 
-    pub(crate) fn remember_stranded(&mut self, careers: usize) {
+    pub(crate) fn remember_stranded(&mut self, saves: BTreeSet<String>) {
         let Some(side) = self.games.side() else {
             return;
         };
         let key = record_key(side.game(), &self.lib().profile.name);
         let mut config = self.store.config();
-        config.career_stranded_accepted.insert(key, careers);
+        match saves.is_empty() {
+            true => config.career_stranded_accepted.remove(&key),
+            false => config.career_stranded_accepted.insert(key, saves),
+        };
         match self.store.save_config(&config) {
             Ok(()) => self.prefs.career_stranded_accepted = config.career_stranded_accepted,
             Err(e) => {

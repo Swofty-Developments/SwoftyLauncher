@@ -23,11 +23,12 @@ impl Shell {
     pub(super) fn ask_stranded(
         &mut self,
         opening: Opening,
-        careers: usize,
+        saves: Vec<String>,
         seasons: Vec<CareerWarning>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let careers = saves.len();
         crate::app::app_log::note(&format!(
             "play: {}",
             swofty_core::games::needs_files_warning(careers)
@@ -43,6 +44,7 @@ impl Shell {
         let shell = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (shell, opening, seasons) = (shell.clone(), opening.clone(), seasons.clone());
+            let saves = saves.clone();
             let footer = DialogFooter::new()
                 .justify_end()
                 .flex_wrap()
@@ -56,7 +58,7 @@ impl Shell {
                             let opening = opening.clone();
                             shell
                                 .update(cx, |s, cx| {
-                                    s.remember_stranded(careers);
+                                    s.remember_stranded(saves.iter().cloned().collect());
                                     if !seasons.is_empty() {
                                         s.accept_seasons(&seasons, window, cx);
                                     }
