@@ -8,14 +8,20 @@ Shows one module of ui/.../mp with one made-up room of test/rooms, over a pictur
 fonts, colours and Preact. Everything of the game stays outside this repo and comes in by address:
   lane=<name>          the module mp/<name>.js to mount; none shows only the picture
   room=<name>          a file of test/rooms, without .json
+  rooms=<url>          another folder of rooms, ending in /
   game=<url>           the folder of the game's unpacked UI (js/, css/, fonts/), ending in /
   picture=<url>        a picture of the game behind it
   mods=<name>=<url>,.. modules that live in another folder: the address of the .js, its .css next to it
-Open it from a browser started with file access between local files allowed.
+Serve it all from one local address. The game writes its own paths in any case, so its folder must be served without
+looking at case.
 -->
 <style>
+/* Gameface counts padding and borders into every size. */
+*, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background-color: #15151e; }
-body { font-size: 1.481vh; background-size: cover; background-position: center; }
+/* The game sets 18 px at 1080 lines on both, scaled with the screen. */
+html, body { font-size: 1.66667vh; }
+body { background-size: cover; background-position: center; }
 #preview-problems { position: absolute; left: 0; bottom: 0; z-index: 99999; margin: 0; padding: 1vh; max-width: 100%; white-space: pre-wrap; font: 1.6vh/1.3 monospace; color: #ffffff; background-color: #a00000; }
 </style>
 </head>
@@ -27,12 +33,12 @@ body { font-size: 1.481vh; background-size: cover; background-position: center; 
     var here = location.href.replace(/[^/]*(\?.*)?$/, "");
     var addon = new URL("../../ui/swofty/addons/swofty.f1m-multiplayer/", here).href;
     var core = new URL("../../../../core/", here).href;
-    var game = q.get("game");
+    var game = q.get("game") && new URL(q.get("game"), here).href;
     var lane = q.get("lane") || "none";
     var mods = {};
     (q.get("mods") || "").split(",").filter(Boolean).forEach(function (m) {
         var i = m.indexOf("=");
-        mods[m.slice(0, i)] = m.slice(i + 1);
+        mods[m.slice(0, i)] = new URL(m.slice(i + 1), here).href;
     });
 
     function problem(what, e) {
@@ -94,6 +100,33 @@ body { font-size: 1.481vh; background-size: cover; background-position: center; 
         return new Promise(function (ok, no) {
             window.requirejs(names, function () { ok(Array.prototype.slice.call(arguments)); }, no);
         });
+    }
+
+    // The game passes empty class names, which Gameface takes and a browser refuses.
+    ["add", "remove"].forEach(function (name) {
+        var stock = DOMTokenList.prototype[name];
+        DOMTokenList.prototype[name] = function () {
+            var names = Array.prototype.join.call(arguments, " ").split(/\s+/).filter(Boolean);
+            return names.length ? stock.apply(this, names) : undefined;
+        };
+    });
+
+    // The game's own scripts as they run outside the game: no engine behind them, texts stay as their keys.
+    async function wake() {
+        var engine = window.engine;
+        engine.SendMessage = function (name, id) {
+            var asked = engine._ActiveRequests[id];
+            delete engine._ActiveRequests[id];
+            if (asked)
+                setTimeout(function () { asked.reject("no game"); }, 16);
+        };
+        var parts = ["System", "DataStore", "Input", "Localisation", "Player"];
+        var got = await need(["common/core/Engine"].concat(parts.map(function (n) { return "common/core/" + n; })));
+        var Engine = got.shift();
+        Engine.initialiseSystems(parts.map(function (n, i) { return { system: Engine.Systems[n], initialiser: got[i].attachToEngineReadyForSystem }; }));
+        engine.trigger("Ready");
+        await Promise.race([Engine.whenReady, new Promise(function (_, no) { setTimeout(function () { no(new Error("the game's scripts did not start")); }, 1500); })]);
+        got[3].setMarkUnresolvedSymbols(false);
     }
 
     // Time starts at the room's own moment, so ages and countdowns look the same in every picture.
@@ -175,7 +208,7 @@ body { font-size: 1.481vh; background-size: cover; background-position: center; 
             return;
         if (!game)
             throw new Error("give the folder of the game's UI with game=");
-        var room = JSON.parse(text(new URL("../rooms/" + (q.get("room") || "alone") + ".json", here).href));
+        var room = JSON.parse(text(new URL((q.get("room") || "alone") + ".json", new URL(q.get("rooms") || "../rooms/", here)).href));
         clock(room.now);
         await script(here + "client.js");
         var base = document.createElement("base");
@@ -189,7 +222,10 @@ body { font-size: 1.481vh; background-size: cover; background-position: center; 
         var paths = { "swofty-core": core.replace(/\/$/, ""), mp: addon + "mp", "mp-root": addon.replace(/\/$/, "") };
         Object.keys(mods).forEach(function (n) { paths["mp/" + n] = mods[n].replace(/\.js$/, ""); });
         window.requirejs.config({ baseUrl: game + "js", paths: paths, waitSeconds: 0 });
-        var got = await need(["common/lib/preact", "swofty-core/lib/slots", "swofty-core/lib/guard", "mp/store", "mp-root/racecontrol", "mp/" + lane]);
+        window.requirejs.onError = function (e) { console.warn("PREVIEW script: " + e.message.split("\n")[0]); };
+        await wake().catch(function (e) { problem("the game's scripts", e); });
+        var got = await need(["common/lib/preact", "swofty-core/lib/slots", "swofty-core/lib/guard", "mp/store", "mp-root/racecontrol", "mp/" + lane, "swofty-core/lib/log"]);
+        got[6].onLine(function (line) { if (line.level === "error") problem(line.tag, line.message); });
         var preact = got[0], slots = got[1], Store = got[3], RC = got[4], module = got[5];
         slots.attach(preact);
         slots.setView(room.view);
