@@ -214,6 +214,58 @@ test("the shared kit is there first, keeps the shared std, names the module that
     assert.deepEqual(kinds(std).filter((k) => !k.includes("kit")), []);
 });
 
+function wholeAddon(module, covers) {
+    const context = vm.createContext({ setTimeout: (f) => f(), clearTimeout() {}, Promise, WeakMap, console });
+    const read = (id) => {
+        let out = null;
+        context.define = (_d, f) => { out = f; };
+        vm.runInContext(fs.readFileSync(path.join(root, id + ".js"), "utf8"), context);
+        return out;
+    };
+    const frame = read("mp/frame")();
+    frame.MODULES.splice(0, frame.MODULES.length, { id: "test", css: false, covers });
+    frame.SHARED.splice(0);
+    const files = { "./mp/store": read("mp/store")(), "./mp/test": module };
+    const main = read("main")(read("deals")(), read("racecontrol")(), (ids, ok) => ok(files[ids[0]]), frame);
+    const on = {};
+    const mounts = [];
+    const logs = [];
+    class Component { }
+    const handle = { remove() {} };
+    const std = {
+        h: (type, props, ...kids) => ({ type, props, kids }), preact: { Component }, options: {}, option: (_k, d) => d,
+        css: () => handle, every: () => handle, events: { on: () => handle },
+        log: { info() {}, error: (l) => logs.push(l) },
+        native: { available: false, state: "", plugin: () => ({ on: (n, f) => { on[n] = f; }, call: () => Promise.resolve(null) }) },
+        ui: { mount: (area, C, props) => { const m = { area, C, props, remove() { mounts.splice(mounts.indexOf(m), 1); } }; mounts.push(m); return m; } },
+    };
+    main.load(std);
+    const strip = (place) => { const m = mounts.find((x) => x.props.place === place); return m.C({ std, ...m.props }); };
+    return { push: (doc) => on.state(doc), mounts, logs, strip };
+}
+
+const roomDoc = () => ({ room: { code: "ABCD" }, live: { phase: 2, me: "a", host_left: true, members: [{ id: "a", name: "Robin", host: false, connected: true }], notices: [] } });
+
+test("the addon: the old strip shows until its replacement is in, and again when that breaks or the room ends", () => {
+    let draw = () => "new";
+    const app = wholeAddon({ mount(std) { std.ui.mount("hub.top", () => draw(), { mine: true }); return () => {}; } }, ["strip.hub"]);
+    const mine = () => app.mounts.find((m) => m.props.mine);
+    const before = app.mounts.length;
+    assert.equal(mine(), undefined);
+    app.push(roomDoc());
+    assert.equal(mine().C(), "new");
+    assert.equal(app.strip("strip.hub"), null);
+    assert.ok(app.strip("strip.race"), "a place nobody took keeps the old strip");
+    app.push({ room: null });
+    assert.equal(app.mounts.length, before);
+    app.push(roomDoc());
+    draw = () => { throw new Error("boom"); };
+    assert.equal(mine().C(), null);
+    assert.equal(mine(), undefined);
+    assert.ok(app.strip("strip.hub"), "the old strip is back");
+    assert.equal(app.logs.length, 1);
+});
+
 test("no sheet of the addon animates forever", () => {
     for (const dir of [root, path.join(root, "mp")])
         for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".css")))
