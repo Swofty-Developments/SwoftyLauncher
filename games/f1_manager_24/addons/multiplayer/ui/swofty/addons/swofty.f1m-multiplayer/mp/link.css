@@ -1,0 +1,5 @@
+.f1m-link { display: flex; flex-direction: column; align-items: center; max-width: 62vw; color: var(--whiteColor); pointer-events: none; }
+.f1m-link-words { display: flex; flex-direction: row; align-items: center; justify-content: center; padding: 0.9vh 7vh; background-image: linear-gradient(90deg, rgba(21, 21, 30, 0), rgba(21, 21, 30, 0.94) 16%, rgba(21, 21, 30, 0.94) 84%, rgba(21, 21, 30, 0)); }
+.f1m-link-text { margin-left: 1.2vh; font-family: F1Font; font-size: 2vh; line-height: 1.3; text-align: center; overflow-wrap: break-word; }
+.f1m-link-edge { width: 12vh; height: 0.3vh; }
+.f1m-link-bar { width: 36vh; }
