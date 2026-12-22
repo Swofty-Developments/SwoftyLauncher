@@ -1241,6 +1241,7 @@ static void game_state()
     auto t = table(arm_of({"game"}));
     std::vector<std::string> lines;
     l.start(&p, all, t, ev.emit(), [&](const std::string &x) { lines.push_back(x); }, "Steam 1.11.0");
+    l.set_settle(0, 0);
     expect(p.hooked(Hook::engine_tick) && !p.hooked(Hook::race_tick) && game_queue().available() && p.hooks.size() == 1,
            "game alone puts in the engine tick and nothing else");
     l.on_engine_tick();
@@ -1431,6 +1432,15 @@ static void game_state()
         return order.size() == 1;
     };
     l.set_settle(300, 60000);
+    for (uintptr_t mode : {mgmt, sim_mode}) {
+        arrives(mode);
+        expect(!load(), "with a page that names no screen, a career or a weekend that just opened is waited for");
+        wait();
+        expect(order.size() == 1, "until its world has stood for a while");
+        arrives(mgmt);
+        wait();
+        expect(a.called && a.status.ok(), "and the load ends as ever");
+    }
     arrives(mgmt);
     shows("mainmenu");
     order.clear();
@@ -1468,12 +1478,25 @@ static void game_state()
     wait();
     shows("other");
     expect(!load(), "as is any other change of screen");
-    l.set_settle(60000, 0);
+    l.set_settle(300, 0);
+    l.on_engine_tick();
+    expect(order.empty(), "the limit alone does not start it while the screen changes");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{1});
     wait();
-    expect(order.size() == 1, "but only up to the limit");
+    expect(order.empty() && std::any_of(lines.begin(), lines.end(), [](const std::string &x) { return has(x, "still waits"); }),
+           "nor while the game saves, and the log says it still waits");
+    w.put(handler + career::HANDLER_SAVE_STATE, uint8_t{0});
+    wait();
+    expect(order.size() == 1, "past the limit it goes over a screen that stands still without the hub");
     arrives(mgmt);
     wait();
     expect(a.called && a.status.ok(), "and that load ends as ever");
+    l.set_settle(60000, 0, 0);
+    expect(!load(), "a load");
+    wait();
+    expect(a.called && a.status.code == Code::busy && order.empty(),
+           "whose screen never settles is given up as busy, and nothing is loaded");
+    l.set_settle(0, 0);
     Answer adv;
     Status after = l.flow_advance_to(45341, adv.done());
     expect(after.code != Code::refused, "after a load the flow counts days from the loaded career, not the last day that ended");
