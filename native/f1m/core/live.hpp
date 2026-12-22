@@ -127,9 +127,9 @@ public:
     // race.control
     Status set_controllers(std::string_view json, std::string *result);
     Status command(int32_t car, std::string_view name, std::string_view args, Done done);
-    // After the player changed a car's race plan: the tyre set its plan now starts the coming session on, or nothing
-    // while a session runs, when a plan changes nothing on the car.
-    Status plan_changed(int32_t car, std::function<void(std::optional<uint8_t>)> done);
+    // After the player changed something on a car's set-up screen or its race plan: the car_setup args that say all of it,
+    // or nothing while a session runs, where only the screen's confirm (`submit`) changes the car.
+    Status setup_changed(int32_t car, bool submit, std::function<void(std::string)> done);
     Status no_pause_layers(std::string_view json);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
@@ -254,6 +254,8 @@ private:
     std::atomic<uint32_t> lock_inserts_{0};
     TrackFallback fallback_;
     std::map<uint8_t, Controller> controllers_, applied_;
+    orders::Drivers drivers_;
+    void keep_drivers(uintptr_t sim);
     TimeScaleFilter pause_;
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};

@@ -60,6 +60,16 @@ bool servable(std::string_view name)
     return true;
 }
 
+// The orders of a car's set-up screen, which go to another player's game as one car_setup.
+bool changes_setup(std::string_view command)
+{
+    for (std::string_view c : {"tyre_select", "fuel_load", "run_plan", "setup_update", "setup_preview", "setup_best",
+                               "setup_cancel", "setup_submit"})
+        if (command == c)
+            return true;
+    return false;
+}
+
 } // namespace
 
 // On an exe that is not a known file a row also needs this many bytes after its site inside the section.
@@ -485,14 +495,13 @@ void Core::core_method(const Call &call, Reply reply)
         const auto *car = args.find("car");
         if (s.ok() && (!args["command"].is_string() || !car || !(car->is_int() || car->is_null())))
             s = Status::refused("local_command takes {\"car\": n | null, \"command\": \"<name>\", \"args\": ...}");
-        if (s.ok() && car->is_int() && args["command"].as_string().starts_with("strategy")) {
+        if (std::string_view name = args["command"].as_string();
+            s.ok() && car->is_int() && (name.starts_with("strategy") || changes_setup(name))) {
             int64_t n = car->as_int();
-            s = live().plan_changed(static_cast<int32_t>(n), [this, n, conn = call.conn](std::optional<uint8_t> tyre) {
-                if (tyre)
+            s = live().setup_changed(static_cast<int32_t>(n), name == "setup_submit", [this, n, conn = call.conn](std::string v) {
+                if (!v.empty())
                     emit("race.local_command",
-                         "{\"car\":" + std::to_string(n) + ",\"command\":\"tyre_select\",\"args\":{\"value\":" +
-                             std::to_string(*tyre) + "}}",
-                         conn);
+                         "{\"car\":" + std::to_string(n) + ",\"command\":\"car_setup\",\"args\":" + v + "}", conn);
             });
             reply(s, {});
             return;

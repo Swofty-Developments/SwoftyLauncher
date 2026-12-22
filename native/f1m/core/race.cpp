@@ -167,6 +167,8 @@ const std::vector<Command> &commands()
         {"tyre_select", "race.cmd.tyre_select", CommandArgs::car_value, nullptr},
         {"fuel_load", "race.cmd.fuel_load", CommandArgs::fuel_load, nullptr},
         {"setup_update", "race.cmd.args", CommandArgs::setup, nullptr},
+        {"car_setup", "race.cmd.setup_update", CommandArgs::car_setup, nullptr},
+        {"auto_stop", "race.cmd.delegation", CommandArgs::car_only, nullptr},
         {"setup_submit", "race.cmd.setup_submit", CommandArgs::car_only, nullptr},
         {"quali_replace_part", "race.cmd.quali_replace_part", CommandArgs::part_toggle, nullptr},
         {"radio", "race.cmd.comms_response", CommandArgs::radio, nullptr},
@@ -248,6 +250,10 @@ std::optional<uintptr_t> byte_field(const swofty::json::Value &o, std::string_vi
 std::optional<CommandParams> command_params(const Command &c, std::string_view args, std::string *why)
 {
     CommandParams out;
+    if (c.args == CommandArgs::car_setup) {
+        out.car = car_setup::parse(args, why);
+        return out.car ? std::optional(out) : std::nullopt;
+    }
     if (c.args != CommandArgs::pit_stop && c.args != CommandArgs::fuel_load && c.args != CommandArgs::part_toggle &&
         c.args != CommandArgs::radio && c.args != CommandArgs::setup && c.args != CommandArgs::call_in) {
         auto v = command_value(c, args, why);
@@ -323,10 +329,8 @@ std::optional<CommandParams> command_params(const Command &c, std::string_view a
             }
             if (value.is_null())
                 continue;
-            if (!value.is_number() || !std::isfinite(value.as_double()) || value.as_double() < setup::KEYS[i].min ||
-                value.as_double() > setup::KEYS[i].max) {
-                *why = std::string("setup_update: \"") + key + "\" is a number in " + std::to_string(setup::KEYS[i].min) + ".." +
-                       std::to_string(setup::KEYS[i].max);
+            if (!value.is_number() || !std::isfinite(value.as_double()) || value.as_double() < 0 || value.as_double() > 1) {
+                *why = std::string("setup_update: \"") + key + "\" is the slider's place, a number in 0..1";
                 return std::nullopt;
             }
             parsed.values[i] = static_cast<float>(value.as_double());

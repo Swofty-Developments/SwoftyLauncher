@@ -15,7 +15,7 @@ struct Order {
     // The value's offset in the block; its changed flag is the byte before.
     uintptr_t value;
 };
-constexpr std::array<Order, 14> ORDERS = {{{"lift_coast", 0x1},
+constexpr std::array<Order, 15> ORDERS = {{{"lift_coast", 0x1},
                                            {"pace", 0x3},
                                            {"ers", 0x5},
                                            {"attack", 0x7},
@@ -28,7 +28,8 @@ constexpr std::array<Order, 14> ORDERS = {{{"lift_coast", 0x1},
                                            {"delay_pit", 0x15},
                                            {"delay_pit_if_infront", 0x17},
                                            {"team_orders", 0x19},
-                                           {"delegation", 0x44}}};
+                                           {"pit_release", RELEASED},
+                                           {"delegation", DELEGATED}}};
 
 constexpr uint8_t PRE_SESSION = 0, ENDED = 5;
 
@@ -80,6 +81,13 @@ std::optional<std::string> pit_cancel(Platform &p, uintptr_t sim, unsigned car)
     return std::nullopt;
 }
 
+std::optional<std::string> pit_release(Platform &p, uintptr_t sim, unsigned car)
+{
+    if (!p.put(block(sim, car) + RELEASED, uint8_t(1)) || !p.put(block(sim, car) + RELEASE, uint8_t(1)))
+        return "the car's orders do not take a write";
+    return std::nullopt;
+}
+
 std::optional<std::string> not_taken(Platform &p, uintptr_t sim, unsigned car, std::string_view command, uint8_t value)
 {
     uintptr_t at = 0;
@@ -102,14 +110,50 @@ std::optional<std::string> not_taken(Platform &p, uintptr_t sim, unsigned car, s
     return std::nullopt;
 }
 
-std::optional<uint8_t> start_tyre(Platform &p, uintptr_t handlers, unsigned car)
+namespace {
+
+std::optional<bool> game_decides(Platform &p, uintptr_t sim, unsigned car)
 {
-    uintptr_t weekend = 0;
-    uint8_t tyre = 0;
-    if (!handlers || !p.get(handlers + setup::WEEKEND, &weekend) || !weekend ||
-        !p.get(setup::block(weekend, car) + setup::TYRE_ID, &tyre))
+    uintptr_t strategy = 0, list = 0, ai = 0, owner = 0;
+    uint8_t decides = 0;
+    if (!p.get(sim + STRATEGY, &strategy) || !strategy || !p.get(strategy + STRATEGISTS, &list) || !list ||
+        !p.get(list + car * sizeof(uintptr_t), &ai) || !ai || !p.get(ai + AI_CAR, &owner) ||
+        owner != sim + sim::CARS + car * sim::CAR_STRIDE || !p.get(ai + AI_DECIDES, &decides))
         return std::nullopt;
-    return tyre;
+    return decides != 0;
+}
+
+} // namespace
+
+unsigned Drivers::keep(Platform &p, uintptr_t sim, const std::map<uint8_t, Controller> &who)
+{
+    unsigned asked = 0, cars = car_count(p, sim);
+    for (const auto &[car, controller] : who) {
+        if (controller == Controller::player || car >= cars || own_car(p, sim, car))
+            continue;
+        auto chosen = delegated_.find(car);
+        bool game = controller == Controller::ai || (chosen != delegated_.end() && chosen->second);
+        auto now = game_decides(p, sim, car);
+        if (!now || *now == game) {
+            asked_.erase(car);
+            continue;
+        }
+        uintptr_t at = block(sim, car);
+        if (!p.put(at + DELEGATED, uint8_t(game)) || !p.put(at + DELEGATION, uint8_t(1)))
+            continue;
+        asked_.try_emplace(car, 0);
+        asked++;
+    }
+    return asked;
+}
+
+std::string Drivers::trouble()
+{
+    std::string cars;
+    for (auto &[car, seconds] : asked_)
+        if (++seconds == PATIENCE)
+            cars += (cars.empty() ? "" : ", ") + std::to_string(car);
+    return cars;
 }
 
 unsigned Echo::show(Platform &p, uintptr_t sim, std::string_view frame_json)

@@ -57,7 +57,14 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
         SelectedTyreChanged: "tyre_select",
         FuelLoadChange: "fuel_load",
         UpdateCarSetup: "setup_update",
+        SetPreviewCarSetup: "setup_preview",
         SubmitActiveSessionSetup: "setup_submit",
+        CancelActiveSessionSetup: "setup_cancel",
+        RevertToBestSetup: "setup_best",
+        QualifyingSetFlyingLapCount: "run_plan",
+        QualifyingSetIncludeCooldownLaps: "run_plan",
+        QualifyingSetAdditionalLapsOfFuel: "run_plan",
+        StopAutomaticMode: "auto_stop",
         QualifyingSetReplacePart: "quali_replace_part",
         CommsResponse: "radio",
         SetPlaybackRate: "playback_rate",
@@ -380,7 +387,10 @@ define(["require", "exports", "../lib/native", "../lib/log", "../lib/trigger"], 
             case "PitStopRequested": return pitRequest(rest);
             case "FuelLoadChange": return typeof rest[1] === "number" && isFinite(rest[1]) ? { fuel: rest[0], laps: rest[1] } : { fuel: rest[0] };
             case "QualifyingSetReplacePart": return { part: rest[0], replace: rest.length > 1 ? !!rest[1] : true };
-            case "SubmitActiveSessionSetup": return {};
+            case "SubmitActiveSessionSetup":
+            case "CancelActiveSessionSetup":
+            case "RevertToBestSetup":
+            case "StopAutomaticMode": return {};
             case "SimPauseChange": return { value: rest[0], layer: rest.length > 1 ? rest[1] : null };
             default:
                 return rest.length === 1 && (typeof rest[0] === "number" || typeof rest[0] === "boolean") ? { value: rest[0] } : { values: rest };

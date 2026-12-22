@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "car_setup.hpp"
 #include "platform.hpp"
 
 // The race capabilities' own logic, apart from the hooks: who drives which car, the time-scale filter for modal
@@ -129,8 +130,10 @@ enum class CommandArgs {
     // (car, accept, ECommsDilemma): CommsResponse on the race's notifications manager; {accept, dilemma}.
     radio,
     // (car, CarSessionSetup*): UpdateCarSetup; {frontWingAngle?, rearWingAngle?, antiRollBarsStiffness?, camber?, toe?,
-    // locked?, agree_break?} on the car's current session setup, read back after the call.
+    // each 0..1, locked?, agree_break?} on the car's current session setup, read back after the call.
     setup,
+    // (car, everything its set-up screen decides): car_setup::Values, given and read back by car_setup::apply.
+    car_setup,
     // Takes more than a byte, or is registered elsewhere: not mapped yet.
     unmapped,
 };
@@ -167,6 +170,7 @@ struct CommandParams {
     unsigned count = 1;
     std::optional<float> fuel;
     std::optional<SetupArgs> setup;
+    std::optional<car_setup::Values> car;
 };
 std::optional<CommandParams> command_params(const Command &c, std::string_view args, std::string *why);
 // The car's session setup (RaceSimCarSetup's CarSessionSetup, 0x20 bytes). Its block sits in the weekend strategy object
@@ -178,17 +182,17 @@ inline constexpr uintptr_t WEEKEND = 0x38, BLOCK = 0xb68, TEAM_STRIDE = 0x4280, 
 inline constexpr size_t SIZE = 0x20;
 inline constexpr uintptr_t FUEL = 0x0, TYRE_TYPE = 0x4, TYRE_ID = 0x5, TOE = 0x8, CAMBER = 0xc, ANTI_ROLL = 0x10,
                            FRONT_WING = 0x14, REAR_WING = 0x18, DRIVER = 0x1c;
-// The UI's keys and slider ranges (partsSetupKeys, partsSetupMinMax), in the order SetupArgs::values holds them.
+// The UI's keys, in the order SetupArgs::values holds them. The game holds every value as its slider's place, 0..1:
+// RaceSimManager's set-up (rva 0x2287a90) and the screen's formatters turn that into degrees (partsSetupMinMax).
 struct Key {
     const char *name;
     uintptr_t offset;
-    float min, max;
 };
-inline constexpr std::array<Key, 5> KEYS = {{{"frontWingAngle", FRONT_WING, 0.0f, 10.0f},
-                                             {"rearWingAngle", REAR_WING, 9.0f, 16.0f},
-                                             {"antiRollBarsStiffness", ANTI_ROLL, 1.0f, 9.0f},
-                                             {"camber", CAMBER, 2.7f, 3.5f},
-                                             {"toe", TOE, 0.0f, 1.0f}}};
+inline constexpr std::array<Key, 5> KEYS = {{{"frontWingAngle", FRONT_WING},
+                                             {"rearWingAngle", REAR_WING},
+                                             {"antiRollBarsStiffness", ANTI_ROLL},
+                                             {"camber", CAMBER},
+                                             {"toe", TOE}}};
 // Only the front wing may change while parc ferme is locked (index 0 in KEYS).
 inline constexpr size_t FREE_WHILE_LOCKED = 0;
 // The block of a car's setup, from the weekend strategy object.

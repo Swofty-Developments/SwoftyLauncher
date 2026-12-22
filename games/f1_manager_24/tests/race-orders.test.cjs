@@ -33,3 +33,13 @@ test("every change of a race plan is reported for its car", () => {
     assert.deepEqual(press("StrategyUpdateStrategy", 2), { car: 2, command: "strategy_update", args: { value: true } });
     assert.deepEqual(press("StrategyDeleteStrategy", 2, 4), { car: 2, command: "strategy_delete", args: { value: 4 } });
 });
+
+test("everything the set-up screen changes is reported for its car", () => {
+    const { press } = native();
+    assert.equal(press("SetPreviewCarSetup", 2, { toe: 0.5 }).command, "setup_preview");
+    for (const name of ["QualifyingSetFlyingLapCount", "QualifyingSetIncludeCooldownLaps", "QualifyingSetAdditionalLapsOfFuel"])
+        assert.deepEqual(press(name, 3, 2), { car: 3, command: "run_plan", args: { value: 2 } });
+    assert.deepEqual(press("RevertToBestSetup", 2), { car: 2, command: "setup_best", args: {} });
+    assert.deepEqual(press("CancelActiveSessionSetup", 2), { car: 2, command: "setup_cancel", args: {} });
+    assert.deepEqual(press("StopAutomaticMode", 2), { car: 2, command: "auto_stop", args: {} });
+});

@@ -397,6 +397,14 @@ void Live::on_race_tick(uintptr_t sim)
     if (!p_->get(sim + sim::SECOND, &second) || (second == last_second_ && !fresh))
         return;
     last_second_ = second;
+    keep_drivers(sim);
+    std::string stuck;
+    {
+        std::lock_guard<std::mutex> lock(m_);
+        stuck = drivers_.trouble();
+    }
+    if (!stuck.empty() && log_)
+        log_("race.control: the game did not change who decides for car " + stuck);
     // The step after a finished second: that one's frame went out as it finished.
     if (records && !fresh && recorder_.last() && float(recorder_.last()) + 1 >= second)
         return;
@@ -419,6 +427,7 @@ bool Live::on_sim_step(uintptr_t sim)
     // The game's step moves the cars on, so the second that just finished is read before it.
     if (writes_ok_ && !puppeted())
         recorder_.see(*p_, sim);
+    keep_drivers(sim);
     bool runs = puppet_.step(*p_, sim, weekend_stage());
     if (std::string why = puppet_.problem(); !why.empty() && log_)
         log_("race.puppet: " + why);
@@ -481,8 +490,10 @@ std::optional<int64_t> Live::weekend_stage()
 uint8_t Live::on_controller_for(uint8_t car, bool, uint8_t game_value)
 {
     std::lock_guard<std::mutex> lock(m_);
-    if (car == 0)
+    if (car == 0) {
         applied_.clear();
+        drivers_.session();
+    }
     auto it = controllers_.find(car);
     if (it == controllers_.end())
         return game_value;
@@ -988,6 +999,15 @@ Status Live::frame(std::string *json)
     return Status::good();
 }
 
+void Live::keep_drivers(uintptr_t sim)
+{
+    if (puppeted())
+        return;
+    std::lock_guard<std::mutex> lock(m_);
+    if (!controllers_.empty())
+        drivers_.keep(*p_, sim, controllers_);
+}
+
 Status Live::set_controllers(std::string_view json, std::string *result)
 {
     std::string why;
@@ -1056,9 +1076,14 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         auto u_car = static_cast<unsigned>(car);
         std::string_view name(c->name);
         std::optional<std::string> refusal;
-        if (name == PIT_CANCEL) {
-            refusal = orders::pit_cancel(*p_, s, u_car);
+        if (name == PIT_CANCEL || (name == "pit_release" && !orders::own_car(*p_, s, u_car))) {
+            refusal = name == PIT_CANCEL ? orders::pit_cancel(*p_, s, u_car) : orders::pit_release(*p_, s, u_car);
             done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"sim\"}");
+            return;
+        }
+        if (c->args == CommandArgs::car_setup) {
+            refusal = car_setup::apply(*p_, s, handlers_, {row(c->row), row("race.cmd.setup_submit")}, u_car, *params.car);
+            done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"handler\"}");
             return;
         }
         if (name == "pit_call_in" || name == "pit_request")
@@ -1066,6 +1091,8 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         else if ((name == "strategy" || name == "radio") && !orders::own_car(*p_, s, u_car))
             refusal = name == "radio" ? "only the player's own team can answer this game's team radio"
                                       : "the race plan of another player's car is kept in that player's game";
+        else if ((name == "tyre_select" || name == "fuel_load") && !orders::own_car(*p_, s, u_car))
+            refusal = "the game changes these only for its own player's cars; car_setup gives another player's";
         if (refusal) {
             done(Status::refused(*refusal), {});
             return;
@@ -1120,6 +1147,10 @@ Status Live::command(int32_t car, std::string_view name, std::string_view args, 
         if (auto why = orders::not_taken(*p_, s, u_car, name, static_cast<uint8_t>(c->fixed >= 0 ? c->fixed : v))) {
             done(Status::refused(*why), {});
             return;
+        }
+        if (name == "delegation" || name == "auto_stop") {
+            std::lock_guard<std::mutex> lock(m_);
+            drivers_.delegate(u_car, v != 0);
         }
         done(Status::good(), std::string("{\"via\":\"") + via + "\"}");
     });
@@ -1186,15 +1217,18 @@ void Live::setup_command(uintptr_t handlers, uintptr_t fn, int32_t car, const Se
     done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
 }
 
-Status Live::plan_changed(int32_t car, std::function<void(std::optional<uint8_t>)> done)
+Status Live::setup_changed(int32_t car, bool submit, std::function<void(std::string)> done)
 {
     if (!p_)
         return Status::unavailable("hooks");
-    return game_queue().post([this, car, done = std::move(done)] {
+    return game_queue().post([this, car, submit, done = std::move(done)] {
         uintptr_t s = sim();
-        if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || !orders::before_session(*p_, s))
-            return done(std::nullopt);
-        done(orders::start_tyre(*p_, handlers_, static_cast<unsigned>(car)));
+        if (!s || car < 0 || static_cast<unsigned>(car) >= car_count(*p_, s) || (!submit && !orders::before_session(*p_, s)))
+            return done("");
+        auto v = car_setup::read(*p_, s, handlers_, static_cast<unsigned>(car));
+        if (v)
+            v->submit = submit;
+        done(v ? car_setup::dump(*v) : "");
     });
 }
 
