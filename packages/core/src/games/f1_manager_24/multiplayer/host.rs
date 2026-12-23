@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use super::own_saves;
 use crate::games::f1_manager_24::addons::{OPTIONS_FILE, Store};
 use crate::games::f1_manager_24::career::{self, Db};
 use crate::games::f1_manager_24::saves::gvas::{Text, Value as G};
@@ -200,7 +201,9 @@ pub(super) fn answer(request: &Value) -> std::result::Result<Value, String> {
         "save.write" => {
             let (root, to) = (path(request, "root")?, path(request, "path")?);
             let save = written(request)?;
+            let theirs = own_saves::is_players(&root, &to);
             saves::write(&root, &to, &save).map_err(said)?;
+            own_saves::wrote(&root, &to, theirs);
             Ok(json!({ "meta": saves::peek_meta(&to).map_err(said)? }))
         }
         "save.peek" => {

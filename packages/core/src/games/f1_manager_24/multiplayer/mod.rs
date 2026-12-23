@@ -9,6 +9,7 @@ pub mod block;
 mod grant;
 mod host;
 pub mod launch;
+mod own_saves;
 mod page;
 pub mod report;
 mod session;
@@ -46,6 +47,7 @@ const RETRY_LATER: Duration = Duration::from_secs(15 * 60);
 pub struct Client {
     library: Library,
     window: grant::Window,
+    data: PathBuf,
 }
 
 enum State {
@@ -857,7 +859,11 @@ impl Client {
             }),
             notify: Box::new(|_| {}),
         };
-        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client { library, window })
+        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client {
+            library,
+            window,
+            data: data.to_path_buf(),
+        })
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, String> {
@@ -1146,6 +1152,11 @@ impl Client {
     pub fn session_start(&self, game_dir: &Path) -> Result<Vec<String>, String> {
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
+        if let Some(room) = self.room().filter(|r| !r.host)
+            && let Some(dir) = super::saves::folder_for(Some(game_dir))
+        {
+            own_saves::copy_in_background(self.data.clone(), dir, room.slot, |line| lock(&LINES).add(line));
+        }
         match self.read::<Lines>("session.start", Value::Null) {
             Ok(a) => Ok(a.lines),
             Err(e) if self.room().is_some() => Err(e),
@@ -1176,13 +1187,26 @@ impl Client {
         let mut lines = self
             .read::<Lines>("session.exited", Value::Null)
             .map_or_else(|e| vec![e], |a| a.lines);
+        own_saves::told(&self.data);
         lines.extend(self.window.end());
         lines
     }
 
     /// Settles a room session that ended while no launcher watched, once the game is closed.
     pub fn settle(&self, here: &Here) -> Vec<String> {
-        self.read::<Lines>("settle", json!({ "here": here }))
-            .map_or_else(|e| vec![e], |a| a.lines)
+        own_saves::putting_back(&self.data, || {
+            self.read::<Lines>("settle", json!({ "here": here }))
+                .map_or_else(|e| vec![e], |a| a.lines)
+        })
+    }
+
+    /// Whether the room's career replaced a save of this player's own in the slot of `room`: one that was there and was
+    /// not what the room had written. The old file is in the save backups. Until the room's game is closed again.
+    pub fn replaced_own_save(&self, room: &Room) -> bool {
+        !room.host
+            && room
+                .slot
+                .as_ref()
+                .is_some_and(|slot| own_saves::replaced(&self.data, slot))
     }
 }

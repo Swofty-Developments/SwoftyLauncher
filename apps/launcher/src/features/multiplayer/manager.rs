@@ -72,6 +72,8 @@ pub(crate) struct View {
     pub(crate) online: BTreeMap<String, bool>,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
+    /// The room's career replaced a save of the player's own.
+    pub(crate) replaced: bool,
 }
 
 /// What the page is doing off the UI thread.
@@ -510,6 +512,10 @@ impl Shell {
             .as_ref()
             .and_then(|_| watch_token(self.account.session.as_ref(), playing));
         let live = client.as_ref().map(|c| c.live()).unwrap_or_default();
+        let replaced = client
+            .as_ref()
+            .zip(room.as_ref())
+            .is_some_and(|(c, r)| c.replaced_own_save(r));
         let m = &mut self.manager;
         if want.is_none()
             && m.watching.take().is_some()
@@ -534,6 +540,7 @@ impl Shell {
             link: live.link,
             online: live.online,
             live: live.live,
+            replaced,
         };
         match (
             view.room.is_some(),

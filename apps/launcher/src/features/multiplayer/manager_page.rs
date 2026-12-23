@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use swofty_core::game::GameId;
 use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Link, Listed, Room};
+use swofty_core::games::f1_manager_24::saves::BACKUPS;
 use swofty_core::online::modules;
 use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
@@ -540,6 +541,25 @@ impl Shell {
                 s => trf!("The host edited the career: {summary}", summary = sentence(s)),
             })
         });
+        let replaced = m.view.replaced.then(|| {
+            let backups = self.store.root.join(BACKUPS);
+            Callout::info(tr(
+                "Your save of this career was replaced by the room's. The old one is in your backups.",
+            ))
+            .actions(
+                h_flex().child(
+                    Button::new("f1m-mp-backups")
+                        .ghost()
+                        .tap_sm()
+                        .icon(IconName::ArchiveRestore)
+                        .label(tr("Backups"))
+                        .on_click(move |_, _, cx| {
+                            std::fs::create_dir_all(&backups).ok();
+                            crate::services::reveal::show(&backups, cx);
+                        }),
+                ),
+            )
+        });
         let editing = room.editing.filter(|_| room.host).map(|_| {
             Callout::info(tr(
                 "The career is open in your DB Editor. Players' changes wait until you close it there.",
@@ -571,6 +591,7 @@ impl Shell {
             .children(self.manager_live_ready(page, p))
             .children(reopen)
             .children(missing)
+            .children(replaced)
             .children(editing)
             .children(edited)
             .children(warnings)
