@@ -171,6 +171,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     function topicMessage(t, isHost, driverOf) {
         var body = (t && t.body) || {};
         var id = "topic-" + (t && t.id);
+        if (body.red_flag)
+            return null;
         switch (t && t.topic) {
             case "racecontrol.decision":
                 return { kind: "decision", id: id, text: rulingText(body, driverOf(body)) };
@@ -405,7 +407,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
         var out = [];
         list(topics).forEach(function (t) {
             var b = t.body || {};
-            if (t.topic === "racecontrol.report")
+            if (t.topic === "racecontrol.report" && !b.red_flag)
                 out.push({ key: "r" + t.id, topic: t.id, report: b.id, car: b.car, lap: b.lap || null, driver: null, text: clean(t.from, NAME_MAX) + " reports " + (REASONS[b.kind] || REASONS.other), note: clean(b.text, 200) });
             else if (t.topic === "racecontrol.proposal")
                 out.push({ key: "p" + t.id, topic: t.id, report: null, car: null, lap: null, driver: b.driver, race: b.race, text: clean(b.text, 120) || "A penalty is proposed", note: "", pick: b.seconds === 10 ? "time10" : "time5" });
