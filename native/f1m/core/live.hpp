@@ -441,7 +441,10 @@ private:
     void report_standing(uintptr_t sim);
     std::string standing_told_;
     float standing_clock_ = 0;
-    int64_t moved_at_ms_ = 0;
+    int64_t moved_at_ms_ = 0, looked_ms_ = 0;
+    // The tries in a row to have the pause follow, and when the last one was.
+    unsigned pause_tries_ = 0;
+    int64_t pause_tried_ms_ = 0;
     // Whether the player's pause is on in this session, whoever set it; nullopt when it does not read.
     std::optional<bool> user_paused(uintptr_t sim);
     // Whether that pause is the one `conn` ordered. Once the player ends it, a later one is the player's.
