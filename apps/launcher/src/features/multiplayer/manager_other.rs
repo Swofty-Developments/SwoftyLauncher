@@ -1,11 +1,13 @@
 //! The room open in another launcher of this account: a second window on this PC, or another PC. The room itself isn't
 //! closed, so the page says where it is and brings it here with the same code instead of opening it again.
 
+use std::path::Path;
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, h_flex};
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::multiplayer::{Link, REPLACED, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{self as mp, Link, REPLACED, Room, attach};
 use swofty_i18n::tr;
 
 use super::manager::Work;
@@ -19,7 +21,7 @@ const REPLACED_SAYS: &str = "from somewhere else";
 /// Where the room is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Other {
-    /// Another launcher on this PC runs the room's game, and this one stayed out.
+    /// Another launcher on this PC runs the room's game, and this one stays out.
     Playing,
     /// Another launcher on this PC took the room over.
     Window,
@@ -63,23 +65,74 @@ impl Other {
     }
 }
 
-/// Where the room is open when this launcher doesn't have it: `held` when another launcher here runs its game, else as
+/// What another launcher on this PC does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Seen {
+    None,
+    Open,
+    /// It runs the room's game.
+    Plays,
+}
+
+/// Where the room is open when this launcher doesn't have it: as `held` when it stays out, else as
 /// the connection `link` with its reason `code` says.
 pub(super) fn other(
-    held: bool,
+    held: Option<Other>,
     link: Option<&Link>,
     code: Option<&str>,
-    another_launcher: impl FnOnce() -> bool,
+    look: impl FnOnce() -> Seen,
 ) -> Option<Other> {
-    if held {
-        return Some(Other::Playing);
+    if held.is_some() {
+        return held;
     }
     let replaced =
         code == Some(REPLACED) || matches!(link, Some(Link::Closed(why)) if why.contains(REPLACED_SAYS));
-    replaced.then(|| match another_launcher() {
-        true => Other::Window,
-        false => Other::Pc,
+    replaced.then(|| match look() {
+        Seen::Plays => Other::Playing,
+        Seen::Open => Other::Window,
+        Seen::None => Other::Pc,
     })
+}
+
+/// Whether another launcher on this PC runs the game of `room` in the copy `copy`.
+pub(super) fn plays(root: &Path, copy: Option<&Path>, room: Option<&Room>) -> bool {
+    let (Some(copy), Some(room)) = (copy, room) else {
+        return false;
+    };
+    matches!(
+        attach::find(root, copy, room, swofty_core::catalog::now_secs()),
+        attach::Left::Held
+    )
+}
+
+/// Why this launcher doesn't connect to its room: another one `plays` the room's game, or this one `stayed_out` for
+/// that and the other is still open, which may have days to send once the game has closed.
+pub(super) fn keeps_out(
+    plays: bool,
+    stayed_out: bool,
+    another_launcher: impl FnOnce() -> bool,
+) -> Option<Other> {
+    match (plays, stayed_out) {
+        (true, _) => Some(Other::Playing),
+        (false, true) => another_launcher().then_some(Other::Window),
+        (false, false) => None,
+    }
+}
+
+/// Looks for another launcher on this PC, `before` being what there was the last time. One seen here stays the one
+/// that took the room, also once it has closed.
+pub(super) fn look(root: &Path, copy: Option<&Path>, before: Option<Seen>) -> Seen {
+    if !another_launcher() {
+        return match before {
+            Some(Seen::Open | Seen::Plays) => Seen::Open,
+            _ => Seen::None,
+        };
+    }
+    let room = mp::loaded().and_then(|c| c.room());
+    match plays(root, copy, room.as_ref()) {
+        true => Seen::Plays,
+        false => Seen::Open,
+    }
 }
 
 /// Whether another launcher is open on this PC.
@@ -121,14 +174,25 @@ impl Shell {
         self.manager_run(
             Work::BringHere,
             move |ask, client| {
+                // The room's game may have started in the other launcher since the page last looked.
+                if plays(&ask.root, ask.copy.as_deref(), client.room().as_ref()) {
+                    return Ok(None);
+                }
                 ask.with(|here| {
                     let room = client.rejoin(&ask.token, here, &code)?;
                     client.live_stop();
                     client.live_start(&ask.token, here)?;
-                    Ok(room)
+                    Ok(Some(room))
                 })
             },
-            move |this, got: Result<Room, String>, _| {
+            move |this, got: Result<Option<Room>, String>, cx| {
+                if matches!(got, Ok(None)) {
+                    this.manager_stay_out(cx);
+                }
+                if matches!(got, Ok(Some(_))) {
+                    this.manager.held = None;
+                    this.manager.arm_failed = None;
+                }
                 this.manager.not_back = got.is_err().then_some(asked);
                 this.manager.error = got.err();
             },
@@ -150,14 +214,40 @@ mod tests {
     fn a_room_taken_over_is_told_from_a_closed_one_with_and_without_a_reason_code() {
         let taken = closed("this account connected to the room from somewhere else");
         for (link, code) in [(&taken, None), (&closed("taken"), Some(REPLACED))] {
-            assert_eq!(other(false, Some(link), code, || true), Some(Other::Window));
-            assert_eq!(other(false, Some(link), code, || false), Some(Other::Pc));
+            assert_eq!(other(None, Some(link), code, || Seen::Open), Some(Other::Window));
+            assert_eq!(other(None, Some(link), code, || Seen::None), Some(Other::Pc));
+            let playing = other(None, Some(link), code, || Seen::Plays);
+            assert_eq!(
+                playing,
+                Some(Other::Playing),
+                "its game started after this launcher was in the room"
+            );
+            assert!(
+                !playing.unwrap().can_bring(false),
+                "that would end a running session"
+            );
         }
+        let never = || -> Seen { panic!("nothing to look for") };
+        assert_eq!(other(None, Some(&closed("the room closed")), None, never), None);
+        assert_eq!(other(None, Some(&Link::Live), None, never), None);
+        assert_eq!(other(None, None, None, never), None);
+        assert_eq!(
+            other(Some(Other::Playing), None, None, never),
+            Some(Other::Playing)
+        );
+    }
+
+    #[test]
+    fn a_launcher_that_stayed_out_waits_for_the_other_one_to_close() {
         let never = || -> bool { panic!("nothing to look for") };
-        assert_eq!(other(false, Some(&closed("the room closed")), None, never), None);
-        assert_eq!(other(false, Some(&Link::Live), None, never), None);
-        assert_eq!(other(false, None, None, never), None);
-        assert_eq!(other(true, None, None, never), Some(Other::Playing));
+        assert_eq!(keeps_out(true, false, never), Some(Other::Playing));
+        assert_eq!(
+            keeps_out(false, true, || true),
+            Some(Other::Window),
+            "its game closed"
+        );
+        assert_eq!(keeps_out(false, true, || false), None, "it closed too");
+        assert_eq!(keeps_out(false, false, never), None, "a normal start");
     }
 
     #[test]

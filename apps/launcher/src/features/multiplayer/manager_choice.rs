@@ -252,7 +252,7 @@ mod tests {
     use serde_json::json;
     use swofty_core::games::f1_manager_24::multiplayer::Live;
 
-    use super::super::manager_other::other;
+    use super::super::manager_other::{Seen, other};
     use super::{Keep, Room, SaveAt, SaveChoice, View, asks, how_far, offered, save_gone};
 
     fn view(host: bool, choice: bool) -> View {
@@ -284,7 +284,7 @@ mod tests {
         assert!(offered(&view(false, true)).is_none(), "another player");
         assert!(offered(&View::default()).is_none(), "no room");
         let coded = |code: &str| View {
-            other: other(false, None, Some(code), || false),
+            other: other(None, None, Some(code), || Seen::None),
             ..view(true, true)
         };
         assert!(offered(&coded("replaced")).is_none(), "open on another PC");
