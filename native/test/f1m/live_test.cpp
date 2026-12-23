@@ -6620,6 +6620,45 @@ static void puppet_finish()
                    r.guest.get<int32_t>(LAP_STORE + LAP_STORE_STRIDE + LAPS + 8) == 1,
                "and one without a time has none");
     }
+    // The second and third qualifying: the game's list has the cars that got through, not in the order they finish in.
+    struct Knockout : Rig {
+        Knockout(int32_t through)
+        {
+            // Cars 19 down to 20 - through take part; the rest keep the places they went out in.
+            guest.put(ORDER_NUM, through);
+            for (int32_t i = 0; i < through; i++)
+                guest.put(ORDER + static_cast<size_t>(i), uint8_t(20 - through + i));
+            for (auto &c : cars)
+                c.best_lap = 0;
+        }
+    };
+    for (int32_t through : {15, 10}) {
+        Knockout r(through);
+        expect(r.finish(6, 6).ok() && r.over() == STATE_OVER, "a knockout result ends the session of the cars that take part");
+        bool order = r.guest.get<int32_t>(ORDER_NUM) == through;
+        for (int32_t i = 0; i < 20; i++) {
+            const auto at = static_cast<size_t>(i);
+            order = order && r.guest.get<uintptr_t>(ORDER_CARS + at * 8) == car_block(r.guest.at(), unsigned(19 - i)) &&
+                    r.guest.get<uint8_t>(ORDER + at) == (i < through ? 19 - i : i);
+        }
+        expect(order, "in the host's order, with every car placed and the list as long as it was");
+    }
+    {
+        Knockout r(15);
+        std::swap(r.cars[4].place, r.cars[5].place);
+        const auto before = r.guest.sim;
+        const auto status = r.finish(6, 6);
+        expect(status.code == Code::refused && r.guest.sim == before, "one with an eliminated car among them is refused");
+        r.guest.put(ORDER + 1, uint8_t(5));
+        std::swap(r.cars[4].place, r.cars[5].place);
+        expect(r.finish(6, 6).code == Code::refused, "and so is a list that has a car twice");
+    }
+    {
+        Knockout r(15);
+        expect(r.finish(9, 9).code == Code::refused, "outside qualifying every car takes part");
+        r.guest.put(ORDER_NUM, int32_t(0));
+        expect(r.finish(6, 6).code == Code::refused, "and a list of none has no result");
+    }
 }
 
 // A second of a real session, from the host's core over what the room makes of its order to the guest's game.
