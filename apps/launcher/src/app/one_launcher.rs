@@ -135,7 +135,7 @@ fn say_silent(moving: bool) {
     swofty_i18n::set_language(config.language.as_deref());
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
-        .run(|cx| {
+        .run(move |cx| {
             super::fonts::install(cx);
             gpui_kit::init(cx);
             theme::init(cx);
@@ -152,7 +152,7 @@ fn say_silent(moving: bool) {
                 }),
                 ..TitleBar::window_options()
             };
-            super::open_primary_window(options, cx, |_, cx| cx.new(|_| Silent { moving }));
+            super::open_primary_window(options, cx, move |_, cx| cx.new(|_| Silent { moving }));
         });
 }
 
