@@ -221,9 +221,9 @@ public:
     // A shown session takes the host's state, running or before its lights, in the host's second: the game's own step,
     // which would change it, doesn't run.
     void follow_state(bool on) { follow_state_ = on; }
-    // This game's own race stands before its lights until the host's runs, this is off again or HOLD_START_MS are over.
-    // The host waits for its guests for 60 s at most and decides alone, so this has to be the longer one.
-    static constexpr int64_t HOLD_START_MS = 120000;
+    // This game's own race stands before its lights until the host's runs or this is off again. Who asked for it lets go
+    // of a host that is gone after 5 minutes, as with stand(); HOLD_START_MS is for one that never does.
+    static constexpr int64_t HOLD_START_MS = 420000;
     static constexpr unsigned HOLD_START_SECONDS = 3;
     void hold_start(bool on) { hold_start_ = on; }
     // Where the host's clock stands; the guest plays up to it and stops there. nullopt while the host's session runs.
@@ -324,6 +324,8 @@ private:
     // The host's state from the second on it was first sent with.
     std::map<unsigned, uint8_t> states_;
     std::atomic<bool> follow_state_{true}, hold_start_{false};
+    // The newest frame is of a race that runs.
+    bool host_races_ = false;
     bool state_failed_ = false, start_over_ = false;
     int64_t start_since_ms_ = 0;
     uint8_t state_before_ = 0;

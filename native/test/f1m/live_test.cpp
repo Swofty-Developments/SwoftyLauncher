@@ -6999,8 +6999,8 @@ static void race_start_hold(const Layout &layout)
 {
     using namespace f1m;
     using namespace f1m::recording;
-    enum class Ends { host, told, gone, late };
-    for (Ends ends : {Ends::host, Ends::told, Ends::gone, Ends::late}) {
+    enum class Ends { host, runs, told, gone, left, late };
+    for (Ends ends : {Ends::host, Ends::runs, Ends::told, Ends::gone, Ends::left, Ends::late}) {
         RoomGame host(layout), guest(layout);
         const uintptr_t at = guest.own.at();
         const auto lines = [&](std::string_view what) {
@@ -7052,18 +7052,51 @@ static void race_start_hold(const Layout &layout)
         expect(guest.r.apply(second()).ok() && guest.r.apply(second()).ok() && stands(), "a host that has only begun holds it");
         if (ends == Ends::host)
             expect(guest.r.apply(second()).ok(), "the host's race runs");
+        if (ends == Ends::runs) {
+            RoomGame qualifying(layout, 7);
+            qualifying.r.control(4);
+            qualifying.own.put(sim::SESSION_TYPE, STATE_RACES);
+            qualifying.own.commit(2, 0, 2, 100);
+            expect(guest.r.apply(qualifying.finished()).ok() && stands(), "a session that is no race lets nobody go");
+            RoomGame started(layout);
+            started.r.control(4);
+            started.own.put(sim::SESSION_TYPE, STATE_RACES);
+            started.own.commit(1, 0, 1, 100);
+            expect(guest.r.apply(started.finished()).ok(), "the first second of a race that runs");
+        }
         if (ends == Ends::told)
             guest.r.l.hold_start(false, 9);
-        if (ends == Ends::gone)
+        // The launcher's one connection, which began the puppet as well.
+        if (ends == Ends::gone) {
             guest.r.l.closed(9);
+            guest.r.l.closed(4);
+        }
+        if (ends == Ends::left)
+            guest.r.l.puppet(false, 4);
         if (ends == Ends::late) {
-            check::pass_time(Puppet::HOLD_START_MS - 1 - held_ms);
+            check::pass_time(300000);
+            expect(stands(), "with the host gone it stands as long as whoever asked for it wants, as with the host's pause");
+            check::pass_time(Puppet::HOLD_START_MS - 1 - held_ms - 300000);
             expect(stands(), "just under its limit");
             check::pass_time(1);
         }
         expect(!stands() && !stands() && lines("this game's start goes on") == 1, "then it goes on, with one line");
+        const bool again = ends == Ends::told || ends == Ends::gone || ends == Ends::left;
         guest.r.l.hold_start(true, 9);
-        expect(!stands(), "and is not held twice");
+        if (ends == Ends::gone || ends == Ends::left) {
+            expect(!stands(), "a hold without the puppet does nothing");
+            guest.r.l.puppet(true, 4);
+        }
+        expect(stands() == again, "one that was let go is held again by a launcher that is back, one that started is not");
+        if (again) {
+            check::pass_time(Puppet::HOLD_START_MS - 1);
+            expect(stands(), "with its whole limit");
+            host.own.put(sim::SESSION_TYPE, STATE_RACES);
+            expect(guest.r.apply(second()).ok() && !stands(), "until the host's race runs");
+            guest.r.l.hold_start(false, 9);
+            guest.r.l.hold_start(true, 9);
+            expect(!stands(), "and that start is over");
+        }
         guest.own.put(sim::SESSION_TYPE, STATE_RACES);
         expect(!stands(), "nor while it races");
     }

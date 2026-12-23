@@ -711,6 +711,7 @@ std::optional<Puppet::Taken> Puppet::take(Platform &p, uintptr_t sim, std::strin
     if (now)
         host_stage_ = now;
     host_state_ = frame["session_type"].is_int() ? std::optional(frame["session_type"].as_int()) : std::nullopt;
+    host_races_ = !skip_ && now && race_stage(*now) && host_state_ == STATE_RACES;
     newest_ = std::max(newest_, last);
     if (host_state_ == STATE_RACES || host_state_ == STATE_LIGHTS)
         states_[last] = static_cast<uint8_t>(*host_state_);
@@ -861,13 +862,16 @@ bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
         start_since_ms_ = 0;
         return false;
     }
-    if (start_over_ || (!hold_start_ && !start_since_ms_))
+    // Told to go on, it can be told to wait again, as with stand().
+    const bool asked = hold_start_ && on_ && !quiet();
+    if (start_over_ || (!asked && !start_since_ms_))
         return false;
     const int64_t now = now_ms();
-    const char *why = !hold_start_ || !on_ || quiet()                                     ? "it was told to"
-                      : !buffer_.empty() && buffer_.rbegin()->first >= HOLD_START_SECONDS ? "the host's race runs"
-                      : start_since_ms_ && now - start_since_ms_ >= HOLD_START_MS         ? "the host took too long"
-                                                                                          : nullptr;
+    const bool runs = host_races_ || (!buffer_.empty() && buffer_.rbegin()->first >= HOLD_START_SECONDS);
+    const char *why = !asked                                                      ? "it was told to"
+                      : runs                                                      ? "the host's race runs"
+                      : start_since_ms_ && now - start_since_ms_ >= HOLD_START_MS ? "the host took too long"
+                                                                                  : nullptr;
     if (!why) {
         if (!start_since_ms_) {
             start_since_ms_ = now;
@@ -877,7 +881,8 @@ bool Puppet::waits_at_lights(Platform &p, uintptr_t sim)
     }
     if (start_since_ms_)
         problem_ = std::string("this game's start goes on: ") + why;
-    start_over_ = true;
+    start_over_ = asked;
+    start_since_ms_ = 0;
     return false;
 }
 
@@ -965,7 +970,7 @@ void Puppet::drop(const char *why)
         return;
     buffer_.clear();
     states_.clear();
-    under_way_ = false;
+    under_way_ = host_races_ = false;
     skip_ = true;
 }
 
