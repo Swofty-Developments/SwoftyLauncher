@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
-pub use page::{Day, Gate, LivePage, Notice, PageMember, Race, Seat};
+pub use page::{Day, Fault, Gate, LivePage, Notice, PageMember, Race, Seat};
 pub use session::{START_GRACE, play_own, play_room_set};
 
 use crate::online::modules::library::{Hooks, Library};

@@ -22,6 +22,7 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
+use super::manager_start::{fault_text, start_refusal};
 use super::model::{OwnFix, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
@@ -209,6 +210,8 @@ pub(crate) struct ManagerRooms {
     attach_failed: Option<String>,
     /// The game the launcher started for the room runs, with the module's session around it.
     pub(super) playing: bool,
+    /// The room's game on its way from Play into the room.
+    pub(super) start: super::manager_start::Start,
     pub(crate) view: View,
     pub(crate) rooms: Vec<Listed>,
     pub(crate) rooms_loaded: bool,
@@ -261,6 +264,7 @@ impl ManagerRooms {
             attach_tried: None,
             attach_failed: None,
             playing: false,
+            start: Default::default(),
             view: View::default(),
             rooms: Vec::new(),
             rooms_loaded: false,
@@ -443,10 +447,7 @@ pub(crate) fn link_line(link: &Link) -> Option<(String, Mood)> {
         Link::Off => None,
         Link::Connecting => Some((tr("Connecting to the room…").to_owned(), Mood::Muted)),
         Link::Live => Some((tr("Connected").to_owned(), Mood::Good)),
-        Link::Down(why) => Some((
-            format!("{} {}", tr("Reconnecting:"), sentence(why)),
-            Mood::Waiting,
-        )),
+        Link::Down(_) => Some((tr("Reconnecting to the room…").to_owned(), Mood::Waiting)),
         Link::Closed(why) => Some((sentence(why), Mood::Waiting)),
     }
 }
@@ -675,11 +676,19 @@ impl Shell {
                     .map(|r| mp::missing_room_addons(&self.store.root, r.played_set()))
                     .unwrap_or_default();
             }
+            if let Some(Link::Down(why)) = &view.link
+                && self.manager.view.link != view.link
+            {
+                note(&format!(
+                    "multiplayer: F1 Manager 2024: the room's connection dropped: {why}"
+                ));
+            }
             self.manager.view = view;
             self.manager_choice_check();
             self.career_room_check(cx);
             cx.notify();
         }
+        self.manager_start_tick(cx);
         self.manager_left_tick(cx);
         self.career_lease(cx);
         self.manager_trades_poll(cx);
@@ -1389,6 +1398,9 @@ impl Shell {
     pub(crate) fn manager_game_closed(&mut self, cx: &mut Context<Self>) {
         self.manager_born_closed(cx);
         let relaunch = self.manager.relaunch.take();
+        if relaunch.is_some() {
+            self.manager.start.starts_again();
+        }
         if !std::mem::take(&mut self.manager.playing) {
             return;
         }
@@ -1445,17 +1457,15 @@ pub(crate) fn before_start(
         }
     }
     if let Some(c) = client.as_ref().filter(|c| c.room().is_some_and(|r| r.host)) {
-        let refusals = c
+        let faults: Vec<String> = c
             .live()
             .live
-            .map(|page| page.launch_refusals())
-            .unwrap_or_default();
-        if !refusals.is_empty() {
-            return Err(format!(
-                "{}: {}",
-                tr("The room can't start yet"),
-                refusals.join("; ")
-            ));
+            .iter()
+            .flat_map(mp::LivePage::faults)
+            .map(|(m, fault)| fault_text(&m.name, &fault))
+            .collect();
+        if !faults.is_empty() {
+            return Err(faults.join(" "));
         }
     }
     let room = client.as_ref().and_then(|c| c.room());
@@ -1496,9 +1506,12 @@ pub(crate) fn before_start(
         )?;
     }
     if let Some(c) = client {
-        let lines = c
-            .session_start(copy)
-            .map_err(|e| format!("{}: {}", tr("The room can't start live"), sentence(&e)))?;
+        let lines = c.session_start(copy).map_err(|e| {
+            note(&format!(
+                "play: F1 Manager 2024: multiplayer: the room's start was refused: {e}"
+            ));
+            start_refusal(&e)
+        })?;
         for line in lines {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }

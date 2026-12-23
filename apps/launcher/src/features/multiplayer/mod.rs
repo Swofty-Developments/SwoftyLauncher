@@ -17,6 +17,7 @@ mod manager_left;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;
+mod manager_start;
 #[cfg(test)]
 mod manager_tests;
 mod manager_tools;
