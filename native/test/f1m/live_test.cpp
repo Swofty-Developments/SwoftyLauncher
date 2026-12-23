@@ -4961,9 +4961,18 @@ static void game_state()
     expect(a.called && a.status.code == Code::unavailable && in_db == today, "another career's event manager is told nothing");
     in_db = mine;
     order.clear();
-    plays(fifth);
     p.fns[at(all, "career.slots.start_game")] = [&](uintptr_t, uintptr_t, uintptr_t) { return uintptr_t(0); };
     l.set_settle(0, 0, 0, 60000, 0);
+    plays(fifth);
+    expect(autosave() == 0, "the career a received day went into is held for as long as it is in the game");
+    receive(db_image);
+    wait();
+    expect(a.called && a.status.code == Code::failed && autosave() == 0 && !ev.has(FAILED),
+           "a load over it that does not arrive gives it no autosaves and is not told as the player's own career");
+    opens(menu);
+    l.on_engine_tick();
+    plays(fifth);
+    expect(autosave() == 1, "the player's own career after the main menu has its autosaves");
     receive(db_image);
     expect(!a.called && autosave() == 0, "a load that does not arrive");
     wait();
@@ -5046,11 +5055,11 @@ static void game_state()
     set_autosave(handler, 1);
     guest.on_engine_tick();
     expect(autosave() == 0, "the hold goes on while the game has no way to its save handler but the last one still lives");
-    std::memset(chunk.data(), 0, 8);
+    std::memset(both.data(), 0, sizeof handler);
     set_autosave(handler, 1);
     guest.on_engine_tick();
     expect(autosave() == 1, "a save handler the game has thrown away is not written");
-    std::memcpy(chunk.data(), &handler, sizeof handler);
+    std::memcpy(both.data(), &handler, sizeof handler);
     w.put(world + state::WORLD_GAME_MODE, sim_mode);
     guest.on_engine_tick();
     expect(autosave() == 0, "and the hold is there when it has one again");
