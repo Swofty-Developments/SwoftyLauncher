@@ -28,6 +28,7 @@
 #include "platform.hpp"
 #include "events.hpp"
 #include "knowledge.hpp"
+#include "laps.hpp"
 #include "practice.hpp"
 #include "race.hpp"
 #include "recording.hpp"
@@ -167,6 +168,13 @@ public:
     // race.puppet knowledge: off, a host's frames carry no practice knowledge and a guest's game takes none (knowledge.hpp).
     // On again with the end of the connection that turned it off.
     Status knowledge(bool on, uint64_t conn = 0);
+    // race.control session_setup: the host's game can set up this player's cars during a session, so a confirm goes to it.
+    // Off, or once the connection that said so is closed, it stays in this game.
+    Status session_setup(bool on, uint64_t conn = 0);
+    // race.control setup_answer: whether the host's game took the set-up `args` this game's player confirmed in a session.
+    Status setup_answer(int32_t car, bool taken, std::string_view args, Done done);
+    // race.puppet laps: the same for a race's finished laps and stops (laps.hpp).
+    Status share_laps(bool on, uint64_t conn = 0);
     // race.control gate_arm / gate_release: arm or disarm the pre-session hold; release replays a held proceed once
     // (disarm also releases). Answers {armed, held}.
     Status gate_arm(bool armed, Done done);
@@ -362,6 +370,16 @@ private:
     unsigned knowledge_pairing_ = 0;
     void take_knowledge(const std::string &frame);
     void show_knowledge(uintptr_t sim);
+    laps::Sender laps_;
+    laps::Pages pages_;
+    unsigned stints_told_ = 0, pages_drops_ = 0;
+    bool laps_told_ = false;
+    std::atomic<bool> laps_off_{false};
+    std::atomic<uint64_t> laps_conn_{0};
+    bool shares_laps() const;
+    void show_laps(uintptr_t sim);
+    // What was kept for a session the game has left goes with it.
+    void old_laps_go();
     recording::Recorder recorder_;
     // Where in the sim this build keeps its playback rate; 0 leaves race.puppet.writes off.
     uintptr_t rate_at_ = 0;
@@ -440,6 +458,9 @@ private:
     // The room's say in the first practice's drivers and the connection that gave it; under m_.
     std::optional<practice::Choice> practice_;
     uint64_t practice_conn_ = 0;
+    std::optional<uint64_t> setup_conn_;
+    bool session_setup_ = false;
+    bool host_sets_up();
 
     std::atomic<uintptr_t> event_manager_{0}, ai_manager_{0};
     uintptr_t ai_teams_manager();

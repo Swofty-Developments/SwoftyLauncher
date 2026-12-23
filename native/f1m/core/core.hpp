@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include <swofty/json.hpp>
 #include <swofty_f1m_api.h>
 
 #include "arm.hpp"
@@ -30,6 +31,10 @@ namespace f1m {
 
 inline constexpr const char *NATIVE_VERSION = "1.0.0";
 inline constexpr const char *STD_VERSION = "1.1";
+
+// The data of a race.local_command the core makes from a page's: `args` is JSON, and `at` the time the page gave the
+// press, which the room hands back for the page to know its order by.
+std::string order_event(int64_t car, const char *command, const std::string &args, const swofty::json::Value &at);
 
 struct Env {
     // The game's exe and swofty\native beside it.
