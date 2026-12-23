@@ -99,6 +99,7 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B0_MISSES[] = {
     {"race.cmd.tyre_select", "no match in .srdata"},
     {"race.time_scale_pop", "no match in .srdata"},
     {"race.control.controller_for", "no match in .srdata"},
+    {"race.control.start_tyre", "no match in .srdata"},
     {"race.read.car_count_guard", "no match in .srdata"},
     {"career.humans.ai_teams_dayend", "no match in .srdata"},
     {"career.flow.advance_or_stop", "no match in .srdata"},
@@ -204,7 +205,7 @@ static const SwoftyF1mRowMiss SWOFTY_F1M_B2_MISSES[] = {
 };
 
 static const SwoftyF1mKnownBuild SWOFTY_F1M_KNOWN_BUILDS[] = {
-    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 98, 0u, 1732564587u},
+    {"e1bee7f15ce20895ef060ea8b3646d68981f832ad33b80b45a30924f332e38c1", "Epic 1.10.0", SWOFTY_F1M_B0_SECTIONS, 2, SWOFTY_F1M_B0_OVERRIDES, 2, SWOFTY_F1M_B0_MISSES, 99, 0u, 1732564587u},
     {"e3dd88bd39aaca8a54edf2c082cf617dee889e7cfa2c7379dd708da2a9c341f7", "Epic 1.11.0", SWOFTY_F1M_B1_SECTIONS, 2, SWOFTY_F1M_B1_OVERRIDES, 24, SWOFTY_F1M_B1_MISSES, 0, 0u, 1739472822u},
     {"1198feb7b1f39653fe51f04c9b0acb4d125a67d0e8ba6bda1fa353b3368ab356", "Steam 1.11.0", SWOFTY_F1M_B2_SECTIONS, 0, SWOFTY_F1M_B2_OVERRIDES, 0, SWOFTY_F1M_B2_MISSES, 0, 561684480u, 1739474423u},
 };
@@ -251,6 +252,7 @@ static const SwoftyF1mSiteRow SWOFTY_F1M_SITE_ROWS[] = {
     {"race.cmd.set_playback_rate", "func_start", ".udata", "40 53 48 83 EC 20 33 D2 48 8B D9 0F 2E 0D", 0, 0, 0, 0, NULL, 0},
     {"race.cmd.sim_pause", "func_start", ".udata", "48 89 5C 24 08 57 48 83 EC 30 0F 29 74 24 20 48 8B D9 48 8B 49 40", 0, 0, 0, 0, NULL, 0},
     {"race.time_scale_push", "func_start", ".udata", "48 89 5C 24 18 48 89 74 24 20 88 54 24 10 57", 0, 0, 0, 0, NULL, 0},
+    {"race.control.start_tyre", "func_start", ".udata", "40 0F B6 D6 49 8B CC E8 ?? ?? ?? ?? 48 8B 8D 38 D4 A0 00 44 0F B6 F0 44 0F B6 FE 48 8B 91 30 01 00 00", 2, 7, 5, 8, NULL, 0},
     {"race.practice.pick", "func_start", ".udata", "40 55 53 56 57 41 55 48 8D 6C 24 C9 48 81 EC E0 00 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 45 EF 0F B6 DA 4C 89 4D AF 48 8B 91 C8 00 00 00 48 8B F1 48 8D 4D B7 4C 89 44 24 28 49 8B F9 E8 ?? ?? ?? ?? 48 8B 86 D0 00 00 00 45 33 ED 48 8B 88 B0 01 00 00 48 8B 81 10 D6 05 00 48 8B 8E 90 01 00 00 48 8B 80 80 07 00 00 48 89 45 C7 44 38 A9 DE D5 05 00 0F 85 ?? ?? ?? ?? 3A 9E C0 01 00 00 0F 84", 0, 0, 0, 0, NULL, 0},
     {"race.practice.dice", "mid", ".udata", "48 8B 86 98 01 00 00 69 48 04 35 84 B3 0B 81 C1 6B 63 19 36 89 48 04", 0, 0, 0, 0, NULL, 0},
     {"race.setup.pit_lane", "func_start", ".udata", "48 89 5C 24 18 55 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 60 FF FF FF 48 81 EC A0 01 00 00 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 85 90 00 00 00 45 32 F6 48 89 54 24 70 48 8B F1 44 88 74 24 32 48 8B 89 B8 E8 02 00 45 32 FF 45 33 ED 48 8B 81 B0 01 00 00 44 0F B6 A0 0C D6 05 00 44 88 64 24 30 44 38 6A 01 0F 84 ?? ?? ?? ?? 44 0F B6 32 48 8D 55 08 45 0F B6 C6 44 88 74 24 32 41 0F B6 DE 41 D0 E8 80 E3 01 FE C3", 0, 0, 0, 0, NULL, 0},
@@ -434,6 +436,7 @@ static const SwoftyF1mCapRow SWOFTY_F1M_CAP_ROWS[] = {
     {"race.control.practice_drivers", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop,race.practice.pick,race.practice.dice"},
     {"race.control.line_up", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop,race.practice.assign,race.practice.seat"},
     {"race.control.session_setup", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop,race.setup.pit_lane,race.setup.ready,race.setup.times"},
+    {"race.control.start_tyres", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.control.controller_for,race.cmd_registrar,race.time_scale_push,race.time_scale_pop,race.control.start_tyre"},
     {"race.puppet", "*", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update"},
     {"race.puppet.writes", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.rate,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars"},
     {"race.puppet.knowledge", "-", "ue.guobjectarray,ue.name_pool,ue.process_event,ue.find_function_checked,ue.game_engine_tick,race.sim_step,race.read.car_actor_update,race.manager_tick,race.car_array_guard,race.read.car_count_guard,race.read.car_actor_array,race.puppet.writes,race.puppet.poses,race.puppet.safety_car,race.puppet.records_grow,race.puppet.second_rows,race.puppet.timeline,race.puppet.commit,race.puppet.published,race.puppet.clock,race.puppet.rewind,race.puppet.rate,race.puppet.tyre_rows,race.puppet.tyre_rows_num,race.puppet.order,race.puppet.order_cars,race.cmd_registrar,race.puppet.knowledge,race.puppet.knowledge_parts,race.puppet.knowledge_driver,race.puppet.knowledge_kept,race.puppet.knowledge_confidence"},

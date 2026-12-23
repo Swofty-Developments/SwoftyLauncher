@@ -92,6 +92,9 @@ pub enum Error {
     Dependencies(String),
     #[error("{}", no_space(drive, *need, *free))]
     NoSpace { drive: String, need: u64, free: u64 },
+    /// F1 25 would find less free space than it starts with: `left` bytes on `drive`, `short` too few.
+    #[error("{}", no_room_to_start(drive, *left, *short))]
+    NoRoomToStart { drive: String, left: u64, short: u64 },
     #[error("{}", game_folder::busy::CANCELLED)]
     Cancelled,
     /// A part of the HUD that the composed records and another addon's archive changes both claim.
@@ -119,6 +122,18 @@ fn no_space(drive: &str, need: u64, free: u64) -> String {
         "not enough free space on {drive}{colon} this profile needs about {} GB, {} GB free",
         platform::disk::gb(need),
         platform::disk::gb(free)
+    )
+}
+
+fn no_room_to_start(drive: &str, left: u64, short: u64) -> String {
+    let tenths = |t: u64| format!("{}.{}", t / 10, t % 10);
+    let (left, short) = (
+        tenths(left.saturating_mul(10) >> 30),
+        tenths(short.saturating_mul(10).div_ceil(1 << 30)),
+    );
+    format!(
+        "Free up at least {short} GB on {drive} to start F1 25. It needs {} GB free there and would find {left} GB",
+        platform::disk::gb(data::space::GAME_NEEDS)
     )
 }
 
