@@ -827,7 +827,7 @@ void Core::run(const Call &call, Reply reply)
         if (s.ok())
             return;
     } else if (cap == SWOFTY_F1M_CAP_CAREER_HUMANS && m == "set_human_teams") {
-        s = live().set_human_teams(call.args, &result);
+        s = live().set_human_teams(call.args, &result, call.conn);
     } else if (cap == SWOFTY_F1M_CAP_CAREER_HUMANS && m == "human_teams") {
         s = live().human_teams(&result);
     } else if (cap == SWOFTY_F1M_CAP_CAREER_HUMANS && m == "audit") {
