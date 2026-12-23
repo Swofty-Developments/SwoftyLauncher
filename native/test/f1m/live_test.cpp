@@ -4012,6 +4012,7 @@ struct PuppetRig {
     ~PuppetRig()
     {
         world.gengine = 0;
+        p.mem.clear();
         l.on_engine_tick();
     }
     f1m::Status apply(const std::string &frame, std::string *result = nullptr)
