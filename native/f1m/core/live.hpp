@@ -59,6 +59,8 @@ public:
     // Hook callbacks, on the game thread.
     void on_engine_tick(float delta = 0);
     void on_race_tick(uintptr_t sim);
+    // The time the game's tick of the race gets, before it runs.
+    float race_delta(uintptr_t sim, float delta);
     // Whether the game's step of the sim runs (not while it shows a host's race: that second is written instead).
     bool on_sim_step(uintptr_t sim);
     // The game refreshed this car's FCarData from the sim's recording.
@@ -162,6 +164,10 @@ public:
     // For the tests.
     void set_gone_after(int64_t ms) { gone_ms_ = ms; }
     void set_doubt_for(int64_t ms) { doubt_ms_ = ms; }
+    // race.puppet stand {"clock": seconds | null}: the host's session clock while its session stands, for a game that shows
+    // it, which plays up to there and stops with the player's own pause on; null goes on. From the first call on until the
+    // puppet's end nothing else pauses this game's session.
+    Status puppet_stand(std::string_view json, Done done);
     // race.puppet feed: {state, why, on, attached, second, host_state, ms_since_second, quiet, left}, which also goes out
     // as race.puppet_feed when state, why, quiet or left changes. left: the room is gone and this session stands still.
     Status puppet_feed(Done done);
@@ -427,6 +433,15 @@ private:
     Status start_advance(std::optional<int64_t> target, Done done);
     Status rate_command(const Command &c, int32_t car, std::string_view args, Done done);
     Status pause_command(const Command &c, int32_t car, std::string_view args, Done done, uint64_t conn);
+    // Follows the host's session with the player's own pause.
+    void follow_stand();
+    std::atomic<bool> with_host_{false};
+    // race.standing {on, clock, layers, replay}: whether this game's own session stands, whatever holds it, where, the
+    // pause layers that do, and whether a replay runs meanwhile. Sent when it changes.
+    void report_standing(uintptr_t sim);
+    std::string standing_told_;
+    float standing_clock_ = 0;
+    int64_t moved_at_ms_ = 0;
     // Whether the player's pause is on in this session, whoever set it; nullopt when it does not read.
     std::optional<bool> user_paused(uintptr_t sim);
     // Whether that pause is the one `conn` ordered. Once the player ends it, a later one is the player's.
