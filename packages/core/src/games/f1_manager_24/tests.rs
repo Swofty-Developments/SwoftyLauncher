@@ -2097,6 +2097,46 @@ fn the_launchers_paks_left_by_a_lost_record_are_replaced_or_taken_out_and_the_pl
 }
 
 #[test]
+fn paks_the_launcher_took_out_before_come_out_again_and_a_changed_one_stays() {
+    let t = Tree::new("paks-own-back-again");
+    let store = addons::Store::new(&t.0.join("data"));
+    let game = game(&t);
+    let mods = applied::mods_dir(&game);
+    let names = || {
+        let mut names: Vec<String> = std::fs::read_dir(&mods)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let season = [
+        wanted(&t, "zzzz_swofty_P.pak", b"merged"),
+        wanted(&t, "zzzz_swofty_a.b_50_P.pak", b"skeleton"),
+        wanted(&t, "zzzz_swofty_a.b_51_P.ucas", b"chassis"),
+        wanted(&t, "zzzz_swofty_a.b_52_P.pak", b"livery"),
+    ];
+    applied::apply(&store, &game, &mods, &season, "season").unwrap();
+    applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
+    assert_eq!(names(), ["zzzz_swofty_P.pak"]);
+
+    std::fs::write(mods.join("zzzz_swofty_a.b_51_P.ucas"), b"chassis").unwrap();
+    std::fs::write(mods.join("zzzz_swofty_a.b_52_P.pak"), b"the player's").unwrap();
+    let lines = applied::apply(&store, &game, &mods, &season[..1], "stock").unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("took") && lines[0].contains("zzzz_swofty_a.b_51_P.ucas"),
+        "{lines:?}"
+    );
+    assert_eq!(names(), ["zzzz_swofty_P.pak", "zzzz_swofty_a.b_52_P.pak"]);
+
+    std::fs::write(mods.join("zzzz_swofty_a.b_51_P.ucas"), b"chassis").unwrap();
+    applied::restore(&store, "stock").unwrap();
+    assert_eq!(names(), ["zzzz_swofty_a.b_52_P.pak"]);
+}
+
+#[test]
 fn native_is_not_placed_while_another_mods_loader_is_in_the_game() {
     let t = Tree::new("native-placed-foreign");
     let data = t.0.join("data");

@@ -232,8 +232,10 @@ fn left_by_lost_record(before: Option<&Applied>, name: &str, path: &Path) -> boo
     launchers_native(name, path) || (!before.is_some_and(|b| b.knows(name)) && is_launchers(name, path))
 }
 
-/// The paks with the launcher's own names in `mods` that the record `before` doesn't name and `wanted` doesn't
-/// either, as they are on disk: ones a lost record left behind, which still load in every start of the game.
+/// The paks with the launcher's own names in `mods` that neither `wanted` nor the files `before` has placed now name,
+/// as they are on disk: ones a lost record left behind, and copies the launcher took out before that are back (an
+/// apply and another program putting files back at the same time). They still load in every start of the game, and
+/// part of a season's paks crashes it. One the record names with other bytes was changed since, and is the player's.
 fn strays(mods: &Path, wanted: &[Wanted], before: &Applied) -> Result<Vec<File>> {
     let mut names: Vec<String> = std::fs::read_dir(mods)
         .into_iter()
@@ -242,12 +244,14 @@ fn strays(mods: &Path, wanted: &[Wanted], before: &Applied) -> Result<Vec<File>>
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| is_launchers_pak(n))
-        .filter(|n| !wanted.iter().any(|w| &w.name == n) && !before.knows(n))
+        .filter(|n| !wanted.iter().any(|w| &w.name == n) && before.sha(n).is_none())
         .collect();
     names.sort();
     let mut out = Vec::new();
     for name in names {
-        if let Some(sha256) = sha256_opt(&mods.join(&name))? {
+        if let Some(sha256) = sha256_opt(&mods.join(&name))?
+            && (!before.knows(&name) || before.holds(&name, &sha256))
+        {
             out.push(File { name, sha256 });
         }
     }
@@ -342,7 +346,7 @@ pub fn settle(store: &Store) -> Vec<String> {
 
 /// Brings the folder `mods` that the copy in `game_dir` loads to `wanted`, made from `inputs`: writes the files
 /// that are new or changed, takes out the ones the launcher placed that aren't wanted any more (and the paks with
-/// its names a lost record left, [`strays`]), and leaves alone the ones that already hold the wanted bytes. Files the
+/// its names it has no use for, [`strays`]), and leaves alone the ones that already hold the wanted bytes. Files the
 /// launcher placed for another copy or in another folder come out of it first. Refuses, before changing anything, to
 /// replace a file in `mods` the launcher didn't place, unless a lost record left it ([`left_by_lost_record`]). Gives
 /// a line for each change.
@@ -476,7 +480,7 @@ pub fn apply(
 }
 
 /// Takes every file of `applied` that still holds what the launcher put there out of its folder, and the paks with
-/// the launcher's names a lost record left there ([`strays`]), then the folder itself once it is empty. Gives the
+/// the launcher's names it has no use for ([`strays`]), then the folder itself once it is empty. Gives the
 /// lines, and the files it left because they changed since.
 fn take_out(store: &Store, applied: &Applied) -> Result<(Vec<String>, Vec<File>)> {
     let mods = applied.files_dir();
