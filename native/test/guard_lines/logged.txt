@@ -471,6 +471,12 @@
 %s
 %s
 
+[log overlay/pad_focus_guard.cpp]
+[overlay] pad focus hold: %s pad %llu is held from the game while %s has focus
+[overlay] pad focus hold: %s pad %llu is given back to the game (%s)
+[overlay] pad focus hold armed: a DirectInput gamepad's buttons and hats are held for an addon that asks
+[overlay] focus of %s (%llu ms, controllers %s): key presses kept from the game:%s, let through:%s; releases kept:%s, let through:%s; text key messages kept %u, let through %u; pad bits kept:%s, let through:%s
+
 [log session/camera_target_key_guard.cpp]
 [camera] a camera event handler (%c) found a target table entry with no key, as happens right after a session ends; the entry is read as having no entity instead of faulting%s
 

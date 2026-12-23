@@ -11,6 +11,7 @@
 # reads it, under each unit's rank; the build fails unless it is the order of the mixins and on-load sections. After
 # an intended change, copy native/build/init-order.txt here.
 init
+  src/core/guards/overlay/pad_focus_guard.cpp
   src/core/guards/engine/slow_load_guard.cpp
   src/core/guards/session/replay_page_guard.cpp
   src/core/guards/career/absent_team_guard.cpp
@@ -493,6 +494,7 @@ exit
   src/core/guards/career/absent_team_guard.cpp
   src/core/guards/session/replay_page_guard.cpp
   src/core/guards/engine/slow_load_guard.cpp
+  src/core/guards/overlay/pad_focus_guard.cpp
 mixins
   src/core/guards/session/replay_page_guard.cpp  SWOFTY_MID_HOOK_GUARD(replay_page)
   src/core/guards/career/absent_team_guard.cpp  SWOFTY_HOOK_GUARD(absent_team)

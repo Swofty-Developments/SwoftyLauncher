@@ -1,5 +1,6 @@
 #include "core/hud/overlay/input.hpp"
 
+#include "core/guards/overlay/pad_focus.hpp"
 #include "core/hud/overlay/joy.hpp"
 #include "core/hud/overlay/overlay.hpp"
 #include "core/hud/overlay/settings.hpp"
@@ -115,14 +116,19 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                         held ? " (kept from the game: an addon holds input focus)" : "");
         hud::text_entry::state.key(uint32_t(wp) & 0xff, GetTickCount64());
         e = {Ev::key_down, uint32_t(wp) & 0xff, 0, 0};
-        block = held;
+        block = in.keys.down(uint32_t(wp) & 0xff, held, false);
+        pad_focus::key(uint32_t(wp) & 0xff, false, block);
         break;
     case WM_KEYUP:
     case WM_SYSKEYUP:
         e = {Ev::key_up, uint32_t(wp) & 0xff, 0, 0};
+        block = in.keys.up(uint32_t(wp) & 0xff);
+        pad_focus::key(uint32_t(wp) & 0xff, true, block);
         break;
     case WM_SYSKEYDOWN:
         e = {Ev::key_down, uint32_t(wp) & 0xff, 0, 0};
+        block = in.keys.down(uint32_t(wp) & 0xff, held, true);
+        pad_focus::key(uint32_t(wp) & 0xff, false, block);
         break;
     case WM_SIZE:
         in.client_size.store(uint32_t(lp), std::memory_order_relaxed);
@@ -147,18 +153,29 @@ LRESULT CALLBACK Input::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 swofty::log("[overlay] input: showroom log: raw key vk 0x%02x%s", unsigned(ri.data.keyboard.VKey & 0xff),
                             held ? " (kept from the game: an addon holds input focus)" : "");
         }
-        if (!held && mouse) {
+        {
+            bool kept = held;
             RAWINPUTHEADER head{};
             UINT size = sizeof head;
-            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_HEADER, &head, &size, sizeof(RAWINPUTHEADER)) != UINT(-1) &&
-                head.dwType == RIM_TYPEMOUSE) {
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_HEADER, &head, &size, sizeof(RAWINPUTHEADER)) != UINT(-1)) {
+                if (head.dwType == RIM_TYPEMOUSE) {
+                    kept = mouse;
+                } else if (head.dwType == RIM_TYPEKEYBOARD) {
+                    RAWINPUT ri{};
+                    size = sizeof ri;
+                    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) !=
+                        UINT(-1)) {
+                        bool release = ri.data.keyboard.Flags & RI_KEY_BREAK;
+                        uint32_t vk = ri.data.keyboard.VKey & 0xff;
+                        kept = in.keys.raw(vk, release, held);
+                        pad_focus::key(vk, release, kept);
+                    }
+                }
+            }
+            if (kept) {
                 in.blocked_raw.fetch_add(1, std::memory_order_relaxed);
                 return DefWindowProcW(w, msg, wp, lp);
             }
-        }
-        if (held) {
-            in.blocked_raw.fetch_add(1, std::memory_order_relaxed);
-            return DefWindowProcW(w, msg, wp, lp);
         }
         break;
     default:
@@ -222,9 +239,11 @@ void Input::frame(const std::vector<hud::drawlist::Paintsub> &subs, float fb_w, 
         if (focus.expire(now, FOCUS_TIMEOUT_MS))
             expired = owner;
         focus_held.store(focus.held());
+        publish_focus(now);
         frame_snap = snap;
         frame_focus = focus;
     }
+    pad_focus::report(now);
     if (!expired.empty())
         swofty::log("[overlay] input: %s held focus but has not painted for %llu ms; focus released", expired.c_str(),
                     static_cast<unsigned long long>(FOCUS_TIMEOUT_MS));
@@ -273,6 +292,8 @@ void Input::view(const std::string &owner, SwoftyInput &full)
 {
     read_ms.store(GetTickCount64(), std::memory_order_relaxed);
     joy::want();
+    if (frame_focus.owner == owner)
+        holder_read_ms.store(GetTickCount64(), std::memory_order_relaxed);
     hud::input::view(frame_snap, frame_focus, owner, full, runtime::typing(nullptr));
 }
 
@@ -280,9 +301,34 @@ bool Input::take_focus(const std::string &who, bool on, std::string &before)
 {
     std::lock_guard<std::mutex> g(lock);
     before = focus.owner;
-    bool changed = focus.take(who, on, GetTickCount64());
+    ULONGLONG now = GetTickCount64();
+    bool changed = focus.take(who, on, now);
     focus_held.store(focus.held());
+    publish_focus(now);
     return changed;
+}
+
+bool Input::hold_pads(const std::string &who, bool on)
+{
+    std::lock_guard<std::mutex> g(lock);
+    ULONGLONG now = GetTickCount64();
+    bool was = focus.holds_pads();
+    if (!focus.hold_pads(who, on))
+        return false;
+    if (on && !was) {
+        holder_read_ms.store(now, std::memory_order_relaxed);
+        joy::want();
+        swofty::log("[overlay] input: %s asked for controllers to be kept from the game while it has focus", who.c_str());
+    }
+    publish_focus(now);
+    return true;
+}
+
+void Input::publish_focus(ULONGLONG now)
+{
+    ULONGLONG painted = focus.last_paint + FOCUS_TIMEOUT_MS;
+    ULONGLONG read = holder_read_ms.load(std::memory_order_relaxed) + FOCUS_TIMEOUT_MS;
+    pad_focus::focus(focus.owner, painted, focus.holds_pads(), std::min(painted, read), now);
 }
 
 }

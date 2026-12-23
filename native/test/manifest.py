@@ -179,6 +179,7 @@ UNITS = [
     Unit('empty_stints', 'Empty stint list guard unit test'),
     Unit('entrant_vehicle', 'Entrant vehicle guard unit test'),
     Unit('tyre_allocation_sets', 'Tyre allocation dry set check unit test'),
+    Unit('focus_hold', 'Pad focus hold unit test'),
     Unit('replay_grid', 'Replay recorder grid guard unit test'),
     Unit('replay_angle', 'Replay wheel angle guard unit test'),
     Unit('rnd_suppliers', 'R&D supplier budget unit test'),
