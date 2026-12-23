@@ -129,6 +129,16 @@ const STOCK_TRACK_NAMES: [&str; 32] = [
     "ERaceTrack_MAX",
     "MAX",
 ];
+
+/// The name of the stock track `id`, which is its `TrackID` in a career and its `ERaceTrack` in the game, as a player
+/// reads it. None for a track an addon brings.
+pub fn track_name(id: i64) -> Option<String> {
+    let known = u8::try_from(id).ok().filter(|id| TRACK_SLOT_BASES.contains(id))?;
+    Some(super::career::names::spaced(
+        STOCK_TRACK_NAMES[usize::from(known)],
+    ))
+}
+
 /// The capabilities some methods of which need the session grant.
 pub const SESSION_SCOPED: [&str; 5] = [
     "career.live",
@@ -1622,6 +1632,16 @@ mod not_loaded_tests {
         assert!(text.starts_with("SWOFTY native layer did not load"));
         assert!(text.contains("quarantine"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_stock_track_has_a_name_to_read_and_no_other_id_has() {
+        assert_eq!(track_name(1).as_deref(), Some("Albert Park"));
+        assert_eq!(track_name(19).as_deref(), Some("Circuit of the Americas"));
+        assert_eq!(track_name(26).as_deref(), Some("Qatar"));
+        for id in [-1, 0, 27, 29, 300] {
+            assert_eq!(track_name(id), None, "{id}");
+        }
     }
 
     #[test]
