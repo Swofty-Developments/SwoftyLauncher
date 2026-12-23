@@ -941,6 +941,10 @@ pub struct MemberState {
     /// Another member's session module is newer; a module from before the notice doesn't say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
+    /// The member's launcher lost the room, which waits for it until then, in Unix seconds. An older module or room
+    /// server doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lost_until: Option<u64>,
 }
 
 /// The module asks the launcher to start the game for the session.

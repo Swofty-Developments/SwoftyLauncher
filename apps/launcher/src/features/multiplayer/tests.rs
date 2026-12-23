@@ -127,6 +127,7 @@ fn member(connected: bool, stage: Option<MemberStage>) -> MemberState {
         frozen: false,
         traffic: None,
         outdated: false,
+        lost_until: None,
     }
 }
 
