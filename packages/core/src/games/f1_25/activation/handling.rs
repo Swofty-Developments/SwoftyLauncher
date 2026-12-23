@@ -1079,6 +1079,7 @@ pub fn build_stock(
     original: &dyn Fn(&str) -> PathBuf,
     cache: &Path,
     packer: &Packer,
+    cancel: &dyn Fn() -> Result<()>,
 ) -> Result<HandlingBuild> {
     let mut build = HandlingBuild::default();
     let mut by_rel: BTreeMap<&str, Vec<&HandlingMap>> = BTreeMap::new();
@@ -1102,6 +1103,7 @@ pub fn build_stock(
     if !log.is_file() {
         let mut lines = Vec::new();
         for (rel, group) in &by_rel {
+            cancel()?;
             edit_archive(&original(rel), group, &out.join(rel), &mut lines, packer)?;
         }
         std::fs::create_dir_all(&out).map_err(io_err(&out))?;
@@ -1936,6 +1938,33 @@ mod tests {
             "{resolved} paths resolved for 2 addon targets and {} sources",
             sources.len()
         );
+    }
+
+    #[test]
+    fn a_cancelled_build_stops_before_the_next_car_and_keeps_no_result() {
+        let dir = std::env::temp_dir().join(format!("swofty-handling-cancel-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.erp"), b"not an archive").unwrap();
+        let maps = [HandlingMap {
+            id: "stock".into(),
+            target: Target::Stock("a.erp".into()),
+            plan: Plan::default(),
+            resources: None,
+            base: None,
+        }];
+        let cache = dir.join("cache");
+        let built = build_stock(
+            &maps,
+            &|rel| dir.join(rel),
+            &cache,
+            &Packer::cached(dir.join("zstd")),
+            &|| Err(crate::Error::Cancelled),
+        );
+        let kept = cache.exists();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(matches!(built, Err(crate::Error::Cancelled)));
+        assert!(!kept, "a cancelled build left a result for the next one");
     }
 
     #[test]

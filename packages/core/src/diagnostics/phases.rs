@@ -78,6 +78,7 @@ fn step_phase(step: &str) -> &'static str {
     match step {
         "reading the addons" => "build.inputs",
         "editing the game database" => "build.database",
+        "editing the car files" => "build.cars",
         "placing files" => "build.place_files",
         "compressing the changed fragments" => "build.compress",
         "collecting the runtime resources" => "build.runtime",
@@ -147,6 +148,7 @@ mod tests {
         for step in [
             "reading the addons",
             "editing the game database",
+            "editing the car files",
             "compressing the changed fragments",
             "collecting the runtime resources",
             "placing files",
