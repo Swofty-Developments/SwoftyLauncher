@@ -25,8 +25,15 @@ fn main() {
         chart_demo::run();
         return;
     }
+    let unguarded = match app::one_launcher::take() {
+        app::one_launcher::Taken::Open(why) => why,
+        app::one_launcher::Taken::Elsewhere => return,
+    };
     swofty_core::data::relocate::recover_at_start();
     app_log::start();
+    if let Some(why) = unguarded {
+        app_log::note(&format!("a second launcher can't be kept from opening: {why}"));
+    }
     for line in swofty_core::data::relocate::take_log() {
         app_log::note(&line);
     }
@@ -89,6 +96,12 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        app::one_launcher::answer(window, cx, |this, page, window, cx| {
+            if let Some(shell) = &this.shell {
+                shell.update(cx, |s, cx| s.open_asked(page, window, cx));
+            }
+            this.shell.is_some()
+        });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = prepared.await;
             app_log::step("store and library loaded");
