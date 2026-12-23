@@ -6740,29 +6740,25 @@ static void session_start(const Layout &layout)
     v = ask();
     expect(v["cinematic"].is_null() && v["days_left"].is_null(), "what does not read is null, not 0");
 
-    static int64_t clock;
-    clock = now_ms();
-    set_clock([] { return clock; });
     auto lines = [&](const char *what) {
         return std::count_if(g.r.lines.begin(), g.r.lines.end(), [&](const std::string &l) { return has(l, what); });
     };
     const char *PRESS = "race.start: a press to go on", *NOTHING = "race.start: no session yet";
     expect(g.r.l.on_stage_proceed(g.weekend) && lines(PRESS) == 1 && has(g.r.lines.back(), "\"screen\":24"),
            "a press goes through and the log names the page it came from");
-    clock += 9'000;
+    check::pass_time(9'000);
     g.r.l.on_engine_tick();
     expect(lines(NOTHING) == 0, "a start gets its ten seconds");
-    clock += 1'500;
+    check::pass_time(1'500);
     g.r.l.on_engine_tick();
-    clock += 20'000;
+    check::pass_time(20'000);
     g.r.l.on_engine_tick();
     expect(lines(NOTHING) == 1, "then the log says once that no session came of it");
     g.r.l.on_stage_proceed(g.weekend);
     g.own.put(state::SIM_SESSION_STATE, uint8_t{1});
-    clock += 11'000;
+    check::pass_time(11'000);
     g.r.l.on_engine_tick();
     expect(lines(PRESS) == 2 && lines(NOTHING) == 1, "a session that runs by then is worth no line");
-    set_clock(steady_ms);
 }
 
 // What happens in the host's race comes to a guest once, in its second, whatever becomes of a frame.
