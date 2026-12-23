@@ -2373,6 +2373,9 @@ Status Live::frame_limit(bool on, uint64_t conn)
 Status Live::puppet(bool on, uint64_t conn)
 {
     puppet_conn_ = on ? conn : 0;
+    // The hold is one for whoever shows the session now: another module may not know how to end it.
+    if (!on || start_conn_ != conn)
+        hold_start(false, conn);
     if (on) {
         puppet_owner_ = conn;
         left_at_ms_ = 0;
