@@ -202,7 +202,8 @@ pub(super) fn answer(request: &Value) -> std::result::Result<Value, String> {
         "save.write" => {
             let (root, to) = (path(request, "root")?, path(request, "path")?);
             let save = written(request)?;
-            let theirs = own_saves::is_players(&root, &to);
+            let career = save.meta().map(|m| m.career_id);
+            let theirs = own_saves::is_players(&root, &to, career.as_deref());
             saves::write(&root, &to, &save).map_err(said)?;
             own_saves::wrote(&root, &to, theirs);
             Ok(json!({ "meta": saves::peek_meta(&to).map_err(said)? }))

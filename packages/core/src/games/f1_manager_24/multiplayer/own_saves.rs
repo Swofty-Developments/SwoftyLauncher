@@ -167,14 +167,20 @@ pub(super) fn copy_in_background(root: PathBuf, dir: PathBuf, room: Option<PathB
     }
 }
 
-/// Whether the slot at `path`, which the room is about to write, holds something other than what the room wrote there
-/// last.
-pub(super) fn is_players(root: &Path, path: &Path) -> bool {
-    is_slot(path)
-        && sha256_opt(path)
-            .ok()
-            .flatten()
-            .is_some_and(|now| read(root).written.get(&key(path)) != Some(&now))
+/// Whether the slot at `path`, which the room is about to write its career `career` to, holds something other than what
+/// the room wrote there last. Without a note of that, a save of the room's own career is the room's: a launcher that kept
+/// no notes yet wrote it.
+pub(super) fn is_players(root: &Path, path: &Path, career: Option<&str>) -> bool {
+    let Some(now) = sha256_opt(path).ok().flatten().filter(|_| is_slot(path)) else {
+        return false;
+    };
+    match read(root).written.get(&key(path)) {
+        Some(written) => *written != now,
+        None => {
+            let there = saves::peek_meta(path).ok().flatten().map(|m| m.career_id);
+            !there.is_some_and(|c| !c.is_empty() && career == Some(c.as_str()))
+        }
+    }
 }
 
 /// Remembers what the room wrote to `path`, and whether that replaced a save of the player's (`theirs`). A failure only
@@ -219,7 +225,7 @@ fn set_replaced(root: &Path, to: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::games::f1_manager_24::saves::tests::temp;
+    use crate::games::f1_manager_24::saves::tests::{career_file_of, temp};
 
     struct Player {
         dir: PathBuf,
@@ -318,14 +324,14 @@ mod tests {
         let p = Player::new("own-saves-replaced");
         let slot = p.save("save1.sav", "the room's", 1);
         assert!(
-            !is_players(&p.root, &p.saves.join("save2.sav")),
+            !is_players(&p.root, &p.saves.join("save2.sav"), None),
             "nothing is there"
         );
         wrote(&p.root, &slot, false);
-        assert!(!is_players(&p.root, &slot));
+        assert!(!is_players(&p.root, &slot, None));
         assert!(!replaced(&p.root, &slot));
         p.save("save1.sav", "the room's, played on alone", 2);
-        assert!(is_players(&p.root, &slot));
+        assert!(is_players(&p.root, &slot, None));
         p.save("save1.sav", "the room's, a day on", 3);
         wrote(&p.root, &slot, true);
         assert!(replaced(&p.root, &slot));
@@ -335,8 +341,27 @@ mod tests {
         assert!(replaced(&p.root, &slot) && !replaced(&p.root, &other));
         told(&p.root);
         assert!(!replaced(&p.root, &slot));
-        assert!(!is_players(&p.root, &slot));
+        assert!(!is_players(&p.root, &slot, None));
         let auto = p.save("autosave.sav", "auto", 1);
-        assert!(!is_players(&p.root, &auto));
+        assert!(!is_players(&p.root, &auto, None));
+    }
+
+    #[test]
+    fn a_save_of_the_rooms_career_from_before_the_notes_is_the_rooms() {
+        let p = Player::new("own-saves-before-notes");
+        let career = |id| career_file_of([b"main", b"older", b"oldest"], id);
+        let slot = p.saves.join("save1.sav");
+        std::fs::write(&slot, career("room")).unwrap();
+        assert!(!is_players(&p.root, &slot, Some("room")));
+        assert!(is_players(&p.root, &slot, Some("another")));
+        assert!(is_players(&p.root, &slot, None));
+        std::fs::write(&slot, career("")).unwrap();
+        assert!(is_players(&p.root, &slot, Some("")), "nothing says whose");
+        wrote(&p.root, &slot, false);
+        std::fs::write(&slot, career("room")).unwrap();
+        assert!(
+            is_players(&p.root, &slot, Some("room")),
+            "with a note, the player saved over what the room wrote"
+        );
     }
 }
