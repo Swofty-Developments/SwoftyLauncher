@@ -705,10 +705,10 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
                     });
                 }
             });
-            [["pace/PaceOverview", "PaceOverview", "tyreWearStrategy", "pace", "tyreWearStrategy"],
-                ["fuel/FuelOverview", "FuelOverview", "liftAndCoastStrategy", "fuel", "liftAndCoastStrategy"],
-                ["ers/ErsOverview", "ErsOverview", "ersStrategy", "ers", "ersStrategy"]].forEach(function (p) {
-                me.lists.push(native.wrap(RW + "driverPanel/" + p[0], p[1], { when: function () { return on === me; }, render: rows(p[2], p[3], p[4]) }));
+            [[RW + "driverPanel/pace/PaceOverview", "PaceOverview", "tyreWearStrategy", "pace", "tyreWearStrategy"],
+                [RW + "driverPanel/fuel/FuelOverview", "FuelOverview", "liftAndCoastStrategy", "fuel", "liftAndCoastStrategy"],
+                [RW + "driverPanel/ers/ErsOverview", "ErsOverview", "ersStrategy", "ers", "ersStrategy"]].forEach(function (p) {
+                me.lists.push(native.wrap(p[0], p[1], { when: function () { return on === me; }, render: rows(p[2], p[3], p[4]) }));
                 [1, 2].forEach(function (slot) {
                     me.watches.push(data.watch(["RaceSim", "PlayerCar" + slot, "CarInteraction"], p[4], function (v) {
                         var car = indexOf(slot);

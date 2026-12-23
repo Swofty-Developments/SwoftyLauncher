@@ -6,6 +6,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
     var DAY_MS = 24 * 3600 * 1000;
     var TTL_MS = 3 * DAY_MS;
     var LATE_MS = 15000;
+    var DIALOG_MS = 1000;
     var CLOCK_MS = 30000;
     var PER_PAGE = 7;
     var SCREEN = 9002;
@@ -615,7 +616,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         var mounted = true;
         var release = Kit.use ? Kit.use(std) : function () { };
         var game = {};
-        var ui = { open: false, id: null, edit: null, ask: null, asking: false, page: 0, error: null, make: null };
+        var ui = { open: false, id: null, edit: null, ask: null, asking: false, asked: null, page: 0, error: null, make: null };
         var screen = null;
         var pages = [];
         var doors = [];
@@ -944,14 +945,28 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         function ask(answer, deal) {
             ui.ask = { answer: answer, id: deal.id, revision: num(deal.revision), kind: KINDS[deal.kind] || "Deal", terms: ui.edit };
             ui.asking = true;
+            ui.asked = answer === "counter" ? "send" : answer;
             redraw();
+        }
+
+        // The game's dialog goes by itself after 0.4 s. It holds every button until then, so it is taken out if it ever stays.
+        function answered() {
+            var a = ui.ask;
+            ui.asking = false;
+            later(DIALOG_MS, function () {
+                if (ui.ask !== a || ui.asking)
+                    return;
+                ui.ask = null;
+                redraw();
+            });
         }
 
         function confirm() {
             var a = ui.ask;
             if (!ui.asking || !a)
                 return;
-            ui.asking = false;
+            answered();
+            ui.asked = null;
             var deal = find(a.id);
             if (!deal || pendingGone(a, deal))
                 redraw();
@@ -960,7 +975,9 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         }
 
         function cancel() {
-            ui.asking = false;
+            if (!ui.asking)
+                return;
+            answered();
             redraw();
         }
 
@@ -968,6 +985,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
             still();
             ui.open = true;
             ui.id = id === undefined ? null : id;
+            ui.asked = null;
             ui.edit = null;
             ui.error = null;
             ui.page = 0;
@@ -1109,7 +1127,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
                 });
             seen = standing(now);
             if (ui.asking && (!find(ui.ask.id) || pendingGone(ui.ask, find(ui.ask.id))))
-                ui.asking = false;
+                answered();
             if (ui.edit && !ui.make && (!find(ui.id) || !mine(find(ui.id), ctx().me)))
                 ui.edit = null;
             redraw();
@@ -1204,9 +1222,11 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
                     h("div", { key: "aside", className: "mp-deals-aside" }, props.aside)),
                 h("div", { key: "actions", className: "mp-deals-actions" },
                     props.error ? h("div", { key: "error", className: "mp-deals-error" }, h(Kit.Text, { size: "m", tone: "warning" }, props.error)) : null,
-                    props.buttons.filter(Boolean).map(function (b, i) {
+                    props.buttons.filter(Boolean).map(function (b, i, all) {
+                        // After a question that was cancelled, the button that asked it.
+                        var asked = all.some(function (x) { return x.key === ui.asked; });
                         return h("div", { key: b.key, className: "mp-deals-button" }, h(Kit.Button, {
-                            size: "l", modifiers: "floating", label: b.label, onSelect: b.go, disabled: !!b.off, focus: true, defaultFocus: !i && !props.rowsFirst
+                            size: "l", modifiers: "floating", label: b.label, onSelect: b.go, disabled: !!b.off, focus: true, defaultFocus: asked ? b.key === ui.asked : !i && !props.rowsFirst
                         }));
                     })));
         }
@@ -1435,10 +1455,10 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
                 return null;
             var q = questionText(a);
             return h(game.Dialog.ModalHorizontalDialogBox, {
-                key: "ask", showDialog: ui.asking, title: q.title, status: q.good ? DIALOG_GOOD : DIALOG_BAD,
+                key: "ask", showDialog: ui.asking, title: q.title, description: q.text, modifiers: "noSubtitle", status: q.good ? DIALOG_GOOD : DIALOG_BAD,
                 defaultButtons: game.Dialog.DefaultDialogButtons.ConfirmCancel, onDefaultOK: confirm, onDefaultCancel: cancel,
                 onCloseAnimationFinished: function () { if (!ui.asking) { ui.ask = null; redraw(); } }
-            }, h(Kit.Text, { size: "l" }, q.text));
+            });
         }
 
         // The pages are called, not used as components: the game's Preact skips a component whose props are the same as before.
@@ -1576,7 +1596,7 @@ define(["./kit", "./motion", "./hub"], function (Kit, Motion, Hub) {
         peekGame("RowStepper", "project/components/RowStepper", "RowStepper");
         peekGame("StaffTile", "project/modules/staff/StaffTile", "StaffTileSkin");
         peekGame("TeamLogoBig", "project/components/TeamLogo", "TeamLogoBig");
-        peekGame("Dialog", "project/modules/DialogsModule/components/HorizontalDialogBox");
+        peekGame("Dialog", "project/modules/dialogsModule/components/HorizontalDialogBox");
         peekGame("format", "common/util/LocalisationUtil");
         peekGame("words", "common/core/Localisation");
         if (Kit.ready)
