@@ -462,7 +462,7 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
                 tracks
                     .iter()
                     .filter_map(|(track, season)| {
-                        let stock: Vec<(String, PathBuf)> = STOCK_TEAMS
+                        let stock: Vec<(String, Original)> = STOCK_TEAMS
                             .iter()
                             .map(|f| {
                                 let rel = format!("{root}{track}/ai/{package}/{f}/{f}.erp");
