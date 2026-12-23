@@ -6407,14 +6407,25 @@ static void race_laps(const Layout &host_build, const Layout &guest_build)
     for (unsigned i = 0; i < 6; i++)
         shows(old, second());
     ok(!old.points && old.stints.empty() && old.stops(2) == 0, "turned off, a guest's game takes none");
+    // Stints do not wait for the laps, whose first may come a few seconds later: only with that one is the function called.
+    const auto said = [&] {
+        return std::ranges::count_if(old.g.r.lines,
+                                     [](const std::string &l) { return has(l, "are not shown: the game's own function"); });
+    };
     old.g.r.p.fns.erase(at(old.g.r.rows, "race.puppet.laps"));
     old.g.r.l.share_laps(true, 4);
+    for (unsigned i = 0; i < 16 && !said(); i++)
+        shows(old, second());
+    ok(said() == 1 && !old.points, "when the game's own function for a lap fails, the log says so");
+    const auto begun_then = old.stints.size(), followed_then = old.followed.size();
+    host.finish_lap();
+    old.lap(2, 32);
+    host.leaves_box(2, 12);
     for (unsigned i = 0; i < 6; i++)
         shows(old, second());
-    ok(!old.points && old.stints.empty(), "after the game's own function failed nothing more is tried");
-    ok(std::ranges::count_if(old.g.r.lines,
-                             [](const std::string &l) { return has(l, "are not shown: the game's own function"); }) == 1,
-       "and it is said once");
+    ok(!old.points && old.stints.size() == begun_then && old.followed.size() == followed_then,
+       "after the game's own function failed nothing more is tried");
+    ok(said() == 1, "and it is said once");
 
     host.g.r.l.share_laps(false, 9);
     ok(!has(second(), "\"laps\":"), "turned off, a host sends none");
