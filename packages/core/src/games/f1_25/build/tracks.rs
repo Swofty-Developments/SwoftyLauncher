@@ -629,7 +629,18 @@ impl Pipeline<'_, '_> {
         let core = loader_dir().is_some();
         let season_ai = season_references(planner, &run, ai_teams);
         let mut height_tiles = None;
-        for ((dir, pkg, origin), slot) in tracks.kept.iter().zip(&tracks.slots) {
+        let count = tracks.kept.len();
+        let (checking, data) = (run.checking, store.root.as_path());
+        let cancel = move || match checking {
+            true => Ok(()),
+            false => crate::game_folder::busy::check(data),
+        };
+        for (i, ((dir, pkg, origin), slot)) in tracks.kept.iter().zip(&tracks.slots).enumerate() {
+            crate::now_doing(format!(
+                "building the added track {} ({} of {count})",
+                pkg.track_code,
+                i + 1
+            ));
             height_tiles = height_tiles.max(track_height_tiles(dir, pkg, core, built)?);
             let slot_original = slot.map(|s| run.original(&slot_file(s)));
             let track_worlds = missing_worlds(worlds, &pkg.track_code, |group| {
@@ -659,6 +670,8 @@ impl Pipeline<'_, '_> {
                     })
                     .map(|(_, _, target)| target),
             );
+            cancel()?;
+            let started = std::time::Instant::now();
             let mut placement = place(
                 &PlaceInput {
                     pkg,
@@ -671,10 +684,18 @@ impl Pipeline<'_, '_> {
                     season_ai: &season_ai,
                     split_ai,
                     shared_ai: &shared,
+                    cancel: &cancel,
                 },
                 &store.root.join("cache/maps").join(&pkg.track_code),
                 packer,
             )?;
+            crate::diagnostics::phases::note(format!(
+                "track {}: placed in {} ms with {} AI stand-in(s), {} at season pace",
+                pkg.track_code,
+                started.elapsed().as_millis(),
+                placement.ai_aliases.len(),
+                placement.ai_scaled.len()
+            ));
             caches.push(placement.dir.clone());
             if replaces_stock {
                 let (code, files) = (&pkg.track_code, &placement.ai_files);
@@ -1040,6 +1061,7 @@ impl Pipeline<'_, '_> {
         let ui_maps = inputs.tracks.ui_maps();
         let mut menu_kept = Kept::new();
         if !ui_maps.is_empty() {
+            crate::now_doing("building the added tracks' menus");
             let ui = build_ui(&ui_maps, &resolve, &store.root.join("cache/menus"), &packer)?;
             caches.push(ui.dir.clone());
             menu_kept = ui.kept;

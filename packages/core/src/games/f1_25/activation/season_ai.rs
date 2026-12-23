@@ -41,6 +41,9 @@ const BIN: f32 = 5.0;
 const BINS: usize = 28;
 const MIN_PER_BIN: usize = 3;
 const FP32: [u8; 4] = *b"fp32";
+/// The zstd level of a scaled velocity profile, one of several MB for every team on every added track:
+/// level 19 takes over thirty times as long for a frame under 1% smaller.
+const VP_LEVEL: i32 = 3;
 
 /// A track the season ships AI data for that the game has its own 2025 data for too: the pair shows how the
 /// season's cars differ from the 2025 ones.
@@ -583,18 +586,18 @@ fn apply_refs(
         let Some(scaled) = scale_from(resources, r, from, lap_metres, fit) else {
             continue;
         };
-        let mut set = |ext: &str, data: &[u8]| -> Result<bool> {
+        let mut set = |ext: &str, data: &[u8], level: i32| -> Result<bool> {
             let end = format!(".{ext}");
             match resources.iter_mut().find(|x| x.name.ends_with(&end)) {
-                Some(res) => set_fragment_at(packer, res, 0, data, ZSTD_LEVEL).map(|()| true),
+                Some(res) => set_fragment_at(packer, res, 0, data, level).map(|()| true),
                 None => Ok(false),
             }
         };
         for (ext, data) in &scaled.tables {
-            set(ext, data)?;
+            set(ext, data, ZSTD_LEVEL)?;
         }
-        set("copd", &scaled.copd)?;
-        set("vp_times", &scaled.vp)?;
+        set("copd", &scaled.copd, ZSTD_LEVEL)?;
+        set("vp_times", &scaled.vp, VP_LEVEL)?;
         return Ok(Some(r.track.clone()));
     }
     Ok(None)
