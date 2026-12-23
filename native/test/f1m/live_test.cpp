@@ -1366,6 +1366,8 @@ static void practice_drivers()
     expect(l.practice_drivers("{\"teams\":[],\"seed\":\"x\"}", 5).ok() && l.practice_drivers("null", 5).ok() &&
                l.practice_begin(m, 1).team == -1,
            "null gives the pick back to the game");
+    // What the closed connections left in the queue would run in the next test, without this Live.
+    l.on_engine_tick();
 }
 
 static void race_fields()
