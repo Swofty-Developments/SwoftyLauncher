@@ -847,11 +847,11 @@ impl Shell {
         let leaving = leaving(room.is_some_and(|r| r.host), link);
         let says = match leaving {
             Leaving::Unsaved => tr(
-                "Your career has days that haven't been saved online yet. Open your room again to save them first.",
+                "Your career may have days that haven't been saved online yet. Open your room again to save them first.",
             )
             .to_owned(),
             Leaving::Unsure => tr(
-                "Your room isn't connected right now, so its last days may not be saved online yet. Wait until it is connected again.",
+                "Your career may have days that haven't been saved online yet. Go back to your room to save them first.",
             )
             .to_owned(),
             Leaving::Closes => trf!(
@@ -890,7 +890,16 @@ impl Shell {
                     }));
                 (open, Some(go.outline().label(tr("Join anyway"))))
             }
-            Leaving::Unsure => (go.outline().label(tr("Join anyway")), None),
+            Leaving::Unsure => {
+                // The room's watcher keeps connecting to it again by itself.
+                let back = Button::new("f1m-mp-switch-back")
+                    .primary()
+                    .h(px(38.))
+                    .px(px(18.))
+                    .label(tr("Back to my room"))
+                    .on_click(cx.listener(|this, _, _, cx| this.manager_close_dialog(cx)));
+                (back, Some(go.outline().label(tr("Join anyway"))))
+            }
             Leaving::Closes | Leaving::Leaves => (go.primary().label(tr("Leave and join")), None),
         };
         dialog_card(480., p)
