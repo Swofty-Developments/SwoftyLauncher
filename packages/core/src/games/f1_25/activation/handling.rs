@@ -1055,6 +1055,7 @@ pub struct HandlingBuild {
 
 pub fn stamp<'a>(maps: impl IntoIterator<Item = &'a HandlingMap>, sources: &[PathBuf]) -> Result<String> {
     let mut h = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut h, env!("SWOFTY_PIPELINE"));
     for m in maps {
         sha2::Digest::update(
             &mut h,
@@ -1576,7 +1577,7 @@ pub fn build_liveries(
             .iter()
             .filter_map(|id| maps.iter().find(|m| m.id == *id))
             .collect();
-        let dir = match livery_stamp(&group, &src) {
+        let dir = match stamp(group.iter().copied(), std::slice::from_ref(&src)) {
             Ok(stamp) => cache.join(stamp),
             Err(e) => {
                 build.warnings.push(format!("handling: livery {}: {e}", l.id));
@@ -1630,13 +1631,6 @@ pub fn build_liveries(
         ));
     }
     build
-}
-
-fn livery_stamp(group: &[&HandlingMap], src: &Path) -> Result<String> {
-    let mut h = <sha2::Sha256 as sha2::Digest>::new();
-    sha2::Digest::update(&mut h, env!("SWOFTY_PIPELINE"));
-    sha2::Digest::update(&mut h, stamp(group.iter().copied(), &[src.to_path_buf()])?);
-    Ok(crate::game_folder::baseline::hex(&sha2::Digest::finalize(h))[..16].to_owned())
 }
 
 pub fn link_bases(maps: &mut [HandlingMap], bases: &Bases) {
