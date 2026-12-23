@@ -13,6 +13,10 @@
 [log ai/ai_corner_marker_guard.cpp]
 [ai] corner marker: car %d has %s on this track's AI line (incomplete corner lines); it gets no side marker inside that corner
 
+[log ai/ai_merge_line_guard.cpp]
+[ai] merge line: ended a search for the next corner at %s on track %s after %u steps; the line has %u corner list entries, their +0x28 values: %s; the search wanted %u
+[ai] merge line guard off: its code has not been read on this build
+
 [log ai/ai_curves_guard.cpp]
 [ai] team curves: the player's vehicle is not in the entrants system's vehicle table (a saved Grand Prix from before its addon moved the vehicle ids); the AI builds with the first team's curves
 [ai] team curves guard: not hooked: %s%s
