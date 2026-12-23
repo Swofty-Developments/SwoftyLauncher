@@ -1881,5 +1881,17 @@
   "Free the team": "Liberar a equipe",
   "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "O launcher de {name} fechou inesperadamente. Aguardando, {time}",
   "Free {team}?": "Liberar {team}?",
-  "Keep": "Manter"
+  "Keep": "Manter",
+  "not in the Addon Browser": "não está no Navegador de complementos",
+  "files changed since it was installed": "os arquivos mudaram desde a instalação",
+  "install it again from the Addon Browser": "instale novamente pelo Navegador de complementos",
+  "the Addon Browser can't be reached": "não foi possível acessar o Navegador de complementos",
+  "{name}: {why}": "{name}: {why}",
+  "{count} cosmetic addon of yours is off in this room": ["{count} complemento cosmético seu está desativado nesta sala", "{count} de complementos cosméticos seus estão desativados nesta sala", "{count} complementos cosméticos seus estão desativados nesta sala"],
+  "{count} cosmetic addon in this profile can't go in a room": ["{count} complemento cosmético deste perfil não pode entrar em uma sala", "{count} de complementos cosméticos deste perfil não podem entrar em uma sala", "{count} complementos cosméticos deste perfil não podem entrar em uma sala"],
+  "Turn these off in your profile to create the room. Outside rooms they still work.": "Desative-os no seu perfil para criar a sala. Fora das salas eles continuam funcionando.",
+  "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "Não é possível verificar estes complementos: {names}. Tente mais tarde ou desative-os no seu perfil.",
+  "The Addon Browser can't be reached": "Não foi possível acessar o Navegador de complementos",
+  "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "Não foi possível acessar o Navegador de complementos, então estes complementos não podem ser verificados: {names}. Tente mais tarde ou desative-os.",
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "As salas só aceitam complementos cosméticos como o Navegador de complementos os instala. Desative ou corrija estes e tente de novo: {addons}"
 }

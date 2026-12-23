@@ -1807,5 +1807,17 @@
   "Free the team": "释放车队",
   "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name} 的启动器意外关闭。正在等待，{time}",
   "Free {team}?": "释放 {team}？",
-  "Keep": "保留"
+  "Keep": "保留",
+  "not in the Addon Browser": "不在插件浏览器中",
+  "files changed since it was installed": "安装后文件已被修改",
+  "install it again from the Addon Browser": "请从插件浏览器重新安装",
+  "the Addon Browser can't be reached": "无法连接插件浏览器",
+  "{name}: {why}": "{name}：{why}",
+  "{count} cosmetic addon of yours is off in this room": ["你的 {count} 个外观插件在此房间中已关闭"],
+  "{count} cosmetic addon in this profile can't go in a room": ["此配置中有 {count} 个外观插件不能用于房间"],
+  "Turn these off in your profile to create the room. Outside rooms they still work.": "请在配置中关闭它们后再创建房间。在房间之外它们仍可使用。",
+  "These addons can't be checked: {names}. Try again later, or turn them off in your profile.": "无法检查这些插件：{names}。请稍后重试，或在配置中关闭它们。",
+  "The Addon Browser can't be reached": "无法连接插件浏览器",
+  "The Addon Browser can't be reached, so these addons can't be checked: {names}. Try again later, or turn them off.": "无法连接插件浏览器，因此无法检查这些插件：{names}。请稍后重试，或关闭它们。",
+  "Rooms take cosmetic addons only as the Addon Browser installs them. Turn these off or fix them, then retry: {addons}": "房间只接受由插件浏览器安装且未改动的外观插件。请关闭或修复以下插件后重试：{addons}"
 }
