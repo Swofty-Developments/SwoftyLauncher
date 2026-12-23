@@ -13,6 +13,7 @@ mod own_saves;
 mod page;
 pub mod report;
 mod session;
+pub mod switch;
 #[cfg(test)]
 mod tests;
 
@@ -30,8 +31,10 @@ pub use page::{Day, Gate, LivePage, Notice, PageMember, Race, Seat};
 pub use session::{START_GRACE, play_own, play_room_set};
 
 use crate::online::modules::library::{Hooks, Library};
+use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-f1m-launcher";
@@ -67,6 +70,8 @@ struct Failure {
 
 static STATE: Mutex<State> = Mutex::new(State::Idle);
 static CHANGED: Condvar = Condvar::new();
+/// Whether the server offers a newer module than the loaded one.
+pub static NEWER: Watch = Watch::new(MODULE, MODULE_ABI);
 static LINES: Mutex<ModuleLog> = Mutex::new(ModuleLog {
     waiting: Vec::new(),
     last: None,
@@ -163,8 +168,11 @@ fn load_unless(
         lock(&LINES).add(line.to_owned());
     });
     let version = found.as_ref().ok().map(|m| m.version.clone());
-    let opened =
-        found.and_then(|module| Client::open(&module, data, api.server()).map_err(Unavailable::from));
+    let opened = found.and_then(|module| {
+        let client = Client::open(&module, data, api.server()).map_err(Unavailable::from)?;
+        NEWER.loaded(&module);
+        Ok(client)
+    });
     lock(&LINES).add(asked_line(MODULE_ABI, version.as_deref(), opened.as_ref().err()));
     let mut state = lock(&STATE);
     let result = match opened {
@@ -884,8 +892,12 @@ impl Client {
         });
         let window = grant::Window::default();
         let held = window.clone();
+        let root = data.to_path_buf();
         let hooks = Hooks {
             call: Box::new(move |request| {
+                if request.get("op").and_then(Value::as_str) == Some("usage") {
+                    return Ok(json!(usage::enabled(&root)));
+                }
                 grant::answer(request, &held, &grant::listed(), crate::catalog::now_secs())
                     .unwrap_or_else(|| host::answer(request))
             }),

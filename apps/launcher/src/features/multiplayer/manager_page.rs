@@ -14,7 +14,9 @@ use swofty_core::online::modules;
 use swofty_core::social::{RoomRef, Status};
 use swofty_i18n::{tr, trf};
 
-use super::manager::{Access, Dialog, Join, SEATS, Work, can_get_addons, missing_line, sentence};
+use super::manager::{
+    Access, Dialog, Join, Leaving, SEATS, Work, can_get_addons, leaving, missing_line, sentence,
+};
 use super::manager_careers::stays_line;
 use super::manager_preview;
 use super::manager_shown::{addon_count, career_place, team_colour};
@@ -716,6 +718,7 @@ impl Shell {
                     .into_any_element(),
                 Dialog::Join(j) => self.manager_join_dialog(&j, p, cx).into_any_element(),
                 Dialog::Rejoin => self.manager_rejoin_dialog(p, cx).into_any_element(),
+                Dialog::Switch(code) => self.manager_switch_dialog(code, p, cx).into_any_element(),
             },
         };
         let shell = cx.entity().downgrade();
@@ -855,6 +858,83 @@ impl Shell {
             .children(self.manager.error.clone().map(Callout::error))
             .child(h_flex().child(spectate))
             .child(self.dialog_foot(join, cx))
+    }
+
+    /// Asks whether to leave the room this launcher is in for the room `code`.
+    fn manager_switch_dialog(&self, code: String, p: Palette, cx: &mut Context<Self>) -> Div {
+        let room = self.manager.view.room.as_ref();
+        let old = room.map(|r| r.code.clone()).unwrap_or_default();
+        let link = self.manager.view.link.as_ref();
+        let closed = matches!(link, Some(Link::Closed(_)));
+        let leaving = leaving(room.is_some_and(|r| r.host), link);
+        let says = match leaving {
+            Leaving::Unsaved => tr(
+                "Your career may have days that haven't been saved online yet. Open your room again to save them first.",
+            )
+            .to_owned(),
+            Leaving::Unsure => tr(
+                "Your career may have days that haven't been saved online yet. Go back to your room to save them first.",
+            )
+            .to_owned(),
+            Leaving::Closes => trf!(
+                "You host room {code}. It closes for everyone in it. If the other room is gone, you are in no room.",
+                code = old
+            ),
+            Leaving::Leaves if closed => trf!("You are in room {code}, which closed.", code = old),
+            Leaving::Leaves => trf!(
+                "You are in room {code}. You can join it again with that code while it is open. If the other room is gone, you are in no room.",
+                code = old
+            ),
+        };
+        let running = self.manager_running().then(|| {
+            Callout::info(tr(
+                "F1 Manager 2024 is still running. Save and close it before you play the new room.",
+            ))
+        });
+        let busy = self.manager.working.is_some();
+        let other = code.clone();
+        let go = Button::new("f1m-mp-switch")
+            .h(px(38.))
+            .px(px(18.))
+            .icon(IconName::LogIn)
+            .disabled(busy)
+            .on_click(cx.listener(move |this, _, _, cx| this.manager_switch(code.clone(), cx)));
+        let (first, second) = match leaving {
+            Leaving::Unsaved => {
+                let open = Button::new("f1m-mp-switch-reopen")
+                    .primary()
+                    .h(px(38.))
+                    .px(px(18.))
+                    .label(tr("Open my room"))
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.manager_reopen_over(Some(other.clone()), cx);
+                    }));
+                (open, Some(go.outline().label(tr("Join anyway"))))
+            }
+            Leaving::Unsure => {
+                // The room's watcher keeps connecting to it again by itself.
+                let back = Button::new("f1m-mp-switch-back")
+                    .primary()
+                    .h(px(38.))
+                    .px(px(18.))
+                    .label(tr("Back to my room"))
+                    .on_click(cx.listener(|this, _, _, cx| this.manager_close_dialog(cx)));
+                (back, Some(go.outline().label(tr("Join anyway"))))
+            }
+            Leaving::Closes | Leaving::Leaves => (go.primary().label(tr("Leave and join")), None),
+        };
+        dialog_card(480., p)
+            .child(self.dialog_head(
+                badge(IconName::LogOut, 44., p).into_any_element(),
+                tr("Leave your room and join this one?").to_owned(),
+                Some(says),
+                p,
+                cx,
+            ))
+            .children(running)
+            .children(second.map(|b| h_flex().child(b)))
+            .child(self.dialog_foot(first, cx))
     }
 
     fn manager_rejoin_dialog(&self, p: Palette, cx: &mut Context<Self>) -> Div {

@@ -1419,7 +1419,6 @@
   "Sign in to play multiplayer.": "Войдите, чтобы играть в мультиплеер.",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "Выйдите и войдите снова: лаунчер ещё не знает ID вашего аккаунта.",
   "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "Для мультиплеера F1 Manager 2024 нужна роль Multiplayer Access.",
-  "You're in a room already. Leave it first to join another.": "Вы уже в комнате. Сначала выйдите из неё, чтобы присоединиться к другой.",
   "A player with the invite code can take it.": "Его может занять игрок с кодом приглашения.",
   "Each player takes a team": "Каждый игрок берёт команду",
   "FRIENDS IN ROOMS": "ДРУЗЬЯ В КОМНАТАХ",
@@ -1741,5 +1740,10 @@
   "Your room's career is saved.": "Карьера вашей комнаты сохранена.",
   "Your room's career is still being saved.": "Карьера вашей комнаты ещё сохраняется.",
   "Open the room again to go on. Continue in the game opens your own career.": "Откройте комнату снова, чтобы продолжить. «Продолжить» в игре открывает вашу собственную карьеру.",
-  "Join the room again to go on with it. Continue in the game opens your own career.": "Войдите в комнату снова, чтобы продолжить. «Продолжить» в игре открывает вашу собственную карьеру."
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Войдите в комнату снова, чтобы продолжить. «Продолжить» в игре открывает вашу собственную карьеру.",
+  "You opened or joined too many rooms in a short time. Try again in {count} minute.": ["Вы открыли слишком много комнат или вошли в слишком много комнат за короткое время. Повторите попытку через {count} минуту.", "Вы открыли слишком много комнат или вошли в слишком много комнат за короткое время. Повторите попытку через {count} минуты.", "Вы открыли слишком много комнат или вошли в слишком много комнат за короткое время. Повторите попытку через {count} минут."],
+  "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Программа на этом ПК блокирует соединение, например VPN, антивирус или брандмауэр. Отключите её и повторите попытку.",
+  "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Возможно, программа на этом ПК блокирует соединение, например VPN, антивирус или брандмауэр. Отключите её и повторите попытку.",
+  "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "Сервер-ретранслятор не ответил. Возможно, его блокирует VPN, антивирус, брандмауэр или ваша сеть. Отключите их или используйте другую сеть и повторите попытку.",
+  "The relay isn't available right now. Try again in a few minutes.": "Сервер-ретранслятор сейчас недоступен. Повторите попытку через несколько минут."
 }
