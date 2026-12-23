@@ -54,6 +54,7 @@ fn seat_word(shown: Shown, p: Palette) -> (&'static str, Hsla) {
             Seat::Away => (tr("Away"), p.text_placeholder),
             Seat::Blocked => (tr("Can't play the room live"), p.warning),
             Seat::Starting => (tr("Starting the game"), p.text_muted),
+            Seat::Silent => (tr("Not ready yet"), p.text_muted),
             Seat::Syncing => (tr("Syncing into the session"), p.warning),
             Seat::Ready => (tr("Ready"), p.success),
             Seat::Working => (tr("Working on the day"), p.accent),

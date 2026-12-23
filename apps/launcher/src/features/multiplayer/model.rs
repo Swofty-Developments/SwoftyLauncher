@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
@@ -664,11 +666,28 @@ pub(crate) fn exit_leaves(seen: bool, running: bool, busy: bool) -> bool {
     seen && !running && !busy
 }
 
+/// How long a host whose launcher started again waits to be back in their room.
+pub(super) const RETURN_WAIT: Duration = Duration::from_secs(60);
+
+/// Whether a host whose launcher started again gives up on their room: the server closed it meanwhile, or it
+/// didn't answer in time. Any other refusal stays on the room's page with its reason.
+pub(super) fn return_failed(state: &SessionState, waited: Duration) -> bool {
+    if state.room.is_some() {
+        return false;
+    }
+    let gone = state
+        .steps
+        .iter()
+        .filter_map(|s| s.problem.as_ref())
+        .any(|p| p.code == "room_not_found");
+    gone || (waited > RETURN_WAIT && !state.phase.is_over())
+}
+
 /// The restart dialog's button: what pressing it does.
 pub(super) fn restart_ok_text(start: &Start) -> &'static str {
     match start {
         Start::Create(_) => "Create room and join",
-        Start::Join(_) => "Join room",
+        Start::Join(_) | Start::Return(_) => "Join room",
     }
 }
 
@@ -995,13 +1014,15 @@ pub(crate) fn back_word(home: Page) -> &'static str {
 pub(super) enum Start {
     Create(RoomSettings),
     Join(String),
+    /// The player hosts the room with this code already, and the launcher started again.
+    Return(String),
 }
 
-/// What a start is waiting on, as the page's busy state names it: "create", or the code it joins.
+/// What a start is waiting on, as the page's busy state names it: "create", or the code of the room it goes to.
 pub(super) fn starting(start: &Start) -> String {
     match start {
         Start::Create(_) => "create".into(),
-        Start::Join(code) => code.clone(),
+        Start::Join(code) | Start::Return(code) => code.clone(),
     }
 }
 

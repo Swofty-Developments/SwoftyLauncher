@@ -259,6 +259,29 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return ask("/pending").then((p) => (p && typeof p === "object" ? p : null));
     }
 
+    const PENDING_WAIT_MS = 30000;
+
+    // The launcher answers one request at a time, so while it writes a season into a save it answers nothing else. Tells
+    // that silence from "nothing pending" and asks again: null is nothing, undefined is no answer in all that time.
+    // `silent` is called after the first question without an answer.
+    function pendingAnswer(silent) {
+        if (!bridge)
+            return Promise.resolve(null);
+        const until = Date.now() + PENDING_WAIT_MS;
+        const attempt = () => http.request("GET", bridge + "/pending", undefined, LOOKUP_TIMEOUT_MS).then((reply) => reply.status === 200 ? { p: reply.json && typeof reply.json === "object" ? reply.json : null } : null, () => null).then((answer) => {
+            if (answer)
+                return answer.p;
+            if (silent)
+                silent();
+            if (Date.now() >= until) {
+                log.core.warn("career bridge /pending gave no answer in " + PENDING_WAIT_MS / 1000 + " s, so no season start is taken to be waiting");
+                return undefined;
+            }
+            return pause(1000).then(attempt);
+        });
+        return attempt();
+    }
+
     function pendingPut(state) {
         if (!bridge)
             return Promise.resolve(null);
@@ -455,23 +478,38 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
 
     let startAsk = null;
     let askingStart = false;
+    let startHeard = Promise.resolve();
     let waiting = null;
     let loadSent = 0;
+    let opening = false;
+
+    // Something else opens a career from this page. A season start the launcher tells of only after that stays with the
+    // launcher: the save it writes may be the one being read, and the career's hub goes back for it once.
+    function opensCareer() {
+        opening = true;
+    }
+
+    function isOpening() {
+        return opening;
+    }
 
     function isWaiting() {
         return !!waiting && Date.now() < waiting.until;
     }
 
     // Asks the launcher once per page whether a season start goes on at this main menu. Until runStart takes it over, or
-    // stopWaiting gives it up, it counts as flowing, so nothing else opens the save it is still writing.
+    // stopWaiting gives it up, it counts as flowing, so nothing else opens the save it is still writing. A launcher that
+    // is silent is asked on, but holds the menu only for the first question.
     function waitingStart() {
         if (!startAsk) {
             askingStart = true;
-            startAsk = pendingGet().then((p) => {
-                askingStart = false;
+            let heard = null;
+            startHeard = new Promise((resolve) => { heard = () => { askingStart = false; resolve(); }; });
+            startAsk = pendingAnswer(heard).then((p) => {
                 const type = p && p.career ? find(p.career) : null;
-                if (type && !type.stock && START_STAGES.indexOf(p.stage) >= 0)
+                if (!opening && type && !type.stock && START_STAGES.indexOf(p.stage) >= 0)
                     waiting = { type, until: Date.now() + START_WAIT_MS };
+                heard();
                 return p;
             });
         }
@@ -482,6 +520,15 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         waiting = null;
     }
 
+    // Gives a start up that this page can't run, so whoever waits for a room's new career hears of it.
+    function dropStart(why) {
+        stopWaiting();
+        return waitingStart().then((p) => {
+            stopWaiting();
+            return p && (p.stage === BORN_QUIT || p.stage === BORN_START) ? bornFailed({ id: p.career }, p.team, p.slot, why) : null;
+        });
+    }
+
     // "clear", "running" while a season start owns the menu, or "unknown" while the launcher is still being asked.
     function startState() {
         if (isFlowing() || (loadSent && Date.now() - loadSent < LOAD_QUIET_MS))
@@ -490,7 +537,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     }
 
     function startClear(what) {
-        return (askingStart ? startAsk : Promise.resolve()).then(() => {
+        return startHeard.then(() => {
             if (startState() !== "running")
                 return true;
             log.core.warn("career start: " + what + " came while the season is being put in, it is not passed on");
@@ -882,7 +929,9 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     function seasonFlow() {
         if (!bridge)
             return Promise.resolve({ state: "none" });
-        return pendingGet().then((p) => {
+        return pendingAnswer().then((p) => {
+            if (p === undefined)
+                throw new Error("the launcher didn't say whether a season is still being put in");
             const stage = p && typeof p.stage === "string" ? p.stage : "";
             if (stage.indexOf("born-") !== 0)
                 return { state: "none" };
@@ -1030,7 +1079,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         endCreateWait();
         if (ui && ui.overlay)
             ui.overlay(null);
-        return pendingGet().then((p) => {
+        return pendingAnswer().then((p) => {
             if (p && (p.stage === BORN_LOAD || p.stage === BORN_LOADED))
                 return finishSeasoned(p);
             if (p && (p.stage === BORN_QUIT || p.stage === BORN_START))
@@ -1242,6 +1291,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
             return Promise.reject(new Error("unknown career type " + o.type));
         if (flowing)
             return Promise.reject(new Error("a career is already being started"));
+        opensCareer();
         hubReached = false;
         endCreateWait();
         const season = type && !type.stock ? type : null;
@@ -1285,6 +1335,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
         return startClear(named === null ? "ContinueGame" : "LoadGame " + named).then((clear) => {
             if (!clear)
                 throw new Error("the season is still being put into the new career");
+            opensCareer();
             return modules();
         }).then((M) => {
             quiet.hold("career load", LOAD_QUIET_MS);
@@ -1310,6 +1361,7 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
                 else
                     go();
             }).catch((e) => {
+                opening = false;
                 quiet.release("career load");
                 throw e;
             });
@@ -1366,6 +1418,10 @@ define(["require", "exports", "../lib/log", "../lib/quiet", "../lib/http", "../l
     exports.isBypassing = isBypassing;
     exports.waitingStart = waitingStart;
     exports.stopWaiting = stopWaiting;
+    exports.dropStart = dropStart;
+    exports.opensCareer = opensCareer;
+    exports.isOpening = isOpening;
+    exports.START_STAGES = START_STAGES;
     exports.startState = startState;
     exports.startClear = startClear;
     exports.bornFailed = bornFailed;

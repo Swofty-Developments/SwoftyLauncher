@@ -186,6 +186,7 @@ fn elevated_started(started: Result<compat::Elevated, String>, window: &mut Wind
             cx.update(|window, cx| match exited {
                 None => {
                     app_log::note("restart as administrator: the administrator copy is running; closing");
+                    crate::features::multiplayer::closing::stay();
                     cx.quit();
                 }
                 Some(code) => {

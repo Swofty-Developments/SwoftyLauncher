@@ -64,6 +64,11 @@ pub(crate) fn pause() {
     with(|open| open.iter_mut().for_each(OneLauncher::pause));
 }
 
+/// The window is gone and the launcher only leaves its room: the next start waits until that is done.
+pub(crate) fn closing() {
+    with(|open| open.iter_mut().for_each(OneLauncher::close));
+}
+
 pub(crate) fn resume() {
     with(|open| open.iter_mut().for_each(OneLauncher::resume));
 }
@@ -79,6 +84,7 @@ pub(crate) fn take_back(cx: &mut App) -> bool {
     let ours = with(|open| open.as_mut().is_none_or(OneLauncher::take_back));
     if !ours {
         app_log::note("another launcher opened in the meantime; closing");
+        crate::features::multiplayer::closing::stay();
         cx.quit();
     }
     ours

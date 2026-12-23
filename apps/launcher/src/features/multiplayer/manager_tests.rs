@@ -1,13 +1,13 @@
 use swofty_core::games::f1_manager_24::multiplayer::{
-    HostEdit, Link, LivePage, Loads, Member, PageMember, Race, Refusal, Room, Seat,
+    HostEdit, Link, LivePage, Loads, Look, Member, PageMember, Race, Refusal, Room, Seat,
 };
 use swofty_core::online::server::sign_in::Session;
 
 use super::live_room::{Shown, loads_line, seat_of};
 use super::manager::{
-    Access, FromInvite, Leaving, Mood, View, access, can_get_addons, can_update_addons, from_invite,
-    host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code, sentence,
-    watch_token,
+    Access, FromInvite, Join, Leaving, Mood, View, access, can_free_team, can_get_addons, can_update_addons,
+    from_invite, host_edit_news, leaving, link_line, missing_line, refused, room_addons_news, room_code,
+    sentence, watch_token,
 };
 use super::model::OwnFix;
 
@@ -394,6 +394,7 @@ fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
         members: vec![PageMember {
             id: "2".into(),
             connected,
+            ping_ms: Some(20),
             ..PageMember::default()
         }],
         ..LivePage::default()
@@ -404,4 +405,32 @@ fn a_seat_says_who_is_in_the_room_while_no_game_runs() {
     );
     assert_eq!(shown(Some(&page(false)), Some(false), None), Shown::Choosing);
     assert_eq!(shown(Some(&page(false)), None, Some(3)), away);
+}
+
+#[test]
+fn a_player_who_comes_back_finds_their_team_picked_and_only_an_away_ones_can_be_freed() {
+    let mut join = Join::default();
+    join.took(serde_json::from_value(serde_json::json!({ "code": "F1-ABC123", "mine": 3 })).unwrap());
+    assert_eq!(join.team, Some(3));
+    join.took(Look::default());
+    assert_eq!(join.team, None, "another room's team");
+
+    let read = |keeps: bool, host: bool| -> Room {
+        serde_json::from_value(serde_json::json!({
+            "host": host, "keeps_teams": keeps, "members": [
+                { "user": "a", "host": true, "team": 1, "away": false },
+                { "user": "b", "team": 2, "away": true },
+                { "user": "c", "team": 3, "away": false },
+                { "user": "d", "team": null, "away": true },
+            ],
+        }))
+        .unwrap()
+    };
+    let can = |room: Room| -> Vec<bool> {
+        let members = room.members.iter();
+        members.map(|m| can_free_team(&room, m)).collect()
+    };
+    assert_eq!(can(read(true, true)), [false, true, false, false]);
+    assert_eq!(can(read(false, true)), [false; 4], "an older module");
+    assert_eq!(can(read(true, false)), [false; 4], "a guest");
 }

@@ -523,7 +523,13 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
         if (!career.hasBridge())
             return;
         career.waitingStart().then((p) => {
+            if (p && career.START_STAGES.indexOf(p.stage) >= 0 && career.isOpening()) {
+                log.core.warn("career start: " + p.career + " waits after " + p.stage + ", but a career is being opened already; its hub goes back for it");
+                return null;
+            }
             const type = p && p.career ? career.find(p.career) : null;
+            if (p && p.stage && !type)
+                return career.dropStart("the season " + p.career + " isn't on in this game");
             if (!type || type.stock || !p.stage || p.stage === "created")
                 return null;
             log.core.info("career start: resuming " + type.id + " after " + p.stage);
@@ -605,8 +611,12 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
 
     function heldByStart(Engine, self, args) {
         const name = args[0];
-        if (OPENS_CAREER.indexOf(name) < 0 || career.isBypassing() || career.startState() === "clear")
+        if (OPENS_CAREER.indexOf(name) < 0 || career.isBypassing())
             return false;
+        if (career.startState() === "clear") {
+            career.opensCareer();
+            return false;
+        }
         const event = Array.prototype.slice.call(args);
         career.startClear(event.join(" ")).then((clear) => {
             if (clear)
@@ -857,8 +867,13 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
     }
 
     function install(opts) {
-        if (installed || !career.hasTypes())
+        if (installed)
             return Promise.resolve(false);
+        if (!career.hasTypes()) {
+            if (career.hasBridge())
+                career.dropStart("no season is on in this game");
+            return Promise.resolve(false);
+        }
         installed = true;
         uiRoot = opts.uiRoot;
         return game.loadAll(Object.values(MODULES)).then((loaded) => {
@@ -871,7 +886,7 @@ define(["require", "exports", "./log", "./quiet", "./game", "./style", "../std/s
             }
             if (missing.length) {
                 log.core.error("the season picker needs the game's frontend components; missing: " + missing.join(", "));
-                career.stopWaiting();
+                career.dropStart("this version of the game's menu can't put the season in");
                 installed = false;
                 return false;
             }

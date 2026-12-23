@@ -8,7 +8,7 @@ use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use swofty_core::games::f1_manager_24::multiplayer::{Fault, LivePage, Notice, Room, refused_players};
+use swofty_core::games::f1_manager_24::multiplayer::{Fault, LivePage, Notice, Room, Seat, refused_players};
 use swofty_i18n::{tr, trf};
 
 use super::manager::sentence;
@@ -27,6 +27,24 @@ const SETTLES: Duration = Duration::from_secs(20);
 /// How long a game that was in the room may be out of it before the page says so: the module starts its session again
 /// when a player joins, which takes a moment.
 const BLINK: Duration = Duration::from_secs(5);
+
+/// How long Play waits for the launcher of a player who just joined. The launcher sends its check within seconds of
+/// joining; the room starts without it after that.
+pub(super) const LAUNCHER_WAIT: Duration = Duration::from_secs(15);
+
+/// Why the room's game wasn't started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NotStarted {
+    pub(crate) why: String,
+    /// Nothing failed: it only has to wait for another player.
+    pub(crate) waits: bool,
+}
+
+impl From<String> for NotStarted {
+    fn from(why: String) -> Self {
+        Self { why, waits: false }
+    }
+}
 
 /// Where the player's own game is on its way into the room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,11 +345,57 @@ pub(super) fn other_lines(page: &LivePage) -> Vec<Line> {
             .filter(|m| m.fault().is_none() && !named(&m.id))
             .map(|m| Line::Loading(trf!("{name}'s game is starting.", name = m.name))),
     );
+    lines.extend(
+        page.members
+            .iter()
+            .filter(|m| page.seat(m) == Seat::Silent)
+            .map(|m| {
+                Line::Loading(trf!(
+                    "{name}'s launcher hasn't answered yet. {name} can still join.",
+                    name = m.name
+                ))
+            }),
+    );
     lines
 }
 
+/// Waits until `silent` names no player any more, or until `again` says that the time is up; `again` also takes the time
+/// between two looks. `say` hears what the player reads while it waits, and none after. Gives the players still not
+/// heard from.
+pub(super) fn wait_for_launchers(
+    mut silent: impl FnMut() -> Vec<String>,
+    mut again: impl FnMut() -> bool,
+    mut say: impl FnMut(Option<String>),
+) -> Vec<String> {
+    let mut names = silent();
+    while !names.is_empty() {
+        say(Some(match names.as_slice() {
+            [name] => trf!("Waiting for {name}'s launcher…", name = name),
+            _ => trf!(
+                "Waiting for these players' launchers: {names}…",
+                names = names.join(", ")
+            ),
+        }));
+        if !again() {
+            break;
+        }
+        names = silent();
+    }
+    say(None);
+    names
+}
+
+/// The room's start that the module refused with `why`, as the player `me` reads it.
+pub(super) fn refused_start(why: &str, me: &str) -> NotStarted {
+    let players = refused_players(why);
+    NotStarted {
+        why: start_refusal(why, me),
+        waits: !players.is_empty() && players.iter().all(|(_, fault)| fault.is_none()),
+    }
+}
+
 /// Why the room's start was refused, as the player `me` reads it; `why` is the module's reason.
-pub(super) fn start_refusal(why: &str, me: &str) -> String {
+fn start_refusal(why: &str, me: &str) -> String {
     let players = refused_players(why);
     let mut lines: Vec<String> = players
         .iter()
@@ -348,11 +412,16 @@ pub(super) fn start_refusal(why: &str, me: &str) -> String {
         .filter(|(_, fault)| fault.is_none())
         .map(|(name, _)| name.as_str())
         .collect();
-    if !silent.is_empty() {
-        lines.push(trf!(
-            "The room can't start yet, because it doesn't know whether these players' games can play in it: {names}. They need to update their launcher and keep it open.",
+    match silent.as_slice() {
+        [] => {}
+        [name] => lines.push(trf!(
+            "The room can't start yet, because {name}'s launcher hasn't answered. Press Play again in a moment.",
+            name = name
+        )),
+        _ => lines.push(trf!(
+            "The room can't start yet, because these players' launchers haven't answered: {names}. Press Play again in a moment.",
             names = silent.join(", ")
-        ));
+        )),
     }
     if !lines.is_empty() {
         return lines.join(" ");
@@ -393,7 +462,7 @@ impl Shell {
         {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
         }
-        if m.start.way() != before {
+        if on.starting || m.start.way() != before {
             cx.notify();
         }
     }
@@ -409,7 +478,14 @@ impl Shell {
         if self.manager.view.other.is_some() {
             return None;
         }
-        let line = own_line(room, &self.manager.start, page)?;
+        let waits = self
+            .games
+            .side_of(swofty_core::game::GameId::F1Manager24)
+            .and_then(|s| s.launchers_waited());
+        let line = match waits {
+            Some(text) => Line::Loading(text),
+            None => own_line(room, &self.manager.start, page)?,
+        };
         let calm = matches!(line, Line::Loading(_));
         Some(
             div()
@@ -603,7 +679,7 @@ mod tests {
             {"id": "u-ari", "name": "Ari", "connected": true},
             {"id": "u-bo", "name": "Bo", "connected": true, "live": {"missing": ["race.control"]}},
             {"id": "u-cy", "name": "Cy", "connected": true, "starting": true},
-            {"id": "u-di", "name": "Di", "connected": true},
+            {"id": "u-di", "name": "Di", "connected": true, "live": {"missing": []}},
         ]}));
         assert_eq!(
             other_lines(&doc),
@@ -674,12 +750,88 @@ mod tests {
         assert!(text.starts_with(&own_fault_text(&Fault::Core)), "{text}");
         assert!(text.contains(&fault_text("Cy", &Fault::Core)), "{text}");
         assert!(
-            text.contains("can play in it: Bo."),
+            text.contains("because Bo's launcher hasn't answered."),
             "only the silent one is unknown: {text}"
         );
         assert!(!text.contains("race."), "{text}");
         assert!(!start_refusal("the session's grant was refused: no such copy", "Ari").contains("grant"));
         assert_eq!(start_refusal("the room is closed", "Ari"), "The room is closed.");
+        assert!(!refused_start(why, "Ari").waits, "Cy's game really can't play");
+        assert!(!refused_start("the room is closed", "Ari").waits);
+    }
+
+    #[test]
+    fn a_start_refused_only_for_silent_launchers_is_a_wait_and_blames_no_old_launcher() {
+        let one = refused_start(
+            "the room can't start live until every game is ready: Bo: no live report yet",
+            "Ari",
+        );
+        assert!(one.waits, "{one:?}");
+        assert!(one.why.contains("Bo's launcher hasn't answered"), "{one:?}");
+        let two = refused_start(
+            "the room can't start live until every game is ready: Bo: no live report yet; Cy: no live report yet",
+            "Ari",
+        );
+        assert!(two.waits && two.why.contains("Bo, Cy"), "{two:?}");
+        for text in [one.why, two.why] {
+            assert!(!text.contains("update"), "{text}");
+        }
+    }
+
+    /// Runs the wait over what each look finds, with time for `looks` of them. Gives who is left and what was said.
+    fn waited(found: &[&[&str]], looks: usize) -> (Vec<String>, Vec<String>, usize) {
+        let mut said = Vec::new();
+        let (mut asked, mut slept) = (0, 0);
+        let left = wait_for_launchers(
+            || {
+                let names = found[asked.min(found.len() - 1)];
+                asked += 1;
+                names.iter().map(|n| (*n).to_owned()).collect()
+            },
+            || {
+                slept += 1;
+                slept < looks
+            },
+            |text| said.push(text.unwrap_or_default()),
+        );
+        (left, said, slept)
+    }
+
+    #[test]
+    fn play_goes_on_the_moment_the_launcher_of_a_new_player_answers() {
+        assert_eq!(
+            waited(&[&[]], 15),
+            (vec![], vec![String::new()], 0),
+            "no wait at all"
+        );
+        let (left, said, slept) = waited(&[&["Bo"], &["Bo"], &[]], 15);
+        assert_eq!((left, slept), (vec![], 2));
+        assert_eq!(
+            said,
+            ["Waiting for Bo's launcher…", "Waiting for Bo's launcher…", ""]
+        );
+    }
+
+    #[test]
+    fn play_stops_waiting_for_a_launcher_that_never_answers() {
+        let (left, said, slept) = waited(&[&["Bo", "Cy"], &["Cy"]], 15);
+        assert_eq!((left, slept), (vec!["Cy".to_owned()], 15));
+        assert_eq!(said[0], "Waiting for these players' launchers: Bo, Cy…");
+        assert_eq!(said[14..], ["Waiting for Cy's launcher…", ""]);
+    }
+
+    #[test]
+    fn a_player_not_heard_from_when_the_room_runs_is_shown_calmly() {
+        let doc = page(json!({"members": [
+            {"id": "u-ari", "name": "Ari", "connected": true},
+            {"id": "u-bo", "name": "Bo", "connected": true, "live": null},
+            {"id": "u-cy", "name": "Cy", "connected": true, "live": {"missing": []}},
+        ]}));
+        let lines = other_lines(&doc);
+        let [Line::Loading(text)] = lines.as_slice() else {
+            panic!("{lines:?}");
+        };
+        assert!(text.starts_with("Bo's launcher hasn't answered yet."), "{text}");
     }
 
     #[test]

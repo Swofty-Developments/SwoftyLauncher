@@ -22,7 +22,7 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
-use super::manager_start::{fault_text, start_refusal};
+use super::manager_start::{LAUNCHER_WAIT, NotStarted, fault_text, refused_start, wait_for_launchers};
 use super::model::{OwnFix, older_line};
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
@@ -33,6 +33,8 @@ use crate::shell::{Page, Shell};
 const ROOMS_EVERY: Duration = Duration::from_secs(20);
 /// How long a watcher that couldn't be set up waits before it is tried again.
 const ARM_RETRY: Duration = Duration::from_secs(30);
+/// How often Play looks whether the launcher it waits for has answered.
+const LAUNCHER_LOOK: Duration = Duration::from_secs(1);
 /// How long a game an earlier launcher left open waits before it is tried again.
 const ATTACH_RETRY: Duration = Duration::from_secs(5);
 const STAYS_OUT: &str =
@@ -141,6 +143,7 @@ pub(crate) enum Work {
     Choose,
     PutBack,
     DaysInPlace,
+    FreeTeam,
 }
 
 /// The popup over the page.
@@ -212,6 +215,20 @@ use super::manager_other::{self, Other, Seen};
 pub(crate) struct Join {
     pub(crate) look: Option<Look>,
     pub(crate) team: Option<i64>,
+}
+
+impl Join {
+    /// A player who had a team in the career finds it picked, and may pick another free one.
+    pub(super) fn took(&mut self, look: Look) {
+        self.team = look.mine;
+        self.look = Some(look);
+    }
+}
+
+/// Whether the host can free the team of `member`: they are away and have one, and the module takes it.
+#[allow(dead_code, reason = "the room page's redesign shows the button")]
+pub(crate) fn can_free_team(room: &Room, member: &mp::Member) -> bool {
+    room.host && room.keeps_teams && member.away && !member.host && member.team.is_some()
 }
 
 pub(crate) struct ManagerRooms {
@@ -683,11 +700,15 @@ impl Shell {
             live: live.live,
             replaced,
         };
+        // The module takes the check once it has the room's connection, so it goes out right after that and again with
+        // each new one.
         match (
             view.room.is_some(),
             mp::report::of(&self.store.root, self.manager_copy().as_deref()),
         ) {
-            (true, Some(report)) if self.manager.reported.as_ref() != Some(&report) => {
+            (true, Some(report))
+                if self.manager.watching.is_some() && self.manager.reported.as_ref() != Some(&report) =>
+            {
                 self.manager_report_live(report, cx);
             }
             (false, _) => self.manager.reported = None,
@@ -829,6 +850,7 @@ impl Shell {
                     Ok(Some(_)) => m.arm_failed = Some(Instant::now()),
                     Ok(None) => {
                         m.watching = Some(token);
+                        m.reported = None;
                         m.arm_failed = None;
                         m.attach_due = true;
                         m.attach_tried = None;
@@ -1079,7 +1101,7 @@ impl Shell {
             Work::Look,
             move |ask, client| {
                 ask.copy_fits()?;
-                ask.with(|here| client.look(&ask.token, here, &code))
+                ask.with(|here| client.look(&ask.token, &ask.user, here, &code))
             },
             |this, got: Result<Look, String>, _| {
                 let Some(Dialog::Join(j)) = this.manager.dialog.as_mut() else {
@@ -1089,7 +1111,7 @@ impl Shell {
                     return;
                 };
                 match got {
-                    Ok(look) => j.look = Some(look),
+                    Ok(look) => j.took(look),
                     Err(e) => this.manager.error = Some(e),
                 }
             },
@@ -1168,6 +1190,7 @@ impl Shell {
                     let rooms = Signed {
                         client,
                         token: &ask.token,
+                        user: &ask.user,
                         here,
                     };
                     switch::switch(&rooms, &ask.root, &room, &code, closed)
@@ -1183,7 +1206,7 @@ impl Shell {
                     this.manager_left(Some(old), last, held, stays, cx);
                     match look {
                         Ok(look) => match this.manager.dialog.as_mut() {
-                            Some(Dialog::Join(j)) => j.look = Some(look),
+                            Some(Dialog::Join(j)) => j.took(look),
                             _ => this.manager_forget(look.code),
                         },
                         Err(e) => this.manager.error = Some(sentence(&e)),
@@ -1333,6 +1356,20 @@ impl Shell {
             },
             move |this, left: Result<(Option<mp::LastDays>, Option<mp::KeptSave>), String>, cx| match left {
                 Ok((last, held)) => this.manager_left(room, last, held, stays, cx),
+                Err(e) => this.manager.error = Some(e),
+            },
+            cx,
+        );
+    }
+
+    /// Frees the team of the player `user`, who is away from the room. They stay in the career.
+    #[allow(dead_code, reason = "the room page's redesign shows the button")]
+    pub(crate) fn manager_free_team(&mut self, user: String, cx: &mut Context<Self>) {
+        self.manager_run(
+            Work::FreeTeam,
+            move |_, client| client.free_team(&user).map_err(|e| sentence(&e)),
+            |this, freed: Result<Room, String>, _| match freed {
+                Ok(room) => this.manager.view.room = Some(room),
                 Err(e) => this.manager.error = Some(e),
             },
             cx,
@@ -1535,15 +1572,19 @@ impl Shell {
 /// `copy`, off the UI thread: exactly the room's addons on for the session, the room's save synced and in the list the
 /// game reads at start, the player's own autosave kept aside, and the in-game page's bridge; a module that runs live
 /// sessions may ask for the copy's native grant until [`session_over`]. Refused, before anything changes, when a room
-/// addon isn't installed at the room's version.
+/// addon isn't installed at the room's version. A host's start gives the launcher of a player who just joined
+/// [`LAUNCHER_WAIT`] to answer, and `say` hears whom it waits for.
 pub(crate) fn before_start(
     root: &Path,
     copy: &Path,
     intent: Option<&mp::launch::LaunchIntent>,
     token: Option<&str>,
-) -> Result<(), String> {
+    say: impl FnMut(Option<String>),
+) -> Result<(), NotStarted> {
     if saves::game_running() {
-        return Err(tr("F1 Manager 2024 is already open. Close it, then press Play.").to_owned());
+        return Err(tr("F1 Manager 2024 is already open. Close it, then press Play.")
+            .to_owned()
+            .into());
     }
     super::copy_check::check(root, copy)?;
     let client = mp::loaded();
@@ -1554,7 +1595,7 @@ pub(crate) fn before_start(
     {
         if let Some(unfit) = report.unfit() {
             note(&format!("play: F1 Manager 2024: multiplayer: refused: {unfit:?}"));
-            return Err(super::copy_check::unfit_text(&unfit));
+            return Err(super::copy_check::unfit_text(&unfit).into());
         }
         // The room's start waits for every seated game's report, this one's too: it goes now, so a start right
         // after a room opens doesn't race the page's own report.
@@ -1574,7 +1615,7 @@ pub(crate) fn before_start(
             .map(|(m, fault)| fault_text(&m.name, &fault))
             .collect();
         if !faults.is_empty() {
-            return Err(faults.join(" "));
+            return Err(faults.join(" ").into());
         }
     }
     let room = client.as_ref().and_then(|c| c.room());
@@ -1620,11 +1661,26 @@ pub(crate) fn before_start(
             .and_then(|r| r.members.iter().find(|m| m.user == r.user))
             .map(|m| m.name.clone())
             .unwrap_or_default();
+        let since = Instant::now();
+        let left = wait_for_launchers(
+            || c.live_silent(),
+            || {
+                std::thread::sleep(LAUNCHER_LOOK);
+                since.elapsed() < LAUNCHER_WAIT
+            },
+            say,
+        );
+        if !left.is_empty() {
+            note(&format!(
+                "play: F1 Manager 2024: multiplayer: starting without a live report from {}",
+                left.join(", ")
+            ));
+        }
         let lines = c.session_start(copy).map_err(|e| {
             note(&format!(
                 "play: F1 Manager 2024: multiplayer: the room's start was refused: {e}"
             ));
-            start_refusal(&e, &me)
+            refused_start(&e, &me)
         })?;
         for line in lines {
             note(&format!("play: F1 Manager 2024: multiplayer: {line}"));
