@@ -1837,6 +1837,8 @@ mod career {
         assert!(said.contains("Restart the launcher to update it"), "{said}");
         let [_, too_old] = outdated_lines(OwnFix::UpdateLauncher);
         assert_eq!(too_old, "Update the launcher.");
+        let [_, missed] = outdated_lines(OwnFix::RestartMayHelp);
+        assert_eq!(missed, "Restarting the launcher may help.");
         let [_, unsure] = outdated_lines(OwnFix::Nothing);
         assert_eq!(unsure, "Restarting or updating the launcher may help.");
 

@@ -337,6 +337,7 @@ pub(crate) fn outdated_lines(own: OwnFix) -> [&'static str; 2] {
     let fix = match own {
         OwnFix::Restart => tr("Restart the launcher to update it."),
         OwnFix::UpdateLauncher => tr("Update the launcher."),
+        OwnFix::RestartMayHelp => tr("Restarting the launcher may help."),
         OwnFix::Nothing => tr("Restarting or updating the launcher may help."),
     };
     [tr("Co-op needs a newer session module"), fix]

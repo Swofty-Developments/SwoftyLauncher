@@ -728,15 +728,28 @@ fn the_room_says_who_runs_older_room_software() {
         said(&state, with(OwnFix::UpdateLauncher)),
         ["Your room software is older than another player's. Update the launcher after this session."]
     );
+    assert_eq!(
+        said(&state, with(OwnFix::RestartMayHelp)),
+        [
+            "Your room software is older than another player's. Restarting the launcher after this session may help."
+        ]
+    );
     assert!(said(&state, with(OwnFix::Nothing)).is_empty());
 }
 
 #[test]
 fn an_older_module_is_only_blamed_on_what_can_be_updated() {
-    for newer in [Newer::Unasked, Newer::No, Newer::Yes, Newer::Unknown] {
+    for newer in [
+        Newer::Unasked,
+        Newer::No,
+        Newer::Yes,
+        Newer::Missed,
+        Newer::Unknown,
+    ] {
         assert_eq!(OwnFix::of(true, newer), OwnFix::UpdateLauncher);
     }
     assert_eq!(OwnFix::of(false, Newer::Yes), OwnFix::Restart);
+    assert_eq!(OwnFix::of(false, Newer::Missed), OwnFix::RestartMayHelp);
     for newer in [Newer::Unasked, Newer::No, Newer::Unknown] {
         assert_eq!(
             OwnFix::of(false, newer),

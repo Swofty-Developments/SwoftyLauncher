@@ -19,12 +19,17 @@ pub enum Newer {
     /// Nothing newer than the loaded file is offered for this platform and abi: it is the same or an older one, or none.
     No,
     Yes,
+    /// One is, but when the module was loaded it could not be had and the cached copy stood in. The next start may take
+    /// that copy again.
+    Missed,
     /// The server could not be asked.
     Unknown,
 }
 
 struct Known {
     version: Option<String>,
+    /// The loaded file is the cached copy, in place of the server's.
+    stood_in: bool,
     asking: bool,
     asked: Option<Instant>,
     newer: Newer,
@@ -57,6 +62,7 @@ impl Watch {
             abi,
             known: Mutex::new(Known {
                 version: None,
+                stood_in: false,
                 asking: false,
                 asked: None,
                 newer: Newer::Unasked,
@@ -69,12 +75,18 @@ impl Watch {
     }
 
     pub(crate) fn loaded(&self, module: &Module) {
-        self.known().version = Some(module.version.clone());
+        let mut known = self.known();
+        known.version = Some(module.version.clone());
+        known.stood_in = module.fallback.is_some();
     }
 
     /// The last answer.
     pub fn newer(&self) -> Newer {
-        self.known().newer
+        let known = self.known();
+        match known.newer {
+            Newer::Yes if known.stood_in => Newer::Missed,
+            newer => newer,
+        }
     }
 
     /// Asks the server on its own thread, unless nothing is loaded or the last answer still stands. Returns at once.
@@ -167,10 +179,34 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_module_that_could_not_be_had_at_the_start_is_not_promised_for_the_next_one() {
+        let watch = Watch::new("tt-game", 1);
+        let mut module = Module {
+            name: "tt-game".into(),
+            version: "1.9".into(),
+            path: "tt-game.dll".into(),
+            sha256: String::new(),
+            fallback: Some("its download broke off a short while ago".into()),
+        };
+        watch.loaded(&module);
+        watch.answered(Newer::Yes);
+        assert_eq!(watch.newer(), Newer::Missed);
+        watch.answered(Newer::Unknown);
+        assert_eq!(watch.newer(), Newer::Missed, "it is still on offer");
+        watch.answered(Newer::No);
+        assert_eq!(watch.newer(), Newer::No);
+        module.fallback = None;
+        watch.loaded(&module);
+        watch.answered(Newer::Yes);
+        assert_eq!(watch.newer(), Newer::Yes);
+    }
+
+    #[test]
     fn an_answer_stands_for_a_while_and_a_missing_one_for_less() {
         let now = Instant::now();
         let mut known = Known {
             version: None,
+            stood_in: false,
             asking: false,
             asked: None,
             newer: Newer::Unasked,
