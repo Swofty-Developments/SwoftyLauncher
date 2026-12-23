@@ -149,6 +149,20 @@ fn the_folder_read_matches_the_text_read() {
 }
 
 #[test]
+fn the_folder_read_skips_the_middle_of_a_huge_log() {
+    use std::io::{Seek, SeekFrom, Write};
+
+    let dir = tmp("huge");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut log = std::fs::File::create(dir.join("loader.log")).unwrap();
+    log.write_all(ADVANCED.as_bytes()).unwrap();
+    log.seek(SeekFrom::Start(64 << 20)).unwrap();
+    log.write_all(format!("\n{STUCK}").as_bytes()).unwrap();
+    drop(log);
+    assert_eq!(stuck_in(&dir), stuck_weekend(STUCK));
+}
+
+#[test]
 fn the_sweep_learns_the_save_a_stuck_session_ended_on_and_offers_the_version_before_it() {
     let root = tmp("sweep");
     let s = store(&root);
