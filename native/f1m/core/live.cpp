@@ -1833,6 +1833,75 @@ Status Live::practice_drivers(std::string_view json, uint64_t conn)
     return Status::good();
 }
 
+Status Live::line_up(std::string_view json, Done done)
+{
+    std::string why;
+    auto seats = practice::parse_line_up(json, &why);
+    if (!seats)
+        return Status::refused(why);
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, seats = std::move(*seats), done = std::move(done)] {
+        const uintptr_t s = sim();
+        const unsigned n = car_count(*p_, s);
+        if (!s || !n) {
+            done(Status::refused("no race session is loaded"), {});
+            return;
+        }
+        if (practice::open(*p_, s))
+            if (auto refusal =
+                    practice::put(*p_, s, command_handlers(), {row("race.practice.assign"), row("race.practice.seat")}, seats))
+                log_("race.line_up: " + *refusal);
+        swofty::json::Array cars;
+        for (unsigned i = 0; i < n; i++)
+            cars.emplace_back(swofty::json::Array{static_cast<int64_t>(i), practice::seated(*p_, s, i)});
+        swofty::json::Object o;
+        o["cars"] = std::move(cars);
+        done(Status::good(), swofty::json::dump(swofty::json::Value(std::move(o))));
+    });
+}
+
+Status Live::car_driver(int32_t car, std::string_view args, Done done)
+{
+    std::string why;
+    auto driver = practice::parse_driver(args, &why);
+    if (!driver)
+        return Status::refused(why);
+    if (car < 0 || car >= static_cast<int32_t>(sim::MAX_CARS))
+        return Status::refused("car_driver is a car's order: car is the sim index");
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, car = static_cast<unsigned>(car), driver = *driver, done = std::move(done)] {
+        const uintptr_t s = sim();
+        if (!s || car >= car_count(*p_, s)) {
+            done(Status::refused("car " + std::to_string(car) + " is not in this session"), {});
+            return;
+        }
+        if (!practice::open(*p_, s)) {
+            done(Status::refused("a driver changes cars only before the first practice starts"), {});
+            return;
+        }
+        auto refusal =
+            practice::put(*p_, s, command_handlers(), {row("race.practice.assign"), row("race.practice.seat")}, {{car, driver}});
+        done(refusal ? Status::refused(*refusal) : Status::good(), refusal ? "" : "{\"via\":\"handler\"}");
+    });
+}
+
+Status Live::driver_picked(std::string_view args, std::function<void(int32_t, std::string)> done)
+{
+    std::string why;
+    auto driver = practice::parse_driver(args, &why);
+    const auto seat = swofty::json::parse(args)["seat"];
+    if (!driver || !seat.is_int())
+        return Status::refused("car_driver needs the seat and the driver");
+    if (!p_)
+        return Status::unavailable("hooks");
+    return game_queue().post([this, seat = seat.as_int(), driver = *driver, done = std::move(done)] {
+        const auto car = practice::own_seat(*p_, sim(), seat);
+        done(car ? static_cast<int32_t>(*car) : -1, "{\"driver\":" + std::to_string(driver) + "}");
+    });
+}
+
 Status Live::frame_limit(bool on, uint64_t conn)
 {
     if (!on) {

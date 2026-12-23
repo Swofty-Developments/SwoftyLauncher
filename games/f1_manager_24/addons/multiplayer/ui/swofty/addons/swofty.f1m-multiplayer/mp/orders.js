@@ -42,6 +42,7 @@ define(["./kit", "./motion", "./native"], function (Kit, Motion, Native) {
         retire: { group: "retire", kind: "none", title: "Retire", say: "" },
         auto_stop: { group: "plan", kind: "none", title: "Run plan", say: "Stop" },
         setup_submit: { group: "setup", kind: "none", title: "Set-up", say: "" },
+        car_driver: { group: "driver", kind: "none", title: "Driver", say: "", quiet: true },
         car_setup: { group: "setup", kind: "none", title: "Set-up", say: "", quiet: true },
         setup_update: { group: "setup", kind: "none", title: "Set-up", say: "", quiet: true },
         setup_preview: { group: "setup", kind: "none", title: "Set-up", say: "", quiet: true },
