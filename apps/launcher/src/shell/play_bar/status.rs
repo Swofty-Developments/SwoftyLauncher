@@ -283,7 +283,8 @@ impl Shell {
                 }
                 let saves_need_you = !rebuild
                     && (self.saves_refused().is_some()
-                        || self.saves.visible_banner().and_then(|b| b.lost()).is_some());
+                        || self.saves.visible_banner().and_then(|b| b.lost()).is_some()
+                        || self.saves_await_import());
                 let memory = self.low_memory_line();
                 if let Some(memory) = memory.as_ref().filter(|m| !m.quiet && !saves_need_you) {
                     return row
