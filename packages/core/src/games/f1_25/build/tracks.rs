@@ -15,7 +15,7 @@ use crate::activation::place::{
     missing_worlds, place, room_for, shared_ai, slot_asset_group, slot_file, split_archive, stock_track_file,
     track_file, track_group,
 };
-use crate::activation::season_ai::{Reference, STOCK_TEAMS, SeasonAi};
+use crate::activation::season_ai::{LATER_AI, Reference, STOCK_TEAMS, SeasonAi};
 use crate::activation::ui::{Kept, MapUi, build_ui, plan_lists};
 use crate::addons::builtin::loader_dir;
 use crate::addons::settings::OnAddons;
@@ -457,28 +457,36 @@ fn season_references(planner: &Planner, run: &Run, ai_teams: &[AiTeam]) -> Vec<S
         .filter(|t| t.package != t.from_package)
         .filter_map(|t| {
             let tracks = shipped.get(&(t.package.clone(), t.team.clone()))?;
-            let refs: Vec<Reference> = tracks
-                .iter()
-                .filter_map(|(track, season)| {
-                    let stock: Vec<(String, PathBuf)> = STOCK_TEAMS
-                        .iter()
-                        .map(|f| {
-                            let rel = format!("{root}{track}/ai/{}/{f}/{f}.erp", t.from_package);
-                            ((*f).to_owned(), run.original(&rel))
+            let against = |package: &str| -> Vec<Reference> {
+                tracks
+                    .iter()
+                    .filter_map(|(track, season)| {
+                        let stock: Vec<(String, PathBuf)> = STOCK_TEAMS
+                            .iter()
+                            .map(|f| {
+                                let rel = format!("{root}{track}/ai/{package}/{f}/{f}.erp");
+                                ((*f).to_owned(), run.original(&rel))
+                            })
+                            .filter(|(_, p)| p.is_file())
+                            .collect();
+                        (!stock.is_empty()).then(|| Reference {
+                            track: track.clone(),
+                            season: season.clone(),
+                            stock,
                         })
-                        .filter(|(_, p)| p.is_file())
-                        .collect();
-                    (!stock.is_empty()).then(|| Reference {
-                        track: track.clone(),
-                        season: season.clone(),
-                        stock,
                     })
-                })
-                .collect();
-            (!refs.is_empty()).then(|| SeasonAi {
+                    .collect()
+            };
+            let refs = against(&t.from_package);
+            let later = match t.from_package == LATER_AI {
+                true => Vec::new(),
+                false => against(LATER_AI),
+            };
+            (!refs.is_empty() || !later.is_empty()).then(|| SeasonAi {
                 package: t.package.clone(),
                 team: t.team.clone(),
                 refs,
+                later,
             })
         })
         .collect()
@@ -747,7 +755,7 @@ impl Pipeline<'_, '_> {
             {
                 built.warnings.push(format!(
                     "{}: AI data for {team} keeps the 2025 pace: no track the season ships AI data for has the same downforce level \
-                     and a 2025 original to compare with",
+                     and a 2025 or 2026 original to compare with",
                     pkg.track_code
                 ));
             }
