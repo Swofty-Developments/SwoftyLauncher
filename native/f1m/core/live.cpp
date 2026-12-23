@@ -485,7 +485,9 @@ void Live::on_race_tick(uintptr_t sim)
     last_tick_ms_ = now_ms();
     if (p_)
         puppet_.ticked(*p_, sim);
-    if (check_session(sim) && puppeted())
+    old_laps_go();
+    // With a room but nothing of the host's in it yet, this race is still the player's own.
+    if (check_session(sim) && puppet_.shows(sim))
         show_laps(sim);
     if (!race_read_ || !p_ || !emit_)
         return;
@@ -546,6 +548,12 @@ Status Live::knowledge(bool on, uint64_t conn)
 }
 
 bool Live::shares_laps() const { return !laps_off_ && table_ && table_->status("race.puppet.laps").ok(); }
+
+void Live::old_laps_go()
+{
+    if (std::exchange(pages_drops_, puppet_.drops()) != puppet_.drops())
+        pages_.forget();
+}
 
 void Live::show_laps(uintptr_t sim)
 {
@@ -1770,6 +1778,8 @@ Status Live::puppet(bool on, uint64_t conn)
     if (p_)
         game_queue().post([this, on] {
             echo_.clear();
+            if (on && !puppet_.attached())
+                pages_.forget();
             if (!on)
                 restore_incidents();
         });
@@ -3000,6 +3010,7 @@ Status Live::apply(std::string frame, Done done, uint64_t conn)
             if (check_session(sim())) {
                 echo_.show(*p_, sim(), frame);
                 show_knowledge(frame);
+                old_laps_go();
                 if (shares_laps())
                     pages_.take(*p_, sim(), frame);
             }

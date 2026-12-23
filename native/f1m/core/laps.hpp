@@ -90,6 +90,8 @@ public:
     // Draws what the second on screen has reached and is not drawn yet. A lap waits for all before it, as each point also
     // draws the laps after it.
     void follow(Platform &p, uintptr_t sim, uintptr_t handlers, const Functions &fn);
+    // Nothing of what came so far is shown any more: it was another race's.
+    void forget() { start_over(0); }
     // Why something is not drawn, once for each reason.
     std::string problem();
     unsigned points() const { return points_; }
