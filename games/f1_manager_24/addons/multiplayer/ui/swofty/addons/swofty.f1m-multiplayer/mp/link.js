@@ -14,6 +14,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     var DROPS_MS = 180000;
     var WEAK_CALM_MS = 60000;
     var PING_WEAK = 300;
+    // Taking a career keeps the game and the line busy, and the ping is an average that falls slowly after it.
+    var LOADED_MS = 20000;
     var PING_FINE = 200;
     var BACK_MS = 2500;
     var AGAIN_MS = 300000;
@@ -113,7 +115,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     // One line for a choice that did not go through, for any screen that sent it.
     var SAYS = {
         removed: "The host removed you from the room.",
-        replaced: "Your account is in the room from another PC now.",
+        replaced: "Your room is open in another launcher now.",
         away_too_long: "You were away too long and lost your place in the room.",
         sign_in: "Sign in again in Swofty Launcher.",
         no_access: "Your account can't use F1 Manager 2024 multiplayer yet.",
@@ -194,10 +196,10 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             body: "Your save stays on this PC, but it gets no more of the room's days. You can join another room in the launcher."
         },
         "closed:replaced": {
-            tone: "lost", head: "On another PC", line: "You joined from another PC",
-            way: "To play here, join again",
-            title: "You joined from another PC",
-            body: "Nothing is lost: go on there. To play here instead, join the room again in the launcher."
+            tone: "lost", head: "Open elsewhere", line: "It's in another launcher window",
+            way: "Or on another PC. Go on there",
+            title: "Your room is open in another launcher",
+            body: "Nothing is lost: go on in the other launcher window, or on the other PC. To play here instead, see the room page in the launcher."
         },
         "closed:away_too_long": {
             tone: "lost", head: "Away too long", line: "You lost your place in the room",
@@ -510,6 +512,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             session: !!(live && live.race && live.race.session),
             // The line at the top of the race (main.js) says who paused it, or that nothing comes any more.
             stands: !!(live && live.race && (live.race.paused || live.race.frames_stale)),
+            loading: !!live && ((s.transfer && s.transfer.total > 0) || live.not_live_kind === "importing" || live.not_live_kind === "joining" || !!(live.day && live.day.advancing)),
             ping: host && !own && typeof host.ping_ms === "number" && host.connected !== false ? host.ping_ms : null,
             launch: s.launch && s.launch.state === "failed" ? { step: String(s.launch.step || ""), why: String(s.launch.why || "") } : null,
             addons: s.addons ? { missing: list(s.addons.missing), other: list(s.addons.other) } : null,
@@ -614,7 +617,7 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     function remember() {
-        return { seen: {}, drops: [], link: "", dropped: false, weakSince: 0, pingWeak: false, band: false, bandAt: null, acked: {}, open: null, back: null, join: 0 };
+        return { seen: {}, drops: [], link: "", dropped: false, weakSince: 0, pingWeak: false, busyUntil: 0, band: false, bandAt: null, acked: {}, open: null, back: null, join: 0 };
     }
 
     function isBack(what, f) {
@@ -624,18 +627,21 @@ define(["./kit", "./motion"], function (Kit, Motion) {
     }
 
     function weak(mem, f, now) {
-        if (f.link === "down" && mem.link !== "down")
+        if (f.loading)
+            mem.busyUntil = now + LOADED_MS;
+        var busy = now < mem.busyUntil;
+        if (f.link === "down" && mem.link !== "down" && !busy)
             mem.drops.push(now);
         if (f.link)
             mem.link = f.link;
         mem.drops = mem.drops.filter(function (at) { return now - at < DROPS_MS; });
-        if (f.ping !== null)
+        if (f.ping !== null && !busy)
             mem.pingWeak = f.ping >= (mem.pingWeak ? PING_FINE : PING_WEAK);
         else
             mem.pingWeak = false;
         if (mem.drops.length >= DROPS)
             mem.weakSince = mem.drops[mem.drops.length - 1];
-        return mem.pingWeak || (!!mem.weakSince && now - mem.weakSince < WEAK_CALM_MS);
+        return !busy && (mem.pingWeak || (!!mem.weakSince && now - mem.weakSince < WEAK_CALM_MS));
     }
 
     // What is on screen at `now`, and in how many ms to look again when nothing else happens (null: not before the next
@@ -656,6 +662,8 @@ define(["./kit", "./motion"], function (Kit, Motion) {
             if (!mem.pingWeak)
                 at(mem.weakSince + WEAK_CALM_MS - now);
         }
+        if (f.ping >= PING_WEAK)
+            at(mem.busyUntil - now);
         var active = {};
         problems.forEach(function (pr) {
             if (active[pr.id])

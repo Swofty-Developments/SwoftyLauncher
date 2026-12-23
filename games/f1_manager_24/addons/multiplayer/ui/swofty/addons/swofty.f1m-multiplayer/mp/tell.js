@@ -9,6 +9,8 @@ define([], function () {
     // Nothing of ours over the start and the first seconds of a session.
     var QUIET_MS = 10000;
     var KEPT = 6;
+    // Module race tells every decision in the game's race control banner.
+    var banner = false;
     var YELLOW = 0;
     var NO_STOP_ORDERED = 0;
     // Tyre wear, in percent, that no drive through the pit lane explains: another set is on the car.
@@ -352,7 +354,7 @@ define([], function () {
         undo.push(function () { polled.remove(); });
         if (store.on)
             undo.push(store.on("topic", function (t, info) {
-                if (!t || t.topic !== "racecontrol.decision" || (info && info.old))
+                if (!t || t.topic !== "racecontrol.decision" || banner || (info && info.old))
                     return;
                 var own = ownCars(std.race);
                 var text = decisionText(t.body, own.length ? own : cars);
@@ -370,5 +372,5 @@ define([], function () {
         };
     }
 
-    return { id: "tell", say: say, mount: mount, model: { ownCars: ownCars, racesForMe: racesForMe, createStops: createStops, plannedStop: plannedStop, stopOrdered: stopOrdered, decisionText: decisionText } };
+    return { id: "tell", say: say, bannerSays: function (on) { banner = !!on; }, mount: mount, model: { ownCars: ownCars, racesForMe: racesForMe, createStops: createStops, plannedStop: plannedStop, stopOrdered: stopOrdered, decisionText: decisionText } };
 });

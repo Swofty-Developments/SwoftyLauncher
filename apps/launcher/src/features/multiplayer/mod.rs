@@ -14,6 +14,7 @@ mod manager_born;
 mod manager_careers;
 mod manager_choice;
 mod manager_left;
+mod manager_other;
 mod manager_page;
 mod manager_preview;
 mod manager_shown;
