@@ -1,6 +1,6 @@
 // Test for src/loader/alog.h, the loader.log writer: every line of a burst reaches the file in order, and with a file
-// that takes no more (a pipe nobody reads, as a drive that hangs) no caller waits long, the lines without room are
-// counted and the crash lines still get out. native/test/run_alog_test.sh builds and runs it.
+// that takes no more once the writer runs (a pipe nobody reads, as a drive that hangs) no caller waits long, the
+// lines without room are counted and the crash lines still get out. native/test/run_alog_test.sh builds and runs it.
 #include "../src/loader/alog.h"
 
 #include <cstdlib>
@@ -106,7 +106,7 @@ static void dead_writer()
     expect(all && lines_in_order(s) == 3000, "with the writer gone the callers write the lines themselves");
 }
 
-static void hang()
+static void hang_once_the_writer_runs()
 {
     alog_state = Alog{};
     const wchar_t *name = L"\\\\.\\pipe\\swofty-alog-test";
@@ -114,7 +114,7 @@ static void hang()
     HANDLE out = CreateFileW(name, GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     expect(in != INVALID_HANDLE_VALUE && out != INVALID_HANDLE_VALUE, "the pipe opens");
     alog_start(out);
-    // Before the writer runs a full queue is written by the caller, who would then hang with the pipe himself.
+    // Not covered: before the writer runs a full queue is written by the caller, who hangs with the drive himself.
     while (!alog_state.started)
         Sleep(1);
     char b[128];
@@ -164,7 +164,7 @@ int main()
     setvbuf(stdout, nullptr, _IONBF, 0);
     burst();
     dead_writer();
-    hang();
+    hang_once_the_writer_runs();
     if (failed) {
         printf("%d check(s) failed\n", failed);
         return 1;
