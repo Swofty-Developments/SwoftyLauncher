@@ -19,22 +19,27 @@ const RAM_FREE: u64 = 3 * GB;
 struct Need {
     /// Nearly every session goes above this.
     least: u64,
+    /// With less than this left, more sessions ran out than were played through.
+    risky: u64,
     /// With this much left, few sessions run out.
     ample: u64,
 }
 
 /// 9 in 10 sessions of F1 25 over ten minutes went above 13 GB. 1 in 4 with less than 17 GB left for the game came
-/// close to the limit, and 1 in 17 with more. Every measured session of F1 Manager 2024 went above 3 GB.
+/// close to the limit, and 1 in 17 with more. Between 13 and 15 GB, 14 of 38 crashed with under 1 GB left and 5 were
+/// played for 20 minutes or more; the installed memory and the graphics card's made no difference there. Every
+/// measured session of F1 Manager 2024 went above 3 GB.
 fn need(game: GameId) -> Option<Need> {
-    let of = |least, ample| {
+    let of = |least, risky, ample| {
         Some(Need {
             least: least * GB,
+            risky: risky * GB,
             ample: ample * GB,
         })
     };
     match game {
-        GameId::F1_25 => of(13, 17),
-        GameId::F1Manager24 => of(3, 3),
+        GameId::F1_25 => of(13, 15, 17),
+        GameId::F1Manager24 => of(3, 3, 3),
         _ => None,
     }
 }
@@ -43,6 +48,8 @@ fn need(game: GameId) -> Option<Need> {
 pub enum Level {
     /// Less than nearly every session takes.
     Short,
+    /// Enough to start, but more sessions ran out than were played through.
+    Risky,
     /// Enough for many sessions, but not for all.
     Tight,
 }
@@ -186,9 +193,11 @@ fn shortage(
     more: impl FnOnce() -> Option<Growth>,
 ) -> Option<Shortage> {
     let before = before.filter(|b| b.game == game);
-    let Need { least, ample } = need(game)?;
+    let Need { least, risky, ample } = need(game)?;
     let short_before = before.is_some_and(|b| b.level == Level::Short);
     let least_now = least + if short_before { MARGIN } else { 0 };
+    let risky_before = before.is_some_and(|b| b.level != Level::Tight);
+    let risky_now = risky + if risky_before { MARGIN } else { 0 };
     let ample_now = ample + before.map_or(0, |_| MARGIN);
     if free >= ample_now {
         return None;
@@ -200,6 +209,8 @@ fn shortage(
     }
     let (level, need, need_now) = if left < least_now {
         (Level::Short, least, least_now)
+    } else if left < risky_now {
+        (Level::Risky, ample, ample_now)
     } else {
         (Level::Tight, ample, ample_now)
     };
@@ -207,7 +218,7 @@ fn shortage(
     let left_gb = match level {
         // The margin keeps a shortage a little past the need, where the figure would deny it.
         Level::Short => left_gb.min(need / GB - 1),
-        Level::Tight => left_gb,
+        Level::Risky | Level::Tight => left_gb,
     };
     let ram_free = RAM_FREE - before.filter(|b| b.page_file).map_or(0, |_| MARGIN);
     let mends = growth.full_drive.is_some() || free.saturating_add(growth.managed) >= need_now;
@@ -438,8 +449,16 @@ mod tests {
         };
         let f1 = GameId::F1_25;
         assert_eq!(after(&was_short, f1, 14 * GB - 1), Some(Level::Short));
-        assert_eq!(after(&was_short, f1, 14 * GB), Some(Level::Tight));
-        assert_eq!(after(&was_tight, f1, 13 * GB), Some(Level::Tight));
+        assert_eq!(after(&was_short, f1, 14 * GB), Some(Level::Risky));
+        assert_eq!(after(&was_short, f1, 16 * GB), Some(Level::Tight));
+        let was_risky = Shortage {
+            level: Level::Risky,
+            ..was_short.clone()
+        };
+        assert_eq!(after(&was_risky, f1, 16 * GB - 1), Some(Level::Risky));
+        assert_eq!(after(&was_risky, f1, 16 * GB), Some(Level::Tight));
+        assert_eq!(after(&was_tight, f1, 15 * GB), Some(Level::Tight));
+        assert_eq!(after(&was_tight, f1, 13 * GB), Some(Level::Risky));
         assert_eq!(after(&was_tight, f1, 13 * GB - 1), Some(Level::Short));
         assert_eq!(after(&was_tight, f1, 18 * GB - 1), Some(Level::Tight));
         assert_eq!(after(&was_tight, f1, 18 * GB), None);
@@ -450,11 +469,13 @@ mod tests {
     fn between_what_most_and_what_nearly_all_sessions_take_it_is_tight() {
         let at = |free| shortage(GameId::F1_25, free, 9 * GB, None, || grows(0, None, 0));
         assert_eq!(at(13 * GB - 1).unwrap().level, Level::Short);
-        let tight = at(13 * GB).unwrap();
+        let risky = at(13 * GB).unwrap();
         assert_eq!(
-            (tight.level, tight.left_gb, tight.need_gb),
-            (Level::Tight, 13, 17)
+            (risky.level, risky.left_gb, risky.need_gb),
+            (Level::Risky, 13, 17)
         );
+        assert_eq!(at(15 * GB - 1).unwrap().level, Level::Risky);
+        assert_eq!(at(15 * GB).unwrap().level, Level::Tight);
         assert_eq!(at(17 * GB - 1).unwrap().level, Level::Tight);
         assert_eq!(at(17 * GB), None);
         let manager = |free| shortage(GameId::F1Manager24, free, GB, None, || grows(0, None, 0));

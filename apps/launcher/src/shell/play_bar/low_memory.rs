@@ -123,6 +123,21 @@ mod tests {
     }
 
     #[test]
+    fn a_risky_start_says_the_same_as_a_tight_one_but_is_not_quiet() {
+        let risky = Shortage {
+            level: Level::Risky,
+            left_gb: 14,
+            ..tight()
+        };
+        let l = line(false, Some(&risky)).unwrap();
+        assert_eq!(
+            l.headline,
+            "Memory could get tight: about 14 GB is left, and this game can use 17 GB or more."
+        );
+        assert!(!l.quiet);
+    }
+
+    #[test]
     fn a_full_drive_and_a_small_page_file_are_named() {
         assert_eq!(
             line(false, Some(&short(Some('C')))).unwrap().help,
