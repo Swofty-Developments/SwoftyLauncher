@@ -851,12 +851,15 @@ impl Client {
             "server": server,
             "launcher": crate::updates::release::current_version().to_string(),
             "module": module.version,
-            "usage": usage::enabled(data),
         });
         let window = grant::Window::default();
         let held = window.clone();
+        let root = data.to_path_buf();
         let hooks = Hooks {
             call: Box::new(move |request| {
+                if request.get("op").and_then(Value::as_str) == Some("usage") {
+                    return Ok(json!(usage::enabled(&root)));
+                }
                 grant::answer(request, &held, &grant::listed(), crate::catalog::now_secs())
                     .unwrap_or_else(|| host::answer(request))
             }),

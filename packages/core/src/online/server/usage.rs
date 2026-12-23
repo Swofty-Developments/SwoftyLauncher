@@ -11,9 +11,9 @@
 //! and offset of that fault), or unknown, with the exit code when the session
 //! could read it. A report carries a random id
 //! made for this install and nothing that identifies the player. The room
-//! modules are told whether reports are on: only then do they tell the room
-//! server how the connection to the relay ended, which it counts by day and
-//! game without the install, the player or the room. Nothing is
+//! modules ask whether reports are on right before they tell the room server
+//! how a connection to the relay ended, which it counts by day and game
+//! without the install, the player or the room. Nothing is
 //! sent until the offline play terms, which say so, are accepted; builds from
 //! source have no address to send to.
 
