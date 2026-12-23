@@ -1,9 +1,9 @@
-use swofty_core::games::f1_manager_24::multiplayer::{HostEdit, Link, Loads, Refusal, Room};
+use swofty_core::games::f1_manager_24::multiplayer::{HostEdit, Link, Loads, Member, Refusal, Room};
 use swofty_core::online::server::sign_in::Session;
 
 use super::live_room::loads_line;
 use super::manager::{
-    Access, Mood, access, can_get_addons, can_update_addons, host_edit_news, link_line, missing_line,
+    Access, Mood, View, access, can_get_addons, can_update_addons, host_edit_news, link_line, missing_line,
     refused, room_addons_news, room_code, sentence, watch_token,
 };
 
@@ -240,4 +240,35 @@ fn a_playing_rooms_connection_outlasts_an_answer_that_the_account_is_not_cleared
         assert_eq!(token(session(None), playing).as_deref(), Some("tok"));
         assert_eq!(watch_token(None, playing), None, "signed out or banned");
     }
+}
+
+#[test]
+fn the_room_names_the_connected_players_whose_module_is_older() {
+    let member = |user: &str, name: &str| Member {
+        user: user.into(),
+        name: name.into(),
+        ..Member::default()
+    };
+    let mut view = View {
+        room: Some(Room {
+            user: "1".into(),
+            members: vec![member("1", "Ann"), member("2", "Bob"), member("3", "Cat")],
+            ..Room::default()
+        }),
+        online: [
+            ("1".to_owned(), true),
+            ("2".to_owned(), true),
+            ("3".to_owned(), false),
+        ]
+        .into(),
+        ..View::default()
+    };
+    assert_eq!(view.older_line(), None);
+    view.outdated = vec!["2".into(), "3".into()];
+    assert_eq!(
+        view.older_line().as_deref(),
+        Some("Older room software: Bob. Restarting their launcher updates it.")
+    );
+    view.outdated.push("1".into());
+    assert!(view.older_line().unwrap().starts_with("Your room software"));
 }

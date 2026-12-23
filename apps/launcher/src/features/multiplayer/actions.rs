@@ -808,7 +808,7 @@ impl Multiplayer {
         }
         let (m, needs) = <H as Host<Self>>::split(host);
         // The room list shows under the room strip while a room is joined too, so it keeps refreshing.
-        if needs.rooms && m.lobby.rooms_due(now) {
+        if needs.rooms && m.lobby.rooms_due(now, m.in_room()) {
             Self::poll_rooms(host, cx);
         }
         // Only an account with Co-op access asks for its careers: the room server refuses anyone else.

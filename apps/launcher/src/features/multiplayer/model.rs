@@ -719,6 +719,24 @@ pub(crate) fn frozen_members(state: &SessionState) -> Option<String> {
     (!lines.is_empty() && !state.phase.is_over()).then(|| lines.join(" · "))
 }
 
+/// Says which players, `(name, me)`, run an older version of the room's software than someone else in it.
+pub(crate) fn older_line<'a>(older: impl IntoIterator<Item = (&'a str, bool)>) -> Option<String> {
+    let older: Vec<(&str, bool)> = older.into_iter().collect();
+    if older.iter().any(|(_, me)| *me) {
+        return Some(
+            tr("Your room software is older than another player's. Restart the launcher to update it.")
+                .to_owned(),
+        );
+    }
+    let names: Vec<&str> = older.iter().map(|(name, _)| *name).collect();
+    (!names.is_empty()).then(|| {
+        trf!(
+            "Older room software: {names}. Restarting their launcher updates it.",
+            names = names.join(", ")
+        )
+    })
+}
+
 /// The smoothed round trip to a connected member other than this player, through the relay, in whole
 /// milliseconds; `None` until their bridge answered an ask.
 pub(crate) fn round_trip_ms(m: &MemberState) -> Option<u32> {

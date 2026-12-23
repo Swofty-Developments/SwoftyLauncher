@@ -20,6 +20,7 @@ use swofty_core::online::server::usage;
 use swofty_core::platform::process::own_cpu;
 use swofty_i18n::{tr, trf};
 
+use super::model::older_line;
 use crate::app::app_log::note;
 use crate::features::social::presence::RoomNow;
 use crate::shell::notices::{Notification, post};
@@ -70,8 +71,22 @@ pub(crate) struct View {
     pub(crate) link: Option<Link>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub(crate) online: BTreeMap<String, bool>,
+    /// The players whose module is older than another player's, by account id.
+    pub(crate) outdated: Vec<String>,
     /// The live room's state for this player, while a live session runs.
     pub(crate) live: Option<LivePage>,
+}
+
+impl View {
+    /// Says which connected players run an older version of the room's software.
+    pub(crate) fn older_line(&self) -> Option<String> {
+        let room = self.room.as_ref()?;
+        let me = self.outdated.contains(&room.user).then_some(("", true));
+        let others = room.members.iter().filter(|m| {
+            m.user != room.user && self.outdated.contains(&m.user) && self.online.get(&m.user) == Some(&true)
+        });
+        older_line(me.into_iter().chain(others.map(|m| (m.name.as_str(), false))))
+    }
 }
 
 /// What the page is doing off the UI thread.
@@ -533,6 +548,7 @@ impl Shell {
             room,
             link: live.link,
             online: live.online,
+            outdated: live.outdated,
             live: live.live,
         };
         match (
