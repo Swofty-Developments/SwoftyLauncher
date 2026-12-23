@@ -372,7 +372,8 @@ define(["./kit", "./motion", "./place", "./clock"], function (Kit, Motion, Place
         }
 
         function typing() {
-            return isField(document.activeElement);
+            var el = document.activeElement;
+            return isField(el) && el.isConnected !== false;
         }
 
         function open() {
