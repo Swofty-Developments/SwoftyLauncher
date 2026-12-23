@@ -9,6 +9,7 @@ pub mod block;
 mod grant;
 mod host;
 pub mod launch;
+mod own_saves;
 mod page;
 pub mod report;
 mod session;
@@ -26,13 +27,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use host::ADDON_ID;
-pub use page::{Day, Gate, LivePage, Notice, PageMember, Race, Seat};
+pub use page::{Day, Fault, Gate, LivePage, Notice, PageMember, Race, Seat, refused_players};
 pub use session::{START_GRACE, play_own, play_room_set};
 
 use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Kind, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 
 /// The module's name on the server and the ABI this launcher speaks to it.
 pub const MODULE: &str = "mp-f1m-launcher";
@@ -50,6 +52,7 @@ const RETRY_LATER: Duration = Duration::from_secs(15 * 60);
 pub struct Client {
     library: Library,
     window: grant::Window,
+    data: PathBuf,
 }
 
 enum State {
@@ -378,6 +381,49 @@ pub struct Room {
     /// The career Play opens by itself. None while the game is open, while the room's save isn't certain, and from a
     /// module that doesn't say.
     pub loads: Option<Loads>,
+    /// The two saves the host has to choose between before anything more is sent to the room. None while there is
+    /// nothing to choose, for a player who isn't the host, and from a module that doesn't ask.
+    pub choice: Option<SaveChoice>,
+    /// The host's save of the room is gone from the saves folder, and the module can put one back
+    /// ([`Client::career_put_back`]). An older module doesn't say so.
+    pub save_missing: bool,
+}
+
+/// Two saves of the room's career of which neither carries on from the other.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SaveChoice {
+    /// The checksum of the room server's save, which the host's answer names.
+    pub save: String,
+    pub room: SaveAt,
+    pub pc: SaveAt,
+    /// The same in the module's words, which it also puts in [`Room::warnings`] for launchers that don't read this.
+    pub line: String,
+}
+
+/// How far a save is. What can't be read is None.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SaveAt {
+    pub day: Option<i64>,
+    /// The last race that is over in it.
+    pub race: Option<LastRace>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct LastRace {
+    pub day: Option<i64>,
+    /// The `TrackID` in the career.
+    pub track: Option<i64>,
+}
+
+/// The save the host goes on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    ThisPc,
+    Room,
 }
 
 /// The room's career on this computer, which the game opens by itself after Play.
@@ -403,10 +449,13 @@ pub struct OpenSeat {
 }
 
 impl Room {
-    /// What the host should know about the career, without the line [`Room::loads`] stands for.
+    /// What the host should know about the career, without the lines [`Room::loads`] and [`Room::choice`] stand for.
     pub fn told(&self) -> impl Iterator<Item = &String> {
-        let line = self.loads.as_ref().map(|l| &l.line);
-        self.warnings.iter().filter(move |w| Some(*w) != line)
+        let loads = self.loads.as_ref().map(|l| &l.line);
+        let choice = self.choice.as_ref().map(|c| &c.line);
+        self.warnings
+            .iter()
+            .filter(move |w| Some(*w) != loads && Some(*w) != choice)
     }
 
     /// The addons the room's sessions play with: none from a module that doesn't keep the room's set
@@ -845,12 +894,17 @@ pub enum Link {
     Closed(String),
 }
 
+/// [`Live::link_code`] once the account opened the room on another computer.
+pub const REPLACED: &str = "replaced";
+
 /// What the room's watcher says now.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Live {
     /// None while no watcher runs.
     pub link: Option<Link>,
+    /// Why there is no connection, as the module names it, such as [`REPLACED`]. None from an older module.
+    pub link_code: Option<String>,
     /// Whether each player's launcher is connected to the room, by account id.
     pub online: BTreeMap<String, bool>,
     /// The account ids of the players whose module is older than another player's.
@@ -873,6 +927,10 @@ pub enum Source {
     Career(String),
 }
 
+fn choose_args(token: &str, here: &Here, keep: Keep, save: &str) -> Value {
+    json!({ "token": token, "here": here, "keep": keep, "save": save })
+}
+
 #[derive(Deserialize)]
 struct Lines {
     lines: Vec<String>,
@@ -889,14 +947,22 @@ impl Client {
         });
         let window = grant::Window::default();
         let held = window.clone();
+        let root = data.to_path_buf();
         let hooks = Hooks {
             call: Box::new(move |request| {
+                if request.get("op").and_then(Value::as_str) == Some("usage") {
+                    return Ok(json!(usage::enabled(&root)));
+                }
                 grant::answer(request, &held, &grant::listed(), crate::catalog::now_secs())
                     .unwrap_or_else(|| host::answer(request))
             }),
             notify: Box::new(|_| {}),
         };
-        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client { library, window })
+        Library::open(module, MODULE_ABI, &config, hooks).map(|library| Client {
+            library,
+            window,
+            data: data.to_path_buf(),
+        })
     }
 
     fn call(&self, op: &str, args: Value) -> Result<Value, String> {
@@ -1072,6 +1138,19 @@ impl Client {
         )
     }
 
+    /// The host's answer to [`Room::choice`]: the room goes on from the save `keep` names. `save` is
+    /// [`SaveChoice::save`]; refused when the module asks about another save by now. This only records the answer: the
+    /// module copies the other save to the backups and replaces it with the next upload or start.
+    pub fn career_choose(&self, token: &str, here: &Here, keep: Keep, save: &str) -> Result<Room, String> {
+        self.read("career.choose", choose_args(token, here, keep, save))
+    }
+
+    /// Puts a save of the room's career back where [`Room::save_missing`] says there is none: this computer's furthest,
+    /// or the room server's when it has none. Only while the game is closed.
+    pub fn career_put_back(&self, token: &str, here: &Here) -> Result<Room, String> {
+        self.read("career.put_back", json!({ "token": token, "here": here }))
+    }
+
     /// The room's addons next to the ones on here: the room this launcher is in, or with `code` a room looked at and
     /// not joined yet.
     pub fn room_addons(&self, token: &str, here: &Here, code: Option<&str>) -> Result<RoomAddons, String> {
@@ -1185,6 +1264,11 @@ impl Client {
     pub fn session_start(&self, game_dir: &Path) -> Result<Vec<String>, String> {
         self.window
             .open(grant::Opened::of(self.room().as_ref(), game_dir));
+        if let Some(room) = self.room().filter(|r| !r.host)
+            && let Some(dir) = super::saves::folder_for(Some(game_dir))
+        {
+            own_saves::copy_in_background(self.data.clone(), dir, room.slot, |line| lock(&LINES).add(line));
+        }
         match self.read::<Lines>("session.start", Value::Null) {
             Ok(a) => Ok(a.lines),
             Err(e) if self.room().is_some() => Err(e),
@@ -1215,13 +1299,26 @@ impl Client {
         let mut lines = self
             .read::<Lines>("session.exited", Value::Null)
             .map_or_else(|e| vec![e], |a| a.lines);
+        own_saves::told(&self.data);
         lines.extend(self.window.end());
         lines
     }
 
     /// Settles a room session that ended while no launcher watched, once the game is closed.
     pub fn settle(&self, here: &Here) -> Vec<String> {
-        self.read::<Lines>("settle", json!({ "here": here }))
-            .map_or_else(|e| vec![e], |a| a.lines)
+        own_saves::putting_back(&self.data, || {
+            self.read::<Lines>("settle", json!({ "here": here }))
+                .map_or_else(|e| vec![e], |a| a.lines)
+        })
+    }
+
+    /// Whether the room's career replaced a save of this player's own in the slot of `room`: one that was there and was
+    /// not what the room had written. The old file is in the save backups. Until the room's game is closed again.
+    pub fn replaced_own_save(&self, room: &Room) -> bool {
+        !room.host
+            && room
+                .slot
+                .as_ref()
+                .is_some_and(|slot| own_saves::replaced(&self.data, slot))
     }
 }

@@ -23,6 +23,7 @@ use crate::online::modules::library::{Hooks, Library};
 use crate::online::modules::newer::Watch;
 use crate::online::modules::{self, Unavailable};
 use crate::online::server::api::Api;
+use crate::online::server::usage;
 use crate::profile::Profile;
 use crate::store::Store;
 
@@ -113,8 +114,9 @@ pub fn unavailable() -> Option<String> {
     }
 }
 
-fn answer(request: &Value) -> Result<Value, String> {
+fn answer(request: &Value, data: &Path) -> Result<Value, String> {
     match request.get("op").and_then(Value::as_str) {
+        Some("usage") => Ok(json!(usage::enabled(data))),
         Some("local.refresh") => {
             let id = request.get("ref").and_then(Value::as_u64).unwrap_or(0);
             let refresh = lock(&REFRESHES).as_ref().and_then(|r| r.get(&id).cloned());
@@ -200,8 +202,9 @@ fn open(data: &Path, token: Option<&str>) -> Result<(Library, String, Option<Str
         "launcher": crate::updates::release::current_version().to_string(),
         "module": module.version,
     });
+    let root = data.to_path_buf();
     let hooks = Hooks {
-        call: Box::new(answer),
+        call: Box::new(move |request| answer(request, &root)),
         notify: Box::new(|_| {}),
     };
     let library = Library::open(&module, MODULE_ABI, &config, hooks).map_err(Unavailable::from)?;
