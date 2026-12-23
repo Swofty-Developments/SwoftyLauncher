@@ -648,6 +648,7 @@ impl Multiplayer {
             Start::Create(settings) => Some(settings),
             Start::Join(_) | Start::Return(_) => None,
         });
+        let returns = matches!(start, Start::Return(_));
         let played = Played::default();
         m.played = played.clone();
         let account = swofty_core::tools::online::binding(&token);
@@ -696,12 +697,13 @@ impl Multiplayer {
                         m.careers.saw(&state);
                         m.state = Some(state);
                         m.session = Some(session);
+                        m.returning = returns.then(Instant::now);
                         m.session_account = Some(account);
                         m.dialog = None;
                         m.away = false;
                     }
-                    // The room list is where such a host went before.
-                    Err(e) if cant_host_again(&e) => m.lobby.refresh(),
+                    // A room its host can't go back to closes on the server.
+                    Err(e) if cant_host_again(&e) => m.room_is_gone(),
                     Err(e) => m.error = Some(e),
                 }
                 cx.notify();
@@ -755,6 +757,7 @@ impl Multiplayer {
             || session_ended(needs.store),
             Instant::now(),
         );
+        changed |= m.end_return(Instant::now());
         if m.leaving && m.session.as_ref().is_none_or(Session::is_finished) {
             m.finish_leaving();
             changed = true;
