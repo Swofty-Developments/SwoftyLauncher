@@ -223,7 +223,6 @@ impl Shell {
         };
         let gender = row(tr("Gender")).child(
             Segmented::new("career-face-gender", p)
-                .height(28.)
                 .item(tr("Male"), !faces.female, pick(false))
                 .item(tr("Female"), faces.female, pick(true)),
         );
