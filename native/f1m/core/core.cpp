@@ -249,6 +249,9 @@ int Core::start(const Env &env)
     in.twin = twin != nullptr;
     in.conflict = conflict_.name;
     in.arm = arm_;
+    // A room turns this on by itself in every game that reports it. In a real game only practice 1 on the host's side was
+    // seen: not qualifying, a guest's side or the career afterwards.
+    in.held["race.control.session_setup"] = "not proven in a race weekend yet";
     if (env.track_slots)
         in.loader["track.slots"] = *env.track_slots;
     in.row_missing = [this](const std::string &row) -> std::string {
