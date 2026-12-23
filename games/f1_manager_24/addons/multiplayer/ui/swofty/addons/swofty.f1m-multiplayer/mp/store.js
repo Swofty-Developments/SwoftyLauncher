@@ -6,6 +6,7 @@ define([], function () {
     var CHAT_SHOWN = 20;
     var CHAT_READ_MS = 2000;
     var CHAT_BODY_MAX = 300;
+    var DAY_ANSWERS = ["keep_day", "go_back", "undo_back"];
     var RECENT_S = 10;
     var MOMENT_MS = 3500;
     var BUSY = "The last choice is still being sent.";
@@ -460,6 +461,10 @@ define([], function () {
         var act = Object.freeze({
             ready: function (args) {
                 return send("ready", { ready: !args || args.ready !== false });
+            },
+            day: function (args) {
+                var how = String((args && args.how) || "");
+                return DAY_ANSWERS.indexOf(how) < 0 ? Promise.resolve(answer(false, "Choose a day.")) : send(how, {});
             },
             advance: function (args) {
                 return send("advance", { without: list(args && args.without).slice() });

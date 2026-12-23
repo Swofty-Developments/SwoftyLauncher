@@ -57,7 +57,7 @@ async function world({ launch = { action: "none" }, loadGame } = {}) {
             return Promise.resolve();
         } },
     };
-    read("main")(read("deals")(), read("racecontrol")(), (_ids, ok) => ok(Store), Frame).load(std);
+    read("main")(read("racecontrol")(), (_ids, ok) => ok(Store), Frame).load(std);
     on.state(DOC);
     const menu = read("mp/menu")({}, {}, {}).model;
     await settle();

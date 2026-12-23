@@ -287,7 +287,7 @@ function run(first, opts) {
     w.sent = [];
     w.handles = 0;
     const handle = () => { w.handles += 1; return { remove() { w.handles -= 1; } }; };
-    class Button { render(props) { return props; } forceUpdate() {} }
+    class Button { constructor(props) { this.props = props; } onSelect() { this.props.onSelect(); } render(props) { return props; } forceUpdate() {} }
     const vnode = (type, attributes, ...children) => ({ nodeName: type, attributes: attributes || {}, children });
     const screenClass = (box) => class { render() { return vnode("div", {}, vnode("div", { className: box }, "stock")); } forceUpdate() { w.draws += 1; } };
     w.draws = 0;
@@ -637,4 +637,49 @@ test("the toast goes when the player is ready, the start is cancelled or we leav
     await w.settle();
     assert.equal(w.shown.length, 0, "ours is skipped when its turn comes too late");
     w.stop();
+});
+
+test("a guest takes ready back and gives it again with the game's start button", async () => {
+    const w = run(state("a", gate(["b"])));
+    await w.settle();
+    let stock = 0;
+    const b = new w.Button({ onSelect: () => { stock += 1; } });
+    const drawn = () => b.render(b.props, {});
+    assert.deepEqual([drawn().label, drawn().subLabel], ["[STRING_LITERAL:Value=|Ready|]", "[STRING_LITERAL:Value=|Waiting for Bo|]"]);
+    b.onSelect();
+    await w.settle();
+    w.std.gate.kept = true;
+    w.set(state("a", gate(["a", "b"], { ready: false })));
+    assert.deepEqual([drawn().label, drawn().subLabel], ["[STRING_LITERAL:Value=|I'm ready|]", "[STRING_LITERAL:Value=|Jo waits for you|]"]);
+    w.answer = { ok: false, reason: "The room is busy." };
+    b.onSelect();
+    await w.settle();
+    assert.deepEqual(plain(w.sent), [["ready", { ready: false }], ["ready", { ready: true }]]);
+    assert.equal(drawn().subLabel, "[STRING_LITERAL:Value=|The room is busy.|]");
+    w.pass(7000);
+    assert.equal(drawn().subLabel, "[STRING_LITERAL:Value=|Jo waits for you|]");
+    assert.equal(stock, 0);
+    w.set(state("a", {}, { live: null }));
+    b.onSelect();
+    assert.equal(stock, 1, "without the room's words the press is the game's");
+    w.stop();
+    b.onSelect();
+    assert.deepEqual([stock, Object.hasOwn(b, "onSelect")], [2, false]);
+});
+
+test("the start is the game's own press for the host, for a guest who hasn't pressed yet and with parts missing", () => {
+    const part = { parts: [{ member: "a", car: 1, part: "engine", why: "missing" }], ready: false };
+    const press = (me, live, ctx) => (model.button(state(me, live), { ...AT, ...ctx }) || {}).ready;
+    assert.equal(press("h", gate(["a"]), { kept: true }), undefined);
+    assert.equal(press("a", gate(["a"], { ready: false })), undefined);
+    assert.equal(press("a", gate(["a"], part), { kept: true }), undefined);
+    assert.equal(press("a", gate(["a"], { ready: false }), { kept: true }), true);
+});
+
+test("the host sees when the session starts by itself, unless a car misses a part", () => {
+    const sub = (me, live, left) => model.button(state(me, live), { ...AT, kept: true, left }).subLabel;
+    assert.equal(sub("h", gate(["a"]), 23), "Waiting for Ari, starts in 23 s");
+    assert.equal(sub("h", gate(["a"]), 0), "Waiting for Ari");
+    assert.equal(sub("a", gate(["b"]), 23), "Waiting for Bo", "a guest's launcher doesn't know");
+    assert.equal(sub("h", gate(["a"], { parts: [{ member: "a", car: 1, part: "engine", why: "missing" }] }), 23), "Waiting for Ari");
 });
