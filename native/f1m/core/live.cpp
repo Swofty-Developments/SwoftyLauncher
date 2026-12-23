@@ -479,6 +479,8 @@ void Live::on_race_tick(uintptr_t sim)
     if (p_)
         puppet_.ticked(*p_, sim);
     check_session(sim);
+    if (p_)
+        puppet_.top_up(*p_, sim);
     if (!race_read_ || !p_ || !emit_)
         return;
     if (int64_t now = now_ms(); now - last_pose_ms_ >= POSE_INTERVAL_MS && fields_missing().empty()) {
