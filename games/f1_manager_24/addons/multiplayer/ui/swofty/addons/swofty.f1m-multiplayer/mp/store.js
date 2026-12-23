@@ -393,7 +393,30 @@ define([], function () {
             return !!(client.socket && std && std.native && std.native.available);
         }
 
+        // The room module writes any other decision into the career, and can't do that rightly yet. Every topic goes through here.
+        function mayDecide(body) {
+            return ["none", "warning", "lap_deleted"].indexOf(body && body.decision) >= 0;
+        }
+
+        // Nor can it copy designs or supply engines. An offer whose kind isn't known here isn't accepted either.
+        function mayDeal(name, body) {
+            var kind = body && body.kind;
+            if (name === "deals.accept" || name === "deals.counter") {
+                var now = store.get();
+                var known = list(now.live && now.live.deals).concat(list(now.topics).filter(function (t) { return String(t.topic).indexOf("deals.") === 0; }).map(function (t) { return t.body; }))
+                    .filter(function (d) { return d && body && d.id === body.id && d.kind; })[0];
+                kind = known && known.kind;
+            }
+            else if (name !== "deals.offer")
+                return true;
+            return ["loan", "reserve_loan", "swap", "hire"].indexOf(kind) >= 0;
+        }
+
         function topic(name, body) {
+            if (!mayDeal(name, body))
+                return Promise.resolve(answer(false, "This kind of offer isn't available yet."));
+            if (name === "racecontrol.decision" && !mayDecide(body))
+                return Promise.resolve(answer(false, "Penalties can't be given yet."));
             if (!online())
                 return Promise.resolve(answer(false, NOT_CONNECTED));
             return client.socket.call("topic", { topic: name, body: body || {} }).then(function (r) {

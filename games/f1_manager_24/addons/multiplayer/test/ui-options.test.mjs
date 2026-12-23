@@ -38,7 +38,11 @@ for (const n of [1, 2])
 function world(first, opts) {
     const o = { stage: 1, screen: "SessionOptions", ...opts };
     const w = { time: 0, timers: [], sent: [], events: [], said: [], closed: 0, accept: true };
+    // The game's open layers: { p: priority, says: a tutorial that speaks }.
+    w.layers = [];
+    const layer = (l) => ({ getAttribute: () => String(l.p), getElementsByClassName: () => (l.says ? [{}] : []) });
     const globals = {
+        document: { getElementsByClassName: () => [{ children: w.layers.map(layer) }], getElementsByTagName: () => [] },
         Promise, Date: { now: () => w.time },
         setTimeout: (fn, ms) => { const t = { fn, at: w.time + ms }; w.timers.push(t); return t; },
         clearTimeout: (t) => { w.timers = w.timers.filter((x) => x !== t); },
@@ -429,4 +433,25 @@ test("the host is never counted down", async () => {
     w.pass(60000);
     assert.deepEqual(w.events, []);
     w.stop();
+});
+
+test("an open question, menu or list of the game stops the countdown; its tutorial does only while it speaks, its toasts never", async () => {
+    for (const quiet of [{ p: 9 }, { p: 12 }]) {
+        const w = await world(state("a"), { screen: "PreSession" }).ready();
+        w.layers = [quiet];
+        w.set(state("a", runs(1)));
+        w.pass(10000);
+        assert.equal(starts(w).length, 1, JSON.stringify(quiet));
+        w.stop();
+    }
+    for (const open of [{ p: 0 }, { p: 5 }, { p: 10 }, { p: 16 }, { p: 9, says: true }]) {
+        const w = await world(state("a", runs(1)), { screen: "PreSession" }).ready();
+        w.pass(5000);
+        w.layers = [open];
+        w.pass(5000);
+        w.layers = [];
+        w.pass(60000);
+        assert.deepEqual(starts(w), [], JSON.stringify(open));
+        w.stop();
+    }
 });

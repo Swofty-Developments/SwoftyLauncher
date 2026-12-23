@@ -27,6 +27,8 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
     var STRANDED_MS = 60000;
     var RETRY_MS = 3000;
     var JOIN_S = 10;
+    var TUTORIAL_LAYER = 9;
+    var TOAST_LAYER = 12;
     var RACES = [9, 12];
     // Only one of the two cars may be left in these.
     var KNOCKOUT = [6, 7, 15, 16];
@@ -141,6 +143,16 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         return KNOCKOUT.indexOf(stage) >= 0 ? cars.indexOf(true) >= 0 : cars.indexOf(false) < 0;
     }
 
+    // Whether a question, a menu or a list of the game is open. Its tutorial and its toasts have a layer all the time they
+    // are on, so the first only counts while it says something and the second never.
+    function asks() {
+        var box = typeof document === "undefined" ? null : document.getElementsByClassName("LayerCollection")[0];
+        return Array.prototype.some.call(box ? box.children : [], function (layer) {
+            var p = Number(layer.getAttribute("layerPriority"));
+            return p === TUTORIAL_LAYER ? layer.getElementsByClassName("commsActive").length > 0 : p !== TOAST_LAYER;
+        });
+    }
+
     // The host's choice as its screens tell it.
     function chosen(before, screen) {
         return CHOSEN[screen] || (OPEN.test(String(screen || "")) ? null : before);
@@ -251,7 +263,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
 
         // A part, a driver or the room's word can change in any second, so all of it is asked again before the press.
         function ready() {
-            return declined !== stage && !went && !native.dialogOpen() && !!setup && typeof setup.onAdvanceNext === "function" && !(setup.state && setup.state.disableContinueButton) && !(std.menu && std.menu.isOpen) && (!std.gate || std.gate.held !== false)
+            return declined !== stage && !went && !asks() && !!setup && typeof setup.onAdvanceNext === "function" && !(setup.state && setup.state.disableContinueButton) && !(std.menu && std.menu.isOpen) && (!std.gate || std.gate.held !== false)
                 && !!data && joins(state, context()) && complete(data, stage) && !(std.gate && std.gate.needs && (std.gate.needs() || []).length);
         }
 
@@ -282,7 +294,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
                 return tick();
             }
             // Into his set-up, back, a list of the page opened or his own press: from here on the start is his.
-            if (screen !== SETUP || context().kept || native.dialogOpen())
+            if (screen !== SETUP || context().kept || asks())
                 declined = stage;
             if (!ready()) {
                 stopJoin();
