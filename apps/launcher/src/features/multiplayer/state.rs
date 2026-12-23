@@ -26,7 +26,7 @@ use super::career_set::{NewCareer, SetChange};
 use super::fix::RoomFix;
 use super::model::{
     Fit, Mark, OwnPrint, RoomFocus, Start, Tile, exit_notice, form_on, frozen_members, is_coop_room,
-    kept_form, leaves_on_exit, room_fit, room_focus, room_tiles,
+    kept_form, leaves_on_exit, return_failed, room_fit, room_focus, room_tiles,
 };
 use super::preview::{self, RoomPreview};
 use super::room_game::RoomGame;
@@ -169,6 +169,8 @@ pub(crate) struct Multiplayer {
     pub(super) session_account: Option<String>,
     pub(super) state: Option<SessionState>,
     pub(super) leaving: bool,
+    /// Since when a host whose launcher started again is on the way back into their room.
+    pub(super) returning: Option<Instant>,
     pub(super) away: bool,
     pub(super) notice: Option<String>,
     pub(super) error: Option<String>,
@@ -286,6 +288,7 @@ impl Multiplayer {
             session_account: None,
             state,
             leaving: false,
+            returning: None,
             away: false,
             notice: None,
             error: None,
@@ -613,8 +616,31 @@ impl Multiplayer {
         self.preview = Some(preview);
     }
 
+    /// Puts a host who can't get back into their room on the room list, with a sentence. Says whether it did.
+    pub(super) fn end_return(&mut self, now: Instant) -> bool {
+        let (Some(since), Some(session)) = (self.returning, &self.session) else {
+            return false;
+        };
+        let state = session.state();
+        if return_failed(&state, now.duration_since(since)) {
+            self.room_is_gone();
+            return true;
+        }
+        if state.room.is_some() || state.phase.is_over() {
+            self.returning = None;
+        }
+        false
+    }
+
+    pub(super) fn room_is_gone(&mut self) {
+        diag::line("launcher: the room this player hosted is no longer open");
+        self.finish_leaving();
+        self.notice = Some(tr("Your room is no longer open, so you're back at the room list.").to_owned());
+    }
+
     pub(super) fn finish_leaving(&mut self) {
         self.session = None;
+        self.returning = None;
         self.game = RoomGame::default();
         self.fix = RoomFix::default();
         self.played = Played::default();

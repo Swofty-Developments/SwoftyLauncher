@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use swofty_core::online::modules::newer::Newer;
 use swofty_core::online::multiplayer::client::Local;
 use swofty_core::online::multiplayer::matching::{self, Blocker, Need, Own, Plan, Unlisted};
@@ -662,6 +664,23 @@ fn failure(step: &SessionStep, session: Option<&Problem>) -> Problem {
 /// game has been running, `busy` that a launch, build or restore is still going.
 pub(crate) fn exit_leaves(seen: bool, running: bool, busy: bool) -> bool {
     seen && !running && !busy
+}
+
+/// How long a host whose launcher started again waits to be back in their room.
+pub(super) const RETURN_WAIT: Duration = Duration::from_secs(60);
+
+/// Whether a host whose launcher started again gives up on their room: the server closed it meanwhile, or it
+/// didn't answer in time. Any other refusal stays on the room's page with its reason.
+pub(super) fn return_failed(state: &SessionState, waited: Duration) -> bool {
+    if state.room.is_some() {
+        return false;
+    }
+    let gone = state
+        .steps
+        .iter()
+        .filter_map(|s| s.problem.as_ref())
+        .any(|p| p.code == "room_not_found");
+    gone || (waited > RETURN_WAIT && !state.phase.is_over())
 }
 
 /// The restart dialog's button: what pressing it does.

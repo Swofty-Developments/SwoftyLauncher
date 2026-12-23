@@ -7,9 +7,9 @@ use swofty_core::online::multiplayer::types::{
 };
 
 use super::model::{
-    GameState, OwnPrint, Start, Tile, Tone, content_check, content_word, exit_leaves, exit_notice,
-    frozen_members, joined, member_word, refusal, refusal_text, restart_ok_text, room_meta_players,
-    room_tiles, round_trip_ms,
+    GameState, OwnPrint, RETURN_WAIT, Start, Tile, Tone, content_check, content_word, exit_leaves,
+    exit_notice, frozen_members, joined, member_word, refusal, refusal_text, restart_ok_text, return_failed,
+    room_meta_players, room_tiles, round_trip_ms,
 };
 use super::model::{
     ROOM_NAME_MAX, RoomFocus, StepCard, StepRow, closed_subtitle, default_room_name, fit_room_name,
@@ -505,6 +505,35 @@ fn avatars_are_asked_for_once_and_only_from_the_web() {
     );
     wanted.sort();
     assert_eq!(wanted, ["https://a/2.png"]);
+}
+
+#[test]
+fn a_host_back_after_a_restart_gives_up_on_a_room_that_is_gone() {
+    let soon = Duration::from_secs(1);
+    let late = RETURN_WAIT + soon;
+    let refused = |code: &str| {
+        let problem = serde_json::json!({ "code": code, "text": "why" });
+        stepped(
+            Phase::Failed("why".into()),
+            true,
+            vec![failed_step("room", problem)],
+        )
+    };
+    assert!(return_failed(&refused("room_not_found"), soon));
+    for wait in [soon, late] {
+        assert!(!return_failed(&refused("request_refused"), wait));
+    }
+    let mut trying = stepped(Phase::Connecting("going back".into()), true, Vec::new());
+    assert!(!return_failed(&trying, soon));
+    assert!(return_failed(&trying, late), "no endless wait");
+    trying.room = Some(
+        serde_json::from_value(serde_json::json!({
+            "code": "F1-ABC123", "name": "Room", "public": true, "category": "f1-2026",
+            "max_members": 10, "started": false, "host": "1", "mode": "race", "career_id": null,
+        }))
+        .unwrap(),
+    );
+    assert!(!return_failed(&trying, late));
 }
 
 #[test]
