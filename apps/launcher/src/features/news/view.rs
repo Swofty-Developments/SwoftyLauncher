@@ -517,10 +517,15 @@ impl Shell {
                     .size_full()
                     .justify_end()
                     .items_start()
-                    .p(px(28.))
+                    .px(px(28.))
+                    .py(px(if short { 18. } else { 28. }))
                     .child(
                         div()
-                            .display(if narrow || short { 52. } else { 76. })
+                            .display(match (short, narrow) {
+                                (true, _) => 44.,
+                                (_, true) => 52.,
+                                _ => 76.,
+                            })
                             .text_color(p.on_accent)
                             .child(pitch.headline.to_uppercase())
                             .enter_nth(
@@ -531,9 +536,9 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .max_w(px(420.))
-                            .mt(px(8.))
-                            .mb(px(20.))
+                            .max_w(px(if short { 640. } else { 420. }))
+                            .mt(px(if short { 6. } else { 8. }))
+                            .mb(px(if short { 12. } else { 20. }))
                             .text_size(font_px(15.))
                             .line_height(line_px(21.))
                             .text_color(p.on_accent)
