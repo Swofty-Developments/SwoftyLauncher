@@ -534,6 +534,10 @@
 [replay] overtake log guard off: a hook failed, the ones placed are removed: %s
 [replay] overtake log guard armed: more overtakes than a replay can hold no longer overwrite the game's memory%s
 
+[log session/pit_route_guard.cpp]
+[session] pit stop route: the finish line lies inside it, so %.0f m to the pit entry and %.0f m from the pit exit became %.0f m and %.0f m%s
+[session] pit stop route guard off: needs %s, which this build does not resolve
+
 [log session/penalty_car_guard.cpp]
 [session] penalty car: a penalty for car %u, which this session has not made, is left out of the multiple warnings penalty
 [session] penalty car guard off: this build does not resolve the car walk
