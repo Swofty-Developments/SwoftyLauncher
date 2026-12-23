@@ -589,7 +589,7 @@ impl Shell {
         );
         // The wheel over the row turns the row, not the dialog behind it too.
         let row = self.manager.kinds_scroll.clone();
-        let kinds = div().w_full().child(kinds).on_scroll_wheel(move |_, _, cx| {
+        let kinds = div().w_full().child(kinds).on_scroll(move |_, _, cx| {
             if row.max_offset().x > px(0.) {
                 cx.stop_propagation();
             }
