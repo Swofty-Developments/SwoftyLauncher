@@ -1,4 +1,5 @@
 #include "race.hpp"
+#include "crash.hpp"
 
 #include "orders.hpp"
 
@@ -617,6 +618,18 @@ void car_fields(Platform &p, uintptr_t sim, unsigned car, swofty::json::Object &
 
 } // namespace
 
+std::optional<Battery> battery(Platform &p, uintptr_t sim, unsigned car)
+{
+    constexpr uintptr_t ERS_MODE = 0x5;
+    uint8_t d[cardata::SIZE];
+    Battery b;
+    if (!read_car_data(p, sim, car, d) || !p.get(sim + sim::DRIVER_COMMANDS + car * sim::COMMAND_STRIDE + ERS_MODE, &b.mode))
+        return std::nullopt;
+    b.lap = at<int32_t>(d, cardata::LAP_COUNT);
+    b.percent = at<int32_t>(d, cardata::ERS_PERCENT);
+    return b;
+}
+
 std::string poses_json(Platform &p, uintptr_t sim)
 {
     float clock = 0;
@@ -717,6 +730,7 @@ std::string incidents_json(Platform &p, uintptr_t sim, const IsA &is_a)
 
 std::optional<unsigned> apply_incidents(Platform &p, uintptr_t sim, std::string_view json, const IsA &is_a, std::string *why)
 {
+    crash::Writing writing("race");
     using namespace incidents;
     swofty::json::Error err;
     const swofty::json::Value v = swofty::json::parse(json, &err);

@@ -290,10 +290,12 @@ impl Shell {
     }
 
     pub(crate) fn relaunch_for_move(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        crate::app::one_launcher::release();
         let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).spawn());
         match started {
             Ok(_) => cx.quit(),
             Err(e) => {
+                crate::app::one_launcher::take_back(cx);
                 self.overlays.moving = None;
                 cx.notify();
                 self.data_move_failed(
