@@ -1,4 +1,5 @@
 #include "race.hpp"
+#include "crash.hpp"
 
 #include "orders.hpp"
 
@@ -723,6 +724,7 @@ std::string incidents_json(Platform &p, uintptr_t sim, const IsA &is_a)
 
 std::optional<unsigned> apply_incidents(Platform &p, uintptr_t sim, std::string_view json, const IsA &is_a, std::string *why)
 {
+    crash::Writing writing("race");
     using namespace incidents;
     swofty::json::Error err;
     const swofty::json::Value v = swofty::json::parse(json, &err);

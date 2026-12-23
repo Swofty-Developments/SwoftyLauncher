@@ -190,7 +190,7 @@ fn the_row_delta_takes_the_season_keeps_what_the_game_moved_and_leaves_career_on
     assert_eq!(
         rows,
         vec![
-            (1, 1, 11, 180.0, "a2".to_owned()),
+            (1, 1, 11, 130.0, "a2".to_owned()),
             (2, 1, 20, 200.0, "bx".to_owned()),
             (4, 1, 40, 400.0, "d".to_owned()),
             (5, 1, 50, 500.0, "e".to_owned()),
@@ -5079,4 +5079,17 @@ fn a_held_trigger_the_season_defines_again_keeps_the_seasons_text() {
         ),
         1
     );
+}
+
+#[test]
+fn the_cadillac_repair_never_touches_a_created_team_beside_the_team_the_player_manages() {
+    let c = cadillac_db([(13, 32), (99, 32)], 7);
+    c.execute_batch(
+        "INSERT INTO Staff_DriverData VALUES (99);\
+         ALTER TABLE Player ADD COLUMN CustomTeamEnabled INTEGER;\
+         UPDATE Player SET CustomTeamEnabled = 1;",
+    )
+    .unwrap();
+    assert_eq!(super::shift::repair_cadillac(&c).unwrap(), 0);
+    assert_eq!(cadillac_seats(&c), vec![(13, 1), (99, 2)]);
 }

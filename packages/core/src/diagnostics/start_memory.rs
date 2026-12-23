@@ -2,9 +2,10 @@
 //!
 //! What counts is the commit limit: physical memory plus the page file. Physical memory alone says little, as
 //! games run for hours with nearly all of it in use. A page file that Windows manages grows while a game runs,
-//! up to the room its drive has, so that room counts as well.
+//! up to a size Windows sets and the room its drive has, so that counts as well.
 
 use crate::game::GameId;
+use crate::platform::disk::Space;
 
 const GB: u64 = 1 << 30;
 
@@ -85,9 +86,17 @@ fn page_files(set: &[String], existing: &[String]) -> Option<Vec<PageFile>> {
         .collect()
 }
 
-/// How far the page files, `now` bytes together, can still grow. None when a drive's room can't be read.
+/// The size a page file Windows manages grows to with `ram` bytes of physical memory on a drive of `size` bytes:
+/// <https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/introduction-to-the-page-file>.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn growth(files: &[PageFile], now: u64, room: impl Fn(char) -> Option<u64>) -> Option<Growth> {
+fn managed_max(ram: u64, size: u64) -> u64 {
+    ram.saturating_mul(3).max(4 * GB).min(size / 8)
+}
+
+/// How far the page files, `now` bytes together, can still grow with `ram` bytes of physical memory. None when a
+/// drive's room can't be read.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn growth(files: &[PageFile], now: u64, ram: u64, room: impl Fn(char) -> Option<Space>) -> Option<Growth> {
     let mut drives: Vec<char> = files.iter().map(|f| f.drive).collect();
     drives.sort_unstable();
     drives.dedup();
@@ -95,29 +104,28 @@ fn growth(files: &[PageFile], now: u64, room: impl Fn(char) -> Option<u64>) -> O
         return Some(Growth {
             left: 0,
             full_drive: None,
-            managed: room('C').unwrap_or(0),
+            managed: room('C').map_or(0, |r| managed_max(ram, r.size).min(r.free)),
         });
     }
-    let mut free = 0;
+    let (mut free, mut managed) = (0, 0);
     for drive in drives {
-        free += room(drive)?;
+        let r = room(drive)?;
+        free += r.free;
+        managed += managed_max(ram, r.size);
     }
-    if let Some(managed) = files.iter().find(|f| f.max.is_none()) {
-        return Some(Growth {
-            left: free,
-            full_drive: Some(managed.drive),
-            managed: free,
-        });
+    let mut most = 0;
+    for file in files {
+        most += match file.max {
+            Some(max) => max,
+            None => managed_max(ram, room(file.drive)?.size),
+        };
     }
-    let left = files
-        .iter()
-        .filter_map(|f| f.max)
-        .sum::<u64>()
-        .saturating_sub(now);
+    let left = most.saturating_sub(now);
+    let named = files.iter().find(|f| f.max.is_none()).or(files.first());
     Some(Growth {
         left: left.min(free),
-        full_drive: files.first().filter(|_| free < left).map(|f| f.drive),
-        managed: free,
+        full_drive: named.filter(|_| free < left).map(|f| f.drive),
+        managed: managed.saturating_sub(now).min(free),
     })
 }
 
@@ -168,8 +176,8 @@ pub fn now(game: GameId, before: Option<&Shortage>) -> Option<Shortage> {
             &list("ExistingPageFiles").unwrap_or_default(),
         )?;
         let used = status.total_page_file.saturating_sub(status.total_phys);
-        growth(&files, used, |drive| {
-            disk::free_space(std::path::Path::new(&format!(r"{drive}:\")))
+        growth(&files, used, status.total_phys, |drive| {
+            disk::space(std::path::Path::new(&format!(r"{drive}:\")))
         })
     })
 }
@@ -221,29 +229,60 @@ mod tests {
         })
     }
 
+    /// 16 GB of memory, so a page file Windows manages ends at 48 GB on a drive of 1000 GB.
+    const RAM: u64 = 16 * GB;
+
+    fn free(free: u64) -> impl Fn(char) -> Option<Space> {
+        move |_| {
+            Some(Space {
+                size: 1000 * GB,
+                free,
+            })
+        }
+    }
+
+    #[test]
+    fn a_page_file_windows_manages_ends_at_three_times_the_memory_or_an_eighth_of_the_drive() {
+        assert_eq!(managed_max(RAM, 1000 * GB), 48 * GB);
+        assert_eq!(managed_max(RAM, 120 * GB), 15 * GB);
+        assert_eq!(managed_max(GB, 1000 * GB), 4 * GB);
+    }
+
     #[test]
     fn a_page_file_grows_into_the_room_on_its_drive() {
-        let room = |_| Some(5 * GB);
+        let managed = [file('C', None)];
         assert_eq!(
-            growth(&[file('C', None)], 8 * GB, room),
+            growth(&managed, 8 * GB, RAM, free(5 * GB)),
             grows(5 * GB, Some('C'), 5 * GB)
         );
-        assert_eq!(growth(&[file('C', None)], 8 * GB, |_| None), None);
+        assert_eq!(growth(&managed, 8 * GB, RAM, |_| None), None);
+    }
+
+    #[test]
+    fn a_page_file_windows_manages_stops_at_its_end_with_room_left() {
+        let managed = [file('C', None)];
+        assert_eq!(
+            growth(&managed, 8 * GB, RAM, free(90 * GB)),
+            grows(40 * GB, None, 40 * GB)
+        );
+        assert_eq!(growth(&managed, 50 * GB, RAM, free(90 * GB)), grows(0, None, 0));
     }
 
     #[test]
     fn a_page_file_with_set_sizes_grows_to_its_maximum_only() {
         let set = [file('C', Some(8 * GB))];
-        let roomy = |_| Some(90 * GB);
-        assert_eq!(growth(&set, 8 * GB, roomy), grows(0, None, 90 * GB));
-        assert_eq!(growth(&set, 2 * GB, roomy), grows(6 * GB, None, 90 * GB));
-        assert_eq!(growth(&set, 2 * GB, |_| Some(GB)), grows(GB, Some('C'), GB));
+        assert_eq!(growth(&set, 8 * GB, RAM, free(90 * GB)), grows(0, None, 40 * GB));
+        assert_eq!(
+            growth(&set, 2 * GB, RAM, free(90 * GB)),
+            grows(6 * GB, None, 46 * GB)
+        );
+        assert_eq!(growth(&set, 2 * GB, RAM, free(GB)), grows(GB, Some('C'), GB));
     }
 
     #[test]
     fn no_page_file_cannot_grow_until_windows_manages_one() {
-        assert_eq!(growth(&[], 0, |_| Some(90 * GB)), grows(0, None, 90 * GB));
-        assert_eq!(growth(&[], 0, |_| None), grows(0, None, 0));
+        assert_eq!(growth(&[], 0, RAM, free(90 * GB)), grows(0, None, 48 * GB));
+        assert_eq!(growth(&[], 0, RAM, |_| None), grows(0, None, 0));
     }
 
     #[test]
