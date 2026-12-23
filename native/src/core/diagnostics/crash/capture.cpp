@@ -387,6 +387,7 @@ void on_exit(const char *fn, UINT code)
     perf::flush(fn);
     perf::stop(EXIT_WRITER_WAIT_MS);
     runtime::session_host_exit();
+    runtime::net_trace_flush();
     if (InterlockedExchange(&capture.exited, 1) || !enter())
         return;
     bool early = !process.window_reached, stack = code || early;
