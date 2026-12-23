@@ -248,6 +248,15 @@ int Core::start(const Env &env)
     // A room turns this on by itself in every game that reports it. In a real game only practice 1 on the host's side was
     // seen: not qualifying, a guest's side or the career afterwards.
     in.held["race.control.session_setup"] = "not proven in a race weekend yet";
+    // A guest that saves by hand keeps what these wrote: the game's save takes the driver's confidence and track knowledge
+    // (rva 0x2261710, Save_CarConfig), the stop count and with it the race's pit stop results (rva 0x2227540).
+    in.held["race.puppet.knowledge"] = in.held["race.puppet.laps"] = "it would stay in a career a guest saves";
+    const auto off = [](const std::string &v) { return v == "off" || v == "0"; };
+    if (off(env.replays_env))
+        in.held["race.puppet.replays"] = "SWOFTY_F1M_REPLAYS turns it off";
+    live().allow_messages(!off(env.messages_env));
+    if (off(env.messages_env))
+        log().line("race.puppet: messages of the host's race are off: SWOFTY_F1M_MESSAGES");
     if (env.track_slots)
         in.loader["track.slots"] = *env.track_slots;
     in.row_missing = [this](const std::string &row) -> std::string {

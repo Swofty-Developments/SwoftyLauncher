@@ -733,7 +733,7 @@ Status Live::replays(bool on, uint64_t conn)
 // The game's own message of what happened in the host's race. Without the pause filter in, one could hold the guest's game.
 void Live::show_message(const events::Event &e)
 {
-    if (messages_off_ || !events::has_message(e.type) || !table_->status("race.control").ok() ||
+    if (messages_off_ || !messages_allowed_ || !events::has_message(e.type) || !table_->status("race.control").ok() ||
         messages_shown_ >= events::MAX_MESSAGES)
         return;
     messages_shown_++;

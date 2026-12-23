@@ -6702,6 +6702,14 @@ static void race_messages(const Layout &layout)
     happens(0x1a);
     expect(second() && told.size() == 1, "and they are back when it is gone, without the one from before");
     told.clear();
+    guest.r.l.allow_messages(false);
+    guest.r.l.messages(true, 9);
+    happens(0x1a);
+    expect(second() && told.empty(), "a game that may have none has none, whatever the room says");
+    guest.r.l.allow_messages(true);
+    happens(0x1a);
+    expect(second() && told.size() == 1, "and has them when it may");
+    told.clear();
     const uintptr_t chassis = sim::CARS + 5 * sim::CAR_STRIDE + events::CAR_LEVELS;
     host.own.put(chassis, uint8_t(3));
     guest.own.put(chassis, uint8_t(1));

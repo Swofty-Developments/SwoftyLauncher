@@ -78,6 +78,8 @@ public:
     void on_host_event(std::function<void(const events::Event &)> use);
     // Whether a guest's game makes its messages of it: on, unless a connection turned it off and is still there.
     Status messages(bool on, uint64_t conn = 0);
+    // Whether there may be any at all, whatever a room says.
+    void allow_messages(bool may) { messages_allowed_ = may; }
     // Around the game's pick of the first practice's drivers for one team (practice.hpp); `cars` are its two.
     practice::Held practice_begin(uintptr_t manager, uint8_t team);
     void practice_end(const practice::Held &held, uintptr_t manager, uintptr_t car1, uintptr_t car2);
@@ -340,7 +342,7 @@ private:
     bool replay_looked_ = false, replay_on_ = false, replay_asked_ = false;
     std::string replays_why_;
     replay::Cut cut_;
-    std::atomic<bool> messages_off_{false};
+    std::atomic<bool> messages_off_{false}, messages_allowed_{true};
     std::atomic<uint64_t> messages_conn_{0};
     std::string messages_why_;
     bool messages_told_ = false;
