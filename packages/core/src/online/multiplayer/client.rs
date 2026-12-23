@@ -701,6 +701,13 @@ impl View {
     }
 }
 
+const HOST_AGAIN: &str = "session.host";
+
+/// Whether a start failed because the module is older than [`Session::host_again`].
+pub fn cant_host_again(why: &str) -> bool {
+    why == format!("this module has no op `{HOST_AGAIN}`")
+}
+
 /// One session in the module. Dropping it leaves the session.
 pub struct Session {
     game_dir: PathBuf,
@@ -722,6 +729,12 @@ impl Session {
 
     pub fn join(setup: Setup, code: &str) -> Result<Session, String> {
         Self::start("session.join", setup, json!({ "code": code.trim() }))
+    }
+
+    /// Goes on hosting this player's own room after the launcher started again. A module from before this refuses
+    /// with [`cant_host_again`].
+    pub fn host_again(setup: Setup, code: &str) -> Result<Session, String> {
+        Self::start(HOST_AGAIN, setup, json!({ "code": code.trim() }))
     }
 
     fn start(op: &str, setup: Setup, mut args: Value) -> Result<Session, String> {
@@ -753,7 +766,7 @@ impl Session {
             id,
             refresh,
             last: Mutex::new(View {
-                state: SessionState::new(op == "session.create"),
+                state: SessionState::new(op != "session.join"),
                 fix_plan: Vec::new(),
                 host_print: None,
                 finished: false,
@@ -929,6 +942,13 @@ mod tests {
         let doc = serde_json::to_value(Local::new(f, BTreeMap::new(), Vec::new())).unwrap();
         assert_eq!(doc["read_paths"], json!({ "t.cars": ["a.erp", "t.other:b.erp"] }));
         assert!(doc.pointer("/fingerprint/addons/0/detail/paths").is_none());
+    }
+
+    #[test]
+    fn only_a_module_without_the_op_cant_host_again() {
+        assert!(cant_host_again("this module has no op `session.host`"));
+        assert!(!cant_host_again("this module has no op `session.join`"));
+        assert!(!cant_host_again("the request has no `code`"));
     }
 
     #[test]
