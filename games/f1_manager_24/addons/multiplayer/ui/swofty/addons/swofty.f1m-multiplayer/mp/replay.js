@@ -1,5 +1,5 @@
-// The game's banner for a crash, a spin or a slow stop offers its replay. A guest's game has none of the host's race, so
-// there the banner only says what happened.
+// The game's banner for a crash, a spin or a slow stop offers its replay. A guest's game has it only in a room whose games
+// all share their replays (`race.replays`); in any other the banner only says what happened.
 define(["./native"], function (Native) {
     "use strict";
 
@@ -11,6 +11,8 @@ define(["./native"], function (Native) {
         var me = live ? (live.members || []).filter(function (m) { return m.id === live.me; })[0] : null;
         return !!(live && live.race && live.race.session && !live.not_live && me && !me.host);
     }
+
+    function plainIn(state) { return guestIn(state) && state.live.race.replays !== true; }
 
     function without(vnode, box, name) {
         return Native.inside(vnode, box, function (v) {
@@ -33,19 +35,19 @@ define(["./native"], function (Native) {
             return function () { };
         var native = Native.create(std);
         var wrap = native.wrap(BANNER, "ReplayNotification", {
-            when: function () { return guestIn(store.get()); },
+            when: function () { return plainIn(store.get()); },
             render: function (vnode, it) {
                 // The pad's button for it doesn't go through what is drawn.
                 it.self.onSelect = function () { };
                 return plain(vnode);
             }
         });
-        var off = store.watch(guestIn, function () { wrap.redraw(); });
+        var off = store.watch(plainIn, function () { wrap.redraw(); });
         return function () {
             off();
             native.remove();
         };
     }
 
-    return { id: "replay", covers: [], mount: mount, model: { guestIn: guestIn, plain: plain } };
+    return { id: "replay", covers: [], mount: mount, model: { guestIn: guestIn, plainIn: plainIn, plain: plain } };
 });

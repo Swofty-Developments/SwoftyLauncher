@@ -74,6 +74,18 @@ test("the host, a race of one's own and a room that isn't live keep the replay",
     }
 });
 
+test("a guest in a room that watches replays together has the button, and only there", async () => {
+    const w = await world(room({ race: { session: "Race", replays: true } }));
+    const { self, tree } = w.draw();
+    assert.ok(find(tree, "ReplayNotification_watchLabel"));
+    self.onSelect();
+    assert.equal(w.played, 1);
+    // A player with an older game joins.
+    w.state = room({ race: { session: "Race", replays: false } });
+    w.watched.forEach((f) => f(true));
+    assert.equal(find(w.draw().tree, "ReplayNotification_watchLabel"), undefined);
+});
+
 test("the replay is back once the room is left or the part is taken out", async () => {
     const w = await world(room());
     w.state = null;
