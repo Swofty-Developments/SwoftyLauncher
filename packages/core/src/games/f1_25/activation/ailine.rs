@@ -734,12 +734,13 @@ pub(crate) mod tests {
         assert_eq!(
             unloadable_message(
                 "Circuit de Ølstykke",
+                "olstykke_ai_track.aispline",
                 &defects,
                 "Turn Circuit de Ølstykke off in this profile."
             ),
-            "Circuit de Ølstykke would crash F1 25 when a session on it starts: the game can't load its AI data, \
-             because corner start 12 starts at gate 0, the first gate of the lap, where no corner can start. Ask the \
-             track's author to fix it. Turn Circuit de Ølstykke off in this profile."
+            "Circuit de Ølstykke would crash F1 25 when a session on it starts: the game can't load the AI data in its \
+             olstykke_ai_track.aispline, because corner start 12 starts at gate 0, the first gate of the lap, where no \
+             corner can start. Ask the track's author to fix it. Turn Circuit de Ølstykke off in this profile."
         );
         line_mut(&mut doc, "corner_start_lines", 0).set_attr(b"gate_id", b"52");
         assert_eq!(
@@ -848,7 +849,7 @@ pub(crate) mod tests {
             ]
         );
         assert!(
-            unloadable_message("Test Ring", &defects, "")
+            unloadable_message("Test Ring", "testring_ai_track.aispline", &defects, "")
                 .contains("because brake line 0 has gate_id 60, outside gates 0 to 51 (and 1 more problem).")
         );
     }
