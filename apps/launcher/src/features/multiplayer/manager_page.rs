@@ -24,6 +24,7 @@ use super::manager_start::making_career;
 use super::room_dialog::dialog_card;
 use crate::features::social::people::{Person, host_then_friends};
 use crate::shell::{Page, Shell};
+use crate::ui::discord::INVITE;
 use crate::ui::scale::{Hit, font_px, line_px, px};
 use crate::ui::theme::Palette;
 use crate::ui::tokens::space::GUTTER;
@@ -103,6 +104,37 @@ impl Shell {
             .items_start()
             .child(v_flex().flex_1().min_w_0().h_full().child(body));
         v_flex().size_full().child(header).child(body).into_any_element()
+    }
+
+    /// Why the server refuses the section, with the ways to the role when that is what is missing.
+    fn manager_refusal(&self, why: String, cx: &mut Context<Self>) -> Callout {
+        if !self.manager.needs_role {
+            return Callout::error(why);
+        }
+        let ways = [
+            tr("Beta testing access is available to Supporter and Supporter+ members."),
+            tr("You can also get access as a Plus One."),
+        ]
+        .join(" ");
+        Callout::error(ways).title(why).actions(
+            h_flex()
+                .pt(px(8.))
+                .gap(px(8.))
+                .child(
+                    Button::new("f1m-mp-refused-donate")
+                        .primary()
+                        .icon(IconName::Heart)
+                        .label(tr("Go to Donate"))
+                        .on_click(cx.listener(|this, _, _, cx| this.open_page(Page::Store, cx))),
+                )
+                .child(
+                    Button::new("f1m-mp-refused-discord")
+                        .ghost()
+                        .icon(IconName::ExternalLink)
+                        .label(tr("Open Swofty Discord"))
+                        .on_click(|_, _, cx| cx.open_url(INVITE)),
+                ),
+        )
     }
 
     pub(super) fn manager_lobby_blocked(&self) -> bool {
@@ -226,7 +258,7 @@ impl Shell {
                 })
             })
             .children(notices)
-            .children(refused.map(Callout::error))
+            .children(refused.map(|why| self.manager_refusal(why, cx)))
             .children(error.map(Callout::error))
             .children(older.map(Callout::info))
             .children(room.and_then(|_| self.manager_left_line(p, cx)))
@@ -781,6 +813,7 @@ impl Shell {
                         .muted(!free);
                     let card = match &choice.taken {
                         Some(who) => card.status(trf!("Managed by {who}", who = who), p.text_muted),
+                        None if look.mine == Some(team) => card.status(tr("Your team"), p.accent),
                         None => card.status(tr("Free"), p.success),
                     };
                     match free {

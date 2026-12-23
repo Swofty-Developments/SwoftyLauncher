@@ -44,6 +44,7 @@ pub(super) const NAMES: &[&str] = &[
     "join-teams",
     "live-host",
     "live-player",
+    "live-away",
     "start-new",
     "start-host",
     "start-player",
@@ -157,6 +158,7 @@ fn show(shell: &mut Shell, name: &str) {
             m.rooms_failed = true;
         }
         "lobby-refused" => {
+            m.needs_role = true;
             m.refused = Some("F1 Manager 2024 multiplayer needs the Multiplayer Access role.".into());
         }
         _ => {}
@@ -233,6 +235,28 @@ fn show(shell: &mut Shell, name: &str) {
             m.view.link = Some(Link::Live);
             m.view.online = online();
             m.view.live = live_page(true);
+        }
+        "live-away" => {
+            let until = crate::services::game::now_secs() as u64 + 95;
+            m.view.room = room(true).map(|mut r| {
+                r.keeps_teams = true;
+                for member in &mut r.members {
+                    member.away = matches!(member.user.as_str(), "u-jordi" | "u-maya");
+                    member.lost_until = (member.user == "u-maya").then_some(until);
+                }
+                r
+            });
+            m.view.link = Some(Link::Live);
+            m.view.online = [(ME, true), ("u-jordi", false), ("u-maya", false), ("u-kai", true)]
+                .into_iter()
+                .map(|(u, on)| (u.to_owned(), on))
+                .collect();
+            m.view.live = live_page(true).map(|mut page| {
+                for member in &mut page.members {
+                    member.connected &= !matches!(member.id.as_str(), "u-jordi" | "u-maya");
+                }
+                page
+            });
         }
         "live-player" => {
             m.view.room = room(false);
@@ -576,6 +600,7 @@ fn look() -> Option<Look> {
         "name": "Sunday league career",
         "host": "Jordi",
         "shared": true,
+        "mine": 4,
         "choices": [
             choice(1, "Ferrari", Some("Jordi")),
             choice(2, "McLaren", Some("Theo")),

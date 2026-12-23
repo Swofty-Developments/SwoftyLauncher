@@ -1870,5 +1870,9 @@
   "With {first} and {second}": "Com {first} e {second}",
   "Last played {ago}": "Jogada pela última vez {ago}",
   "YOUR OTHER CAREERS": "SUAS OUTRAS CARREIRAS",
-  "With {name} and {count} other": ["Com {name} e mais {count}", "Com {name} e mais {count}", "Com {name} e mais {count}"]
+  "With {name} and {count} other": ["Com {name} e mais {count}", "Com {name} e mais {count}", "Com {name} e mais {count}"],
+  "Room open now": "Sala aberta agora",
+  "Away, the AI runs the team": "Ausente, a IA comanda a equipe",
+  "Free the team": "Liberar a equipe",
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "O launcher de {name} fechou inesperadamente. Aguardando, {time}"
 }

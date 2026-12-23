@@ -226,7 +226,6 @@ impl Join {
 }
 
 /// Whether the host can free the team of `member`: they are away and have one, and the module takes it.
-#[allow(dead_code, reason = "the room page's redesign shows the button")]
 pub(crate) fn can_free_team(room: &Room, member: &mp::Member) -> bool {
     room.host && room.keeps_teams && member.away && !member.host && member.team.is_some()
 }
@@ -265,6 +264,8 @@ pub(crate) struct ManagerRooms {
     pub(super) left: Option<super::manager_left::Left>,
     /// Why the server refuses F1 Manager 2024 rooms: an older server, or no access.
     pub(crate) refused: Option<String>,
+    /// The refusal is for the account's role, which the player can get.
+    pub(super) needs_role: bool,
     pub(crate) working: Option<Work>,
     pub(crate) error: Option<String>,
     pub(crate) dialog: Option<Dialog>,
@@ -318,6 +319,7 @@ impl ManagerRooms {
             kept: Default::default(),
             left: None,
             refused: None,
+            needs_role: false,
             working: None,
             error: None,
             dialog: None,
@@ -751,6 +753,18 @@ impl Shell {
         self.manager_trades_poll(cx);
         self.manager_born_tick(cx);
         self.manager_look_at_copy(cx);
+        // The countdown for a player whose launcher was lost moves each second, and goes once it has passed.
+        let now = crate::services::game::now_secs();
+        let lost = |m: &mp::Member| m.lost_until.is_some_and(|until| until + 2 > now as u64);
+        if self
+            .manager
+            .view
+            .room
+            .as_ref()
+            .is_some_and(|r| r.members.iter().any(lost))
+        {
+            cx.notify();
+        }
         let shown = self.games.active == GameId::F1Manager24 && self.navigation.page == Page::Multiplayer;
         if shown && swofty_core::online::modules::progress(mp::MODULE).is_some() {
             cx.notify();
@@ -996,9 +1010,11 @@ impl Shell {
                         m.rooms = rooms;
                         m.rooms_failed = false;
                         m.refused = None;
+                        m.needs_role = false;
                     }
                     Err(e) => {
                         m.refused = refused(&e);
+                        m.needs_role = e.reason == "not_allowed";
                         m.rooms_failed = true;
                         if m.refused.is_some() {
                             m.rooms.clear();
@@ -1363,7 +1379,6 @@ impl Shell {
     }
 
     /// Frees the team of the player `user`, who is away from the room. They stay in the career.
-    #[allow(dead_code, reason = "the room page's redesign shows the button")]
     pub(crate) fn manager_free_team(&mut self, user: String, cx: &mut Context<Self>) {
         self.manager_run(
             Work::FreeTeam,

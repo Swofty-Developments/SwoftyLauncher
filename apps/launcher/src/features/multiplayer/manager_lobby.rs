@@ -176,6 +176,7 @@ impl Shell {
                 )
                 .child(line.flex_1().min_w_0())
         });
+        let columns = fit_columns(width, CARD_MIN, 3);
         let top =
             (top.is_some() || notice.is_some()).then(|| v_flex().gap(px(8.)).children(top).children(notice));
         let failed = (shelf == Shelf::Failed).then(|| {
@@ -188,24 +189,24 @@ impl Shell {
                         .text_color(p.text_muted)
                         .child(tr("Your careers didn't load. They are read again in a minute.")),
                 )
+                .child(
+                    h_flex()
+                        .pt(px(4.))
+                        .child(self.manager_try_again("f1m-mp-careers-again", cx)),
+                )
         });
         let others = (careers.len() > 1).then(|| {
             v_flex()
                 .gap(px(8.))
                 .child(self.section_head(tr("YOUR OTHER CAREERS"), p))
                 .child(
-                    div()
-                        .w_full()
-                        .grid()
-                        .grid_cols(fit_columns(width, CARD_MIN, 3))
-                        .gap(px(12.))
-                        .children(
-                            careers
-                                .iter()
-                                .skip(1)
-                                .enumerate()
-                                .map(|(i, c)| self.manager_career_card(c, i, blocked, p, cx)),
-                        ),
+                    div().w_full().grid().grid_cols(columns).gap(px(12.)).children(
+                        careers
+                            .iter()
+                            .skip(1)
+                            .enumerate()
+                            .map(|(i, c)| self.manager_career_card(c, i, blocked, p, cx)),
+                    ),
                 )
         });
         v_flex()
@@ -213,11 +214,13 @@ impl Shell {
             .children(top)
             .children(failed)
             .children(others)
-            .child(self.manager_open_rooms(width, blocked, p, cx))
+            .when(m.refused.is_none(), |d| {
+                d.child(self.manager_open_rooms(columns, blocked, p, cx))
+            })
             .into_any_element()
     }
 
-    fn manager_open_rooms(&self, width: f32, blocked: bool, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn manager_open_rooms(&self, columns: u16, blocked: bool, p: Palette, cx: &mut Context<Self>) -> Div {
         let m = &self.manager;
         let title = match m.rooms_loaded {
             true => trf!("OPEN ROOMS \u{00b7} {count}", count = m.rooms.len()),
@@ -228,12 +231,12 @@ impl Shell {
         } else if !m.rooms_loaded {
             list_loading(tr("Loading rooms\u{2026}"), p)
         } else if m.rooms.is_empty() {
-            self.manager_no_rooms(p)
+            self.manager_no_rooms(p, cx)
         } else {
             div()
                 .w_full()
                 .grid()
-                .grid_cols(fit_columns(width, 300., 3))
+                .grid_cols(columns)
                 .gap(px(12.))
                 .children(
                     m.rooms
@@ -249,13 +252,25 @@ impl Shell {
             .child(list)
     }
 
-    fn manager_no_rooms(&self, p: Palette) -> AnyElement {
+    fn manager_try_again(&self, id: &'static str, cx: &mut Context<Self>) -> Button {
+        Button::new(id)
+            .outline()
+            .icon(IconName::RefreshCw)
+            .label(tr("Try again"))
+            .loading(self.manager.rooms_loading)
+            .on_click(cx.listener(|this, _, _, cx| this.enter_manager_rooms(cx)))
+    }
+
+    fn manager_no_rooms(&self, p: Palette, cx: &mut Context<Self>) -> AnyElement {
         let m = &self.manager;
         let hint = match (&m.no_module, m.rooms_failed && m.refused.is_none()) {
             (Some(why), true) => why.clone(),
             (None, true) => tr("The room list didn't load. It tries again in a few seconds.").to_owned(),
             (_, false) => tr("Create one, or join a private room with its invite code.").to_owned(),
         };
+        // One button retries both reads, so the careers' own stands for this one.
+        let again = (m.rooms_failed && self.manager_shelf() != Shelf::Failed)
+            .then(|| self.manager_try_again("f1m-mp-rooms-again", cx));
         h_flex()
             .px(px(16.))
             .py(px(14.))
@@ -285,6 +300,7 @@ impl Shell {
                     .text_color(p.text_muted)
                     .child(hint),
             )
+            .children(again)
             .into_any_element()
     }
 
@@ -338,7 +354,9 @@ impl Shell {
     ) -> Option<Button> {
         let m = &self.manager;
         let id = c.career_id.clone();
-        let button = match way(c) {
+        let way = way(c);
+        let join = matches!(way, Way::Join(_));
+        let button = match way {
             Way::Open => {
                 let opening = m.working == Some(Work::OpenCareer) && m.kept.opening() == Some(id.as_str());
                 Button::new(SharedString::from(format!("f1m-mp-career-open-{id}")))
@@ -367,16 +385,21 @@ impl Shell {
                 .min_w(px(220.))
                 .px(px(32.))
                 .icon(IconName::ArrowRight),
+            // A room that is open now is the thing to act on.
+            false if join => button.primary().large().w_full().h(px(40.)),
             false => {
+                // The custom colour fills at a fifth of its strength: a quiet tint of the accent.
                 let look = ButtonCustomVariant::new(cx)
-                    .color(p.text)
-                    .foreground(p.text)
+                    .color(p.accent)
+                    .foreground(p.accent)
                     .hover(p.accent)
                     .hover_foreground(p.on_accent)
                     .active(p.accent_hover);
                 let (accent, ink) = (p.accent, p.on_accent);
                 button
                     .custom(look)
+                    .border_1()
+                    .border_color(accent)
                     .large()
                     .w_full()
                     .h(px(40.))
@@ -393,7 +416,8 @@ impl Shell {
         let key = format!("f1m-mp-hero-{}", c.career_id);
         let people = self.manager_career_people(c);
         let team = team_name(c).filter(|_| !c.owned);
-        let when: Vec<String> = [team, day(c), played(c)].into_iter().flatten().collect();
+        let open = matches!(way(c), Way::Join(_)).then(|| tr("Room open now").to_owned());
+        let when: Vec<String> = [team, day(c), played(c), open].into_iter().flatten().collect();
         let action = match self.manager_career_action(c, true, blocked, p, cx) {
             Some(button) => div().flex_shrink_0().child(button),
             None => div()
@@ -570,12 +594,22 @@ impl Shell {
                                 d.child(self.people_faces(&key, &people, 28., p.surface, p, cx))
                             }),
                     )
-                    .children((c.updated_at > 0).then(|| {
-                        div()
+                    .child(
+                        h_flex()
+                            .gap(px(10.))
+                            .flex_wrap()
                             .text_size(font_px(13.))
                             .text_color(p.text_muted)
-                            .child(trf!("Last played {ago}", ago = ago_since(c.updated_at as f64)))
-                    }))
+                            .children((c.updated_at > 0).then(|| {
+                                div().child(trf!("Last played {ago}", ago = ago_since(c.updated_at as f64)))
+                            }))
+                            .children(matches!(way(c), Way::Join(_)).then(|| {
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.success)
+                                    .child(tr("Room open now"))
+                            })),
+                    )
                     .child(div().flex_1())
                     .child(div().pt(px(4.)).child(action)),
             )

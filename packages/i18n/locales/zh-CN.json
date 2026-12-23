@@ -1796,5 +1796,9 @@
   "With {first} and {second}": "与 {first} 和 {second} 一起",
   "Last played {ago}": "上次游玩 {ago}",
   "YOUR OTHER CAREERS": "你的其他生涯",
-  "With {name} and {count} other": ["与 {name} 等另外 {count} 人一起"]
+  "With {name} and {count} other": ["与 {name} 等另外 {count} 人一起"],
+  "Room open now": "房间现已开放",
+  "Away, the AI runs the team": "已离开，车队由 AI 管理",
+  "Free the team": "释放车队",
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name} 的启动器意外关闭。正在等待，{time}"
 }

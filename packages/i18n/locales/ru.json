@@ -1796,5 +1796,9 @@
   "With {first} and {second}": "С игроками {first} и {second}",
   "Last played {ago}": "Последняя игра {ago}",
   "YOUR OTHER CAREERS": "ДРУГИЕ ВАШИ КАРЬЕРЫ",
-  "With {name} and {count} other": ["С игроком {name} и ещё {count}", "С игроком {name} и ещё {count}", "С игроком {name} и ещё {count}"]
+  "With {name} and {count} other": ["С игроком {name} и ещё {count}", "С игроком {name} и ещё {count}", "С игроком {name} и ещё {count}"],
+  "Room open now": "Комната сейчас открыта",
+  "Away, the AI runs the team": "Нет в комнате, командой управляет ИИ",
+  "Free the team": "Освободить команду",
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "Лаунчер игрока {name} неожиданно закрылся. Ждём, {time}"
 }

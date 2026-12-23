@@ -1870,5 +1870,9 @@
   "With {first} and {second}": "{first}, {second} 님과 함께",
   "Last played {ago}": "마지막 플레이 {ago}",
   "YOUR OTHER CAREERS": "다른 커리어",
-  "With {name} and {count} other": ["{name} 님 외 {count}명과 함께"]
+  "With {name} and {count} other": ["{name} 님 외 {count}명과 함께"],
+  "Room open now": "지금 방이 열려 있음",
+  "Away, the AI runs the team": "자리 비움, AI가 팀을 운영합니다",
+  "Free the team": "팀 비우기",
+  "{name}'s launcher closed unexpectedly. Waiting for them, {time}": "{name}님의 런처가 예기치 않게 종료되었습니다. 기다리는 중, {time}"
 }
