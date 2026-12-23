@@ -299,14 +299,20 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
         return beforeStart(r);
     }
 
-    // The one line under the game's "Manage session" and "Simulate session" for the host, or null. Module options has that page for a guest.
+    // The one line under the game's "Manage session" and "Simulate session", or null. ctx.led: module options is in and has
+    // that page for a guest. Without it the guest presses the button, and one who is behind has to simulate.
     function choice(state, ctx) {
         if (!state || !state.room || screenKind(ctx) !== "choice" || linkOnly(state, ctx))
             return null;
         var r = read(state, ctx);
-        if (!r || !r.isHost || !r.others.length || r.live.host_left || r.live.paused || r.live.not_live || r.members.some(cannotRace))
+        if (!r || !r.others.length || r.live.host_left || r.live.paused || r.live.not_live || r.members.some(cannotRace))
             return null;
-        return "Manage it and everyone races with you. Simulate it and it's skipped for everyone.";
+        if (r.isHost)
+            return "Manage it and everyone races with you. Simulate it and it's skipped for everyone.";
+        if (ctx.led || r.me.spectator || r.ahead > 0)
+            return null;
+        return r.ahead === 0 ? cap(stageName(r.hostStage)) + " already runs. Press Manage session, not Simulate, to join it."
+            : "Press Manage session, not Simulate, to race with " + r.hostName + ".";
     }
 
     // Whether an open session start waits for this player. null: the room doesn't say right now.
@@ -623,6 +629,7 @@ define(["./kit", "./motion", "./native", "./note"], function (Kit, Motion, Nativ
 
         function context() {
             return { view: std.screen.view, screen: navScreen || std.screen.weekend, raceView: std.screen.current === "weekend", stage: stage, order: order, kept: !!(std.gate && std.gate.kept), silent: silent,
+                led: !!(std.shows && std.shows("options")),
                 left: typeof store.gateLeft === "function" ? store.gateLeft() : gateLeft(store.get()) };
         }
 

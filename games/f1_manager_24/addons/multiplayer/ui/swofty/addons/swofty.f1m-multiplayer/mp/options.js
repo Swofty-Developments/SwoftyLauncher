@@ -21,8 +21,9 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
     var CAREER_FIRST = ["grid", "practice", "no_order", "unfinished"];
     // The game takes no choice in the first half second of the page.
     var ENTER_MS = 700;
-    var AGAIN_MS = 4000;
-    var TRIES = 2;
+    // How long the game gets to leave the page after that. Then the page's buttons are the player's again: another press of
+    // ours could take a session that is already on its way one step too far.
+    var LEAVE_MS = 4000;
     // An older room brings no career to a guest who is behind: then simulating is the only way on.
     var STRANDED_MS = 60000;
     var RETRY_MS = 3000;
@@ -201,7 +202,6 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         var shown = null;
         var drawn = "";
         var followed = {};
-        var tries = 0;
         var enterTimer = null;
         var strandedTimer = null;
         var stranded = false;
@@ -225,14 +225,23 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             return !!shown && !!shown.enter && followed[shown.enter] === stage && !enterTimer;
         }
 
+        function note(what) {
+            if (std.log && std.log.info)
+                std.log.info("options: " + what);
+        }
+
         function enter() {
             enterTimer = null;
             var c = page;
             if (gone || !shown || !shown.enter || screen !== NAME || !c || typeof c.onConfirmGoTo !== "function")
                 return look();
             followed[shown.enter] = stage;
-            tries += 1;
-            enterTimer = setTimeout(tries < TRIES ? enter : function () { enterTimer = null; look(); }, AGAIN_MS);
+            note("Manage session pressed for the player, " + model.stageName(stage) + ", " + shown.enter);
+            enterTimer = setTimeout(function () {
+                enterTimer = null;
+                note("the game is still on the page, its buttons are the player's again");
+                look();
+            }, LEAVE_MS);
             // What the page itself does once its "Manage session" question is answered and closed.
             c.onConfirmGoTo(true);
         }
@@ -240,7 +249,6 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         function forget() {
             clearTimeout(enterTimer);
             enterTimer = null;
-            tries = 0;
         }
 
         function look() {
