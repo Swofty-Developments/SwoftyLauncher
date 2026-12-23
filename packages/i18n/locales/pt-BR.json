@@ -1493,7 +1493,6 @@
   "Sign in to play multiplayer.": "Entre para jogar o multijogador.",
   "Sign out and in again: the launcher doesn't know your account's id yet.": "Saia e entre de novo: o launcher ainda não sabe o ID da sua conta.",
   "F1 Manager 2024 multiplayer needs the Multiplayer Access role.": "O multijogador do F1 Manager 2024 exige o cargo Multiplayer Access.",
-  "You're in a room already. Leave it first to join another.": "Você já está em uma sala. Saia dela primeiro para entrar em outra.",
   "A player with the invite code can take it.": "Um jogador com o código de convite pode ocupá-la.",
   "Each player takes a team": "Cada jogador assume uma equipe",
   "FRIENDS IN ROOMS": "AMIGOS EM SALAS",
@@ -1815,5 +1814,12 @@
   "Your room's career is saved.": "A carreira da sua sala está salva.",
   "Your room's career is still being saved.": "A carreira da sua sala ainda está sendo salva.",
   "Open the room again to go on. Continue in the game opens your own career.": "Abra a sala de novo para continuar. “Continuar” no jogo abre a sua própria carreira.",
-  "Join the room again to go on with it. Continue in the game opens your own career.": "Entre na sala de novo para continuar. “Continuar” no jogo abre a sua própria carreira."
+  "Join the room again to go on with it. Continue in the game opens your own career.": "Entre na sala de novo para continuar. “Continuar” no jogo abre a sua própria carreira.",
+  "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Quit Heroic completely, from its tray icon too, then press Play again.": "A camada nativa da SWOFTY não foi carregada: o Wine carregou o próprio version.dll em vez do que está na pasta Win64 do jogo. As pistas de complementos, e as carreiras que as usam, não vão funcionar nesta sessão. Feche o Heroic por completo, inclusive pelo ícone da bandeja, e aperte Jogar de novo.",
+  "SWOFTY native layer did not load: Wine loaded its own version.dll instead of the one in the game's Win64 folder. Add-on tracks, and careers that use them, won't work in this session. Set the game's Steam launch options to WINEDLLOVERRIDES=\"version=n,b\" %command%, then press Play again.": "A camada nativa da SWOFTY não foi carregada: o Wine carregou o próprio version.dll em vez do que está na pasta Win64 do jogo. As pistas de complementos, e as carreiras que as usam, não vão funcionar nesta sessão. Defina as opções de inicialização do jogo na Steam como WINEDLLOVERRIDES=\"version=n,b\" %command% e aperte Jogar de novo.",
+  "You opened or joined too many rooms in a short time. Try again in {count} minute.": ["Você abriu ou entrou em salas demais em pouco tempo. Tente de novo em {count} minuto.", "Você abriu ou entrou em salas demais em pouco tempo. Tente de novo em {count} de minutos.", "Você abriu ou entrou em salas demais em pouco tempo. Tente de novo em {count} minutos."],
+  "A program on this PC is blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Um programa neste PC está bloqueando a conexão, por exemplo uma VPN, um antivírus ou um firewall. Desative-o e tente de novo.",
+  "A program on this PC may be blocking the connection, for example a VPN, antivirus or firewall. Turn it off and try again.": "Um programa neste PC pode estar bloqueando a conexão, por exemplo uma VPN, um antivírus ou um firewall. Desative-o e tente de novo.",
+  "The relay server didn't answer. A VPN, antivirus, firewall or your network may be blocking it. Turn those off or use another network, then try again.": "O servidor de retransmissão não respondeu. Uma VPN, um antivírus, um firewall ou a sua rede pode estar bloqueando-o. Desative-os ou use outra rede e tente de novo.",
+  "The relay isn't available right now. Try again in a few minutes.": "O servidor de retransmissão não está disponível no momento. Tente de novo em alguns minutos."
 }
