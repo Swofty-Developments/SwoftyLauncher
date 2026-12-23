@@ -1413,6 +1413,21 @@ static void race_events(const Layout &host_build, const Layout &guest_build)
     shows(guest);
     ok(got.size() == 1 && got[0].car == 2, "only the car's own player is told");
     got.clear();
+    for (unsigned i = 0; i < 6; i++) {
+        guest.r.apply(second());
+        shows(guest);
+    }
+    for (uint8_t type : {uint8_t(0x49), uint8_t(0x4a)})
+        for (uint8_t car = 0; car < 20; car++)
+            happens(host, type, car, 0xff, 0x402);
+    frame = second();
+    ok(listed(frame) == 4, "wear goes out for the guest's two cars alone");
+    ok(guest.r.apply(frame).ok(), "worn parts and tyres");
+    shows(guest);
+    ok(got.size() == 4 && got[0].type == 0x49 && got[0].car == 2 && got[1].car == 3 && got[3].type == 0x4a && got[3].car == 3 &&
+           got[0].data == 0x402,
+       "are the guest's to know");
+    got.clear();
 
     // The guest leaves and is back in the same room at once.
     happens(host, WALL, 4);

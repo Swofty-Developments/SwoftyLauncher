@@ -67,6 +67,8 @@ constexpr Known KNOWN[] = {
     {0x75, Of::car},           // MechanicalFaultResolved
     {0x76, Of::car},           // MechanicalFaultEscalated
     {0x1e, Of::own},           // DamageToTyre
+    {0x49, Of::own},           // PartWearWarning
+    {0x4a, Of::own},           // TyreWearWarning
 };
 
 const Known *known(uint8_t type)
@@ -200,9 +202,12 @@ void Sender::saw(Platform &p, uintptr_t sim, uintptr_t at, const std::function<b
             return;
         e.level = level;
     }
+    auto players = [&](uint8_t car) { return car != NO_CAR && player(car); };
+    // Every car in the race wears, and no guest is told of any but its own.
+    if (private_to_car(e.type) && !players(e.car))
+        return;
     e.second = *second;
     e.number = ++last_;
-    auto players = [&](uint8_t car) { return car != NO_CAR && player(car); };
     kept_.push_back({e, rank(e.type, players(e.car) || players(e.other))});
     if (kept_.size() <= MAX_EVENTS)
         return;
