@@ -52,6 +52,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         var race = state.live.race;
         var said = list(state.notices).filter(function (n) { return n && n.kind === "host"; })[0];
         return Object.assign(picked, {
+            code: (state.room && state.room.code) || null,
             kind: state.live.not_live_kind || null,
             hostAt: race ? model.stageOf(race.stage) : null,
             stale: !!race && race.frames_stale === true,
@@ -175,6 +176,10 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         });
     }
 
+    // The session he wants to start himself: { stage, code }. Kept here and not in the mount, which goes with every short gap in
+    // the room.
+    var declined = null;
+
     function mount(std, store, act) {
         if (!std.screen || std.screen.view !== "RaceWeekend" || !std.game || !std.game.require)
             return function () { };
@@ -201,7 +206,6 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         var setup = null;
         var joinAt = 0;
         var joinTimer = null;
-        var declined = null;
         // His own press is on its way: the page stays a moment after the game took it.
         var went = false;
 
@@ -261,9 +265,28 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             }
         }
 
+        function codeOf() {
+            return (state && state.code) || null;
+        }
+
+        function decline() {
+            declined = { stage: stage, code: codeOf() };
+        }
+
+        // Until his game or the host is at another start, or he is in another room. A room that names no session says nothing
+        // about it: that is what it says right after a gap.
+        function lookDeclined() {
+            if (!declined)
+                return;
+            var code = codeOf();
+            var r = state && state.live ? model.read(state, context()) : null;
+            if ((model.isSession(stage) && stage !== declined.stage) || (code && declined.code && code !== declined.code) || (r && r.gate))
+                declined = null;
+        }
+
         // A part, a driver or the room's word can change in any second, so all of it is asked again before the press.
         function ready() {
-            return declined !== stage && !went && !asks() && !!setup && typeof setup.onAdvanceNext === "function" && !(setup.state && setup.state.disableContinueButton) && !(std.menu && std.menu.isOpen) && (!std.gate || std.gate.held !== false)
+            return !declined && !went && !asks() && !!setup && typeof setup.onAdvanceNext === "function" && !(setup.state && setup.state.disableContinueButton) && !(std.menu && std.menu.isOpen) && (!std.gate || std.gate.held !== false)
                 && !!data && joins(state, context()) && complete(data, stage) && !(std.gate && std.gate.needs && (std.gate.needs() || []).length);
         }
 
@@ -276,8 +299,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
         }
 
         function lookJoin() {
-            if (runsHere(state, context()) === false)
-                declined = null;
+            lookDeclined();
             if (context().kept)
                 went = true;
             if (!joinAt) {
@@ -285,7 +307,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
                 joinTimer = null;
                 if (!ready()) {
                     // The page is right and only something of the game is missing or open: the room won't tell when that is over.
-                    if (declined !== stage && !went && joins(state, context()))
+                    if (!declined && !went && joins(state, context()))
                         joinTimer = setTimeout(lookJoin, 1000);
                     return;
                 }
@@ -295,7 +317,7 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             }
             // Into his set-up, back, a list of the page opened or his own press: from here on the start is his.
             if (screen !== SETUP || context().kept || asks())
-                declined = stage;
+                decline();
             if (!ready()) {
                 stopJoin();
                 lookJoin();
@@ -316,14 +338,14 @@ define(["./kit", "./native", "./waiting"], function (Kit, Native, Waiting) {
             }
             var page = setup;
             // Once only: a start that doesn't come through is his to press again.
-            declined = stage;
+            decline();
             stopJoin();
             // What the game's own start button does.
             page.onAdvanceNext();
         }
 
         function changeSetup() {
-            declined = stage;
+            decline();
             stopJoin();
         }
 
