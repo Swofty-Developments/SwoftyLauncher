@@ -199,6 +199,9 @@ public:
         return !due_;
     }
 
+    // The main menu is still to come after the cover's end, so a device question still blocks the pad.
+    bool due() const { return due_; }
+
     bool screen(std::string_view name) { return due_ && main_menu_screen(name) && std::exchange(due_, false); }
 
 private:

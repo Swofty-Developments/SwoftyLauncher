@@ -192,10 +192,10 @@ void CoverScreen::screen_opened(const char *name)
 
 void CoverScreen::message(const char *id)
 {
-    if (!id || !armed.load())
+    if (!id || (!armed.load() && !unblock_due.load()))
         return;
     std::lock_guard<std::mutex> g(lock);
-    if (kind != Kind::room || !armed.load())
+    if (kind != Kind::room || (!armed.load() && !unblock_due.load()))
         return;
     snprintf(last_message, sizeof last_message, "%s", id);
     if (device_message(id)) {
@@ -273,13 +273,12 @@ bool CoverScreen::touched()
 
 void CoverScreen::over()
 {
-    armed.store(false);
-    if (kind != Kind::room)
-        return;
-    if (unblock.over(watch.menus()))
-        runtime::pad::gate().block(false);
-    else
+    // Before armed goes: the screens and messages look at both without the lock.
+    if (kind == Kind::room && !unblock.over(watch.menus()))
         unblock_due.store(true);
+    else if (kind == Kind::room)
+        runtime::pad::gate().block(false);
+    armed.store(false);
 }
 
 void CoverScreen::step(const char *what, float fraction, float ceiling)

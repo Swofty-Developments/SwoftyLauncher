@@ -42,7 +42,7 @@ struct Start {
 
     void message(const char *id)
     {
-        if (rc::device_message(id)) {
+        if ((cover.drawing() || unblock.due()) && rc::device_message(id)) {
             gate.block(true);
             device = true;
         }
@@ -434,6 +434,23 @@ int main()
             s.screen("fe_home", at + 4000);
             expect(!s.gate.blocked(), "and the main menu frees the pad");
         }
+    }
+    {
+        Start s;
+        s.frame(50);
+        s.signal = rc::Signal::failed;
+        for (uint64_t t = 100; t < 4000; t += 50)
+            s.frame(t);
+        int presses = s.presser.count();
+        for (uint64_t t = 4000; t < 8000; t += 50)
+            s.frame(t);
+        expect(!s.cover.drawing() && s.presser.count() > presses, "a start that ends with nobody at it still presses the title");
+        s.message("device_not_supported_msg");
+        expect(s.gate.blocked() && s.held() == 0, "a device question after the end stops that");
+        s.screen("fe_home", 9000);
+        expect(!s.gate.blocked(), "until the main menu");
+        s.message("device_unplugged");
+        expect(!s.gate.blocked(), "and a question after the main menu blocks nothing");
     }
     {
         rc::Touch t;
