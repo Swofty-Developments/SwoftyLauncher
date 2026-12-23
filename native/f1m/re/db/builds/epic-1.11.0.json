@@ -862,6 +862,10 @@
   "career.table_notice": {
    "match": "0x141f4fe0d",
    "target": "0x141f34b80"
+  },
+  "race.puppet.weather": {
+   "match": "0x1422f1588",
+   "target": "0x142356a30"
   }
  },
  "unresolvable": {},
@@ -895,6 +899,7 @@
   "race.puppet.events": true,
   "race.puppet.replays": true,
   "race.control.session_setup": true,
-  "race.puppet.laps": true
+  "race.puppet.laps": true,
+  "race.puppet.weather": true
  }
 }
